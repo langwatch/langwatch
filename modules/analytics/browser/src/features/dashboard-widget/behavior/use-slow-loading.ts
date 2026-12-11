@@ -3,10 +3,11 @@
  * @see modules/analytics/specs/dashboard-widget-frame-states.feature
  */
 
+import { LWQL_SLOW_QUERY_MS } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { useEffect, useState } from "react";
 
-/** How long a widget loads before its skeleton says "Still loading…". */
-export const SLOW_WIDGET_LOADING_MS = 5_000;
+/** How long a widget loads before its skeleton says "Slow query, still running…". */
+export const SLOW_WIDGET_LOADING_MS = LWQL_SLOW_QUERY_MS;
 
 export function useSlowLoading({ isLoading }: { isLoading: boolean }): boolean {
   const [slow, setSlow] = useState(false);

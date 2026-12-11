@@ -53,8 +53,8 @@ describe("given the dictionary", () => {
     it("declares exactly the fields the schema version stands for", () => {
       // A field added or removed is a schema version bump, and this is the
       // number that makes somebody notice they owe one.
-      expect(USAGE_FIELDS).toHaveLength(107);
-      expect(USAGE_REPORT_SCHEMA_VERSION).toBe(5);
+      expect(USAGE_FIELDS).toHaveLength(110);
+      expect(USAGE_REPORT_SCHEMA_VERSION).toBe(6);
     });
   });
 
@@ -67,6 +67,7 @@ describe("given the dictionary", () => {
         ["gateway_spend_usd", "gateway_spend_usd"],
         ["instant_eval_runs", "instant_eval_runs"],
         ["instant_eval_judgments", "instant_eval_judgments"],
+        ["instant_eval_judged_results", "instant_eval_judged_results"],
         ["langy_turns", "langy_turns"],
         ["langy_active_users", "langy_users"],
         ["coding_agent_sessions", "coding_agent_sessions"],
@@ -229,5 +230,46 @@ describe("given ops health from an install older or newer than the upgrade summa
     expect(older.data?.ops_health).not.toHaveProperty("upgrade");
     expect(newer.success).toBe(true);
     expect(newer.data?.ops_health?.upgrade).toEqual(upgrade);
+  });
+});
+
+describe("given a report carrying text that is not well-formed", () => {
+  // A high surrogate with no low surrogate after it: JSON can spell it, storage cannot hold it.
+  const LONE_SURROGATE = "\ud800";
+  const report = { event: "daily_usage_stats", instance_id: "install-1" };
+
+  describe("when a known field, at any depth, holds a lone surrogate", () => {
+    /** @scenario "A report carrying malformed text is refused before the receiver runs" */
+    it.each([
+      ["the install id", { instance_id: `install-${LONE_SURROGATE}` }],
+      ["a top-level text field", { hostname: `host-${LONE_SURROGATE}` }],
+      ["an item of a list", { model_providers: ["openai", LONE_SURROGATE] }],
+      ["the key of a record", { user_email_domains: { [`acme${LONE_SURROGATE}.com`]: 3 } }],
+    ])("refuses %s", (_where, field) => {
+      expect(usageReportBodySchema.validate({ ...report, ...field })).toBe(false);
+    });
+  });
+
+  describe("when an unknown field nests lists far deeper than the call stack", () => {
+    /** @scenario "A report carrying malformed text is refused before the receiver runs" */
+    it("answers without overflowing, refusing a lone surrogate at the bottom", () => {
+      const nested = (leaf: string): unknown => {
+        let value: unknown = leaf;
+        for (let depth = 0; depth < 100_000; depth++) value = [value];
+        return value;
+      };
+
+      // The doors read the report loose, unknown fields kept, so this one reaches the check.
+      const door = usageReportBodySchema.loose();
+
+      expect(door.validate({ ...report, extra: nested("fine") })).toBe(true);
+      expect(door.validate({ ...report, extra: nested(LONE_SURROGATE) })).toBe(false);
+    });
+  });
+
+  describe("when the text holds a whole surrogate pair", () => {
+    it("accepts it, since an emoji is well-formed text", () => {
+      expect(usageReportBodySchema.validate({ ...report, hostname: "host-🚀" })).toBe(true);
+    });
   });
 });

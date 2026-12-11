@@ -1,11 +1,15 @@
 /**
  * Hook for cancelling scenario runs via event-sourcing.
  * @see specs/features/suites/cancel-queued-running-jobs.feature
+ * @see modules/suite/specs/suite-run-max-parallel.feature
  */
 
 import { scenarioClient } from "@langwatch/scenario-client";
 import { isCancellableStatus } from "@langwatch/scenario-contract";
+import { isSuiteSetId } from "@langwatch/suite-contract";
 import { useCallback } from "react";
+
+import { api } from "../scenario-api.ts";
 
 export { isCancellableStatus };
 
@@ -72,6 +76,18 @@ export function useCancelScenarioRun({
     },
   });
 
+  // A capped suite run holds runs back that the scenario store has not seen yet: only the suite
+  // run itself can keep them from being queued.
+  const cancelSuiteRunMutation = api.suites.cancelRun.useMutation({
+    onSuccess: () => {
+      invalidateRuns();
+      onCancelBatchSuccess?.();
+    },
+    onError: (error) => {
+      onCancelBatchError?.(error);
+    },
+  });
+
   const cancelJob = useCallback(
     (params: CancelRunParams) => {
       cancelJobMutation.mutate(params);
@@ -81,15 +97,19 @@ export function useCancelScenarioRun({
 
   const cancelBatchRun = useCallback(
     (params: CancelBatchParams) => {
+      if (isSuiteSetId(params.scenarioSetId)) {
+        cancelSuiteRunMutation.mutate(params);
+        return;
+      }
       cancelBatchRunMutation.mutate(params);
     },
-    [cancelBatchRunMutation],
+    [cancelBatchRunMutation, cancelSuiteRunMutation],
   );
 
   return {
     cancelJob,
     cancelBatchRun,
     isCancellingJob: cancelJobMutation.isPending,
-    isCancellingBatch: cancelBatchRunMutation.isPending,
+    isCancellingBatch: cancelBatchRunMutation.isPending || cancelSuiteRunMutation.isPending,
   };
 }

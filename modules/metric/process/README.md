@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MetricApi`)
 
-Peers call these through the token, declared at `../contract/src/metric.api.ts:48`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/metric.api.ts:68`; nothing else in this package is public.
 
 #### `prepareMetricDataPoints`
 
@@ -44,26 +44,34 @@ Sends prepared points onto the `metric_processing` pipeline for durable storage.
 recordCanonicalMetricDataPoints(points: readonly CanonicalMetricDataPoint[]): Promise<void>;
 ```
 
+#### `findCumulativeIncreases`
+
+A cumulative point repeats its running total, so a period's usage is how much it grew.
+
+```typescript
+findCumulativeIncreases(input: CumulativeMetricIncreasesInput): Promise<CumulativeMetricIncrease[]>;
+```
+
 ## REST transport
 
 ### `otlpMetricsRest`
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/otlp-metrics.rest.ts:117` |
+| Declared at | `src/transport/otlp-metrics.rest.ts:127` |
 | Base URL    | none: each route's path is its address   |
 | Addressing  | literal                                  |
 | Credential  | otlp_ingest                              |
 
 #### `POST /api/otel/v1/metrics` · `ingestOtlpMetrics`
 
-Authenticated: the OTLP ingest door's resolved key is the whole gate, as on main. Credential `otlp_ingest`. Hidden from the OpenAPI document. Declared at `src/transport/otlp-metrics.rest.ts:123`.
+Authenticated: the OTLP ingest door's resolved key is the whole gate, as on main. Credential `otlp_ingest`. Hidden from the OpenAPI document. Declared at `src/transport/otlp-metrics.rest.ts:133`.
 
 Answers at `/api/otel/v1/metrics`.
 
 ```typescript
-// Rawbody: "bytes" (inline, src/transport/otlp-metrics.rest.ts:127)
-// Response: inline, src/transport/otlp-metrics.rest.ts:130
+// Rawbody: "bytes" (inline, src/transport/otlp-metrics.rest.ts:137)
+// Response: inline, src/transport/otlp-metrics.rest.ts:140
 type Response = unknown;
 ```
 

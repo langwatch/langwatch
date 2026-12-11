@@ -2,10 +2,21 @@
  * Which app-owned ClickHouse relations have drifted from the catalog (ADR-159).
  * @see specs/lwql/api.feature
  */
+import { baseViewName, flooredViewName } from "../../../rules/lwql-dedup-floor.rules.ts";
+import {
+  traceIdsBaseViewName,
+  traceIdsViewName,
+} from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { LWQL_VIEW_CATALOG, pickLwqlViewByName } from "../../../rules/lwql-view-catalog.rules.ts";
-import { LangWatchQLCatalogShapesService } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
+import {
+  LangWatchQLCatalogShapesService,
+  type LangWatchQLViewDefinition,
+} from "../../../services/langwatch-ql-catalog-shapes.service.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
+
+/** The view a floored or trace-ids twin is cut from, whose columns it carries; else `name`. */
+const twinBase = (name: string) => baseViewName(traceIdsBaseViewName(name));
 
 /** What the probe found in ClickHouse for the relations it looked at. */
 export type LwqlRelationsFound = Readonly<{
@@ -36,9 +47,11 @@ export class LangWatchQLClickHouseDriftService {
     const isStale = (name: string) =>
       engineTables.includes(name) && found.comments[name] !== currentComment;
     // Only a missing column is drift, never an extra one (specs/lwql/api.feature, rolling deploys).
+    // A floored twin carries its view's columns (analytics ADR-005); system.columns lists none for
+    // a parameterised view, so it is judged by its view's, and drifts with it.
     const lacksColumns = (name: string) => {
-      const view = pickLwqlViewByName(name);
-      const held = found.columns[name];
+      const view = pickLwqlViewByName(twinBase(name));
+      const held = found.columns[name] ?? found.columns[twinBase(name)];
       return !!view && !!held && view.columns.some((column) => !held.includes(column.name));
     };
     // A PostgreSQL-backed view reads its engine table's columns, so that table is rebuilt too.
@@ -52,5 +65,32 @@ export class LangWatchQLClickHouseDriftService {
       (name) =>
         !found.relations.includes(name) || isStale(name) || lacksColumns(name) || widened.has(name),
     );
+  }
+
+  /** The drifted engine tables, and the views to rebuild: drifted, or over a replaced table. */
+  driftedViews({
+    only,
+    catalog = LWQL_VIEW_CATALOG,
+  }: {
+    only: readonly string[];
+    /** The views this server may hold; a pushed server holds none over an engine table. */
+    catalog?: readonly LangWatchQLViewDefinition[];
+  }): {
+    engineTables: ReturnType<typeof catalogShapes.postgresViews>;
+    views: readonly LangWatchQLViewDefinition[];
+  } {
+    const drifted = new Set(only);
+    const engineTables = catalogShapes
+      .postgresViews(catalog)
+      .filter((view) => drifted.has(view.sourceTable));
+    const replaced = new Set(engineTables.map((view) => view.sourceTable));
+    const views = catalog.filter(
+      (view) =>
+        drifted.has(view.name) ||
+        drifted.has(flooredViewName(view.name)) ||
+        drifted.has(traceIdsViewName(view.name)) ||
+        (catalogShapes.isPostgresResident(view) && replaced.has(view.sourceTable)),
+    );
+    return { engineTables, views };
   }
 }

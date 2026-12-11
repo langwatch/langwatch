@@ -40,6 +40,13 @@ function makeRepo(
     getResumeState: vi.fn().mockRejectedValue(new LangyConversationNotFoundError("c1")),
     hasAdmittedTurn: vi.fn(async () => false),
     turnExists: vi.fn(async () => false),
+    findTurnOutcomeRows: vi
+      .fn()
+      .mockRejectedValue(new Error("findTurnOutcomeRows is not configured")),
+    findConversationTurnFactRows: vi
+      .fn()
+      .mockRejectedValue(new Error("findConversationTurnFactRows is not configured")),
+    conversationExists: vi.fn(async () => false),
   };
   return Object.assign(defaults, overrides);
 }
@@ -457,9 +464,11 @@ describe("LangyConversationService", () => {
         conversationId: "scenariothread_3I8C5T9e7qLkChHcSqdFitI9wjp",
         adoptUnknownId: true,
       });
+      // An existing conversation says it is private, so its turn never asks team membership.
       expect(result).toEqual({
         id: "scenariothread_3I8C5T9e7qLkChHcSqdFitI9wjp",
         isNew: false,
+        visibility: "private",
       });
     });
 

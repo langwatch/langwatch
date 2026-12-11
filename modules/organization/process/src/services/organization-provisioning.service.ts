@@ -32,28 +32,32 @@ export type OrganizationCreationNotice = Pick<
   "created" | "reportError"
 >;
 
+/** The company-name check every company a person founds goes through (ADR-223 decision 8). */
+export type OrganizationCompanyNameCheck = Readonly<{
+  screenCompany(input: { userId: string; companyName: string }): Promise<void>;
+}>;
+
+type OrganizationProvisioningDependencies = Readonly<{
+  repository: OrganizationMembershipRepository;
+  creations: OrganizationCreationNotice;
+  testArrivals: OrganizationTestArrivals;
+  memberNotices: Pick<OrganizationMemberChangeNotice, "memberRemoved">;
+  /** Absent where no screening is composed; a failed check never stops the company. */
+  companyNames?: OrganizationCompanyNameCheck;
+}>;
+
 /**
  * Founding and provisioning organizations: the signup path, the instance-provisioning path
  * with its compensation, self-hosted customers and the provisioning summaries.
  */
 export class OrganizationProvisioningService {
-  static create(dependencies: {
-    repository: OrganizationMembershipRepository;
-    creations: OrganizationCreationNotice;
-    testArrivals: OrganizationTestArrivals;
-    memberNotices: Pick<OrganizationMemberChangeNotice, "memberRemoved">;
-  }): OrganizationProvisioningService {
+  static create(
+    dependencies: OrganizationProvisioningDependencies,
+  ): OrganizationProvisioningService {
     return new OrganizationProvisioningService(dependencies);
   }
 
-  private constructor(
-    private readonly dependencies: {
-      repository: OrganizationMembershipRepository;
-      creations: OrganizationCreationNotice;
-      testArrivals: OrganizationTestArrivals;
-      memberNotices: Pick<OrganizationMemberChangeNotice, "memberRemoved">;
-    },
-  ) {}
+  private constructor(private readonly dependencies: OrganizationProvisioningDependencies) {}
 
   private get repo(): OrganizationMembershipRepository {
     return this.dependencies.repository;
@@ -108,7 +112,13 @@ export class OrganizationProvisioningService {
     await this.dependencies.creations.created({
       organizationId: result.organization.id,
       organizationName: result.organization.name,
+      userId: params.userId,
     });
+    await this.dependencies.companyNames
+      ?.screenCompany({ userId: params.userId, companyName: orgName })
+      .catch((failure: unknown) => {
+        this.dependencies.creations.reportError(failure);
+      });
 
     return result;
   }

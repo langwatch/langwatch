@@ -152,11 +152,11 @@ Feature: Langy's view of a conversation is the recorded conversation itself
   # optimistic pending marker covers the gap and reconciles against the record.
 
   @integration
-  Scenario: Sending stays unavailable exactly while a turn is recorded in flight
+  Scenario: The composer reads as mid-turn exactly while a turn is recorded in flight
     Given a turn is recorded as in progress
-    Then the composer does not send
+    Then the composer says Langy is working, so a message sent now is queued
     When the turn reaches a recorded terminal
-    Then the composer becomes available
+    Then the composer reads as idle again
 
   @integration
   Scenario: A just-sent message appears at once and settles as recorded
@@ -200,6 +200,8 @@ Feature: Langy's view of a conversation is the recorded conversation itself
     Then the other member's session receives nothing about it
     And their catch-up fetch for it is refused with a clear reason
 
+  # ADR-232 decision 12 (Decided) removes shared chats once a second product owner confirms it;
+  # the replacement is under @pending-signoff in team-conversation.feature.
   @integration
   Scenario: A shared conversation updates every member watching it
     Given the conversation is shared with the project

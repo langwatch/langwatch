@@ -1,5 +1,5 @@
 import { TupleParam } from "@clickhouse/client";
-import type { IdBoundOptions } from "@langwatch/clickhouse-client";
+import type { ClickHouseQueryClient, IdBoundOptions } from "@langwatch/clickhouse-client";
 import type {
   ExperimentRun,
   ExperimentRunAggregate,
@@ -20,8 +20,15 @@ import { nowInstant, toEpochMs } from "@langwatch/time";
 import type { z } from "zod";
 
 import { deriveRunCompleteness } from "../../rules/experiment-run-completeness.rules.ts";
+import {
+  COMPARISON_INPUT_FIELDS,
+  type ExperimentRunCell,
+} from "../../rules/experiment-run-erasure.rules.ts";
 import { OCCURRED_AT_BUFFER_MS } from "../../rules/experiment-run-occurred-at.rules.ts";
-import { runTargetFromStored } from "../../rules/experiment-run-stored-target.rules.ts";
+import {
+  runTargetFromStored,
+  storedRunRepeatOf,
+} from "../../rules/experiment-run-stored-target.rules.ts";
 import { ExperimentRunRepository } from "../experiment-run.repository.ts";
 import type { ExperimentWorkflowVersionRepository } from "../experiment-workflow-version.repository.ts";
 import {
@@ -42,6 +49,8 @@ type ExperimentClickHouseClient = {
 
 type ClickHouseExperimentRunRepositoryOptions = {
   workflowVersions: ExperimentWorkflowVersionRepository;
+  /** The routed client a GDPR erase deletes through (ADR-217); absent, an erase throws. */
+  erasureClient?: ClickHouseQueryClient;
   resolveClient: (projectId: string) => Promise<ExperimentClickHouseClient | null>;
   tupleParam: (values: string[]) => unknown;
   telemetry: {
@@ -153,6 +162,9 @@ const runKey = (experimentId: string, runId: string): string => `${experimentId}
  */
 export const RUN_PAIRS_PER_ENRICHMENT_QUERY = 500;
 
+/** Cells per verdict delete: their keys travel as one query parameter, under its 128 KiB. */
+const CELLS_PER_ERASE = 500;
+
 export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
   /** The `(experiment, run)` pair a keyset query binds as one ClickHouse tuple parameter. */
   static tupleParam(values: string[]): unknown {
@@ -178,6 +190,89 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
 
   private constructor(private readonly options: ClickHouseExperimentRunRepositoryOptions) {
     super();
+  }
+
+  async findCellsOfTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<ExperimentRunCell[]> {
+    if (traceIds.length === 0) return [];
+    const { rows } = await this.erasureClient().query<ExperimentRunCell>({
+      tenantId,
+      table: "experiment_run_items",
+      kind: "read",
+      sql: `
+        SELECT DISTINCT ExperimentId AS experimentId, RunId AS runId, RowIndex AS index,
+          TargetId AS targetId
+        FROM experiment_run_items
+        WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}
+      `,
+      params: { tenantId, traceIds: [...traceIds] },
+    });
+    return rows;
+  }
+
+  async eraseVerdicts({
+    tenantId,
+    cells,
+  }: {
+    tenantId: string;
+    cells: readonly ExperimentRunCell[];
+  }): Promise<void> {
+    const clickhouse = this.erasureClient();
+    for (let at = 0; at < cells.length; at += CELLS_PER_ERASE) {
+      const chunk = cells.slice(at, at + CELLS_PER_ERASE);
+      const rowKeys = chunk.map((cell) => [cell.experimentId, cell.runId, cell.index].join("\n"));
+      await clickhouse.command({
+        tenantId,
+        table: "experiment_run_items",
+        kind: "write",
+        sql:
+          "ALTER TABLE experiment_run_items DELETE WHERE TenantId = {tenantId:String} " +
+          "AND RunId IN {runIds:Array(String)} AND ResultType = 'evaluator' " +
+          "AND (concat(ExperimentId, '\\n', RunId, '\\n', toString(RowIndex), '\\n', TargetId) " +
+          "IN {cellKeys:Array(String)} " +
+          "OR (concat(ExperimentId, '\\n', RunId, '\\n', toString(RowIndex)) " +
+          "IN {rowKeys:Array(String)} AND arrayExists(field -> " +
+          "JSONHas(ifNull(EvaluationInputs, ''), field), {comparisonFields:Array(String)})))",
+        params: {
+          tenantId,
+          runIds: [...new Set(chunk.map((cell) => cell.runId))],
+          rowKeys,
+          cellKeys: chunk.map((cell, i) => `${rowKeys[i]}\n${cell.targetId}`),
+          comparisonFields: [...COMPARISON_INPUT_FIELDS],
+        },
+        settings: { mutations_sync: 2 },
+      });
+    }
+  }
+
+  async eraseTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<void> {
+    if (traceIds.length === 0) return;
+    await this.erasureClient().command({
+      tenantId,
+      table: "experiment_run_items",
+      kind: "write",
+      sql: "ALTER TABLE experiment_run_items DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+      params: { tenantId, traceIds: [...traceIds] },
+      settings: { mutations_sync: 2 },
+    });
+  }
+
+  private erasureClient(): ClickHouseQueryClient {
+    const clickhouse = this.options.erasureClient;
+    if (!clickhouse)
+      throw new Error("The experiment run repository was built without its routed client");
+    return clickhouse;
   }
 
   async findAll(input: ExperimentRunListInput): Promise<Record<string, ExperimentRun[]>> {
@@ -672,6 +767,7 @@ function mapRun({
     progress: row.Progress,
     total: row.Total,
     ...recordedConcurrencyOf(row),
+    ...recordedRepeatOf(row.Targets),
     targets: parseTargets(row.Targets),
     summary: {
       datasetCost: costs?.datasetCost ?? undefined,
@@ -698,6 +794,7 @@ function mapRunWithItems(run: RunRow, items: ItemRow[], projectId: string): Expe
     progress: run.Progress,
     total: run.Total,
     ...recordedConcurrencyOf(run),
+    ...recordedRepeatOf(run.Targets),
     targets,
     dataset,
     evaluations,
@@ -716,6 +813,17 @@ function recordedConcurrencyOf(run: RunRow): { concurrency: number | null } {
   return {
     concurrency: concurrency === null || concurrency === undefined ? null : Number(concurrency),
   };
+}
+
+/** How many times the run repeated every dataset row, read from its stored targets. */
+function recordedRepeatOf(targetsJson: string): { repeat: number | null } {
+  let repeat = 1;
+  try {
+    repeat = storedRunRepeatOf(JSON.parse(targetsJson));
+  } catch {
+    // unreadable targets record no repeat
+  }
+  return { repeat: repeat > 1 ? repeat : null };
 }
 
 /** The counts the run reported, unknown where it reported none; ClickHouse may answer a string. */

@@ -6,12 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"go.uber.org/zap"
@@ -137,7 +135,7 @@ var hostedModelCatalogs = map[domain.ProviderID]catalogProbe{
 //     the host itself, so a name that answers with a public address then
 //     a private one (DNS rebinding) would otherwise slip past it.
 func newModelsDiscoveryClient(policy customerEndpointPolicy) *http.Client {
-	dialer := policyDialer(policy, modelsDiscoveryTimeout)
+	dialer := policy.egress.Dialer(modelsDiscoveryTimeout)
 	return &http.Client{
 		Timeout:   modelsDiscoveryTimeout,
 		Transport: &http.Transport{DialContext: dialer.DialContext},
@@ -145,52 +143,6 @@ func newModelsDiscoveryClient(policy customerEndpointPolicy) *http.Client {
 			return http.ErrUseLastResponse
 		},
 	}
-}
-
-// policyDialer builds a dialer that re-checks every resolved address against
-// the endpoint policy immediately before connecting. Shared by the direct
-// HTTP lanes that carry a customer credential to a customer-configured host:
-// catalog discovery and the realtime session mint.
-func policyDialer(policy customerEndpointPolicy, timeout time.Duration) endpointPolicyDialer {
-	return endpointPolicyDialer{dialer: &net.Dialer{
-		Timeout:   timeout,
-		KeepAlive: 30 * time.Second,
-		ControlContext: func(ctx context.Context, _, address string, _ syscall.RawConn) error {
-			dialHost, _ := ctx.Value(dialHostKey{}).(string)
-			return policy.allowsDialAddress(address, dialHost)
-		},
-	}}
-}
-
-// dialHostKey carries the host a dial was asked for (before resolution) to
-// the pre-connect check, so an allowlisted name keeps its exemption there.
-type dialHostKey struct{}
-
-type endpointPolicyDialer struct{ dialer *net.Dialer }
-
-func (d endpointPolicyDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	if host, _, err := net.SplitHostPort(address); err == nil {
-		ctx = context.WithValue(ctx, dialHostKey{}, normalizeEndpointHost(host))
-	}
-	return d.dialer.DialContext(ctx, network, address)
-}
-
-// allowsDialAddress applies the endpoint policy to a resolved "host:port"
-// the dialer is about to connect to. Only an exact ALLOWED_PROXY_HOSTS entry
-// (the dialed IP itself, or the host it was resolved from) is exempt; cloud
-// metadata and link-local stay refused by endpointAddressError either way.
-func (p customerEndpointPolicy) allowsDialAddress(address, dialHost string) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return fmt.Errorf("customer endpoint address is not host:port")
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return fmt.Errorf("customer endpoint did not resolve to an IP address")
-	}
-	_, ipAllowlisted := p.allowedHosts[normalizeEndpointHost(ip.String())]
-	_, hostAllowlisted := p.allowedHosts[dialHost]
-	return endpointAddressError(ip, p.blockLocal, ipAllowlisted || (dialHost != "" && hostAllowlisted))
 }
 
 // discoveredCatalog is one round's answer: the models plus the gaps
@@ -343,6 +295,12 @@ func modelsDiscoveryCacheKey(creds []domain.Credential) string {
 			_, _ = sum.Write([]byte(field))
 			_, _ = sum.Write([]byte{0x1f})
 		}
+		// A binding decides where the probe connects, so a changed binding
+		// must not serve the catalog fetched through the old one.
+		if ep, bound := boundEndpointForCredential(cred); bound {
+			_, _ = sum.Write([]byte(ep.Identity()))
+			_, _ = sum.Write([]byte{0x1f})
+		}
 		for _, id := range deploymentMapModelIDs(cred) {
 			_, _ = sum.Write([]byte(id))
 			_, _ = sum.Write([]byte{0x1f})
@@ -399,10 +357,23 @@ func (r *BifrostRouter) ListModels(ctx context.Context, creds []domain.Credentia
 	return catalog.models, catalog.gaps, nil
 }
 
+// discoveryClientFor is the client a credential's catalog probe uses: the
+// shared discovery client, or for a base URL bound to a private endpoint the
+// binding's own pinned client, which never resolves the hostname (ADR-203).
+func (r *BifrostRouter) discoveryClientFor(cred domain.Credential) *http.Client {
+	if ep, bound := boundEndpointForCredential(cred); bound {
+		return r.privateClients.client(ep)
+	}
+	return r.discoveryHTTP
+}
+
 func (r *BifrostRouter) discoveryCache() *modelsDiscoveryCache {
 	r.discoveryOnce.Do(func() {
 		r.discoveryModels = &modelsDiscoveryCache{}
 		r.discoveryHTTP = newModelsDiscoveryClient(r.endpointPolicy)
+		if r.privateClients == nil {
+			r.privateClients = newPrivateEndpointClients(privateEndpointSeam{})
+		}
 	})
 	return r.discoveryModels
 }
@@ -478,7 +449,7 @@ func (r *BifrostRouter) discoverModels(ctx context.Context, creds []domain.Crede
 				}
 				return
 			}
-			ids, err := fetchUpstreamModels(ctx, r.discoveryHTTP, probe, cred.APIKey)
+			ids, err := fetchUpstreamModels(ctx, r.discoveryClientFor(cred), probe, cred.APIKey)
 			if err != nil {
 				if r.logger != nil {
 					r.logger.Warn("model discovery failed for endpoint, skipping",

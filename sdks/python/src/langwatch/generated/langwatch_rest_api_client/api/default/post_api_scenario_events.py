@@ -13,6 +13,7 @@ from ...models.post_api_scenario_events_body_type_5 import PostApiScenarioEvents
 from ...models.post_api_scenario_events_body_type_6 import PostApiScenarioEventsBodyType6
 from ...models.post_api_scenario_events_body_type_7 import PostApiScenarioEventsBodyType7
 from ...models.post_api_scenario_events_body_type_8 import PostApiScenarioEventsBodyType8
+from ...models.post_api_scenario_events_body_type_9 import PostApiScenarioEventsBodyType9
 from ...models.post_api_scenario_events_response_201 import PostApiScenarioEventsResponse201
 from ...models.post_api_scenario_events_response_400 import PostApiScenarioEventsResponse400
 from ...models.post_api_scenario_events_response_401 import PostApiScenarioEventsResponse401
@@ -31,7 +32,8 @@ def _get_kwargs(
     | PostApiScenarioEventsBodyType5
     | PostApiScenarioEventsBodyType6
     | PostApiScenarioEventsBodyType7
-    | PostApiScenarioEventsBodyType8,
+    | PostApiScenarioEventsBodyType8
+    | PostApiScenarioEventsBodyType9,
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
 
@@ -55,6 +57,8 @@ def _get_kwargs(
     elif isinstance(body, PostApiScenarioEventsBodyType6):
         _kwargs["json"] = body.to_dict()
     elif isinstance(body, PostApiScenarioEventsBodyType7):
+        _kwargs["json"] = body.to_dict()
+    elif isinstance(body, PostApiScenarioEventsBodyType8):
         _kwargs["json"] = body.to_dict()
     else:
         _kwargs["json"] = body.to_dict()
@@ -137,7 +141,8 @@ def sync_detailed(
     | PostApiScenarioEventsBodyType5
     | PostApiScenarioEventsBodyType6
     | PostApiScenarioEventsBodyType7
-    | PostApiScenarioEventsBodyType8,
+    | PostApiScenarioEventsBodyType8
+    | PostApiScenarioEventsBodyType9,
 ) -> Response[
     PostApiScenarioEventsResponse201
     | PostApiScenarioEventsResponse400
@@ -152,7 +157,7 @@ def sync_detailed(
             PostApiScenarioEventsBodyType2 | PostApiScenarioEventsBodyType3 |
             PostApiScenarioEventsBodyType4 | PostApiScenarioEventsBodyType5 |
             PostApiScenarioEventsBodyType6 | PostApiScenarioEventsBodyType7 |
-            PostApiScenarioEventsBodyType8):
+            PostApiScenarioEventsBodyType8 | PostApiScenarioEventsBodyType9):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -184,7 +189,8 @@ def sync(
     | PostApiScenarioEventsBodyType5
     | PostApiScenarioEventsBodyType6
     | PostApiScenarioEventsBodyType7
-    | PostApiScenarioEventsBodyType8,
+    | PostApiScenarioEventsBodyType8
+    | PostApiScenarioEventsBodyType9,
 ) -> (
     PostApiScenarioEventsResponse201
     | PostApiScenarioEventsResponse400
@@ -200,7 +206,7 @@ def sync(
             PostApiScenarioEventsBodyType2 | PostApiScenarioEventsBodyType3 |
             PostApiScenarioEventsBodyType4 | PostApiScenarioEventsBodyType5 |
             PostApiScenarioEventsBodyType6 | PostApiScenarioEventsBodyType7 |
-            PostApiScenarioEventsBodyType8):
+            PostApiScenarioEventsBodyType8 | PostApiScenarioEventsBodyType9):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -227,7 +233,8 @@ async def asyncio_detailed(
     | PostApiScenarioEventsBodyType5
     | PostApiScenarioEventsBodyType6
     | PostApiScenarioEventsBodyType7
-    | PostApiScenarioEventsBodyType8,
+    | PostApiScenarioEventsBodyType8
+    | PostApiScenarioEventsBodyType9,
 ) -> Response[
     PostApiScenarioEventsResponse201
     | PostApiScenarioEventsResponse400
@@ -242,7 +249,7 @@ async def asyncio_detailed(
             PostApiScenarioEventsBodyType2 | PostApiScenarioEventsBodyType3 |
             PostApiScenarioEventsBodyType4 | PostApiScenarioEventsBodyType5 |
             PostApiScenarioEventsBodyType6 | PostApiScenarioEventsBodyType7 |
-            PostApiScenarioEventsBodyType8):
+            PostApiScenarioEventsBodyType8 | PostApiScenarioEventsBodyType9):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -272,7 +279,8 @@ async def asyncio(
     | PostApiScenarioEventsBodyType5
     | PostApiScenarioEventsBodyType6
     | PostApiScenarioEventsBodyType7
-    | PostApiScenarioEventsBodyType8,
+    | PostApiScenarioEventsBodyType8
+    | PostApiScenarioEventsBodyType9,
 ) -> (
     PostApiScenarioEventsResponse201
     | PostApiScenarioEventsResponse400
@@ -288,7 +296,7 @@ async def asyncio(
             PostApiScenarioEventsBodyType2 | PostApiScenarioEventsBodyType3 |
             PostApiScenarioEventsBodyType4 | PostApiScenarioEventsBodyType5 |
             PostApiScenarioEventsBodyType6 | PostApiScenarioEventsBodyType7 |
-            PostApiScenarioEventsBodyType8):
+            PostApiScenarioEventsBodyType8 | PostApiScenarioEventsBodyType9):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

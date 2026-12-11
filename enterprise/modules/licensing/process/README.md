@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable signed-license capability supplied to process peers.
 
-Peers call these through the token, declared at `../contract/src/licensing.api.ts:77`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/licensing.api.ts:79`; nothing else in this package is public.
 
 #### `resolve`
 
@@ -74,6 +74,14 @@ Whether a signed license on this deployment permits platform single sign-on.
 
 ```typescript
 isPlatformSsoLicensed(): Promise<boolean>;
+```
+
+#### `getPlatformSsoLicence`
+
+The same answer for a rule that refuses when it cannot tell (ADR-221).
+
+```typescript
+getPlatformSsoLicence(): Promise<PlatformSsoLicence>;
 ```
 
 #### `getDomainClaimAuthority`
@@ -143,7 +151,7 @@ registerLegacyLicense(input: { licenseKey: string; organizationId: string; opera
 #### `revokeIssuedLicense`
 
 ```typescript
-revokeIssuedLicense(input: { id: string; operatorId: string; reason: string; }): Promise<IssuedLicenseView>;
+revokeIssuedLicense(input: { id: string; operatorId: string; reason: string; unusedOnly?: boolean; }): Promise<IssuedLicenseView>;
 ```
 
 #### `reissueLicense`
@@ -151,7 +159,7 @@ revokeIssuedLicense(input: { id: string; operatorId: string; reason: string; }):
 Signs a replacement for a license, held until the install presents it.
 
 ```typescript
-reissueLicense(input: { id: string; maxMembers?: number; maxMembersLite?: number; maxMessagesPerMonth?: number; /** ISO 8601. The instant the new term ends. */ expiresAt: string; operatorId: string; }): Promise<SignedIssuedLicense>;
+reissueLicense(input: { id: string; maxMembers?: number; maxMembersLite?: number; maxMembersDeveloper?: number; maxMessagesPerMonth?: number; /** ISO 8601. The instant the new term ends. */ expiresAt: string; operatorId: string; }): Promise<SignedIssuedLicense>;
 ```
 
 #### `changeLicenseSeats`
@@ -182,6 +190,14 @@ linkLicenseToOrganization(input: { id: string; organizationId: string; operatorI
 
 ```typescript
 getIssuedLicense(input: { id: string }): Promise<IssuedLicenseView>;
+```
+
+#### `getIssuedLicenseChain`
+
+The reissue chain the license belongs to, the newest first.
+
+```typescript
+getIssuedLicenseChain(input: { id: string }): Promise<IssuedLicenseChain>;
 ```
 
 #### `listIssuedLicenses`
@@ -370,6 +386,14 @@ Full member seats an organization uses now: active members and live invitations.
 
 ```typescript
 countFullSeatsInUse(input: { organizationId: string }): Promise<number>;
+```
+
+#### `countDevelopersInUse`
+
+Developer seats an organization uses now: Developer members and live invitations.
+
+```typescript
+countDevelopersInUse(input: { organizationId: string }): Promise<number>;
 ```
 
 #### `getConnectedSeats`
@@ -682,7 +706,7 @@ type Output = z.infer<typeof licenseStatusSchema>; // ../contract/src/license.ts
 // license.getSsoGateStatus
 // Input: inline, ../contract/src/licensing.trpc.ts:36
 type Input = Record<string, unknown>;
-// Output: ssoGateStatusSchema, ../contract/src/license.ts:292
+// Output: ssoGateStatusSchema, ../contract/src/license.ts:296
 interface Output {
   configuredProvider: string | null;
   licensed: boolean;
@@ -695,7 +719,7 @@ interface Input {
   organizationId: string;
   licenseKey: string;
 }
-type Output = z.infer<typeof licenseUploadedSchema>; // ../contract/src/license.ts:306
+type Output = z.infer<typeof licenseUploadedSchema>; // ../contract/src/license.ts:310
 
 // license.activate
 // Input: inline, ../contract/src/licensing.trpc.ts:45
@@ -703,11 +727,11 @@ interface Input {
   organizationId: string;
   code: string;
 }
-type Output = z.infer<typeof licenseUploadedSchema>; // ../contract/src/license.ts:306
+type Output = z.infer<typeof licenseUploadedSchema>; // ../contract/src/license.ts:310
 
 // license.remove
 type Input = z.infer<typeof licenseOrganizationQuerySchema>; // ../contract/src/licensing.trpc.ts:24
-// Output: licenseRemovedSchema, ../contract/src/license.ts:313
+// Output: licenseRemovedSchema, ../contract/src/license.ts:317
 interface Output {
   success: true;
   removed: true;
@@ -776,9 +800,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                 | Declared at                              |
 | ------ | -------------------------------- | ------------------------------------ | ---------------------------------------- |
-| secret | `instanceLicenseKey`             | `LANGWATCH_LICENSE_KEY`              | `src/app/licensing.app.ts:178`           |
-| secret | `licensePrivateKey`              | `LANGWATCH_LICENSE_PRIVATE_KEY`      | `src/app/licensing.app.ts:179`           |
-| secret | `upgradeDiagnosticsSlackWebhook` | `SLACK_CHANNEL_UPGRADE_DIAGNOSTICS`  | `src/app/licensing.app.ts:180`           |
+| secret | `instanceLicenseKey`             | `LANGWATCH_LICENSE_KEY`              | `src/app/licensing.app.ts:185`           |
+| secret | `licensePrivateKey`              | `LANGWATCH_LICENSE_PRIVATE_KEY`      | `src/app/licensing.app.ts:186`           |
+| secret | `upgradeDiagnosticsSlackWebhook` | `SLACK_CHANNEL_UPGRADE_DIAGNOSTICS`  | `src/app/licensing.app.ts:187`           |
 | config | `publicKey`                      | `LANGWATCH_LICENSE_PUBLIC_KEY`       | `../contract/src/licensing.config.ts:46` |
 | config | `connectDisabled`                | `LANGWATCH_CONNECT_DISABLED`         | `../contract/src/licensing.config.ts:54` |
 | config | `connectGatewayEndpoint`         | `LANGWATCH_CONNECT_GATEWAY_ENDPOINT` | `../contract/src/licensing.config.ts:61` |

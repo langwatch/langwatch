@@ -105,6 +105,9 @@ class MemoryExperimentRepository implements ExperimentRepository {
   countUsage(): never {
     throw new Error("unused");
   }
+  findKinds(): never {
+    throw new Error("unused");
+  }
   async findLatest(input: { projectId: string }) {
     return (await this.findAll(input)).at(-1) ?? null;
   }
@@ -294,6 +297,11 @@ class MemoryExperimentRepository implements ExperimentRepository {
 
 class MemoryExperimentRunRepository extends ExperimentRunRepository {
   values: Record<string, ExperimentRun[]> = {};
+  async findCellsOfTraces() {
+    return [];
+  }
+  async eraseVerdicts() {}
+  async eraseTraces() {}
   async findAll() {
     return this.values;
   }

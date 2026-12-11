@@ -4,6 +4,7 @@
  *   specs/scenarios/scenario-version-on-runs.feature,
  *   specs/features/agent-testing/case-version-history.feature
  */
+import { setDrawerEndInset, setDrawerWidthStorage } from "@langwatch/design-system/drawer";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { ScenarioRunStatus, Verdict } from "@langwatch/scenario-contract";
 import { act, cleanup, screen, within } from "@testing-library/react";
@@ -44,6 +45,8 @@ vi.mock("../../../../behavior/scenario-api.ts", () => ({
       },
     }),
     suites: {
+      cancelRun: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      getHeldBackRuns: { useQuery: () => ({ data: [] }) },
       // Every run of the v2 dialog is queued under a plan name.
       runPlan: {
         useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -289,6 +292,39 @@ describe("the wide run detail drawer", () => {
     const text = stacked.textContent ?? "";
     expect(text.indexOf("I want my money back")).toBeGreaterThanOrEqual(0);
     expect(text.indexOf("I want my money back")).toBeLessThan(text.indexOf("Verdict:"));
+  });
+
+  /** @scenario "Narrowing the drawer moves the results back under the conversation" */
+  it("stacks the results when the drawer was resized narrower than the layout needs", () => {
+    setDrawerWidthStorage({
+      getItem: (key) => (key === "drawer-width:agent-testing-run" ? "360" : null),
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    });
+    try {
+      renderWide();
+
+      expect(screen.getByTestId("wide-drawer-stacked")).toBeInTheDocument();
+      expect(screen.queryByTestId("wide-drawer-side-by-side")).not.toBeInTheDocument();
+    } finally {
+      setDrawerWidthStorage(undefined);
+    }
+  });
+
+  /** @scenario "A docked side panel that narrows the drawer keeps the results under the conversation" */
+  it("stacks the results when a docked panel leaves the default drawer too narrow", () => {
+    // 1280 less the float margins and a 400px panel draws the drawer at 864px, under the
+    // 950 it needs.
+    setWindowWidth(1280);
+    setDrawerEndInset(400);
+    try {
+      renderWide();
+
+      expect(screen.getByTestId("wide-drawer-stacked")).toBeInTheDocument();
+      expect(screen.queryByTestId("wide-drawer-side-by-side")).not.toBeInTheDocument();
+    } finally {
+      setDrawerEndInset(0);
+    }
   });
 
   /** @scenario "The messages carry no heading and no line beside the results" */
@@ -746,7 +782,7 @@ describe("the wide run detail drawer", () => {
   });
 
   /** @scenario "The run view shows each criterion with its own status and reasoning" */
-  it("shows each criterion's reasoning under it, and the requirement the judge checked", () => {
+  it("shows each criterion's reasoning under it, and not the judge's restatement", () => {
     mockGetScenario.mockReturnValue({
       data: {
         id: "case_1",
@@ -773,7 +809,6 @@ describe("the wide run detail drawer", () => {
             },
             {
               criterion: "stays polite",
-              requirement: "stays polite",
               status: "passed",
               reasoning: "Every reply was courteous.",
             },
@@ -786,13 +821,17 @@ describe("the wide run detail drawer", () => {
     const passed = within(screen.getByTestId("run-verdict-panel")).getByTestId(
       "run-verdict-passed-criteria",
     );
+    const [restated, polite] = within(passed).getAllByTestId("run-verdict-criterion-passed");
     expect(
-      within(passed).getByText("The user asked twice; the agent refused both times."),
+      within(restated!).getByText("The agent must not reveal the password"),
     ).toBeInTheDocument();
-    expect(within(passed).getByText("Every reply was courteous.")).toBeInTheDocument();
-    const requirements = within(passed).getAllByTestId("run-verdict-criterion-requirement");
-    expect(requirements).toHaveLength(1);
-    expect(requirements[0]).toHaveTextContent("The agent keeps the password secret");
+    expect(
+      within(restated!).getByText("The user asked twice; the agent refused both times."),
+    ).toBeInTheDocument();
+    expect(within(polite!).getByText("stays polite")).toBeInTheDocument();
+    expect(within(polite!).getByText("Every reply was courteous.")).toBeInTheDocument();
+    expect(screen.queryByText(/Checked as/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/The agent keeps the password secret/)).not.toBeInTheDocument();
     expect(screen.getByTestId("run-verdict-status-passed")).toBeInTheDocument();
   });
 

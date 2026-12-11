@@ -16,9 +16,12 @@ type ScriptKey struct{ Package, Script string }
 // Weigh turns the measurements of several runs into one weight per script:
 // the median of its measured seconds. A replay from the Nx cache counts only
 // when no run executed that script for real. A script no run executed keeps its
-// `previous` (committed) weight if its package was measured in some run. Only
-// scripts the package still `defined` are returned, measured or committed: a
-// renamed or removed one must not live on in the file.
+// `previous` (committed) weight if its package was measured in some run, even
+// when the older runs Collect looked through only replayed it too: a pull
+// request that changes it runs it for real. Once any run executes it, its
+// measured seconds count instead and the weight can drop. Only scripts the
+// package still `defined` are returned, measured or committed: a renamed or
+// removed one must not live on in the file.
 func Weigh(runs [][]Measurement, previous map[ScriptKey]float64, defined func(ScriptKey) bool) map[ScriptKey]float64 {
 	ran, replayed := byScript(runs)
 	measured := map[string]bool{}
@@ -92,6 +95,14 @@ func median(values []float64) float64 {
 // small contract packages measure, so listing them would only lengthen the file.
 const MinListedSeconds = 10
 
+func joinIDs(runIDs []int64) string {
+	ids := make([]string, len(runIDs))
+	for i, id := range runIDs {
+		ids[i] = fmt.Sprint(id)
+	}
+	return strings.Join(ids, ", ")
+}
+
 const fileHeader = `# How long each workspace package's suites take in the package-suites job, in
 # seconds, so ` + "`.github/scripts/run-package-suites.ts`" + ` can split them over the
 # shards by weight instead of by count. One script per line: ` + "`<package>  <script>  <seconds>`" + `.
@@ -113,13 +124,12 @@ const fileHeader = `# How long each workspace package's suites take in the packa
 // Render writes the weights file: the header naming the runs it was measured
 // from, then one line per script of at least MinListedSeconds, heaviest first,
 // ties by package then script.
-func Render(weights map[ScriptKey]float64, runIDs []int64) string {
-	ids := make([]string, len(runIDs))
-	for i, id := range runIDs {
-		ids[i] = fmt.Sprint(id)
-	}
+func Render(weights map[ScriptKey]float64, runIDs, olderIDs []int64) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, fileHeader, MinListedSeconds, strings.Join(ids, ", "))
+	fmt.Fprintf(&out, fileHeader, MinListedSeconds, joinIDs(runIDs))
+	if len(olderIDs) > 0 {
+		fmt.Fprintf(&out, "# Scripts those runs only replayed from the cache are measured in runs %s.\n", joinIDs(olderIDs))
+	}
 	out.WriteString("\n")
 	keys := make([]ScriptKey, 0, len(weights))
 	for key, seconds := range weights {

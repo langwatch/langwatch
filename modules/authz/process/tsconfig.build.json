@@ -8,7 +8,11 @@
       "@langwatch/authz-process": ["./src/index.ts"]
     }
   },
-  "files": ["./src/index.ts"],
+  "files": [
+    "./src/index.ts",
+    "./src/__tests__/testing.ts",
+    "./src/__tests__/support/authz-over-memory.test-fakes.ts"
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [
     "**/__tests__/**",
@@ -64,6 +68,9 @@
     },
     {
       "path": "../../identity/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/eventing/tsconfig.build.json"

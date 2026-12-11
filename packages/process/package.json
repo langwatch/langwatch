@@ -27,6 +27,10 @@
       "types": "./dist/nlp-internal-secret.d.ts",
       "default": "./src/nlp-internal-secret.ts"
     },
+    "./gateway-internal-signature": {
+      "types": "./dist/gateway-internal-signature.d.ts",
+      "default": "./src/gateway-internal-signature.ts"
+    },
     "./backend-host": {
       "types": "./dist/lifecycle/backend-host.d.ts",
       "default": "./src/lifecycle/backend-host.ts"
@@ -34,6 +38,10 @@
     "./liveness-thread": {
       "types": "./dist/lifecycle/liveness-thread.d.ts",
       "default": "./src/lifecycle/liveness-thread.ts"
+    },
+    "./not-handled": {
+      "types": "./dist/lifecycle/not-handled.d.ts",
+      "default": "./src/lifecycle/not-handled.ts"
     },
     "./process-globals": {
       "types": "./dist/process-globals.d.ts",

@@ -1,6 +1,6 @@
 // Command slacknotify posts a CI job's failure on main to Slack, unless that job
 // was already red in the previous finished run: `-job typecheck`, or one post per
-// red leg with `-job-prefix "package-suites (" -fallback-job "package-suites (1/1)"`.
+// red leg with `-job-prefix "package-suites (" -fallback-job "package-suites"`.
 // Env: GITHUB_REPOSITORY, _RUN_ID, _RUN_ATTEMPT, _SHA, _WORKFLOW_REF (-workflow default),
 // GH_TOKEN, COMMIT_*, SLACK_RELEASE_NOTIFICATION_WEBHOOK_URL. Spec: specs/ci/package-suite-integration-lane.feature
 package main

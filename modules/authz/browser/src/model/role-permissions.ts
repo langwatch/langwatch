@@ -121,6 +121,36 @@ const RESOURCE_COPY = {
     blurb: "The controls that run this installation.",
     area: "Platform operations",
   },
+  opsRead: {
+    label: "Staff agent reads",
+    blurb: "The cross-organization reads an approved staff agent may make.",
+    area: "Platform operations",
+  },
+  opsCopy: {
+    label: "Staff organization copy",
+    blurb: "Copying projects from one organization to another by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsSuspend: {
+    label: "Account suspension",
+    blurb: "Suspending abusive accounts in one step, by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsBanDomain: {
+    label: "Sign-up domain bans",
+    blurb: "Banning sign-up email domains, by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsFeatureFlag: {
+    label: "Feature flag rules",
+    blurb: "Setting one feature flag for named organizations, by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsPlusDomain: {
+    label: "Plus-address sign-up domains",
+    blurb: "Changing which domains allow plus-address sign-ups, by an approved staff agent.",
+    area: "Platform operations",
+  },
   auditLog: {
     label: "Audit log",
     blurb: "The record of what was done, and by whom.",
@@ -164,6 +194,11 @@ const RESOURCE_COPY = {
   gatewayCacheRules: {
     label: "Cache rules",
     blurb: "Which answers the gateway is allowed to reuse.",
+    area: "AI gateway",
+  },
+  gatewayA2aTargets: {
+    label: "A2A agents",
+    blurb: "The agents the gateway may call for your agents, and the credentials it sends them.",
     area: "AI gateway",
   },
   governance: {
@@ -221,6 +256,11 @@ const RESOURCE_COPY = {
     blurb: "The in-product assistant and its conversations.",
     area: "Building",
   },
+  braids: {
+    label: "Braids",
+    blurb: "Create, change and remove braids, and manage signing keys.",
+    area: "Data and analysis",
+  },
   sso: {
     label: "Single sign-on and directory",
     blurb: "How people sign in, and the directory that provisions them.",
@@ -255,6 +295,17 @@ const RESOURCE_COPY = {
     label: "Feature flag experiments",
     blurb: "Which experiments a project or organization is enrolled in.",
     area: "Organization",
+  },
+  models: {
+    label: "LangWatch models",
+    blurb: "Call LangWatch's own models through the gateway with a LangWatch API key.",
+    area: "AI gateway",
+  },
+  // Never offered or held: a braid's own grant carries it when a trace is read (ADR-201 §3).
+  spans: {
+    label: "Braided spans",
+    blurb: "What a braid shows in a trace. Nobody is granted this; braids carry it themselves.",
+    area: "Data and analysis",
   },
 } as const satisfies Record<AuthzResource, ResourceCopy>;
 
@@ -299,6 +350,7 @@ const ACTION_COPY = {
     blurb: "Move a deploy label to another version, and archive one that carries a label.",
   },
   upgrade: { label: "Upgrade", blurb: "Start a paid plan and pay for it." },
+  call: { label: "Call", blurb: "Send calls to them." },
   viewOtherPersonal: {
     label: "View everyone's personal keys",
     blurb: "See the personal keys other people own.",
@@ -344,6 +396,7 @@ const ACTION_ORDER: readonly Action[] = [
   "attach",
   "detach",
   "viewOtherPersonal",
+  "call",
   "manage",
 ];
 
@@ -410,6 +463,11 @@ export function levelOf({
 export function isReadOnlyResource(resource: OfferedResource): boolean {
   const actions = offeredActions(resource);
   return actions.length === 1 && actions[0] === "view";
+}
+
+/** False for a resource with no `view` to hold, so the picker offers no "Read" level for it. */
+export function offersReadLevel(resource: OfferedResource): boolean {
+  return readLevelPermissions(resource).length > 0;
 }
 
 /** Full access covers every action on its resource; changing what you cannot see is incoherent. */

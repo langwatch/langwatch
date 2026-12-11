@@ -4,6 +4,7 @@
  * what the query stores, else application. Only the sandboxed frame is stood in for, since jsdom
  * cannot run it.
  * @see modules/dashboard/specs/dashboards-v2.feature AC200
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import type { DashboardWidgetSource } from "@langwatch/analytics-contract/dashboard-widget-definition";
@@ -143,9 +144,15 @@ const READABLE_PROJECTS = [
  * One stored board with its widgets, and a query door that answers no rows; calls are kept.
  * `dashboardWidgets.update` stores the widget it is sent, as the server does.
  */
-function boardServer({ widgets = [WIDGET] }: { widgets?: readonly (typeof WIDGET)[] } = {}) {
+function boardServer({
+  widgets = [WIDGET],
+  dataFrom,
+}: {
+  widgets?: readonly (typeof WIDGET)[];
+  dataFrom?: { kind: "project"; projectId: string };
+} = {}) {
   const calls: UiProcedureCall[] = [];
-  const stored = { ...BOARD };
+  const stored = { ...BOARD, ...(dataFrom ? { dataFrom } : {}) };
   const storedWidgets = widgets.map((widget) => structuredClone(widget));
   const answer = (call: UiProcedureCall): Promise<unknown> => {
     calls.push(call);
@@ -330,14 +337,19 @@ function openBoard({
   permissions = MEMBER,
   widgets,
   query = {},
+  dataFrom,
 }: {
   isPersonal?: boolean;
   permissions?: readonly string[];
   widgets?: readonly (typeof WIDGET)[];
   /** The board's address, such as its range and grain. */
   query?: Readonly<Record<string, string>>;
+  dataFrom?: { kind: "project"; projectId: string };
 } = {}) {
-  const server = boardServer(widgets ? { widgets } : {});
+  const server = boardServer({
+    ...(widgets ? { widgets } : {}),
+    ...(dataFrom ? { dataFrom } : {}),
+  });
   const host = new AddressedHost({
     flags: FLAGS,
     permissions,
@@ -408,16 +420,17 @@ describe("given a stored widget whose query stores no sources", () => {
   });
 
   /** @scenario "AC200 Sources: each query shows its sources as pills, and the card names them" */
-  it("shows the sources row under Parameters with a built-in badge, and the card's line", async () => {
+  /** @scenario "AC240 Card sources line: a widget counting only the default application source shows no sources line" */
+  it("shows the sources row under Parameters with a built-in badge, and no default line on the card", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     openBoard();
     await screen.findByTestId("sandboxed-frame");
 
-    const footer = screen.getByTestId("widget-card-footer");
+    const footer = screen.queryByTestId("widget-card-footer");
     const drawer = await openEditor(user);
     const row = within(drawer).getByTestId("query-sources");
 
-    expect(footer.textContent).toBe("Sources: application · Project: Test Project");
+    expect(footer).toBeNull();
     expect(within(drawer).getByText("Parameters")).toBeTruthy();
     expect(within(drawer).queryByText(/declared by you/)).toBeNull();
     expect(within(drawer).queryByText("No parameters declared yet.")).toBeNull();
@@ -500,15 +513,14 @@ describe("given a member changes a query's sources in the editor", () => {
     expect(preview).toBe("No sources picked");
     expect(server.updates()[0]?.queries[0]?.sources).toEqual([]);
     await vi.waitFor(() => expect(screen.getByTestId("no-sources-picked")).toBeTruthy());
-    expect(screen.getByTestId("widget-card-footer").textContent).toBe(
-      "No sources picked · Project: Test Project",
-    );
+    expect(screen.getByTestId("widget-card-footer").textContent).toBe("Pick at least one source.");
     expect(screen.queryByTestId("sandboxed-frame")).toBeNull();
   });
 });
 
 describe("given a member saves only a query's sources and presses Undo", () => {
   /** @scenario "AC200k Sources: Undo puts a query's sources back, including back to none" */
+  /** @scenario "AC240c Card sources line: a widget counting more or other sources than the default names them" */
   it("clears a list the query did not store, so it counts application again", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     const server = openBoard();
@@ -517,16 +529,17 @@ describe("given a member saves only a query's sources and presses Undo", () => {
     await addSource(user, drawer, "langy");
     await save(user, drawer);
     await vi.waitFor(() => expect(server.updates()).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("widget-card-footer").textContent).toBe(
+        "Counts: your app and Langy",
+      ),
+    );
 
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await vi.waitFor(() => expect(server.updates()).toHaveLength(2));
 
     expect(server.updates()[1]?.queries[0]?.sources).toBeNull();
-    await vi.waitFor(() =>
-      expect(screen.getByTestId("widget-card-footer").textContent).toBe(
-        "Sources: application · Project: Test Project",
-      ),
-    );
+    await vi.waitFor(() => expect(screen.queryByTestId("widget-card-footer")).toBeNull());
   });
 
   /** @scenario "AC200k Sources: Undo puts a query's sources back, including back to none" */
@@ -549,17 +562,19 @@ describe("given a member saves only a query's sources and presses Undo", () => {
 
 describe("given a member who may not edit the board", () => {
   /** @scenario "AC200d Sources: only a member who can edit the board changes them" */
-  it("shows the card's sources line and no way into the editor", async () => {
+  it("shows the card's footer and no way into the editor", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    openBoard({ permissions: MEMBER.filter((grant) => grant !== "analytics:update") });
+    const counted = { ...GRAPH.queries[0]!, sources: ["application", "langy"] };
+    openBoard({
+      permissions: MEMBER.filter((grant) => grant !== "analytics:update"),
+      widgets: [{ ...WIDGET, graph: { ...GRAPH, queries: [counted] } }],
+    });
     await screen.findByTestId("sandboxed-frame");
 
     await user.click(await screen.findByRole("button", { name: "Actions for Traces" }));
     await screen.findByRole("menuitem", { name: "Copy widget id" });
 
-    expect(screen.getByTestId("widget-card-footer").textContent).toBe(
-      "Sources: application · Project: Test Project",
-    );
+    expect(screen.getByTestId("widget-card-footer").textContent).toBe("Counts: your app and Langy");
     expect(screen.queryByRole("menuitem", { name: "Edit code" })).toBeNull();
   });
 });
@@ -577,7 +592,7 @@ describe("given a From LangWatch board", () => {
       });
       const widgets = curatedBoardById("release")?.widgets ?? [];
       renderDashboards({ element: <CuratedBoardScreen />, host, answer: server.answer });
-      await screen.findByRole("heading", { name: "Release check" });
+      await screen.findByRole("heading", { name: "Ready to ship?" });
       for (const frame of screen.getAllByTestId("sandboxed-frame")) {
         const widget = widgets.find(
           ({ definition }) => definition.code === frames.get(frame)?.code,
@@ -612,7 +627,7 @@ describe("given a From LangWatch board's widget card", () => {
     });
     const widgets = curatedBoardById("release")?.widgets ?? [];
     renderDashboards({ element: <CuratedBoardScreen />, host, answer: server.answer });
-    await screen.findByRole("heading", { name: "Release check" });
+    await screen.findByRole("heading", { name: "Ready to ship?" });
     const frame = screen.getAllByTestId("sandboxed-frame")[0]!;
     const widget = widgets.find(({ definition }) => definition.code === frames.get(frame)?.code)!;
 
@@ -801,6 +816,19 @@ describe("given a member who reads Alpha and Beta and not Gamma", () => {
     expect(again).toEqual(["Test Project", "Alpha"]);
   });
 
+  /** @scenario "A widget can narrow inside Data from, never reach past it" */
+  it("names the board's Data from, not the project in view, while none is picked", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    openBoard({ dataFrom: { kind: "project", projectId: "proj-a" } });
+    await screen.findByTestId("sandboxed-frame");
+    const drawer = await openEditor(user);
+
+    await vi.waitFor(() =>
+      expect(projectsRow(drawer).textContent).toContain("Alpha (the board's Data from)"),
+    );
+    expect(projectsRow(drawer).textContent).not.toContain("Test Project");
+  });
+
   /** @scenario "AC208b Project: an editor sees the hidden project as a count and removes it by position" */
   it("shows the hidden project as a count and drops it by position, nothing else", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -857,11 +885,35 @@ describe("given a member changes a query's projects in the editor", () => {
 
 describe("given a card whose query names projects", () => {
   /** @scenario "AC206 Project: a card reads the board's project unless its query names others" */
-  it("names the board's project while the query stores none", async () => {
+  /** @scenario "A board in a project's own Dashboards names only other projects on its cards" */
+  it("names no project while the query stores none", async () => {
     openBoard();
     await screen.findByTestId("sandboxed-frame");
 
-    expect(screen.getByTestId("widget-card-footer").textContent).toContain("Project: Test Project");
+    expect(screen.queryByTestId("widget-card-footer")).toBeNull();
+  });
+
+  /** @scenario "A widget's card names its projects only where they differ from the board's" */
+  it("names no project for a query storing the board's project alone", async () => {
+    const own = { ...GRAPH.queries[0]!, projects: [HOME_BOARD.projectId] };
+    openBoard({ widgets: [{ ...WIDGET, graph: { ...GRAPH, queries: [own] } }] });
+    await screen.findByTestId("sandboxed-frame");
+
+    expect(screen.queryByTestId("widget-card-footer")).toBeNull();
+  });
+
+  /**
+   * @scenario "A widget's card names its projects only where they differ from the board's"
+   * @scenario "A board in a project's own Dashboards names only other projects on its cards"
+   */
+  it("names another project a query stores", async () => {
+    const other = { ...GRAPH.queries[0]!, projects: ["proj-a"] };
+    openBoard({ widgets: [{ ...WIDGET, graph: { ...GRAPH, queries: [other] } }] });
+    await screen.findByTestId("sandboxed-frame");
+
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("widget-card-footer").textContent).toBe("Project: Alpha"),
+    );
   });
 
   /** @scenario "AC207b Project: a query saved with picked projects reads only those projects, in the order picked" */

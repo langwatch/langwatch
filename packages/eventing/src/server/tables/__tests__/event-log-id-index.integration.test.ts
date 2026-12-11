@@ -12,7 +12,6 @@ import { resolve } from "node:path";
 import {
   ClickHouseQueryClient,
   fillOwnerIdIndexes,
-  type QueryDriver,
   type QueryRequest,
   TenantGuard,
 } from "@langwatch/clickhouse-client";
@@ -24,9 +23,11 @@ import { nowInstant } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { ReplayEvent } from "../../../replay/replayEventSource.ts";
+import { clickHouseHttpDriver } from "../../__tests__/support/clickhouse-http-driver.ts";
 import { EventingClickHouseEventRepository } from "../../adapters/clickhouse/event-repository.clickhouse.ts";
 import { EventingClickHouseReplayEventSource } from "../../adapters/clickhouse/replay-event-source.clickhouse.ts";
 import type { EventingClickHouseClientResolver } from "../../clickhouse-client-resolver.ts";
+import { createEventingRetentionConfiguration } from "../../eventing-server-runtime.ts";
 import {
   EVENT_LOG_ID_INDEX,
   type EventLogIdIndex,
@@ -53,66 +54,6 @@ let statements: QueryRequest[] = [];
 let clickhouse: ClickHouseQueryClient;
 let sql: (query: string, params?: Record<string, unknown>) => Promise<unknown[]>;
 
-/** The server's HTTP interface, so the suite needs no client package beyond clickhouse-client. */
-function httpDriver(url: string): QueryDriver {
-  const endpoint = new URL(url);
-  const database = endpoint.pathname.replace(/^\//, "") || "default";
-  const authorization = `Basic ${btoa(`${decodeURIComponent(endpoint.username)}:${decodeURIComponent(endpoint.password)}`)}`;
-  const send = async (request: QueryRequest, body: string): Promise<string> => {
-    const search = new URLSearchParams({ database });
-    for (const [name, value] of Object.entries(request.params ?? {})) {
-      search.set(`param_${name}`, httpParam(value));
-    }
-    for (const [name, value] of Object.entries(request.settings ?? {})) {
-      search.set(name, String(value));
-    }
-    const response = await fetch(`${endpoint.origin}/?${search.toString()}`, {
-      method: "POST",
-      headers: { authorization },
-      body,
-    });
-    const text = await response.text();
-    if (!response.ok) throw new Error(text);
-    return text;
-  };
-  return {
-    async execute<Row>(request: QueryRequest) {
-      statements.push(request);
-      const text = await send(request, `${request.sql}\nFORMAT JSONEachRow`);
-      return { rows: rowsOf<Row>(text) };
-    },
-    async insert(request) {
-      const rows = request.rows.map((row) => JSON.stringify(row)).join("\n");
-      await send(
-        { tenantId: request.tenantId, sql: "", settings: request.settings },
-        `INSERT INTO ${request.table} FORMAT JSONEachRow\n${rows}`,
-      );
-    },
-    async command(request) {
-      await send(request, request.sql);
-    },
-  };
-}
-
-/** JSONEachRow lines, typed by the caller as the vendor client's `json<Row>()` is. */
-function rowsOf<Row>(text: string): Row[] {
-  return text
-    .split("\n")
-    .filter((line) => line.trim().length > 0)
-    .map((line) => JSON.parse(line));
-}
-
-/** One HTTP query parameter: arrays as ClickHouse literals, everything else as text. */
-function httpParam(value: unknown): string {
-  if (!Array.isArray(value)) return String(value);
-  const quoted = value.map((each) =>
-    typeof each === "number"
-      ? String(each)
-      : `'${String(each).replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`,
-  );
-  return `[${quoted.join(",")}]`;
-}
-
 /** Active `event_log` parts in the weekly partitions these occurred times fall in, any tenant's. */
 async function activeParts(occurredAtMs: readonly number[]): Promise<number> {
   const [row] = await sql(
@@ -129,22 +70,28 @@ function eventRow({
   aggregateId,
   occurredAtMs,
   index,
+  aggregateType = "thing",
+  payload = {},
+  receivedAtMs = todayMs + index,
 }: {
   aggregateId: string;
   occurredAtMs: number;
   index: number;
+  aggregateType?: string;
+  payload?: Record<string, unknown>;
+  receivedAtMs?: number;
 }) {
   const eventId = `${aggregateId}-${index}`;
   return {
     TenantId: tenantId,
     IdempotencyKey: eventId,
-    AggregateType: "thing",
+    AggregateType: aggregateType,
     AggregateId: aggregateId,
     EventId: eventId,
     EventType: EVENT_TYPE,
     EventVersion: "2026-10-11",
-    EventTimestamp: todayMs + index,
-    EventPayload: "{}",
+    EventTimestamp: receivedAtMs,
+    EventPayload: JSON.stringify(payload),
     EventOccurredAt: occurredAtMs,
     _retention_days: 0,
   };
@@ -164,6 +111,23 @@ const index = (): EventLogIdIndex => ({
   readiness: { isReady: () => true },
 });
 
+/** The eventing client over the routed member, so a read passes its tenant and cold-scan guards. */
+const resolveClient: EventingClickHouseClientResolver = async (tenant) => ({
+  query: async (request) => ({
+    json: async <Row>() =>
+      (
+        await clickhouse.query<Row>({
+          tenantId: tenant,
+          sql: request.query,
+          ...(request.query_params === undefined ? {} : { params: request.query_params }),
+          ...(request.tenantIds === undefined ? {} : { tenantIds: request.tenantIds }),
+          ...(request.SKIP_COLD_SCAN_CHECK === true ? { SKIP_COLD_SCAN_CHECK: true } : {}),
+        })
+      ).rows,
+  }),
+  insert: async () => undefined,
+});
+
 beforeAll(async () => {
   const [endpoint] = await startTestClickHouseEndpoints({
     suite: "eventing-event-log-id-index",
@@ -171,7 +135,10 @@ beforeAll(async () => {
     environment: process.env,
   });
   if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned for the suite");
-  const driver = httpDriver(endpoint.url);
+  const driver = clickHouseHttpDriver({
+    url: endpoint.url,
+    onExecute: (request) => statements.push(request),
+  });
   sql = async (query, params) =>
     (await driver.execute<unknown>({ tenantId, sql: query, params })).rows;
   clickhouse = new ClickHouseQueryClient({ tenantGuard: new TenantGuard(), driver });
@@ -265,8 +232,10 @@ describe("the event log's aggregate index", () => {
 
       expect(occurredAtBounds).toEqual({ minMs: daysAgo(365), maxMs: daysAgo(351) });
       expect(applied).toHaveLength(4);
-      const [bounded] = statements;
-      if (bounded === undefined) throw new Error("the replay sent no read");
+      const bounded = statements.find((statement) =>
+        statement.sql.includes("ORDER BY AggregateId"),
+      );
+      if (bounded === undefined) throw new Error("the replay sent no event read");
       const unbounded = {
         ...bounded,
         sql: bounded.sql.replace(/AND \(\s*EventOccurredAt = 0[\s\S]*?\)\s*\)/, ""),
@@ -282,20 +251,6 @@ describe("the event log's aggregate index", () => {
 
     /** @scenario "replaying an aggregate reads only the weeks its events span" */
     it("bounds a fold's read below by the aggregate's first week", async () => {
-      const resolveClient: EventingClickHouseClientResolver = async (tenant) => ({
-        query: async (request) => ({
-          json: async <Row>() =>
-            (
-              await clickhouse.query<Row>({
-                tenantId: tenant,
-                sql: request.query,
-                ...(request.query_params === undefined ? {} : { params: request.query_params }),
-                ...(request.SKIP_COLD_SCAN_CHECK === true ? { SKIP_COLD_SCAN_CHECK: true } : {}),
-              })
-            ).rows,
-        }),
-        insert: async () => undefined,
-      });
       const repository = EventingClickHouseEventRepository.createForEventReads({
         resolveClient,
         eventLogIndex: index(),
@@ -313,21 +268,6 @@ describe("the event log's aggregate index", () => {
     });
 
     it("bounds a read of many aggregates below by the earliest of their first weeks", async () => {
-      const resolveClient: EventingClickHouseClientResolver = async (tenant) => ({
-        query: async (request) => ({
-          json: async <Row>() =>
-            (
-              await clickhouse.query<Row>({
-                tenantId: tenant,
-                sql: request.query,
-                ...(request.query_params === undefined ? {} : { params: request.query_params }),
-                ...(request.tenantIds === undefined ? {} : { tenantIds: request.tenantIds }),
-                ...(request.SKIP_COLD_SCAN_CHECK === true ? { SKIP_COLD_SCAN_CHECK: true } : {}),
-              })
-            ).rows,
-        }),
-        insert: async () => undefined,
-      });
       const repository = EventingClickHouseEventRepository.createForEventReads({
         resolveClient,
         eventLogIndex: index(),
@@ -344,6 +284,72 @@ describe("the event log's aggregate index", () => {
       expect(records).toHaveLength(7);
       const read = statements.find((each) => each.sql.includes("FROM event_log\n"));
       expect(read?.params).toMatchObject({ occurredAtFromMs: daysAgo(365) });
+    });
+  });
+
+  describe("given a tenant's aggregates of one type, found by the trace their events name", () => {
+    /**
+     * @scenario "A find by trace on ClickHouse starts at the tenant's earliest event of that type"
+     * @scenario "A find by trace on ClickHouse reads no event received before the caller's floor"
+     */
+    it("starts at the index's earliest time, and finds a backdated event received after the floor", async () => {
+      const traced = { aggregateType: "traced-thing", payload: { traceId: "trace-1" } };
+      await clickhouse.insert({
+        tenantId,
+        table: "event_log",
+        rows: [
+          // Both occurred 40 days ago, but only one was received then.
+          eventRow({
+            ...traced,
+            aggregateId: "old",
+            occurredAtMs: daysAgo(40),
+            receivedAtMs: daysAgo(40),
+            index: 0,
+          }),
+          eventRow({
+            ...traced,
+            aggregateId: "backdated",
+            occurredAtMs: daysAgo(40),
+            receivedAtMs: daysAgo(5),
+            index: 0,
+          }),
+          eventRow({ ...traced, aggregateId: "undated", occurredAtMs: 0, index: 0 }),
+          eventRow({
+            aggregateType: "traced-thing",
+            aggregateId: "other-trace",
+            occurredAtMs: daysAgo(10),
+            index: 0,
+            payload: { traceId: "trace-2" },
+          }),
+        ],
+      });
+      const repository = EventingClickHouseEventRepository.create({
+        resolveClient,
+        retention: createEventingRetentionConfiguration({ defaultRetentionDays: 49 }),
+        eventLogIndex: index(),
+      });
+
+      const find = async (receivedAtFromMs?: number) => {
+        statements = [];
+        const found = await repository.findAggregateIdsOfTraces({
+          tenantId,
+          aggregateType: "traced-thing",
+          traceIdPath: ["traceId"],
+          traceIds: ["trace-1"],
+          receivedAtFromMs,
+        });
+        const read = statements.find((each) => each.sql.includes("FROM event_log\n"));
+        return { found, fromMs: read?.params?.occurredAtFromMs };
+      };
+
+      const everything = { found: ["backdated", "old", "undated"], fromMs: daysAgo(40) };
+      expect(await find()).toEqual(everything);
+      expect(await find(0)).toEqual(everything);
+      expect(await find(daysAgo(300))).toEqual(everything);
+      expect(await find(daysAgo(20))).toEqual({
+        found: ["backdated", "undated"],
+        fromMs: daysAgo(40),
+      });
     });
   });
 

@@ -6,6 +6,8 @@ export type MonitorPerformanceBucket = {
   scoreCount: number;
   passSum: number;
   passCount: number;
+  /** Results per label that day; empty for evaluators that only score or pass. */
+  labelCounts: Record<string, number>;
 };
 
 export type MonitorPerformanceBucketQuery = {
@@ -17,7 +19,109 @@ export type MonitorPerformanceBucketQuery = {
   timeZone: string;
 };
 
+/** One project's runs of one evaluator with one error code ("" for runs that did not error). */
+export type EvaluatorOutcomeRow = {
+  tenantId: string;
+  evaluatorId: string;
+  evaluatorType: string;
+  errorCode: string;
+  runs: number;
+  errors: number;
+  skipped: number;
+  lastErrorAt: number | null;
+};
+
+/** One organization's projects, read as one set; each keeps its own row cap. */
+export type EvaluatorOutcomeRowQuery = {
+  tenantIds: readonly string[];
+  since: number;
+  until: number;
+  limitPerTenant: number;
+};
+
+/** A read over several projects stopped at its time or memory limit; a smaller set may answer. */
+export class EvaluatorOutcomeReadOverLimitError extends Error {
+  constructor({ tenantCount, cause }: { tenantCount: number; cause: unknown }) {
+    super(`An evaluator outcome read over ${tenantCount} projects stopped at its limit.`, {
+      cause,
+    });
+    this.name = "EvaluatorOutcomeReadOverLimitError";
+  }
+}
+
+/** Every tenant's runs of one evaluator type; `errorsByCode` holds only codes that errored. */
+export type EvaluatorTypeUsageRow = {
+  evaluatorType: string;
+  projects: number;
+  runs: number;
+  errors: number;
+  skipped: number;
+  errorsByCode: Record<string, number>;
+};
+
+export type EvaluatorTypeUsageRowQuery = {
+  since: number;
+  until: number;
+  limit: number;
+};
+
+/** Every tenant's runs of one evaluator type, split by whether the run names its version. */
+export type EvaluatorTypeVersionRow = {
+  evaluatorType: string;
+  runs: number;
+  versionedRuns: number;
+  evaluators: number;
+  versionedEvaluators: number;
+  mixedEvaluators: number;
+};
+
+/** The rows of every server read, and how many servers could not be read. */
+export type EvaluatorTypeVersionRead = {
+  rows: EvaluatorTypeVersionRow[];
+  unreadServers: number;
+};
+
+/** One project's runs of one evaluator type, at their latest revision. */
+export type EvaluatorProjectUsageRow = {
+  tenantId: string;
+  runs: number;
+  errors: number;
+  lastRunAt: number;
+  /** Each evaluator behind the runs, once as a guardrail and once not where it ran both ways. */
+  evaluators: { evaluatorId: string; guardrail: boolean }[];
+};
+
+/** A version coverage read: every type in the range, never cut, so totals stay whole. */
+export type EvaluatorTypeVersionRowQuery = { since: number; until: number };
+
+export type EvaluatorProjectUsageRowQuery = {
+  evaluatorType: string;
+  since: number;
+  until: number;
+  limit: number;
+  /** The most evaluators a row names. */
+  evaluatorsPerRow: number;
+};
+
 /** Private ClickHouse read model for monitor performance. */
 export abstract class MonitorPerformanceRepository {
   abstract findBuckets(input: MonitorPerformanceBucketQuery): Promise<MonitorPerformanceBucket[]>;
+  /**
+   * Each run scheduled in `[since, until)` at its latest revision, per project, evaluator and
+   * code; refuses with {@link EvaluatorOutcomeReadOverLimitError} when a set is too large.
+   */
+  abstract findOutcomeRows(input: EvaluatorOutcomeRowQuery): Promise<EvaluatorOutcomeRow[]>;
+  /** Every tenant's runs scheduled in `[since, until)` at their latest revision, per type. */
+  abstract findTypeUsageRows(input: EvaluatorTypeUsageRowQuery): Promise<EvaluatorTypeUsageRow[]>;
+  /**
+   * Every tenant's runs scheduled in `[since, until)` at their latest revision, per type, with
+   * and without an evaluator version; a server that cannot be read is counted, never fails it.
+   */
+  abstract findTypeVersionRows(
+    input: EvaluatorTypeVersionRowQuery,
+  ): Promise<EvaluatorTypeVersionRead>;
+  /** Every tenant's runs of one type scheduled in `[since, until)`, per tenant, busiest first. */
+  abstract findTypeProjectRows(
+    input: EvaluatorProjectUsageRowQuery,
+  ): Promise<EvaluatorProjectUsageRow[]>;
 }

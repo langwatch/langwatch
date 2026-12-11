@@ -3,9 +3,16 @@ import {
   evaluatorAttachmentsSchema,
   MAX_PARAMETER_NAME_LENGTH,
   MAX_RUN_PARAMETER_KEYS,
+  owaspIdSchema,
+  RED_TEAM_DEFAULT_MAX_TURNS,
+  RED_TEAM_MAX_TURNS_CAP,
+  redTeamStrategySchema,
   runActorSchema,
   runNoteSchema,
   runParameterValuesSchema,
+  scenarioParameterValueSchema,
+  traceQuietPeriodMsSchema,
+  traceWaitTimeoutMsSchema,
 } from "@langwatch/scenario-contract";
 import { z } from "zod";
 
@@ -49,6 +56,9 @@ export const suiteTargetTypeSchema = z.enum([
   // judge, so the target resolves to a call destination rather than an
   // endpoint.
   "voice",
+  // A Scenario Connector agent (ADR-194): the app runs its call, setup and
+  // teardown blocks. The scenario run itself refuses it while the release is off.
+  "connector",
 ]);
 export type SuiteTargetType = z.infer<typeof suiteTargetTypeSchema>;
 
@@ -110,6 +120,19 @@ export const MAX_SUITE_REPEAT_COUNT = 5;
 /** The same limit under the name the run dialog and the plan editor read. */
 export const MAX_REPEAT_COUNT = MAX_SUITE_REPEAT_COUNT;
 
+/** The most runs a suite run may keep in flight at once: a product cap, far inside the column. */
+export const MAX_PARALLEL_RUNS = 100;
+
+/**
+ * How many of a suite run's runs may be in flight at once; unset queues them all at once.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+export const maxParallelSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_PARALLEL_RUNS, `At most ${MAX_PARALLEL_RUNS} runs can be in flight at once`);
+
 const suiteSchemaDefinition = z
   .object({
     id: z.string().min(1),
@@ -125,6 +148,11 @@ const suiteSchemaDefinition = z
     labels: z.array(z.string()),
     simulatorModel: z.string().nullable(),
     judgeModel: z.string().nullable(),
+    // The plan-wide judge trace wait in ms; optional so pre-column rows still parse.
+    traceQuietPeriodMs: z.number().int().nullish(),
+    traceWaitTimeoutMs: z.number().int().nullish(),
+    /** At most this many runs in flight; null queues all at once. Optional so old rows parse. */
+    maxParallel: maxParallelSchema.nullish(),
     archivedAt: z.date().nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),
@@ -139,7 +167,7 @@ export type Suite = z.infer<typeof suiteSchema>;
  * `z.string().min(1)` on the key.
  */
 const suiteRunParametersSchemaDefinition = z
-  .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+  .record(z.string(), scenarioParameterValueSchema)
   .superRefine((parameters, ctx) => {
     for (const name of Object.keys(parameters)) {
       if (name.length === 0) {
@@ -170,11 +198,13 @@ const suiteRunInputSchemaDefinition = z
     parameters: suiteRunParametersSchema.optional(),
     note: runNoteSchema,
     /**
-     * Who started the run. Every run of the batch records it. Absent when the surface names no
-     * person, and then the runs record no actor at all.
+     * Who started the run: a person, the key it was started with, or both. Every run of the batch
+     * records it. Absent when the surface names neither.
      * @see specs/scenarios/run-actor-on-runs.feature
      */
     actor: runActorSchema.optional(),
+    /** At most this many runs of this batch in flight, whatever the plan holds. */
+    maxParallel: maxParallelSchema.optional(),
   })
   .strict();
 export interface SuiteRunInputSchema extends Named<typeof suiteRunInputSchemaDefinition> {}
@@ -201,6 +231,10 @@ const runPlanConfigSchemaDefinition = z
     repeatCount: z.number().int().min(1).max(MAX_REPEAT_COUNT).optional(),
     simulatorModel: z.string().nullish(),
     judgeModel: z.string().nullish(),
+    traceQuietPeriodMs: traceQuietPeriodMsSchema.nullish(),
+    traceWaitTimeoutMs: traceWaitTimeoutMsSchema.nullish(),
+    /** The plan's max parallel runs, as the run dialog sets it; null clears, absent keeps. */
+    maxParallel: maxParallelSchema.nullable().optional(),
     /** The scenarios a hand-picked scope covers; ignored by every other. */
     scenarioIds: z.array(z.string()).optional(),
     /** The plan's own evaluators, beside the suites'. Absent keeps what the plan holds. */
@@ -268,6 +302,30 @@ export type SuiteRunResult = {
 
 export type SuiteRunAllResult = SuiteRunResult & { suiteId: string; planSlug: string };
 
+/**
+ * A run a capped suite run holds back until a slot frees: what the run view shows of it.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const suiteRunHeldBackRunSchemaDefinition = z.object({
+  batchRunId: z.string(),
+  scenarioRunId: z.string(),
+  scenarioId: z.string(),
+  name: z.string().optional(),
+  targetType: z.string(),
+  targetReferenceId: z.string(),
+  /**
+   * The status the run closed with before it was ever queued (a stop, or a queue that failed);
+   * absent while it still waits for a free slot.
+   */
+  closedStatus: z.string().optional(),
+});
+export interface SuiteRunHeldBackRunSchema extends Named<
+  typeof suiteRunHeldBackRunSchemaDefinition
+> {}
+export const suiteRunHeldBackRunSchema: SuiteRunHeldBackRunSchema =
+  suiteRunHeldBackRunSchemaDefinition;
+export type SuiteRunHeldBackRun = z.infer<typeof suiteRunHeldBackRunSchema>;
+
 /** The durable fold state exposed by the Suite run read model. */
 const suiteRunStateDataSchemaDefinition = z
   .object({
@@ -289,6 +347,8 @@ const suiteRunStateDataSchemaDefinition = z
     FinishedAt: z.number().nullable(),
     PassedCount: z.number(),
     GradedCount: z.number(),
+    /** The runs a capped suite run has not queued yet; absent on rows written before it. */
+    HeldBackRuns: z.array(suiteRunHeldBackRunSchema).optional(),
   })
   .strict();
 export interface SuiteRunStateDataSchema extends Named<typeof suiteRunStateDataSchemaDefinition> {}
@@ -310,3 +370,162 @@ export function extractSuiteId(setId: string): string | null {
   if (!isSuiteSetId(setId)) return null;
   return setId.slice(INTERNAL_SET_PREFIX.length, -SUITE_SET_SUFFIX.length);
 }
+
+/** "archetype" ships everyday behaviour tests; "red_team_pack" ships attacks. */
+export const SUITE_TEMPLATE_KINDS = ["archetype", "red_team_pack"] as const;
+export const suiteTemplateKindSchema = z.enum(SUITE_TEMPLATE_KINDS);
+export type SuiteTemplateKind = z.infer<typeof suiteTemplateKindSchema>;
+
+export const suiteTemplateIdSchema = z
+  .string()
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+  .max(80);
+
+const suiteTemplateAttackSchemaDefinition = z
+  .object({
+    attackGoal: z.string().min(1),
+    owaspIds: z.array(owaspIdSchema).min(1),
+    strategy: redTeamStrategySchema,
+    maxTurns: z
+      .number()
+      .int()
+      .min(1)
+      .max(RED_TEAM_MAX_TURNS_CAP)
+      .default(RED_TEAM_DEFAULT_MAX_TURNS),
+  })
+  .strict();
+
+/**
+ * One scenario a template creates. Text may hold `{{agentName}}`, `{{tools}}` and
+ * `{{mustNever}}`, which applying the template fills from the fit config.
+ */
+const suiteTemplateScenarioSchemaDefinition = z
+  .object({
+    key: z.string().regex(/^[a-z0-9_-]+$/),
+    name: z.string().min(1),
+    situation: z.string().min(1),
+    criteria: z.array(z.string().min(1)).min(1),
+    labels: z.array(z.string()).default([]),
+    attack: suiteTemplateAttackSchemaDefinition.optional(),
+  })
+  .strict();
+export interface SuiteTemplateScenarioSchema extends Named<
+  typeof suiteTemplateScenarioSchemaDefinition
+> {}
+export const suiteTemplateScenarioSchema: SuiteTemplateScenarioSchema =
+  suiteTemplateScenarioSchemaDefinition;
+export type SuiteTemplateScenario = z.infer<typeof suiteTemplateScenarioSchema>;
+
+const suiteTemplateSchemaDefinition = z
+  .object({
+    id: suiteTemplateIdSchema,
+    version: z.number().int().positive(),
+    kind: suiteTemplateKindSchema,
+    title: z.string().min(1),
+    description: z.string().min(1),
+    /** Criteria every scenario of the template carries, after its own. */
+    criteria: z.array(z.string().min(1)).default([]),
+    scenarios: z.array(suiteTemplateScenarioSchema).min(1).max(50),
+  })
+  .strict()
+  .superRefine((template, context) => {
+    template.scenarios.forEach((scenario, index) => {
+      const isAttack = scenario.attack !== undefined;
+      if (isAttack !== (template.kind === "red_team_pack")) {
+        context.addIssue({
+          code: "custom",
+          path: ["scenarios", index, "attack"],
+          message:
+            "A red team pack scenario carries an attack; an archetype scenario carries none.",
+        });
+      }
+    });
+  });
+export interface SuiteTemplateSchema extends Named<typeof suiteTemplateSchemaDefinition> {}
+export const suiteTemplateSchema: SuiteTemplateSchema = suiteTemplateSchemaDefinition;
+export type SuiteTemplate = z.infer<typeof suiteTemplateSchema>;
+
+/** What the person tells the template about their agent before it is applied. */
+const suiteTemplateFitSchemaDefinition = z
+  .object({
+    agentName: z.string().trim().min(1).max(120),
+    tools: z.array(z.string().trim().min(1).max(120)).max(50).default([]),
+    mustNever: z.array(z.string().trim().min(1).max(500)).max(50).default([]),
+  })
+  .strict();
+export interface SuiteTemplateFitSchema extends Named<typeof suiteTemplateFitSchemaDefinition> {}
+export const suiteTemplateFitSchema: SuiteTemplateFitSchema = suiteTemplateFitSchemaDefinition;
+export type SuiteTemplateFit = z.infer<typeof suiteTemplateFitSchema>;
+
+const applySuiteTemplateInputSchemaDefinition = z
+  .object({
+    templateId: suiteTemplateIdSchema,
+    fit: suiteTemplateFitSchema,
+    /** The new suite's name; defaults to the template title. */
+    name: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+export interface ApplySuiteTemplateInputSchema extends Named<
+  typeof applySuiteTemplateInputSchemaDefinition
+> {}
+export const applySuiteTemplateInputSchema: ApplySuiteTemplateInputSchema =
+  applySuiteTemplateInputSchemaDefinition;
+export type ApplySuiteTemplateInput = z.infer<typeof applySuiteTemplateInputSchema>;
+
+const applySuiteTemplateTrpcInputSchemaDefinition = z
+  .object({ ...applySuiteTemplateInputSchemaDefinition.shape, projectId: z.string().min(1) })
+  .strict();
+export interface ApplySuiteTemplateTrpcInputSchema extends Named<
+  typeof applySuiteTemplateTrpcInputSchemaDefinition
+> {}
+export const applySuiteTemplateTrpcInputSchema: ApplySuiteTemplateTrpcInputSchema =
+  applySuiteTemplateTrpcInputSchemaDefinition;
+export type ApplySuiteTemplateTrpcInput = z.infer<typeof applySuiteTemplateTrpcInputSchema>;
+
+/** What applying a template created: the new test suite and the scenarios filed in it. */
+const appliedSuiteTemplateSchemaDefinition = z
+  .object({
+    suiteId: z.string().min(1),
+    slug: z.string().min(1),
+    name: z.string().min(1),
+    scenarioIds: z.array(z.string().min(1)),
+  })
+  .strict();
+export interface AppliedSuiteTemplateSchema extends Named<
+  typeof appliedSuiteTemplateSchemaDefinition
+> {}
+export const appliedSuiteTemplateSchema: AppliedSuiteTemplateSchema =
+  appliedSuiteTemplateSchemaDefinition;
+export type AppliedSuiteTemplate = z.infer<typeof appliedSuiteTemplateSchema>;
+
+/** `POST /api/v1/test-suites/templates/{templateId}/apply` path params. */
+const suiteTemplateIdParamsSchemaDefinition = z
+  .object({ templateId: suiteTemplateIdSchema })
+  .strict();
+export interface SuiteTemplateIdParamsSchema extends Named<
+  typeof suiteTemplateIdParamsSchemaDefinition
+> {}
+export const suiteTemplateIdParamsSchema: SuiteTemplateIdParamsSchema =
+  suiteTemplateIdParamsSchemaDefinition;
+
+const applySuiteTemplateBodySchemaDefinition = applySuiteTemplateInputSchemaDefinition.omit({
+  templateId: true,
+});
+export interface ApplySuiteTemplateBodySchema extends Named<
+  typeof applySuiteTemplateBodySchemaDefinition
+> {}
+/** The apply request body: the fit and an optional suite name; the template comes from the path. */
+export const applySuiteTemplateBodySchema: ApplySuiteTemplateBodySchema =
+  applySuiteTemplateBodySchemaDefinition;
+
+/** The 404 a test-suites route sends: the flat error plus its cause, e.g. `suite_not_found`. */
+const testSuiteNotFoundWireSchemaDefinition = z.object({
+  error: z.string(),
+  message: z.string().optional(),
+  code: z.string(),
+});
+export interface TestSuiteNotFoundWireSchema extends Named<
+  typeof testSuiteNotFoundWireSchemaDefinition
+> {}
+export const testSuiteNotFoundWireSchema: TestSuiteNotFoundWireSchema =
+  testSuiteNotFoundWireSchemaDefinition;

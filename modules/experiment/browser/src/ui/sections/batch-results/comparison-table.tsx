@@ -6,7 +6,6 @@ import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
 import { Box, HStack, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import {
   createColumnHelper,
-  flexRender,
   getCoreRowModel,
   type Row,
   useReactTable,
@@ -36,7 +35,7 @@ import {
   type RenderBatchEvaluatorResult,
   type RenderTracePeek,
 } from "./presentation.tsx";
-import { calculateMinTableWidth, getTableStyles } from "./table-utils.ts";
+import { calculateMinTableWidth, getTableStyles, renderColumnTemplate } from "./table-utils.ts";
 
 type ComparisonTableProps = {
   /** Comparison data from multiple runs */
@@ -118,7 +117,8 @@ const mergeRunColumns = (comparisonData: ComparisonRunData[]) => {
 };
 
 /**
- * Build columns for comparison mode
+ * Build columns for comparison mode.
+ * A `header` or `cell` template is called, not mounted: no hooks in it.
  */
 const buildComparisonColumns = ({
   comparisonData,
@@ -272,11 +272,13 @@ const buildComparisonRows = (comparisonData: ComparisonRunData[]): ComparisonRow
       runColors[run.runId] = run.color;
 
       const row = run.data.rows[i];
-      if (row) {
+      if (row && !row.notInRun) {
         datasetEntries[run.runId] = row.datasetEntry;
         targetsByRun[run.runId] = row.targets;
       }
     }
+    // A position no run holds is padding, not a row; rows keep their dataset index.
+    if (Object.keys(datasetEntries).length === 0) continue;
 
     rows.push({
       index: i,
@@ -536,7 +538,7 @@ const GroupSection = ({
           <tr key={tableRow.id} data-index={tableRow.index}>
             {tableRow.getVisibleCells().map((cell) => (
               <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
               </td>
             ))}
           </tr>
@@ -665,6 +667,10 @@ export function ComparisonTable({
     data: comparisonRows,
     columns,
     getCoreRowModel: coreRowModel,
+    // A row is its dataset index: a live run's rows land out of order and move the ones after.
+    getRowId: (row) => String(row.index),
+    // TanStack pages and expands nothing here, and each reset it makes is one more render.
+    autoResetAll: false,
   });
 
   const { collapsedGroups, toggleCollapse } = useCollapsedGroups();
@@ -685,6 +691,10 @@ export function ComparisonTable({
   const getScrollElement = useCallback(() => scrollContainer, [scrollContainer]);
   const estimatedRowHeight = ESTIMATED_ROW_HEIGHT_PX[rowHeight];
   const estimateSize = useCallback(() => estimatedRowHeight, [estimatedRowHeight]);
+  const getItemKey = useCallback(
+    (position: number) => comparisonRows[position]?.index ?? position,
+    [comparisonRows],
+  );
 
   // Set up row virtualization with dynamic measurement. Virtualization
   // assumes a flat tbody — when grouping is active we render multiple
@@ -693,6 +703,7 @@ export function ComparisonTable({
     count: rowCount,
     getScrollElement,
     estimateSize,
+    getItemKey,
     overscan: 5,
     enabled: !!scrollContainer && !groupedRows,
     measureElement:
@@ -752,7 +763,7 @@ export function ComparisonTable({
                   <th key={header.id} style={{ width: header.getSize() }}>
                     {header.isPlaceholder
                       ? null
-                      : flexRender(header.column.columnDef.header, header.getContext())}
+                      : renderColumnTemplate(header.column.columnDef.header, header.getContext())}
                   </th>
                 ))}
               </tr>
@@ -783,7 +794,7 @@ export function ComparisonTable({
                   <tr key={row.id} data-index={row.index}>
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}
                   </tr>
@@ -812,7 +823,7 @@ export function ComparisonTable({
                       >
                         {row.getVisibleCells().map((cell) => (
                           <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                            {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                           </td>
                         ))}
                       </tr>

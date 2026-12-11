@@ -46,7 +46,18 @@ export class ScimAdmissionService {
     organizationId: string;
     user: UserProfile;
   }): Promise<boolean> {
-    const email = (user.email ?? "").trim().toLowerCase();
+    return this.isAddressOnProvenDomain({ organizationId, email: user.email ?? "" });
+  }
+
+  /** Whether an address sits on a domain one of the organization's connections verified. */
+  async isAddressOnProvenDomain({
+    organizationId,
+    email: address,
+  }: {
+    organizationId: string;
+    email: string;
+  }): Promise<boolean> {
+    const email = address.trim().toLowerCase();
     const at = email.lastIndexOf("@");
     if (at < 0) return false;
     const domain = email.slice(at + 1);
@@ -57,7 +68,10 @@ export class ScimAdmissionService {
     );
   }
 
-  /** A retried create still repairs the grant beside an existing membership. */
+  /**
+   * A retried create still repairs the grant beside an existing membership; its losing write
+   * rolls back, so only the first create records the member-created fact.
+   */
   async admit({
     userId,
     organizationId,

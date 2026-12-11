@@ -54,7 +54,7 @@ import {
   loadUiRootHostServices,
   type UiRootHostServices,
 } from "./shell/ui-root-host-services";
-import { uiRouteTable } from "./shell/ui-route-table";
+import { uiMountedRouteTable } from "./shell/ui-route-table";
 import { UiSaasFooter } from "./shell/ui-saas-footer";
 import { uiShellLayouts } from "./shell/ui-shell-layouts";
 import { uiUnservedPageLoaders } from "./shell/ui-unserved-pages";
@@ -70,6 +70,9 @@ import {
 import "nprogress/nprogress.css";
 import "./styles/globals.scss";
 
+// Every file the entry imports has loaded and run: the boot report (vite/boot-report.ts) says so.
+document.dispatchEvent(new Event("lw-boot:entry"));
+
 /** A provider position no module has declared yet: an honest pass-through. */
 function UiPendingProvider({ children }: { children: ReactNode }) {
   return <>{children}</>;
@@ -84,6 +87,11 @@ const NO_ATTRIBUTION_CAPTURE = () => void 0;
  */
 const useAttributionCapture =
   lentFirstTouchAttribution(installedUiDeclarations)?.useCapture ?? NO_ATTRIBUTION_CAPTURE;
+
+const lentAttribution = lentFirstTouchAttribution(installedUiDeclarations);
+const carryFirstTouch = lentAttribution
+  ? (path: string) => lentAttribution.carry({ path })
+  : undefined;
 
 function UiAttributionCapture({ children }: { children: ReactNode }) {
   useAttributionCapture();
@@ -122,7 +130,7 @@ function browserUiHostServicesHook({
   }): UiSessionHostServices {
     const { pathname, search } = useLocation();
     const isPublicRoute = organization.isUiPublicRoute(pathname);
-    const sessionReading = auth.useUiSessionReading({ isPublicRoute });
+    const sessionReading = auth.useUiSessionReading({ isPublicRoute, carryFirstTouch });
     const scopeReading = organization.useUiScopeReading({ transport, session: sessionReading });
     const session = auth.useBrowserUiSession({
       transport,
@@ -230,7 +238,7 @@ class BrowserUiShell extends UiShell {
         },
         pages: {
           loaders: uiUnservedPageLoaders,
-          table: uiRouteTable,
+          table: uiMountedRouteTable,
           shellLayouts: uiShellLayouts({ root: rootHostServices, config }),
           errorFallback: errorPages.page,
           rootErrorBoundary: errorPages.route,

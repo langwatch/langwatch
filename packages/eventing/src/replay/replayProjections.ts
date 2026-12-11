@@ -9,6 +9,7 @@ import type {
 } from "../pipeline/staticBuilder.types.ts";
 import type {
   FoldProjectionDefinition,
+  FoldProjectionOptions,
   FoldProjectionStore,
 } from "../projections/foldProjection.types.ts";
 import { RedisCachedFoldStore } from "../projections/redisCachedFoldStore.ts";
@@ -148,11 +149,11 @@ export function replayLeanOf(
   return (event) => leans.reduce((leaned, lean) => lean(leaned), event);
 }
 
-/** The durable tier a replay writes: never the Redis cache in front of it. */
+/** The durable tier a replay writes: never the Redis cache in front of it, whose entry it drops. */
 export function durableFoldStoreOf<State>(
   store: FoldProjectionStore<State>,
 ): FoldProjectionStore<State> {
-  return store instanceof RedisCachedFoldStore ? store.durableTier() : store;
+  return store instanceof RedisCachedFoldStore ? store.replayTier() : store;
 }
 
 function leanOf<
@@ -246,7 +247,19 @@ function widenedFold<State, EventType extends Event>(
     ...(key === undefined
       ? {}
       : { key: (event: Event) => (consumes(event) ? key(event) : event.aggregateId) }),
-    ...(fold.options === undefined ? {} : { options: fold.options }),
+    ...(fold.options === undefined ? {} : { options: widenedFoldOptions(fold.options, consumes) }),
+  };
+}
+
+/** The fold's options over any event: its enqueue filter judges only the events it consumes. */
+function widenedFoldOptions<EventType extends Event>(
+  { enqueue, ...rest }: FoldProjectionOptions<EventType>,
+  consumes: (event: Event) => event is EventType,
+): FoldProjectionOptions<Event> {
+  const filter = enqueue?.filter;
+  return {
+    ...rest,
+    ...(filter && { enqueue: { filter: (event: Event) => !consumes(event) || filter(event) } }),
   };
 }
 

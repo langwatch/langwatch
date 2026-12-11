@@ -71,3 +71,36 @@ describe("given a placed widget whose card re-renders with the same ids", () => 
     });
   });
 });
+
+describe("given a card that re-renders over the same window", () => {
+  /** @scenario "Telemetry: the query log line says who ran it and how it ended" */
+  it("hands back the same params and executeQuery, so the frame posts no context change", async () => {
+    const user = userEvent.setup();
+    const seen: Pick<ReturnType<typeof useDashboardWidgetExecutor>, "params" | "executeQuery">[] =
+      [];
+    function Card() {
+      const [renders, setRenders] = useState(0);
+      // The window object is built afresh each render; only its values stay the same.
+      const { params, executeQuery } = useDashboardWidgetExecutor("project-1", QUERIES, {
+        timeWindow: { ...WINDOW },
+      });
+      seen.push({ params, executeQuery });
+      return (
+        <button type="button" onClick={() => setRenders(renders + 1)}>
+          Render again
+        </button>
+      );
+    }
+    renderDashboards({
+      element: <Card />,
+      host: new StubAnalyticsHost(),
+      answer: NO_PROCEDURES,
+    });
+
+    await user.click(screen.getByRole("button", { name: "Render again" }));
+
+    expect(seen.length).toBeGreaterThan(1);
+    expect(new Set(seen.map(({ params }) => params)).size).toBe(1);
+    expect(new Set(seen.map(({ executeQuery }) => executeQuery)).size).toBe(1);
+  });
+});

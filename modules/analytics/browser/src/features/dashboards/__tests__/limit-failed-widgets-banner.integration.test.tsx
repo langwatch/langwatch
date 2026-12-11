@@ -93,9 +93,13 @@ const WIDGETS = [
 
 const BANNER = "limit-failed-widgets-banner";
 const LIMIT_WORDS =
-  "LangWatch limits the memory and time a widget's query may use. This is not a problem with your data.";
-/** Each card says these only when its failure's code reached it; a lost code reads as unknown. */
-const TIME_LIMIT_WORDS = "The query ran past the time a widget may take.";
+  "LangWatch limits how much time, memory and data a widget may use. Nothing is broken.";
+/**
+ * Each card says these only when its failure's code reached it; a lost code reads as unknown.
+ * The step after them depends on whether the reader may edit, so only the reason is matched.
+ */
+const TIME_LIMIT_WORDS =
+  /^Nothing is broken\. This widget took longer than the 60 s LangWatch allows\. /;
 const UNKNOWN_COLUMN_WORDS = "Check the column names against the dataset's columns.";
 
 /** The status the server answers each code with. */

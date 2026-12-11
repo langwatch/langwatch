@@ -6,13 +6,13 @@ The server half of [organization](../README.md). Organisations and who is in the
 
 ## Installation
 
-`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withMigrations(…)`, `src/organization.module.ts:31`.
+`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, signUpScreeningTrpcTransport, plusAddressDomainsTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withEventing(signUpScreeningEventing).withEventing(signUpCardEventing).withEventing(inboxClaimEventing).withMigrations(…)`, `src/organization.module.ts:40`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:262`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:316`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -22,10 +22,82 @@ createAndAssign(input: Readonly<{ orgName?: string; phoneNumber?: string; signUp
 
 #### `checkSignUp`
 
-Whether this address may create a new account on the installation (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`). The default settings answer without a read; `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
+Whether this address may create a new account on the installation (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, the banned domains). One indexed read at least; `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
 
 ```typescript
-checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
+checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
+```
+
+#### `recordSignUpRefusal`
+
+Puts a door's refusal on the person's sign-up card, for a door that asked `checkSignUp` with no door because a later check could still let the sign-up in (ADR-228). Never throws.
+
+```typescript
+recordSignUpRefusal(input: Readonly<{ email: string; door: SignUpCardDoor; verdict: Extract<SignUpVerdict, { allowed: false }>; }>): Promise<void>;
+```
+
+#### `screenSignUp`
+
+Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed` when it could not run, which never refuses.
+
+```typescript
+screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult>;
+```
+
+#### `linkSignUpScreening`
+
+Records the account a door wrote after its screening (ADR-223 decision 5), in the same step as the write. Never throws: a link that fails is reported and the sign-up goes on.
+
+```typescript
+linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
+```
+
+#### `linkSignUpAccount`
+
+Records the account a door just wrote on its address's sign-up card (ADR-228), screened or not, so erasing the account finds a refusal card. Never throws: a link that fails is reported.
+
+```typescript
+linkSignUpAccount(input: Readonly<{ userId: string; email: string }>): Promise<void>;
+```
+
+#### `findSignUpReviews`
+
+Each named account's latest screening, for the Ops users list; unscreened ones are absent.
+
+```typescript
+findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
+```
+
+#### `acceptSignUpReview`
+
+Staff accepted the account's sign-up: every open review on it is cleared and recorded as an accepted fact (ADR-223 decision 3). Answers how many reviews it cleared.
+
+```typescript
+acceptSignUpReview(input: Readonly<{ userId: string; operatorId: string }>): Promise<{ accepted: number }>;
+```
+
+#### `isUnderReview`
+
+Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
+
+```typescript
+isUnderReview(input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>): Promise<boolean>;
+```
+
+#### `isOrganizationUnderReview`
+
+Whether a key with no person behind it is held in this organization: while any member waits on sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened first, never in a paying organization. Never throws: a failed read answers as `isUnderReview`.
+
+```typescript
+isOrganizationUnderReview(input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>): Promise<boolean>;
+```
+
+#### `checkSignUpScreeningGatewayKeys`
+
+Whether the sign-up screening's two AI gateway keys are set and accepted by the gateway, for the Ops checkup (ADR-223). Answers states only, never a key.
+
+```typescript
+checkSignUpScreeningGatewayKeys(): Promise<SignUpScreeningGatewayKeysCheck>;
 ```
 
 #### `getPendingInvitation`
@@ -50,6 +122,14 @@ Every pending invitation on one address, in any organization (main's operator re
 
 ```typescript
 findPendingInvitationsByEmail(input: Readonly<{ email: string }>): Promise<PendingInvitationsByEmail>;
+```
+
+#### `findPendingInvitesForEmail`
+
+Every invitation on one address, in any organization, still open (pending, waiting for approval or payment pending, and not expired); no code leaves. An operator-scope read.
+
+```typescript
+findPendingInvitesForEmail(input: Readonly<{ email: string }>): Promise<OrganizationOpenInviteRefs>;
 ```
 
 #### `deleteMember`
@@ -216,6 +296,22 @@ Cross-tenant by design: every organization that set any rule, for an address res
 findConfiguredSignInSecurityPolicies(): Promise<SignInSecurityPolicy[]>;
 ```
 
+#### `getDocsPlaygroundPolicy`
+
+Whether members may connect the docs playground (ADR-185); api-key asks at mint and on every docs session key it authenticates. An unknown organization reads as off.
+
+```typescript
+getDocsPlaygroundPolicy(input: { organizationId: string }): Promise<DocsPlaygroundPolicy>;
+```
+
+#### `saveDocsPlaygroundPolicy`
+
+Turning it off records a fact on which api-key revokes the organisation's live docs keys.
+
+```typescript
+saveDocsPlaygroundPolicy(input: { organizationId: string; docsPlaygroundSessionsEnabled: boolean; changedByUserId?: string | null; }): Promise<void>;
+```
+
 #### `getPricing`
 
 The organization's pricing model and currency, for workers deciding on its behalf. A system read: no caller. An unknown organization has no model and the schema's default currency.
@@ -246,6 +342,22 @@ The organization's own Instant Evals consent; a second call keeps the first reco
 
 ```typescript
 recordInstantEvalsOptIn(input: { organizationId: string; userId: string }): Promise<void>;
+```
+
+#### `isPiiRedactionModelAccepted`
+
+Whether an organization admin accepted the PII Redaction Model's price (ADR-201).
+
+```typescript
+isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean>;
+```
+
+#### `recordPiiRedactionModelAcceptance`
+
+An admin's acceptance of that price (ADR-201); a second call keeps the first record.
+
+```typescript
+recordPiiRedactionModelAcceptance(input: { organizationId: string; userId: string; }): Promise<void>;
 ```
 
 #### `writeGuidedOnboardingState`
@@ -400,6 +512,38 @@ Gives the person the full seat they asked for; refuses `member_seat_limit_reache
 approveSeatRequest(input: SeatRequestScope, by: OrganizationCaller): Promise<SeatRequestResolved>;
 ```
 
+#### `approveSeatRequestWithSeat`
+
+Approve, buying the one full seat it needs where the organization pays per seat in Stripe; answers the Stripe page when Stripe needs the customer first.
+
+```typescript
+approveSeatRequestWithSeat(input: SeatRequestScope, by: OrganizationCaller): Promise<SeatApprovalWithSeat>;
+```
+
+#### `completeSeatApproval`
+
+After the Stripe page: approves once the seat is paid; `waiting` while it is still open.
+
+```typescript
+completeSeatApproval(input: CompleteSeatApprovalInput, by: OrganizationCaller): Promise<SeatApprovalCompletion>;
+```
+
+#### `requestSeatAccess`
+
+A member refused for want of a full seat asks for one; an open request answers as it is. Refuses `seat_request_full_member` when the caller holds a full seat already, and `seat_request_no_email` when their account has no email address.
+
+```typescript
+requestSeatAccess(input: RequestSeatAccessInput, by: OrganizationCaller): Promise<MyAccessRequest>;
+```
+
+#### `getMyAccessRequest`
+
+The caller's own latest seat request in the organization.
+
+```typescript
+getMyAccessRequest(input: Readonly<{ organizationId: string }>, by: OrganizationCaller): Promise<MyAccessRequest>;
+```
+
 #### `declineSeatRequest`
 
 Closes the request; the membership stays as it is.
@@ -458,6 +602,14 @@ How many organizations this person has a membership row in, disabled ones includ
 
 ```typescript
 countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number>;
+```
+
+#### `holdsConfirmedMember`
+
+Whether an active member confirmed their address: an ownerless key's email check (ADR-220).
+
+```typescript
+holdsConfirmedMember(input: Readonly<{ organizationId: string }>): Promise<boolean>;
 ```
 
 #### `getOrganizationMembers`
@@ -618,6 +770,38 @@ updateTeamMemberRole(input: Readonly<{ teamId: string; userId: string; role: str
 
 ```typescript
 changeMemberRole(input: Readonly<{ organizationId: string; userId: string; role: OrganizationUserRole; teamRoleUpdates?: { teamId: string; userId: string; role: string; customRoleId?: string }[]; planUser?: { id: string; name?: string | null; email?: string | null }; }>, by: OrganizationCaller | null): Promise<{ teamsLeftWithoutAdmin: { id: string; name: string }[] }>;
+```
+
+#### `changeMemberRoleWithSeat`
+
+A role change that needs one more full seat: refused by name before any charge when the change itself is refused, then the seat is bought and the role written (role-change-seat.feature).
+
+```typescript
+changeMemberRoleWithSeat(input: Readonly<ChangeMemberRoleWithSeatInput>, by: OrganizationCaller): Promise<MemberRoleWithSeatResult>;
+```
+
+#### `completeSeatRoleChange`
+
+Applies a change waiting on its seat payment once that is paid; idempotent.
+
+```typescript
+completeSeatRoleChange(input: Readonly<{ organizationId: string; changeId: string }>): Promise<SeatRoleChangeOutcome>;
+```
+
+#### `pendingSeatRoleChange`
+
+The member's latest change waiting on a seat payment, or null.
+
+```typescript
+pendingSeatRoleChange(input: Readonly<{ organizationId: string; userId: string }>): Promise<PendingSeatRoleChange>;
+```
+
+#### `recordBlockedRoleChange`
+
+Keeps a seat role change the offer refused for two live subscriptions, for its admin.
+
+```typescript
+recordBlockedRoleChange(input: Readonly<{ organizationId: string; userId: string; role: OrganizationUserRole }>, by: OrganizationCaller): Promise<{ recorded: boolean }>;
 ```
 
 #### `getAuditLogs`
@@ -899,7 +1083,7 @@ listPendingInvitations(input: Readonly<{ organizationId: string }>): Promise<Org
 #### `acceptInvitation`
 
 ```typescript
-acceptInvitation(input: Readonly<{ inviteCode: string }>, by: OrganizationCaller): Promise<OrganizationInviteAccepted>;
+acceptInvitation(input: Readonly<{ inviteCode: string; humanCheck: OrganizationHumanCheck }>, by: OrganizationCaller): Promise<OrganizationInviteAccepted>;
 ```
 
 #### `getInviteLanding`
@@ -928,7 +1112,7 @@ applyPendingInvite(input: Readonly<{ userId: string; organizationId: string; ema
 
 #### `checkInvitesWithinCaller`
 
-Refuses, writing nothing, invitations that would confer more than `by` holds: the check {@link createPaymentPendingInvites} makes, for a caller that must ask before its own write.
+Refuses, writing nothing, invitations to an address that is already a member (`already_organization_member`) or that would confer more than `by` holds: the check {@link createPaymentPendingInvites} makes, for a caller that must ask before its own write.
 
 ```typescript
 checkInvitesWithinCaller(input: Readonly<{ organizationId: string; invites: readonly Readonly<{ email: string; role: OrganizationUserRole; teamIds: string }>[]; }>, by: OrganizationCaller): Promise<void>;
@@ -964,6 +1148,70 @@ The people who held a seat since `since`: today's full-seat members, and everyon
 
 ```typescript
 findSeatOccupantsSince(input: Readonly<{ organizationId: string; since: number }>): Promise<OrganizationSeatOccupants>;
+```
+
+#### `getSeatPeak`
+
+The most full and Lite Member seats held at once in each month, beside the plan's caps (ADR-002). For our own team on the ops console; `counted: false` until counting opened.
+
+```typescript
+getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak>;
+```
+
+#### `findBannedEmailDomains`
+
+Every email domain a platform operator banned from signing up, newest first (ADR-218).
+
+```typescript
+findBannedEmailDomains(): Promise<BannedEmailDomain[]>;
+```
+
+#### `findListedBannedEmailDomains`
+
+Which of these stored domain names are banned now: one indexed read, no operator lookup.
+
+```typescript
+findListedBannedEmailDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
+```
+
+#### `banEmailDomains`
+
+Bans 1 to 25 domains from signing up; each bans its subdomains too. By default all or none; `onListed: "skip"` leaves a listed domain as it is and answers only the rows it wrote.
+
+```typescript
+banEmailDomains(input: Readonly<{ domains: readonly string[]; reason: string | null; by: BanEmailDomainsActor; onListed?: BannedEmailDomainOnListed; }>): Promise<BannedEmailDomain[]>;
+```
+
+#### `unbanEmailDomain`
+
+Lets a banned domain sign up again; never reached by an agent (ADR-218, decision 6).
+
+```typescript
+unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void>;
+```
+
+#### `findPlusAddressDomains`
+
+The domains that allow plus-addressed sign-ups, newest first, and whether the rule applies.
+
+```typescript
+findPlusAddressDomains(): Promise<PlusAddressDomainsOverview>;
+```
+
+#### `findListedPlusAddressDomains`
+
+Which of these stored domain names are on the allowlist now: one indexed read.
+
+```typescript
+findListedPlusAddressDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
+```
+
+#### `changePlusAddressDomains`
+
+Allows or removes 1 to 25 domains (ADR-221). An operator's signed change claims its nonce once, then is all or none; an agent's skips a domain already in that state and names it.
+
+```typescript
+changePlusAddressDomains(input: Readonly<{ change: PlusAddressChange; domains: readonly string[]; reason: string | null; by: PlusAddressDomainsActor; }>): Promise<PlusAddressDomainsChanged>;
 ```
 
 #### `checkLimit`
@@ -1116,6 +1364,38 @@ Organization ids on this install ordered by id, a page at a time for fleet-wide 
 
 ```typescript
 listAllIds(input?: OrganizationIdPageInput): Promise<OrganizationIdPage>;
+```
+
+#### `searchForOperators`
+
+Organizations whose name, slug or id holds the query; system organizations left out.
+
+```typescript
+searchForOperators(input: Readonly<{ query: string; limit: number }>): Promise<OrganizationOperatorSummary[]>;
+```
+
+#### `findForOperators`
+
+The same summaries for these ids; an id with no organization is left out.
+
+```typescript
+findForOperators(input: Readonly<{ organizationIds: readonly string[] }>): Promise<OrganizationOperatorSummary[]>;
+```
+
+#### `getOpsSnapshot`
+
+One organization for a staff investigation: ids, counts and its creation time, never a name, slug or address (ADR-202, ops functions). Throws `OrganizationNotFoundError`.
+
+```typescript
+getOpsSnapshot(input: Readonly<{ organizationId: string }>): Promise<OrganizationOpsSnapshot>;
+```
+
+#### `findInviteFacts`
+
+Every invitation of one organization, whatever its status, newest first, as ids, flags and times: never an address, a code or a link (ADR-202, ops functions). Empty when none.
+
+```typescript
+findInviteFacts(input: Readonly<{ organizationId: string }>): Promise<OrganizationInviteFact[]>;
 ```
 
 ## REST transport
@@ -1615,7 +1895,7 @@ type Response = z.infer<typeof organizationTeamRestPageSchema>; // ../contract/s
 
 Create a new team that can group projects and members
 
-Permission `team:manage`. Declared at `src/transport/team.rest.ts:122`.
+Permission `team:manage`. Declared at `src/transport/team.rest.ts:124`.
 
 Answers at `/api/teams`, `/api/v1/teams`; also, undocumented, `/api/teams/2026-08-07`, `/api/v1/teams/2026-08-07`, `/api/teams/latest`, `/api/v1/teams/latest`.
 
@@ -1639,7 +1919,7 @@ interface Response {
 
 Get a team by its id
 
-Permission `team:view`. Declared at `src/transport/team.rest.ts:143`.
+Permission `team:view`. Declared at `src/transport/team.rest.ts:145`.
 
 Answers at `/api/teams/:teamId`, `/api/v1/teams/:teamId`; also, undocumented, `/api/teams/2026-08-07/:teamId`, `/api/v1/teams/2026-08-07/:teamId`, `/api/teams/latest/:teamId`, `/api/v1/teams/latest/:teamId`.
 
@@ -1655,7 +1935,7 @@ type Response = z.infer<typeof organizationTeamRestSchema>; // ../contract/src/f
 
 Update a team by its id
 
-Permission `team:manage`. Declared at `src/transport/team.rest.ts:161`.
+Permission `team:manage`. Declared at `src/transport/team.rest.ts:163`.
 
 Answers at `/api/teams/:teamId`, `/api/v1/teams/:teamId`; also, undocumented, `/api/teams/2026-08-07/:teamId`, `/api/v1/teams/2026-08-07/:teamId`, `/api/teams/latest/:teamId`, `/api/v1/teams/latest/:teamId`.
 
@@ -1672,7 +1952,7 @@ type Response = z.infer<typeof organizationTeamRestSchema>; // ../contract/src/f
 
 Archive a team (soft-delete)
 
-Permission `team:manage`. Declared at `src/transport/team.rest.ts:183`.
+Permission `team:manage`. Declared at `src/transport/team.rest.ts:185`.
 
 Answers at `/api/teams/:teamId`, `/api/v1/teams/:teamId`; also, undocumented, `/api/teams/2026-08-07/:teamId`, `/api/v1/teams/2026-08-07/:teamId`, `/api/teams/latest/:teamId`, `/api/v1/teams/latest/:teamId`.
 
@@ -1690,7 +1970,7 @@ interface Response {
 
 List members of a team
 
-Permission `team:view`. Declared at `src/transport/team.rest.ts:207`.
+Permission `team:view`. Declared at `src/transport/team.rest.ts:209`.
 
 Answers at `/api/teams/:teamId/members`, `/api/v1/teams/:teamId/members`; also, undocumented, `/api/teams/2026-08-07/:teamId/members`, `/api/v1/teams/2026-08-07/:teamId/members`, `/api/teams/latest/:teamId/members`, `/api/v1/teams/latest/:teamId/members`.
 
@@ -1711,7 +1991,7 @@ interface Response {
 
 Add a member to a team
 
-Permission `team:manage`. Declared at `src/transport/team.rest.ts:234`.
+Permission `team:manage`. Declared at `src/transport/team.rest.ts:236`.
 
 Answers at `/api/teams/:teamId/members`, `/api/v1/teams/:teamId/members`; also, undocumented, `/api/teams/2026-08-07/:teamId/members`, `/api/v1/teams/2026-08-07/:teamId/members`, `/api/teams/latest/:teamId/members`, `/api/v1/teams/latest/:teamId/members`.
 
@@ -1732,7 +2012,7 @@ interface Response {
 
 Remove a member from a team
 
-Permission `team:manage`. Declared at `src/transport/team.rest.ts:267`.
+Permission `team:manage`. Declared at `src/transport/team.rest.ts:269`.
 
 Answers at `/api/teams/:teamId/members/:userId`, `/api/v1/teams/:teamId/members/:userId`; also, undocumented, `/api/teams/2026-08-07/:teamId/members/:userId`, `/api/v1/teams/2026-08-07/:teamId/members/:userId`, `/api/teams/latest/:teamId/members/:userId`, `/api/v1/teams/latest/:teamId/members/:userId`.
 
@@ -1749,7 +2029,7 @@ type Response = z.infer<typeof organizationTeamRestSuccessSchema>; // ../contrac
 
 List projects in a team
 
-Permission `team:view`. Declared at `src/transport/team.rest.ts:292`.
+Permission `team:view`. Declared at `src/transport/team.rest.ts:294`.
 
 Answers at `/api/teams/:teamId/projects`, `/api/v1/teams/:teamId/projects`; also, undocumented, `/api/teams/2026-08-07/:teamId/projects`, `/api/v1/teams/2026-08-07/:teamId/projects`, `/api/teams/latest/:teamId/projects`, `/api/v1/teams/latest/:teamId/projects`.
 
@@ -1768,6 +2048,63 @@ interface Response {
 ```
 
 ## tRPC transport
+
+### `bannedEmailDomains`
+
+Contract `../contract/src/banned-email-domains.ts:165`, router `src/transport/banned-email-domains.trpc.ts:17`.
+
+| Procedure                  | Kind     | Gate                             | Input                         | Output |
+| -------------------------- | -------- | -------------------------------- | ----------------------------- | ------ |
+| `bannedEmailDomains.find`  | query    | Platform permission `ops:view`   | inline                        | inline |
+| `bannedEmailDomains.ban`   | mutation | Platform permission `ops:manage` | `banEmailDomainInputSchema`   | inline |
+| `bannedEmailDomains.unban` | mutation | Platform permission `ops:manage` | `unbanEmailDomainInputSchema` | inline |
+
+```typescript
+// bannedEmailDomains.find
+// Input: inline, ../contract/src/banned-email-domains.ts:167
+type Input = unknown;
+// Output: inline, ../contract/src/banned-email-domains.ts:168
+type Output = {
+  domain: string;
+  reason: string | null;
+  bannedBy: {
+    userId: string;
+    email: string | null;
+  };
+  via: "ops" | "agent";
+  staffAccessRequestId: string | null;
+  createdAt: number;
+}[];
+
+// bannedEmailDomains.ban
+// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:147
+interface Input {
+  domain: string;
+  reason?: string;
+}
+// Output: inline, ../contract/src/banned-email-domains.ts:171
+type Output = {
+  domain: string;
+  reason: string | null;
+  bannedBy: {
+    userId: string;
+    email: string | null;
+  };
+  via: "ops" | "agent";
+  staffAccessRequestId: string | null;
+  createdAt: number;
+}[];
+
+// bannedEmailDomains.unban
+// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:154
+interface Input {
+  domain: string;
+}
+// Output: inline, ../contract/src/banned-email-domains.ts:174
+interface Output {
+  ok: true;
+}
+```
 
 ### `group`
 
@@ -1789,7 +2126,7 @@ Contract `../contract/src/features/group/group.trpc.ts:29`, router `src/transpor
 
 ```typescript
 // group.listAll
-// Input: organizationApiScopeSchema, ../contract/src/organization.trpc-schemas.ts:14
+// Input: organizationApiScopeSchema, ../contract/src/organization.trpc-schemas.ts:15
 interface Input {
   organizationId: string;
 }
@@ -1907,88 +2244,89 @@ type Output = z.infer<typeof groupWriteAckSchema>; // ../contract/src/features/g
 
 ### `invite`
 
-Contract `../contract/src/invite.trpc.ts:27`, router `src/transport/invite.trpc.ts:14`.
+Contract `../contract/src/invite.trpc.ts:37`, router `src/transport/invite.trpc.ts:18`.
 
-| Procedure                              | Kind     | Gate                                                                                                                                  | Input                                     | Output                                          |
-| -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------- |
-| `invite.createInvites`                 | mutation | Permission `organization:manage`; Entitlement `enterprise` (feature `RBAC`)                                                           | `organizationApiCreateInvitesInputSchema` | `organizationInvitesCreatedSchema`              |
-| `invite.deleteInvite`                  | mutation | Permission `organization:manage`                                                                                                      | `organizationApiInviteScopeSchema`        | –                                               |
-| `invite.resendInvite`                  | mutation | Permission `organization:manage`                                                                                                      | `organizationApiInviteScopeSchema`        | `organizationInviteResentSchema`                |
-| `invite.getOrganizationPendingInvites` | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`              | `organizationListedInvitesSchema`               |
-| `invite.acceptInvite`                  | mutation | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | `organizationApiAcceptInviteInputSchema`  | `organizationInviteAcceptedSchema`              |
-| `invite.upgradeWithInvites`            | mutation | Permission `organization:manage`                                                                                                      | `organizationApiSeatCheckoutInputSchema`  | `organizationSeatCheckoutRedirectSchema`        |
-| `invite.myPendingInvitation`           | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                                    | `organizationPendingInvitationForCallerSchema`  |
-| `invite.pendingForMe`                  | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                                    | `organizationPendingInvitationsForCallerSchema` |
+| Procedure                              | Kind     | Gate                                                                                                                                  | Input                                    | Output                                          |
+| -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------- |
+| `invite.createInvites`                 | mutation | Permission `organization:manage`; Entitlement `enterprise` (feature `RBAC`)                                                           | `createInvitesFromBrowserSchema`         | `organizationInvitesCreatedSchema`              |
+| `invite.deleteInvite`                  | mutation | Permission `organization:manage`                                                                                                      | `organizationApiInviteScopeSchema`       | –                                               |
+| `invite.checkInvites`                  | mutation | Permission `organization:manage`                                                                                                      | inline                                   | –                                               |
+| `invite.resendInvite`                  | mutation | Permission `organization:manage`                                                                                                      | `organizationApiInviteScopeSchema`       | `organizationInviteResentSchema`                |
+| `invite.getOrganizationPendingInvites` | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`             | `organizationListedInvitesSchema`               |
+| `invite.acceptInvite`                  | mutation | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | `organizationApiAcceptInviteInputSchema` | `organizationInviteAcceptedSchema`              |
+| `invite.upgradeWithInvites`            | mutation | Permission `organization:manage`                                                                                                      | `organizationApiSeatCheckoutInputSchema` | `organizationSeatCheckoutRedirectSchema`        |
+| `invite.myPendingInvitation`           | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                                   | `organizationPendingInvitationForCallerSchema`  |
+| `invite.pendingForMe`                  | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                                   | `organizationPendingInvitationsForCallerSchema` |
 
 ```typescript
 // invite.createInvites
-type Input = z.infer<typeof organizationApiCreateInvitesInputSchema>; // ../contract/src/organization.trpc-schemas.ts:186
-type Output = z.infer<typeof organizationInvitesCreatedSchema>; // ../contract/src/organization.responses.ts:68
+type Input = z.infer<typeof createInvitesFromBrowserSchema>; // ../contract/src/invite.trpc.ts:32
+type Output = z.infer<typeof organizationInvitesCreatedSchema>; // ../contract/src/organization.responses.ts:70
 
 // invite.deleteInvite
-// Input: organizationApiInviteScopeSchema, ../contract/src/organization.trpc-schemas.ts:199
+// Input: organizationApiInviteScopeSchema, ../contract/src/organization.trpc-schemas.ts:212
 interface Input {
   inviteId: string;
   organizationId: string;
 }
 
+// invite.checkInvites
+// Input: inline, ../contract/src/invite.trpc.ts:48
+interface Input {
+  organizationId: string;
+  invites: {
+    email: string;
+    role: "ADMIN" | "MEMBER" | "EXTERNAL" | "DEVELOPER";
+  }[];
+}
+
 // invite.resendInvite
-type Input = z.infer<typeof organizationApiInviteScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:199
-type Output = z.infer<typeof organizationInviteResentSchema>; // ../contract/src/organization.responses.ts:71
+type Input = z.infer<typeof organizationApiInviteScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:212
+type Output = z.infer<typeof organizationInviteResentSchema>; // ../contract/src/organization.responses.ts:73
 
 // invite.getOrganizationPendingInvites
-type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:14
-type Output = z.infer<typeof organizationListedInvitesSchema>; // ../contract/src/organization.responses.ts:114
+type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
+type Output = z.infer<typeof organizationListedInvitesSchema>; // ../contract/src/organization.responses.ts:116
 
 // invite.acceptInvite
-// Input: organizationApiAcceptInviteInputSchema, ../contract/src/organization.trpc-schemas.ts:246
+// Input: organizationApiAcceptInviteInputSchema, ../contract/src/organization.trpc-schemas.ts:265
 interface Input {
   inviteCode: string;
+  captchaToken?: string;
 }
-// Output: organizationInviteAcceptedSchema, ../contract/src/organization.responses.ts:128
-interface Output {
-  success: true;
-  invite: {
-    organization: {
-      id: string;
-      name: string;
-    };
-  };
-  project: {
-    slug: string;
-  } | null;
-}
+type Output = z.infer<typeof organizationInviteAcceptedSchema>; // ../contract/src/organization.responses.ts:132
 
 // invite.upgradeWithInvites
-// Input: organizationApiSeatCheckoutInputSchema, ../contract/src/organization.trpc-schemas.ts:223
+// Input: organizationApiSeatCheckoutInputSchema, ../contract/src/organization.trpc-schemas.ts:238
 interface Input {
   organizationId: string;
   baseUrl: string;
   currency?: "USD" | "EUR";
   billingInterval?: "monthly" | "annual";
   totalSeats: number;
+  retentionDays?: number;
   invites: {
     email: string;
     role: "ADMIN" | "MEMBER" | "EXTERNAL" | "DEVELOPER";
   }[];
 }
-// Output: organizationSeatCheckoutRedirectSchema, ../contract/src/organization.trpc-schemas.ts:236
+// Output: organizationSeatCheckoutRedirectSchema, ../contract/src/organization.trpc-schemas.ts:251
 interface Output {
   url: string | null;
 }
 
 // invite.myPendingInvitation
-// Input: inline, ../contract/src/invite.trpc.ts:57
+// Input: inline, ../contract/src/invite.trpc.ts:84
 type Input = Record<string, unknown>;
-// Output: organizationPendingInvitationForCallerSchema, ../contract/src/organization.responses.ts:158
+// Output: organizationPendingInvitationForCallerSchema, ../contract/src/organization.responses.ts:162
 interface Output {
   inviteCode: string | null;
 }
 
 // invite.pendingForMe
-// Input: inline, ../contract/src/invite.trpc.ts:62
+// Input: inline, ../contract/src/invite.trpc.ts:89
 type Input = Record<string, unknown>;
-// Output: organizationPendingInvitationsForCallerSchema, ../contract/src/organization.responses.ts:197
+// Output: organizationPendingInvitationsForCallerSchema, ../contract/src/organization.responses.ts:212
 type Output = {
   inviteCode: string;
   organizationName: string;
@@ -2014,12 +2352,13 @@ interface Input {
   organizationId: string;
   limitType: "members" | "membersLite";
 }
-// Output: limitCheckResultSchema, ../contract/src/license-limit-type.ts:30
+// Output: limitCheckResultSchema, ../contract/src/license-limit-type.ts:32
 interface Output {
   allowed: boolean;
   current: number;
   max: number;
   limitType: "members" | "membersLite";
+  heldForPayment?: boolean;
 }
 
 // licenseEnforcement.checkAllLimits
@@ -2027,7 +2366,7 @@ interface Output {
 interface Input {
   organizationId: string;
 }
-// Output: allLimitChecksSchema, ../contract/src/license-limit-type.ts:36
+// Output: allLimitChecksSchema, ../contract/src/license-limit-type.ts:38
 type Output = Record<
   string,
   {
@@ -2035,6 +2374,7 @@ type Output = Record<
     current: number;
     max: number;
     limitType: "members" | "membersLite";
+    heldForPayment?: boolean;
   }
 >;
 
@@ -2044,30 +2384,36 @@ type Input = z.infer<typeof limitScopeSchema>; // ../contract/src/license-enforc
 
 ### `organization`
 
-Contract `../contract/src/organization.trpc.ts:92`, router `src/transport/organization.trpc.ts:80`.
+Contract `../contract/src/organization.trpc.ts:102`, router `src/transport/organization.trpc.ts:80`.
 
-| Procedure                                              | Kind     | Gate                                                                                                                                  | Input                                            | Output                                 |
-| ------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------- |
-| `organization.createAndAssign`                         | mutation | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | `organizationApiCreateAndAssignInputSchema`      | `organizationCreatedSchema`            |
-| `organization.deleteMember`                            | mutation | Permission `organization:manage`                                                                                                      | `organizationApiRemoveMemberInputSchema`         | `organizationMemberRemovedSchema`      |
-| `organization.getSeatRemovalPreview`                   | query    | Permission `organization:manage`                                                                                                      | `organizationApiMemberScopeSchema`               | `organizationSeatRemovalPreviewSchema` |
-| `organization.listHeldSeats`                           | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`                     | `organizationHeldSeatsSchema`          |
-| `organization.setMemberDisabled`                       | mutation | Permission `organization:manage`                                                                                                      | `organizationApiSetMemberDisabledInputSchema`    | `organizationWriteAckSchema`           |
-| `organization.getAll`                                  | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | `organizationApiGetAllInputSchema`               | `organizationFullyLoadedListSchema`    |
-| `organization.getScopeGraph`                           | query    | No permission: answers the scope skeleton of the caller's own memberships; no single scope holds it                                   | `organizationApiScopeGraphInputSchema`           | `scopeGraphSchema`                     |
-| `organization.update`                                  | mutation | Permission `organization:manage`                                                                                                      | `organizationApiUpdateInputSchema`               | `organizationWriteAckSchema`           |
-| `organization.getOrganizationWithMembersAndTheirTeams` | query    | Permission `organization:view`                                                                                                        | `organizationApiWithMembersInputSchema`          | `organizationMemberDirectorySchema`    |
-| `organization.getDirectoryCounts`                      | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`                     | `organizationDirectoryCountsSchema`    |
-| `organization.getMemberById`                           | query    | Permission `organization:manage`                                                                                                      | `organizationApiMemberScopeSchema`               | `organizationMemberRecordSchema`       |
-| `organization.getInvitedMemberIds`                     | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`                     | `organizationInvitedMemberIdsSchema`   |
-| `organization.updateTeamMemberRole`                    | mutation | Permission `organization:manage, via teamId`; Entitlement `enterprise` (feature `RBAC`)                                               | `organizationApiUpdateTeamMemberRoleInputSchema` | `organizationWriteAckSchema`           |
-| `organization.getAllOrganizationMembers`               | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`                     | `organizationUserRowsSchema`           |
-| `organization.updateMemberRole`                        | mutation | Permission `organization:manage`; Entitlement `enterprise` (feature `RBAC`)                                                           | `organizationApiUpdateMemberRoleInputSchema`     | `organizationMemberRoleChangedSchema`  |
-| `organization.getAuditLogs`                            | query    | Permission `auditLog:view, via organizationId`; Entitlement `enterprise` (feature `AUDIT_LOGS`)                                       | `organizationApiAuditLogsInputSchema`            | `organizationAuditLogPageSchema`       |
+| Procedure                                              | Kind     | Gate                                                                                                                                  | Input                                                | Output                                 |
+| ------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------- |
+| `organization.createAndAssign`                         | mutation | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | `organizationApiCreateAndAssignInputSchema`          | `organizationCreatedSchema`            |
+| `organization.deleteMember`                            | mutation | Permission `organization:manage`                                                                                                      | `organizationApiRemoveMemberInputSchema`             | `organizationMemberRemovedSchema`      |
+| `organization.getSeatRemovalPreview`                   | query    | Permission `organization:manage`                                                                                                      | `organizationApiMemberScopeSchema`                   | `organizationSeatRemovalPreviewSchema` |
+| `organization.listHeldSeats`                           | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`                         | `organizationHeldSeatsSchema`          |
+| `organization.setMemberDisabled`                       | mutation | Permission `organization:manage`                                                                                                      | `organizationApiSetMemberDisabledInputSchema`        | `organizationWriteAckSchema`           |
+| `organization.getAll`                                  | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | `organizationApiGetAllInputSchema`                   | `organizationFullyLoadedListSchema`    |
+| `organization.getScopeGraph`                           | query    | No permission: answers the scope skeleton of the caller's own memberships; no single scope holds it                                   | `organizationApiScopeGraphInputSchema`               | `scopeGraphSchema`                     |
+| `organization.update`                                  | mutation | Permission `organization:manage`                                                                                                      | `organizationApiUpdateInputSchema`                   | `organizationWriteAckSchema`           |
+| `organization.getOrganizationWithMembersAndTheirTeams` | query    | Permission `organization:view`                                                                                                        | `organizationApiWithMembersInputSchema`              | `organizationMemberDirectorySchema`    |
+| `organization.getDirectoryCounts`                      | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`                         | `organizationDirectoryCountsSchema`    |
+| `organization.getMemberById`                           | query    | Permission `organization:manage`                                                                                                      | `organizationApiMemberScopeSchema`                   | `organizationMemberRecordSchema`       |
+| `organization.getInvitedMemberIds`                     | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`                         | `organizationInvitedMemberIdsSchema`   |
+| `organization.updateTeamMemberRole`                    | mutation | Permission `organization:manage, via teamId`; Entitlement `enterprise` (feature `RBAC`)                                               | `organizationApiUpdateTeamMemberRoleInputSchema`     | `organizationWriteAckSchema`           |
+| `organization.getAllOrganizationMembers`               | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`                         | `organizationUserRowsSchema`           |
+| `organization.updateMemberRole`                        | mutation | Permission `organization:manage`; Entitlement `enterprise` (feature `RBAC`)                                                           | `organizationApiUpdateMemberRoleInputSchema`         | `organizationMemberRoleChangedSchema`  |
+| `organization.changeMemberRoleWithSeat`                | mutation | Permission `organization:manage and subscription:manage`                                                                              | `changeMemberRoleWithSeatInputSchema`                | `memberRoleWithSeatResultSchema`       |
+| `organization.completeSeatRoleChange`                  | mutation | Permission `organization:manage and subscription:manage`                                                                              | `completeSeatRoleChangeInputSchema`                  | `seatRoleChangeOutcomeSchema`          |
+| `organization.pendingSeatRoleChange`                   | query    | Permission `organization:manage`                                                                                                      | `organizationApiMemberScopeSchema`                   | `pendingSeatRoleChangeSchema`          |
+| `organization.recordBlockedRoleChange`                 | mutation | Permission `organization:manage and subscription:manage`                                                                              | `recordBlockedRoleChangeInputSchema`                 | `recordBlockedRoleChangeResultSchema`  |
+| `organization.getDocsPlaygroundPolicy`                 | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`                         | `docsPlaygroundPolicySchema`           |
+| `organization.saveDocsPlaygroundPolicy`                | mutation | Permission `organization:manage`                                                                                                      | `organizationApiSaveDocsPlaygroundPolicyInputSchema` | `organizationWriteAckSchema`           |
+| `organization.getAuditLogs`                            | query    | Permission `auditLog:view, via organizationId`; Entitlement `enterprise` (feature `AUDIT_LOGS`)                                       | `organizationApiAuditLogsInputSchema`                | `organizationAuditLogPageSchema`       |
 
 ```typescript
 // organization.createAndAssign
-type Input = z.infer<typeof organizationApiCreateAndAssignInputSchema>; // ../contract/src/organization.trpc.ts:62
+type Input = z.infer<typeof organizationApiCreateAndAssignInputSchema>; // ../contract/src/organization.trpc.ts:72
 // Output: organizationCreatedSchema, ../contract/src/organization.responses.ts:29
 interface Output {
   success: true;
@@ -2083,13 +2429,13 @@ interface Output {
 }
 
 // organization.deleteMember
-// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:449
+// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:472
 interface Input {
   organizationId: string;
   userId: string;
   giveSeatToUserId?: string | null;
 }
-// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:466
+// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:489
 interface Output {
   success: true;
   seatGivenToUserId: string | null;
@@ -2097,12 +2443,12 @@ interface Output {
 }
 
 // organization.getSeatRemovalPreview
-// Input: organizationApiMemberScopeSchema, ../contract/src/organization.trpc-schemas.ts:26
+// Input: organizationApiMemberScopeSchema, ../contract/src/organization.trpc-schemas.ts:37
 interface Input {
   userId: string;
   organizationId: string;
 }
-// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:489
+// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:512
 interface Output {
   holdsFullSeat: boolean;
   seatFreesAt: unknown | null;
@@ -2114,8 +2460,8 @@ interface Output {
 }
 
 // organization.listHeldSeats
-type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:14
-// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:512
+type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
+// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:535
 interface Output {
   heldSeats: {
     userId: string;
@@ -2128,7 +2474,7 @@ interface Output {
 }
 
 // organization.setMemberDisabled
-// Input: organizationApiSetMemberDisabledInputSchema, ../contract/src/organization.trpc-schemas.ts:106
+// Input: organizationApiSetMemberDisabledInputSchema, ../contract/src/organization.trpc-schemas.ts:117
 interface Input {
   userId: string;
   organizationId: string;
@@ -2140,20 +2486,20 @@ interface Output {
 }
 
 // organization.getAll
-// Input: organizationApiGetAllInputSchema, ../contract/src/organization.trpc-schemas.ts:116
+// Input: organizationApiGetAllInputSchema, ../contract/src/organization.trpc-schemas.ts:127
 interface Input {
   isDemo?: boolean;
 }
-// Output: organizationFullyLoadedListSchema, ../contract/src/organization.trpc.ts:77
+// Output: organizationFullyLoadedListSchema, ../contract/src/organization.trpc.ts:87
 type Output = unknown[];
 
 // organization.getScopeGraph
-// Input: organizationApiScopeGraphInputSchema, ../contract/src/scope-graph.ts:66
+// Input: organizationApiScopeGraphInputSchema, ../contract/src/scope-graph.ts:68
 type Input = Record<string, unknown>;
-type Output = z.infer<typeof scopeGraphSchema>; // ../contract/src/scope-graph.ts:71
+type Output = z.infer<typeof scopeGraphSchema>; // ../contract/src/scope-graph.ts:73
 
 // organization.update
-// Input: organizationApiUpdateInputSchema, ../contract/src/organization.trpc-schemas.ts:149
+// Input: organizationApiUpdateInputSchema, ../contract/src/organization.trpc-schemas.ts:160
 interface Input {
   organizationId: string;
   name: string;
@@ -2169,38 +2515,39 @@ interface Input {
 type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:14
 
 // organization.getOrganizationWithMembersAndTheirTeams
-// Input: organizationApiWithMembersInputSchema, ../contract/src/organization.trpc-schemas.ts:160
+// Input: organizationApiWithMembersInputSchema, ../contract/src/organization.trpc-schemas.ts:171
 interface Input {
   organizationId: string;
   includeDeactivated?: boolean;
 }
-type Output = z.infer<typeof organizationMemberDirectorySchema>; // ../contract/src/organization.responses.ts:305
+type Output = z.infer<typeof organizationMemberDirectorySchema>; // ../contract/src/organization.responses.ts:324
 
 // organization.getDirectoryCounts
-type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:14
-// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:322
+type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
+// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:343
 interface Output {
   members: number;
   openInvites: number;
   joinRequests: number;
   groups: number;
   teams: number;
+  personalWorkspaces: number;
 }
 
 // organization.getMemberById
-type Input = z.infer<typeof organizationApiMemberScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:26
-type Output = z.infer<typeof organizationMemberRecordSchema>; // ../contract/src/organization.responses.ts:270
+type Input = z.infer<typeof organizationApiMemberScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:37
+type Output = z.infer<typeof organizationMemberRecordSchema>; // ../contract/src/organization.responses.ts:287
 
 // organization.getInvitedMemberIds
-type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:14
-// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:424
+type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
+// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:447
 interface Output {
   memberUserIds: string[];
   invitedUserIds: string[];
 }
 
 // organization.updateTeamMemberRole
-// Input: organizationApiUpdateTeamMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:311
+// Input: organizationApiUpdateTeamMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:330
 interface Input {
   teamId: string;
   userId: string;
@@ -2210,8 +2557,8 @@ interface Input {
 type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:14
 
 // organization.getAllOrganizationMembers
-type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:14
-// Output: organizationUserRowsSchema, ../contract/src/organization.responses.ts:246
+type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
+// Output: organizationUserRowsSchema, ../contract/src/organization.responses.ts:261
 type Output = {
   id: string;
   name: string | null;
@@ -2220,7 +2567,7 @@ type Output = {
 }[];
 
 // organization.updateMemberRole
-// Input: organizationApiUpdateMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:270
+// Input: organizationApiUpdateMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:289
 interface Input {
   userId: string;
   organizationId: string;
@@ -2232,7 +2579,7 @@ interface Input {
     customRoleId?: string;
   }[];
 }
-// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:336
+// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:357
 interface Output {
   success: true;
   teamsLeftWithoutAdmin: {
@@ -2241,8 +2588,69 @@ interface Output {
   }[];
 }
 
+// organization.changeMemberRoleWithSeat
+// Input: changeMemberRoleWithSeatInputSchema, ../contract/src/seat-role-change.ts:24
+interface Input {
+  organizationId: string;
+  userId: string;
+  role: "ADMIN" | "MEMBER" | "EXTERNAL" | "DEVELOPER";
+  quotedAt?: number;
+}
+type Output = z.infer<typeof memberRoleWithSeatResultSchema>; // ../contract/src/seat-role-change.ts:55
+
+// organization.completeSeatRoleChange
+// Input: completeSeatRoleChangeInputSchema, ../contract/src/seat-role-change.ts:96
+interface Input {
+  organizationId: string;
+  changeId: string;
+}
+// Output: seatRoleChangeOutcomeSchema, ../contract/src/seat-role-change.ts:105
+interface Output {
+  status: "waiting" | "applied" | "failed" | "seat_only" | "superseded";
+  reason: string | null;
+}
+
+// organization.pendingSeatRoleChange
+type Input = z.infer<typeof organizationApiMemberScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:37
+// Output: pendingSeatRoleChangeSchema, ../contract/src/seat-role-change.ts:125
+type Output = {
+  changeId: string;
+  role: "ADMIN" | "MEMBER" | "EXTERNAL" | "DEVELOPER";
+  url: string | null;
+  status: "waiting" | "applied" | "failed" | "seat_only" | "superseded";
+  reason: string | null;
+} | null;
+
+// organization.recordBlockedRoleChange
+// Input: recordBlockedRoleChangeInputSchema, ../contract/src/seat-role-change.ts:80
+interface Input {
+  organizationId: string;
+  userId: string;
+  role: "ADMIN" | "MEMBER" | "EXTERNAL" | "DEVELOPER";
+}
+// Output: recordBlockedRoleChangeResultSchema, ../contract/src/seat-role-change.ts:87
+interface Output {
+  recorded: boolean;
+}
+
+// organization.getDocsPlaygroundPolicy
+type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
+// Output: docsPlaygroundPolicySchema, ../contract/src/organization.ts:293
+interface Output {
+  docsPlaygroundSessionsEnabled: boolean;
+  docsPlaygroundSessionsDisabledAt: unknown | null;
+}
+
+// organization.saveDocsPlaygroundPolicy
+// Input: organizationApiSaveDocsPlaygroundPolicyInputSchema, ../contract/src/organization.trpc-schemas.ts:26
+interface Input {
+  organizationId: string;
+  docsPlaygroundSessionsEnabled: boolean;
+}
+type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:14
+
 // organization.getAuditLogs
-// Input: organizationApiAuditLogsInputSchema, ../contract/src/organization.trpc-schemas.ts:335
+// Input: organizationApiAuditLogsInputSchema, ../contract/src/organization.trpc-schemas.ts:354
 interface Input {
   organizationId: string;
   projectId?: string;
@@ -2255,7 +2663,7 @@ interface Input {
   targetKind?: string;
   targetId?: string;
 }
-type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:387
+type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:410
 ```
 
 ### `personalWorkspaceFeatures`
@@ -2291,41 +2699,125 @@ type Input = z.infer<typeof personalWorkspaceFeaturesScopeSchema>; // ../contrac
 type Output = z.infer<typeof personalFeaturesSchema>; // ../contract/src/personal-workspace.ts:101
 ```
 
+### `plusAddressDomains`
+
+Contract `../contract/src/plus-address-domains.ts:148`, router `src/transport/plus-address-domains.trpc.ts:17`.
+
+| Procedure                 | Kind  | Gate                           | Input  | Output                             |
+| ------------------------- | ----- | ------------------------------ | ------ | ---------------------------------- |
+| `plusAddressDomains.find` | query | Platform permission `ops:view` | inline | `plusAddressDomainsOverviewSchema` |
+
+```typescript
+// plusAddressDomains.find
+// Input: inline, ../contract/src/plus-address-domains.ts:150
+type Input = unknown;
+type Output = z.infer<typeof plusAddressDomainsOverviewSchema>; // ../contract/src/plus-address-domains.ts:52
+```
+
+### `organizationSeatPeak`
+
+Contract `../contract/src/seat-peak.ts:58`, router `src/transport/seat-peak.trpc.ts:14`.
+
+| Procedure                  | Kind  | Gate                             | Input  | Output                       |
+| -------------------------- | ----- | -------------------------------- | ------ | ---------------------------- |
+| `organizationSeatPeak.get` | query | Platform permission `ops:manage` | inline | `organizationSeatPeakSchema` |
+
+```typescript
+// organizationSeatPeak.get
+// Input: inline, ../contract/src/seat-peak.ts:60
+interface Input {
+  organizationId: string;
+}
+type Output = z.infer<typeof organizationSeatPeakSchema>; // ../contract/src/seat-peak.ts:54
+```
+
 ### `seatRequest`
 
-Contract `../contract/src/features/seat-request/seat-request.trpc.ts:14`, router `src/transport/seat-request.trpc.ts:18`.
+Contract `../contract/src/features/seat-request/seat-request.trpc.ts:19`, router `src/transport/seat-request.trpc.ts:18`.
 
-| Procedure                       | Kind     | Gate                                                                                                                                  | Input                        | Output                      |
-| ------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------- |
-| `seatRequest.listOpen`          | query    | Permission `seatRequests:view`                                                                                                        | `organizationApiScopeSchema` | `openSeatRequestsSchema`    |
-| `seatRequest.approve`           | mutation | Permission `seatRequests:manage`                                                                                                      | `seatRequestScopeSchema`     | `seatRequestResolvedSchema` |
-| `seatRequest.decline`           | mutation | Permission `seatRequests:manage`                                                                                                      | `seatRequestScopeSchema`     | `seatRequestResolvedSchema` |
-| `seatRequest.myHeldMemberships` | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                       | `heldMembershipsSchema`     |
+| Procedure                          | Kind     | Gate                                                                                                                                  | Input                             | Output                         |
+| ---------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------ |
+| `seatRequest.listOpen`             | query    | Permission `seatRequests:view`                                                                                                        | `organizationApiScopeSchema`      | `openSeatRequestsSchema`       |
+| `seatRequest.approve`              | mutation | Permission `seatRequests:manage`                                                                                                      | `seatRequestScopeSchema`          | `seatRequestResolvedSchema`    |
+| `seatRequest.approveWithSeat`      | mutation | Permission `seatRequests:manage and subscription:manage`                                                                              | `seatRequestScopeSchema`          | `seatApprovalWithSeatSchema`   |
+| `seatRequest.completeSeatApproval` | mutation | Permission `seatRequests:manage and subscription:manage`                                                                              | `completeSeatApprovalInputSchema` | `seatApprovalCompletionSchema` |
+| `seatRequest.decline`              | mutation | Permission `seatRequests:manage`                                                                                                      | `seatRequestScopeSchema`          | `seatRequestResolvedSchema`    |
+| `seatRequest.requestAccess`        | mutation | Permission `members:view`                                                                                                             | `requestSeatAccessInputSchema`    | `myAccessRequestSchema`        |
+| `seatRequest.myAccessRequest`      | query    | Permission `members:view`                                                                                                             | `organizationApiScopeSchema`      | `myAccessRequestSchema`        |
+| `seatRequest.myHeldMemberships`    | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                            | `heldMembershipsSchema`        |
 
 ```typescript
 // seatRequest.listOpen
-type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:14
-type Output = z.infer<typeof openSeatRequestsSchema>; // ../contract/src/features/seat-request/seat-request.ts:55
+type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
+type Output = z.infer<typeof openSeatRequestsSchema>; // ../contract/src/features/seat-request/seat-request.ts:57
 
 // seatRequest.approve
-// Input: seatRequestScopeSchema, ../contract/src/features/seat-request/seat-request.ts:63
+// Input: seatRequestScopeSchema, ../contract/src/features/seat-request/seat-request.ts:65
 interface Input {
   organizationId: string;
   seatRequestId: string;
 }
-// Output: seatRequestResolvedSchema, ../contract/src/features/seat-request/seat-request.ts:73
+// Output: seatRequestResolvedSchema, ../contract/src/features/seat-request/seat-request.ts:75
 interface Output {
   outcome: "enabled" | "promoted" | "invited" | "already_member" | "declined";
 }
 
+// seatRequest.approveWithSeat
+type Input = z.infer<typeof seatRequestScopeSchema>; // ../contract/src/features/seat-request/seat-request.ts:65
+// Output: seatApprovalWithSeatSchema, ../contract/src/features/seat-request/seat-request.ts:141
+type Output =
+  | {
+      status: "approved";
+      outcome: "enabled" | "promoted" | "invited" | "already_member" | "declined";
+      seatAdded: boolean;
+    }
+  | {
+      status: "payment_required";
+      url: string | null;
+      paymentRef: string;
+    };
+
+// seatRequest.completeSeatApproval
+// Input: completeSeatApprovalInputSchema, ../contract/src/features/seat-request/seat-request.ts:152
+interface Input {
+  organizationId: string;
+  seatRequestId: string;
+  paymentRef: string;
+}
+// Output: seatApprovalCompletionSchema, ../contract/src/features/seat-request/seat-request.ts:168
+type Output =
+  | {
+      status: "approved";
+      outcome: "enabled" | "promoted" | "invited" | "already_member" | "declined";
+    }
+  | {
+      status: "waiting";
+    }
+  | {
+      status: "failed";
+    };
+
 // seatRequest.decline
-type Input = z.infer<typeof seatRequestScopeSchema>; // ../contract/src/features/seat-request/seat-request.ts:63
-type Output = z.infer<typeof seatRequestResolvedSchema>; // ../contract/src/features/seat-request/seat-request.ts:73
+type Input = z.infer<typeof seatRequestScopeSchema>; // ../contract/src/features/seat-request/seat-request.ts:65
+type Output = z.infer<typeof seatRequestResolvedSchema>; // ../contract/src/features/seat-request/seat-request.ts:75
+
+// seatRequest.requestAccess
+type Input = z.infer<typeof requestSeatAccessInputSchema>; // ../contract/src/features/seat-request/seat-request.ts:106
+// Output: myAccessRequestSchema, ../contract/src/features/seat-request/seat-request.ts:117
+interface Output {
+  status: "none" | "open" | "approved" | "declined";
+  openedAt: number | null;
+  resolvedAt: number | null;
+}
+
+// seatRequest.myAccessRequest
+type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
+type Output = z.infer<typeof myAccessRequestSchema>; // ../contract/src/features/seat-request/seat-request.ts:117
 
 // seatRequest.myHeldMemberships
-// Input: inline, ../contract/src/features/seat-request/seat-request.trpc.ts:28
+// Input: inline, ../contract/src/features/seat-request/seat-request.trpc.ts:49
 type Input = Record<string, unknown>;
-// Output: heldMembershipsSchema, ../contract/src/features/seat-request/seat-request.ts:96
+// Output: heldMembershipsSchema, ../contract/src/features/seat-request/seat-request.ts:191
 interface Output {
   hasActiveMembership: boolean;
   held: {
@@ -2337,6 +2829,41 @@ interface Output {
       email: string | null;
     }[];
   }[];
+}
+```
+
+### `signUpScreening`
+
+Contract `../contract/src/sign-up-screening.ts:233`, router `src/transport/sign-up-screening.trpc.ts:14`.
+
+| Procedure                 | Kind     | Gate                             | Input                           | Output |
+| ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
+| `signUpScreening.reviews` | query    | Platform permission `ops:manage` | `signUpReviewsInputSchema`      | inline |
+| `signUpScreening.accept`  | mutation | Platform permission `ops:manage` | `acceptSignUpReviewInputSchema` | inline |
+
+```typescript
+// signUpScreening.reviews
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:223
+interface Input {
+  userIds: string[];
+}
+// Output: inline, ../contract/src/sign-up-screening.ts:236
+type Output = {
+  userId: string;
+  screeningId: string;
+  decision: "allow" | "refuse" | "unsure";
+  underReview: boolean;
+  review: "accepted" | "switched_off" | null;
+}[];
+
+// signUpScreening.accept
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:230
+interface Input {
+  userId: string;
+}
+// Output: inline, ../contract/src/sign-up-screening.ts:239
+interface Output {
+  accepted: number;
 }
 ```
 
@@ -2376,11 +2903,11 @@ interface Output {
 }
 
 // team.getTeamsWithMembers
-type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:14
+type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
 // Output: teamWithProjectsSchema.array() (inline, ../contract/src/features/team/team.trpc.ts:33)
 
 // team.getTeamsWithGrants
-type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:14
+type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
 // Output: organizationTeamAccessSchema.array() (inline, ../contract/src/features/team/team.trpc.ts:38)
 
 // team.getTeamWithMembers
@@ -2446,6 +2973,16 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
 
+### Pipeline `organization_inbox_claim` (aggregate `organization_inbox_claim`)
+
+Declared at `src/eventing/inbox-claim.pipeline.ts:43`. Events: `inboxClaimRefusedEventSchema`.
+
+| Kind            | Name                     | Handles                                             | Declared at                               |
+| --------------- | ------------------------ | --------------------------------------------------- | ----------------------------------------- |
+| command         | `refuseInboxClaim`       | –                                                   | `src/eventing/inbox-claim.pipeline.ts:48` |
+| process manager | `inboxClaimDeactivation` | intents `deactivate` (outbox)                       | `src/eventing/inbox-claim.pipeline.ts:58` |
+| peer subscriber | `inboxClaimUserCreated`  | `lw.user.created` from [user](../../user/README.md) | `src/eventing/inbox-claim.pipeline.ts:49` |
+
 ### Pipeline `organization_audit` (aggregate `organization_audit`)
 
 Declared at `src/eventing/organization-audit.pipeline.ts:46`. Events: `organizationAuditRecordedEventSchema`.
@@ -2457,26 +2994,30 @@ Declared at `src/eventing/organization-audit.pipeline.ts:46`. Events: `organizat
 
 ### Pipeline `organization_lifecycle` (aggregate `organization`)
 
-Declared at `src/eventing/organization-lifecycle.pipeline.ts:118`. Events: `organizationSignedUpEventSchema`, `membersInvitedEventSchema`, `inviteAcceptedEventSchema`, `integrationMethodChosenEventSchema`, `personalWorkspaceProvisionedEventSchema`, `personalTeamCreatedEventSchema`, `personalWorkspaceArchivedEventSchema`, `personalWorkspaceRevivedEventSchema`, `personalWorkspaceFeaturesChangedEventSchema`, `organizationPresenceSettingChangedEventSchema`, `organizationTraceSharingDisabledEventSchema`, `organizationMemberDisabledEventSchema`, `organizationMemberEnabledEventSchema`, `organizationMemberRemovedEventSchema`, `organizationMemberDepartmentChangedEventSchema`, `organizationCreatedEventSchema`.
+Declared at `src/eventing/organization-lifecycle.pipeline.ts:152`. Events: `organizationSignedUpEventSchema`, `membersInvitedEventSchema`, `inviteAcceptedEventSchema`, `integrationMethodChosenEventSchema`, `personalWorkspaceProvisionedEventSchema`, `personalTeamCreatedEventSchema`, `personalWorkspaceArchivedEventSchema`, `personalWorkspaceRevivedEventSchema`, `personalWorkspaceFeaturesChangedEventSchema`, `organizationPresenceSettingChangedEventSchema`, `organizationTraceSharingDisabledEventSchema`, `organizationDocsPlaygroundSessionsDisabledEventSchema`, `organizationMemberDisabledEventSchema`, `organizationMemberEnabledEventSchema`, `organizationMemberRemovedEventSchema`, `organizationMemberDepartmentChangedEventSchema`, `organizationMemberRoleChangedEventSchema`, `organizationMemberAdmittedEventSchema`, `organizationCreatedEventSchema`, `organizationMemberListedEventSchema`.
 
 | Kind    | Name                                     | Handles | Declared at                                           |
 | ------- | ---------------------------------------- | ------- | ----------------------------------------------------- |
-| command | `recordSignedUp`                         | –       | `src/eventing/organization-lifecycle.pipeline.ts:140` |
-| command | `recordMembersInvited`                   | –       | `src/eventing/organization-lifecycle.pipeline.ts:141` |
-| command | `recordInviteAccepted`                   | –       | `src/eventing/organization-lifecycle.pipeline.ts:142` |
-| command | `recordIntegrationMethodChosen`          | –       | `src/eventing/organization-lifecycle.pipeline.ts:143` |
-| command | `recordPersonalWorkspaceProvisioned`     | –       | `src/eventing/organization-lifecycle.pipeline.ts:144` |
-| command | `recordPersonalTeamCreated`              | –       | `src/eventing/organization-lifecycle.pipeline.ts:145` |
-| command | `recordPersonalWorkspaceArchived`        | –       | `src/eventing/organization-lifecycle.pipeline.ts:146` |
-| command | `recordPersonalWorkspaceRevived`         | –       | `src/eventing/organization-lifecycle.pipeline.ts:147` |
-| command | `recordPersonalWorkspaceFeaturesChanged` | –       | `src/eventing/organization-lifecycle.pipeline.ts:148` |
-| command | `recordPresenceSettingChanged`           | –       | `src/eventing/organization-lifecycle.pipeline.ts:152` |
-| command | `recordTraceSharingDisabled`             | –       | `src/eventing/organization-lifecycle.pipeline.ts:153` |
-| command | `recordMemberDisabled`                   | –       | `src/eventing/organization-lifecycle.pipeline.ts:154` |
-| command | `recordMemberEnabled`                    | –       | `src/eventing/organization-lifecycle.pipeline.ts:155` |
-| command | `recordMemberRemoved`                    | –       | `src/eventing/organization-lifecycle.pipeline.ts:156` |
-| command | `recordMemberDepartmentChanged`          | –       | `src/eventing/organization-lifecycle.pipeline.ts:157` |
-| command | `recordCreated`                          | –       | `src/eventing/organization-lifecycle.pipeline.ts:158` |
+| command | `recordSignedUp`                         | –       | `src/eventing/organization-lifecycle.pipeline.ts:178` |
+| command | `recordMembersInvited`                   | –       | `src/eventing/organization-lifecycle.pipeline.ts:179` |
+| command | `recordInviteAccepted`                   | –       | `src/eventing/organization-lifecycle.pipeline.ts:180` |
+| command | `recordIntegrationMethodChosen`          | –       | `src/eventing/organization-lifecycle.pipeline.ts:181` |
+| command | `recordPersonalWorkspaceProvisioned`     | –       | `src/eventing/organization-lifecycle.pipeline.ts:182` |
+| command | `recordPersonalTeamCreated`              | –       | `src/eventing/organization-lifecycle.pipeline.ts:183` |
+| command | `recordPersonalWorkspaceArchived`        | –       | `src/eventing/organization-lifecycle.pipeline.ts:184` |
+| command | `recordPersonalWorkspaceRevived`         | –       | `src/eventing/organization-lifecycle.pipeline.ts:185` |
+| command | `recordPersonalWorkspaceFeaturesChanged` | –       | `src/eventing/organization-lifecycle.pipeline.ts:186` |
+| command | `recordPresenceSettingChanged`           | –       | `src/eventing/organization-lifecycle.pipeline.ts:190` |
+| command | `recordTraceSharingDisabled`             | –       | `src/eventing/organization-lifecycle.pipeline.ts:191` |
+| command | `recordDocsPlaygroundSessionsDisabled`   | –       | `src/eventing/organization-lifecycle.pipeline.ts:192` |
+| command | `recordMemberDisabled`                   | –       | `src/eventing/organization-lifecycle.pipeline.ts:196` |
+| command | `recordMemberEnabled`                    | –       | `src/eventing/organization-lifecycle.pipeline.ts:197` |
+| command | `recordMemberRemoved`                    | –       | `src/eventing/organization-lifecycle.pipeline.ts:198` |
+| command | `recordMemberDepartmentChanged`          | –       | `src/eventing/organization-lifecycle.pipeline.ts:199` |
+| command | `recordMemberRoleChanged`                | –       | `src/eventing/organization-lifecycle.pipeline.ts:200` |
+| command | `recordMemberAdmitted`                   | –       | `src/eventing/organization-lifecycle.pipeline.ts:201` |
+| command | `recordCreated`                          | –       | `src/eventing/organization-lifecycle.pipeline.ts:202` |
+| command | `recordMemberListed`                     | –       | `src/eventing/organization-lifecycle.pipeline.ts:203` |
 
 ### Pipeline `organization_private_dataplane_recorder` (aggregate `global`)
 
@@ -2502,15 +3043,72 @@ Declared at `src/eventing/seat-limit.pipeline.ts:18`. Events: `seatLimitReachedE
 | ------- | ------------------------ | ------- | ---------------------------------------- |
 | command | `recordSeatLimitReached` | –       | `src/eventing/seat-limit.pipeline.ts:23` |
 
+### Pipeline `organization_seat_peak` (aggregate `organization_seat_peak`)
+
+Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSchema`, `seatSnapshotTakenEventSchema`.
+
+| Kind            | Name                   | Handles                                                                                                                   | Declared at                             |
+| --------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| command         | `recordSeatChanged`    | –                                                                                                                         | `src/eventing/seat-peak.pipeline.ts:71` |
+| command         | `recordSeatSnapshot`   | –                                                                                                                         | `src/eventing/seat-peak.pipeline.ts:72` |
+| process manager | `organizationSeatPeak` | every 1 d (`SEAT_PEAK_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneSeatChanges`, `recordSeatChanged` (outbox) | `src/eventing/seat-peak.pipeline.ts:74` |
+| subscriber      | `seatPeakFold`         | –                                                                                                                         | `src/eventing/seat-peak.pipeline.ts:73` |
+
+### Pipeline `signup_card` (aggregate `signup_card`)
+
+Declared at `src/eventing/sign-up-card.pipeline.ts:46`. Events: `signUpCardEventRecordedEventSchema`.
+
+| Kind            | Name                     | Handles                                                                         | Declared at                                |
+| --------------- | ------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------ |
+| command         | `recordSignUpCardEvent`  | –                                                                               | `src/eventing/sign-up-card.pipeline.ts:51` |
+| subscriber      | `signUpCardSync`         | `lw.organization.sign_up_card_event_recorded` from [organization](../README.md) | `src/eventing/sign-up-card.pipeline.ts:52` |
+| peer subscriber | `signUpCardAuthBlocked`  | `lw.auth.sign_up_blocked` from [auth](../../auth/README.md)                     | `src/eventing/sign-up-card.pipeline.ts:59` |
+| peer subscriber | `signUpCardUserCreated`  | `lw.user.created` from [user](../../user/README.md)                             | `src/eventing/sign-up-card.pipeline.ts:67` |
+| peer subscriber | `signUpCardSsoJoined`    | `lw.identity.sso_joined` from [identity](../../identity/README.md)              | `src/eventing/sign-up-card.pipeline.ts:77` |
+| peer subscriber | `signUpCardSsoAutoAdded` | `lw.auth.sso_auto_added` from [auth](../../auth/README.md)                      | `src/eventing/sign-up-card.pipeline.ts:82` |
+
+### Pipeline `signup_screening` (aggregate `signup_screening`)
+
+Declared at `src/eventing/sign-up-screening.pipeline.ts:103`. Events: `signUpScreenedEventSchema`, `signUpScreeningAcceptedEventSchema`, `signUpScreeningSwitchedOffEventSchema`, `signUpScreeningRefusedEventSchema`.
+
+| Kind            | Name                               | Handles                                                                                                                          | Declared at                                      |
+| --------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| command         | `recordSignUpScreened`             | –                                                                                                                                | `src/eventing/sign-up-screening.pipeline.ts:113` |
+| command         | `acceptSignUpScreening`            | –                                                                                                                                | `src/eventing/sign-up-screening.pipeline.ts:114` |
+| command         | `recordSignUpScreeningSwitchedOff` | –                                                                                                                                | `src/eventing/sign-up-screening.pipeline.ts:115` |
+| process manager | `signUpRefusalDigest`              | every 15 min (`SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS = 15 * 60 * 1000`); intents `digest` (outbox)                                  | `src/eventing/sign-up-screening.pipeline.ts:147` |
+| process manager | `signUpAttemptSweep`               | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox)                                  | `src/eventing/sign-up-screening.pipeline.ts:155` |
+| subscriber      | `signUpScreenedCard`               | `lw.organization.sign_up_screened` from [organization](../README.md)                                                             | `src/eventing/sign-up-screening.pipeline.ts:117` |
+| subscriber      | `signUpReviewCard`                 | `lw.organization.sign_up_screening_accepted`, `lw.organization.sign_up_screening_switched_off` from [organization](../README.md) | `src/eventing/sign-up-screening.pipeline.ts:126` |
+| subscriber      | `signUpScreenedTrace`              | `lw.organization.sign_up_screened` from [organization](../README.md)                                                             | `src/eventing/sign-up-screening.pipeline.ts:140` |
+| peer subscriber | `signUpAttemptsUserErased`         | `lw.user.erased` from [user](../../user/README.md)                                                                               | `src/eventing/sign-up-screening.pipeline.ts:167` |
+| peer subscriber | `signUpReviewUserDeactivated`      | `lw.user.deactivated` from [user](../../user/README.md)                                                                          | `src/eventing/sign-up-screening.pipeline.ts:173` |
+
 ## Configuration
 
-| Kind   | Leaf                          | Environment variable      | Declared at                                 |
-| ------ | ----------------------------- | ------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`   | `src/app/organization.app.ts:324`           |
-| config | `signUp.mode`                 | `SIGN_UP_MODE`            | `../contract/src/organization.config.ts:18` |
-| config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS` | `../contract/src/organization.config.ts:19` |
-| config | `signUp.adminEmails`          | `ADMIN_EMAILS`            | `../contract/src/organization.config.ts:20` |
-| config | `publicBaseUrl`               | `BASE_HOST`               | `../contract/src/organization.config.ts:22` |
-| config | `isSaas`                      | `IS_SAAS`                 | `../contract/src/organization.config.ts:24` |
+| Kind   | Leaf                               | Environment variable                    | Declared at                                  |
+| ------ | ---------------------------------- | --------------------------------------- | -------------------------------------------- |
+| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:433`            |
+| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:434`            |
+| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:435`            |
+| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:436`            |
+| config | `slackApiBase`                     | `SLACK_API_BASE`                        | `../contract/src/organization.config.ts:30`  |
+| config | `signUp.mode`                      | `SIGN_UP_MODE`                          | `../contract/src/organization.config.ts:32`  |
+| config | `signUp.allowedDomains`            | `SIGN_UP_ALLOWED_DOMAINS`               | `../contract/src/organization.config.ts:33`  |
+| config | `signUp.adminEmails`               | `ADMIN_EMAILS`                          | `../contract/src/organization.config.ts:34`  |
+| config | `signUp.disposableEmails`          | `SIGN_UP_DISPOSABLE_EMAILS`             | `../contract/src/organization.config.ts:36`  |
+| config | `signUp.screening`                 | `SIGN_UP_SCREENING`                     | `../contract/src/organization.config.ts:44`  |
+| config | `signUp.screeningModel`            | `SIGN_UP_SCREENING_MODEL`               | `../contract/src/organization.config.ts:55`  |
+| config | `signUp.screeningPromptProject`    | `SIGN_UP_SCREENING_PROMPT_PROJECT`      | `../contract/src/organization.config.ts:66`  |
+| config | `signUp.runnerGate`                | `SIGN_UP_RUNNER_GATE`                   | `../contract/src/organization.config.ts:75`  |
+| config | `signUp.slackChannelId`            | `SLACK_SIGNUPS_CHANNEL_ID`              | `../contract/src/organization.config.ts:83`  |
+| config | `signUp.companySeriesWindowHours`  | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS`   | `../contract/src/organization.config.ts:88`  |
+| config | `signUp.companySeriesMinMatches`   | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`    | `../contract/src/organization.config.ts:93`  |
+| config | `signUp.restrictEmailAliases`      | `SIGN_UP_RESTRICT_EMAIL_ALIASES`        | `../contract/src/organization.config.ts:98`  |
+| config | `publicBaseUrl`                    | `BASE_HOST`                             | `../contract/src/organization.config.ts:100` |
+| config | `gateway.internalUrl`              | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/organization.config.ts:103` |
+| config | `gateway.publicUrl`                | `LW_GATEWAY_PUBLIC_URL`                 | `../contract/src/organization.config.ts:104` |
+| config | `gateway.legacyUrl`                | `LW_GATEWAY_BASE_URL`                   | `../contract/src/organization.config.ts:105` |
+| config | `isSaas`                           | `IS_SAAS`                               | `../contract/src/organization.config.ts:108` |
 
 <!-- readme:generated:end -->

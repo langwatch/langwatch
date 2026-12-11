@@ -1,8 +1,12 @@
 import type { EvaluatorWithFields } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 import type {
+  CancelScenarioBatchInput,
   EvaluatorAttachment,
   RunActor,
+  ScenarioActor,
+  ScenarioCaller,
+  ScenarioCancelBatchRunResult,
   ScenarioTestSuite,
   ScenarioTestSuiteCreateInput,
   ScenarioTestSuiteIdInput,
@@ -29,6 +33,13 @@ import type {
   SuiteRunPlanResult,
   UpdateSuiteCommand,
 } from "./index.ts";
+import type { HeldBackRunsTrpcInput } from "./suite-trpc.schemas.ts";
+import type {
+  AppliedSuiteTemplate,
+  ApplySuiteTemplateTrpcInput,
+  SuiteRunHeldBackRun,
+  SuiteTemplate,
+} from "./suite.ts";
 
 /** Callable capability exposed by the composed Suite application. */
 export interface SuiteApi {
@@ -64,6 +75,14 @@ export interface SuiteApi {
   ): Promise<SimulationExternalSetSummary[]>;
   create(input: CreateSuiteCommand): Promise<Suite>;
   createTestSuite(input: ScenarioTestSuiteCreateInput): Promise<ScenarioTestSuite>;
+  /** Every shipped suite template in gallery order: archetypes first, then red team packs. */
+  listTemplates(input: { projectId: string }): Promise<SuiteTemplate[]>;
+  /** Creates a test suite from a template fitted to the agent, with every scenario filed in it. */
+  applyTemplate(
+    input: ApplySuiteTemplateTrpcInput,
+    by: ScenarioCaller,
+    author?: ScenarioActor,
+  ): Promise<AppliedSuiteTemplate>;
   update(
     input: UpdateSuiteCommand,
   ): Promise<
@@ -81,6 +100,13 @@ export interface SuiteApi {
   run(input: Omit<SuiteRunInput, "organizationId">): Promise<SuiteRunResult & { planSlug: string }>;
   runAll(input: Omit<SuiteRunAllInput, "organizationId">): Promise<SuiteRunAllResult>;
   runPlan(input: Omit<SuiteRunPlanInput, "organizationId">): Promise<SuiteRunPlanResult>;
+  /**
+   * Stops a suite run: cancels its runs in flight and tells the suite run to queue no more, so a
+   * capped suite run between two runs stops too.
+   */
+  cancelRun(input: CancelScenarioBatchInput): Promise<ScenarioCancelBatchRunResult>;
+  /** The runs this plan's capped suite runs hold back, and those they closed before queueing. */
+  getHeldBackRuns(input: HeldBackRunsTrpcInput): Promise<SuiteRunHeldBackRun[]>;
   getOrganizationId(projectId: string): Promise<string>;
   /** A scenario run of a suite set started: sent on `suite_run_processing`. */
   recordSuiteRunItemStarted(input: RecordSuiteRunItemStartedCommandData): Promise<void>;

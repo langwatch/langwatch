@@ -168,9 +168,10 @@ Feature: A package's integration suite runs in CI when it declares one
     # runs alone: design-system's story tests time out under any CPU sharing.
     # Integration suites
     # stay one at a time because their files share one datastore and run serially
-    # for that reason. Browser suites stay one at a time because each installs its
-    # browser through apt, which holds a machine-wide lock. Each suite's output is
-    # held back and printed as one group when it ends, so two never interleave.
+    # for that reason. Browser suites stay one at a time because they share
+    # one Playwright browser cache. Each suite's output is held back and printed as
+    # one group when it ends, so two never interleave.
+    # An integration suite and a browser suite never overlap either (tasks#1178).
 
     @unit
     Scenario: A shard runs several suites at once
@@ -189,6 +190,13 @@ Feature: A package's integration suite runs in CI when it declares one
       Given two packages that each declare a browser suite
       When the package suites job runs them concurrently
       Then their browser suites never overlap
+
+    @unit
+    Scenario: An integration suite and a browser suite never run at the same time
+      Given one package that declares an integration suite and another that declares a browser suite
+      When the package suites job runs them concurrently
+      Then the integration suite and the browser suite never overlap
+      And the unit suites still run alongside them
 
     @unit
     Scenario: A heavy suite runs alone
@@ -275,33 +283,114 @@ Feature: A package's integration suite runs in CI when it declares one
       Then it runs through pnpm, every time
 
   # Bound by tools/ciguard/mainsuites_test.go (the workflow's shape) and
-  # tools/slacknotify/slacknotify_test.go (the post) (#9146).
-  Rule: Main runs every suite in one job and tells Slack when it fails
+  # tools/slacknotify/slacknotify_test.go (the post). One unsplit job runs every
+  # integration suite one after another, about three times a shard's wall time.
+  Rule: Main splits the suites like a pull request and tells Slack when they fail
 
     @unit
-    Scenario: A push to main runs the package suites as one job
+    Scenario: A push to main splits the package suites over eight jobs
       Given a merge to main
       When langwatch-app-ci runs for that commit
-      Then package-suites runs as one job holding every suite but the browser suites
-      And the browser suites run as one job beside it
+      Then package-suites runs as eight jobs holding every suite but the browser suites, the same split a pull request gets
+      And the browser suites run as one job beside them
       And a newer merge waits for that run instead of cancelling it
-      And a pull request still splits its other suites over eight jobs
 
     @unit
     Scenario: A red package-suites run on main posts to Slack
-      Given package-suites fails or times out on main and was not red in the previous finished run
+      Given a package-suites shard fails or times out on main and no shard was red in the previous finished run
       When the run reaches its Slack job
       Then Slack gets the job, the commit and a link to the run
 
     @unit
     Scenario: A red main posts once per red package-suites leg
-      Given the one-job leg, the browser leg or both fail or time out on main
+      Given one or more numbered legs, the browser leg or both fail or time out on main
       When the run reaches its Slack job
       Then Slack gets one post per red leg, named as that leg
-      And a failed lookup of the run's jobs still posts, as the one-job leg
+      And a failed lookup of the run's jobs still posts, as the whole package-suites job
 
     @unit
     Scenario: A repeat failure or timeout on main posts once
-      Given package-suites failed or was cancelled in the previous finished run on main
-      When it is red again
+      Given a package-suites shard failed or was cancelled in the previous finished run on main
+      When any shard is red again
       Then Slack gets nothing new
+
+  # Bound by packages/clickhouse-client/src/__tests__/clickhouse-test-templates.integration.test.ts.
+  # Replaying the shipped migrations takes about sixteen seconds and holds the
+  # machine-wide schema lock, so files that each replay them queue behind one another.
+  Rule: A suite that needs the shipped ClickHouse schema builds it once per server
+
+    @integration
+    Scenario: A migrated schema is built once and copied into each file's database
+      Given two test files that each need the same template database on one server
+      When both provision their own database at the same time
+      Then the template is built once
+      And each file's database gets every table, view and row the template holds
+
+    @integration
+    Scenario: A copied materialised view writes into its own database
+      Given a copy whose materialised view reads one of the copy's tables
+      When that table receives rows
+      Then the copy's own target gets them and the template and the other copies stay empty
+
+    @unit
+    Scenario: A copied statement keeps its string literals
+      Given a template view whose query holds the template's name in a string literal
+      When it is copied into a file's database
+      Then its qualifiers name the copy and the literal reads as before
+
+    @unit
+    Scenario: The template is named by the migrations it holds
+      Given the shipped migration files
+      When one file's content changes
+      Then the digest naming the template changes
+
+    @unit
+    Scenario: The template is named by the code that shapes it too
+      Given the migration runner, TTL reconciler and migrate task sources
+      When one of them changes
+      Then the digest naming the template changes
+
+    @integration
+    Scenario: Building a template drops its older versions
+      Given a template built from older migrations is still on the server
+      When a template built from the current migrations is built
+      Then the older template is dropped
+      And databases that are not a version of that template stay
+
+  Rule: The api's suites that read only the test Postgres run where it is migrated
+
+    # @langwatch/platform-api is in the excluded register because test-unit runs its suite, and
+    # test-unit starts no datastore. Its suites that open the test Postgres themselves run in the
+    # package suites job instead (cmd/apipostgressuites). The live api suites, which also need
+    # Redis and ClickHouse beside a booted api, are picked only when named in LiveAdmitted
+    # (tools/apipostgres), once seen passing in that job, which stands up all three stores.
+
+    @unit
+    Scenario: An api suite that reads the test database itself is run by the package suites job
+      Given an api integration suite that reads LANGWATCH_TEST_DATABASE_URL itself
+      When the api's Postgres suites are picked
+      Then it is picked
+
+    @unit
+    Scenario: An api suite that boots the live stores is left to its own lane
+      Given an api integration suite that reaches the stores only through the live fixture
+      When the api's Postgres suites are picked
+      Then it is not picked
+
+    @unit
+    Scenario: A live api suite admitted by name is run by the package suites job
+      Given a live api suite named in the admitted list, beside one that is not
+      When the api's Postgres suites are picked
+      Then only the admitted one is picked, and a skipped run of it fails the job
+
+    @unit
+    Scenario: An api Postgres suite that passes no test fails the job
+      Given a picked api suite that skipped every test, or was not run at all
+      When its run is judged
+      Then the job fails naming that suite
+
+    @unit
+    Scenario: The package suites job runs the api's Postgres suites on one shard after the upgrade
+      Given the package suites job in langwatch-app-ci.yml
+      Then one shard runs the api's Postgres suites
+      And it runs them after the upgrade has migrated the test database

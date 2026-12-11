@@ -167,21 +167,24 @@ function KeyHandOff({
 }) {
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const mounted = useRef(false);
+  const copiedTimer = useRef<number | undefined>(undefined);
+  const isMountedRef = useRef(false);
+
+  // Cleanup runs before an await resumes, so the mounted flag guards the resumed copy.
   useEffect(() => {
-    mounted.current = true;
+    isMountedRef.current = true;
     return () => {
-      mounted.current = false;
-      clearTimeout(timer.current);
+      isMountedRef.current = false;
+      window.clearTimeout(copiedTimer.current);
     };
   }, []);
+
   const copyKey = async () => {
-    const ok = await copy({ text: token, what: "API key" });
-    if (!ok || !mounted.current) return;
+    const didCopy = await copy({ text: token, what: "API key" });
+    if (!isMountedRef.current || !didCopy) return;
     setCopied(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(false), 2000);
+    window.clearTimeout(copiedTimer.current);
+    copiedTimer.current = window.setTimeout(() => setCopied(false), 2000);
   };
   return (
     <Card

@@ -1,7 +1,14 @@
 import { createLogger } from "@langwatch/observability";
 
 import { ConfigurationError, EventNotFoundError } from "../../../services/errorHandling.ts";
+import type { EventLogPageCursor } from "../../../stores/event-log-page-order.ts";
+import {
+  type EventEraseScope,
+  erasesNothing,
+  eventEraseScope,
+} from "../../../stores/eventEraseScope.ts";
 import type {
+  EventLogProbe,
   EventOccurredAtWindow,
   EventRecord,
   EventRepository,
@@ -11,7 +18,12 @@ import type {
   EventingClickHouseClientResolver,
 } from "../../clickhouse-client-resolver.ts";
 import type { EventingRetentionConfiguration } from "../../eventing-server-runtime.ts";
+import {
+  EVENT_LOG_ERASURE_MAX_AGGREGATES,
+  EventLogErasure,
+} from "../../tables/event-log-erasure.ts";
 import { type EventLogIdIndex, eventLogOccurredRange } from "../../tables/event-log-id-index.ts";
+import type { EventLogRetentionClient } from "../../tables/event-log-retention.ts";
 import { EventLogAppendFold, type EventLogInsert } from "./event-log-append-fold.ts";
 
 const NUMERIC_STRING_REGEX = /^-?\d+(\.\d+)?$/;
@@ -148,14 +160,21 @@ export class EventingClickHouseEventRepository implements EventRepository {
   private readonly organizationOf: ((tenantId: string) => Promise<string | null>) | undefined;
   /** Bounds an aggregate's reads once its pipeline's flag is on; absent, reads stay as today. */
   private readonly eventLogIndex: EventLogIdIndex | undefined;
+  /** The event-log erasure a GDPR erase runs through (ADR-217); absent, the store cannot erase. */
+  private readonly erasure: EventLogErasure | undefined;
 
   private constructor(options: {
     resolveClient: EventingClickHouseClientResolver;
     retention?: EventingRetentionConfiguration;
     organizationOf?: (tenantId: string) => Promise<string | null>;
     eventLogIndex?: EventLogIdIndex;
+    erasureClient?: EventLogRetentionClient;
   }) {
     this.resolveClient = options.resolveClient;
+    this.erasure =
+      options.erasureClient === undefined
+        ? undefined
+        : EventLogErasure.create({ client: options.erasureClient });
     this.retention = options.retention;
     this.organizationOf = options.organizationOf;
     this.eventLogIndex = options.eventLogIndex;
@@ -183,6 +202,8 @@ export class EventingClickHouseEventRepository implements EventRepository {
     /** The directory the routed member places tenants with; folds appends per organisation. */
     organizationOf?: (tenantId: string) => Promise<string | null>;
     eventLogIndex?: EventLogIdIndex;
+    /** The routed member's write client; with it the store can erase its aggregates. */
+    erasureClient?: EventLogRetentionClient;
   }): EventingClickHouseEventRepository {
     return new EventingClickHouseEventRepository(options);
   }
@@ -454,6 +475,115 @@ export class EventingClickHouseEventRepository implements EventRepository {
     }
   }
 
+  /**
+   * Reads the payloads of the tenant's events of this type, from the earliest time the id index
+   * holds. The caller's floor is on the time the event was received: a caller can backdate the
+   * occurred time, never that one.
+   */
+  async findAggregateIdsOfTraces({
+    tenantId,
+    aggregateType,
+    traceIdPath,
+    traceIds,
+    receivedAtFromMs,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    traceIdPath: readonly string[];
+    traceIds: readonly string[];
+    receivedAtFromMs?: number | undefined;
+  }): Promise<string[]> {
+    const range = await eventLogOccurredRange({
+      index: this.eventLogIndex,
+      read: "trace",
+      tenantId,
+      aggregateTypes: [aggregateType],
+    });
+    const fromMs = range?.fromMs ?? 0;
+    const hasLowerBound = fromMs > 0;
+    const occurredAtFilter = hasLowerBound
+      ? "AND (EventOccurredAt = 0 OR EventOccurredAt >= {occurredAtFromMs:UInt64})"
+      : "";
+    const receivedAtFilter = receivedAtFromMs
+      ? "AND EventTimestamp >= {receivedAtFromMs:UInt64}"
+      : "";
+    const pathParams = Object.fromEntries(traceIdPath.map((key, i) => [`path${i}`, key]));
+    const pathArgs = traceIdPath.map((_, i) => `{path${i}:String}`).join(", ");
+    const client = await this.getClient(tenantId);
+    const result = await client.query({
+      query: `
+        SELECT DISTINCT AggregateId
+        FROM event_log
+        WHERE TenantId = {tenantId:String}
+          AND AggregateType = {aggregateType:String}
+          ${occurredAtFilter}
+          ${receivedAtFilter}
+          AND JSONExtractString(EventPayload, ${pathArgs}) IN ({traceIds:Array(String)})
+        ORDER BY AggregateId ASC
+      `,
+      query_params: {
+        tenantId,
+        aggregateType,
+        traceIds: [...traceIds],
+        ...pathParams,
+        ...(hasLowerBound ? { occurredAtFromMs: fromMs } : {}),
+        ...(receivedAtFromMs ? { receivedAtFromMs } : {}),
+      },
+      format: "JSONEachRow",
+      // Unbounded, the tenant's events of one type by key, as in `getEventRecords`.
+      ...(hasLowerBound ? {} : { SKIP_COLD_SCAN_CHECK: true as const }),
+    });
+    const rows = await result.json<{ AggregateId: string }>();
+    return rows.map((row) => row.AggregateId);
+  }
+
+  /**
+   * Deletes the aggregates' events and id-index rows through the event-log erasure (ADR-217), or
+   * with a scope only their events naming those traces or ids.
+   */
+  async eraseEventRecordsOfAggregates({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+    ...scoped
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateIds: readonly string[];
+  } & EventEraseScope): Promise<void> {
+    const scope = eventEraseScope(scoped);
+    if (aggregateIds.length === 0 || erasesNothing(scope)) return;
+    const erasure = this.erasure;
+    if (!erasure) {
+      throw new ConfigurationError(
+        "EventingClickHouseEventRepository.eraseEventRecordsOfAggregates",
+        "This event log was composed without an erasure client, so it cannot erase.",
+        { aggregateType },
+      );
+    }
+    for (let at = 0; at < aggregateIds.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
+      const chunk = aggregateIds.slice(at, at + EVENT_LOG_ERASURE_MAX_AGGREGATES);
+      if (scope.kind === "traces") {
+        await erasure.eraseEventsOfTraces({
+          tenantId,
+          aggregateType,
+          aggregateIds: chunk,
+          traceIdPath: scope.traceIdPath,
+          traceIds: scope.traceIds,
+        });
+      } else if (scope.kind === "events") {
+        await erasure.eraseEvents({
+          tenantId,
+          aggregateType,
+          aggregateIds: chunk,
+          eventIds: scope.eventIds,
+        });
+      } else {
+        await erasure.eraseAggregates({ tenantId, aggregateType, aggregateIds: chunk });
+      }
+    }
+  }
+
   async getEventRecordsUpTo(request: {
     tenantId: string;
     aggregateType: string;
@@ -531,9 +661,9 @@ export class EventingClickHouseEventRepository implements EventRepository {
   }
 
   /**
-   * Cursor-paginated `getEventRecordsUpTo`. Same upper bound and order, plus a
-   * strict `after` cursor and `LIMIT`, so a re-fold of a huge aggregate streams
-   * history a page at a time instead of OOMing on every EventPayload blob at once.
+   * Cursor-paginated `getEventRecordsUpTo` in page order (see {@link EventLogPageCursor}), so
+   * a re-fold of a huge aggregate streams history a page at a time instead of running out of
+   * memory on every EventPayload blob at once.
    */
   async getEventRecordsUpToPaged(request: {
     tenantId: string;
@@ -541,7 +671,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
     aggregateId: string;
     upToTimestamp: number;
     upToEventId: string;
-    after: { timestamp: number; eventId: string } | undefined;
+    after: EventLogPageCursor | undefined;
     limit: number;
     occurredAtFromMs?: number;
   }): Promise<EventRecord[]> {
@@ -583,7 +713,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
     aggregateId: string;
     upToTimestamp: number;
     upToEventId: string;
-    after: { timestamp: number; eventId: string } | undefined;
+    after: EventLogPageCursor | undefined;
     limit: number;
     occurredAtFromMs?: number;
   }): {
@@ -601,17 +731,24 @@ export class EventingClickHouseEventRepository implements EventRepository {
       limit,
       occurredAtFromMs,
     } = request;
+    // event_log is ORDER BY (TenantId, AggregateType, AggregateId, IdempotencyKey) and the WHERE
+    // fixes the first three, so a page ordered by IdempotencyKey reads in sort-key order from the
+    // cursor's key and stops at LIMIT. Ordered by EventTimestamp, every page read the whole
+    // aggregate to sort it. The `>=` conjunct is the one the primary index seeks on; arrival
+    // and id only order copies of one key that are not merged yet, so none is skipped.
     const afterClause = after
-      ? `AND (
-            EventTimestamp > {afterTimestamp:UInt64}
+      ? `AND IdempotencyKey >= {afterKey:String}
+          AND (
+            IdempotencyKey > {afterKey:String}
+            OR EventTimestamp > {afterTimestamp:UInt64}
             OR (
               EventTimestamp = {afterTimestamp:UInt64}
               AND EventId > {afterEventId:String}
             )
           )`
       : "";
-    // The cursor and the upper bound are both on EventTimestamp, which is NOT
-    // the partition key — so neither prunes. Only EventOccurredAt does.
+    // The upper bound is on EventTimestamp, which is NOT the partition key, so it
+    // only filters. Only EventOccurredAt prunes partitions.
     const hasLowerBound = typeof occurredAtFromMs === "number" && occurredAtFromMs > 0;
     const occurredAtFilter = hasLowerBound
       ? "AND (EventOccurredAt = 0 OR EventOccurredAt >= {occurredAtFromMs:UInt64})"
@@ -633,7 +770,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
             )
           )
           ${afterClause}
-        ORDER BY EventTimestamp ASC, EventId ASC
+        ORDER BY IdempotencyKey ASC, EventTimestamp ASC, EventId ASC
         LIMIT {limit:UInt32}
       `,
       query_params: {
@@ -643,7 +780,13 @@ export class EventingClickHouseEventRepository implements EventRepository {
         upToTimestamp,
         upToEventId,
         ...(hasLowerBound ? { occurredAtFromMs } : {}),
-        ...(after ? { afterTimestamp: after.timestamp, afterEventId: after.eventId } : {}),
+        ...(after
+          ? {
+              afterKey: after.idempotencyKey,
+              afterTimestamp: after.timestamp,
+              afterEventId: after.eventId,
+            }
+          : {}),
         limit,
       },
       declaresFullScan: !hasLowerBound,
@@ -717,6 +860,91 @@ export class EventingClickHouseEventRepository implements EventRepository {
     }
   }
 
+  async probeEventRecordsBefore(request: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateId: string;
+    eventTimestamp: number;
+    eventId: string;
+    occurredAtFromMs?: number;
+    ignoreEventIds?: readonly string[];
+  }): Promise<EventLogProbe> {
+    const { tenantId, aggregateType, aggregateId, eventTimestamp, eventId } = request;
+    const ignoreEventIds = [...(request.ignoreEventIds ?? [])];
+    const hasIgnored = ignoreEventIds.length > 0;
+    try {
+      const occurredAtFromMs = await this.occurredAtFloor({
+        tenantId,
+        aggregateType,
+        aggregateId,
+        occurredAtFromMs: request.occurredAtFromMs,
+      });
+      const hasLowerBound = typeof occurredAtFromMs === "number" && occurredAtFromMs > 0;
+      const aggregateRows = `
+        FROM event_log
+        WHERE TenantId = {tenantId:String}
+          AND AggregateType = {aggregateType:String}
+          AND AggregateId = {aggregateId:String}
+          ${hasLowerBound ? "AND (EventOccurredAt = 0 OR EventOccurredAt >= {occurredAtFromMs:UInt64})" : ""}`;
+      const client = await this.getClient(tenantId);
+      // Two existence checks in one statement, each stopping at its first row: the WHERE fixes
+      // the sort key's prefix, so neither reads past the aggregate's own granules.
+      const result = await client.query({
+        query: `
+          SELECT
+            (SELECT count() FROM (
+              SELECT 1 ${aggregateRows}
+                AND EventId = {eventId:String}
+              LIMIT 1
+            )) AS hasEvent,
+            (SELECT count() FROM (
+              SELECT 1 ${aggregateRows}
+                AND (
+                  EventTimestamp < {eventTimestamp:UInt64}
+                  OR (EventTimestamp = {eventTimestamp:UInt64} AND EventId < {eventId:String})
+                )
+                AND EventId != {eventId:String}
+                ${hasIgnored ? "AND EventId NOT IN {ignoreEventIds:Array(String)}" : ""}
+              LIMIT 1
+            )) AS hasEarlierEvents
+        `,
+        query_params: {
+          tenantId,
+          aggregateType,
+          aggregateId: String(aggregateId),
+          eventTimestamp,
+          eventId,
+          ...(hasLowerBound ? { occurredAtFromMs } : {}),
+          ...(hasIgnored ? { ignoreEventIds } : {}),
+        },
+        format: "JSONEachRow",
+        ...(hasLowerBound ? {} : { SKIP_COLD_SCAN_CHECK: true as const }),
+      });
+      const rows = await result.json<{
+        hasEvent: string | number;
+        hasEarlierEvents: string | number;
+      }>();
+      const row = rows[0];
+      return {
+        hasEvent: Number(row?.hasEvent ?? 0) > 0,
+        hasEarlierEvents: Number(row?.hasEarlierEvents ?? 0) > 0,
+      };
+    } catch (error) {
+      this.logger.warn(
+        {
+          tenantId,
+          aggregateType,
+          aggregateId: String(aggregateId),
+          eventTimestamp,
+          eventId,
+          error,
+        },
+        "Failed to probe event records from ClickHouse",
+      );
+      throw error;
+    }
+  }
+
   async insertEventRecords(records: EventRecord[]): Promise<void> {
     if (records.length === 0) {
       return;
@@ -778,6 +1006,8 @@ export class EventingClickHouseEventRepository implements EventRepository {
         async_insert: 1,
         wait_for_async_insert: 1,
         async_insert_deduplicate: 0,
+        // A lone surrogate is kept as text: refused, its job retries until the group blocks.
+        input_format_json_throw_on_bad_escape_sequence: 0,
       },
       ...(tenantIds === undefined ? {} : { tenantIds }),
     });

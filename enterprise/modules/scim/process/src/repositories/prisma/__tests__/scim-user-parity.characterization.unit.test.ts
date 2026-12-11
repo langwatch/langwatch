@@ -58,6 +58,7 @@ class EnterpriseEntitlements implements Pick<EntitlementApi, "getActivePlan"> {
       free: false,
       maxMembers: 1,
       maxMembersLite: 1,
+      maxMembersDeveloper: 0,
       maxMessagesPerMonth: 1,
       canPublish: true,
       prices: { USD: 0, EUR: 0 },
@@ -162,9 +163,12 @@ describe("SCIM user parity", () => {
         },
       }),
     ).resolves.toMatchObject({ id: "user-1", userName: "alice@acme.com" });
+    // acme.com is a verified domain here, so the directory confirms the address (ADR-220 d6).
     expect(users.create).toHaveBeenCalledWith({
       name: "Alice Smith",
       email: "alice@acme.com",
+      addressConfirmed: true,
+      actor: { type: "system", id: "system:scim" },
     });
     expect(repo.addMembership).toHaveBeenCalledWith({
       userId: "user-1",

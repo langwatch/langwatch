@@ -44,6 +44,7 @@ type Engine struct {
 	agentWorkflow    *agentblock.WorkflowRunner
 	langwatchBaseURL string
 	logger           Logger
+	evalRuns         *sync.Map // run id -> *evaluationRun in this process; shared by forRun copies
 }
 
 // Logger is the minimal logger interface the engine needs. Any *zap.Logger
@@ -82,6 +83,7 @@ func New(opts Options) *Engine {
 		agentWorkflow:    opts.AgentWorkflow,
 		langwatchBaseURL: strings.TrimRight(opts.LangWatchBaseURL, "/"),
 		logger:           opts.Logger,
+		evalRuns:         &sync.Map{},
 	}
 }
 
@@ -304,7 +306,7 @@ func (e *Engine) runLayer(ctx context.Context, req ExecuteRequest, plan *planner
 			}
 			started := time.Now()
 			outputs, derr := e.dispatch(nodeCtx, req, node, inputs, ns)
-			ns.DurationMS = time.Since(started).Milliseconds()
+			ns.DurationMS = elapsedMS(started)
 			if derr != nil {
 				ns.Status = "error"
 				ns.Error = derr
@@ -1552,7 +1554,7 @@ func finalize(state *runState, traceID string, started time.Time, ctxErr error) 
 		TraceID:    traceID,
 		Nodes:      state.states,
 		TotalCost:  state.totalCost,
-		DurationMS: time.Since(started).Milliseconds(),
+		DurationMS: elapsedMS(started),
 	}
 	if ctxErr != nil {
 		res.Status = "error"

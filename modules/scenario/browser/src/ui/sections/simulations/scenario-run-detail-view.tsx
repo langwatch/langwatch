@@ -1,6 +1,7 @@
 /**
  * One run's detail: the identity band, the chip strip and the accordion
  * sections. The run detail drawer and the standalone run page both render it.
+ * @see modules/scenario/specs/run-drawer-parameters.feature
  */
 
 import { Chip } from "@langwatch/design-system/chip";
@@ -22,11 +23,13 @@ import { ChevronsDownUp, ChevronsUpDown, CircleSlash, Inbox } from "lucide-react
 import { type ReactNode, useState } from "react";
 
 import type { ScenarioRunState } from "../../../behavior/simulations/use-run-state-stream.ts";
+import { redTeamReportOf } from "../../../model/red-team-report.ts";
 import { type RunHooksView, runHooksViewOf } from "../../../model/run-hooks.ts";
 import { hasNoResults } from "../../../model/scenario-run-status.utils.ts";
+import { CONSOLE_COLORS } from "../../../model/simulation-console/constants.ts";
+import { RedTeamReportPanel } from "../../blocks/red-team-report-panel.tsx";
 import { CopyIdChip } from "../../elements/copy-id-chip.tsx";
 import { CutAtLimitBadge, isCutAtLimitOf } from "../../elements/cut-at-limit-badge.tsx";
-import { ParameterRow, SECRET_VALUE_MASK } from "../../elements/parameter-row.tsx";
 import { RunCriteriaChip } from "../../elements/run-criteria-chip.tsx";
 import { RunDetailSection } from "../../elements/run-detail-section.tsx";
 import {
@@ -35,6 +38,7 @@ import {
   SetupBand,
   TeardownBand,
 } from "../../elements/run-hook-bands.tsx";
+import { RunParameterList } from "../../elements/run-parameter-list.tsx";
 import { ScenarioRunActions } from "../../elements/scenario-run-actions.tsx";
 import { ScenarioRunStatusIcon } from "../../elements/scenario-run-status-icon.tsx";
 import { SimulationConsole } from "../../elements/simulation-console/simulation-console.tsx";
@@ -160,7 +164,10 @@ export function RunDetailView({
     status: scenarioState.status,
   });
   const openHookTrace = (traceId: string) => openDrawer("traceV2Details", { traceId });
+  const redTeamReport = redTeamReportOf(scenarioState.metadata);
+  const parameterCount = parameters.length + secretParameterNames.length;
   const hasSetupBand = hooks.setup !== null || hooks.noHooks;
+  const hasLeadingSection = parameterCount > 0 || hasSetupBand;
   const showsNoResponse = shouldShowNoResponse && !hooks.notScored;
 
   return (
@@ -234,6 +241,13 @@ export function RunDetailView({
 
       {/* Body — accordion sections, Traces V2 drawer language */}
       <Accordion.Root multiple value={openSections} onValueChange={(e) => setOpenSections(e.value)}>
+        {/* What the run was given reads first, before what it did with it. */}
+        {parameterCount > 0 && (
+          <RunDetailSection value="parameters" title="Parameters" count={parameterCount} isFirst>
+            <RunParameterList parameters={parameters} secretParameterNames={secretParameterNames} />
+          </RunDetailSection>
+        )}
+
         {hooks.setup && <SetupBand result={hooks.setup} onOpenTrace={openHookTrace} />}
         {hooks.noHooks && <NoHooksBand />}
 
@@ -243,7 +257,7 @@ export function RunDetailView({
             value="conversation"
             title="Conversation"
             count={conversationCount}
-            isFirst={!hasSetupBand}
+            isFirst={!hasLeadingSection}
             actions={
               <ConversationExpandButton
                 expandAllMessages={expandAllMessages}
@@ -273,7 +287,7 @@ export function RunDetailView({
         {/* No-response — explicit empty state when a finished run
             produced no messages (agent under test returned nothing). */}
         {showsNoResponse && (
-          <RunDetailSection value="no-response" title="Conversation" isFirst={!hasSetupBand}>
+          <RunDetailSection value="no-response" title="Conversation" isFirst={!hasLeadingSection}>
             <VStack
               align="center"
               justify="center"
@@ -299,57 +313,43 @@ export function RunDetailView({
           value="results"
           title="Results"
           count={criteria?.total}
-          isFirst={!hasConversation && !showsNoResponse && !hasSetupBand && !hooks.teardown}
+          isFirst={!hasConversation && !showsNoResponse && !hasLeadingSection && !hooks.teardown}
         >
           {hooks.notScored ? (
             <Text fontSize="sm" color="fg.muted" data-testid="run-not-scored">
               Not scored. Setup did not finish, so no turn ran and no pass rate counts this run.
             </Text>
           ) : (
-            <Box
-              borderRadius="xl"
-              overflow="hidden"
-              borderWidth="1px"
-              borderColor="border.muted"
-              boxShadow="sm"
-            >
-              <SimulationConsole
-                results={scenarioState.results}
-                scenarioName={scenarioState.name ?? undefined}
-                status={scenarioState.status}
-                durationInMs={scenarioState.durationInMs}
-                titleBarActions={
-                  scenarioState.results ? (
-                    <CopyButton
-                      value={formatResultsForCopy(scenarioState.results)}
-                      label="Results"
-                      size="2xs"
-                      color="fg.subtle"
-                      _hover={{ color: "fg.subtle", bg: "bg.panel" }}
-                    />
-                  ) : undefined
-                }
-              />
-            </Box>
+            <VStack align="stretch" gap={3}>
+              {redTeamReport ? <RedTeamReportPanel report={redTeamReport} /> : null}
+              <Box
+                borderRadius="xl"
+                overflow="hidden"
+                borderWidth="1px"
+                borderColor={CONSOLE_COLORS.border}
+                boxShadow="sm"
+              >
+                <SimulationConsole
+                  results={scenarioState.results}
+                  scenarioName={scenarioState.name ?? undefined}
+                  status={scenarioState.status}
+                  durationInMs={scenarioState.durationInMs}
+                  titleBarActions={
+                    scenarioState.results ? (
+                      <CopyButton
+                        value={formatResultsForCopy(scenarioState.results)}
+                        label="Results"
+                        size="2xs"
+                        color={CONSOLE_COLORS.keyText}
+                        _hover={{ color: CONSOLE_COLORS.consoleText, bg: CONSOLE_COLORS.border }}
+                      />
+                    ) : undefined
+                  }
+                />
+              </Box>
+            </VStack>
           )}
         </RunDetailSection>
-
-        {parameters.length + secretParameterNames.length > 0 && (
-          <RunDetailSection
-            value="parameters"
-            title="Parameters"
-            count={parameters.length + secretParameterNames.length}
-          >
-            <VStack align="stretch" gap={1.5} data-testid="run-parameters">
-              {parameters.map(([name, value]) => (
-                <ParameterRow key={name} name={name} value={String(value)} />
-              ))}
-              {secretParameterNames.map((name) => (
-                <ParameterRow key={name} name={name} value={SECRET_VALUE_MASK} muted={true} />
-              ))}
-            </VStack>
-          </RunDetailSection>
-        )}
       </Accordion.Root>
     </>
   );
@@ -361,7 +361,7 @@ export function RunDetailDialogs({ detail }: { detail: ScenarioRunDetail }) {
     runModalOpen,
     setRunModalOpen,
     handleRunAgain,
-    persistedTarget,
+    runAgainTarget,
     isRunning,
     scenarioEditorOpen,
     setScenarioEditorOpen,
@@ -369,11 +369,13 @@ export function RunDetailDialogs({ detail }: { detail: ScenarioRunDetail }) {
   } = detail;
   return (
     <>
+      {/* Keyed so the pick follows the run's target once the stream has read it. */}
       <RunScenarioModal
+        key={runAgainTarget ? `${runAgainTarget.type}:${runAgainTarget.id}` : "none"}
         open={runModalOpen}
         onClose={() => setRunModalOpen(false)}
         onRun={handleRunAgain}
-        initialTarget={persistedTarget}
+        initialTarget={runAgainTarget}
         isLoading={isRunning}
       />
 

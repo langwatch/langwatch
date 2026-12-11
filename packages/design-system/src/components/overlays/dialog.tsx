@@ -7,6 +7,12 @@ import { Dialog as ChakraDialog } from "@chakra-ui/react";
 export * from "./views/dialog-view.tsx";
 export { Dialog as RawDialog } from "@chakra-ui/react";
 export { useOverlayPortalTarget } from "../../overlays/portal-target.ts";
+export {
+  COMPANION_DIALOG_MIN_ROOM_PX,
+  DIALOG_COMPANION_ATTR,
+  useCompanionDialogEndInset,
+  useCompanionDialogOpen,
+} from "../../overlays/companion-dialog.ts";
 
 /** @deprecated Use the shape's actions. */
 export const DialogFooter = ChakraDialog.Footer;

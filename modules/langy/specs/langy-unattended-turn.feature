@@ -9,6 +9,10 @@ Feature: Unattended Langy turns
 
   Rule: An unattended turn only reads
 
+    # Insight ADR-004's 2026-12-11 amendment gives project schedule runs write permissions, and
+    # ADR-232 decision 13 gives personal ones their person's full permissions (rules below).
+    # ADR-232 decisions 18 and 13 propose keeping project and personal schedule runs to these
+    # read-only rules instead; both wait for the product owner's sign-off.
     @unit
     Scenario: An unattended turn's key holds view permissions only
       Given a person who may view, update and delete in a project
@@ -66,6 +70,20 @@ Feature: Unattended Langy turns
       When an unattended turn is started
       Then a read-only key is still minted for the turn
       And the turn's handoff carries that key
+
+    @unit
+    Scenario: An unattended turn holds its key under the run and releases it on revoke
+      When an unattended turn is started
+      Then its key is minted held under a name from the person and the run's idempotency key
+      And a retry whose brief changed holds the same key
+      And revoking it after an abandoned turn releases the held entry by that id
+      And a reply in a run conversation holds no key
+
+    @unit
+    Scenario: A held key's refusal reaches the caller with the pace it asked for
+      Given the held key's grants have not landed
+      When an unattended turn is started
+      Then it fails with "authz_grant_not_confirmed" carrying retryAfterMs
 
     @unit
     Scenario: A chat turn keeps the full ceiling and its GitHub token
@@ -154,6 +172,12 @@ Feature: Unattended Langy turns
       Then no push is requested
       And a long turn that completes in a chat conversation still requests one
 
+    @integration
+    Scenario: A run conversation is listed in the person's history
+      Given an unattended turn started for a member
+      When the member lists their conversations
+      Then the run conversation is listed, with origin run
+
   Rule: Every turn in a run conversation keeps the unattended limits
 
     @unit
@@ -228,6 +252,12 @@ Feature: Unattended Langy turns
       Then it is refused with langy_turns_rate_limited
       And a chat turn in the same project still starts
 
+    @unit
+    Scenario: A caller can start an unattended turn outside the window
+      Given a project whose unattended turns reached their window
+      When an unattended turn is started that its caller marks as not counted
+      Then it starts, and the window counts nothing for it
+
   Rule: The settled answer is handed back whole
 
     @unit
@@ -249,3 +279,70 @@ Feature: Unattended Langy turns
       When a conversation's events are read there
       Then the tail is empty
       And the event store is never asked
+
+  # Team Langy (modules/insight/adrs/004-daily-run.md, amendment 2026-12-11). The read-only rules
+  # above describe today's per-person runs. A project schedule's turn is a team turn that may
+  # write in its own scope; building it changes the read-only rules and their comments with it.
+  Rule: A project schedule's turn is a team turn that may write in its scope
+
+    @unit @unimplemented
+    Scenario: A project schedule's turn runs on the scope's team key
+      Given a project schedule in an LLM Ops project
+      When its turn is started
+      Then the key the worker gets may read and write in that project
+      And no person owns the key
+      And it reaches no other project
+
+    # Proposed in ADR-232, decision 18 (security review): narrows the product owner's answer and
+    # waits for the product owner's sign-off. Until then, the scenario above holds.
+    @unit @unimplemented @pending-signoff
+    Scenario: A project schedule's turn holds only the unattended allowlist of the team key
+      Given a project schedule in an LLM Ops project
+      When its turn is started
+      Then the key the worker gets holds the unattended allowlist of the permissions the team key holds
+      And it holds no other permission whose action is not view, beyond ingest of its own trace
+
+    @unit @unimplemented
+    Scenario: A project schedule's turn is posted into its schedule's team conversation
+      Given a project schedule with a team conversation
+      When its turn is started
+      Then the turn is posted into that conversation
+      And no new conversation is started
+
+    @unit @unimplemented
+    Scenario: A project schedule's first turn starts its team conversation
+      Given a project schedule that has never run
+      When its turn is started
+      Then one team conversation is started for the schedule, marked as a run
+      And team members of the project see it
+
+    @unit @unimplemented
+    Scenario: A team member's reply in a schedule's conversation runs on the team key
+      Given a project schedule's team conversation
+      When a team member replies in it
+      Then the turn runs on the project's team key, as any team turn does
+
+    @unit @unimplemented
+    Scenario: A project schedule's turn is refused in an aggregate project
+      Given an aggregate project
+      When a project schedule's turn is started in it
+      Then it is refused with aggregate_project_is_read_only
+
+  Rule: A personal schedule's turn uses its person's full permissions
+
+    # Decided in ADR-232, decision 13 (product owner, 2026-12-11; amends ADR-047). Decision 13's
+    # proposed read-only limit would replace it at sign-off.
+    @unit @unimplemented
+    Scenario: A personal schedule's turn uses the person's own full permissions
+      Given a person's schedule in their personal project
+      When its turn is started
+      Then the key holds every permission the person holds at that moment, in every project they hold it in, and no more
+      And its conversation is the person's own
+
+    # Proposed in ADR-232, decision 13 (limit: verbatim traces stay in the person's own scope):
+    # waits for the product owner's sign-off.
+    @unit @unimplemented @pending-signoff
+    Scenario: A personal schedule's turn sends its trace to the person's personal project only
+      Given a person's schedule on a board at Organization scope
+      When its turn is started
+      Then its trace is sent to the person's personal project only

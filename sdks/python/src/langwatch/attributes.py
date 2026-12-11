@@ -24,7 +24,8 @@ class AttributeKey:
 
     # Error attributes (OpenTelemetry Spec) - https://opentelemetry.io/docs/specs/semconv/attributes-registry/error/
     ErrorType = "error.type"
-    ErrorMessage = "error.message"
+    ExceptionMessage = "exception.message"
+    ExceptionStacktrace = "exception.stacktrace"
     ErrorStack = "error.stack"
 
     # GenAI (OpenTelemetry Spec) - https://opentelemetry.io/docs/specs/semconv/attributes-registry/gen-ai/
@@ -68,8 +69,22 @@ class AttributeKey:
     LangWatchMetrics = "langwatch.metrics"
     LangWatchCustomerId = "langwatch.customer.id"
     LangWatchThreadId = "langwatch.thread.id"
-    LangWatchSessionId = "langwatch.session.id"  # We use thread_id for session_id
-    LangWatchEventEvaluationCustom = "langwatch.evaluation.custom"
+    LangWatchSessionId = "langwatch.session.id"  # Groups a coding agent's runs into one session
+    LangWatchEventEvaluationCustom = "langwatch.evaluation.custom"  # read by LangWatch, no longer sent
+
+    # OpenTelemetry's GenAI evaluation event, and LangWatch's extension of it
+    GenAIEvaluationResult = "gen_ai.evaluation.result"
+    GenAIEvaluationName = "gen_ai.evaluation.name"
+    GenAIEvaluationScoreValue = "gen_ai.evaluation.score.value"
+    GenAIEvaluationScoreLabel = "gen_ai.evaluation.score.label"
+    GenAIEvaluationExplanation = "gen_ai.evaluation.explanation"
+    LangWatchEvaluationId = "langwatch.evaluation.id"
+    LangWatchEvaluationType = "langwatch.evaluation.type"
+    LangWatchEvaluationStatus = "langwatch.evaluation.status"
+    LangWatchEvaluationPassed = "langwatch.evaluation.passed"
+    LangWatchEvaluationIsGuardrail = "langwatch.evaluation.is_guardrail"
+    LangWatchEvaluationCostAmount = "langwatch.evaluation.cost.amount"
+    LangWatchEvaluationCostCurrency = "langwatch.evaluation.cost.currency"
     LangWatchEventEvaluationLog = "langwatch.evaluation.log"
 
     # LangWatch Prompt attributes

@@ -6,13 +6,13 @@ The server half of [coding-agent](../README.md). Coding-agent observability: ses
 
 ## Installation
 
-`defineProcessModule("coding-agent").withRepositories(codingAgentRepositories).withApi(CodingAgentModule).withTransports(codingAgentRest, codingAgentRollupRest, codingAgentV1Rest, codingAgentTrpcTransport).withEventing(codingAgentEventing).withEventing(codingAgentProjectMilestonesEventing).provideMiddlewareContext(…).withIdIndexes(CODING_AGENT_ID_INDEXES, …)`, `src/coding-agent.module.ts:22`.
+`defineProcessModule("coding-agent").withRepositories(codingAgentRepositories).withApi(CodingAgentModule).withTransports(codingAgentRest, codingAgentRollupRest, codingAgentV1Rest, codingAgentTrpcTransport).withEventing(codingAgentEventing).withEventing(codingAgentProjectMilestonesEventing).withEventing(codingAgentTraceErasureEventing).provideMiddlewareContext(…).withMigrations(…).withIdIndexes(CODING_AGENT_ID_INDEXES, …)`, `src/coding-agent.module.ts:62`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`CodingAgentApi`)
 
-Peers call these through the token, declared at `../contract/src/coding-agent.api.ts:62`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/coding-agent.api.ts:77`; nothing else in this package is public.
 
 #### `findBySessionId`
 
@@ -20,10 +20,18 @@ Peers call these through the token, declared at `../contract/src/coding-agent.ap
 findBySessionId(input: CodingAgentSessionLookupInput): Promise<CodingAgentSession | null>;
 ```
 
-#### `findSessionForTrace`
+#### `findSessionForTraceForViewer`
+
+The session one trace belongs to, its name blanked unless the viewer may read content.
 
 ```typescript
-findSessionForTrace(input: { projectId: string; traceId: string; }): Promise<CodingAgentSession | null>;
+findSessionForTraceForViewer(input: { projectId: string; traceId: string; authorization: Authorization }, by: CodingAgentViewer): Promise<CodingAgentSession | null>;
+```
+
+#### `findLastTurnOfSession`
+
+```typescript
+findLastTurnOfSession(input: { projectId: string; sessionId: string; }): Promise<CodingAgentSessionLastTurn | null>;
 ```
 
 #### `readTranscriptForViewer`
@@ -146,6 +154,14 @@ The usage report's figures (ADR-156, section 10).
 countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<CodingAgentUsageCount>;
 ```
 
+#### `findDailySessionCounts`
+
+Sessions started in `[since, until)` per project, UTC day and agent; epoch milliseconds. The projects are one organization's, read as one set.
+
+```typescript
+findDailySessionCounts(input: { projectIds: readonly string[]; since: number; until: number; }): Promise<CodingAgentDailySessionCount[]>;
+```
+
 ## REST transport
 
 ### `codingAgentV1Rest`
@@ -194,11 +210,11 @@ Permission `traces:view`. Declared at `src/transport/coding-agent.rest.ts:68`.
 Answers at `/api/coding-agent/sessions/:sessionId/events`, `/api/v1/coding-agent/sessions/:sessionId/events`; also, undocumented, `/api/coding-agent/2026-08-07/sessions/:sessionId/events`, `/api/v1/coding-agent/2026-08-07/sessions/:sessionId/events`, `/api/coding-agent/latest/sessions/:sessionId/events`, `/api/v1/coding-agent/latest/sessions/:sessionId/events`.
 
 ```typescript
-// Params: codingAgentSessionEventsRestParamsSchema, ../contract/src/coding-agent.ts:357
+// Params: codingAgentSessionEventsRestParamsSchema, ../contract/src/coding-agent.ts:399
 interface Params {
   sessionId: string;
 }
-// Query: codingAgentSessionEventsRestQuerySchema, ../contract/src/coding-agent.ts:402
+// Query: codingAgentSessionEventsRestQuerySchema, ../contract/src/coding-agent.ts:444
 interface Query {
   limit?: number;
   kinds?: string;
@@ -206,7 +222,7 @@ interface Query {
   to?: number;
   cursor?: string;
 }
-type Response = z.infer<typeof codingAgentSessionEventsRestResponseSchema>; // ../contract/src/coding-agent.ts:412
+type Response = z.infer<typeof codingAgentSessionEventsRestResponseSchema>; // ../contract/src/coding-agent.ts:454
 ```
 
 ### `codingAgentRollupRest`
@@ -235,28 +251,29 @@ type Response = z.infer<typeof pullRequestUsageResponseSchema>; // src/rules/pul
 
 ### `codingAgents`
 
-Contract `../contract/src/coding-agent.trpc.ts:25`, router `src/transport/coding-agent.trpc.ts:29`.
+Contract `../contract/src/coding-agent.trpc.ts:28`, router `src/transport/coding-agent.trpc.ts:29`.
 
 | Procedure                        | Kind  | Gate                     | Input                                         | Output                                                    |
 | -------------------------------- | ----- | ------------------------ | --------------------------------------------- | --------------------------------------------------------- |
 | `codingAgents.usageTotals`       | query | Permission `traces:view` | `codingAgentTrpcUsageTotalsInputSchema`       | `codingAgentUsageTotalsSchema`                            |
 | `codingAgents.recentSessions`    | query | Permission `traces:view` | `codingAgentTrpcRecentSessionsInputSchema`    | inline                                                    |
-| `codingAgents.sessionsList`      | query | Permission `traces:view` | `codingAgentTrpcProjectScopeSchema`           | inline                                                    |
+| `codingAgents.sessionsList`      | query | Permission `traces:view` | `codingAgentTrpcSessionsListInputSchema`      | inline                                                    |
 | `codingAgents.pullRequestUsage`  | query | Permission `traces:view` | `codingAgentTrpcProjectScopeSchema`           | `codingAgentPersonalPullRequestUsageWithConnectionSchema` |
 | `codingAgents.pullRequestDetail` | query | Permission `traces:view` | `codingAgentTrpcPullRequestDetailInputSchema` | `codingAgentPullRequestDetailSchema`                      |
 | `codingAgents.session`           | query | Permission `traces:view` | inline                                        | inline                                                    |
+| `codingAgents.lastTurn`          | query | Permission `traces:view` | `codingAgentTrpcSessionScopeSchema`           | inline                                                    |
 | `codingAgents.transcript`        | query | Permission `traces:view` | `codingAgentTrpcTraceScopeSchema`             | `codingAgentTranscriptSchema`                             |
 | `codingAgents.sessionGroups`     | query | Permission `traces:view` | `traceSessionGroupsInputSchema`               | `tracesSessionsPageSchema`                                |
 
 ```typescript
 // codingAgents.usageTotals
-// Input: codingAgentTrpcUsageTotalsInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:39
+// Input: codingAgentTrpcUsageTotalsInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:61
 interface Input {
   projectId: string;
   fromMs?: number;
   toMs?: number;
 }
-// Output: codingAgentUsageTotalsSchema, ../contract/src/coding-agent.ts:486
+// Output: codingAgentUsageTotalsSchema, ../contract/src/coding-agent.ts:539
 interface Output {
   sessionCount: number;
   costUsd: number;
@@ -269,55 +286,74 @@ interface Output {
 }
 
 // codingAgents.recentSessions
-// Input: codingAgentTrpcRecentSessionsInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:51
+// Input: codingAgentTrpcRecentSessionsInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:73
 interface Input {
   projectId: string;
   fromMs?: number;
   toMs?: number;
   limit?: number;
 }
-// Output: codingAgentSessionSchema.array() (inline, ../contract/src/coding-agent.trpc.ts:35)
+// Output: codingAgentSessionSchema.array() (inline, ../contract/src/coding-agent.trpc.ts:38)
 
 // codingAgents.sessionsList
+// Input: codingAgentTrpcSessionsListInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:26
+interface Input {
+  projectId: string;
+  usageWindow?: {
+    fromMs: number;
+    toMs: number;
+  };
+}
+// Output: codingAgentSessionListRowSchema.array() (inline, ../contract/src/coding-agent.trpc.ts:44)
+
+// codingAgents.pullRequestUsage
 // Input: codingAgentTrpcProjectScopeSchema, ../contract/src/coding-agent-trpc.schemas.ts:15
 interface Input {
   projectId: string;
 }
-// Output: codingAgentSessionListRowSchema.array() (inline, ../contract/src/coding-agent.trpc.ts:41)
-
-// codingAgents.pullRequestUsage
-type Input = z.infer<typeof codingAgentTrpcProjectScopeSchema>; // ../contract/src/coding-agent-trpc.schemas.ts:15
-type Output = z.infer<typeof codingAgentPersonalPullRequestUsageWithConnectionSchema>; // ../contract/src/coding-agent.ts:876
+type Output = z.infer<typeof codingAgentPersonalPullRequestUsageWithConnectionSchema>; // ../contract/src/coding-agent.ts:936
 
 // codingAgents.pullRequestDetail
-// Input: codingAgentTrpcPullRequestDetailInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:63
+// Input: codingAgentTrpcPullRequestDetailInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:85
 interface Input {
   projectId: string;
   repositoryHost: string;
   repositoryFullName: string;
   prNumber: number;
 }
-type Output = z.infer<typeof codingAgentPullRequestDetailSchema>; // ../contract/src/coding-agent.ts:785
+type Output = z.infer<typeof codingAgentPullRequestDetailSchema>; // ../contract/src/coding-agent.ts:845
 
 // codingAgents.session
-// Input: inline, ../contract/src/coding-agent.trpc.ts:58
+// Input: inline, ../contract/src/coding-agent.trpc.ts:61
 interface Input {
   projectId: string;
   traceId: string;
 }
-// Output: codingAgentSessionSchema.nullable() (inline, ../contract/src/coding-agent.trpc.ts:59)
+// Output: codingAgentSessionSchema.nullable() (inline, ../contract/src/coding-agent.trpc.ts:62)
+
+// codingAgents.lastTurn
+// Input: codingAgentTrpcSessionScopeSchema, ../contract/src/coding-agent-trpc.schemas.ts:37
+interface Input {
+  projectId: string;
+  sessionId: string;
+}
+// Output: inline, ../contract/src/coding-agent.trpc.ts:68
+type Output = {
+  traceId: string;
+  occurredAtMs: number;
+} | null;
 
 // codingAgents.transcript
-// Input: codingAgentTrpcTraceScopeSchema, ../contract/src/coding-agent-trpc.schemas.ts:27
+// Input: codingAgentTrpcTraceScopeSchema, ../contract/src/coding-agent-trpc.schemas.ts:49
 interface Input {
   projectId: string;
   traceId: string;
   occurredAtMs?: number;
 }
-type Output = z.infer<typeof codingAgentTranscriptSchema>; // ../contract/src/coding-agent-transcript.ts:104
+type Output = z.infer<typeof codingAgentTranscriptSchema>; // ../contract/src/coding-agent-transcript.ts:107
 
 // codingAgents.sessionGroups
-type Input = z.infer<typeof traceSessionGroupsInputSchema>; // ../../trace/contract/src/traces.trpc.ts:153
+type Input = z.infer<typeof traceSessionGroupsInputSchema>; // ../../trace/contract/src/traces.trpc.ts:191
 type Output = z.infer<typeof tracesSessionsPageSchema>; // ../../trace/contract/src/trace.responses.ts:148
 ```
 
@@ -356,12 +392,22 @@ Declared at `src/eventing/coding-agent-project-milestones.pipeline.ts:18`. Event
 | command   | `recordSessionStored` | –       | `src/eventing/coding-agent-project-milestones.pipeline.ts:23` |
 | retention | `≈ retention`         | –       | `src/eventing/coding-agent-project-milestones.pipeline.ts:24` |
 
+### Pipeline `coding_agent_trace_erasure` (aggregate `coding_agent_trace_erasure`)
+
+Declared at `src/eventing/coding-agent-trace-erasure.pipeline.ts:170`. Events: `codingAgentTraceRowsErasedEventSchema`, `codingAgentTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                               |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/coding-agent-trace-erasure.pipeline.ts:175` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/coding-agent-trace-erasure.pipeline.ts:176` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/coding-agent-trace-erasure.pipeline.ts:177` |
+
 ## Configuration
 
 | Kind   | Leaf                    | Environment variable               | Declared at                                |
 | ------ | ----------------------- | ---------------------------------- | ------------------------------------------ |
-| secret | `repositoryKey`         | `CREDENTIALS_SECRET`               | `src/app/coding-agent.app.ts:156`          |
-| secret | `repositoryKeyFallback` | `NEXTAUTH_SECRET`                  | `src/app/coding-agent.app.ts:157`          |
+| secret | `repositoryKey`         | `CREDENTIALS_SECRET`               | `src/app/coding-agent.app.ts:163`          |
+| secret | `repositoryKeyFallback` | `NEXTAUTH_SECRET`                  | `src/app/coding-agent.app.ts:164`          |
 | config | `foldCacheTtlSeconds`   | `LANGWATCH_FOLD_CACHE_TTL_SECONDS` | `../contract/src/coding-agent.config.ts:4` |
 
 <!-- readme:generated:end -->

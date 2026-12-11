@@ -39,7 +39,7 @@ Feature: Customer.io nurturing integration
   Scenario: Track call sends event payload to Customer.io
     Given a NurturingService created with an API key
     When trackEvent is called with a user ID, event name, and properties
-    Then an HTTP request is sent to the track endpoint with the event payload
+    Then one HTTP request to the batch endpoint sends an identify with the person's email, then the event payload
 
   @unit
   Scenario: Group call sends organization traits to Customer.io
@@ -158,11 +158,19 @@ Feature: Customer.io nurturing integration
     And a "workflow_created" event is tracked with workflow_id and project_id
 
   @integration
-  Scenario: Scenario creation updates scenario count and fires event
+  Scenario: Scenario creation fires its event; its count comes from the organization's usage traits
     Given a user creates a scenario in a project
     When the scenario is saved
-    Then the user is identified in Customer.io with updated scenario_count
+    Then no scenario_count is sent with it: the organization's usage traits carry scenario_count
     And a "scenario_created" event is tracked with scenario_id and project_id
+
+  @unit
+  Scenario: A project's first run of a simulation set records the set once
+    Given a project starts a run in a simulation set it never ran before
+    When scenario records the set on its own lifecycle pipeline
+    Then one simulation_set_created event names the project and the set
+    And later runs of the same set record no second one
+    And a platform-owned set (internal suite, agent test, voice call) is not recorded
 
   @integration
   Scenario: Experiment run fires event
@@ -286,14 +294,14 @@ Feature: Customer.io nurturing integration
   #
   # Prompts can be created via the platform UI (tRPC) or the REST API
   # (/api/prompts). The hook must fire regardless of origin. prompt_count
-  # is org-wide (aggregated across all projects in the organization).
+  # is not sent here: the organization's usage traits carry it to each member.
   # ---------------------------------------------------------------------------
 
   @integration
   Scenario: First prompt creation identifies user with has_prompts true
     Given an organization with no prompts across any project
     When a user creates their first prompt
-    Then the user is identified in Customer.io with has_prompts true and org-wide prompt_count 1
+    Then the user is identified in Customer.io with has_prompts true and no prompt_count
 
   @integration
   Scenario: First prompt creation fires first_prompt_created event
@@ -302,10 +310,10 @@ Feature: Customer.io nurturing integration
     Then a "first_prompt_created" event is tracked with project_id
 
   @integration
-  Scenario: Subsequent prompt creation updates org-wide prompt_count without firing first event
+  Scenario: Subsequent prompt creation keeps has_prompts without firing first event
     Given an organization that already has prompts
     When a user creates another prompt in any project
-    Then the user is identified in Customer.io with updated org-wide prompt_count
+    Then the user is identified in Customer.io with has_prompts true and no prompt_count
     And no "first_prompt_created" event is tracked
 
   @integration
@@ -341,8 +349,9 @@ Feature: Customer.io nurturing integration
   # R14: Attribution capture — URL -> Customer.io
   #
   # Captures first-touch URL parameters (ref, utm_*) and document.referrer
-  # on the first pageview after hydration, persists them in sessionStorage,
-  # and forwards them through the onboarding signUpData so they land in
+  # on the first render of each page load, holds them in memory (nothing is
+  # written to the device), carries them between page loads in URLs, and
+  # forwards them through the onboarding signUpData so they land in
   # Customer.io as identify traits AND signed_up event properties.
   #
   # First-touch semantics: once captured, subsequent navigations do not
@@ -351,32 +360,54 @@ Feature: Customer.io nurturing integration
   # ---------------------------------------------------------------------------
 
   @unit
-  Scenario: Attribution hook captures ref param in sessionStorage on first touch
-    Given no existing attribution in sessionStorage
+  Scenario: Attribution hook holds the ref param on first touch
+    Given no first touch is held
     And the URL contains "?ref=website"
     When the attribution capture hook mounts
-    Then sessionStorage key "lw_attrib.leadSource" equals "website"
+    Then the held lead source is "website"
 
   @unit
   Scenario: Attribution hook does not overwrite existing first-touch values
-    Given sessionStorage "lw_attrib.leadSource" is already "original"
+    Given the held first touch already has lead source "original"
     And the URL contains "?ref=later"
     When the attribution capture hook mounts
-    Then sessionStorage key "lw_attrib.leadSource" remains "original"
+    Then the held lead source remains "original"
 
   @unit
   Scenario: Attribution hook captures full utm tuple when present in URL
-    Given no existing attribution in sessionStorage
+    Given no first touch is held
     And the URL contains utm_source, utm_medium, utm_campaign, utm_term, utm_content
     When the attribution capture hook mounts
-    Then sessionStorage contains all five lw_attrib.utm_* keys with the URL values
+    Then the held first touch has all five utm fields with the URL values
 
   @unit
   Scenario: Attribution hook captures document.referrer when present
-    Given no existing attribution in sessionStorage
+    Given no first touch is held
     And document.referrer is "https://www.langwatch.ai/"
     When the attribution capture hook mounts
-    Then sessionStorage key "lw_attrib.referrer" equals "https://www.langwatch.ai/"
+    Then the held referrer is "https://www.langwatch.ai/"
+
+  @unit
+  Scenario: The website's first-touch referrer wins over the website as referrer
+    Given no first touch is held
+    And the URL carries lw_referrer "https://www.linkedin.com/feed?x=1"
+    And document.referrer is "https://langwatch.ai/"
+    When the attribution capture hook mounts
+    Then the held referrer is "https://www.linkedin.com/feed"
+
+  @unit
+  Scenario: The website visitor's PostHog id is kept for the sign-up
+    Given no first touch is held
+    And the URL carries lw_did with a PostHog distinct id
+    When the attribution capture hook mounts
+    Then the held websiteDistinctId is that id
+
+  @unit
+  Scenario: A forwarded id that is not a PostHog id is dropped
+    Given no first touch is held
+    And the URL carries lw_did "$posthog_cookieless"
+    When the attribution capture hook mounts
+    Then no websiteDistinctId is held
 
   @integration
   Scenario: Signup with ref in URL sends lead_source trait and event property to Customer.io

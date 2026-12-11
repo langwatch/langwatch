@@ -42,6 +42,24 @@ Feature: The package-suites weights are refreshed by a command
       When the weights are computed
       Then it keeps the committed weight rather than the replay's seconds
 
+    # Main replays most unit suites from the cache, so a package whose browser
+    # lane ran but whose unit lane only replayed read as a few seconds.
+    @unit
+    Scenario: A script only replayed from the cache keeps its committed weight beside one that ran
+      Given a package one of whose scripts ran for real
+      And another of its scripts every sampled run, and every older run looked through, replayed from the cache
+      And the committed weights file names the replayed script
+      When the weights are computed
+      Then the replayed script keeps its committed weight and the one that ran is measured
+
+    @unit
+    Scenario: A script the newest runs only replayed is measured in an older run
+      Given a script the newest green runs only replayed from the cache
+      And an older green run that executed it
+      When runs are collected
+      Then that older run's seconds for the script count, and nothing else from that run
+      And the script can weigh less than its committed weight
+
     @unit
     Scenario: A script no run measured keeps its committed weight
       Given the committed weights file names a script of a package that some run measured

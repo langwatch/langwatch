@@ -164,7 +164,7 @@ describe("Coding Agent session ClickHouse repository", () => {
    * @see specs/governance/aggregate-project.feature
    * @scenario "A sessions read through the proof names no tenant of its own"
    */
-  it("reads an aggregate's page under the proof's tenants and StartedAt windows", async () => {
+  it("reads an aggregate's page of active sessions under the proof's tenants and StartedAt windows", async () => {
     const { endpoint, repository } = await createRepository();
     endpoint.queryRows.push([]);
 
@@ -180,7 +180,11 @@ describe("Coding Agent session ClickHouse repository", () => {
 
     const request = endpoint.requests[0];
     expect(request?.body).not.toContain("{tenantId:String}");
-    expect(request?.body).toContain("StartedAt BETWEEN");
+    expect(request?.body).toContain("StartedAt <= fromUnixTimestamp64Milli({to:Int64})");
+    expect(request?.body).toContain(
+      "greatest(LastEventOccurredAt, StartedAt) >= fromUnixTimestamp64Milli({from:Int64})",
+    );
+    expect(request?.body).toContain("ORDER BY greatest(LastEventOccurredAt, StartedAt) DESC");
     expect(request?.body).toContain("TenantId IN (");
     expect(request?.body).toMatch(/transform\(TenantId.*StartedAt/s);
     const dedup = request?.body.split("SELECT TenantId, SessionId, max(UpdatedAt)")[1] ?? "";
@@ -511,13 +515,14 @@ describe("Coding Agent session ClickHouse repository", () => {
         const { endpoint, repository } = await createRepository({ idIndexReady: true });
         endpoint.queryRows.push(
           spanRow(2),
-          [{ Total: "2", FirstMs: "0" }],
-          [{ Total: "3", FirstMs: String(SPAN_FROM_MS) }],
+          [{ Total: "2", FirstMs: "0", LastMs: "0" }],
+          [{ Total: "3", FirstMs: String(SPAN_FROM_MS), LastMs: String(SPAN_FROM_MS) }],
         );
 
         await expect(repository.countUsage({ projectIds: ["project-1"] })).resolves.toEqual({
           sessions: 2,
           firstSessionAt: SPAN_FROM_MS,
+          lastSessionAt: SPAN_FROM_MS,
         });
 
         const counts = endpoint.requests.slice(1);
@@ -617,7 +622,10 @@ describe("Coding Agent session ClickHouse repository", () => {
     it("counts usage unbounded, and counts the read once", async () => {
       const metrics = new NotReadyCounter();
       const { endpoint, repository } = await createRepository({ metrics });
-      endpoint.queryRows.push([{ Total: "0", FirstMs: "0" }], [{ Total: "0", FirstMs: "0" }]);
+      endpoint.queryRows.push(
+        [{ Total: "0", FirstMs: "0", LastMs: "0" }],
+        [{ Total: "0", FirstMs: "0", LastMs: "0" }],
+      );
 
       await repository.countUsage({ projectIds: ["project-1"] });
 

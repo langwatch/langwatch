@@ -1,7 +1,12 @@
+import {
+  MAX_RETENTION_DAYS,
+  PAID_PLAN_MAX_RETENTION_DAYS,
+} from "@langwatch/data-retention-contract";
+import { isGrowthSeatEventPlan } from "@langwatch/enterprise-billing-contract";
 import { isEnterpriseTier, type EntitlementApi } from "@langwatch/entitlement-contract";
 
 /**
- * Organization's retention plan permissions; only the two booleans affecting
+ * Organization's retention plan permissions; only the booleans affecting
  * billing/licensing leave this package to avoid coupling to plan readers.
  */
 export type DataRetentionPlan = Readonly<{
@@ -10,17 +15,18 @@ export type DataRetentionPlan = Readonly<{
    * write gate starts here.
    */
   free: boolean;
+  /** A Growth seat plan on SaaS: a length above 90 days, or forever, adds storage to its bill. */
+  billsStorage: boolean;
   /**
-   * Whether the plan may persist a whole-week value at or above the enterprise
-   * custom floor. An unrecognised tier must resolve to `false` — fails CLOSED
-   * to the restrictive menu, the data-loss-safe direction.
+   * The longest length the plan may set. Enterprise and self-hosted reach the ceiling; every
+   * other cloud plan stops at one year. An unrecognised tier gets the one-year cap.
    */
-  uncapped: boolean;
+  maxRetentionDays: number;
 }>;
 
 /**
- * The plan behind a retention gate, reduced to the two facts retention tiers on. Which plan
- * types count as enterprise is entitlement's answer; an unknown tier fails closed.
+ * The plan behind a retention gate, reduced to the facts retention tiers on: whether it is free,
+ * whether a longer length bills storage, and how long it may keep data.
  */
 export class RetentionPlanService {
   static create(options: {
@@ -44,6 +50,13 @@ export class RetentionPlanService {
       ...(input.userId ? { user: { id: input.userId } } : {}),
     });
 
-    return { free: plan.free, uncapped: !this.isSaas || isEnterpriseTier(plan.type) };
+    return {
+      free: plan.free,
+      billsStorage: this.isSaas && isGrowthSeatEventPlan(plan.type),
+      maxRetentionDays:
+        !this.isSaas || isEnterpriseTier(plan.type)
+          ? MAX_RETENTION_DAYS
+          : PAID_PLAN_MAX_RETENTION_DAYS,
+    };
   }
 }

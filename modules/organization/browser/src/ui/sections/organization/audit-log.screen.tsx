@@ -41,6 +41,7 @@ import {
   auditBackLink,
   type AuditProjectFilter,
   auditProjectFilterIn,
+  auditTargetChipText,
   matchMemberId,
   searchMatchesNobody,
   readAuditPaging,
@@ -183,17 +184,18 @@ async function collectAuditLogs<T>({
 /**
  * The project filter, rebased during render rather than masked: the organization
  * the reader left must not come back carrying its old project if they return.
+ * It opens on the address, never on the project the reader works in.
  */
 function useAuditProjectFilter({
   organizationId,
-  scopedProjectId,
+  addressedProjectId,
 }: {
   organizationId: string;
-  scopedProjectId: string | undefined;
+  addressedProjectId: string | undefined;
 }) {
   const [filter, setFilter] = useState<AuditProjectFilter>(() => ({
     organizationId,
-    projectId: scopedProjectId ?? null,
+    projectId: addressedProjectId ?? null,
   }));
   const rebased = auditProjectFilterIn({ filter, organizationId });
   if (filter.organizationId !== organizationId) setFilter(rebased);
@@ -295,7 +297,7 @@ export default function AuditLogScreen() {
   const [actionFilter, setActionFilter] = useState(query.actionFilter ?? "");
   const [projectFilter, setProjectFilter] = useAuditProjectFilter({
     organizationId,
-    scopedProjectId: scope.projectId,
+    addressedProjectId: query.projectId,
   });
   const selectedProjectId = projectFilter.projectId;
   const [isExporting, setIsExporting] = useState(false);
@@ -422,7 +424,7 @@ export default function AuditLogScreen() {
     searchUserId && userSearch ? `user ${userSearch}` : null,
     actionFilter ? `action ${actionFilter}` : null,
     selectedProjectId ? `project ${projectLabel(selectedProjectId)}` : null,
-    target ? `${target.targetKind} ${target.targetId}` : null,
+    target ? auditTargetChipText(target) : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -451,7 +453,7 @@ export default function AuditLogScreen() {
         onExport={(span) => void downloadCsv(span)}
       />
 
-      <VStack gap={4} width="full" align="start" paddingTop={4}>
+      <VStack gap={4} width="full" align="start">
         <VStack align="start" gap={1} width="full">
           {backLink && (
             <Link href={backLink.href} color="fg.muted" fontSize="sm">
@@ -473,7 +475,7 @@ export default function AuditLogScreen() {
               onClick={() => host.setQuery(withoutAuditTarget(query))}
               title="Clear target filter"
             >
-              {target.targetKind} = {target.targetId.slice(0, 24)}… ×
+              {auditTargetChipText(target)} ×
             </Badge>
           )}
         </VStack>

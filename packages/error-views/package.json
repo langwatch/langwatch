@@ -14,6 +14,10 @@
     ".": {
       "types": "./dist/views.d.ts",
       "default": "./src/views.tsx"
+    },
+    "./passkey-failure": {
+      "types": "./dist/passkey-failure.d.ts",
+      "default": "./src/passkey-failure.tsx"
     }
   },
   "scripts": {
@@ -25,7 +29,8 @@
     "@langwatch/design-system": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "lucide-react": "catalog:",
-    "react": "catalog:"
+    "react": "catalog:",
+    "react-hook-form": "catalog:"
   },
   "devDependencies": {
     "@emotion/react": "catalog:",

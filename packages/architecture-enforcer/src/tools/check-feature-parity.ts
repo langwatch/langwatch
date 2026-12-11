@@ -261,6 +261,12 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // asserts it, so scenarios under specs/ci/ can only bind from this root.
   // Without it those feature files report "all bound" while binding nothing.
   "tools/ciguard",
+  // The Lambda extension launcher: only its Go tests assert which variables the
+  // web adapter starts without (specs/nlp-go/code-block.feature).
+  "cmd/lambdaextension",
+  // The wait for CI's background datastore containers (specs/ci/app-ci-datastores.feature).
+  "tools/waitcontainers",
+  "tools/apipostgres",
   "tools/deployimpact",
   "tools/operatornotes",
   "tools/cachesweep",
@@ -279,12 +285,21 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // The docs deploy's redirect store and its job (specs/ci/docs-deploy.feature).
   "tools/docsdeploy",
   "tools/chartheap",
+  // Evaluator Lambda images start in their memory (specs/setup/langevals-lambda-memory.feature).
+  "tools/lambdaboot",
+  "tools/charts3region",
+  // The chart dependency build from the subchart cache (specs/ci/helm-subchart-cache.feature).
+  "tools/chartdeps",
+  // The PII model image a release copies (specs/ci/pii-redaction-model-release.feature).
+  "tools/newestimage",
   // How the package-suites weights are measured from main's job logs
   // (specs/ci/package-suites-weights.feature).
   "tools/suiteweights",
   // The gateway-matrix seed: which providers it seeds from which credentials,
   // and that Bedrock stays keyless (specs/ci/gateway-matrix-seed.feature).
   "tools/matrixseed",
+  // Its command writes the bootstrapped step output the later steps gate on.
+  "cmd/matrixseed",
   // The CLI half of the same tool: the verdict-to-exit-code step is the part
   // CI gates on, so the "check fails" / "check passes" scenarios bind here.
   "cmd/linkcheck",
@@ -490,7 +505,6 @@ const LEGACY_INERT: string[] = [
   "specs/features/devtools/worktree-creation.feature",
   "specs/features/evaluation-cli.feature",
   "specs/features/graph-cli.feature",
-  "specs/features/model-provider-cli.feature",
   "specs/features/onboarding/primary-use-setting.feature",
   "specs/features/prompt-versions-cli.feature",
   "specs/features/secret-cli.feature",
@@ -510,7 +524,6 @@ const LEGACY_INERT: string[] = [
   "specs/features/trigger-cli.feature",
   "specs/features/workflow-cli.feature",
   "specs/home/onboarding-progress-ui.feature",
-  "specs/home/voice-agents-home-banner.feature",
   // Wave 3's specs, every scenario @unimplemented on purpose: each deliverable's
   // specs ship ahead of the code, and the PR that builds each surface binds its
   // file as it lands. Remove each entry with its first binding.
@@ -529,10 +542,12 @@ const LEGACY_INERT: string[] = [
   "specs/langy/langy-empty-state-suggestions.feature",
   "specs/langy/langy-panel-fold-motion.feature",
   "specs/langy/langy-selfhost-install.feature",
-  "specs/langy/langy-session-key-lifecycle.feature",
   "specs/langy/langy-shutdown-handoff.feature",
   "specs/langy/langy-workbench-sidebar.feature",
   "specs/langy/langy-worker-isolation.feature",
+  // Team Langy (ADR-232, ADR-233, insight ADR-006): team-feed.feature ships ahead of the code,
+  // every scenario @unimplemented. Remove the entry with its first binding.
+  "specs/langy/team-feed.feature",
   "specs/licensing/dual-pricing-model.feature",
   "specs/licensing/enforcement-hono-api.feature",
   "specs/licensing/license-lifecycle-e2e.feature",
@@ -547,7 +562,6 @@ const LEGACY_INERT: string[] = [
   "specs/model-config/anthropic-empty-content.feature",
   "specs/model-config/litellm-reasoning-params.feature",
   "specs/model-config/model-parameter-display.feature",
-  "specs/model-config/model-selector-ux.feature",
   "specs/model-config/unified-reasoning-ui.feature",
   "specs/model-providers/custom-model-max-tokens.feature",
   "specs/model-providers/default-provider.feature",
@@ -625,7 +639,6 @@ const LEGACY_INERT: string[] = [
   "specs/trace-drawer/attribute-table.feature",
   "specs/trace-drawer/eval-chips-in-header.feature",
   "specs/trace-drawer/playground-affordance.feature",
-  "specs/trace-processing/oversized-trace-lighter-processing.feature",
   "specs/traces-v2/accessibility.feature",
   "specs/traces-v2/attribute-value-readability.feature",
   "specs/traces-v2/column-configuration.feature",
@@ -680,6 +693,10 @@ const LEGACY_INERT: string[] = [
 
 /** Feature files with mixed tagged/untagged scenarios (legacy tolerance; new files fail) */
 const LEGACY_PARTIAL: string[] = [
+  // Reason: left LEGACY_INERT when the list gained the Updated column and the
+  // organization scope, and the organization write scenarios were bound. The
+  // older list and set scenarios stay untagged.
+  "specs/features/model-provider-cli.feature",
   // Reason: left LEGACY_INERT when the not-found scenarios were bound: a tool
   // that cannot start exits 127 with a docs link and no setup written. The
   // login, env and routing scenarios stay untagged.
@@ -700,6 +717,10 @@ const LEGACY_PARTIAL: string[] = [
   // the "Cost formatting" rule is enforced. The pills, duration, token and
   // span tab rules are described here and stay untagged.
   "specs/traces-v2/metrics.feature",
+  // Reason: left LEGACY_INERT when the blank-key refusal and the worker age
+  // cap were bound to Go tests. The older mint and revoke scenarios describe
+  // control-plane behaviour and stay untagged.
+  "specs/langy/langy-session-key-lifecycle.feature",
   // Reason: left LEGACY_INERT when the CLI gained the traces.count alias
   // and the unknown-metric refusal, which its three new scenarios enforce.
   // The six older scenarios describe the query presets and stay untagged.

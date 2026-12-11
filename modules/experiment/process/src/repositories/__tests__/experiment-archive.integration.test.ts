@@ -73,6 +73,9 @@ const unusedRunRepository: ExperimentRunRepository = {
   listPage: notReached,
   findRun: notReached,
   findWorkflowVersions: notReached,
+  findCellsOfTraces: notReached,
+  eraseVerdicts: notReached,
+  eraseTraces: notReached,
 };
 
 const unusedDspyRepository: ExperimentDspyRepository = {
@@ -173,6 +176,32 @@ describe.skipIf(!databaseUrl)("Experiment archive persistence", () => {
     } finally {
       await connection?.closeOnce();
     }
+  });
+
+  describe("given an active experiment, an archived one and one of another project", () => {
+    /** @scenario "Active experiments are listed by id and type alone" */
+    it("lists only the active experiment of the project, by id and type", async () => {
+      const experiments = service();
+      const create = (input: { projectId: string; name: string }) =>
+        experiments.createEvaluationsV3({
+          projectId: input.projectId,
+          state: state(input.name),
+          actor: { label: "user" },
+        });
+      const active = await create({ projectId, name: "Active" });
+      const archived = await create({ projectId, name: "Archived" });
+      await create({ projectId: otherProjectId, name: "Other project" });
+      await experiments.archive({ projectId, id: archived.experimentId });
+
+      const kinds = await PrismaExperimentRepository.create(database()).findKinds({ projectId });
+
+      expect(kinds).toEqual([{ id: active.experimentId, type: "EVALUATIONS_V3" }]);
+      const named = (slug: string) =>
+        PrismaExperimentRepository.create(database()).findKinds({ projectId, slug });
+      expect(await named(active.slug)).toEqual(kinds);
+      expect(await named(archived.slug)).toEqual([]);
+      expect(await named("no-such-slug")).toEqual([]);
+    });
   });
 
   describe("given an unarchived experiment", () => {

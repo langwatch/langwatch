@@ -1,10 +1,16 @@
 import type { Annotation, AnnotationContentEventData } from "@langwatch/annotation-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
 import { nowInstant } from "@langwatch/time";
+import type {
+  TraceRowsEraseFailedEventData,
+  TraceRowsErasedEventData,
+} from "@langwatch/trace-contract";
 
 import type {
   RecordAnnotationCreatedCommandData,
   RecordAnnotationDeletedCommandData,
+  RecordAnnotationTraceRowsEraseFailedCommandData,
+  RecordAnnotationTraceRowsErasedCommandData,
   RecordAnnotationUpdatedCommandData,
   RecordScoreDefinedCommandData,
   RecordScoreRenamedCommandData,
@@ -18,6 +24,8 @@ export type AnnotationLifecycleSenders = Readonly<{
   recordAnnotationDeleted: Sender<RecordAnnotationDeletedCommandData>;
   recordScoreDefined: Sender<RecordScoreDefinedCommandData>;
   recordScoreRenamed: Sender<RecordScoreRenamedCommandData>;
+  recordTraceRowsErased: Sender<RecordAnnotationTraceRowsErasedCommandData>;
+  recordTraceRowsEraseFailed: Sender<RecordAnnotationTraceRowsEraseFailedCommandData>;
 }>;
 
 /**
@@ -85,6 +93,16 @@ export class AnnotationFactsService {
       ...input,
       occurredAt: nowInstant().epochMilliseconds,
     });
+  }
+
+  /** Records `lw.annotation.trace_rows_erased`; throws to be retried (ADR-217). */
+  async traceRowsErased(fact: TraceRowsErasedEventData): Promise<void> {
+    await this.#connected().recordTraceRowsErased.send({ ...fact, tenantId: fact.projectId });
+  }
+
+  /** Records `lw.annotation.trace_rows_erase_failed` once the erasure gave up (ADR-217). */
+  async traceRowsEraseFailed(fact: TraceRowsEraseFailedEventData): Promise<void> {
+    await this.#connected().recordTraceRowsEraseFailed.send({ ...fact, tenantId: fact.projectId });
   }
 
   #connected(): AnnotationLifecycleSenders {

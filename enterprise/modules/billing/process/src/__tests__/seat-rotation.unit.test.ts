@@ -19,6 +19,7 @@ import { MemorySeatEventSubscriptionRepository } from "../repositories/memory/me
 import { MemoryBillingSubscriptionRepository } from "../repositories/memory/memory.subscription.repository.ts";
 import type { BillingSubscriptionStatus } from "../rules/billing-stripe-shapes.rules.ts";
 import { BillingSubscriptionLifecycleService } from "../services/billing-subscription-lifecycle.service.ts";
+import { NO_DUPLICATE_SUBSCRIPTION_ALERTS } from "../services/duplicate-subscription-alert.service.ts";
 import { SaaSPlanProviderService } from "../services/plan-provider.service.ts";
 import { SeatEventSubscriptionService } from "../services/seat-event-subscription.service.ts";
 import {
@@ -77,6 +78,7 @@ describe("Growth seat changes", () => {
         items: [
           {
             id: "si_seat",
+            createdAt: 1_700_000_000,
             priceId: prices.GROWTH_SEAT_EUR_MONTHLY,
             unitAmount: SEAT_PRICE_CENTS,
             interval: "month",
@@ -126,6 +128,7 @@ describe("Growth seat changes", () => {
       endDate: null,
       maxMembers: 5,
       maxMembersLite: null,
+      maxMembersDeveloper: null,
       maxMessagesPerMonth: null,
       lastPaymentFailedDate: null,
       seatsKept: null,
@@ -138,7 +141,8 @@ describe("Growth seat changes", () => {
     seats = SeatEventSubscriptionService.create({
       stripeSubscriptions,
       subscriptions: MemorySeatEventSubscriptionRepository.create(store),
-      abandoned: { seatCheckoutsAbandoned: vi.fn() },
+      abandoned: { seatCheckoutsAbandoned: vi.fn(), audited: vi.fn() },
+      duplicates: NO_DUPLICATE_SUBSCRIPTION_ALERTS,
       prices,
       customerCurrency: StripeCustomerCurrencyService.create({
         customers,
@@ -161,6 +165,7 @@ describe("Growth seat changes", () => {
       host: {
         sendSlackSubscriptionEvent: vi.fn(),
         sendSlackBillingThresholdFailureAlert: vi.fn(),
+        sendSlackAccountPaymentFailed: vi.fn(),
       },
     });
   });
@@ -234,7 +239,8 @@ describe("Growth seat changes", () => {
             throw new Error("database unavailable");
           },
         }),
-        abandoned: { seatCheckoutsAbandoned: vi.fn() },
+        abandoned: { seatCheckoutsAbandoned: vi.fn(), audited: vi.fn() },
+        duplicates: NO_DUPLICATE_SUBSCRIPTION_ALERTS,
         prices,
         customerCurrency: StripeCustomerCurrencyService.create({
           customers: MemoryStripeCustomersChannel.create(),
@@ -264,6 +270,21 @@ describe("Growth seat changes", () => {
         formattedKeptRecurringTotal: "€145",
       });
       expect(stripeSubscriptions.previews).toEqual([]);
+    });
+  });
+
+  describe("when the payment provider marks the subscription past due", () => {
+    /** @scenario "A past due subscription can still change its seats" */
+    it("prices and lowers the seats instead of failing as no active subscription", async () => {
+      seedProvider(5, "past_due");
+
+      const quote = await seats.previewProration({ organizationId: "org_1", newTotalSeats: 3 });
+      await seats.updateSeatEventItems({ organizationId: "org_1", totalMembers: 3 });
+
+      expect(quote).toMatchObject({ amountDueCents: 0, formattedRecurringTotal: "€87" });
+      expect(stripeSubscriptions.updates.map((update) => update.change.items)).toEqual([
+        [{ id: "si_seat", quantity: 3 }],
+      ]);
     });
   });
 
@@ -414,7 +435,8 @@ describe("Growth seat changes", () => {
             throw new Error("database unavailable");
           },
         }),
-        abandoned: { seatCheckoutsAbandoned: vi.fn() },
+        abandoned: { seatCheckoutsAbandoned: vi.fn(), audited: vi.fn() },
+        duplicates: NO_DUPLICATE_SUBSCRIPTION_ALERTS,
         prices,
         customerCurrency: StripeCustomerCurrencyService.create({
           customers: MemoryStripeCustomersChannel.create(),

@@ -24,7 +24,12 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { GithubApi } from "@langwatch/github-contract";
 import {
+  type LangyAttachment,
+  type LangyAttachmentConfirmInput,
+  type LangyAttachmentUpload,
+  type LangyAttachmentUploadInput,
   type LangyConversationDetail,
+  type LangyMirrorSettings,
   type LangyConversationEventPage,
   type LangyConversationListPage,
   type LangyControlFramesInput,
@@ -63,6 +68,8 @@ import {
   renderLangyTurnContext,
   type LangyServerConfig,
   type LangyUsageCount,
+  type LangyTurnFacts,
+  type LangyTurnOutcomeCounts,
   type LangyRelayConnection,
   type LocalControlConnectionOpened,
   type LocalControlKeyHolder,
@@ -72,7 +79,7 @@ import {
   type LangyConversationListPageDto,
   type LangyConversationMessagesDto,
   type LangyPanelCall,
-  type LangyStreamEntry,
+  type LangyStreamFrame,
   type langyAnswerLocalPermissionInputSchema,
   type langyAnswerQuestionInputSchema,
   type langyClaimUiActionInputSchema,
@@ -104,12 +111,14 @@ import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import { OnboardingApi } from "@langwatch/onboarding-contract";
+import { OrganizationApi } from "@langwatch/organization-contract";
 import { PresenceApi } from "@langwatch/presence-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { PromptApi } from "@langwatch/prompt-contract";
 import { ScenarioApi } from "@langwatch/scenario-contract";
 import { SecretApi } from "@langwatch/secret-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import type { z } from "zod";
@@ -130,6 +139,7 @@ import { LangyConversationEventLogService } from "../features/conversation/servi
 import { LangyConversationUpdateService } from "../features/conversation/services/langy-conversation-update.service.ts";
 import { LangyConfirmationAnswersService } from "../features/delete-confirmation/services/langy-confirmation-answers.service.ts";
 import { LangyDeleteConfirmationService } from "../features/delete-confirmation/services/langy-delete-confirmation.service.ts";
+import { LangyCiFollowUpService } from "../features/github/services/langy-ci-follow-up.service.ts";
 import { LangyGithubPrPermitService } from "../features/github/services/langy-github-pr-permit.service.ts";
 import {
   LANGY_GITHUB_PRS_PER_DAY,
@@ -153,6 +163,7 @@ import { LangySessionKeyMetricsOtelService } from "../features/session-key/servi
 import type { LangySessionKeyService } from "../features/session-key/services/langy-session-key.service.ts";
 import { LangyVirtualKeyGatewayService } from "../features/session-key/services/langy-virtual-key-gateway.service.ts";
 import { LangyVirtualKeyProvisioningService } from "../features/session-key/services/langy-virtual-key-provisioning.service.ts";
+import { LangyAttachmentService } from "../features/turn/services/langy-attachment.service.ts";
 import { LangyTurnSettlementWaiterService } from "../features/turn/services/langy-turn-settlement-waiter.service.ts";
 import type { LangyTurnLocalWork } from "../features/turn/services/langy-turn-shared.service.ts";
 import { LangyTurnsBoundsService } from "../features/turn/services/langy-turns-bounds.service.ts";
@@ -168,6 +179,7 @@ import type { LangyRepositories } from "../repositories/langy-repositories.regis
 import { RedisLangyTurnRelayRepository } from "../repositories/redis/redis.langy-turn-relay.repository.ts";
 import { readSessionKeyCredential } from "../rules/langy-local-control-connect.rules.ts";
 import { langyWorkerRuntimeOf } from "../rules/langy-worker-runtime.rules.ts";
+import { LangyAccessService } from "../services/langy-access.service.ts";
 import { LangyAnalyticsEventStorageService } from "../services/langy-analytics-event-storage.service.ts";
 import { LangyBlockMetricsOtelService } from "../services/langy-block-metrics-otel.service.ts";
 import { LangyGuidedKickoffService } from "../services/langy-guided-kickoff.service.ts";
@@ -183,6 +195,8 @@ import {
 import { LangyRestCallerService } from "../services/langy-rest-caller.service.ts";
 import { LangyRestMetricsOtelService } from "../services/langy-rest-metrics-otel.service.ts";
 import { LangySkillGatesService } from "../services/langy-skill-gates.service.ts";
+import { LangyTeamAccessService } from "../services/langy-team-access.service.ts";
+import { LangyTeamReadGateService } from "../services/langy-team-read-gate.service.ts";
 import { LangyTitleGeneratorService } from "../services/langy-title-generator.service.ts";
 import type { LangyService, OpenLangyRelay } from "../services/langy.service.ts";
 import { SetupSkillsService } from "../services/setup-skills.service.ts";
@@ -192,6 +206,8 @@ const relayLogger = createLogger("langwatch:langy:relay");
 /** What the process composes this feature's application from. */
 type LangyAppDependencies = {
   langy: LangyService;
+  /** `LANGY_MIRROR_PROJECT_ID`; absent means nothing is mirrored. */
+  mirrorProjectId: string | undefined;
   internalDoor: RestIdentity;
   /** The gate every Langy key's delete passes: a click on its card, or a refusal. */
   deleteConfirmations: LangyDeleteConfirmationService;
@@ -207,6 +223,8 @@ type LangyAppDependencies = {
   turnBounds: LangyTurnsBoundsService;
   /** Turns a module starts for a person who is not at the keyboard, read-only. */
   unattendedTurns: LangyUnattendedTurnService;
+  /** Turns CI starts on the pull requests Langy opened. */
+  ciFollowUps: LangyCiFollowUpService;
   virtualKeyProvisioning: LangyVirtualKeyProvisioningService;
   /** The rollout gate and key-owner bridge every key-authenticated door runs. */
   callers: LangyRestCallerService;
@@ -219,6 +237,8 @@ type LangyAppDependencies = {
   longPoll: LocalControlLongPollService;
   sockets: LocalControlConnectionService;
   panelConversations: LangyPanelConversationService;
+  /** A message's images: the signed upload and its confirmation. */
+  attachments: LangyAttachmentService;
   panelTurnStream: LangyPanelTurnStreamService;
   panelLocal: LangyPanelLocalService;
   panelEgress: LangyPanelEgressService;
@@ -269,6 +289,8 @@ export class LangyModule implements LangyApiContract {
     modelProviders: ModelProviderApi,
     apiKeys: ApiKeyApi,
     authz: AuthzApi,
+    /** Who is in a group, so a team's member list reaches people granted through one. */
+    organizations: OrganizationApi,
     /** Langy's own gateway key: minted by the gateway, kept under a reserved project secret. */
     gateway: GatewayApi,
     secrets: SecretApi,
@@ -289,20 +311,28 @@ export class LangyModule implements LangyApiContract {
     notifications: NotificationService,
     /** The platform default retention the analytics grain is written on. */
     retention: DataRetentionApi,
+    /** Where a message's images are uploaded to and read back from for the model. */
+    storedObjects: StoredObjectApi,
   };
   static readonly config = langyConfig;
   static readonly secrets = langySecrets;
 
   static async create(setup: LangySetup): Promise<LangyModule> {
-    const channel = setup.channels.worker;
-    const { door, configured } = await setup.secrets.into(
-      langySecrets.internal,
-      (internalSecret) => {
+    const attachments = LangyAttachmentService.create({
+      storedObjects: setup.dependencies.storedObjects,
+    });
+    const channel = attachments.withImages(setup.channels.worker);
+    const { door, configured } = await setup.secrets.into(langySecrets.internal, (internalSecret) =>
+      setup.secrets.into(langySecrets.internalPrevious, (previousToken) => {
         assertLangyServerConfig(setup.config, internalSecret);
         const configured = Boolean(setup.config.agentUrl && internalSecret);
-        const door = BearerIdentity.create({ name: "langy-internal", token: internalSecret });
+        const door = BearerIdentity.create({
+          name: "langy-internal",
+          token: internalSecret,
+          previousToken,
+        });
         return { door, configured };
-      },
+      }),
     );
     const adapter = LangyPostgresService.create({
       repositories: setup.repositories,
@@ -341,11 +371,13 @@ export class LangyModule implements LangyApiContract {
       events: commands,
       buffer,
       onAnswered: (wait) => confirmationAnswers.recordAnswer(wait),
+      users: setup.dependencies.users,
     });
     const built = LangyModule.#composeInfrastructure({
       setup,
       // Main's preset: no agent, no turn worker, so a send refuses "Agent not configured".
       worker: configured ? channel : null,
+      attachments,
       sessionKeys,
       // Stop ends the cards and commands the turn left on the developer's machine.
       localWork: runtime,
@@ -391,10 +423,17 @@ export class LangyModule implements LangyApiContract {
         }
         await guidedOnboardingSenders.commands.recordGuidedOnboardingTurnFailed.send(data);
       },
+      recordFirstMessageSeen: async (data) => {
+        if (!guidedOnboardingSenders.commands) {
+          throw new Error("langy_guided_onboarding pipeline senders are not connected yet");
+        }
+        await guidedOnboardingSenders.commands.recordLangyFirstMessageSeen.send(data);
+      },
     });
     const conversationProcessing = EventingLangyConversationAdapter.create({
       langyConversationProjectionStore: persistence.langyConversationState,
       langyConversationTurnProjectionStore: persistence.langyConversationTurnState,
+      langyPullRequestStore: persistence.langyPullRequests,
       langyMessageProjectionStore: persistence.langyMessageStorage,
       langyAnalyticsEventProjectionStore: LangyAnalyticsEventStorageService.create({
         sink: setup.repositories.analyticsEvents,
@@ -466,6 +505,7 @@ export class LangyModule implements LangyApiContract {
     });
     return new LangyModule({
       langy,
+      mirrorProjectId: setup.config.mirrorProjectId?.trim() || undefined,
       uiActionDoor,
       internalDoor: door,
       deleteConfirmations,
@@ -475,6 +515,15 @@ export class LangyModule implements LangyApiContract {
       unattendedTurns: LangyUnattendedTurnService.create({
         users: setup.dependencies.users,
         projects: setup.dependencies.projects,
+        featureFlags: setup.dependencies.featureFlags,
+        bounds: turnBounds,
+        turns: langy,
+      }),
+      ciFollowUps: LangyCiFollowUpService.create({
+        pullRequests: setup.repositories.pullRequests,
+        conversations: persistence.langyConversationState,
+        projects: setup.dependencies.projects,
+        users: setup.dependencies.users,
         featureFlags: setup.dependencies.featureFlags,
         bounds: turnBounds,
         turns: langy,
@@ -499,6 +548,7 @@ export class LangyModule implements LangyApiContract {
       }),
       longPoll,
       sockets,
+      attachments,
       panelConversations: LangyPanelConversationService.create({
         access,
         langy,
@@ -507,6 +557,7 @@ export class LangyModule implements LangyApiContract {
         rateLimits: setup.repositories.rateLimits,
         presence: setup.dependencies.presence,
         uiActions: LangyUiActionPageService.create({ uiActions: setup.repositories.uiActions }),
+        ...(built.teamGate ? { teamGate: built.teamGate } : {}),
       }),
       panelTurnStream: LangyPanelTurnStreamService.create({
         access,
@@ -541,11 +592,13 @@ export class LangyModule implements LangyApiContract {
   static #composeInfrastructure({
     setup,
     worker,
+    attachments,
     sessionKeys,
     localWork,
   }: {
     setup: LangySetup;
     worker: LangyWorker | null;
+    attachments: LangyAttachmentService;
     sessionKeys: LangySessionKeyService;
     localWork: LangyTurnLocalWork;
   }): Omit<LangyServiceCompositionOptions, "commands"> {
@@ -566,14 +619,27 @@ export class LangyModule implements LangyApiContract {
       }),
       publicBaseUrl,
     });
+    // One team gate: the release, then live membership, for every read and every turn (ADR-232).
+    const teamGate = LangyTeamReadGateService.create({
+      projects: dependencies.projects,
+      team: LangyTeamAccessService.create({
+        authz: dependencies.authz,
+        projects: dependencies.projects,
+        organizations: dependencies.organizations,
+        teamRelease: LangyAccessService.create({ featureFlags: dependencies.featureFlags }),
+        users: dependencies.users,
+      }),
+    });
     return {
       turns: {
         models: LangyModelService.create({ modelProviders: dependencies.modelProviders }),
         projects: dependencies.projects,
+        teamGate,
         worker,
+        attachments,
         tokenBuffer: repositories.tokenBuffer.open(),
         permits: LangyGithubPrPermitService.create(
-          LangyGithubPrQuotaService.create({ counts: repositories.githubPrCounts }),
+          LangyGithubPrQuotaService.create({ pullRequests: repositories.pullRequests }),
         ),
         perDayPrCap: LANGY_GITHUB_PRS_PER_DAY,
         sessionKeys,
@@ -589,6 +655,7 @@ export class LangyModule implements LangyApiContract {
       },
       credentials: {
         sessionKeys,
+        teamKeys: dependencies.apiKeys,
         virtualKeys: LangyVirtualKeyGatewayService.create({
           secrets: dependencies.secrets,
           gateway: dependencies.gateway,
@@ -598,6 +665,7 @@ export class LangyModule implements LangyApiContract {
       },
       blockMetrics: LangyBlockMetricsOtelService.create(),
       feedbackPrompts: repositories.feedbackPrompts,
+      teamGate,
       openRelay: LangyModule.#relayOpener({
         repositories,
         baseHost: publicBaseUrl ?? "",
@@ -683,6 +751,7 @@ export class LangyModule implements LangyApiContract {
   maintenanceEventingPipeline(): StaticPipelineDefinition<never> {
     return buildLangyMaintenancePipeline({
       virtualKeyProvisioning: this.dependencies.virtualKeyProvisioning,
+      ciFollowUps: this.dependencies.ciFollowUps,
     });
   }
 
@@ -873,6 +942,18 @@ export class LangyModule implements LangyApiContract {
     return this.dependencies.langy.countUsage(input);
   }
 
+  findTurnOutcomeCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<LangyTurnOutcomeCounts> {
+    return this.dependencies.langy.findTurnOutcomeCounts(input);
+  }
+
+  getTurnFacts(input: { projectId: string; conversationId: string }): Promise<LangyTurnFacts[]> {
+    return this.dependencies.langy.getTurnFacts(input);
+  }
+
   getSetupSkillPrompt(input: { projectId: string; skill: string }): Promise<{ body: string }> {
     return this.#setupSkills.getPrompt(input);
   }
@@ -1058,6 +1139,14 @@ export class LangyModule implements LangyApiContract {
     return this.dependencies.panelConversations.archiveConversation(input);
   }
 
+  createAttachmentUpload(input: LangyAttachmentUploadInput): Promise<LangyAttachmentUpload> {
+    return this.dependencies.attachments.createUpload(input);
+  }
+
+  confirmAttachmentUpload(input: LangyAttachmentConfirmInput): Promise<LangyAttachment> {
+    return this.dependencies.attachments.confirmUpload(input);
+  }
+
   renameConversation(
     input: LangyPanelCall<typeof langyRenameInputSchema>,
   ): Promise<LangyConversationDetailDto> {
@@ -1118,7 +1207,7 @@ export class LangyModule implements LangyApiContract {
 
   watchTurnStream(
     input: LangyPanelCall<typeof langyTurnStreamInputSchema> & { signal?: AbortSignal },
-  ): AsyncIterable<LangyStreamEntry> {
+  ): AsyncIterable<LangyStreamFrame> {
     return this.dependencies.panelTurnStream.watchTurnStream(input);
   }
 
@@ -1198,5 +1287,9 @@ export class LangyModule implements LangyApiContract {
     input: LangyPanelCall<typeof langyEgressSetInputSchema>,
   ): Promise<z.infer<typeof langyEgressStateSchema>> {
     return this.dependencies.panelEgress.setEgressState(input);
+  }
+
+  getMirrorSettings(): LangyMirrorSettings {
+    return { projectId: this.dependencies.mirrorProjectId ?? null };
   }
 }

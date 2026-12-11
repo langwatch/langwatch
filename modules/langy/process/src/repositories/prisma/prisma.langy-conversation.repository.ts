@@ -1,6 +1,18 @@
-import { LangyConversationNotFoundError, type LangyUsageCount } from "@langwatch/langy-contract";
+import {
+  LANGY_CONVERSATION_VISIBILITY,
+  LangyConversationNotFoundError,
+  langyTurnToolCallSchema,
+  type LangyUsageCount,
+} from "@langwatch/langy-contract";
 import type { Prisma } from "@langwatch/prisma-client/generated";
+import { z } from "zod";
 
+import {
+  type LangyConversationOwnership,
+  langyConversationOwnershipOf,
+  langyConversationVisibilityOf,
+} from "../../rules/langy-conversation-scope.rules.ts";
+import type { LangyTurnFactRow, LangyTurnOutcomeRow } from "../../rules/langy-turn-facts.rules.ts";
 import { LangyConversationRepository } from "../langy-conversation-projection.repository.ts";
 import type {
   LangyConversationListCursor,
@@ -11,6 +23,34 @@ import type { LangyDatabase } from "./langy-database.mapper.ts";
 
 type Row = Prisma.LangyConversationProjectionGetPayload<object>;
 
+const toolCallsSchema = z.array(langyTurnToolCallSchema);
+const failedToolCallsSchema = z.array(
+  z.object({ toolName: z.string(), command: z.string().optional() }),
+);
+
+type TurnOutcomeSqlRow = {
+  status: string;
+  error: string | null;
+  createdAt: number;
+  userId: string | null;
+  lastModel: string | null;
+  failedToolCalls: unknown;
+};
+const TURN_FACT_COLUMNS = {
+  projectId: true,
+  ConversationId: true,
+  TurnId: true,
+  Status: true,
+  Error: true,
+  CreatedAt: true,
+  StartedAt: true,
+  EndedAt: true,
+  ToolCalls: true,
+} as const;
+type TurnFactColumns = Prisma.LangyConversationTurnProjectionGetPayload<{
+  select: typeof TURN_FACT_COLUMNS;
+}>;
+
 function toRow(row: Row): LangyConversationRow {
   return {
     id: row.ConversationId,
@@ -18,6 +58,7 @@ function toRow(row: Row): LangyConversationRow {
     title: row.Title,
     isShared: row.IsShared,
     origin: row.Origin,
+    visibility: langyConversationVisibilityOf(row.Visibility),
     status: row.Status,
     currentTurnId: row.CurrentTurnId,
     lastError: row.LastError,
@@ -28,6 +69,21 @@ function toRow(row: Row): LangyConversationRow {
     createdAtMs: row.CreatedAt,
     eventCursor: { acceptedAt: row.AcceptedAt, eventId: row.LastEventId },
   };
+}
+
+/** Own, shared, and team conversations only when the caller asked membership and got a yes. */
+function visibleTo({
+  userId,
+  includeTeam,
+}: {
+  userId: string;
+  includeTeam: boolean;
+}): Prisma.LangyConversationProjectionWhereInput[] {
+  return [
+    { UserId: userId },
+    { IsShared: true },
+    ...(includeTeam ? [{ Visibility: LANGY_CONVERSATION_VISIBILITY.TEAM }] : []),
+  ];
 }
 
 function afterCursor(
@@ -99,21 +155,132 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     };
   }
 
+  /** One statement: the owner join and the failed-call cut run in Postgres, not the call bodies. */
+  async findTurnOutcomeRows({
+    projectIds,
+    since,
+    until,
+    limit,
+  }: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+    limit: number;
+  }): Promise<{ rows: LangyTurnOutcomeRow[]; truncated: boolean }> {
+    const found = await this.prisma.$queryRaw<TurnOutcomeSqlRow[]>`
+      SELECT t."status", t."error", t."createdAt", c."userId", c."lastModel",
+        COALESCE((
+          SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+            'toolName', call->'toolName', 'command', call->'command')))
+          FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(t."toolCalls") = 'array' THEN t."toolCalls" ELSE '[]'::jsonb END
+          ) AS call
+          WHERE call->>'status' = 'failed'
+        ), '[]'::jsonb) AS "failedToolCalls"
+      FROM "LangyConversationTurnProjection" t
+      LEFT JOIN "LangyConversationProjection" c
+        ON c."projectId" = t."projectId" AND c."conversationId" = t."conversationId"
+      WHERE t."projectId" = ANY(${[...projectIds]})
+        AND t."createdAt" >= ${since} AND t."createdAt" < ${until}
+      ORDER BY t."createdAt", t."turnId"
+      LIMIT ${limit + 1}
+    `;
+    return {
+      rows: found.slice(0, limit).map((row) => ({
+        status: row.status,
+        error: row.error,
+        createdAt: Number(row.createdAt),
+        userId: row.userId,
+        model: row.lastModel,
+        failedToolCalls: failedToolCallsSchema.safeParse(row.failedToolCalls).data ?? [],
+      })),
+      truncated: found.length > limit,
+    };
+  }
+
+  async findConversationTurnFactRows({
+    projectId,
+    conversationId: ConversationId,
+  }: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<LangyTurnFactRow[]> {
+    const turns = await this.prisma.langyConversationTurnProjection.findMany({
+      where: { projectId, ConversationId },
+      select: TURN_FACT_COLUMNS,
+      orderBy: [{ CreatedAt: "asc" }, { TurnId: "asc" }],
+    });
+    return this.withOwners({ turns, projectIds: [projectId] });
+  }
+
+  async conversationExists({
+    projectId,
+    conversationId: ConversationId,
+  }: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<boolean> {
+    const row = await this.prisma.langyConversationProjection.findFirst({
+      where: { projectId, ConversationId },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
+  /** Joins each turn to its conversation's owner and latest model, read in one query. */
+  private async withOwners({
+    turns,
+    projectIds,
+  }: {
+    turns: TurnFactColumns[];
+    projectIds: readonly string[];
+  }): Promise<LangyTurnFactRow[]> {
+    if (turns.length === 0) return [];
+    const conversations = await this.prisma.langyConversationProjection.findMany({
+      where: {
+        projectId: { in: [...projectIds] },
+        ConversationId: { in: [...new Set(turns.map((turn) => turn.ConversationId))] },
+      },
+      select: { projectId: true, ConversationId: true, UserId: true, LastModel: true },
+    });
+    const owners = new Map(
+      conversations.map((row) => [`${row.projectId}:${row.ConversationId}`, row] as const),
+    );
+    return turns.map((turn) => {
+      const owner = owners.get(`${turn.projectId}:${turn.ConversationId}`);
+      return {
+        projectId: turn.projectId,
+        conversationId: turn.ConversationId,
+        turnId: turn.TurnId,
+        status: turn.Status,
+        error: turn.Error,
+        createdAt: Number(turn.CreatedAt),
+        startedAt: turn.StartedAt === null ? null : Number(turn.StartedAt),
+        endedAt: turn.EndedAt === null ? null : Number(turn.EndedAt),
+        userId: owner?.UserId ?? null,
+        model: owner?.LastModel ?? null,
+        toolCalls: toolCallsSchema.safeParse(turn.ToolCalls).data ?? [],
+      };
+    });
+  }
+
   async getVisibleById({
     id: ConversationId,
     projectId,
     userId,
+    includeTeam = false,
   }: {
     id: string;
     projectId: string;
     userId: string;
+    includeTeam?: boolean;
   }): Promise<LangyConversationRow> {
     const row = await this.prisma.langyConversationProjection.findFirst({
       where: {
         projectId,
         ConversationId,
         ArchivedAt: null,
-        OR: [{ UserId: userId }, { IsShared: true }],
+        OR: visibleTo({ userId, includeTeam }),
       },
     });
     if (!row) throw new LangyConversationNotFoundError(ConversationId);
@@ -128,7 +295,7 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     id: string;
     projectId: string;
     userId: string;
-  }): Promise<"owned" | "other" | "archived" | "missing"> {
+  }): Promise<LangyConversationOwnership> {
     const row = await this.prisma.langyConversationProjection.findUnique({
       // The compound key identifies the row to Prisma, while the explicit
       // tenant predicate is what the tenancy middleware can verify before the
@@ -138,26 +305,27 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
         projectId,
         projectId_ConversationId: { projectId, ConversationId },
       },
-      select: { UserId: true, ArchivedAt: true },
+      select: { UserId: true, ArchivedAt: true, Visibility: true },
     });
-    if (!row) return "missing";
-    // Archived is its own answer, not "missing": most callers treat the two
-    // alike (a stale id legitimately yields a fresh conversation), but id
-    // ADOPTION must refuse an archived collision rather than silently append
-    // to a closed aggregate — see `ensureConversation`.
-    if (row.ArchivedAt !== null) return "archived";
-    return row.UserId === userId ? "owned" : "other";
+    return langyConversationOwnershipOf({
+      row: row
+        ? { ownerUserId: row.UserId, archived: row.ArchivedAt !== null, visibility: row.Visibility }
+        : null,
+      userId,
+    });
   }
 
   async findAllForUser({
     projectId,
     userId,
+    includeTeam = false,
     limit,
     cursor,
     query,
   }: {
     projectId: string;
     userId: string;
+    includeTeam?: boolean;
     limit: number;
     cursor?: LangyConversationListCursor;
     query?: string;
@@ -166,7 +334,7 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
       where: {
         projectId,
         ArchivedAt: null,
-        OR: [{ UserId: userId }, { IsShared: true }],
+        OR: visibleTo({ userId, includeTeam }),
         ...(query ? { Title: { contains: query, mode: "insensitive" as const } } : {}),
         ...(cursor ? { AND: [afterCursor(cursor)] } : {}),
       },
@@ -184,7 +352,13 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     userId: string;
   }): Promise<string[]> {
     const rows = await this.prisma.langyConversationProjection.findMany({
-      where: { projectId, UserId: userId, ArchivedAt: null },
+      where: {
+        projectId,
+        UserId: userId,
+        ArchivedAt: null,
+        // A null visibility is a row folded before the column: private. `not` alone drops nulls.
+        OR: [{ Visibility: null }, { Visibility: { not: LANGY_CONVERSATION_VISIBILITY.TEAM } }],
+      },
       select: { ConversationId: true },
     });
     return rows.map((row: { ConversationId: string }) => row.ConversationId);

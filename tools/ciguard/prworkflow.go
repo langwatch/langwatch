@@ -61,15 +61,18 @@ type prFile struct {
 }
 
 type prJob struct {
-	If      string            `yaml:"if"`
-	Uses    string            `yaml:"uses"`
-	Outputs map[string]string `yaml:"outputs"`
-	Steps   []prStep          `yaml:"steps"`
+	If          string            `yaml:"if"`
+	Uses        string            `yaml:"uses"`
+	Outputs     map[string]string `yaml:"outputs"`
+	Permissions any               `yaml:"permissions"`
+	Steps       []prStep          `yaml:"steps"`
 }
 
 // prStep is a step as these checks read it. Not ciscan.Step: its own
 // decoding would drop `run:`.
 type prStep struct {
+	ID   string            `yaml:"id"`
+	If   string            `yaml:"if"`
 	Uses string            `yaml:"uses"`
 	With map[string]string `yaml:"with"`
 	Env  map[string]string `yaml:"env"`
@@ -213,7 +216,13 @@ func PRWorkflow(repoRoot string) ([]string, error) {
 		problems = append(problems, found...)
 	}
 
-	return append(problems, completeProblems(pr, keys)...), nil
+	problems = append(problems, completeProblems(pr, keys)...)
+	early, err := earlyProblems(repoRoot, pr)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(problems, early...), nil
 }
 
 // callProblems: pr.yml calls the check on its own key, forced true in the
@@ -315,4 +324,86 @@ func completeProblems(pr *prFile, keys []string) []string {
 
 func sameSet(a, b []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
+// PREarly are the required checks a job of the app call posts itself as it
+// ends, each the context named after the job in langwatch-app-ci.yml.
+var PREarly = []string{"typecheck", "build"}
+
+const (
+	earlyCall   = "app"
+	earlyAction = "./.github/actions/post-required-status"
+	earlyStepID = "verdict"
+)
+
+// earlyProblems: each early check's job posts it from its own status, hands
+// that result to pr.yml through the call's outputs, and ci-complete posts the
+// same result again, falling back to the call's result when the job did not run.
+func earlyProblems(repoRoot string, pr *prFile) ([]string, error) {
+	rel := filepath.ToSlash(filepath.Join(ciscan.WorkflowDir, "langwatch-app-ci.yml"))
+	app, err := loadPRFile(repoRoot, rel)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	if !grantsStatuses(pr.Jobs[earlyCall].Permissions) {
+		problems = append(problems, fmt.Sprintf("%s: job %s does not grant statuses: write", PRWorkflowFile, earlyCall))
+	}
+	results := ""
+	for _, step := range pr.Jobs["ci-complete"].Steps {
+		results += step.Env["RESULTS"] + " "
+	}
+	outputs := callOutputs(app)
+	for _, context := range PREarly {
+		posted := fmt.Sprintf("%s=${{ needs.%s.outputs.%s || needs.%s.result }}", context, earlyCall, context, earlyCall)
+		if !strings.Contains(results, posted) {
+			problems = append(problems, fmt.Sprintf("%s: ci-complete does not post %s from its own job (want %s)", PRWorkflowFile, context, posted))
+		}
+		if outputs[context] != fmt.Sprintf("${{ jobs.%s.outputs.result }}", context) {
+			problems = append(problems, fmt.Sprintf("%s: workflow_call output %s is not the %s job's result", rel, context, context))
+		}
+		problems = append(problems, earlyJobProblems(rel, context, app.Jobs[context])...)
+	}
+
+	return problems, nil
+}
+
+func earlyJobProblems(rel, context string, job prJob) []string {
+	where := fmt.Sprintf("%s job %s", rel, context)
+	var problems []string
+	if job.Outputs["result"] != fmt.Sprintf("${{ steps.%s.outputs.result }}", earlyStepID) {
+		problems = append(problems, where+" has no result output from its "+earlyStepID+" step")
+	}
+	if !grantsStatuses(job.Permissions) {
+		problems = append(problems, where+" does not grant statuses: write")
+	}
+	posts := slices.ContainsFunc(job.Steps, func(step prStep) bool {
+		return step.ID == earlyStepID && step.Uses == earlyAction && strings.Contains(step.If, "always()") &&
+			step.With["context"] == context && step.With["status"] == "${{ job.status }}"
+	})
+	if !posts {
+		problems = append(problems, fmt.Sprintf("%s does not post %s with %s, id %s, if always() and its job.status", where, context, earlyAction, earlyStepID))
+	}
+
+	return problems
+}
+
+// callOutputs maps each workflow_call output to its value.
+func callOutputs(file *prFile) map[string]string {
+	call, _ := file.On["workflow_call"].(map[string]any)
+	declared, _ := call["outputs"].(map[string]any)
+	outputs := map[string]string{}
+	for name, raw := range declared {
+		if output, ok := raw.(map[string]any); ok {
+			outputs[name], _ = output["value"].(string)
+		}
+	}
+
+	return outputs
+}
+
+func grantsStatuses(permissions any) bool {
+	granted, ok := permissions.(map[string]any)
+
+	return ok && granted["statuses"] == "write"
 }

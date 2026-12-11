@@ -8,7 +8,13 @@
       "@langwatch/entitlement-process": ["./src/index.ts"]
     }
   },
-  "files": ["./src/index.ts"],
+  "files": [
+    "./src/index.ts",
+    "./src/__tests__/testing.ts",
+    "./src/__tests__/support/entitlement-over-baseline.test-fakes.ts",
+    "./src/__tests__/support/entitlement-over-memory.test-fakes.ts",
+    "./src/app/__tests__/entitlement.fixture.ts"
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [
     "**/__tests__/**",
@@ -23,6 +29,9 @@
     "**/testing.tsx"
   ],
   "references": [
+    {
+      "path": "../../../packages/upgrade/tsconfig.build.json"
+    },
     {
       "path": "../../trace/contract/tsconfig.build.json"
     },
@@ -49,6 +58,12 @@
     },
     {
       "path": "../../../packages/observability/tsconfig.build.json"
+    },
+    {
+      "path": "../../metric/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../log/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/eventing/tsconfig.build.json"

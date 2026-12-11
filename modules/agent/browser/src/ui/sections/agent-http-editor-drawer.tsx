@@ -9,6 +9,7 @@ import {
   HTTP_FIXED_VARIABLE_IDS,
   type HttpAgentEditorOptions,
 } from "../../behavior/use-http-agent-editor.ts";
+import { AGENT_EDITOR_WIDTH_KEY } from "../../model/get-agent-editor-drawer.ts";
 import { HttpMethodSelector } from "../elements/http-method-selector.tsx";
 import {
   AgentHttpEditorTabs,
@@ -26,7 +27,12 @@ export interface AgentHttpEditorDrawerProps extends HttpAgentEditorOptions {
   deployLabel?: ReactNode;
 }
 
-const FOCUS_IDS = { name: "name", url: "url", mapping: "mapping" } as const;
+const FOCUS_IDS = {
+  name: "name",
+  url: "url",
+  mapping: "mapping",
+  runParameters: "run-parameters",
+} as const;
 
 /** What Save needs to submit on click: the problems, where focus goes first, and the attempt. */
 function useHttpSubmit({
@@ -41,6 +47,7 @@ function useHttpSubmit({
   const nameMissing = form.draft.name.trim().length === 0;
   const urlMissing = form.draft.url.trim().length === 0;
   const mappingMissing = !hasScenarioInputMapping(form.draft.scenarioMappings);
+  const runParametersInvalid = form.runParameterErrors !== undefined;
 
   useEffect(() => {
     if (attempts > 0 && firstInvalid.current) {
@@ -51,8 +58,10 @@ function useHttpSubmit({
   // Save stays clickable; an attempt with a problem shows it and moves focus to the first one.
   const trySave = () => {
     if (isSaving) return;
-    const target = firstProblem({ nameMissing, urlMissing, mappingMissing });
+    const target = firstProblem({ nameMissing, urlMissing, mappingMissing, runParametersInvalid });
     if (target) {
+      // The run parameters sit on the Body tab; the other tabs stay mounted but hidden.
+      if (target === "runParameters") form.setActiveTab("body");
       firstInvalid.current = FOCUS_IDS[target];
       setAttempts((count) => count + 1);
       return;
@@ -73,10 +82,12 @@ function firstProblem(input: {
   nameMissing: boolean;
   urlMissing: boolean;
   mappingMissing: boolean;
+  runParametersInvalid: boolean;
 }) {
   if (input.nameMissing) return "name";
   if (input.urlMissing) return "url";
   if (input.mappingMissing) return "mapping";
+  if (input.runParametersInvalid) return "runParameters";
   return void 0;
 }
 
@@ -93,6 +104,8 @@ export function AgentHttpEditorDrawer(props: AgentHttpEditorDrawerProps) {
       onBack={props.onGoBack}
       backButtonTestId="back-button"
       size="lg"
+      resizable
+      widthKey={AGENT_EDITOR_WIDTH_KEY}
       title={props.agentId ? "Edit HTTP Agent" : "New HTTP Agent"}
       body="flush"
       bodyScroll="content"
@@ -198,6 +211,10 @@ export function AgentHttpEditorDrawer(props: AgentHttpEditorDrawerProps) {
           fixedVariableIds={HTTP_FIXED_VARIABLE_IDS}
           hasAtLeastOneMapping={form.hasAtLeastOneMapping}
           onTest={form.test}
+          runParameters={form.draft.runParameters.rows}
+          onRunParametersChange={form.changeRunParameters}
+          runParameterErrors={attempted ? form.runParameterErrors : void 0}
+          runParametersFocusId={FOCUS_IDS.runParameters}
           renderScenarioMappings={props.renderScenarioMappings}
           renderVariables={props.renderVariables}
           explainTestError={props.explainTestError}

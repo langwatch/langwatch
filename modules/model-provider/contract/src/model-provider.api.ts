@@ -24,6 +24,7 @@ import type {
   ModelDefaultScope,
   ModelDefaultSnapshot,
   ModelProvider,
+  ModelProviderSave,
   ModelProviderAlternateResolution,
   ModelProviderCodexGatewayRefresh,
   ModelProviderCodexGatewayRefreshInput,
@@ -38,12 +39,28 @@ import type {
   ModelProviderListOrganizationInput,
   CodexTokenKeys,
   ModelProviderListProjectInput,
+  ModelProviderRequester,
   ModelProviderResolution,
+  ModelProviderScope,
   ModelProviderSummary,
   TranslateInput,
   TranslateOutput,
 } from "./model-provider.ts";
 import type { BuiltInModel } from "./model-selection.ts";
+import type {
+  LangevalsModelCall,
+  OrganizationPrivateModelEndpoint,
+  PrivateEndpointBindingWire,
+  PrivateEndpointsHeaders,
+  PrivateModelEndpointBinding,
+  PrivateModelEndpointBindInput,
+  PrivateModelEndpointRebindInput,
+  PrivateModelEndpointRegisterInput,
+  PrivateModelEndpointRemoveInput,
+  PrivateModelEndpointUnbindInput,
+  PrivateModelEndpointUpdateInput,
+  StaffPrivateModelEndpoint,
+} from "./private-model-endpoint.ts";
 
 export interface ModelProviderCaller {
   readonly id: string;
@@ -55,6 +72,12 @@ export interface ModelProviderEvaluatorModelEnvInput {
   model: string;
   embeddings: boolean;
   settings?: Readonly<Record<string, unknown>>;
+}
+
+/** An evaluator's model block, and the headers langevals must be posted to with for it. */
+export interface ModelProviderEvaluatorModelEnv {
+  env: Record<string, string>;
+  headers: Record<string, string>;
 }
 
 export interface ModelProviderWriteRequest {
@@ -191,9 +214,32 @@ export interface ModelProviderUsageCount {
   readonly firstModelProviderAt?: number;
 }
 
+/**
+ * One provider row as a staff investigation reads it (ADR-202): its settings, whether a key is
+ * stored and a short fingerprint of it, never key material or the row's own name. Times are
+ * epoch milliseconds.
+ */
+export interface ModelProviderOpsFacts {
+  readonly id: string;
+  readonly provider: string;
+  readonly scopes: readonly ModelProviderScope[];
+  readonly enabled: boolean;
+  readonly fallbackPriority: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly hasStoredKey: boolean;
+  /** A keyed hash of the secret key fields, per organization; null when none can be read. */
+  readonly keyFingerprint: string | null;
+}
+
 /** One provider row's custom keys, decrypted, with the row facts a keyless caller scopes by. */
 export type ModelProviderCustomKeys = Pick<ModelProvider, "id" | "provider" | "organizationId"> &
   Readonly<{ customKeys: Record<string, unknown> }>;
+
+/** A listed provider and the model ids its own model list answers with, null when unknown. */
+export type ModelProviderWithServedModels = ModelProviderSummary & {
+  servedModels: string[] | null;
+};
 
 /** Callable model-provider operations shared by process peers after composition. */
 export interface ModelProviderApi {
@@ -222,16 +268,29 @@ export interface ModelProviderApi {
   getExecutionProviders(
     input: ModelProviderListProjectInput,
   ): Promise<Record<string, ModelProviderExecution>>;
+  /**
+   * `listForProject`, each row carrying the bare ids its provider's own model list answers with
+   * (cached per credential), or null when the provider was not asked or did not answer.
+   */
+  listForProjectWithServedModels(
+    input: ModelProviderListProjectInput,
+  ): Promise<ModelProviderWithServedModels[]>;
   prepareExecution(
     input: ModelProviderExecutionPrepareInput,
   ): Promise<ModelProviderExecutionParameters>;
   /**
-   * The `X_LITELLM_*` (or `X_LITELLM_EMBEDDINGS_*`) block an evaluator calls `model` with; throws
-   * `EvaluatorConfigError` when the provider is unconfigured, disabled or does not serve the model.
+   * The parameters langevals calls `model` with, and the headers to post to langevals with. A
+   * call whose base URL host is bound goes through nlpgo's proxy (ADR-203); any other is unchanged.
+   */
+  prepareLangevalsExecution(input: ModelProviderExecutionPrepareInput): Promise<LangevalsModelCall>;
+  /**
+   * The `X_LITELLM_*` (or `X_LITELLM_EMBEDDINGS_*`) block an evaluator calls `model` with, and the
+   * headers to post to langevals with; throws `EvaluatorConfigError` when the provider is
+   * unconfigured, disabled or does not serve the model.
    */
   prepareEvaluatorModelEnv(
     input: ModelProviderEvaluatorModelEnvInput,
-  ): Promise<Record<string, string>>;
+  ): Promise<ModelProviderEvaluatorModelEnv>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
   /**
@@ -244,13 +303,15 @@ export interface ModelProviderApi {
     input: ModelProviderPlaygroundRequest,
   ): Promise<ModelProviderPlaygroundCompletion>;
   /** Stores or replaces a provider row and answers it with its credentials masked. */
-  upsert(input: ModelProviderWriteRequest, by: ModelProviderCaller): Promise<ModelProvider>;
+  upsert(input: ModelProviderWriteRequest, by: ModelProviderCaller): Promise<ModelProviderSave>;
   /**
-   * The write a project credential makes, which names no person to attribute
-   * it to and no person to authorize it against: the key's own project
-   * permission is the whole gate. Answers the row with its credentials masked.
+   * The write a key makes, which names no person to authorize it against: the
+   * permission the door asked at the project (or, with no project, the
+   * organization) is the whole gate. Answers the row with its credentials masked.
    */
-  upsertUnattributed(input: ModelProviderWriteRequest): Promise<ModelProvider>;
+  upsertUnattributed(
+    input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
+  ): Promise<ModelProviderSave>;
   delete(input: ModelProviderDeleteRequest, by: ModelProviderCaller): Promise<void>;
   /**
    * Probes a credential the caller supplied, after checking they may write
@@ -372,12 +433,70 @@ export interface ModelProviderApi {
     modelProviderIds: readonly string[];
   }): Promise<number>;
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount>;
+  /** Every row of the organization, at any of its scopes, as staff investigation reads it. */
+  findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]>;
   /**
    * One row's decrypted custom keys, for a peer with no session to authorize with (the gateway's
    * signed webhook and voice reconciler). Throws `ModelProviderNotFoundError` for an unknown id
    * and `ModelProviderCustomKeysMissingError` for a row that stores none.
    */
   getCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys>;
+  /**
+   * The keys the AI gateway runs a row with: its stored keys, plus for a managed Bedrock
+   * organization the customer role's session and private endpoint (as the runtime endpoint key).
+   */
+  getGatewayCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys>;
+  /**
+   * Names the window the organization's minted managed sessions belong to, so the gateway's
+   * config version moves before a session expires. Empty for an organization with none.
+   */
+  getGatewayKeysEpoch(input: { organizationId: string }): string;
+
+  // ── private model endpoints (ADR-203) ───────────────────────────────────
+  /**
+   * The organization's hostname bindings in the wire shape nlpgo and the gateway read; empty when
+   * it has none. Only model calls send these: never HTTP blocks, webhooks or agent targets.
+   */
+  privateEndpointBindingsForOrganization(input: {
+    organizationId: string;
+  }): Promise<PrivateEndpointBindingWire[]>;
+  /** The same, for the organization a project belongs to; empty for an unknown project. */
+  privateEndpointBindingsForProject(input: {
+    projectId: string;
+  }): Promise<PrivateEndpointBindingWire[]>;
+  /**
+   * A project's bindings for nlpgo (ADR-203), signed for it, plus the project id; valid for
+   * `ttlSeconds` (default 15 min). Empty when nothing is bound; throws
+   * `private_model_endpoints_unavailable` when bindings exist and no signing key is set.
+   */
+  privateEndpointsHeadersForProject(input: {
+    projectId: string;
+    ttlSeconds?: number | undefined;
+  }): Promise<PrivateEndpointsHeaders>;
+  /** The organization's endpoints and bound hostnames, never their addresses. */
+  listPrivateEndpointsForOrganization(input: {
+    organizationId: string;
+  }): Promise<OrganizationPrivateModelEndpoint[]>;
+  /** Binds a hostname to one of the organization's own endpoints; another's is not found. */
+  bindPrivateEndpointHostname(
+    input: PrivateModelEndpointBindInput,
+    by: ModelProviderCaller,
+  ): Promise<PrivateModelEndpointBinding>;
+  rebindPrivateEndpointHostname(
+    input: PrivateModelEndpointRebindInput,
+  ): Promise<PrivateModelEndpointBinding>;
+  unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<{ id: string }>;
+  /** Ops: one organization's endpoints with their addresses. */
+  listPrivateEndpointsForStaff(input: {
+    organizationId: string;
+  }): Promise<StaffPrivateModelEndpoint[]>;
+  registerPrivateEndpoint(
+    input: PrivateModelEndpointRegisterInput,
+    by: ModelProviderCaller,
+  ): Promise<StaffPrivateModelEndpoint>;
+  updatePrivateEndpoint(input: PrivateModelEndpointUpdateInput): Promise<StaffPrivateModelEndpoint>;
+  /** Removes the endpoint and every binding to it. */
+  removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<{ id: string }>;
 }
 
 export const ModelProviderApi = moduleApi<ModelProviderApi>()("model-provider");

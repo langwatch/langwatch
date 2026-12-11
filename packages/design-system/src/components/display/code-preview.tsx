@@ -280,23 +280,23 @@ function SnippetCopyButton({
   copyText: SnippetCopy;
 }) {
   const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // A reset must not be armed or fire after unmount, when the window may be gone.
-  const mounted = useRef(false);
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const isMountedRef = useRef(false);
+  // Cleanup runs before an await resumes, so the mounted flag guards the resumed copy.
   useEffect(() => {
-    mounted.current = true;
+    isMountedRef.current = true;
     return () => {
-      mounted.current = false;
-      clearTimeout(timer.current);
+      isMountedRef.current = false;
+      clearTimeout(resetTimer.current);
     };
   }, []);
   const name = `Copy ${label.toLowerCase()}`;
   const copy = async (value: string) => {
-    const ok = await copyText({ text: value, what: label });
-    if (!ok || !mounted.current) return;
+    const didCopy = await copyText({ text: value, what: label });
+    if (!isMountedRef.current || !didCopy) return;
     setCopied(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(false), 2000);
+    clearTimeout(resetTimer.current);
+    resetTimer.current = setTimeout(() => setCopied(false), 2000);
   };
   return (
     <Tooltip content={copied ? "Copied!" : name} openDelay={0} showArrow>

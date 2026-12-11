@@ -23,13 +23,15 @@ export function InlineCopyButton({
 }): React.ReactElement {
   const host = useApiKeyHost();
   const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const mounted = useRef(false);
+  const copiedTimer = useRef<number | undefined>(undefined);
+  const isMountedRef = useRef(false);
+
+  // Cleanup runs before an await resumes, so the mounted flag guards the resumed copy.
   useEffect(() => {
-    mounted.current = true;
+    isMountedRef.current = true;
     return () => {
-      mounted.current = false;
-      clearTimeout(timer.current);
+      isMountedRef.current = false;
+      window.clearTimeout(copiedTimer.current);
     };
   }, []);
 
@@ -38,10 +40,11 @@ export function InlineCopyButton({
       text,
       succeeded: { title: "Copied", description: `${label} copied to clipboard` },
     });
-    if (ok && mounted.current) {
+    if (!isMountedRef.current) return;
+    if (ok) {
       setCopied(true);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 2000);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 2000);
       onCopied?.();
     }
   }

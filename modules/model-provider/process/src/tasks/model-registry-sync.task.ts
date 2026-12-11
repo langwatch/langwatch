@@ -27,6 +27,7 @@ import {
   type AuditBaseline,
   type AuditReport,
 } from "../rules/catalog-price-audit.rules.ts";
+import { findDelistedModels } from "../rules/delisted-models.rules.ts";
 import { resolveDoublewordEntries } from "../rules/doubleword-models.rules.ts";
 import { applyLitellmPreference } from "../rules/litellm-preferred.rules.ts";
 import {
@@ -34,6 +35,8 @@ import {
   mapLitellmModels,
   type UnrepresentableModel,
 } from "../rules/litellm-prices.rules.ts";
+import { pricingTiersOfOpenRouterOverrides } from "../rules/openrouter-pricing-tiers.rules.ts";
+import { pickOutputTokensParameter } from "../rules/output-tokens-parameter.rules.ts";
 import {
   extractProvider,
   hasVariantSuffix,
@@ -63,8 +66,8 @@ const BASELINE_PATH = fileURLToPath(
   new URL("./model-registry-audit-baseline.json", import.meta.url),
 );
 
-/** Raw pricing keys the OpenRouter SDK's generated schema drops. */
-type RawPricing = Record<string, string | number | undefined>;
+/** Raw pricing keys the OpenRouter SDK's generated schema drops, `overrides` among them. */
+type RawPricing = Record<string, unknown>;
 
 const MODELS_ENDPOINT = "https://openrouter.ai/api/v1/models";
 const EMBEDDINGS_ENDPOINT = "https://openrouter.ai/api/v1/embeddings/models";
@@ -82,17 +85,20 @@ function readOverlayModels(): Record<string, LLMModelEntry> {
   }
 }
 
-/** The catalog currently on disk (empty if unreadable). */
+/**
+ * The catalog currently on disk, empty only when there is none yet. An unreadable or broken
+ * file throws: the sync keeps models from it, so writing without it would drop them.
+ */
 function readPreviousModels(): Record<string, LLMModelEntry> {
+  let text: string;
   try {
-    const previous = JSON.parse(fs.readFileSync(OUTPUT_PATH, "utf8")) as {
-      models?: Record<string, LLMModelEntry>;
-    };
-    return previous.models ?? {};
+    text = fs.readFileSync(OUTPUT_PATH, "utf8");
   } catch (error) {
-    logger.warn({ error }, "Could not read the previous catalog");
-    return {};
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw error;
   }
+  const previous = JSON.parse(text) as { models?: Record<string, LLMModelEntry> };
+  return previous.models ?? {};
 }
 
 /** Findings already known and accepted. */
@@ -164,7 +170,12 @@ function transformPricing(pricing: Model["pricing"], raw?: RawPricing): LLMModel
 
   // The hour-long prompt-cache write rate. Without it the catalog falls back
   // to a hardcoded 2x-of-input derivation that only covers Anthropic ids.
-  const inputCacheWrite1h = parsePrice(raw?.input_cache_write_1h);
+  const cacheWrite1hRaw = raw?.input_cache_write_1h;
+  const inputCacheWrite1h = parsePrice(
+    typeof cacheWrite1hRaw === "string" || typeof cacheWrite1hRaw === "number"
+      ? cacheWrite1hRaw
+      : undefined,
+  );
   if (inputCacheWrite1h > 0) result.inputCacheWrite1hPerToken = inputCacheWrite1h;
 
   const imageCost = parsePrice(pricing.image);
@@ -181,6 +192,10 @@ function transformPricing(pricing: Model["pricing"], raw?: RawPricing): LLMModel
 
   const webSearch = parsePrice(pricing.webSearch);
   if (webSearch > 0) result.webSearchCostPerQuery = webSearch;
+
+  // Long-context rates ride the raw `overrides` list, which the SDK's schema drops.
+  const tiers = pricingTiersOfOpenRouterOverrides(raw?.overrides);
+  if (tiers.length > 0) result.tiers = tiers;
 
   return result;
 }
@@ -232,6 +247,10 @@ function transformModel(model: Model, raw?: RawPricing): LLMModelEntry {
   const reasoningConfig = pickReasoningConfig(mappedId);
   if (reasoningConfig) entry.reasoningConfig = reasoningConfig;
 
+  const outputTokensParameter =
+    entry.mode === "chat" ? pickOutputTokensParameter(mappedId) : undefined;
+  if (outputTokensParameter) entry.outputTokensParameter = outputTokensParameter;
+
   return entry;
 }
 
@@ -277,6 +296,28 @@ async function mergeDoublewordModels({
     { received: fetched?.length ?? 0, merged: entries.length, source: list.outcome },
     "Merged Doubleword models",
   );
+}
+
+/** Keeps the previous catalog's models that no source lists any more, at their last price. */
+function keepDelistedModels({
+  transformedModels,
+  overlayModels,
+}: {
+  transformedModels: Record<string, LLMModelEntry>;
+  overlayModels: Record<string, LLMModelEntry>;
+}): void {
+  const delisted = findDelistedModels({
+    previous: readPreviousModels(),
+    generated: transformedModels,
+    overlayIds: new Set(Object.keys(overlayModels)),
+  });
+  for (const entry of delisted) transformedModels[entry.id] = entry;
+  if (delisted.length > 0) {
+    logger.info(
+      { ids: delisted.map((entry) => entry.id) },
+      "Kept models no source lists any more, at their last price",
+    );
+  }
 }
 
 function preferLitellmRates({
@@ -369,9 +410,9 @@ function logCatalogSummary(models: Record<string, LLMModelEntry>): void {
 }
 
 /**
- * Fetches every model from OpenRouter (chat plus embeddings), merges in
- * litellm's audio and image families and Doubleword's hosted models, and
- * writes `model-catalog.json`. The overlay file is read, but never written, here.
+ * Fetches OpenRouter's models, merges litellm's audio and image families and Doubleword's
+ * models, keeps the ones no source lists any more, and writes `model-catalog.json`. The
+ * overlay file is read, but never written, here.
  */
 export async function syncModelRegistry({
   apiKey,
@@ -458,6 +499,8 @@ export async function syncModelRegistry({
     apiKey: doublewordApiKey,
     doubleword,
   });
+
+  keepDelistedModels({ transformedModels, overlayModels });
 
   // Where a person decided litellm is the right side of a price disagreement,
   // its rates are taken before the audit runs, so the audit checks what is written.

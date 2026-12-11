@@ -62,6 +62,14 @@ export const { nodeEnvironment } = Config.define((c) => ({
   nodeEnvironment: c.env("NODE_ENV", z.string().optional()),
 }));
 
+/**
+ * The deployment's name (`ENVIRONMENT`: production, staging, local): telemetry tags it, and the
+ * studio hands it to the per-project functions it creates on the hosted product.
+ */
+export const { deploymentEnvironment } = Config.define((c) => ({
+  deploymentEnvironment: c.env("ENVIRONMENT", z.string().min(1).default("local")),
+}));
+
 /** The port the worker's raw-socket doors listen on (VOICE_WS_PORT); voice media dials here. */
 export const { rawSocketPort } = Config.define((c) => ({
   rawSocketPort: c.env("VOICE_WS_PORT", z.coerce.number().int().min(0).max(65535).default(3300)),
@@ -139,6 +147,19 @@ export const { publicBaseUrl } = Config.define((c) => ({
       .optional()
       .transform((value) => value?.trim() || void 0),
   ),
+}));
+
+/**
+ * How this install was deployed (`helm`, `docker`), as the chart and compose file name it: ops
+ * reports it, analytics leaves LangWatchQL's passwords to the chart on a Helm install.
+ */
+export const { installMethod } = Config.define((c) => ({
+  installMethod: c.env("INSTALL_METHOD", z.string().optional()),
+}));
+
+/** The replicated ClickHouse's cluster: analytics probes and ops reads backups on each replica. */
+export const { clickhouseCluster } = Config.define((c) => ({
+  clickhouseCluster: c.env("CLICKHOUSE_CLUSTER", z.string().optional()),
 }));
 
 /**

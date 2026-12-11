@@ -16,7 +16,7 @@ import (
 	"github.com/langwatch/langwatch/tools/slacknotify"
 )
 
-const job = "package-suites (1/1)"
+const job = "package-suites"
 
 var failing = slacknotify.Run{
 	Repository: "langwatch/langwatch", Workflow: "langwatch-app-ci.yml", RunID: 30, Job: job,
@@ -76,7 +76,10 @@ func (f *fake) start(t *testing.T) slacknotify.Notifier {
 		case r.URL.Path == "/repos/langwatch/langwatch/actions/runs/20/jobs":
 			_ = json.NewEncoder(w).Encode(map[string]any{"jobs": []map[string]any{
 				{"name": "lint", "conclusion": "success"},
-				{"name": job, "conclusion": f.previous},
+				{"name": "package-suites-notify", "conclusion": "failure"},
+				{"name": job + " (1/8)", "conclusion": "success"},
+				{"name": job + " (3/8)", "conclusion": f.previous},
+				{"name": job + " (8/8)", "conclusion": "success"},
 			}})
 		default:
 			http.NotFound(w, r)
@@ -201,11 +204,14 @@ func TestACommitSubjectCannotPingTheChannel(t *testing.T) {
 
 var legs = slacknotify.Legs{Attempt: 2, Prefix: "package-suites (", Fallback: job}
 
+// firstLeg is one numbered leg of job; job itself is the fallback a failed lookup posts as.
+const firstLeg = job + " (1/8)"
+
 // posted is the leg each Slack post names, in post order.
 func (f *fake) posted() []string {
 	var names []string
 	for _, raw := range f.raw {
-		for _, name := range []string{job, "package-suites (browser)", "package-suites (2/8)"} {
+		for _, name := range []string{job, firstLeg, "package-suites (browser)", "package-suites (2/8)"} {
 			if strings.Contains(raw, "*Job:* "+name+"\\n") {
 				names = append(names, name)
 			}
@@ -222,11 +228,11 @@ func TestARedMainPostsOncePerRedLeg(t *testing.T) {
 		want []string
 	}{
 		"two red legs post once each": {
-			legs: map[string]string{job: "failure", "package-suites (browser)": "cancelled", "lint": "failure"},
-			want: []string{job, "package-suites (browser)"},
+			legs: map[string]string{firstLeg: "failure", "package-suites (browser)": "cancelled", "lint": "failure"},
+			want: []string{firstLeg, "package-suites (browser)"},
 		},
 		"only the red one of two legs posts": {
-			legs: map[string]string{job: "success", "package-suites (browser)": "failure"},
+			legs: map[string]string{firstLeg: "success", "package-suites (browser)": "failure"},
 			want: []string{"package-suites (browser)"},
 		},
 		"a failed jobs lookup posts as the fallback leg": {
@@ -234,7 +240,7 @@ func TestARedMainPostsOncePerRedLeg(t *testing.T) {
 			want: []string{job},
 		},
 		"no red leg posts as the fallback leg": {
-			legs: map[string]string{job: "success", "lint": "failure"},
+			legs: map[string]string{firstLeg: "success", "lint": "failure"},
 			want: []string{job},
 		},
 	} {
@@ -256,7 +262,7 @@ func TestARedMainPostsOncePerRedLeg(t *testing.T) {
 // @scenario "A red main posts once per red package-suites leg"
 func TestOneRejectedPostStillPostsTheOtherLegs(t *testing.T) {
 	f := &fake{
-		legs:   map[string]string{job: "failure", "package-suites (browser)": "failure", "package-suites (2/8)": "failure"},
+		legs:   map[string]string{firstLeg: "failure", "package-suites (browser)": "failure", "package-suites (2/8)": "failure"},
 		refuse: "package-suites (browser)",
 	}
 
@@ -264,7 +270,7 @@ func TestOneRejectedPostStillPostsTheOtherLegs(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "package-suites (browser)")
-	assert.ElementsMatch(t, []string{job, "package-suites (2/8)"}, f.posted())
+	assert.ElementsMatch(t, []string{firstLeg, "package-suites (2/8)"}, f.posted())
 }
 
 // @scenario "A red main posts once per red package-suites leg"
@@ -363,11 +369,11 @@ func TestNotifyModePostsOneJobOrEachRedLeg(t *testing.T) {
 	require.Len(t, results, 1)
 	assert.Equal(t, []string{job}, one.posted())
 
-	red := &fake{legs: map[string]string{job: "failure", "package-suites (browser)": "failure"}}
+	red := &fake{legs: map[string]string{firstLeg: "failure", "package-suites (browser)": "failure"}}
 	results, err = red.start(t).NotifyMode(context.Background(), failing, slacknotify.Mode{Legs: slacknotify.Legs{Prefix: legs.Prefix, Fallback: job, Attempt: 2}})
 	require.NoError(t, err)
 	require.Len(t, results, 2)
-	assert.ElementsMatch(t, []string{job, "package-suites (browser)"}, red.posted())
+	assert.ElementsMatch(t, []string{firstLeg, "package-suites (browser)"}, red.posted())
 
 	_, err = red.start(t).NotifyMode(context.Background(), failing, slacknotify.Mode{})
 	assert.Error(t, err)
