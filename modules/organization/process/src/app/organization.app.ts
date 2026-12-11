@@ -162,12 +162,13 @@ import {
   type RefusedSignInOutcome,
   type SeatRequestResolved,
   type SeatRequestScope,
+  type SignUpCardDoor,
 } from "@langwatch/organization-contract";
 import type * as organizationContractModule from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { PROJECT_KIND, projectKindsHiddenFrom } from "@langwatch/project-contract";
 import { RoleApi } from "@langwatch/role-contract";
-import { internalSlackSignupsWebhook } from "@langwatch/secrets";
+import { internalSlackBotToken, internalSlackSignupsWebhook } from "@langwatch/secrets";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 
@@ -201,6 +202,11 @@ import type {
   RecordSeatSnapshotCommandData,
 } from "../eventing/seat-peak.events.ts";
 import { buildSeatPeakPipeline, type SeatPeakDefinition } from "../eventing/seat-peak.pipeline.ts";
+import type { RecordSignUpCardEventCommandData } from "../eventing/sign-up-card.events.ts";
+import {
+  buildSignUpCardPipeline,
+  type SignUpCardDefinition,
+} from "../eventing/sign-up-card.pipeline.ts";
 import type {
   AcceptSignUpScreeningCommandData,
   RecordSignUpScreenedCommandData,
@@ -287,21 +293,22 @@ import { SeatLimitNoticeService } from "../services/seat-limit-notice.service.ts
 import { SeatPeakCorrectionService } from "../services/seat-peak-correction.service.ts";
 import { SeatPeakService } from "../services/seat-peak.service.ts";
 import { SeatRequestService } from "../services/seat-request.service.ts";
+import { SignUpCardService } from "../services/sign-up-card.service.ts";
 import { SignUpDecisionModelService } from "../services/sign-up-decision-model.service.ts";
 import { SignUpDecisionPromptService } from "../services/sign-up-decision-prompt.service.ts";
 import { SignUpPolicyService } from "../services/sign-up-policy.service.ts";
 import { SignUpReviewHoldService } from "../services/sign-up-review-hold.service.ts";
 import { SignUpReviewService } from "../services/sign-up-review.service.ts";
-import { SignUpScreeningAnnouncementService } from "../services/sign-up-screening-announcement.service.ts";
 import { SignUpScreeningTraceService } from "../services/sign-up-screening-trace.service.ts";
 import { SignUpScreeningService } from "../services/sign-up-screening.service.ts";
-import { SignupAnnouncementService } from "../services/signup-announcement.service.ts";
 import { TeamIdentityService } from "../services/team-identity.service.ts";
 import type { TeamIdentity } from "../services/team-identity.service.ts";
 import type { TeamManagementApi } from "../transport/team.rest.ts";
 
 type OrganizationMemberWithUser = OrganizationWithMembersAndTheirTeams["members"][number];
 
+/** Where Ops links point when no public origin is configured. */
+const DEFAULT_APP_URL = "https://app.langwatch.ai";
 /** Billing's paid fact for a seat payment, with the purpose the purchase kept on it. */
 type PaidSeatFact = {
   organizationId: string;
@@ -424,21 +431,23 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   /** The sign-ups Slack webhook (shared, ADR-132) and the screening's two AI gateway keys. */
   static readonly secrets = {
     internalSlackSignupsWebhook,
+    internalSlackBotToken,
     signUpScreeningGatewayKey,
     signUpCompanyScreeningGatewayKey,
   } as const;
   #dependencies: ServerOrganizationAppDependencies;
 
   static async create(setup: OrganizationSetup): Promise<OrganizationModule> {
-    const signupAnnouncements = SignupAnnouncementService.create({
-      channel: setup.channels.signupAnnouncements,
-      publicBaseUrl: setup.config.publicBaseUrl,
+    // ADR-228: one card per person in #new-signups, drawn from organization's own card rows.
+    const signUpCards = SignUpCardService.create({
+      cards: setup.repositories.signUpCards,
+      channel: setup.channels.signUpCards,
+      blockedSignUps: setup.channels.blockedSignUps,
+      appUrl: setup.config.publicBaseUrl ?? DEFAULT_APP_URL,
+      now: nowInstant,
       logger,
     });
-    const infrastructure = OrganizationModule.#composeInfrastructure({
-      setup,
-      signupAnnouncements,
-    });
+    const infrastructure = OrganizationModule.#composeInfrastructure({ setup, signUpCards });
     const organizations = OrganizationEntityService.create({
       repository: setup.repositories.organization,
       teams: setup.repositories.team,
@@ -488,6 +497,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     });
 
     application.#infrastructure = infrastructure;
+    application.#signUpCards = signUpCards;
+    application.#signUpAccounts = setup.dependencies.users;
     application.#licenseLimits = LicenseLimitService.create({
       seats: infrastructure.seats,
       notices: infrastructure.seatLimits,
@@ -698,12 +709,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       signals: infrastructure.signals,
     });
 
-    // ADR-223 slice 2: the #new-signups card and digest, and staff review.
-    application.#signUpAnnouncements = SignUpScreeningAnnouncementService.create({
+    // ADR-223 slice 2 and ADR-228: the screening's events on each person's card, and review.
+    signUpCards.useScreening({
       attempts: setup.repositories.signUpAttempts,
-      announcements: signupAnnouncements,
-      companySeries: { windowHours: setup.config.signUp.companySeriesWindowHours },
-      // Off screens nothing, so no card is ever posted in it.
+      companySeriesWindowHours: setup.config.signUp.companySeriesWindowHours,
       mode: screeningMode === "enforce" ? "enforce" : "watch",
     });
     application.#signUpReviews = SignUpReviewService.create({
@@ -740,16 +749,16 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   /** The collaborators the doors and services share, built from the setup and its peers. */
   static #composeInfrastructure({
     setup,
-    signupAnnouncements,
+    signUpCards,
   }: {
     setup: OrganizationSetup;
-    signupAnnouncements: SignupAnnouncementService;
+    signUpCards: SignUpCardService;
   }): OrganizationInfrastructure {
     const { dependencies } = setup;
     const baseHost = setup.config.publicBaseUrl ?? "";
     const seatCounts = setup.repositories.seats;
     const userDirectory = setup.repositories.userDirectory;
-    const signals = OrganizationSignalsService.create({ logger, signupAnnouncements });
+    const signals = OrganizationSignalsService.create({ logger, cards: signUpCards });
     const seatLimits = SeatLimitNoticeService.create({ signals });
     const invites = setup.repositories.invite;
     const seatHolds = SeatHoldService.create({
@@ -968,7 +977,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   /** The review hold the gated doors ask (ADR-223 decision 3); absent only in a test's app. */
   #signUpReviewHold: SignUpReviewHoldService | null = null;
   /** The #new-signups card per screening and the flood digest; absent only in a test's app. */
-  #signUpAnnouncements: SignUpScreeningAnnouncementService | null = null;
+  #signUpCards: SignUpCardService | null = null;
+  /** Reads a new account's address, so its sign-up card learns the account (ADR-228 v4). */
+  #signUpAccounts: Pick<UserApi, "findById"> | undefined;
   /** Staff accept and switch-off of screened sign-ups; absent only in a test's app. */
   #signUpReviews: SignUpReviewService | null = null;
   /** Each screening's outcome on its gateway trace; absent only in a test's app. */
@@ -1014,14 +1025,59 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   /** Whether this address may create a new account here. */
   async checkSignUp(
-    input: Readonly<{ email: string; hasAnyAccount: boolean }>,
+    input: Readonly<{ email: string; hasAnyAccount: boolean; door?: SignUpCardDoor }>,
   ): Promise<SignUpVerdict> {
-    return this.#signUpPolicy?.checkSignUp(input) ?? { allowed: true, via: "open" };
+    const verdict = (await this.#signUpPolicy?.checkSignUp(input)) ?? {
+      allowed: true,
+      via: "open",
+    };
+    // ADR-228: every door's refusal lands on the person's card; never felt by the sign-up.
+    if (!verdict.allowed && input.door) {
+      await this.#signUpCards?.recordRefusal({ email: input.email, door: input.door, verdict });
+    }
+    return verdict;
+  }
+
+  /** A refusal that stood after the door's final decision; quiet, never felt by the sign-up. */
+  async recordSignUpRefusal(
+    input: Readonly<{
+      email: string;
+      door: SignUpCardDoor;
+      verdict: Extract<SignUpVerdict, { allowed: false }>;
+    }>,
+  ): Promise<void> {
+    await this.#signUpCards?.recordRefusal(input);
+  }
+
+  /**
+   * A join single sign-on made, from identity's or auth's fact: a "Joined" line on the person's
+   * card, as an invitation's is (ADR-228). Throws so the peer lane redelivers (ADR-179).
+   */
+  async recordSsoJoin(input: Readonly<{ userId: string; organizationId: string }>): Promise<void> {
+    const organization = await this.#dependencies.membership.findProvisioningSummary(
+      input.organizationId,
+    );
+    if (!organization) return;
+    const account = await this.#signUpAccounts?.findById({ id: input.userId });
+    if (!account?.email) return;
+    await this.#infrastructure.signals.announceJoin({
+      ...input,
+      userEmail: account.email,
+      organizationName: organization.name,
+    });
   }
 
   /** One screening per sign-up; never a refusal in watch mode. */
   async screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult> {
-    return (await this.#signUpScreening?.screen(input)) ?? { outcome: "off" };
+    const { provider } = input;
+    const cards = this.#signUpCards;
+    // ADR-228: the card keeps the provider before screening publishes its fact.
+    const beforePublish =
+      provider && cards
+        ? ({ screeningId }: { screeningId: string }) =>
+            cards.keepScreeningDoor({ email: input.email, screeningId, door: provider })
+        : undefined;
+    return (await this.#signUpScreening?.screen(input, { beforePublish })) ?? { outcome: "off" };
   }
 
   async checkSignUpScreeningGatewayKeys(): Promise<SignUpScreeningGatewayKeysCheck> {
@@ -1037,6 +1093,19 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ screeningId: string; userId: string }>,
   ): Promise<void> {
     await this.#signUpScreening?.link(input);
+    // ADR-228: the card learns the account, so a watch refusal shows its review buttons.
+    await this.#signUpCards
+      ?.recordLinked(input)
+      .catch((error: unknown) => this.#infrastructure.signals.reportError(error));
+  }
+
+  /** The account a door just wrote, on its address's card, so erasing the account finds it. */
+  async linkSignUpAccount(input: Readonly<{ userId: string; email: string }>): Promise<void> {
+    try {
+      await this.#signUpCards?.recordAccount(input);
+    } catch (error) {
+      this.#infrastructure.signals.reportError(error);
+    }
   }
 
   /** Each named account's latest screening, for the Ops users list. */
@@ -2485,17 +2554,23 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }): SignUpScreeningDefinition {
     return buildSignUpScreeningPipeline({
       attempts: {
-        sweep: async () => (await this.#signUpScreening?.sweep()) ?? 0,
+        sweep: async () =>
+          ((await this.#signUpScreening?.sweep()) ?? 0) + ((await this.#signUpCards?.sweep()) ?? 0),
         eraseForUser: async (input) => {
+          // Cards first: they find an unlinked card by the address the attempts still hold.
+          await this.#signUpCards?.eraseForPerson({ userId: input.userId, email: null });
           await this.#signUpScreening?.eraseForUser(input);
         },
       },
-      announcements: {
-        announce: async (input) => {
-          await this.#signUpAnnouncements?.announce(input);
+      cards: {
+        recordScreened: async (input) => {
+          await this.#signUpCards?.recordScreened(input);
+        },
+        recordReview: async (input) => {
+          await this.#signUpCards?.recordReview(input);
         },
         digest: async () => {
-          await this.#signUpAnnouncements?.digest();
+          await this.#signUpCards?.digest();
         },
       },
       reviews: {
@@ -2521,6 +2596,34 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   ): void {
     this.#signUpScreening?.connect(commands.recordSignUpScreened);
     this.#signUpReviews?.connect(commands);
+  }
+
+  /** signup_card (ADR-228): each person's card, synced in its own ordered lane. */
+  signUpCardPipeline(): SignUpCardDefinition {
+    return buildSignUpCardPipeline({
+      cards: {
+        sync: async (input) => {
+          await this.#signUpCards?.sync(input);
+        },
+        recordBlocked: async (input) => {
+          await this.#signUpCards?.recordBlocked(input);
+        },
+        recordAccount: async ({ userId }) => {
+          const account = await this.#signUpAccounts?.findById({ id: userId });
+          if (account?.email)
+            await this.#signUpCards?.recordAccount({ userId, email: account.email });
+        },
+        recordJoined: (input) => this.recordSsoJoin(input),
+      },
+    });
+  }
+
+  connectSignUpCard(
+    commands: Readonly<{
+      recordSignUpCardEvent: EventingCommandSender<RecordSignUpCardEventCommandData>;
+    }>,
+  ): void {
+    this.#signUpCards?.connect(commands.recordSignUpCardEvent);
   }
 
   /** organization_inbox_claim: user's created fact settles a new account's inbox (ADR-221 v11). */

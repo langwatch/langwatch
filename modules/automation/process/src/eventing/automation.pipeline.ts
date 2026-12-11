@@ -436,6 +436,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
           traceId: context.aggregateId,
           eventType: SPAN_RECEIVED_EVENT_TYPE,
           occurredAt: context.occurredAt,
+          createdAt: context.createdAt,
         }),
     })
     .withPeerSubscriber("traceOriginTriggerMatch", {
@@ -446,12 +447,14 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         delay: TRACE_MATCH_SETTLE_MS,
         ttlMs: TRACE_MATCH_SETTLE_MS,
       }),
-      handle: (_data, context) =>
+      handle: (data, context) =>
         deps.peerReactions.handleTraceActivity({
           projectId: context.tenantId,
           traceId: context.aggregateId,
           eventType: ORIGIN_RESOLVED_EVENT_TYPE,
           occurredAt: context.occurredAt,
+          createdAt: context.createdAt,
+          origin: data.origin,
         }),
     })
     .withPeerSubscriber("evaluationCompletedTriggerMatch", {

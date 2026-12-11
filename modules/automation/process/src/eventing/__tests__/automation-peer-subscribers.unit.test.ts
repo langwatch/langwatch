@@ -116,6 +116,7 @@ describe("automation's peer subscribers", () => {
           traceId: "trace-1",
           eventType: SPAN_RECEIVED_EVENT_TYPE,
           occurredAt: NOW,
+          createdAt: NOW,
         },
       };
       expect(calls).toEqual([expected, expected]);
@@ -344,6 +345,42 @@ describe("AutomationEvaluationSubscriberService", () => {
         ["trigger-1", "trace-1", NOW],
         ["trigger-1", "trace-1", NOW],
       ]);
+    });
+  });
+
+  describe("given a late origin resolution dated at its trace's start", () => {
+    const HOUR = 60 * 60 * 1000;
+    const lateResolution = {
+      projectId: "project-1",
+      traceId: "trace-1",
+      eventType: ORIGIN_RESOLVED_EVENT_TYPE,
+      occurredAt: NOW - 2 * HOUR,
+      createdAt: NOW,
+      origin: "application",
+    };
+
+    /** @scenario "A late application mark wakes trace trigger matching before the summary folds it" */
+    it("matches on the event's own origin, judged stale by its processing time", async () => {
+      const { reactions, sent } = service({
+        found: summary({ attributes: {}, occurredAt: NOW - 2 * HOUR }),
+        triggers: [trigger({})],
+      });
+
+      await reactions.handleTraceActivity(lateResolution);
+
+      expect(sent.map(({ triggerId }) => triggerId)).toEqual(["trigger-1"]);
+    });
+
+    /** @scenario "A late application mark wakes trace trigger matching before the summary folds it" */
+    it("records nothing when the event itself was created over an hour ago", async () => {
+      const { reactions, sent } = service({
+        found: summary({ attributes: {}, occurredAt: NOW - 2 * HOUR }),
+        triggers: [trigger({})],
+      });
+
+      await reactions.handleTraceActivity({ ...lateResolution, createdAt: NOW - 2 * HOUR });
+
+      expect(sent).toEqual([]);
     });
   });
 

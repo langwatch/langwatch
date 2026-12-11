@@ -17,6 +17,7 @@ import type {
 } from "../../../app/scenario.app.ts";
 import type {
   ScenarioChildChannel,
+  ScenarioChildJudgeTraces,
   ScenarioChildNonceRegistry,
   ScenarioChildRunPool,
   ScenarioGoChildChannel,
@@ -36,6 +37,7 @@ export class ScenarioChildChoiceService implements ScenarioChildBootstrap {
     binaryExists?: (binaryPath: string) => boolean;
     pool: ScenarioChildRunPool;
     nonces: ScenarioChildNonceRegistry;
+    judgeTraces: ScenarioChildJudgeTraces;
     voicePublicUrl?: () => Promise<VoicePublicUrl>;
   }): ScenarioChildChoiceService {
     return new ScenarioChildChoiceService(options);
@@ -51,6 +53,7 @@ export class ScenarioChildChoiceService implements ScenarioChildBootstrap {
       binaryExists?: (binaryPath: string) => boolean;
       pool: ScenarioChildRunPool;
       nonces: ScenarioChildNonceRegistry;
+      judgeTraces: ScenarioChildJudgeTraces;
       voicePublicUrl?: () => Promise<VoicePublicUrl>;
     },
   ) {}
@@ -60,8 +63,8 @@ export class ScenarioChildChoiceService implements ScenarioChildBootstrap {
     environment: ScenarioChildEnvironment;
   }): Promise<ScenarioChildExecutionSession> => {
     const runner = (await this.#choose(input)) ?? this.options.node;
-    const { pool, nonces, voicePublicUrl } = this.options;
-    return runner.start({ ...input, pool, nonces, voicePublicUrl });
+    const { pool, nonces, judgeTraces, voicePublicUrl } = this.options;
+    return runner.start({ ...input, pool, nonces, judgeTraces, voicePublicUrl });
   };
 
   async #choose({
