@@ -2,8 +2,10 @@ import type { FoldProjectionStore } from "@langwatch/eventing";
 import { createTenantId } from "@langwatch/eventing";
 import { SUITE_RUN_EVENT_TYPES, SUITE_RUN_EVENT_VERSIONS } from "@langwatch/suite-contract";
 import type {
+  SuiteRunCancelRequestedEvent,
   SuiteRunItemCompletedEvent,
   SuiteRunItemStartedEvent,
+  SuiteRunQueuedRun,
   SuiteRunStartedEvent,
 } from "@langwatch/suite-contract";
 import { describe, expect, it } from "vitest";
@@ -87,6 +89,20 @@ function createItemCompletedEvent(
       durationMs: 1500,
       ...overrides,
     },
+  };
+}
+
+function createCancelRequestedEvent(): SuiteRunCancelRequestedEvent {
+  return {
+    id: "event-5",
+    aggregateId: "batch-1",
+    aggregateType: "suite_run",
+    tenantId: TEST_TENANT_ID,
+    createdAt: 5000,
+    occurredAt: 5000,
+    type: SUITE_RUN_EVENT_TYPES.CANCEL_REQUESTED,
+    version: SUITE_RUN_EVENT_VERSIONS.CANCEL_REQUESTED,
+    data: { batchRunId: "batch-1" },
   };
 }
 
@@ -264,6 +280,103 @@ describe("suiteRunState fold projection", () => {
       expect(state.GradedCount).toBe(2);
       expect(state.PassedCount).toBe(1);
       expect(state.PassRateBps).toBe(5000);
+    });
+  });
+
+  describe("given a suite run capped at 1 over 4 runs", () => {
+    const planRun = (scenarioRunId: string): SuiteRunQueuedRun => ({
+      projectId: "tenant-1",
+      scenarioId: `scenario-${scenarioRunId}`,
+      scenarioRunId,
+      batchRunId: "batch-1",
+      setId: "set-1",
+      name: `Scenario ${scenarioRunId}`,
+      target: { type: "http", referenceId: "agent-1" },
+      parameters: {},
+      secretParameters: {},
+    });
+    const startedCapped = () =>
+      createStartedEvent({
+        total: 4,
+        maxParallelPlan: {
+          maxParallel: 1,
+          runs: ["run-1", "run-2", "run-3", "run-4"].map(planRun),
+        },
+      });
+
+    /** @scenario "A capped suite run lists the runs it has not queued yet" */
+    it("lists every run as held back when it starts", () => {
+      const state = projection.apply(projection.init(), startedCapped());
+
+      expect(state.HeldBackRuns).toEqual([
+        {
+          batchRunId: "batch-1",
+          scenarioRunId: "run-1",
+          scenarioId: "scenario-run-1",
+          name: "Scenario run-1",
+          targetType: "http",
+          targetReferenceId: "agent-1",
+        },
+        expect.objectContaining({ scenarioRunId: "run-2" }),
+        expect.objectContaining({ scenarioRunId: "run-3" }),
+        expect.objectContaining({ scenarioRunId: "run-4" }),
+      ]);
+    });
+
+    /** @scenario "A capped suite run lists the runs it has not queued yet" */
+    it("drops a run once it starts", () => {
+      let state = projection.apply(projection.init(), startedCapped());
+      state = projection.apply(state, createItemStartedEvent({ scenarioRunId: "run-1" }));
+
+      expect(state.HeldBackRuns?.map((run) => run.scenarioRunId)).toEqual([
+        "run-2",
+        "run-3",
+        "run-4",
+      ]);
+    });
+
+    /** @scenario "A stopped capped suite run keeps listing the runs it never queued" */
+    it("keeps a run closed before queueing, with the status it closed with", () => {
+      let state = projection.apply(projection.init(), startedCapped());
+      state = projection.apply(
+        state,
+        createItemCompletedEvent({
+          scenarioRunId: "run-3",
+          status: "CANCELLED",
+          verdict: undefined,
+          notQueued: true,
+        }),
+      );
+
+      expect(state.HeldBackRuns?.find((run) => run.scenarioRunId === "run-3")).toEqual(
+        expect.objectContaining({ closedStatus: "CANCELLED" }),
+      );
+      expect(state.HeldBackRuns?.filter((run) => !run.closedStatus)).toHaveLength(3);
+    });
+
+    /** @scenario "A stopped capped suite run keeps listing the runs it never queued" */
+    it("marks every run still waiting as cancelled once stopped, counting none yet", () => {
+      let state = projection.apply(projection.init(), startedCapped());
+      state = projection.apply(state, createItemStartedEvent({ scenarioRunId: "run-1" }));
+      const before = state;
+      state = projection.apply(state, createCancelRequestedEvent());
+
+      expect(state.HeldBackRuns?.map((run) => [run.scenarioRunId, run.closedStatus])).toEqual([
+        ["run-2", "CANCELLED"],
+        ["run-3", "CANCELLED"],
+        ["run-4", "CANCELLED"],
+      ]);
+      expect(state.CompletedCount).toBe(before.CompletedCount);
+      expect(state.Status).toBe("IN_PROGRESS");
+    });
+  });
+
+  describe("given a suite run with no max", () => {
+    /** @scenario "A capped suite run lists the runs it has not queued yet" */
+    it("holds no run back", () => {
+      const state = projection.apply(projection.init(), createStartedEvent());
+
+      expect(state.HeldBackRuns).toEqual([]);
     });
   });
 });

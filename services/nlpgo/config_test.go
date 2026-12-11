@@ -1,6 +1,8 @@
 package nlpgo
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"strings"
 	"testing"
 )
@@ -167,4 +169,36 @@ func TestLoadConfigKeepsTheLocalDefaultWithTheEgressFenceUnset(t *testing.T) {
 			}
 		})
 	}
+}
+
+// LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY takes a comma-separated list so the
+// signing key can rotate: add the new verify key, switch the app's signing
+// key, then drop the old one.
+func TestLoadConfigAcceptsAListOfPrivateEndpointsVerifyKeys(t *testing.T) {
+	key1, key2 := testVerifyKey(t), testVerifyKey(t)
+	t.Setenv("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", key1+","+key2)
+
+	if _, err := LoadConfig(t.Context()); err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+}
+
+// One malformed entry refuses to start: an engine that silently trusted
+// fewer keys than its operator listed would refuse envelopes at request time.
+func TestLoadConfigRefusesAMalformedPrivateEndpointsVerifyKeyInTheList(t *testing.T) {
+	t.Setenv("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", testVerifyKey(t)+",not-a-key")
+
+	_, err := LoadConfig(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY") {
+		t.Fatalf("LoadConfig error = %v, want a refusal naming LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", err)
+	}
+}
+
+func testVerifyKey(t *testing.T) string {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(pub)
 }

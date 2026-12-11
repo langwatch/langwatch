@@ -272,6 +272,34 @@ describe("given the trace module as a process composes it", () => {
     });
   });
 
+  describe("when the trace names its origin", () => {
+    /** @scenario "A trace posted with an origin carries it to the trace pipeline" */
+    it("stamps the origin on the span's resource as langwatch.origin", async () => {
+      const { post, recordedSpans } = deployment();
+
+      const response = await post("/api/collector", sdkBody({ origin: "application" }));
+
+      expect(response.status).toBe(200);
+      expect(recordedSpans[0]?.resource?.attributes).toContainEqual({
+        key: "langwatch.origin",
+        value: { stringValue: "application" },
+      });
+    });
+
+    /** @scenario "A trace posted with a malformed origin is refused" */
+    it.each([[""], ["Application Traffic"], [42]])(
+      "refuses origin %j with 400 and records nothing",
+      async (origin) => {
+        const { post, recordedSpans } = deployment();
+
+        const response = await post("/api/collector", sdkBody({ origin }));
+
+        expect(response.status).toBe(400);
+        expect(recordedSpans).toHaveLength(0);
+      },
+    );
+  });
+
   describe("when the request carries no credential at all", () => {
     /** @scenario "The collector door refuses an unauthenticated sender" */
     it("refuses with 401 and records nothing", async () => {

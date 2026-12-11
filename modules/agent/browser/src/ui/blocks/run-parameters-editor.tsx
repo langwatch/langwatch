@@ -10,14 +10,16 @@ import {
   Input,
   NativeSelect,
   Text,
+  Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
-import { Fragment, useState, type ReactNode } from "react";
+import { AlertCircle, ChevronDown, ChevronRight, Plus, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import {
   BLANK_RUN_PARAMETER_ROW,
+  jsonDefaultError,
   RUN_PARAMETER_TYPES,
   rowWithType,
   type RunParameterErrors,
@@ -32,8 +34,14 @@ export type RunParametersEditorProps = {
   disabled?: boolean;
 };
 
-const COLUMNS =
-  "minmax(160px, 1.6fr) 104px minmax(0, 1.2fr) minmax(0, 1fr) 64px minmax(0, 1.6fr) 28px";
+/**
+ * Name, type, options, default, required, remove. The header and each parameter lay these out in
+ * grids of their own; the tracks have fixed minimums, so the grids line up. The description takes
+ * its own line under the row, so the narrow cells keep a width their placeholders read at.
+ */
+const COLUMNS = "minmax(120px, 1.4fr) 104px minmax(96px, 1fr) minmax(96px, 1fr) 64px 28px";
+/** The remove column and its gap, kept clear by the lines under a row so they end with Required. */
+const REMOVE_GUTTER = "36px";
 
 /** The run parameters an agent declares, in a section that opens while it holds any. */
 export function RunParametersEditor({
@@ -80,45 +88,35 @@ export function RunParametersEditor({
         <VStack align="stretch" gap={3} paddingTop={3}>
           <Text fontSize="sm" color="fg.muted">
             Values a run passes to this agent by name. A scenario declaring the same name sets the
-            default.
+            default. Pick the JSON type for an object or list default.
           </Text>
           {rows.length === 0 ? (
             <Text fontSize="sm" color="fg.subtle" data-testid="run-parameters-empty">
               No run parameters yet.
             </Text>
           ) : (
-            <Grid templateColumns={COLUMNS} gap={2} alignItems="center">
-              <ColumnLabel>Name</ColumnLabel>
-              <ColumnLabel>Type</ColumnLabel>
-              <ColumnLabel>Options</ColumnLabel>
-              <ColumnLabel>Default</ColumnLabel>
-              <ColumnLabel>Required</ColumnLabel>
-              <ColumnLabel>Description</ColumnLabel>
-              <span />
+            <VStack align="stretch" gap={4}>
+              <Grid templateColumns={COLUMNS} gap={2} marginBottom={-2}>
+                <ColumnLabel>Name</ColumnLabel>
+                <ColumnLabel>Type</ColumnLabel>
+                <ColumnLabel>Options</ColumnLabel>
+                <ColumnLabel>Default</ColumnLabel>
+                <ColumnLabel>Required</ColumnLabel>
+                <span />
+              </Grid>
               {rows.map((row, index) => (
                 // Rows are addressed by position: a name is empty while it is typed.
-                <Fragment key={index}>
-                  <RowCells
-                    index={index}
-                    row={row}
-                    disabled={disabled}
-                    onUpdate={(next) => update(index, next)}
-                    onRemove={() => change(rows.filter((_, at) => at !== index))}
-                  />
-                  {errors?.rows[index] && (
-                    <Text
-                      gridColumn="1 / -1"
-                      fontSize="xs"
-                      color="fg.error"
-                      role="alert"
-                      data-testid={`run-parameter-error-${index}`}
-                    >
-                      {errors.rows[index]}
-                    </Text>
-                  )}
-                </Fragment>
+                <ParameterRow
+                  key={index}
+                  index={index}
+                  row={row}
+                  error={errors?.rows[index]}
+                  disabled={disabled}
+                  onUpdate={(next) => update(index, next)}
+                  onRemove={() => change(rows.filter((_, at) => at !== index))}
+                />
               ))}
-            </Grid>
+            </VStack>
           )}
           {errors?.list && (
             <Text fontSize="xs" color="fg.error" role="alert" data-testid="run-parameters-error">
@@ -151,21 +149,130 @@ export function RunParametersEditor({
   );
 }
 
-function RowCells({
+/** One parameter: its cells, then a JSON default on its own line, then its save problem. */
+function ParameterRow({
   index,
   row,
+  error,
   disabled,
   onUpdate,
   onRemove,
 }: {
   index: number;
   row: RunParameterRow;
+  error: string | undefined;
   disabled: boolean;
+  onUpdate: (row: RunParameterRow) => void;
+  onRemove: () => void;
+}) {
+  const jsonError = jsonDefaultError(row);
+  const updateDefault = (text: string) => onUpdate({ ...row, defaultValue: text });
+  const isJson = row.type === "json";
+  const errorId = `run-parameter-json-error-${index}`;
+
+  return (
+    // A fieldset groups the row; its browser border, margin, padding and min width are reset.
+    <VStack
+      as="fieldset"
+      align="stretch"
+      gap={2}
+      border="none"
+      margin={0}
+      padding={0}
+      minWidth={0}
+      aria-label={`Parameter ${index + 1}`}
+      data-testid={`run-parameter-row-${index}`}
+    >
+      <Grid templateColumns={COLUMNS} gap={2} alignItems="center">
+        <RowCells
+          index={index}
+          row={row}
+          disabled={disabled}
+          defaultField={
+            isJson ? (
+              // The box sits right under the row; the tag only says where the default went.
+              <Badge size="sm" variant="subtle" justifySelf="start" fontFamily="mono">
+                JSON
+              </Badge>
+            ) : (
+              <DefaultField index={index} row={row} disabled={disabled} onText={updateDefault} />
+            )
+          }
+          onUpdate={onUpdate}
+          onRemove={onRemove}
+        />
+      </Grid>
+      {isJson && (
+        <VStack align="stretch" gap={1} paddingRight={REMOVE_GUTTER}>
+          <Textarea
+            value={row.defaultValue}
+            onChange={(event) => updateDefault(event.target.value)}
+            size="sm"
+            autoresize
+            resize="none"
+            rows={1}
+            maxHeight="240px"
+            fontFamily="mono"
+            spellCheck={false}
+            disabled={disabled}
+            aria-label={`Parameter ${index + 1} default, as JSON`}
+            aria-invalid={jsonError !== void 0 || undefined}
+            aria-describedby={jsonError ? errorId : undefined}
+            data-testid={`run-parameter-default-${index}`}
+          />
+          {jsonError && (
+            <HStack gap={1} color="fg.error" data-testid={errorId}>
+              <AlertCircle size={12} aria-hidden />
+              <Text id={errorId} fontSize="xs">
+                {jsonError}
+              </Text>
+            </HStack>
+          )}
+        </VStack>
+      )}
+      <Box paddingRight={REMOVE_GUTTER}>
+        <Input
+          value={row.description}
+          onChange={(event) => onUpdate({ ...row, description: event.target.value })}
+          placeholder="Description: what the value changes"
+          size="sm"
+          disabled={disabled}
+          aria-label={`Parameter ${index + 1} description`}
+          data-testid={`run-parameter-description-${index}`}
+        />
+      </Box>
+      {error && error !== jsonError && (
+        <Text
+          fontSize="xs"
+          color="fg.error"
+          role="alert"
+          data-testid={`run-parameter-error-${index}`}
+        >
+          {error}
+        </Text>
+      )}
+    </VStack>
+  );
+}
+
+function RowCells({
+  index,
+  row,
+  disabled,
+  defaultField,
+  onUpdate,
+  onRemove,
+}: {
+  index: number;
+  row: RunParameterRow;
+  disabled: boolean;
+  defaultField: ReactNode;
   onUpdate: (row: RunParameterRow) => void;
   onRemove: () => void;
 }) {
   const label = `Parameter ${index + 1}`;
   const isBoolean = row.type === "boolean";
+  const isJson = row.type === "json";
 
   return (
     <>
@@ -190,48 +297,23 @@ function RowCells({
         >
           {RUN_PARAMETER_TYPES.map((type) => (
             <option key={type} value={type}>
-              {type}
+              {type === "json" ? "JSON" : type}
             </option>
           ))}
         </NativeSelect.Field>
         <NativeSelect.Indicator />
       </NativeSelect.Root>
       <Input
-        value={row.options}
+        value={isJson ? "" : row.options}
         onChange={(event) => onUpdate({ ...row, options: event.target.value })}
-        placeholder={isBoolean ? "true, false" : "Any value"}
+        placeholder={optionsPlaceholder(row)}
         size="sm"
         fontFamily="mono"
-        disabled={disabled || isBoolean}
+        disabled={disabled || isBoolean || isJson}
         aria-label={`${label} options, comma-separated`}
         data-testid={`run-parameter-options-${index}`}
       />
-      {isBoolean ? (
-        <NativeSelect.Root size="sm" disabled={disabled}>
-          <NativeSelect.Field
-            value={row.defaultValue}
-            onChange={(event) => onUpdate({ ...row, defaultValue: event.target.value })}
-            aria-label={`${label} default`}
-            data-testid={`run-parameter-default-${index}`}
-          >
-            <option value="">none</option>
-            <option value="true">true</option>
-            <option value="false">false</option>
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
-      ) : (
-        <Input
-          value={row.defaultValue}
-          onChange={(event) => onUpdate({ ...row, defaultValue: event.target.value })}
-          placeholder="None"
-          size="sm"
-          fontFamily="mono"
-          disabled={disabled}
-          aria-label={`${label} default`}
-          data-testid={`run-parameter-default-${index}`}
-        />
-      )}
+      {defaultField}
       <Box display="flex" justifyContent="center">
         <Checkbox
           checked={row.required}
@@ -240,15 +322,6 @@ function RowCells({
           inputProps={{ "aria-label": `${label} required` }}
         />
       </Box>
-      <Input
-        value={row.description}
-        onChange={(event) => onUpdate({ ...row, description: event.target.value })}
-        placeholder="What the value changes"
-        size="sm"
-        disabled={disabled}
-        aria-label={`${label} description`}
-        data-testid={`run-parameter-description-${index}`}
-      />
       {disabled ? (
         <span />
       ) : (
@@ -268,6 +341,58 @@ function RowCells({
         </Tooltip>
       )}
     </>
+  );
+}
+
+/** A JSON default takes any value, so it lists no options. */
+function optionsPlaceholder(row: RunParameterRow): string {
+  if (row.type === "json") return "None";
+  return row.type === "boolean" ? "true, false" : "Any value";
+}
+
+/** A boolean picks true or false; anything else is typed as one value. */
+function DefaultField({
+  index,
+  row,
+  disabled,
+  onText,
+}: {
+  index: number;
+  row: RunParameterRow;
+  disabled: boolean;
+  onText: (text: string) => void;
+}) {
+  const label = `Parameter ${index + 1} default`;
+  const testId = `run-parameter-default-${index}`;
+
+  if (row.type === "boolean") {
+    return (
+      <NativeSelect.Root size="sm" disabled={disabled}>
+        <NativeSelect.Field
+          value={row.defaultValue}
+          onChange={(event) => onText(event.target.value)}
+          aria-label={label}
+          data-testid={testId}
+        >
+          <option value="">none</option>
+          <option value="true">true</option>
+          <option value="false">false</option>
+        </NativeSelect.Field>
+        <NativeSelect.Indicator />
+      </NativeSelect.Root>
+    );
+  }
+  return (
+    <Input
+      value={row.defaultValue}
+      onChange={(event) => onText(event.target.value)}
+      placeholder="None"
+      size="sm"
+      fontFamily="mono"
+      disabled={disabled}
+      aria-label={label}
+      data-testid={testId}
+    />
   );
 }
 

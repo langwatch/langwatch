@@ -31,10 +31,10 @@ export type {
 export { PROTOCOL_VERSION } from "./protocol";
 export type {
   AgentHooks,
+  AgentJsonValue,
   AgentMessage,
   AgentParameterValue,
   JsonSchemaObject,
-  ScenarioFixtures,
   ScenarioState,
 } from "./protocol";
 export { AgentStateError, STATE_MAX_BYTES } from "./state";

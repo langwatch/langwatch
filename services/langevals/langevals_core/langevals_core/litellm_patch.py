@@ -8,8 +8,6 @@ import warnings
 
 import anyio
 import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
-import litellm
-import litellm.cost_calculator
 from openai import OpenAI, AzureOpenAI
 import json
 
@@ -21,8 +19,13 @@ from langevals_core.egress import (
     install_egress_fence,
     server_egress_policy,
 )
+from langevals_core.engine_proxy import (
+    engine_route_admits,
+    without_redirects_for_engine_credential,
+)
 from langevals_core.model_capabilities import output_tokens_parameter
 from langevals_core.model_pricing import register_langwatch_model_pricing
+from langevals_core.on_import import when_imported
 from langevals_core.request_env import current_request_env
 from langevals_core.usage_ledger import record_usage
 
@@ -717,7 +720,10 @@ def egress_fence(kwargs: dict, env: dict) -> Fence:
     ]
     admitted = set() if endpoints else _server_endpoint_hosts()
     for argument, value in endpoints:
-        if _chosen_by_request(kwargs, env, argument):
+        # The engine proxy a bound call goes to was named by the app's header (ADR-203).
+        if _chosen_by_request(kwargs, env, argument) and not engine_route_admits(
+            value, env, kwargs.get("model")
+        ):
             request_fence.judge_url(value)
         else:
             admitted.add(_endpoint_host(value))
@@ -904,9 +910,21 @@ def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
 originals: dict = {}
 
 
+def patch_litellm_on_import() -> None:
+    """Patch litellm the moment anything imports it; litellm itself loads only
+    when an evaluator uses it."""
+    when_imported("litellm", lambda _litellm: patch_litellm())
+
+
 def patch_litellm():
+    # Importing litellm here can run this function through the import hook first.
+    import litellm
+    import litellm.cost_calculator
+
     if originals:
         return
+    # litellm loads .env at import, so the server environment can be fuller now.
+    _alias_baseline_azure_env()
     install_egress_fence()
     # aiohttp keeps its own DNS cache and connection pool, which the fence cannot
     # judge; httpx connections are pinned and judged before every write.
@@ -975,6 +993,7 @@ def patch_litellm():
     def patched_completion(*args, **kwargs):
         requested_model = kwargs.get("model")
         kwargs, fence, asked_model = _patch_litellm_params(kwargs)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=False)
         while True:
             try:
                 with fence.active():
@@ -1001,6 +1020,7 @@ def patch_litellm():
         kwargs, fence, asked_model = await anyio.to_thread.run_sync(
             _patch_litellm_params, kwargs
         )
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=True)
         while True:
             try:
                 with fence.active():
@@ -1024,6 +1044,7 @@ def patch_litellm():
     def patched_embedding(*args, **kwargs):
         requested_model = kwargs.get("model")
         kwargs, fence = _patch_litellm_embedding_params(kwargs)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=False)
         try:
             with fence.active():
                 response = originals["embedding"](*args, **kwargs)
