@@ -296,6 +296,18 @@ describe("retry", () => {
         expect(next).toHaveBeenCalledTimes(1);
       });
 
+      /** @scenario "A facet read stopped at its time cap is not run again" */
+      it("answers the client's request deadline instead of running the statement again", async () => {
+        const { sleep } = fakeSleep();
+        const next = vi.fn().mockRejectedValue(new Error("Timeout error."));
+
+        await expect(
+          new RetryPolicy({ sleep }).run(() => (next as never)(optedOut), { request: optedOut }),
+        ).rejects.toThrow("Timeout error.");
+
+        expect(next).toHaveBeenCalledTimes(1);
+      });
+
       it("still retries a dropped connection", async () => {
         const { sleep } = fakeSleep();
         const next = vi.fn().mockRejectedValueOnce(transient()).mockResolvedValue({ rows: [] });

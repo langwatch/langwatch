@@ -39,6 +39,7 @@ async function postRun({ repositories }: { repositories: WorkflowRepositories })
     blockLocalHttpCalls: false,
     allowedProxyHosts: [],
     deploymentEnvironment: "local",
+    privateEndpointsVerifyKey: void 0,
   };
   const secrets = new ScopedSecrets(async (_handle, build) => build(undefined));
   const app = await WorkflowModule.create({

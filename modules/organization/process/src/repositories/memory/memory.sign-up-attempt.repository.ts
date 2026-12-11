@@ -1,8 +1,4 @@
-import type { SignUpScreeningDecision } from "@langwatch/organization-contract";
-import type { Instant } from "@langwatch/time";
-
 import {
-  type SignUpAttemptAnnouncement,
   SignUpAttemptRepository,
   type SignUpAttemptReview,
   type SignUpAttemptRow,
@@ -12,7 +8,6 @@ import {
 /** In-memory `SignUpAttemptRepository`, for tests and a memory-backed boot. */
 export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
   readonly rows: SignUpAttemptRow[] = [];
-  readonly announcements = new Map<string, SignUpAttemptAnnouncement>();
   readonly reviews = new Map<string, SignUpAttemptReview>();
 
   private constructor() {
@@ -63,13 +58,12 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     return this.#deleteWhere((row) => row.email === email);
   }
 
-  /** Like the Postgres row, an attempt's announcement and review go with it. */
+  /** Like the Postgres row, an attempt's review goes with it. */
   #deleteWhere(matches: (row: SignUpAttemptRow) => boolean): number {
     const before = this.rows.length;
     const kept = this.rows.filter((row) => !matches(row));
     for (const row of this.rows) {
       if (!matches(row)) continue;
-      this.announcements.delete(row.screeningId);
       this.reviews.delete(row.screeningId);
     }
     this.rows.splice(0, this.rows.length, ...kept);
@@ -98,44 +92,6 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
   async findState({ screeningId }: { screeningId: string }): Promise<SignUpAttemptState | null> {
     const row = this.rows.find((stored) => stored.screeningId === screeningId);
     return row ? this.#stateOf(row) : null;
-  }
-
-  async recordAnnouncement({
-    screeningIds,
-    announcement,
-  }: {
-    screeningIds: readonly string[];
-    announcement: SignUpAttemptAnnouncement;
-  }): Promise<void> {
-    for (const screeningId of screeningIds) {
-      if (this.rows.some((row) => row.screeningId === screeningId)) {
-        this.announcements.set(screeningId, announcement);
-      }
-    }
-  }
-
-  async countDecidedBetween({
-    decision,
-    from,
-    to,
-  }: {
-    decision: SignUpScreeningDecision;
-    from: Instant;
-    to: Instant;
-  }): Promise<number> {
-    return this.rows.filter(
-      (row) =>
-        row.decision === decision &&
-        row.createdAt.epochMilliseconds >= from.epochMilliseconds &&
-        row.createdAt.epochMilliseconds <= to.epochMilliseconds,
-    ).length;
-  }
-
-  async findHeld({ limit }: { limit: number }): Promise<SignUpAttemptRow[]> {
-    return this.rows
-      .filter((row) => this.announcements.get(row.screeningId) === "held")
-      .toSorted((a, b) => a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds)
-      .slice(0, limit);
   }
 
   async findLatestForUsers({
@@ -177,7 +133,6 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
   #stateOf(row: SignUpAttemptRow): SignUpAttemptState {
     return {
       row,
-      announcement: this.announcements.get(row.screeningId) ?? null,
       review: this.reviews.get(row.screeningId) ?? null,
     };
   }
@@ -232,5 +187,22 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
       .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
       .slice(0, limit)
       .flatMap((row) => (row.companyName ? [row.companyName] : []));
+  }
+
+  async countCompanySeries(input: {
+    seriesKey: string;
+    since: SignUpAttemptRow["createdAt"];
+    before: SignUpAttemptRow["createdAt"];
+    excludingUserId: string | null;
+    excludingName: string | null;
+  }): Promise<number> {
+    return this.rows.filter(
+      (row) =>
+        row.companySeriesKey === input.seriesKey &&
+        (input.excludingUserId === null || row.userId !== input.excludingUserId) &&
+        (input.excludingName === null || row.companyFoldedName !== input.excludingName) &&
+        row.createdAt.epochMilliseconds >= input.since.epochMilliseconds &&
+        row.createdAt.epochMilliseconds < input.before.epochMilliseconds,
+    ).length;
   }
 }

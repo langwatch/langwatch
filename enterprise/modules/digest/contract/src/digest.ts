@@ -129,6 +129,33 @@ export interface DigestTokenQuerySchema extends Named<typeof digestTokenQuerySch
 export const digestTokenQuerySchema: DigestTokenQuerySchema = digestTokenQuerySchemaDefinition;
 export type DigestTokenQuery = z.infer<typeof digestTokenQuerySchema>;
 
+/** The member a staff session's test is of: their user id, or the address their account has. */
+export type DigestMemberRef = Readonly<{ userId: string }> | Readonly<{ email: string }>;
+
+/**
+ * A staff session's tests of one member's week in the session's organization, mailed to that
+ * member only, one per template (staff access ADR-202, `digest.send_test`).
+ */
+export type DigestMemberTestsInput = Readonly<{
+  organizationId: string;
+  member: DigestMemberRef;
+  templates: readonly DigestTestTemplate[];
+  /** The operator who approved the session, for the logs; never mailed. */
+  approverUserId: string;
+}>;
+
+/** One template's outcome: sent with the version it rendered, skipped for a reason, or failed. */
+export type DigestMemberTest =
+  | Readonly<{ template: DigestTestTemplate; outcome: "sent"; templateId: DigestTemplateId }>
+  | Readonly<{
+      template: DigestTestTemplate;
+      outcome: "skipped";
+      reason: (typeof DIGEST_MY_TEST_SKIP_REASONS)[number];
+    }>
+  | Readonly<{ template: DigestTestTemplate; outcome: "failed" }>;
+
+export type DigestMemberTests = Readonly<{ userId: string; tests: DigestMemberTest[] }>;
+
 /**
  * A token call and who made it: the public routes count one attempt per caller, and a caller
  * whose address is unknown shares one bucket rather than bypassing the count.
