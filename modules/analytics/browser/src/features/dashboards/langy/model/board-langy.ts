@@ -15,6 +15,7 @@ import { Temporal } from "@langwatch/time";
 
 import type {
   AnalyticsLangyAskRequest,
+  AnalyticsLangyChatStart,
   AnalyticsLangyContext,
   AnalyticsLangyDraftAbout,
 } from "../../../../model/analytics-host.ts";
@@ -40,6 +41,19 @@ export const SUGGESTED_QUESTIONS: readonly string[] = [
   "What needs attention?",
   "Is quality holding?",
 ];
+
+/**
+ * The chat a new board starts: named for it, about its data,
+ * offering the empty board's questions.
+ */
+export function newBoardChat({ name }: { name: string }): AnalyticsLangyChatStart {
+  return {
+    title: name,
+    intro: "I read this board, its data and its period.",
+    topic: "About this board",
+    questions: SUGGESTED_QUESTIONS,
+  };
+}
 
 /** Langy's own bounds on a context reference and its label. */
 const MAX_REF_LENGTH = 4_000;

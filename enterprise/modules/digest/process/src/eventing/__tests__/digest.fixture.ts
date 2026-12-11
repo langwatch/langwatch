@@ -35,6 +35,7 @@ import {
   type IntentContext,
 } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { type DigestWeekProps, ReactEmailMailRenderer } from "@langwatch/mail";
 import { MemberNotFoundError } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -60,7 +61,8 @@ import { MemoryDigestSendRepository } from "../../repositories/memory/memory.dig
 import { MemoryDigestRepositories } from "../../repositories/memory/memory.digest.repositories.ts";
 import { emptyProjectWeek, isoWeekOf } from "../../rules/digest-week.rules.ts";
 import { DigestCommandsService } from "../../services/digest-commands.service.ts";
-import { DigestSendService } from "../../services/digest-send.service.ts";
+import { DigestMemberTestsService } from "../../services/digest-member-tests.service.ts";
+import { DigestSendService, WEEKLY_DIGEST_FLAG } from "../../services/digest-send.service.ts";
 import { DigestSourceService } from "../../services/digest-source.service.ts";
 import { DigestTestSendService } from "../../services/digest-test-send.service.ts";
 import { DigestTraceReadService } from "../../services/digest-trace-read.service.ts";
@@ -165,8 +167,13 @@ export function digestWorld() {
   ];
   return {
     members,
-    /** Every organization the organization module lists; the digest includes all of them. */
+    /** Every organization the organization module lists. */
     organizations: [ORGANIZATION] as string[],
+    /**
+     * Whether `release_weekly_digest_enabled` is on for an organization, read on each call so a
+     * test can switch it mid-week; off everywhere, as the registry's default.
+     */
+    releasedTo: (_organizationId: string): boolean => false,
     /** The second organization's members; it has none until a test gives it some. */
     otherMembers: [] as WorldMember[],
     /** Organizations whose member list cannot be read, as a deleted one's would not be. */
@@ -376,6 +383,15 @@ export function installDigest(
       "AuthzApi",
     ),
     users,
+    featureFlags: createApiFixture<FeatureFlagApi>(
+      {
+        isEnabled: async (flagKey, target) => {
+          if (flagKey !== WEEKLY_DIGEST_FLAG || target.kind !== "organization") return false;
+          return world.releasedTo(target.organizationId);
+        },
+      },
+      "FeatureFlagApi",
+    ),
     mail,
     renderer: ReactEmailMailRenderer.create(),
     unsubscribes,
@@ -394,6 +410,12 @@ export function installDigest(
     now,
   });
   const tests = DigestTestSendService.create({ sends, users, organizations });
+  const memberTests = DigestMemberTestsService.create({
+    limits: repositories.callCounter,
+    users,
+    organizations,
+    sends,
+  });
 
   const fold = eventing.register(
     buildDigestPipeline({
@@ -550,6 +572,9 @@ export function installDigest(
     /** An operator's tests of another person's week, found by address, once ops admitted them. */
     sendTestFor: (input: Parameters<DigestTestSendService["sendTestFor"]>[0]) =>
       tests.sendTestFor(input),
+    /** A staff session's tests of one member's week, mailed to that member alone. */
+    sendMemberTests: (input: Parameters<DigestMemberTestsService["send"]>[0]) =>
+      memberTests.send(input),
     /** One organization's plan, as the outbox retries it after a failure. */
     planOrganization: (input: { organizationId: string; isoWeek?: string }) =>
       sends.planOrganization({ isoWeek: SENT_WEEK, ...input }),

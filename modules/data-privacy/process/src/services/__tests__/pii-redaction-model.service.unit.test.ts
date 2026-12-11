@@ -302,7 +302,9 @@ function setup({
         },
         modelRepeatsHeld: (texts) => held.push(texts),
         evaluationFailed: () => {},
+        evaluationTallied: () => {},
         modelPressure: (kind) => pressure.push(kind),
+        slotWaitStarted: () => () => {},
         modelCleared: ({ outcome }) => clearedBatches.push(outcome),
       },
       log: {
@@ -945,7 +947,19 @@ describe("PiiRedactionModelService", () => {
 
       expect(fallbacks).toEqual(["error"]);
       expect(fallbackScopes).toEqual([
-        { organizationId: ORGANIZATION_ID, detail: "malformed", characters: 8 },
+        {
+          organizationId: ORGANIZATION_ID,
+          detail: "malformed",
+          characters: 8,
+          sizes: {
+            texts: 1,
+            characters: 8,
+            calls: 1,
+            heldTexts: 0,
+            heldCalls: 0,
+            oversizedBatches: 0,
+          },
+        },
       ]);
       expect(usage).toHaveLength(1);
       expect(usage[0]!.level).toBe("warn");
@@ -980,7 +994,19 @@ describe("PiiRedactionModelService", () => {
       await analysis.clearPresidio(strictBatch());
 
       expect(fallbackScopes).toEqual([
-        { organizationId: ORGANIZATION_ID, detail: "result_error", characters: 8 },
+        {
+          organizationId: ORGANIZATION_ID,
+          detail: "result_error",
+          characters: 8,
+          sizes: {
+            texts: 1,
+            characters: 8,
+            calls: 1,
+            heldTexts: 0,
+            heldCalls: 0,
+            oversizedBatches: 0,
+          },
+        },
       ]);
       expect(usage[0]!.fields).toMatchObject({ outcome: "error", detail: "result_error" });
       expect(JSON.stringify(usage[0])).not.toContain("Ana");
@@ -1026,7 +1052,20 @@ describe("PiiRedactionModelService", () => {
       await analysis.clearPresidio(strictBatch());
 
       expect(fallbacks).toEqual(["routing_error"]);
-      expect(fallbackScopes).toEqual([{ organizationId: ORGANIZATION_ID, characters: 8 }]);
+      expect(fallbackScopes).toEqual([
+        {
+          organizationId: ORGANIZATION_ID,
+          characters: 8,
+          sizes: {
+            texts: 1,
+            characters: 8,
+            calls: 0,
+            heldTexts: 0,
+            heldCalls: 0,
+            oversizedBatches: 0,
+          },
+        },
+      ]);
       expect(usage).toHaveLength(0);
     });
 
@@ -1038,7 +1077,20 @@ describe("PiiRedactionModelService", () => {
       await analysis.clearPresidio(strictBatch());
 
       expect(fallbacks).toEqual(["routing_error"]);
-      expect(fallbackScopes).toEqual([{ organizationId: undefined, characters: 8 }]);
+      expect(fallbackScopes).toEqual([
+        {
+          organizationId: undefined,
+          characters: 8,
+          sizes: {
+            texts: 1,
+            characters: 8,
+            calls: 0,
+            heldTexts: 0,
+            heldCalls: 0,
+            oversizedBatches: 0,
+          },
+        },
+      ]);
     });
   });
 
@@ -1646,6 +1698,7 @@ describe("PiiRedactionModelService", () => {
           projectId: PROJECT_ID,
           texts: 1,
           characters: 8_001,
+          oversized: true,
           findings: 0,
           outcome: "too_long",
           durationMs: 0,

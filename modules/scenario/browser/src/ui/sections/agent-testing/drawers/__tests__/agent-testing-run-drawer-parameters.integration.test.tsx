@@ -182,7 +182,7 @@ describe("<AgentTestingRunDrawer/> parameters", () => {
     });
   });
 
-  describe("given a run with a plain value, a fixture and a secret", () => {
+  describe("given a run with a plain value, a list and a secret", () => {
     const arrange = () => {
       mocks.runState = buildRunState({
         parameters: {
@@ -212,12 +212,12 @@ describe("<AgentTestingRunDrawer/> parameters", () => {
       );
     });
 
-    /** @scenario "A fixture reads as one line of JSON that opens into the whole value" */
-    it("opens the fixture into its whole JSON with a copy button", async () => {
+    /** @scenario "An object or list reads as one line of JSON that opens into the whole value" */
+    it("opens the list into its whole JSON with a copy button", async () => {
       const user = userEvent.setup();
       arrange();
 
-      expect(screen.getByTestId("run-parameter-users")).toHaveTextContent("Fixture");
+      expect(screen.getByTestId("run-parameter-users")).toHaveTextContent("JSON");
       expect(screen.queryByTestId("run-parameter-json-users")).toBeNull();
 
       await user.click(screen.getByRole("button", { name: "users as JSON" }));
@@ -229,10 +229,10 @@ describe("<AgentTestingRunDrawer/> parameters", () => {
     });
   });
 
-  describe("given a fixture holding a long string with quotes", () => {
+  describe("given a list holding a long string with quotes", () => {
     const note = `${"a".repeat(200)}Z said "hi"`;
 
-    /** @scenario "A fixture reads as one line of JSON that opens into the whole value" */
+    /** @scenario "An object or list reads as one line of JSON that opens into the whole value" */
     it("opens into every character, cutting no string short", async () => {
       const user = userEvent.setup();
       mocks.runState = buildRunState({ parameters: { users: [{ note }] } });
