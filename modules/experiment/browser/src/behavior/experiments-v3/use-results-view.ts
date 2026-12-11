@@ -1,12 +1,8 @@
 /**
- * The results view: which rows show and in what order once a run has results.
- * Lives in the table's own state, so it is never saved, never undone, and resets on reload.
- */
-import type { ExecutionScope } from "@langwatch/experiment-contract";
-/**
  * The workbench's results view: which rows show and in what order once a run has results.
  * Lives in the table's own state, so it is never saved, never undone, and resets on reload.
  */
+import type { ExecutionScope } from "@langwatch/experiment-contract";
 import {
   createContext,
   useCallback,
@@ -14,6 +10,7 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -68,18 +65,20 @@ export const ResultsViewContext = createContext<ResultsViewApi | null>(null);
 /** The results view, or nothing where no table provides one. */
 export const useResultsViewContext = (): ResultsViewApi | null => useContext(ResultsViewContext);
 
-/** The results as the run began while it goes, so shown rows hold still; live results otherwise. */
+/** The results from before the run while one goes, so shown rows hold still; live otherwise. */
 const useRunStartResults = ({
   results,
+  isRunning,
   freezes,
 }: {
   results: EvaluationResults;
+  isRunning: boolean;
   freezes: boolean;
 }): EvaluationResults => {
-  const [runStart, setRunStart] = useState<EvaluationResults | null>(null);
-  if (freezes && runStart === null) setRunStart(results);
-  if (!freezes && runStart !== null) setRunStart(null);
-  return freezes && runStart !== null ? runStart : results;
+  // A run clears the cells it reruns in the same update that marks it running.
+  const lastIdle = useRef(results);
+  if (!isRunning) lastIdle.current = results;
+  return freezes ? lastIdle.current : results;
 };
 
 export const useResultsView = ({
@@ -121,9 +120,16 @@ export const useResultsView = ({
 
   const isActive = isResultsViewActive(view);
   const isRunning = (results.executingCells?.size ?? 0) > 0;
-  const hasResults = useMemo(() => hasRunResults({ results }), [results]);
+  const hasResults = useMemo(
+    () => hasRunResults({ results }) || isRunning || isExecutionRunning,
+    [results, isRunning, isExecutionRunning],
+  );
 
-  const orderResults = useRunStartResults({ results, freezes: isRunning && isActive });
+  const orderResults = useRunStartResults({
+    results,
+    isRunning,
+    freezes: isRunning && isActive,
+  });
   const visibleRows = useMemo(
     () =>
       visibleRowIndices({
@@ -137,11 +143,10 @@ export const useResultsView = ({
     [view, rowCount, displayRowCount, targets, evaluators, orderResults],
   );
 
-  // Selection and the focused cell only ever point at shown rows: changing the view prunes them.
+  // Selection and the focused cell only point at shown rows: a new view or new rows prune them.
   useEffect(() => {
     if (isResultsViewActive(view)) keepOnlyShownRows({ shownRows: visibleRows });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the view or dataset changes
-  }, [view, activeDatasetId]);
+  }, [view, activeDatasetId, visibleRows]);
 
   const settledResults = useDeferredValue(results);
   const scope = { targetId: view.targetId, evaluatorId: view.evaluatorId };

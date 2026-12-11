@@ -142,10 +142,15 @@ Feature: Workbench results filter, sort and rerun failed
     Then the run covers that target's failed rows only
 
   @integration
-  Scenario: Rerun failed is hidden with no failures and disabled while running
+  Scenario: Rerun failed is hidden when no row failed
     Given a run with no failed rows
     Then rerun failed is not offered
-    And while a run is going rerun failed is disabled
+
+  @integration
+  Scenario: Rerun failed is disabled while a run is going
+    Given a run with failed rows
+    When a run is going
+    Then rerun failed is disabled
 
   @integration
   Scenario: Clearing the filter and sort restores dataset order
@@ -192,3 +197,21 @@ Feature: Workbench results filter, sort and rerun failed
     Given a failed filter is active and a run is going
     When a shown row passes during the run
     Then the shown rows do not change until the run ends
+
+  @integration
+  Scenario: An aborted run releases the held rows
+    Given a failed filter is active and a run is going
+    When the run is aborted
+    Then the shown rows follow the results again
+
+  @integration
+  Scenario: A selected row that leaves the filter after a run is no longer selected
+    Given a failed filter is active and a shown row is selected
+    When the row's result changes so it leaves the filter
+    Then the selection is empty
+
+  @integration
+  Scenario: The results filter stays usable during a full run
+    Given a failed filter is active
+    When a full run clears every result
+    Then the results filter is still enabled

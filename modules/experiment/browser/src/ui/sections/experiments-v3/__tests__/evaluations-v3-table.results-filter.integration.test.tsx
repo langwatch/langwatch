@@ -329,7 +329,7 @@ describe("Workbench results filter", () => {
       });
     });
 
-    /** @scenario "Rerun failed is hidden with no failures and disabled while running" */
+    /** @scenario "Rerun failed is disabled while a run is going" */
     it("disables rerun failed while a run is going", async () => {
       run.isRunning = true;
       const user = userEvent.setup();
@@ -428,17 +428,24 @@ describe("Workbench results filter", () => {
     });
 
     /** @scenario "Rows hold still during a run and reorder once it ends" */
-    it("freezes the shown rows during a run and releases them when it ends", async () => {
+    it("keeps rows in place while the run clears their cells and releases them when it ends", async () => {
       const user = userEvent.setup();
       renderTable();
       await choose(user, "results-view-status-failed");
       const base = useEvaluationsV3Store.getState().results;
 
+      // A rerun clears the cells and marks them running in one update.
       act(() =>
         useEvaluationsV3Store.setState({
-          results: { ...base, executingCells: new Set(["0:target-a"]) },
+          results: {
+            ...base,
+            executingCells: new Set(["3:target-a", "7:target-a"]),
+            evaluatorResults: { ...base.evaluatorResults, "target-a": {} },
+          },
         }),
       );
+      expect(shownRowIndices()).toEqual(FAILED_ON_A);
+
       act(() =>
         useEvaluationsV3Store.setState((state) => ({
           results: {
@@ -459,12 +466,87 @@ describe("Workbench results filter", () => {
       );
       expect(shownRowIndices()).toEqual([7]);
     });
+
+    /** @scenario "An aborted run releases the held rows" */
+    it("releases the held rows when a run is aborted with cells still cleared", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      const base = useEvaluationsV3Store.getState().results;
+
+      act(() =>
+        useEvaluationsV3Store.setState({
+          results: {
+            ...base,
+            executingCells: new Set(["3:target-a"]),
+            evaluatorResults: {},
+          },
+        }),
+      );
+      expect(shownRowIndices()).toEqual(FAILED_ON_A);
+
+      act(() =>
+        useEvaluationsV3Store.setState((state) => ({
+          results: { ...state.results, executingCells: undefined },
+        })),
+      );
+      expect(shownRowIndices()).toEqual([]);
+    });
+
+    /** @scenario "A selected row that leaves the filter after a run is no longer selected" */
+    it("drops a selected row from the selection when its result changes and it leaves the view", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      act(() => {
+        useEvaluationsV3Store.setState((state) => ({
+          ui: { ...state.ui, selectedRows: new Set([3]) },
+        }));
+      });
+      const base = useEvaluationsV3Store.getState().results;
+
+      act(() =>
+        useEvaluationsV3Store.setState({
+          results: {
+            ...base,
+            evaluatorResults: {
+              ...base.evaluatorResults,
+              "target-a": { "evaluator-1": verdicts([7]) },
+            },
+          },
+        }),
+      );
+
+      expect(Array.from(useEvaluationsV3Store.getState().ui.selectedRows)).toEqual([]);
+    });
+
+    /** @scenario "The results filter stays usable during a full run" */
+    it("keeps the control enabled while a full run has cleared every result", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      const base = useEvaluationsV3Store.getState().results;
+
+      act(() =>
+        useEvaluationsV3Store.setState({
+          results: {
+            ...base,
+            targetOutputs: {},
+            errors: {},
+            evaluatorResults: {},
+            executingCells: new Set(["0:target-a"]),
+          },
+        }),
+      );
+
+      expect(screen.getByTestId("results-view-trigger")).not.toBeDisabled();
+    });
   });
 
   describe("given a run with no failures", () => {
     beforeEach(() => seed(resultsWith({ failedOnA: [] })));
 
-    /** @scenario "Rerun failed is hidden with no failures and disabled while running" */
+    /** @scenario "Rerun failed is hidden when no row failed" */
     it("does not offer rerun failed", async () => {
       const user = userEvent.setup();
       renderTable();
