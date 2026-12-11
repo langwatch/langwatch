@@ -413,11 +413,17 @@ export class MemoryUserRepository implements UserRepository {
     const [row] = this.#database.usersById([id]);
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
     if (row.emailVerified) return "already_confirmed";
+    const confirmedAt = nowInstant();
     this.#database.writeUser({
       ...row,
       emailVerified: true,
       signupConfirmationPending: false,
-      updatedAt: nowInstant(),
+      updatedAt: confirmedAt,
+    });
+    const occurredAt = confirmedAt.epochMilliseconds;
+    await this.#database.appendFacts({
+      userId: id,
+      intents: [{ type: "recordEmailVerified", data: { tenantId: id, userId: id, occurredAt } }],
     });
 
     return "confirmed";

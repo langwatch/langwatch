@@ -7,8 +7,20 @@ import { EmailAlreadyRegisteredError } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 import { usersOverMemory } from "../../../__tests__/support/users-over-memory.test-fakes.ts";
+import { userFactsIn } from "../../../app/__tests__/user.fixture.ts";
 import { MemoryUserDatabase } from "../memory.user.database.ts";
 import { MemoryUserRepository } from "../memory.user.repository.ts";
+
+async function emailVerifiedFacts({
+  processStore,
+  id,
+}: {
+  processStore: InMemoryProcessStore;
+  id: string;
+}) {
+  const facts = await userFactsIn({ processStore, userIds: [id] });
+  return facts.filter(({ type }) => type === "recordEmailVerified");
+}
 
 describe("MemoryUserRepository", () => {
   describe("when a mint loses the race for its address", () => {
@@ -45,6 +57,33 @@ describe("MemoryUserRepository", () => {
         emailVerified: true,
         signupConfirmationPending: false,
       });
+    });
+
+    /** @scenario "Confirming an address by a proof records user's email verified fact once" */
+    it("commits one email verified intent, and none for a wrong address or a repeat", async () => {
+      const processStore = InMemoryProcessStore.createForTesting();
+      const database = MemoryUserDatabase.create({ processStore });
+      const repository = MemoryUserRepository.create({ database });
+      const { id } = await repository.create({ name: "Ada", email: "ada@example.com" });
+
+      await expect(
+        repository.markEmailConfirmed({ id, email: "someone-else@example.com" }),
+      ).resolves.toBe("not_held");
+      expect(await emailVerifiedFacts({ processStore, id })).toEqual([]);
+
+      await expect(repository.markEmailConfirmed({ id, email: "ada@example.com" })).resolves.toBe(
+        "confirmed",
+      );
+      await expect(repository.markEmailConfirmed({ id, email: "ada@example.com" })).resolves.toBe(
+        "already_confirmed",
+      );
+
+      expect(await emailVerifiedFacts({ processStore, id })).toEqual([
+        {
+          type: "recordEmailVerified",
+          data: { tenantId: id, userId: id, occurredAt: expect.any(Number) },
+        },
+      ]);
     });
 
     /** @scenario "Confirming an address by any proof ends the sign-up's wait for its mailed link" */

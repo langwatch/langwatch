@@ -645,7 +645,10 @@ export class PrismaUserRepository
     });
   }
 
-  /** Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7). */
+  /**
+   * Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7).
+   * The email verified fact commits with the flip; its per-user key dedupes a second path.
+   */
   async markEmailConfirmed({
     id,
     email,
@@ -654,14 +657,35 @@ export class PrismaUserRepository
     email: string;
   }): Promise<EmailConfirmationOutcome> {
     const held = { id, email: { equals: email, mode: "insensitive" as const } };
-    const { count } = await this.prisma.user.updateMany({
-      where: { ...held, emailVerified: false },
-      data: { emailVerified: true, signupConfirmationPending: false },
-    });
-    if (count === 1) return "confirmed";
+    return this.serializableTransaction<EmailConfirmationOutcome>(async (transaction) => {
+      const { count } = await transaction.user.updateMany({
+        where: { ...held, emailVerified: false },
+        data: { emailVerified: true, signupConfirmationPending: false },
+      });
+      if (count === 1) {
+        const { updatedAt } = await transaction.user.findUniqueOrThrow({
+          where: { id },
+          select: { updatedAt: true },
+        });
+        const occurredAt = updatedAt.getTime();
+        await this.#facts.append({
+          userId: id,
+          transaction,
+          now: occurredAt,
+          intents: [
+            { type: "recordEmailVerified", data: { tenantId: id, userId: id, occurredAt } },
+          ],
+        });
 
-    const row = await this.prisma.user.findFirst({ where: held, select: { emailVerified: true } });
-    return row?.emailVerified ? "already_confirmed" : "not_held";
+        return "confirmed";
+      }
+
+      const row = await transaction.user.findFirst({
+        where: held,
+        select: { emailVerified: true },
+      });
+      return row?.emailVerified ? "already_confirmed" : "not_held";
+    });
   }
 
   /** Serializable, as adoption is: a method added while this runs is seen here or retried. */

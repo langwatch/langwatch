@@ -234,6 +234,14 @@ Feature: Canonical user lifecycle
     When an address proof tries to adopt it
     Then no "lw.user.email_verified" intent is committed
 
+  @integration
+  @unit
+  Scenario: Confirming an address by a proof records user's email verified fact once
+    Given an unconfirmed account
+    When its address is confirmed by a password-reset adoption, a federated adoption or an SSO arrival (markEmailConfirmed)
+    Then exactly one "lw.user.email_verified" intent is committed to user's fact outbox
+    And an already confirmed address, or one the account does not hold, commits none
+
   # One pass over accounts in id order; each page is read once, its history read once, and its
   # commands sent as batches, created before standing. ARCHITECTURE.md, "Platform operators are a grant".
   @unit

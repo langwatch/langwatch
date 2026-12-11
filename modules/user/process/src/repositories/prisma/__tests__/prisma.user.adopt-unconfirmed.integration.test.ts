@@ -482,6 +482,36 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     });
   });
 
+  describe("when a proof confirms an address through markEmailConfirmed", () => {
+    /** @scenario "Confirming an address by a proof records user's email verified fact once" */
+    it("commits one email verified intent, and none again, for a wrong address or a repeat", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const userId = await seedAccount({
+        label: "confirm-fact",
+        emailVerified: false,
+        signedIn: false,
+      });
+      const email = `confirm-fact@${RUN}.test`;
+
+      await expect(
+        users.markEmailConfirmed({ id: userId, email: `other@${RUN}.test` }),
+      ).resolves.toBe("not_held");
+      await expect(emailVerifiedIntents(userId)).resolves.toEqual([]);
+
+      await expect(users.markEmailConfirmed({ id: userId, email })).resolves.toBe("confirmed");
+      await expect(users.markEmailConfirmed({ id: userId, email })).resolves.toBe(
+        "already_confirmed",
+      );
+
+      await expect(emailVerifiedIntents(userId)).resolves.toEqual([
+        {
+          messageKey: `${userId}:email_verified`,
+          payload: { tenantId: userId, userId, occurredAt: expect.any(Number) },
+        },
+      ]);
+    });
+  });
+
   describe("when the account does not exist", () => {
     it("answers no_account", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });

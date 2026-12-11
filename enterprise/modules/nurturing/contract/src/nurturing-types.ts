@@ -71,7 +71,7 @@ export interface CioPersonTraits extends CioOrganizationUsageTraits {
   utm_campaign: string;
   how_heard: string;
   createdAt: number;
-  /** Whether the address is confirmed, for a planned Customer.io filter (not in place yet). */
+  /** Whether the person's address is confirmed. */
   email_verified?: boolean;
   integration_method: string;
   /**
