@@ -197,6 +197,79 @@ export const LANGY_CONVERSATION_ORIGINS = [
   LANGY_CONVERSATION_ORIGIN.RUN,
 ] as const;
 
+/** The kind of project a conversation belongs to (ADR-232, decision 2). */
+export const LANGY_CONVERSATION_SCOPE_TYPE = {
+  LLM_OPS_PROJECT: "llm_ops_project",
+  GATEWAY_PROJECT: "gateway_project",
+  GOVERNANCE_PROJECT: "governance_project",
+  /** A person's own project, where coding agents live: private conversations only. */
+  PERSONAL_PROJECT: "personal_project",
+} as const;
+
+export type LangyConversationScopeType =
+  (typeof LANGY_CONVERSATION_SCOPE_TYPE)[keyof typeof LANGY_CONVERSATION_SCOPE_TYPE];
+
+export const LANGY_CONVERSATION_SCOPE_TYPES = [
+  LANGY_CONVERSATION_SCOPE_TYPE.LLM_OPS_PROJECT,
+  LANGY_CONVERSATION_SCOPE_TYPE.GATEWAY_PROJECT,
+  LANGY_CONVERSATION_SCOPE_TYPE.GOVERNANCE_PROJECT,
+  LANGY_CONVERSATION_SCOPE_TYPE.PERSONAL_PROJECT,
+] as const;
+
+/**
+ * Whether a conversation belongs to its scope's team or to its owner alone (ADR-232, decision 3).
+ * Every edge case falls back to private.
+ */
+export const LANGY_CONVERSATION_VISIBILITY = {
+  TEAM: "team",
+  PRIVATE: "private",
+} as const;
+
+export type LangyConversationVisibility =
+  (typeof LANGY_CONVERSATION_VISIBILITY)[keyof typeof LANGY_CONVERSATION_VISIBILITY];
+
+export const LANGY_CONVERSATION_VISIBILITIES = [
+  LANGY_CONVERSATION_VISIBILITY.TEAM,
+  LANGY_CONVERSATION_VISIBILITY.PRIVATE,
+] as const;
+
+/**
+ * Whose authority a turn's LangWatch key carries (ADR-232 decision 8). A worker keeps the key it
+ * started with, so the worker manager reuses a live worker only for a turn of the same role.
+ */
+export const LANGY_WORKER_KEY_ROLE = {
+  PERSON: "person",
+  /** The person's key under the unattended ceiling: a run's reply, unattended or CI turn. */
+  READ_ONLY: "read_only",
+  /** The project's team key, which no person owns. */
+  TEAM: "team",
+} as const;
+
+export type LangyWorkerKeyRole = (typeof LANGY_WORKER_KEY_ROLE)[keyof typeof LANGY_WORKER_KEY_ROLE];
+
+export const LANGY_WORKER_KEY_ROLES = [
+  LANGY_WORKER_KEY_ROLE.PERSON,
+  LANGY_WORKER_KEY_ROLE.READ_ONLY,
+  LANGY_WORKER_KEY_ROLE.TEAM,
+] as const;
+
+/**
+ * Whether the reader may open a conversation they can see. A team conversation is closed, title
+ * only, to its starter once they are no longer a team member (ADR-232, decision 7).
+ */
+export const LANGY_CONVERSATION_ACCESS = {
+  OPEN: "open",
+  CLOSED: "closed",
+} as const;
+
+export type LangyConversationAccess =
+  (typeof LANGY_CONVERSATION_ACCESS)[keyof typeof LANGY_CONVERSATION_ACCESS];
+
+export const LANGY_CONVERSATION_ACCESSES = [
+  LANGY_CONVERSATION_ACCESS.OPEN,
+  LANGY_CONVERSATION_ACCESS.CLOSED,
+] as const;
+
 /**
  * Lifecycle status of one turn (langyConversationTurn fold): `pending` (init
  * default), `running`, then exactly one terminal of `completed`/`failed`/

@@ -124,6 +124,23 @@ func TestProbe_SignatureCarriesTheVirtualKeyHash(t *testing.T) {
 	}
 }
 
+// The probe carries the role of the key the turn would run on, so a team or
+// read-only turn's probe misses a worker booted with a person's key.
+func TestProbe_SignatureCarriesTheKeyRole(t *testing.T) {
+	pool := &stubPool{liveWorker: true}
+	router := newTestRouter(pool)
+	rec := post(t, router, "/worker/probe", `{"conversationId":"c1","projectId":"project-1","actorUserId":"user-a","model":"m","langwatchKeyRole":"team"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	want := domain.SignatureOf("project-1", "user-a", "m", nil,
+		app.SignatureKeys([]app.Capability{github.New("", "", "")}), nil, "").
+		WithLangwatchKeyRole("team")
+	if pool.lastSig != want {
+		t.Fatalf("probe signature = %+v, want the one a team turn acquires: %+v", pool.lastSig, want)
+	}
+}
+
 // A cancel is the token-burn half of the user's Stop (ADR-078): fire-and-forget,
 // 204 with no body, handed straight to the pool for the named conversation+turn.
 //

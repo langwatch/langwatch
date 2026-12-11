@@ -920,99 +920,6 @@ describe("given the PostgreSQL-resident catalog mapped into ClickHouse through t
     });
   });
 
-  describe("when a project has a private conversation and a shared one", () => {
-    /** The generic seed's conversation is the shared one; only the private one is seeded here. */
-    const sharedConversationId = () => `${harness.tenantA.tenantId}-conversationId`;
-    const privateConversationId = () => `${harness.tenantA.tenantId}-private-conversation`;
-    const LANGY_VIEWS = [
-      "langy_conversation_projections",
-      "langy_conversation_turn_projections",
-      "langy_message_projections",
-      "langy_turn_requests",
-      "langy_active_turns",
-    ];
-
-    const privateSeedStatements = (): string[] => {
-      const tenantId = harness.tenantA.tenantId;
-      const conversationId = privateConversationId();
-      const userId = `${tenantId}-user-b`;
-      const turnId = `${tenantId}-private-turn-1`;
-      const requestId = `${tenantId}-private-req-1`;
-      return [
-        `INSERT INTO "LangyConversationProjection" (` +
-          `id, "projectId", "conversationId", "userId", "titleSource", "status", ` +
-          `"isShared", "messageCount", "createdAt", "updatedAt", "occurredAt", ` +
-          `"acceptedAt", "lastEventId", "projectionVersion") VALUES (` +
-          `'${tenantId}-private-conv', '${tenantId}', '${conversationId}', '${userId}', ` +
-          `'user', 'active', false, 0, 1700000000000, 1700000000000, 1700000000000, ` +
-          `1700000000000, 'evt-private-1', '1')`,
-        `INSERT INTO "LangyConversationTurnProjection" (` +
-          `id, "projectId", "conversationId", "turnId", "status", "questionParts", ` +
-          `"answerParts", "toolCalls", "createdAt", "updatedAt", "occurredAt", ` +
-          `"acceptedAt", "lastEventId", "projectionVersion") VALUES (` +
-          `'${tenantId}-private-turn', '${tenantId}', '${conversationId}', '${turnId}', ` +
-          `'completed', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 1700000000000, ` +
-          `1700000000000, 1700000000000, 1700000000000, 'evt-private-turn-1', '1')`,
-        `INSERT INTO "LangyMessageProjection" (` +
-          `id, "projectId", "conversationId", "messageId", "role", "parts", ` +
-          `"sourceEventId", "occurredAt", "acceptedAt", "createdAt", "updatedAt") VALUES (` +
-          `'${tenantId}-private-msg', '${tenantId}', '${conversationId}', ` +
-          `'${tenantId}-private-msg-1', 'user', '[]'::jsonb, 'evt-private-msg-1', ` +
-          `1700000000000, 1700000000000, 1700000000000, 1700000000000)`,
-        `INSERT INTO "LangyTurnRequest" (` +
-          `id, "projectId", "userId", "requestId", "conversationId", "turnId", ` +
-          `"status", "leaseOwner", "leaseExpiresAt") VALUES (` +
-          `'${tenantId}-private-req', '${tenantId}', '${userId}', '${requestId}', ` +
-          `'${conversationId}', '${turnId}', 'completed', 'worker-1', now())`,
-        `INSERT INTO "LangyActiveTurn" (` +
-          `id, "projectId", "conversationId", "turnId", "requestId", "userId", ` +
-          `"status", "leaseOwner", "leaseExpiresAt") VALUES (` +
-          `'${tenantId}-private-active', '${tenantId}', '${conversationId}', '${turnId}', ` +
-          `'${requestId}', '${userId}', 'active', 'worker-1', now() + interval '1 hour')`,
-      ];
-    };
-
-    const deletePrivateSeed = async (): Promise<void> => {
-      for (const table of [
-        "LangyActiveTurn",
-        "LangyTurnRequest",
-        "LangyMessageProjection",
-        "LangyConversationTurnProjection",
-        "LangyConversationProjection",
-      ]) {
-        await postgres.asAdmin(
-          `DELETE FROM "${table}" WHERE "conversationId" = '${privateConversationId()}'`,
-        );
-      }
-    };
-
-    /** @scenario "Per-user visibility is enforced at the approved view" */
-    it("shows the shared conversation and hides the private one, across all five Langy views", async () => {
-      for (const sql of privateSeedStatements()) {
-        const result = await postgres.asAdmin(sql);
-        expect(result.exitCode, `seeding failed: ${sql}\n${result.stderr}`).toBe(0);
-      }
-
-      try {
-        for (const view of LANGY_VIEWS) {
-          const serialised = JSON.stringify(
-            await selectRows(tenantA, `SELECT * FROM ${database}.${view}`),
-          );
-          expect(
-            serialised.includes(privateConversationId()),
-            `${view}: the private conversation's data reached the caller`,
-          ).toBe(false);
-          expect(
-            serialised.includes(sharedConversationId()),
-            `${view}: the shared conversation never reached the caller`,
-          ).toBe(true);
-        }
-      } finally {
-        await deletePrivateSeed();
-      }
-    }, 60_000);
-  });
-
   describe("when a project has an Only me board and a Project board", () => {
     /** The generic seed's board is the Project one; only the Only me board is seeded here. */
     const projectBoardId = () => `${harness.tenantA.tenantId}-DashboardsV2-1`;
@@ -1190,6 +1097,128 @@ describe("given the PostgreSQL-resident catalog mapped into ClickHouse through t
       );
     });
   });
+});
+
+describe("given a project has a shared conversation beside private and team ones", () => {
+  /** The generic seed's conversation is the shared one; each test seeds one other here. */
+  const sharedConversationId = () => `${harness.tenantA.tenantId}-conversationId`;
+  const conversationIdOf = (kind: "private" | "team") =>
+    `${harness.tenantA.tenantId}-${kind}-conversation`;
+  const privateConversationId = () => conversationIdOf("private");
+  const LANGY_VIEWS = [
+    "langy_conversation_projections",
+    "langy_conversation_turn_projections",
+    "langy_message_projections",
+    "langy_turn_requests",
+    "langy_active_turns",
+  ];
+
+  /** A team conversation is seeded shared too: the views must drop it on visibility alone. */
+  const seedStatements = (kind: "private" | "team"): string[] => {
+    const tenantId = harness.tenantA.tenantId;
+    const conversationId = conversationIdOf(kind);
+    const userId = `${tenantId}-user-b`;
+    const turnId = `${tenantId}-${kind}-turn-1`;
+    const requestId = `${tenantId}-${kind}-req-1`;
+    const isShared = kind === "team";
+    return [
+      `INSERT INTO "LangyConversationProjection" (` +
+        `id, "projectId", "conversationId", "userId", "titleSource", "status", ` +
+        `"isShared", "visibility", "messageCount", "createdAt", "updatedAt", "occurredAt", ` +
+        `"acceptedAt", "lastEventId", "projectionVersion") VALUES (` +
+        `'${tenantId}-${kind}-conv', '${tenantId}', '${conversationId}', '${userId}', ` +
+        `'user', 'active', ${isShared}, '${kind}', 0, 1700000000000, 1700000000000, ` +
+        `1700000000000, 1700000000000, 'evt-${kind}-1', '1')`,
+      `INSERT INTO "LangyConversationTurnProjection" (` +
+        `id, "projectId", "conversationId", "turnId", "status", "questionParts", ` +
+        `"answerParts", "toolCalls", "createdAt", "updatedAt", "occurredAt", ` +
+        `"acceptedAt", "lastEventId", "projectionVersion") VALUES (` +
+        `'${tenantId}-${kind}-turn', '${tenantId}', '${conversationId}', '${turnId}', ` +
+        `'completed', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 1700000000000, ` +
+        `1700000000000, 1700000000000, 1700000000000, 'evt-${kind}-turn-1', '1')`,
+      `INSERT INTO "LangyMessageProjection" (` +
+        `id, "projectId", "conversationId", "messageId", "role", "parts", ` +
+        `"sourceEventId", "occurredAt", "acceptedAt", "createdAt", "updatedAt") VALUES (` +
+        `'${tenantId}-${kind}-msg', '${tenantId}', '${conversationId}', ` +
+        `'${tenantId}-${kind}-msg-1', 'user', '[]'::jsonb, 'evt-${kind}-msg-1', ` +
+        `1700000000000, 1700000000000, 1700000000000, 1700000000000)`,
+      `INSERT INTO "LangyTurnRequest" (` +
+        `id, "projectId", "userId", "requestId", "conversationId", "turnId", ` +
+        `"status", "leaseOwner", "leaseExpiresAt") VALUES (` +
+        `'${tenantId}-${kind}-req', '${tenantId}', '${userId}', '${requestId}', ` +
+        `'${conversationId}', '${turnId}', 'completed', 'worker-1', now())`,
+      `INSERT INTO "LangyActiveTurn" (` +
+        `id, "projectId", "conversationId", "turnId", "requestId", "userId", ` +
+        `"status", "leaseOwner", "leaseExpiresAt") VALUES (` +
+        `'${tenantId}-${kind}-active', '${tenantId}', '${conversationId}', '${turnId}', ` +
+        `'${requestId}', '${userId}', 'active', 'worker-1', now() + interval '1 hour')`,
+    ];
+  };
+
+  const deleteSeed = async (kind: "private" | "team"): Promise<void> => {
+    for (const table of [
+      "LangyActiveTurn",
+      "LangyTurnRequest",
+      "LangyMessageProjection",
+      "LangyConversationTurnProjection",
+      "LangyConversationProjection",
+    ]) {
+      await postgres.asAdmin(
+        `DELETE FROM "${table}" WHERE "conversationId" = '${conversationIdOf(kind)}'`,
+      );
+    }
+  };
+
+  /** @scenario "Per-user visibility is enforced at the approved view" */
+  it("shows the shared conversation and hides the private one, across all five Langy views", async () => {
+    for (const sql of seedStatements("private")) {
+      const result = await postgres.asAdmin(sql);
+      expect(result.exitCode, `seeding failed: ${sql}\n${result.stderr}`).toBe(0);
+    }
+
+    try {
+      for (const view of LANGY_VIEWS) {
+        const serialised = JSON.stringify(
+          await selectRows(tenantA, `SELECT * FROM ${database}.${view}`),
+        );
+        expect(
+          serialised.includes(privateConversationId()),
+          `${view}: the private conversation's data reached the caller`,
+        ).toBe(false);
+        expect(
+          serialised.includes(sharedConversationId()),
+          `${view}: the shared conversation never reached the caller`,
+        ).toBe(true);
+      }
+    } finally {
+      await deleteSeed("private");
+    }
+  }, 60_000);
+
+  it("hides a team conversation, shared flag or not, and keeps the shared one", async () => {
+    for (const sql of seedStatements("team")) {
+      const result = await postgres.asAdmin(sql);
+      expect(result.exitCode, `seeding failed: ${sql}\n${result.stderr}`).toBe(0);
+    }
+
+    try {
+      for (const view of LANGY_VIEWS) {
+        const serialised = JSON.stringify(
+          await selectRows(tenantA, `SELECT * FROM ${database}.${view}`),
+        );
+        expect(
+          serialised.includes(conversationIdOf("team")),
+          `${view}: a team conversation's data reached the caller`,
+        ).toBe(false);
+        expect(
+          serialised.includes(sharedConversationId()),
+          `${view}: the shared conversation never reached the caller`,
+        ).toBe(true);
+      }
+    } finally {
+      await deleteSeed("team");
+    }
+  }, 60_000);
 });
 
 describe("given an organization with three projects, two of them readable sibling projects, and one organization-level gateway budget", () => {

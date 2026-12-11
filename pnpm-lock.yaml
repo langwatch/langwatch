@@ -11466,6 +11466,9 @@ importers:
       '@langwatch/onboarding-contract':
         specifier: workspace:*
         version: link:../../onboarding/contract
+      '@langwatch/organization-contract':
+        specifier: workspace:*
+        version: link:../../organization/contract
       '@langwatch/presence-contract':
         specifier: workspace:*
         version: link:../../presence/contract
@@ -12615,6 +12618,9 @@ importers:
       '@langwatch/user-contract':
         specifier: workspace:*
         version: link:../../user/contract
+      '@opentelemetry/api':
+        specifier: ~1.10.0
+        version: 1.10.0
       '@sendgrid/mail':
         specifier: 'catalog:'
         version: 8.1.6(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
@@ -12640,6 +12646,12 @@ importers:
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../packages/vitest-config
+      '@opentelemetry/context-async-hooks':
+        specifier: 'catalog:'
+        version: 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace':
+        specifier: 'catalog:'
+        version: 3.1.1(@opentelemetry/api@1.10.0)
       '@types/web-push':
         specifier: 'catalog:'
         version: 3.6.4

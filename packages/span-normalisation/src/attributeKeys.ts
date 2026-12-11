@@ -175,6 +175,8 @@ export const ATTR_KEYS = {
   /** A launcher's own session over the harness sessions it runs (coding agents). */
   LANGWATCH_SESSION_ID: "langwatch.session.id",
   LANGWATCH_THREAD_ID_LEGACY: "langwatch.thread_id",
+  /** The reserved field a span sets to true when its conversation is over (online evaluations). */
+  LANGWATCH_CONVERSATION_ENDED: "langwatch.conversation.ended",
   LANGWATCH_THREAD_ID_LEGACY_ROOT: "thread_id",
   LANGWATCH_USER_ID: "langwatch.user.id",
   LANGWATCH_USER_ID_LEGACY: "langwatch.user_id",

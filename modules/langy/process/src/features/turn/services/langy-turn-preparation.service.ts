@@ -1,29 +1,33 @@
 import {
   type LangyAttachmentRef,
   LANGY_CONVERSATION_STATUS,
+  LANGY_CONVERSATION_VISIBILITY,
   LangyAgentUnavailableError,
+  LangyConversationNotFoundError,
   LangyModelNotAllowedError,
   LangyTurnInProgressError,
-  stripGithubCredentials,
+  type LangyConversationVisibility,
   type LangyCredentials,
   type LangyMessageRow,
+  type LangyWorkerKeyRole,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import { trace } from "@opentelemetry/api";
 
-import { langyPrCapReachedNote } from "../../../rules/langy-ci-follow-up.rules.ts";
 import {
   extractLangyConversationMemory,
   LANGY_REFERENT_POLICY,
   renderLangyConversationMemory,
   renderLangyConversationTranscript,
 } from "../../../rules/langy-conversation-memory.rules.ts";
+import type { LangyNewConversationScope } from "../../../rules/langy-conversation-scope.rules.ts";
 import {
   placeholderTitleOf,
   startsWithGuidedKickoff,
 } from "../../../rules/langy-conversation-title.rules.ts";
 import { mintRunToken } from "../../../rules/langy-frame-auth.rules.ts";
 import { langyDispatchIntentOf } from "../../../rules/langy-worker-runtime.rules.ts";
+import type { AskTeam } from "../../../services/langy-team-read-gate.service.ts";
 import { LangyEndedTurnService } from "./langy-ended-turn.service.ts";
 import type { LangyTurnAttemptService } from "./langy-turn-attempt.service.ts";
 import { LangyTurnOverrideService } from "./langy-turn-override.service.ts";
@@ -34,6 +38,7 @@ import {
   type StartConversationTurnInput,
   LangyTurnSharedService,
 } from "./langy-turn-shared.service.ts";
+import { LangyTurnWorkerAccessService } from "./langy-turn-worker-access.service.ts";
 
 /** The shared turn helpers. Stateless: one instance for the module. */
 const LANGY_TURN_SHARED = LangyTurnSharedService.create();
@@ -47,7 +52,15 @@ export class LangyTurnPreparationService {
 
   private readonly endedTurns: LangyEndedTurnService;
 
+  private readonly workerAccess: LangyTurnWorkerAccessService;
+
   private constructor(private readonly deps: LangyTurnServiceDependencies) {
+    this.workerAccess = LangyTurnWorkerAccessService.create({
+      credentials: deps.credentials,
+      sessionKeys: deps.sessionKeys,
+      permits: deps.permits,
+      perDayPrCap: deps.perDayPrCap,
+    });
     this.endedTurns = LangyEndedTurnService.create({
       tokenBuffer: deps.tokenBuffer,
       ...deps.endedTurnWait,
@@ -74,6 +87,8 @@ export class LangyTurnPreparationService {
     turnContext: object;
     /** Keeps the unattended ceiling: an allowlisted key, no GitHub token, no UI action. */
     readOnly: boolean;
+    /** The key the turn runs on, decided once per turn (ADR-232 decision 8). */
+    keyRole: LangyWorkerKeyRole;
     unattended?: Pick<
       NonNullable<StartConversationTurnInput["unattended"]>,
       "title" | "heldKeyMinRemainingMs"
@@ -85,7 +100,11 @@ export class LangyTurnPreparationService {
     handoffStore: LangyTurnServiceDependencies["handoffStore"];
     credentials: LangyCredentials;
     turnModel: string;
-    conversation: { id: string; isNew: boolean };
+    conversation: { id: string; isNew: boolean; visibility?: LangyConversationVisibility };
+    /** What a new conversation records about its scope; absent, it records nothing new. */
+    newConversationScope?: LangyNewConversationScope;
+    /** The turn's one team answer (ADR-232): every read and the team key's mint use it. */
+    team: AskTeam;
     turnId: string;
     attempt: LangyTurnAttemptService;
   }): Promise<{ conversationId: string; turnId: string }> {
@@ -102,8 +121,7 @@ export class LangyTurnPreparationService {
       projectId: args.projectId,
       organizationId: args.credentials.organizationId,
     });
-    const needsOwnKey = Boolean(args.credentials.githubToken) || args.readOnly;
-    const earlyWorkerProbe = needsOwnKey ? null : this.probeWorker(args, disabledSkillsPromise);
+    const earlyWorkerProbe = this.workerAccess.earlyProbe(args, disabledSkillsPromise);
     const read = await this.readPreparation(args, mintedRunToken);
     const results = await this.settleEndedTurnFold(args, read);
     const disabledSkills = await disabledSkillsPromise;
@@ -111,9 +129,12 @@ export class LangyTurnPreparationService {
       args.credentials.disabledSkillIds = disabledSkills;
     }
     const runToken = this.requireRunnableTurn(args, results);
-    const capReachedNote = await this.checkPrCap(args);
-    const lateProbe = () => earlyWorkerProbe ?? this.probeWorker(args, disabledSkills);
-    await this.ensureWorkerAccess(args, lateProbe);
+    const capReachedNote = await this.workerAccess.checkPrCap(args);
+    const lateProbe = () =>
+      earlyWorkerProbe.kind === "started"
+        ? earlyWorkerProbe.alive
+        : this.workerAccess.probe(args, disabledSkills);
+    await this.workerAccess.ensure(args, lateProbe);
     const prepared = this.buildPreparedTurn(args, results, capReachedNote);
     await this.stashPreparedTurn({ args, prepared, runToken, imageRefs });
     await this.acceptPreparedTurn(args, prepared, mintedRunToken);
@@ -124,12 +145,12 @@ export class LangyTurnPreparationService {
   }
 
   private readPreparation(args: PrepareArgs, mintedRunToken: string | null) {
-    const { conversation, projectId, userId, credentials } = args;
+    const { conversation, projectId, userId, credentials, team } = args;
 
     return Promise.allSettled([
       conversation.isNew
         ? Promise.resolve(null)
-        : this.deps.conversations.findByIdVisible({ id: conversation.id, projectId, userId }),
+        : this.deps.conversations.findByIdVisible({ id: conversation.id, projectId, userId, team }),
       conversation.isNew
         ? Promise.resolve(null)
         : this.deps.conversations.findPendingHandoff({
@@ -164,13 +185,13 @@ export class LangyTurnPreparationService {
   ): Promise<Awaited<ReturnType<LangyTurnPreparationService["readPreparation"]>>> {
     const [current, ...rest] = results;
     if (current.status !== "fulfilled") return results;
-    const { conversation, projectId, userId, turnId } = args;
+    const { conversation, projectId, userId, turnId, team } = args;
     const value = await this.endedTurns.settleHeldRead({
       conversationId: conversation.id,
       admittedTurnId: turnId,
       read: current.value,
       reread: () =>
-        this.deps.conversations.findByIdVisible({ id: conversation.id, projectId, userId }),
+        this.deps.conversations.findByIdVisible({ id: conversation.id, projectId, userId, team }),
     });
     return [{ status: "fulfilled", value }, ...rest];
   }
@@ -181,6 +202,7 @@ export class LangyTurnPreparationService {
       ReturnType<LangyTurnPreparationService["readPreparation"]>
     >,
   ): string {
+    this.refuseTeamConversationGone(args, currentResult);
     if (runTokenResult.status === "rejected" || !runTokenResult.value) {
       logger.error(
         {
@@ -229,47 +251,17 @@ export class LangyTurnPreparationService {
     return runTokenResult.value;
   }
 
-  /** Reads today's opened pull requests; only one that opened counts (the PR count subscriber). */
-  private async checkPrCap(args: PrepareArgs): Promise<string> {
-    if (!args.credentials.githubToken) return "";
-    const permit = await this.deps.permits.check({ userId: args.userId });
-    if (permit.allowed) return "";
-    stripGithubCredentials(args.credentials);
-    return langyPrCapReachedNote({ perDayPrCap: this.deps.perDayPrCap, resetAt: permit.resetAt });
-  }
-
-  private async probeWorker(
+  /**
+   * Repeats, after the claim, the refusal the turn made before it: a team conversation that reads
+   * as gone, or cannot be read, takes nothing, not even as a private turn (ADR-232).
+   */
+  private refuseTeamConversationGone(
     args: PrepareArgs,
-    disabledSkillIds: Promise<string[]> | string[],
-  ): Promise<boolean> {
-    return args.worker.probe(
-      LANGY_TURN_SHARED.buildWorkerProbeArgs({
-        projectId: args.projectId,
-        actorUserId: args.userId,
-        conversationId: args.conversation.id,
-        model: args.turnModel,
-        credentials: args.credentials,
-        disabledSkillIds: await disabledSkillIds,
-      }),
-    );
-  }
-
-  private async ensureWorkerAccess(args: PrepareArgs, probeWorker: () => Promise<boolean>) {
-    // A read-only turn never borrows a running worker's key, which may hold writes.
-    if (!args.readOnly && (await probeWorker())) return;
-
-    const minted = await this.deps.sessionKeys.mint({
-      session: args.session,
-      projectId: args.projectId,
-      organizationId: args.credentials.organizationId,
-      ...(args.readOnly ? { ceiling: "unattended" as const } : {}),
-      holdKey: args.holdKey,
-      heldKeyMinRemainingMs: args.unattended?.heldKeyMinRemainingMs,
-      conversation: { id: args.conversation.id, turnId: args.turnId },
-    });
-    args.credentials.langwatchApiKey = minted.token;
-    args.credentials.langwatchApiKeyId = minted.apiKeyId;
-    args.attempt.retainSessionKey(minted.apiKeyId, args.holdKey);
+    current: Awaited<ReturnType<LangyTurnPreparationService["readPreparation"]>>[0],
+  ): void {
+    if (args.conversation.visibility !== LANGY_CONVERSATION_VISIBILITY.TEAM) return;
+    if (current.status === "rejected") throw current.reason;
+    if (!current.value) throw new LangyConversationNotFoundError(args.conversation.id);
   }
 
   private buildPreparedTurn(
@@ -414,6 +406,7 @@ export class LangyTurnPreparationService {
                   (startsWithGuidedKickoff(firstUserParts) ? title : null),
                 ...(mintedRunToken ? { runToken: mintedRunToken } : {}),
                 ...(args.unattended ? { origin: "run" as const } : {}),
+                ...args.newConversationScope,
               },
             }
           : {}),
