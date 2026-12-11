@@ -264,7 +264,7 @@ describe("given a team member opens Langy in a project", () => {
 
       await userEvent.click(await screen.findByRole("button", { name: /^Team/ }));
 
-      const people = await screen.findByRole("list", { name: "In this chat" });
+      const people = await screen.findByRole("list", { name: "Team members" });
       expect(
         within(people)
           .getAllByRole("listitem")

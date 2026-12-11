@@ -44,7 +44,6 @@ import { LangyConversationUpdateStreamService } from "../../conversation/service
 import type { LangyDeleteConfirmationService } from "../../delete-confirmation/services/langy-delete-confirmation.service.ts";
 import type { LangyTurnsBoundsService } from "../../turn/services/langy-turns-bounds.service.ts";
 import type { LangyUiActionPageService } from "../../ui-action/services/langy-ui-action-page.service.ts";
-import { resolveLangyPanelTeamAccess } from "../rules/langy-panel-team-access-service.rules.ts";
 import { LangyPanelAccessService } from "./langy-panel-access.service.ts";
 
 const logger = createLogger("langwatch:langy:panel");
@@ -83,7 +82,7 @@ export type LangyPanelConversationMembers = Readonly<{
   /** Asked live for each team conversation's update (ADR-232); absent, no team row exists. */
   teamGate?: Pick<LangyTeamReadGateService, "ask">;
   /** Who is on the project's team, asked live (ADR-232); absent, nobody can start a team chat. */
-  teamAccess?: Pick<LangyTeamAccessService, "isTeamMember" | "findTeamMembers">;
+  teamAccess?: Pick<LangyTeamAccessService, "resolvePanelAccess">;
 }>;
 
 /**
@@ -214,12 +213,16 @@ export class LangyPanelConversationService {
     };
   }
 
-  /** Team access comes from resolveLangyPanelTeamAccess, which says who reads as no team. */
   async getTeamAccess(
     input: LangyPanelCall<typeof langyProjectInputSchema>,
   ): Promise<LangyTeamAccessDto> {
     await this.members.access.assertPanelAccess(input);
-    return resolveLangyPanelTeamAccess({ teamAccess: this.members.teamAccess, input });
+    const { teamAccess } = this.members;
+    if (!teamAccess) return { canTeam: false, members: [] };
+    return teamAccess.resolvePanelAccess({
+      projectId: input.projectId,
+      userId: input.caller.userId,
+    });
   }
 
   /** A shared conversation is visible but not the caller's to archive: `success: false`. */

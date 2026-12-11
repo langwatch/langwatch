@@ -1,0 +1,133 @@
+/**
+ * Which team conversation Langy opens on, and whether the open conversation is team or private.
+ * Decision: dev/docs/adr/232-team-langy.md (decision 10).
+ * @see specs/langy/team-conversation.feature
+ */
+import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
+import { describe, expect, it } from "vitest";
+
+import { latestOpenTeamConversation, openConversationVisibility } from "../langy-team-opening.ts";
+
+type Row = Pick<LangyConversationListItemDto, "id" | "visibility" | "access" | "lastActivityAtMs">;
+
+function row({
+  id,
+  visibility = "team",
+  access = "open",
+  lastActivityAtMs,
+}: {
+  id: string;
+  visibility?: Row["visibility"];
+  access?: Row["access"];
+  lastActivityAtMs: number;
+}): Row {
+  return { id, visibility, access, lastActivityAtMs };
+}
+
+describe("latestOpenTeamConversation", () => {
+  it("picks the most recently active team conversation, whatever the list order", () => {
+    const conversations = [
+      row({ id: "team-old", lastActivityAtMs: 1_000 }),
+      row({ id: "team-new", lastActivityAtMs: 3_000 }),
+      row({ id: "team-mid", lastActivityAtMs: 2_000 }),
+    ];
+
+    expect(latestOpenTeamConversation(conversations)?.id).toBe("team-new");
+  });
+
+  it("never picks a newer private conversation", () => {
+    const conversations = [
+      row({ id: "private-new", visibility: "private", lastActivityAtMs: 9_000 }),
+      row({ id: "team", lastActivityAtMs: 1_000 }),
+    ];
+
+    expect(latestOpenTeamConversation(conversations)?.id).toBe("team");
+  });
+
+  it("never picks a newer closed team conversation", () => {
+    const conversations = [
+      row({ id: "team-closed", access: "closed", lastActivityAtMs: 9_000 }),
+      row({ id: "team-open", lastActivityAtMs: 1_000 }),
+    ];
+
+    expect(latestOpenTeamConversation(conversations)?.id).toBe("team-open");
+  });
+
+  it("keeps the first listed of two equally recent team conversations", () => {
+    const conversations = [
+      row({ id: "team-first", lastActivityAtMs: 5_000 }),
+      row({ id: "team-second", lastActivityAtMs: 5_000 }),
+    ];
+
+    expect(latestOpenTeamConversation(conversations)?.id).toBe("team-first");
+  });
+
+  it("is null when the list holds no open team conversation", () => {
+    const conversations = [
+      row({ id: "private", visibility: "private", lastActivityAtMs: 1_000 }),
+      row({ id: "team-closed", access: "closed", lastActivityAtMs: 2_000 }),
+    ];
+
+    expect(latestOpenTeamConversation(conversations)).toBeNull();
+    expect(latestOpenTeamConversation([])).toBeNull();
+  });
+});
+
+describe("openConversationVisibility", () => {
+  const conversations = [
+    row({ id: "team-1", lastActivityAtMs: 1_000 }),
+    row({ id: "private-1", visibility: "private", lastActivityAtMs: 2_000 }),
+  ];
+
+  it("is what the draft will become while a new chat is open", () => {
+    expect(
+      openConversationVisibility({
+        activeConversationId: null,
+        conversations,
+        isStartedHere: false,
+        draftVisibility: "team",
+      }),
+    ).toBe("team");
+  });
+
+  it("is what the list says for a listed conversation, over the draft", () => {
+    expect(
+      openConversationVisibility({
+        activeConversationId: "private-1",
+        conversations,
+        isStartedHere: true,
+        draftVisibility: "team",
+      }),
+    ).toBe("private");
+    expect(
+      openConversationVisibility({
+        activeConversationId: "team-1",
+        conversations,
+        isStartedHere: false,
+        draftVisibility: "private",
+      }),
+    ).toBe("team");
+  });
+
+  it("keeps the draft's kind for a chat this tab just started that the list lacks", () => {
+    expect(
+      openConversationVisibility({
+        activeConversationId: "just-started",
+        conversations,
+        isStartedHere: true,
+        draftVisibility: "private",
+      }),
+    ).toBe("private");
+  });
+
+  it("is unknown for an unlisted chat this tab did not start", () => {
+    expect(
+      openConversationVisibility({
+        activeConversationId: "elsewhere",
+        conversations,
+        isStartedHere: false,
+        draftVisibility: "team",
+      }),
+    ).toBeNull();
+  });
+});

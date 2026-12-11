@@ -11,6 +11,7 @@ import {
   type BuiltinRoleKey,
 } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { LangyNotEnabledError } from "@langwatch/langy-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -111,10 +112,13 @@ function teamAccess({
   });
 }
 
-function panel(members: Partial<LangyPanelConversationMembers> = {}) {
+function panel({
+  langyEnabled = true,
+  ...members
+}: Partial<LangyPanelConversationMembers> & { langyEnabled?: boolean } = {}) {
   return LangyPanelConversationService.create({
     access: LangyPanelAccessService.create({
-      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => langyEnabled }),
       projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => ORGANIZATION_ID }),
       authz: createApiFixture<AuthzApi>({ isDemoProject: () => false }),
     }),
@@ -185,6 +189,16 @@ describe("LangyPanelConversationService.getTeamAccess", () => {
       await expect(
         service.getTeamAccess({ caller: MEMBER, projectId: PROJECT_ID }),
       ).resolves.toEqual(NO_TEAM);
+    });
+  });
+
+  describe("given the panel gate refuses the caller", () => {
+    it("refuses the read rather than answering no team", async () => {
+      const service = panel({ langyEnabled: false, teamAccess: teamAccess() });
+
+      await expect(
+        service.getTeamAccess({ caller: MEMBER, projectId: PROJECT_ID }),
+      ).rejects.toBeInstanceOf(LangyNotEnabledError);
     });
   });
 });

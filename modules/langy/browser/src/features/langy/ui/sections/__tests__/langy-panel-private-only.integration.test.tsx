@@ -1,6 +1,6 @@
 /**
- * Where team conversations are not on offer (a personal project, a lite member) the panel is
- * today's private-only panel, and no team chrome shows while that answer is on its way.
+ * Where team is not on offer (a personal project, a lite member, a failed team read) the panel
+ * is today's private-only panel, and no team chrome shows while that answer is on its way.
  * @vitest-environment jsdom
  * Spec: specs/langy/team-conversation.feature
  */
@@ -67,6 +67,7 @@ const listRef = vi.hoisted(() => ({ items: [] as LangyConversationListItemDto[] 
 const teamAccess = vi.hoisted(() => {
   const UNANSWERED = { data: undefined, isSuccess: false, isError: false };
   const NO_TEAM = { data: { canTeam: false, members: [] }, isSuccess: true, isError: false };
+  const FAILED = { data: undefined, isSuccess: false, isError: true };
   const listeners = new Set<() => void>();
   let query: typeof UNANSWERED | typeof NO_TEAM = NO_TEAM;
   const set = (next: typeof query) => {
@@ -83,6 +84,7 @@ const teamAccess = vi.hoisted(() => {
     },
     unanswered: () => set(UNANSWERED),
     answerNoTeam: () => set(NO_TEAM),
+    fail: () => set(FAILED),
   };
 });
 
@@ -204,19 +206,23 @@ class PersonalProjectHost extends LangyHostApi {
   failed() {}
 }
 
-/** A lite member of a team project: they may use Langy and little else. */
-class LiteMemberHost extends PersonalProjectHost {
+/** A Member of a team project, whose team read may still fail. */
+class TeamMemberHost extends PersonalProjectHost {
   project() {
     return { id: "project-support", slug: "support", name: "support" };
   }
   team(): LangyHostTeam {
     return { id: "team-1", isPersonal: false, members: [{ userId: "user-1" }] };
   }
-  hasPermission(permission: string) {
-    return permission === "langy:view";
-  }
   route(): LangyRouteReading {
     return { params: {}, query: {}, pathname: "/support/traces" };
+  }
+}
+
+/** A lite member of the same team project: they may use Langy and little else. */
+class LiteMemberHost extends TeamMemberHost {
+  hasPermission(permission: string) {
+    return permission === "langy:view";
   }
 }
 
@@ -224,14 +230,16 @@ class LiteMemberHost extends PersonalProjectHost {
 const TODAY_MS = startOfDay(nowEpochMs()).getTime() + 60_000;
 const OLDER_MS = nowEpochMs() - 30 * 24 * 60 * 60 * 1_000;
 
-function privateChat({
+function listedChat({
   id,
   title,
   lastActivityAtMs = TODAY_MS,
+  visibility = "private",
 }: {
   id: string;
   title: string;
   lastActivityAtMs?: number;
+  visibility?: LangyConversationListItemDto["visibility"];
 }): LangyConversationListItemDto {
   return {
     id,
@@ -239,7 +247,7 @@ function privateChat({
     isShared: false,
     isOwn: true,
     origin: "interactive",
-    visibility: "private",
+    visibility,
     access: "open",
     messageCount: 4,
     lastActivityAtMs,
@@ -247,8 +255,8 @@ function privateChat({
 }
 
 const PERSONAL_CHATS = [
-  privateChat({ id: "c1", title: "Onboard my agent" }),
-  privateChat({ id: "c2", title: "Set up Claude Code", lastActivityAtMs: OLDER_MS }),
+  listedChat({ id: "c1", title: "Onboard my agent" }),
+  listedChat({ id: "c2", title: "Set up Claude Code", lastActivityAtMs: OLDER_MS }),
 ];
 const PERSONAL_LIST_ORDER = [
   "day:Today",
@@ -399,7 +407,7 @@ describe("given Langy has not yet heard whether team is on offer in a personal p
 describe("given a lite member opens Langy in a team project", () => {
   beforeEach(() => {
     // The server lists a lite member's own chats only: none of the team's.
-    listRef.items = [privateChat({ id: "c1", title: "Explain trace filters" })];
+    listRef.items = [listedChat({ id: "c1", title: "Explain trace filters" })];
   });
 
   it("starts a private chat from New chat at once, with no chooser and no Team marker", async () => {
@@ -428,5 +436,46 @@ describe("given a lite member opens Langy in a team project", () => {
     await user.click(await newChatButton());
     expect(screen.queryByRole("menu")).toBeNull();
     expect(screen.queryByRole("menuitem")).toBeNull();
+  });
+});
+
+describe("given a team member whose team read fails", () => {
+  beforeEach(() => {
+    teamAccess.fail();
+    listRef.items = [
+      listedChat({ id: "t1", title: "Refund triage", visibility: "team" }),
+      listedChat({ id: "c1", title: "Explain trace filters" }),
+    ];
+  });
+
+  it("settles on a new chat with no Team marker, not on the team conversation", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+
+    await openingSettled();
+
+    expect(useLangyStore.getState().activeConversationId).toBeNull();
+    expect(teamMarker()).toBeNull();
+  });
+
+  it("offers a plain New chat whose first send asks for a private conversation", async () => {
+    const user = userEvent.setup();
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+
+    expect(await newChatButton()).not.toHaveAttribute("aria-haspopup");
+    await user.click(await newChatButton());
+    expect(screen.queryByRole("menuitem")).toBeNull();
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "private" });
+  });
+
+  it("lists Recent chats under date headings with no Team or Private group", async () => {
+    const user = userEvent.setup();
+    renderPanel({ host: new TeamMemberHost() });
+
+    await openRecentChats(user);
+
+    expect(listOrder()).toEqual(["day:Today", "chat:Refund triage", "chat:Explain trace filters"]);
+    expectNoGroupHeadings();
   });
 });

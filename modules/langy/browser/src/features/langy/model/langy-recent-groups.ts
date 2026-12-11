@@ -2,8 +2,14 @@
  * The recent-chats list as one flat row model: group headings, day headings and chats in
  * render order, so the plain list and the virtualised list draw the same rows.
  */
-import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
-import { nowInstant, startOfDay } from "@langwatch/time";
+import {
+  LANGY_CONVERSATION_ACCESS,
+  LANGY_CONVERSATION_ORIGIN,
+  LANGY_CONVERSATION_VISIBILITY,
+  type LangyConversationListItemDto,
+  type LangyConversationVisibility,
+} from "@langwatch/langy-contract";
+import { startOfDay } from "@langwatch/time";
 
 import { formatLangyConversationDate } from "../../transcript/model/langy-conversation-date.ts";
 
@@ -16,10 +22,13 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
 export type RecentChatDay = "Today" | "Yesterday" | "This week" | "Older";
 
 /** Who a conversation belongs to: the project's team, or its owner alone. */
-export type RecentChatGroup = "team" | "private";
+export type RecentChatGroup = LangyConversationVisibility;
 
 /** The two groups in the order the list shows them. */
-const GROUP_ORDER: readonly RecentChatGroup[] = ["team", "private"];
+const GROUP_ORDER: readonly RecentChatGroup[] = [
+  LANGY_CONVERSATION_VISIBILITY.TEAM,
+  LANGY_CONVERSATION_VISIBILITY.PRIVATE,
+];
 
 /** One conversation as the list shows it. */
 export interface RecentChat {
@@ -49,10 +58,13 @@ export type RecentChatRow =
  * The day bucket a conversation's last activity falls in. Same start-of-day arithmetic
  * as `formatLangyConversationDate`, coarser buckets.
  */
-export function recentChatDayFor(
-  timestampMs: number,
-  nowMs = nowInstant().epochMilliseconds,
-): RecentChatDay {
+export function recentChatDayFor({
+  timestampMs,
+  nowMs,
+}: {
+  timestampMs: number;
+  nowMs: number;
+}): RecentChatDay {
   if (!Number.isFinite(timestampMs) || timestampMs <= 0) return "Older";
   const startOfToday = startOfDay(nowMs).getTime();
   const startOfDate = startOfDay(timestampMs).getTime();
@@ -63,8 +75,17 @@ export function recentChatDayFor(
   return "Older";
 }
 
-/** One list entry per conversation, in the server's newest-first order. */
-export function recentChatsFrom(conversations: LangyConversationListItemDto[]): RecentChat[] {
+/**
+ * One list entry per conversation, in the server's newest-first order. `nowMs` comes from the
+ * caller so this stays pure: the day labels are relative to it.
+ */
+export function recentChatsFrom({
+  conversations,
+  nowMs,
+}: {
+  conversations: LangyConversationListItemDto[];
+  nowMs: number;
+}): RecentChat[] {
   return conversations.map((conversation) => {
     const raw = conversation.title?.trim() ?? "";
     const untitled = raw.length === 0;
@@ -75,12 +96,12 @@ export function recentChatsFrom(conversations: LangyConversationListItemDto[]): 
       untitled,
       searchText: title.toLowerCase(),
       lastActivityAtMs: conversation.lastActivityAtMs,
-      dateLabel: formatLangyConversationDate(conversation.lastActivityAtMs),
-      day: recentChatDayFor(conversation.lastActivityAtMs),
+      dateLabel: formatLangyConversationDate(conversation.lastActivityAtMs, nowMs),
+      day: recentChatDayFor({ timestampMs: conversation.lastActivityAtMs, nowMs }),
       messageCount: conversation.messageCount,
       group: conversation.visibility,
-      isSchedule: conversation.origin === "run",
-      isClosed: conversation.access === "closed",
+      isSchedule: conversation.origin === LANGY_CONVERSATION_ORIGIN.RUN,
+      isClosed: conversation.access === LANGY_CONVERSATION_ACCESS.CLOSED,
     };
   });
 }

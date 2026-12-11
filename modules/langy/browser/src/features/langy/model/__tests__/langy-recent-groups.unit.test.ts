@@ -1,3 +1,4 @@
+import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,6 +7,7 @@ import {
   type RecentChatGroup,
   recentChatDayFor,
   recentChatRows,
+  recentChatsFrom,
   recentChatsSplit,
 } from "../langy-recent-groups.ts";
 
@@ -109,14 +111,59 @@ describe("recentChatsSplit", () => {
   });
 });
 
+const NOW_MS = new Date(2026, 11, 11, 12).getTime();
+const daysAgo = (days: number) => new Date(2026, 11, 11 - days, 9).getTime();
+
 describe("recentChatDayFor", () => {
   it("buckets by calendar day", () => {
-    const now = new Date(2026, 11, 11, 12).getTime();
-    const daysAgo = (days: number) => new Date(2026, 11, 11 - days, 9).getTime();
-    expect(recentChatDayFor(daysAgo(0), now)).toBe("Today");
-    expect(recentChatDayFor(daysAgo(1), now)).toBe("Yesterday");
-    expect(recentChatDayFor(daysAgo(3), now)).toBe("This week");
-    expect(recentChatDayFor(daysAgo(10), now)).toBe("Older");
-    expect(recentChatDayFor(0, now)).toBe("Older");
+    const dayOf = (timestampMs: number) => recentChatDayFor({ timestampMs, nowMs: NOW_MS });
+    expect(dayOf(daysAgo(0))).toBe("Today");
+    expect(dayOf(daysAgo(1))).toBe("Yesterday");
+    expect(dayOf(daysAgo(3))).toBe("This week");
+    expect(dayOf(daysAgo(10))).toBe("Older");
+    // No recorded activity reads as the oldest bucket, never as today.
+    expect(dayOf(0)).toBe("Older");
+  });
+});
+
+describe("recentChatsFrom", () => {
+  const conversation = (
+    overrides: Partial<LangyConversationListItemDto>,
+  ): LangyConversationListItemDto => ({
+    id: "c1",
+    title: "Refunds",
+    isShared: false,
+    isOwn: true,
+    visibility: "private",
+    access: "open",
+    origin: "interactive",
+    messageCount: 2,
+    lastActivityAtMs: daysAgo(1),
+    ...overrides,
+  });
+
+  it("dates each chat against the now it is given, not the clock", () => {
+    const [chat] = recentChatsFrom({ conversations: [conversation({})], nowMs: NOW_MS });
+
+    expect(chat?.day).toBe("Yesterday");
+    expect(chat?.dateLabel).toBe("Yesterday");
+  });
+
+  it("marks a schedule's chat, a closed team chat and its group from the list row", () => {
+    const [chat] = recentChatsFrom({
+      conversations: [conversation({ visibility: "team", access: "closed", origin: "run" })],
+      nowMs: NOW_MS,
+    });
+
+    expect(chat).toMatchObject({ group: "team", isClosed: true, isSchedule: true });
+  });
+
+  it("names an untitled chat and says it is a stand-in", () => {
+    const [chat] = recentChatsFrom({
+      conversations: [conversation({ title: "  " })],
+      nowMs: NOW_MS,
+    });
+
+    expect(chat).toMatchObject({ title: "Untitled chat", untitled: true });
   });
 });

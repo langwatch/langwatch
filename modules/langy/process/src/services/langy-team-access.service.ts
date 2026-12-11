@@ -1,6 +1,6 @@
 import { permissionSatisfiedBy } from "@langwatch/authorization";
 import { AuthzScopeNotFoundError, type AuthzApi } from "@langwatch/authz-contract";
-import { LANGY_TEAM_KEY_PERMISSIONS } from "@langwatch/langy-contract";
+import { LANGY_TEAM_KEY_PERMISSIONS, type LangyTeamAccessDto } from "@langwatch/langy-contract";
 import { GroupNotFoundError, type OrganizationApi } from "@langwatch/organization-contract";
 import {
   AggregateProjectIsReadOnlyError,
@@ -80,19 +80,34 @@ export class LangyTeamAccessService {
     });
   }
 
-  /** The project's team, for the Team marker's faces; empty unless `userId` is on it. */
-  async findTeamMembers({
+  /**
+   * The panel's team answer: team, with every member's face, only for a person on the team. One
+   * scope lookup serves both questions; an aggregate project answers no team rather than refusing.
+   */
+  async resolvePanelAccess({
     projectId,
     userId,
   }: {
     projectId: string;
     userId: string;
-  }): Promise<LangyTeamMember[]> {
-    const scope = await this.findTeamScope({ projectId, userId });
-    if (!scope) return [];
+  }): Promise<LangyTeamAccessDto> {
+    const scope = await this.findTeamScope({ projectId, userId }).catch((error: unknown) => {
+      if (AggregateProjectIsReadOnlyError.is(error)) return null;
+      throw error;
+    });
     // Nobody outside the team learns who is in it.
-    if (!(await this.holdsTeamKey({ userId, scope }))) return [];
+    if (!scope || !(await this.holdsTeamKey({ userId, scope }))) {
+      return { canTeam: false, members: [] };
+    }
 
+    return { canTeam: true, members: await this.listTeamMembers({ scope }) };
+  }
+
+  private async listTeamMembers({
+    scope,
+  }: {
+    scope: ProjectAuthzScope;
+  }): Promise<LangyTeamMember[]> {
     const candidates = await this.findCandidates({ organizationId: scope.organizationId });
     const decided = candidates.slice(0, TEAM_MEMBERS_DECIDED_LIMIT);
     const members: LangyTeamMember[] = [];

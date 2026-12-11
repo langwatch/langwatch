@@ -43,7 +43,6 @@ export function LangyPanelHeader({
   onClose,
   historyOpen,
   onToggleHistory,
-  devMode: _devMode,
   devDrawerOpen,
   onToggleDevDrawer,
 }: {
@@ -60,8 +59,6 @@ export function LangyPanelHeader({
   /** The recents list has taken over the panel body. */
   historyOpen: boolean;
   onToggleHistory: () => void;
-  /** Developer mode is on, so the inspector's control earns its place. */
-  devMode: boolean;
   devDrawerOpen: boolean;
   onToggleDevDrawer: () => void;
 }) {
@@ -71,8 +68,7 @@ export function LangyPanelHeader({
     <>
       {/* One line, a chat app's header not a masthead. Identity leads as a label, not a control,
           truncating so it can never shove the rail off the edge. Minimise sits behind a divider
-          so it is unmistakably the last control.
-          Spec: platform/app/specs/langy/langy-panel-header.feature */}
+          so it is unmistakably the last control. */}
       <HStack
         paddingTop="13px"
         paddingBottom="2.5"

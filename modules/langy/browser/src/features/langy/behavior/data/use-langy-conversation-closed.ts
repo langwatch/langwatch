@@ -1,5 +1,6 @@
 import {
   LANGY_CONVERSATION_ACCESS,
+  LANGY_CONVERSATION_VISIBILITY,
   type LangyConversationListItemDto,
 } from "@langwatch/langy-contract";
 
@@ -8,24 +9,28 @@ import { useOrganizationTeamProject } from "../../../../behavior/use-organizatio
 
 /**
  * Lost team access closes a team chat (ADR-232): the detail read decides, the list row until then.
- * Spec: specs/langy/team-conversation.feature
- * (A team conversation shows as closed to someone who lost access)
+ * Only team chats close, so it reads a listed team row, or an unlisted one while team is on offer;
+ * with team Langy off nothing new is asked. Spec: specs/langy/team-conversation.feature
  */
 export function useLangyConversationClosed({
   conversationId,
   conversations,
+  canTeam,
 }: {
   conversationId: string | null;
-  conversations: readonly Pick<LangyConversationListItemDto, "id" | "access">[];
+  conversations: readonly Pick<LangyConversationListItemDto, "id" | "access" | "visibility">[];
+  /** The server's `teamAccess` answer: team conversations are on offer to this person here. */
+  canTeam: boolean;
 }): boolean {
   const { project } = useOrganizationTeamProject();
+  const listed = conversationId ? conversations.find(({ id }) => id === conversationId) : undefined;
+  const mayBeTeam = listed ? listed.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM : canTeam;
   const detail = api.langy.detail.useQuery(
     { projectId: project?.id ?? "", conversationId: conversationId ?? "" },
-    { enabled: !!project?.id && !!conversationId },
+    { enabled: !!project?.id && !!conversationId && mayBeTeam },
   );
   if (!conversationId) return false;
 
-  const listed = conversations.find(({ id }) => id === conversationId);
   const access = detail.data?.access ?? listed?.access;
   return access === LANGY_CONVERSATION_ACCESS.CLOSED;
 }

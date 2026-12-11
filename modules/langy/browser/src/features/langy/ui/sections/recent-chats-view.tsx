@@ -11,11 +11,14 @@ import {
 } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
+import {
+  LANGY_CONVERSATION_VISIBILITY,
+  type LangyConversationListItemDto,
+} from "@langwatch/langy-contract";
 /**
  * Langy's conversation history, as a FULL VIEW inside the panel.
  */
-import { readableDate } from "@langwatch/time";
+import { nowInstant, readableDate } from "@langwatch/time";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
@@ -30,7 +33,16 @@ import {
   X,
 } from "lucide-react";
 import type React from "react";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useLangyConversationListQuery } from "../../behavior/data/use-langy-conversation-list-query.ts";
 import { useLangyTeamAccess } from "../../behavior/data/use-langy-team-access.ts";
@@ -219,7 +231,12 @@ export function RecentChatsView({
   const hasError = seededHasError || history.isError;
   const teamAccess = useLangyTeamAccess();
 
-  const allChats = recentChatsFrom(conversations);
+  // Memoised on the list itself, so a rename keystroke keeps every row's `item` and only the
+  // row being renamed re-renders. Day labels are relative to when the list last changed.
+  const allChats = useMemo(
+    () => recentChatsFrom({ conversations, nowMs: nowInstant().epochMilliseconds }),
+    [conversations],
+  );
   const split = recentChatsSplit({
     canTeam: teamAccess.canTeam,
     isSettled: teamAccess.isSettled,
@@ -230,8 +247,11 @@ export function RecentChatsView({
   // one-shot snapshot would freeze it empty. The server also filters, but
   // filtering locally too keeps the list responsive inside the debounce window.
   const q = query.trim().toLowerCase();
-  const chats = q ? allChats.filter((chat) => chat.searchText.includes(q)) : allChats;
-  const rows = recentChatRows({ chats, split });
+  const chats = useMemo(
+    () => (q ? allChats.filter((chat) => chat.searchText.includes(q)) : allChats),
+    [allChats, q],
+  );
+  const rows = useMemo(() => recentChatRows({ chats, split }), [chats, split]);
 
   const searchable = allChats.length >= SEARCH_FROM || history.hasNextPage || query.length > 0;
 
@@ -332,14 +352,17 @@ export function RecentChatsView({
   );
 }
 
-const GROUP_LABEL: Record<RecentChatGroup, string> = { team: "Team", private: "Private" };
+const GROUP_LABEL: Record<RecentChatGroup, string> = {
+  [LANGY_CONVERSATION_VISIBILITY.TEAM]: "Team",
+  [LANGY_CONVERSATION_VISIBILITY.PRIVATE]: "Private",
+};
 
 /**
  * Team or Private, as icon plus word so it never rests on colour. A real heading, unlike
  * the day labels: a row's own name carries its date but not its group.
  */
 function GroupHeading({ group, first }: { group: RecentChatGroup; first: boolean }) {
-  const Icon = group === "team" ? Users : Lock;
+  const Icon = group === LANGY_CONVERSATION_VISIBILITY.TEAM ? Users : Lock;
   return (
     <HStack
       as="li"
@@ -458,10 +481,6 @@ function ChatRows({
   );
 }
 
-// Memoized: the list re-renders on every query notify and panel re-render, and
-// a page of thirty un-memoized rows (each with its own actions menu) was the
-// dominant cost of opening history. All handlers are render-stable (see above),
-// so a row only re-renders when its own item, active flag or edit state moves.
 function RenameRow({
   draftTitle,
   saving,
@@ -678,6 +697,10 @@ function ChatRowMenu({
   );
 }
 
+// Memoized: the list re-renders on every query notify and panel re-render, and
+// a page of thirty un-memoized rows (each with its own actions menu) was the
+// dominant cost of opening history. All handlers are render-stable (see above),
+// so a row only re-renders when its own item, active flag or edit state moves.
 const ChatRow = memo(function ChatRow({
   item,
   showDate,

@@ -11,8 +11,8 @@ const MAX_FACES = 3;
 const UNNAMED = "Team member";
 
 /**
- * The header's Team marker: a "Team" chip and the team's faces, opening a list of who is in
- * this chat. The word and the icon say team, never colour alone.
+ * The header's Team marker: a "Team" chip and the team's faces, opening the list of the project's
+ * team members and Langy. The word and the icon say team, never colour alone.
  * Spec: specs/langy/team-conversation.feature (The Team marker lists who is in the conversation)
  */
 export function LangyTeamMarker({
@@ -38,7 +38,7 @@ export function LangyTeamMarker({
           gap="6px"
           borderRadius="full"
           flexShrink={0}
-          aria-label="Team: see who is in this chat"
+          aria-label="Team: see team members"
         >
           <LangyTeamChip />
           {faces.length > 0 ? (
@@ -76,9 +76,9 @@ export function LangyTeamMarker({
           paddingTop="1.5"
           paddingBottom="1"
         >
-          In this chat
+          Team members
         </Popover.Title>
-        <VStack as="ul" aria-label="In this chat" gap="0" align="stretch" listStyleType="none">
+        <VStack as="ul" aria-label="Team members" gap="0" align="stretch" listStyleType="none">
           {members.map((member) => (
             <PersonRow key={member.userId}>
               <UserAvatar

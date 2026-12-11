@@ -331,6 +331,7 @@ function LangyPanel({
   const isClosed = useLangyConversationClosed({
     conversationId: activeConversationId,
     conversations: list.items,
+    canTeam,
   });
   // A closed conversation's messages are refused, so they are never asked for (ADR-232 d7).
   const history = useLangyMessages(isClosed ? null : activeConversationId);
@@ -692,7 +693,6 @@ function LangyPanel({
                 // Beside a drawer, the drawer owns the only close affordance on screen.
                 historyOpen={historyOpen}
                 onToggleHistory={() => setHistoryOpen((open) => !open)}
-                devMode={inspector.devMode}
                 devDrawerOpen={inspector.open}
                 onToggleDevDrawer={inspector.toggle}
               />
