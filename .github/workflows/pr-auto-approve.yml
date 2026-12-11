@@ -344,7 +344,7 @@ jobs:
             --arg body "$PR_BODY" \
             --arg diff "$PR_DIFF" \
             '{
-              model: "gpt-6-luna",
+              model: "gpt-6.1-terra",
               response_format: {
                 type: "json_schema",
                 json_schema: {
