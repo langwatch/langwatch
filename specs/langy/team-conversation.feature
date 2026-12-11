@@ -151,11 +151,11 @@ Feature: Team and private Langy conversations
       And the member who is not on the team receives nothing about it
 
     @integration @unimplemented
-    Scenario: Analytics queries return the project's team conversations and never a private one
-      Given team conversations and private conversations in the project
+    Scenario: Analytics queries never return a team conversation
+      Given team conversations and a shared conversation in the project
       When a member queries Langy conversations in analytics
-      Then the project's team conversations are returned
-      And no private conversation is returned, not even one of their own
+      Then no team conversation is returned
+      And the shared conversation is returned, as it is today
 
   Rule: Losing team membership closes team conversations and keeps private ones
 
@@ -386,6 +386,13 @@ Feature: Team and private Langy conversations
       Given a conversation its owner shared with the project before the removal
       When a team member opens Recent chats
       Then the conversation is not listed under Team
+
+    @integration @unimplemented @pending-signoff
+    Scenario: Analytics queries return no Langy conversation once sharing is removed
+      Given team conversations, private conversations and a formerly shared conversation in the project
+      When any member, a team member included, queries Langy conversations in analytics
+      Then no conversation is returned, team or private
+      And no message content of any conversation appears
 
     @integration @unimplemented @pending-signoff
     Scenario: Live updates of a formerly shared conversation reach its owner only

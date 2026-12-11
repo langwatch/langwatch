@@ -128,11 +128,15 @@ team chats; this record would then be amended.
 - Every read path that knows its reader filters team conversations by membership: the list, the
   detail and live updates (`conversation-update-visibility.ts`).
 - LWQL's Postgres views name no reader ("A query names no reader",
-  `lwql-postgres-visibility-overrides.rules.ts`), so they cannot ask membership. Today they return
-  only shared conversations (`isShared = true`). With team Langy they return team conversations of
-  the project only; a private conversation is never returned, not even to its owner. That keeps
-  today's privacy: what was private stays out of LWQL. As with shared chats today, any reader LWQL
-  admits to the project reads its team conversations there, team member or not (question 4).
+  `lwql-postgres-visibility-overrides.rules.ts`), so they cannot ask membership, and the LWQL
+  routes need only `analytics:view` (`analytics-lwql.trpc.ts`), which lite members and former team
+  members hold; Langy's own LWQL skills query them too. So:
+  - until the shared-chat sign-off, the views stay exactly as today and return shared
+    conversations only (`isShared = true`), since decision 12 keeps shared chats working until
+    then. A team conversation is never shared, so it is never returned;
+  - once team Langy replaces `isShared`, the Langy views return no conversation at all, team or
+    private. No LWQL path can then bypass membership, and nothing is less private than today;
+  - querying one's own team conversations through LWQL waits on a reader-aware view (question 4).
 - The team key is a run key no person owns (`mintRunKey` with no user, `modules/api-key`). Its
   exact permission set also defines membership, so it is decided once for both.
 - Langy reads a dashboard's scope when a person asks from it, through the dashboard module's
@@ -144,13 +148,15 @@ team chats; this record would then be amended.
     history);
   - sharing in the visibility update: the `isShared` branch of
     `canUserSeeLangyConversationUpdate`, replaced by the membership check;
-  - the `isShared` filter and join in the LWQL visibility override, replaced by "team
-    conversations only; private conversations are never returned";
+  - the `isShared` filter and join in the LWQL visibility override, replaced by a filter that
+    returns no Langy conversation;
   - the share option of the conversation update command (`isShared` on `LangyUpdateByIdInput`),
     and the UI toggle that sends it (this record found no browser code that still sends it,
     outside test fixtures);
   - the shared-chat scenarios in `langy-event-sourced-conversations.feature`,
-    `langy-event-sourced-frontend.feature` and `langy-local-permissions.feature`.
+    `langy-event-sourced-frontend.feature` and `langy-local-permissions.feature`, and the
+    shared-only LWQL visibility scenario "Per-user visibility is enforced at the approved view" in
+    `specs/lwql/postgres-catalog.feature`, which changes to "no Langy conversation is returned".
     Dropping the Postgres column is an operator step, after no release reads it.
 - Scenarios that describe the proposed removal carry the tag `@pending-signoff`: they state
   behaviour that waits for a product owner's sign-off. At sign-off the tag is removed (the
@@ -168,9 +174,8 @@ team chats; this record would then be amended.
    including one on a board above Project scope, acts with every permission its person holds
    (insight ADR-004, amendment 2026-12-11). A planted instruction in trace text could then reach
    anything that person can write, in any project.
-4. **Should LWQL's Langy views be held to team members?** The views name no reader, so a reader
-   LWQL admits to the project reads its team conversations there whether or not they are a team
-   member.
+4. **Should team members be able to query their team conversations through LWQL?** It needs a
+   reader-aware view first.
 
 ## References
 
