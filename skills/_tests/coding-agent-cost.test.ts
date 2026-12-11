@@ -173,15 +173,16 @@ describe("the coding-agent-cost skill", () => {
 
   describe("given a window with no coding-session rows", () => {
     /** @scenario "The coding-agent-cost skill checks an empty window before reporting" */
-    it("looks up the newest session event in any window and states its age", () => {
+    it("looks up the newest session event in the last 90 days and states its age", () => {
       const rendered = costSkill();
       expect(rendered).toContain("max(TimeUnixMs) AS newest");
       expect(rendered).toContain(
         "adding `AND TenantId = '<id>'` when the report covers one project",
       );
       expect(rendered).toContain("If the report window has no `model_call` rows");
+      expect(rendered).toContain("AND TimeUnixMs >= now() - INTERVAL 90 DAY");
       expect(rendered).toContain(
-        "no Claude Code model call is stored for the report's scope (one project, or the whole team), so there is no cost data",
+        "no Claude Code model call is stored in the last 90 days for the report's scope (one project, or the whole team), so there is no cost data",
       );
       expect(rendered).toContain("events = 0");
       expect(rendered).toContain("the newest Claude Code event is from <time>, <age> ago");

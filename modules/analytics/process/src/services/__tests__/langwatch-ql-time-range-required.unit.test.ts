@@ -444,3 +444,45 @@ describe("given release_lwql_require_time_bound is off, or cannot be read", () =
     expect(warnings.filter((args) => String(args.at(-1)).includes("release flag"))).toHaveLength(1);
   });
 });
+
+describe("given a deployment with no LangWatchQL identity and the flag on", () => {
+  const unprovisioned = (asked: unknown[]) =>
+    LangWatchQLService.create({
+      runTelemetry: TEST_RUN_TELEMETRY,
+      placement: ADMIT_EVERY_PLACEMENT,
+      database: "analytics",
+      releaseFlags: (input) => {
+        asked.push(input);
+        return REQUIRE_ON(input);
+      },
+    });
+  const UNBOUNDED = "SELECT count() AS n FROM traces";
+
+  /** @scenario "A deployment with no LangWatchQL identity answers lwql_unavailable before the required window" */
+  it("answers lwql_unavailable for an unbounded read, never asking the flag store", async () => {
+    const asked: unknown[] = [];
+
+    await expect(
+      unprovisioned(asked).executeForProjects({
+        projects: [{ id: "project-1", lwqlKey: "key-project-1" }],
+        protections: EVERYTHING,
+        sql: UNBOUNDED,
+      }),
+    ).rejects.toMatchObject({ code: "lwql_unavailable" });
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A deployment with no LangWatchQL identity answers lwql_unavailable before the required window" */
+  it("does not refuse the unbounded read at validateForRun either", async () => {
+    const asked: unknown[] = [];
+
+    await expect(
+      unprovisioned(asked).validateForRun({
+        projectId: "project-1",
+        protections: EVERYTHING,
+        sql: UNBOUNDED,
+      }),
+    ).resolves.toBeDefined();
+    expect(asked).toEqual([]);
+  });
+});

@@ -116,6 +116,14 @@ Feature: A query error tells the caller how to fix it
       And a bounded read never asks the flag store
 
     @unit
+    Scenario: A deployment with no LangWatchQL identity answers lwql_unavailable before the required window
+      Given release_lwql_require_time_bound is on
+      And the deployment has no LangWatchQL identity provisioned
+      When a statement the policy accepts reads traces with no bound
+      Then the run is refused with lwql_unavailable, not TIME_RANGE_REQUIRED
+      And the flag store is not asked, since no statement could run
+
+    @unit
     Scenario: A flag lookup that fails leaves the required window off and warns once
       Given the release_lwql_require_time_bound lookup throws or does not answer within a second
       When an unbounded read of traces runs

@@ -63,7 +63,7 @@ const LITERAL = "needle-literal-41";
 const SERVER_TEXT = `Code: 241. DB::Exception: Memory limit (for query) exceeded. SELECT '${LITERAL}'`;
 
 /** Refuses every statement with `refusal`, keeping each one it was sent. */
-class RefusingExecutor extends LangWatchQLExecutorRepository {
+class RejectingExecutor extends LangWatchQLExecutorRepository {
   readonly sent: string[] = [];
 
   constructor(private readonly refusal: () => Error) {
@@ -88,7 +88,7 @@ async function refusalOf({
   const service = LangWatchQLService.create({
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
-    executor: new RefusingExecutor(refusal),
+    executor: new RejectingExecutor(refusal),
     database: "analytics",
     ...(releaseFlags ? { releaseFlags } : {}),
   });

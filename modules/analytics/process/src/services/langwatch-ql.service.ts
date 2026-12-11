@@ -276,12 +276,13 @@ export class LangWatchQLService {
   async validateForRun(
     input: Omit<Parameters<LangWatchQLService["validate"]>[0], "database">,
   ): Promise<ValidatedLangWatchQL> {
-    const { database, capabilityDomain } = await this.admittedRoute({
+    const { executor, database, capabilityDomain } = await this.admittedRoute({
       tenantIds: [input.projectId],
     });
     const validation = this.validate({ ...input, database });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
     await this.assertTimeBound({
+      executor,
       validation,
       database,
       protections: input.protections,
@@ -304,22 +305,25 @@ export class LangWatchQLService {
 
   /**
    * Refuses, while `release_lwql_require_time_bound` is on for every project the run reads, a
-   * read of a view that reads its whole history first with no lower bound its scan can use
-   * (analytics ADR-010). The flag is asked only when a read would be refused.
+   * whole-history read with no usable lower bound (analytics ADR-010), asking the flag only when
+   * a read would be refused. A cost guard: with no executor it yields to `lwql_unavailable`.
    */
   private async assertTimeBound({
+    executor,
     validation,
     database,
     protections,
     projectIds,
     timeBoundExemption,
   }: {
+    readonly executor: LangWatchQLExecutorRepository | undefined;
     readonly validation: ValidatedLangWatchQL;
     readonly database: string;
     readonly protections: LangWatchQLProtections;
     readonly projectIds: readonly string[];
     readonly timeBoundExemption?: Readonly<{ reason: string }> | undefined;
   }): Promise<void> {
+    if (!executor) return;
     const violations = this.policyValidation.timeRangeViolations({
       validation,
       database,
@@ -431,7 +435,13 @@ export class LangWatchQLService {
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
-    await this.assertTimeBound({ validation, database, protections, projectIds: [project.id] });
+    await this.assertTimeBound({
+      executor: routed,
+      validation,
+      database,
+      protections,
+      projectIds: [project.id],
+    });
     timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),
@@ -498,6 +508,7 @@ export class LangWatchQLService {
     });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
     await this.assertTimeBound({
+      executor: route.executor,
       validation,
       database,
       protections,

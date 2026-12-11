@@ -15,11 +15,11 @@ keywords:
 
 Most Claude Code spend is cache reads and cache writes: across 105 organisations on LangWatch over 30 days, cache reads were 49% of API-equivalent spend and cache writes 32%.
 
-The skill on this page reads your sessions and reports the recommendations your data supports, each with its evidence, the change to make and the expected saving.
+The skill below reads your sessions and reports the recommendations your data supports, each with its evidence, change and expected saving.
 
 ## How you pay changes what a saving means
 
-On a Claude subscription a saving is more work before you reach the plan's usage limits. LangWatch shows those sessions in API-equivalent USD, the price the same tokens would have at Anthropic's list prices. On an API key, Amazon Bedrock, Google Cloud, Microsoft Foundry or usage credits, every token is billed, and a saving is cash.
+On a Claude subscription a saving is more work before you reach the plan's usage limits. LangWatch shows those sessions in API-equivalent USD: the same tokens at Anthropic's list prices. On an API key, Amazon Bedrock, Google Cloud, Microsoft Foundry or usage credits, every token is billed, and a saving is cash.
 
 ## Run the check
 
@@ -318,7 +318,7 @@ State the top recommendation directly in the conversation too. To check the effe
 
 ## The recommendations
 
-Measured means a controlled A/B run on the same tasks, described in [Run your own cost experiments](/coding-agents/cost-experiments), or in the benchmark linked in the row. Estimated means the same tokens repriced or re-simulated from 30 days of real sessions. Ranges are per organisation where the check fires, as a share of its Claude Code spend.
+Measured means a controlled A/B run on the same tasks, as in [Run your own cost experiments](/coding-agents/cost-experiments), or the benchmark the row links. Estimated means the same tokens repriced or re-simulated from 30 days of real sessions. Ranges are per organisation where the check fires, as a share of its Claude Code spend.
 
 | Recommendation | Setting in `settings.json` | Who it applies to | Expected saving |
 |---|---|---|---|
@@ -331,9 +331,9 @@ Measured means a controlled A/B run on the same tasks, described in [Run your ow
 | Subscription: keep the one-hour main cache | do not set `promptCacheTtl` to `"5m"` | subscription users | Estimated: a five-minute main cache would cost more for 84 of 101 organisations |
 | Split long sessions | `/compact` before a break, `/clear` for a new task | 93% | Estimated median 5% |
 
-The savings overlap. An old Opus running your sub-agents counts in the model version and sub-agent rows, a long session in the compaction and split rows, and Code Mode and rtk cut the same cache reads, so the rows do not add up.
+The savings overlap, so the rows do not add up: an old Opus on sub-agents counts in the model and sub-agent rows, a long session in the compaction and split rows, and Code Mode and rtk cut the same cache reads.
 
-With LangWatch's setup, Code Mode needs Claude Code v2.1.333, because tracing is on.
+With LangWatch's tracing on, Code Mode needs Claude Code v2.1.333.
 
 ## The prompt cache lifetime
 
