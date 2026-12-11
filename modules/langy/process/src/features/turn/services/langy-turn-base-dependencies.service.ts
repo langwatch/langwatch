@@ -1,15 +1,22 @@
 import {
   LANGY_CONVERSATION_ORIGIN,
+  LANGY_CONVERSATION_VISIBILITY,
   LangyEgressMisconfiguredError,
   LangyModelNotConfiguredError,
+  type LangyConversationVisibility,
   type LangyCredentialSession,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   AggregateProjectIsReadOnlyError,
   isAggregateProjectKind,
+  type Project,
 } from "@langwatch/project-contract";
 
+import {
+  type LangyNewConversationScope,
+  deriveLangyConversationScope,
+} from "../../../rules/langy-conversation-scope.rules.ts";
 import type { LangyTurnServiceDeps } from "./langy-turn-shared.service.ts";
 
 const logger = createLogger("langwatch:langy:turn-dependencies");
@@ -33,8 +40,10 @@ export class LangyTurnBaseDependenciesService {
     unattended?: boolean;
     /** The one repository a CI follow-up may reach; its LangWatch key stays read-only. */
     ciFollowUpRepository?: string;
+    /** Asked for a new conversation; team only where team Langy is released. */
+    visibility?: LangyConversationVisibility;
   }): ReturnType<LangyTurnBaseDependenciesService["enrich"]> {
-    await this.refuseOnAggregate(input);
+    const project = await this.refuseOnAggregate(input);
     const conversation = await input.deps.conversations.ensureConversation({
       projectId: input.projectId,
       userId: input.userId,
@@ -45,8 +54,49 @@ export class LangyTurnBaseDependenciesService {
     const readOnly = await this.isReadOnly(input, conversation);
     const results = await this.read({ ...input, readOnly });
     const resolved = this.requireResolved(input.projectId, results);
+    const newConversationScope = await this.newConversationScope({
+      input,
+      project,
+      conversation,
+      organizationId: resolved.credentials.organizationId,
+    });
 
-    return this.enrich(input, { ...resolved, conversation, readOnly });
+    return this.enrich(input, { ...resolved, conversation, readOnly, newConversationScope });
+  }
+
+  /**
+   * What a new conversation records about its scope (ADR-232), or null when it records nothing
+   * new. The release is asked under the organisation, so an organisation-wide rule applies.
+   */
+  private async newConversationScope({
+    input,
+    project,
+    conversation,
+    organizationId,
+  }: {
+    input: Parameters<LangyTurnBaseDependenciesService["resolve"]>[0];
+    project: Project | null;
+    conversation: { id: string; isNew: boolean };
+    organizationId: string;
+  }): Promise<LangyNewConversationScope | undefined> {
+    const { teamRelease, teamMembers } = input.deps;
+    if (!conversation.isNew || !project || !teamRelease) return undefined;
+    const teamReleased = await teamRelease.isTeamReleased({
+      user: input.session.user,
+      projectId: input.projectId,
+      organizationId,
+    });
+    const asksForTeam = teamReleased && input.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+    const isTeamMember =
+      asksForTeam && teamMembers
+        ? await teamMembers.isTeamMember({ userId: input.userId, projectId: input.projectId })
+        : false;
+    return deriveLangyConversationScope({
+      project,
+      requested: input.visibility,
+      teamReleased,
+      isTeamMember,
+    });
   }
 
   /**
@@ -85,9 +135,10 @@ export class LangyTurnBaseDependenciesService {
   }: {
     deps: LangyTurnServiceDeps;
     projectId: string;
-  }) {
+  }): Promise<Project | null> {
     const project = await deps.projects.findById(projectId);
     if (isAggregateProjectKind(project?.kind)) throw new AggregateProjectIsReadOnlyError();
+    return project;
   }
 
   private read(
@@ -147,6 +198,7 @@ export class LangyTurnBaseDependenciesService {
     resolved: ReturnType<LangyTurnBaseDependenciesService["requireResolved"]> & {
       conversation: { id: string; isNew: boolean };
       readOnly: boolean;
+      newConversationScope: LangyNewConversationScope | undefined;
     },
   ) {
     const credentials = resolved.credentials;
@@ -177,6 +229,7 @@ export class LangyTurnBaseDependenciesService {
       credentials,
       resolvedModel: resolved.model?.modelId ?? null,
       readOnly: resolved.readOnly,
+      newConversationScope: resolved.newConversationScope,
     };
   }
 }

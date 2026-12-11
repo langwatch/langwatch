@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  type LangyConversationVisibility,
   type LangyCredentialSession,
   type LangyCredentials,
   type LangyMessagePart,
@@ -19,12 +20,14 @@ import type {
 import type { LangyMessageRepository } from "../../../repositories/langy-message.repository.ts";
 import type { LangyTokenBufferRepository } from "../../../repositories/langy-token-buffer.repository.ts";
 import type { LangyTurnAdmissionRepository } from "../../../repositories/langy-turn-admission.repository.ts";
+import type { LangyAccessService } from "../../../services/langy-access.service.ts";
 import type { LangyCredentialService } from "../../../services/langy-credential.service.ts";
 import type { LangyFinalPartsService } from "../../../services/langy-final-parts.service.ts";
 import type { LangyGuidedKickoffService } from "../../../services/langy-guided-kickoff.service.ts";
 import type { LangyModel } from "../../../services/langy-model.service.ts";
 import type { LangyPrompt } from "../../../services/langy-prompt-registry.service.ts";
 import type { LangySkillGates } from "../../../services/langy-skill-gates.service.ts";
+import type { LangyTeamAccessService } from "../../../services/langy-team-access.service.ts";
 import type { LangyConversationService } from "../../conversation/services/langy-conversation.service.ts";
 import type { LangySessionKey } from "../../session-key/services/langy-session-key.service.ts";
 import type { LangyUiActionSurface } from "../../ui-action/services/langy-ui-action-surface.service.ts";
@@ -91,6 +94,8 @@ export interface StartConversationTurnInput {
   modelOverride?: string;
   isRetry: boolean;
   turnContext: object;
+  /** Asked for a new conversation; team only where team Langy is released, else private. */
+  visibility?: LangyConversationVisibility;
   /**
    * Set for a turn nobody is watching: it reads only, holds no GitHub token, and starts a run
    * conversation under this title. `countTurn` counts it against its window, or refuses; it is
@@ -119,6 +124,10 @@ export interface LangyTurnServiceDeps {
   models: LangyModel;
   /** Asked the project's kind: an aggregate takes no turns (ADR-177 decision 8). */
   projects: Pick<ProjectApi, "findById">;
+  /** Whether team Langy is released (ADR-232); absent, it is off and every conversation private. */
+  teamRelease?: Pick<LangyAccessService, "isTeamReleased">;
+  /** Asked before a new conversation is made a team one; absent, every conversation is private. */
+  teamMembers?: Pick<LangyTeamAccessService, "isTeamMember">;
   worker: LangyWorker | null;
   /** Checks a message's images before the turn is admitted; absent, a turn names none. */
   attachments?: Pick<LangyAttachmentService, "assertSendable">;
@@ -152,6 +161,8 @@ export type LangyTurnTechnicalMembers = {
   models: LangyModel;
   /** Asked the project's kind: an aggregate takes no turns (ADR-177 decision 8). */
   projects: Pick<ProjectApi, "findById">;
+  teamRelease?: Pick<LangyAccessService, "isTeamReleased">;
+  teamMembers?: Pick<LangyTeamAccessService, "isTeamMember">;
   worker: LangyWorker | null;
   /** Checks a message's images before the turn is admitted; absent, a turn names none. */
   attachments?: Pick<LangyAttachmentService, "assertSendable">;

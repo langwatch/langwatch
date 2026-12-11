@@ -39,6 +39,8 @@ export function langyTurnDeps(over: LangyTurnDepsOverrides = {}): LangyTurnServi
     promptProjectId: over.promptProjectId,
     models: createApiFixture(over.models, "models"),
     projects: createApiFixture(over.projects ?? projectsOfKind("application"), "projects"),
+    teamRelease: optional(over.teamRelease, "teamRelease"),
+    teamMembers: optional(over.teamMembers, "teamMembers"),
     worker: nullable(over.worker, "worker"),
     tokenBuffer: over.tokenBuffer
       ? createApiFixture(over.tokenBuffer, "tokenBuffer")
@@ -108,8 +110,11 @@ export function conversationDetail(over: Partial<ConversationDetail> = {}): Conv
   };
 }
 
-/** A project lookup answering one project of the given kind. */
-export function projectsOfKind(kind: string): Pick<ProjectApi, "findById"> {
+/** A project lookup answering one project of the given kind, a person's own when `isPersonal`. */
+export function projectsOfKind(
+  kind: string,
+  { isPersonal = false }: { isPersonal?: boolean } = {},
+): Pick<ProjectApi, "findById"> {
   const project: Project = {
     id: "proj-1",
     name: "Project",
@@ -132,7 +137,7 @@ export function projectsOfKind(kind: string): Pick<ProjectApi, "findById"> {
     s3SecretAccessKey: null,
     s3Bucket: null,
     archivedAt: null,
-    isPersonal: false,
+    isPersonal,
     ownerUserId: null,
     personalFeatures: {},
     departmentId: null,

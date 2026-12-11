@@ -22,6 +22,8 @@ function credentialService(stored: string[] | null) {
   const service = LangyCredentialService.create({
     repository: repository as never,
     sessionKeys: {} as never,
+    teamKeys: {} as never,
+    teamAccess: {} as never,
     virtualKeys: {} as never,
     github: {} as never,
     runtime: {} as never,

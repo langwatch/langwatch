@@ -1,5 +1,5 @@
 import { AUTHZ_RESOURCES, type AuthzPermission } from "@langwatch/authorization";
-import { bindingScopeCanGrantPermission } from "@langwatch/authz-contract";
+import { bindingScopeCanGrantPermission, builtinRolePermissions } from "@langwatch/authz-contract";
 
 /**
  * Partition of authz permissions: full access (ceiling), auth-scope
@@ -363,3 +363,14 @@ export function classifyForLangy(permission: string): LangyPermissionVerdict {
 
   return { disposition: "granted" };
 }
+
+/**
+ * What a scope's team key holds, and so what a team member must hold (ADR-232 decisions 6 and 8).
+ * ADR-232 open question 1: until a product owner picks the set, it is a built-in Member's
+ * permissions inside Langy's policy, so a Member or an Admin is on the team and a Viewer is not.
+ */
+export const LANGY_TEAM_KEY_PERMISSIONS: readonly AuthzPermission[] = Object.freeze(
+  langyCandidatePermissions().filter((permission) =>
+    builtinRolePermissions("member").has(permission),
+  ),
+);

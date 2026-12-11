@@ -2,7 +2,7 @@ import type { Instant } from "@langwatch/time";
 
 import type { CliResultDigest } from "./cards/digest.ts";
 import type { CliToolResult } from "./cards/tool-result.ts";
-import type { LangyConversationOrigin } from "./constants.ts";
+import type { LangyConversationOrigin, LangyConversationVisibility } from "./constants.ts";
 import type { LangyEventCursor } from "./event-sourcing/contracts/cursor.ts";
 import type { LangyConversationTurnWireEvent } from "./event-sourcing/contracts/turn-wire.ts";
 import type { LangyMessagePart } from "./json.ts";
@@ -63,6 +63,8 @@ export type LangyStartConversationTurnInput = {
   modelOverride?: string;
   isRetry: boolean;
   turnContext: object;
+  /** Asked for a new conversation; team only where team Langy is released, else private. */
+  visibility?: LangyConversationVisibility;
 };
 
 export type LangyTurnResultInput = {

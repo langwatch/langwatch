@@ -12,6 +12,7 @@ import {
 import { trace } from "@opentelemetry/api";
 
 import type { LangyTurnAdmissionClaim } from "../../../repositories/langy-turn-admission.repository.ts";
+import type { LangyNewConversationScope } from "../../../rules/langy-conversation-scope.rules.ts";
 import { LANGY_LAST_REPLY_SAVING, LangyEndedTurnService } from "./langy-ended-turn.service.ts";
 import { LangyTurnAttemptService } from "./langy-turn-attempt.service.ts";
 import { LangyTurnBaseDependenciesService } from "./langy-turn-base-dependencies.service.ts";
@@ -55,7 +56,7 @@ export class LangyTurnStartService {
   ): Promise<{ conversationId: string; turnId: string }> {
     const runtime = this.requireRuntime();
     const request = this.prepareRequest(input);
-    const { speculativeConversation, credentials, resolvedModel, readOnly } =
+    const { speculativeConversation, credentials, resolvedModel, readOnly, newConversationScope } =
       await LangyTurnBaseDependenciesService.create().resolve({
         deps: this.deps,
         projectId: input.projectId,
@@ -66,6 +67,7 @@ export class LangyTurnStartService {
         ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
         ...(input.unattended ? { unattended: true } : {}),
         ...(input.ciFollowUp ? { ciFollowUpRepository: input.ciFollowUp.repositoryFullName } : {}),
+        ...(input.visibility ? { visibility: input.visibility } : {}),
       });
     const turnModel = this.requireTurnModel(input.modelOverride, resolvedModel);
     const admission = await this.claimAdmission({
@@ -93,6 +95,7 @@ export class LangyTurnStartService {
       turnModel,
       claimed,
       readOnly,
+      newConversationScope,
     });
   }
 
@@ -255,6 +258,7 @@ export class LangyTurnStartService {
     turnModel,
     claimed,
     readOnly,
+    newConversationScope,
   }: {
     input: StartConversationTurnInput;
     request: ReturnType<LangyTurnStartService["prepareRequest"]>;
@@ -263,6 +267,7 @@ export class LangyTurnStartService {
     turnModel: string;
     claimed: ClaimedTurn;
     readOnly: boolean;
+    newConversationScope: LangyNewConversationScope | undefined;
   }): Promise<{ conversationId: string; turnId: string }> {
     const attempt = LangyTurnAttemptService.create(
       {
@@ -309,6 +314,7 @@ export class LangyTurnStartService {
         credentials,
         turnModel,
         conversation: claimed.conversation,
+        ...(newConversationScope ? { newConversationScope } : {}),
         turnId: claimed.turnId,
         attempt,
       });

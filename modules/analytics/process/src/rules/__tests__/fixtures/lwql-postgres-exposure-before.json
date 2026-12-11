@@ -669,6 +669,8 @@
     ["LastError", "lastError", ["output"]],
     ["LastModel", "lastModel", []],
     ["Origin", "origin", []],
+    ["ScopeType", "scopeType", []],
+    ["Visibility", "visibility", []],
     ["PendingHandoffTurnId", "pendingHandoffTurnId", []],
     ["ArchivedAt", "archivedAt", []],
     ["CiFollowUpsInARow", "ciFollowUpsInARow", []],

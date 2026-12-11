@@ -111,6 +111,7 @@ import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import { OnboardingApi } from "@langwatch/onboarding-contract";
+import { OrganizationApi } from "@langwatch/organization-contract";
 import { PresenceApi } from "@langwatch/presence-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
@@ -178,6 +179,7 @@ import type { LangyRepositories } from "../repositories/langy-repositories.regis
 import { RedisLangyTurnRelayRepository } from "../repositories/redis/redis.langy-turn-relay.repository.ts";
 import { readSessionKeyCredential } from "../rules/langy-local-control-connect.rules.ts";
 import { langyWorkerRuntimeOf } from "../rules/langy-worker-runtime.rules.ts";
+import { LangyAccessService } from "../services/langy-access.service.ts";
 import { LangyAnalyticsEventStorageService } from "../services/langy-analytics-event-storage.service.ts";
 import { LangyBlockMetricsOtelService } from "../services/langy-block-metrics-otel.service.ts";
 import { LangyGuidedKickoffService } from "../services/langy-guided-kickoff.service.ts";
@@ -193,6 +195,7 @@ import {
 import { LangyRestCallerService } from "../services/langy-rest-caller.service.ts";
 import { LangyRestMetricsOtelService } from "../services/langy-rest-metrics-otel.service.ts";
 import { LangySkillGatesService } from "../services/langy-skill-gates.service.ts";
+import { LangyTeamAccessService } from "../services/langy-team-access.service.ts";
 import { LangyTitleGeneratorService } from "../services/langy-title-generator.service.ts";
 import type { LangyService, OpenLangyRelay } from "../services/langy.service.ts";
 import { SetupSkillsService } from "../services/setup-skills.service.ts";
@@ -285,6 +288,8 @@ export class LangyModule implements LangyApiContract {
     modelProviders: ModelProviderApi,
     apiKeys: ApiKeyApi,
     authz: AuthzApi,
+    /** Who is in a group, so a team's member list reaches people granted through one. */
+    organizations: OrganizationApi,
     /** Langy's own gateway key: minted by the gateway, kept under a reserved project secret. */
     gateway: GatewayApi,
     secrets: SecretApi,
@@ -612,10 +617,20 @@ export class LangyModule implements LangyApiContract {
       }),
       publicBaseUrl,
     });
+    // One team release and one membership check, shared by the turn path and the credentials.
+    const teamRelease = LangyAccessService.create({ featureFlags: dependencies.featureFlags });
+    const teamAccess = LangyTeamAccessService.create({
+      authz: dependencies.authz,
+      projects: dependencies.projects,
+      organizations: dependencies.organizations,
+      teamRelease,
+    });
     return {
       turns: {
         models: LangyModelService.create({ modelProviders: dependencies.modelProviders }),
         projects: dependencies.projects,
+        teamRelease,
+        teamMembers: teamAccess,
         worker,
         attachments,
         tokenBuffer: repositories.tokenBuffer.open(),
@@ -636,6 +651,8 @@ export class LangyModule implements LangyApiContract {
       },
       credentials: {
         sessionKeys,
+        teamKeys: dependencies.apiKeys,
+        teamAccess,
         virtualKeys: LangyVirtualKeyGatewayService.create({
           secrets: dependencies.secrets,
           gateway: dependencies.gateway,

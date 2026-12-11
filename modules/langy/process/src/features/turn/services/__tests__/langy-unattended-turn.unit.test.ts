@@ -120,6 +120,8 @@ function credentialsWithGithub() {
       getProject: async () => ({ organizationId: "organization-1" }),
     }),
     sessionKeys: { mint: vi.fn(), revokeManaged: vi.fn() },
+    teamKeys: { mintRunKey: vi.fn() },
+    teamAccess: { isTeamMember: vi.fn() },
     virtualKeys: { provision: async () => "vk" },
     github: { enabled: true, findTurnTokens },
     runtime: {

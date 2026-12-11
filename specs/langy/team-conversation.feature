@@ -10,6 +10,43 @@ Feature: Team and private Langy conversations
     Given team Langy is released for the organisation
     And an LLM Ops project with two team members and one member who is not on the team
 
+  Rule: A conversation records its scope and whether it is team or private
+
+    @unit
+    Scenario: A new conversation records the kind of project it belongs to
+      When a conversation is started in an LLM Ops project, a governance project or a personal project
+      Then each records its project's kind as its scope
+
+    @unit
+    Scenario: A team member's new team conversation is recorded as team
+      When a team member starts a new team conversation
+      Then it is recorded as a team conversation of the LLM Ops project
+
+    @unit
+    Scenario: A person who is not on the team asking for a team conversation gets a private one
+      When the member who is not on the team asks to start a team conversation
+      Then it is recorded as a private conversation
+
+    @unit
+    Scenario: A personal project's conversation is private even when team is asked for
+      Given a person in their personal project
+      When they ask to start a team conversation
+      Then it is recorded as a private conversation of their personal project
+
+    @unit
+    Scenario: While team Langy is off, a new conversation is private and records nothing new
+      Given team Langy is not released for the organisation
+      When a team member asks to start a team conversation
+      Then the conversation starts exactly as it did before team Langy
+      And it reads as private
+
+    @unit
+    Scenario: A conversation started before team Langy is private
+      Given a conversation whose start recorded no scope and no visibility
+      When its history is read
+      Then it is private
+      And its scope is decided by its project
+
   Rule: Langy opens on a team conversation
 
     @integration @unimplemented
@@ -112,13 +149,13 @@ Feature: Team and private Langy conversations
 
   Rule: A team member holds every permission the team key holds, asked live
 
-    @unit @unimplemented
+    @unit
     Scenario: A person with every permission of the team key is a team member
       Given a person whose role holds every permission the project's team key holds
       When their membership of the project's team is asked
       Then they are a team member
 
-    @unit @unimplemented
+    @unit
     Scenario: A custom role that lacks one permission of the team key is not a team member
       Given a person whose custom role holds every permission of the team key but one
       When their membership of the project's team is asked
@@ -200,7 +237,7 @@ Feature: Team and private Langy conversations
 
   Rule: Team turns run on the project's key, private turns on the person's
 
-    @unit @unimplemented
+    @unit
     Scenario: A team turn runs on a key held to its project
       When a team member sends a message in a team conversation
       Then the turn runs on a key that may read and write in the project
@@ -213,7 +250,7 @@ Feature: Team and private Langy conversations
       When they ask Langy in a team conversation to read the second project
       Then the read is refused
 
-    @unit @unimplemented
+    @unit
     Scenario: A private turn runs on the person's own access
       When a team member sends a message in a private conversation
       Then the turn runs with the permissions that person holds, and no more
@@ -350,7 +387,7 @@ Feature: Team and private Langy conversations
       When they open Recent chats
       Then the conversations keep their date headings with no Team or Private group
 
-    @unit @unimplemented
+    @unit
     Scenario: An aggregate project has no team Langy
       Given an aggregate project
       When a team conversation is asked for in it

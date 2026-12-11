@@ -18,6 +18,7 @@ import {
   renderLangyConversationMemory,
   renderLangyConversationTranscript,
 } from "../../../rules/langy-conversation-memory.rules.ts";
+import type { LangyNewConversationScope } from "../../../rules/langy-conversation-scope.rules.ts";
 import {
   placeholderTitleOf,
   startsWithGuidedKickoff,
@@ -86,6 +87,8 @@ export class LangyTurnPreparationService {
     credentials: LangyCredentials;
     turnModel: string;
     conversation: { id: string; isNew: boolean };
+    /** What a new conversation records about its scope; absent, it records nothing new. */
+    newConversationScope?: LangyNewConversationScope;
     turnId: string;
     attempt: LangyTurnAttemptService;
   }): Promise<{ conversationId: string; turnId: string }> {
@@ -414,6 +417,7 @@ export class LangyTurnPreparationService {
                   (startsWithGuidedKickoff(firstUserParts) ? title : null),
                 ...(mintedRunToken ? { runToken: mintedRunToken } : {}),
                 ...(args.unattended ? { origin: "run" as const } : {}),
+                ...args.newConversationScope,
               },
             }
           : {}),

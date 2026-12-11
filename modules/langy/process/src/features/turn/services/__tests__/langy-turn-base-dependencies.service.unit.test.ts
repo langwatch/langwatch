@@ -152,3 +152,164 @@ describe("LangyTurnBaseDependenciesService on an aggregate project", () => {
     expect(mint).not.toHaveBeenCalled();
   });
 });
+
+describe("LangyTurnBaseDependenciesService recording a new conversation's scope", () => {
+  function newConversationFixture(over: LangyTurnDepsOverrides = {}) {
+    const acceptTurn = vi.fn<
+      (input: { conversationStart?: Record<string, unknown> }) => Promise<{ turnId: string }>
+    >(async () => ({ turnId: "turn-1" }));
+    const isTeamReleased = vi.fn(async () => true);
+    const isTeamMember = vi.fn(async () => true);
+    const fixture = makeFixture({
+      conversations: {
+        ensureConversation: vi.fn(async () => ({ id: "conversation-1", isNew: true })),
+        findByIdVisible: vi.fn(async () => null),
+        findPendingHandoff: vi.fn(async () => null),
+        findRunToken: vi.fn(async () => "run-token"),
+        acceptTurn,
+        finalizeTurn: vi.fn(async () => ({ messageId: "message-1" })),
+      },
+      teamRelease: { isTeamReleased },
+      teamMembers: { isTeamMember },
+      ...over,
+    });
+
+    return { ...fixture, acceptTurn, isTeamReleased, isTeamMember };
+  }
+
+  const conversationStartOf = (
+    acceptTurn: ReturnType<typeof newConversationFixture>["acceptTurn"],
+  ) => acceptTurn.mock.calls[0]![0].conversationStart;
+
+  describe("when team Langy is released and a team member asks for a team conversation", () => {
+    /** @scenario "A team member's new team conversation is recorded as team" */
+    it("starts the conversation as a team conversation of the LLM Ops project", async () => {
+      const fixture = newConversationFixture();
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn({
+        ...input,
+        visibility: "team",
+      });
+
+      expect(conversationStartOf(fixture.acceptTurn)).toMatchObject({
+        scopeType: "llm_ops_project",
+        visibility: "team",
+      });
+      expect(fixture.isTeamReleased).toHaveBeenCalledWith({
+        user: { id: "user-1" },
+        projectId: "project-1",
+        organizationId: "organization-1",
+      });
+      expect(fixture.isTeamMember).toHaveBeenCalledWith({
+        userId: "user-1",
+        projectId: "project-1",
+      });
+    });
+  });
+
+  describe("when the person asking for a team conversation is not on the team", () => {
+    /** @scenario "A person who is not on the team asking for a team conversation gets a private one" */
+    it("starts the conversation as private", async () => {
+      const fixture = newConversationFixture({
+        teamMembers: { isTeamMember: vi.fn(async () => false) },
+      });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn({
+        ...input,
+        visibility: "team",
+      });
+
+      expect(conversationStartOf(fixture.acceptTurn)).toMatchObject({
+        scopeType: "llm_ops_project",
+        visibility: "private",
+      });
+    });
+  });
+
+  describe("when the person asks for a team conversation in their personal project", () => {
+    /** @scenario "A personal project's conversation is private even when team is asked for" */
+    it("starts the conversation as private, scoped to the personal project", async () => {
+      const fixture = newConversationFixture({
+        projects: projectsOfKind("application", { isPersonal: true }),
+      });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn({
+        ...input,
+        visibility: "team",
+      });
+
+      expect(conversationStartOf(fixture.acceptTurn)).toMatchObject({
+        scopeType: "personal_project",
+        visibility: "private",
+      });
+    });
+  });
+
+  describe("when team Langy is not released for the organisation", () => {
+    /** @scenario "While team Langy is off, a new conversation is private and records nothing new" */
+    it("starts the conversation exactly as before, with no scope and no visibility", async () => {
+      const isTeamMember = vi.fn(async () => true);
+      const fixture = newConversationFixture({
+        teamRelease: { isTeamReleased: vi.fn(async () => false) },
+        teamMembers: { isTeamMember },
+      });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn({
+        ...input,
+        visibility: "team",
+      });
+
+      const conversationStart = conversationStartOf(fixture.acceptTurn);
+      expect(conversationStart).toBeDefined();
+      expect(conversationStart).not.toHaveProperty("scopeType");
+      expect(conversationStart).not.toHaveProperty("visibility");
+      expect(isTeamMember).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when no team release is composed", () => {
+    it("starts the conversation exactly as before", async () => {
+      const fixture = newConversationFixture({ teamRelease: undefined });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn({
+        ...input,
+        visibility: "team",
+      });
+
+      expect(conversationStartOf(fixture.acceptTurn)).not.toHaveProperty("visibility");
+    });
+  });
+
+  describe("when the turn continues a conversation that already exists", () => {
+    it("asks nothing about team Langy", async () => {
+      const isTeamReleased = vi.fn(async () => true);
+      const fixture = makeFixture({ teamRelease: { isTeamReleased } });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn({
+        ...input,
+        visibility: "team",
+      });
+
+      expect(isTeamReleased).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a team conversation is asked for in an aggregate project", () => {
+    /** @scenario "An aggregate project has no team Langy" */
+    it("refuses it as read-only before writing a conversation", async () => {
+      const ensureConversation = vi.fn();
+      const fixture = newConversationFixture({
+        projects: projectsOfKind("aggregate"),
+        conversations: { ensureConversation },
+      });
+
+      const refusal = await LangyTurnService.create(fixture.deps)
+        .startConversationTurn({ ...input, visibility: "team" })
+        .then(() => null)
+        .catch((error: unknown) => error);
+
+      expect(refusal).toBeInstanceOf(AggregateProjectIsReadOnlyError);
+      expect(ensureConversation).not.toHaveBeenCalled();
+    });
+  });
+});

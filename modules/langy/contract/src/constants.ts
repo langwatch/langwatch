@@ -197,6 +197,42 @@ export const LANGY_CONVERSATION_ORIGINS = [
   LANGY_CONVERSATION_ORIGIN.RUN,
 ] as const;
 
+/** The kind of project a conversation belongs to (ADR-232, decision 2). */
+export const LANGY_CONVERSATION_SCOPE_TYPE = {
+  LLM_OPS_PROJECT: "llm_ops_project",
+  GATEWAY_PROJECT: "gateway_project",
+  GOVERNANCE_PROJECT: "governance_project",
+  /** A person's own project, where coding agents live: private conversations only. */
+  PERSONAL_PROJECT: "personal_project",
+} as const;
+
+export type LangyConversationScopeType =
+  (typeof LANGY_CONVERSATION_SCOPE_TYPE)[keyof typeof LANGY_CONVERSATION_SCOPE_TYPE];
+
+export const LANGY_CONVERSATION_SCOPE_TYPES = [
+  LANGY_CONVERSATION_SCOPE_TYPE.LLM_OPS_PROJECT,
+  LANGY_CONVERSATION_SCOPE_TYPE.GATEWAY_PROJECT,
+  LANGY_CONVERSATION_SCOPE_TYPE.GOVERNANCE_PROJECT,
+  LANGY_CONVERSATION_SCOPE_TYPE.PERSONAL_PROJECT,
+] as const;
+
+/**
+ * Whether a conversation belongs to its scope's team or to its owner alone (ADR-232, decision 3).
+ * Every edge case falls back to private.
+ */
+export const LANGY_CONVERSATION_VISIBILITY = {
+  TEAM: "team",
+  PRIVATE: "private",
+} as const;
+
+export type LangyConversationVisibility =
+  (typeof LANGY_CONVERSATION_VISIBILITY)[keyof typeof LANGY_CONVERSATION_VISIBILITY];
+
+export const LANGY_CONVERSATION_VISIBILITIES = [
+  LANGY_CONVERSATION_VISIBILITY.TEAM,
+  LANGY_CONVERSATION_VISIBILITY.PRIVATE,
+] as const;
+
 /**
  * Lifecycle status of one turn (langyConversationTurn fold): `pending` (init
  * default), `running`, then exactly one terminal of `completed`/`failed`/

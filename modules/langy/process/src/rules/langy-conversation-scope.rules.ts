@@ -1,0 +1,70 @@
+import {
+  LANGY_CONVERSATION_SCOPE_TYPE,
+  LANGY_CONVERSATION_VISIBILITY,
+  type LangyConversationScopeType,
+  type LangyConversationVisibility,
+} from "@langwatch/langy-contract";
+import {
+  AggregateProjectIsReadOnlyError,
+  isAggregateProjectKind,
+  PROJECT_KIND,
+} from "@langwatch/project-contract";
+
+/**
+ * What a conversation's scope is read from: the project's kind, and whether it is a person's
+ * own.
+ */
+export type LangyScopeProject = { kind: string; isPersonal: boolean };
+
+/** What a new conversation records about where it belongs (ADR-232, decisions 2 and 3). */
+export type LangyNewConversationScope = {
+  scopeType: LangyConversationScopeType;
+  visibility: LangyConversationVisibility;
+};
+
+/**
+ * The scope type of a conversation in this project. An aggregate is read only and gets no team
+ * Langy (ADR-177). No project kind marks a gateway project yet, so none derives to it.
+ */
+export function langyConversationScopeTypeOf(
+  project: LangyScopeProject,
+): LangyConversationScopeType {
+  if (isAggregateProjectKind(project.kind)) throw new AggregateProjectIsReadOnlyError();
+  if (project.isPersonal) return LANGY_CONVERSATION_SCOPE_TYPE.PERSONAL_PROJECT;
+  if (project.kind === PROJECT_KIND.INTERNAL_GOVERNANCE) {
+    return LANGY_CONVERSATION_SCOPE_TYPE.GOVERNANCE_PROJECT;
+  }
+  return LANGY_CONVERSATION_SCOPE_TYPE.LLM_OPS_PROJECT;
+}
+
+/** A personal project, where coding agents live, holds private conversations only. */
+export function holdsTeamConversations(scopeType: LangyConversationScopeType): boolean {
+  return scopeType !== LANGY_CONVERSATION_SCOPE_TYPE.PERSONAL_PROJECT;
+}
+
+/**
+ * Undefined while team Langy is off: nothing new is recorded and the turn folds to private.
+ * Team only for a team member who asks in a scope that holds team conversations (ADR-232).
+ */
+export function deriveLangyConversationScope({
+  project,
+  requested,
+  teamReleased,
+  isTeamMember,
+}: {
+  project: LangyScopeProject;
+  requested: LangyConversationVisibility | undefined;
+  teamReleased: boolean;
+  isTeamMember: boolean;
+}): LangyNewConversationScope | undefined {
+  if (!teamReleased) return undefined;
+  const scopeType = langyConversationScopeTypeOf(project);
+  const isTeam =
+    requested === LANGY_CONVERSATION_VISIBILITY.TEAM &&
+    holdsTeamConversations(scopeType) &&
+    isTeamMember;
+  return {
+    scopeType,
+    visibility: isTeam ? LANGY_CONVERSATION_VISIBILITY.TEAM : LANGY_CONVERSATION_VISIBILITY.PRIVATE,
+  };
+}
