@@ -1,0 +1,283 @@
+import { Menu } from "@langwatch/design-system/menu";
+import { Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
+import { Tooltip } from "@langwatch/design-system/tooltip";
+import { LuCheck, LuListFilter, LuRotateCcw, LuX } from "react-icons/lu";
+
+import { useEvaluatorNames } from "../../../behavior/experiments-v3/use-evaluator-name.ts";
+import {
+  useResultsViewContext,
+  type ResultsViewApi,
+} from "../../../behavior/experiments-v3/use-results-view.ts";
+import { useTargetNames } from "../../../behavior/experiments-v3/use-target-name.ts";
+import {
+  DEFAULT_RESULTS_VIEW,
+  gradingEvaluators,
+  type ResultsStatusFilter,
+  type ResultsSort,
+} from "../../../model/experiments-v3/results-view.ts";
+
+const STATUS_LABEL: Record<ResultsStatusFilter, string> = {
+  all: "All rows",
+  failed: "Failed",
+  passed: "Passed",
+};
+
+const sameSort = (a: ResultsSort, b: ResultsSort): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/** What the trigger reads while a filter or sort is on, e.g. "Failed · 2 of 6". */
+export const resultsViewSummary = ({ api }: { api: ResultsViewApi }): string => {
+  const { view, counts, visibleRows } = api;
+  const filter = view.status === "all" ? "Sorted" : STATUS_LABEL[view.status];
+  const shown = visibleRows.length;
+  return view.status === "all" ? filter : `${filter} · ${shown} of ${counts.all}`;
+};
+
+function MenuLine({
+  value,
+  label,
+  checked,
+  testId,
+  disabled,
+  onSelect,
+}: {
+  value: string;
+  label: string;
+  checked?: boolean;
+  testId: string;
+  disabled?: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <Menu.Item value={value} onClick={onSelect} disabled={disabled} data-testid={testId}>
+      <HStack gap={2} width="full">
+        <Text flex={1}>{label}</Text>
+        {checked && <LuCheck size={14} />}
+      </HStack>
+    </Menu.Item>
+  );
+}
+
+/**
+ * The results filter: show all, failed or passed rows, narrow to a target or an evaluator, sort,
+ * and rerun the failures. Sits in the targets' header row and shows nothing outside the table.
+ */
+export function ResultsViewControl() {
+  const api = useResultsViewContext();
+  return api ? <ResultsViewMenu api={api} /> : null;
+}
+
+function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
+  const evaluatorNames = useEvaluatorNames(api.evaluators);
+  const targetNames = useTargetNames(api.targets);
+
+  const { view, setView, clearView, counts, isActive, hasResults, isRunning } = api;
+  const evaluatorName = (id: string) => evaluatorNames.get(id) ?? id;
+  const graders = gradingEvaluators({ evaluators: api.evaluators });
+
+  if (!hasResults) {
+    return (
+      <Tooltip content="Run the workbench to filter and sort its results">
+        <Button size="xs" variant="ghost" disabled data-testid="results-view-trigger">
+          <LuListFilter size={12} />
+        </Button>
+      </Tooltip>
+    );
+  }
+
+  const withSort = (sort: ResultsSort) => setView({ ...view, sort });
+  const sortLine = ({ sort, label, id }: { sort: ResultsSort; label: string; id: string }) => (
+    <MenuLine
+      key={id}
+      value={id}
+      label={label}
+      testId={`results-view-sort-${id}`}
+      checked={sameSort(view.sort, sort)}
+      onSelect={() => withSort(sort)}
+    />
+  );
+
+  return (
+    <HStack gap={0.5}>
+      <Menu.Root positioning={{ placement: "bottom-start" }}>
+        <Menu.Trigger asChild>
+          <Button
+            size="xs"
+            variant={isActive ? "subtle" : "ghost"}
+            color={isActive ? "fg" : "fg.muted"}
+            data-testid="results-view-trigger"
+          >
+            <LuListFilter size={12} />
+            {isActive && (
+              <span data-testid="results-view-summary">{resultsViewSummary({ api })}</span>
+            )}
+          </Button>
+        </Menu.Trigger>
+        <Menu.Content minWidth="240px">
+          <Menu.ItemGroup title="Show">
+            {(["all", "failed", "passed"] as const).map((status) => (
+              <MenuLine
+                key={status}
+                value={`status-${status}`}
+                label={`${STATUS_LABEL[status]} (${counts[status]})`}
+                testId={`results-view-status-${status}`}
+                checked={view.status === status && view.evaluatorId === undefined}
+                onSelect={() => setView({ ...view, status, evaluatorId: undefined })}
+              />
+            ))}
+          </Menu.ItemGroup>
+          {api.targets.length > 1 && (
+            <Menu.ItemGroup title="Target">
+              <MenuLine
+                value="target-any"
+                label="Any target"
+                testId="results-view-target-any"
+                checked={view.targetId === undefined}
+                onSelect={() => setView({ ...view, targetId: undefined })}
+              />
+              {api.targets.map((target, i) => (
+                <MenuLine
+                  key={target.id}
+                  value={`target-${target.id}`}
+                  label={targetNames[i] ?? target.id}
+                  testId={`results-view-target-${target.id}`}
+                  checked={view.targetId === target.id}
+                  onSelect={() => setView({ ...view, targetId: target.id })}
+                />
+              ))}
+            </Menu.ItemGroup>
+          )}
+          {graders.length > 0 && (
+            <Menu.ItemGroup title="Evaluator">
+              {graders.map((evaluator) => (
+                <MenuLine
+                  key={evaluator.id}
+                  value={`evaluator-${evaluator.id}`}
+                  label={`${evaluatorName(evaluator.id)} failed (${api.failedByEvaluator[evaluator.id] ?? 0})`}
+                  testId={`results-view-evaluator-${evaluator.id}`}
+                  checked={view.evaluatorId === evaluator.id}
+                  onSelect={() => setView({ ...view, status: "failed", evaluatorId: evaluator.id })}
+                />
+              ))}
+            </Menu.ItemGroup>
+          )}
+          <Menu.ItemGroup title="Sort">
+            {sortLine({ sort: DEFAULT_RESULTS_VIEW.sort, label: "Dataset order", id: "dataset" })}
+            {sortLine({
+              sort: { type: "failures-first" },
+              label: "Failures first",
+              id: "failures-first",
+            })}
+            {graders.flatMap((evaluator) =>
+              (["desc", "asc"] as const).map((direction) =>
+                sortLine({
+                  sort: { type: "score", evaluatorId: evaluator.id, direction },
+                  label: `${evaluatorName(evaluator.id)} score, ${direction === "desc" ? "high to low" : "low to high"}`,
+                  id: `${evaluator.id}-${direction}`,
+                }),
+              ),
+            )}
+          </Menu.ItemGroup>
+          {counts.failed > 0 && (
+            <>
+              <Menu.Separator />
+              <MenuLine
+                value="rerun-failed"
+                label={`Rerun failed (${counts.failed})`}
+                testId="results-view-rerun-failed"
+                disabled={isRunning}
+                onSelect={() =>
+                  api.rerunFailed({ targetId: view.targetId, evaluatorId: view.evaluatorId })
+                }
+              />
+            </>
+          )}
+        </Menu.Content>
+      </Menu.Root>
+      {isActive && (
+        <Tooltip content="Clear filter and sort">
+          <IconButton
+            size="2xs"
+            variant="ghost"
+            aria-label="Clear filter and sort"
+            data-testid="results-view-clear"
+            onClick={clearView}
+          >
+            <LuX size={12} />
+          </IconButton>
+        </Tooltip>
+      )}
+    </HStack>
+  );
+}
+
+/** The table body's message when a filter matches no row. */
+export function ResultsViewEmpty({ columnCount }: { columnCount: number }) {
+  const api = useResultsViewContext();
+  if (!api) return null;
+  if (!api.isActive || api.visibleRows.length > 0) return null;
+  const message = api.view.status === "failed" ? "No failed rows" : "No rows match this filter";
+  return (
+    <tr data-testid="results-view-empty">
+      <td colSpan={columnCount} aria-label={message}>
+        <HStack justify="center" gap={3} paddingY={8}>
+          <Text color="fg.muted">{message}</Text>
+          <Button size="xs" variant="outline" onClick={api.clearView}>
+            <LuRotateCcw size={12} />
+            Clear filter
+          </Button>
+        </HStack>
+      </td>
+    </tr>
+  );
+}
+
+/** The target header menu's shortcuts: show, sort by and rerun this target's failures. */
+export function TargetResultsMenuItems({ targetId }: { targetId: string }) {
+  const api = useResultsViewContext();
+  return api?.hasResults ? <TargetResultsItems api={api} targetId={targetId} /> : null;
+}
+
+function TargetResultsItems({ api, targetId }: { api: ResultsViewApi; targetId: string }) {
+  const evaluatorNames = useEvaluatorNames(api.evaluators);
+
+  const failed = api.failedByTarget[targetId] ?? 0;
+  const graders = gradingEvaluators({ evaluators: api.evaluators });
+  return (
+    <>
+      <Menu.Separator />
+      {failed > 0 && (
+        <>
+          <MenuLine
+            value="show-failed"
+            label={`Show failed rows (${failed})`}
+            testId={`target-show-failed-${targetId}`}
+            onSelect={() => api.setView({ ...DEFAULT_RESULTS_VIEW, status: "failed", targetId })}
+          />
+          <MenuLine
+            value="rerun-failed"
+            label={`Rerun failed (${failed})`}
+            testId={`target-rerun-failed-${targetId}`}
+            disabled={api.isRunning}
+            onSelect={() => api.rerunFailed({ targetId })}
+          />
+        </>
+      )}
+      {graders.map((evaluator) => (
+        <MenuLine
+          key={evaluator.id}
+          value={`sort-${evaluator.id}`}
+          label={`Sort by ${evaluatorNames.get(evaluator.id) ?? evaluator.id} score`}
+          testId={`target-sort-${targetId}-${evaluator.id}`}
+          onSelect={() =>
+            api.setView({
+              ...api.view,
+              targetId,
+              sort: { type: "score", evaluatorId: evaluator.id, direction: "desc" },
+            })
+          }
+        />
+      ))}
+    </>
+  );
+}

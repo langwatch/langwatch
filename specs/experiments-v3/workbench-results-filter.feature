@@ -1,0 +1,176 @@
+Feature: Workbench results filter, sort and rerun failed
+  As a user reviewing a run in the evaluations workbench
+  I want to show only failed rows, sort the results and rerun the failures
+  So that I can find and fix what went wrong without scrolling through every row
+
+  Background:
+    Given a workbench with a dataset, targets and evaluators
+
+  # ============================================================================
+  # Row status
+  # ============================================================================
+
+  @unit
+  Scenario: A row with a failed evaluator counts as failed
+    Given an evaluator failed on a row
+    Then the row is failed
+
+  @unit
+  Scenario: A row whose evaluator errored counts as failed
+    Given an evaluator errored on a row
+    Then the row is failed
+
+  @unit
+  Scenario: A row whose target errored counts as failed
+    Given a target errored on a row
+    Then the row is failed
+
+  @unit
+  Scenario: A row counts as passed only when every evaluator that ran passed
+    Given one evaluator passed on a row and another is still pending
+    Then the row is not passed
+    And once every evaluator passed the row is passed
+
+  @unit
+  Scenario: Rows not run, still running or only skipped are neither passed nor failed
+    Given rows that were never run, are running, or only have skipped results
+    Then none of them is passed or failed
+
+  @unit
+  Scenario: The evaluator filter narrows failures to one evaluator
+    Given two evaluators failing on different rows
+    When I look at one evaluator
+    Then only the rows that evaluator failed are failed
+
+  @unit
+  Scenario: The target filter only looks at the chosen target
+    Given a row that fails on one target and passes on another
+    When I look at the passing target
+    Then the row is passed
+
+  @unit
+  Scenario: An evaluator-as-target result counts towards the row status
+    Given a target that is an evaluator and failed on a row
+    Then the row is failed
+
+  @unit
+  Scenario: The empty trailing row is never counted or shown when a filter is active
+    Given the workbench shows its empty trailing row
+    When a filter or sort is active
+    Then the empty trailing row is hidden and not counted
+
+  # ============================================================================
+  # Sort
+  # ============================================================================
+
+  @unit
+  Scenario: Sorting by evaluator score puts missing scores last and keeps dataset order for ties
+    Given rows with scores, ties and no score
+    When I sort by the evaluator score
+    Then rows without a score come last and ties stay in dataset order
+
+  @unit
+  Scenario: Failures-first sort orders failed, then unscored, then passed rows
+    Given failed, unscored and passed rows
+    When I sort failures first
+    Then failed rows come first and passed rows last
+
+  # ============================================================================
+  # Rerun failed and view state
+  # ============================================================================
+
+  @unit
+  Scenario: Rerun failed collects failed rows across the whole dataset, not just visible rows
+    Given a filter that hides some failed rows
+    Then the failed rows to rerun include the hidden ones
+
+  @unit
+  Scenario: A filter on a removed target or evaluator falls back to all rows
+    Given a filter on a target that was removed
+    Then the view falls back to all rows with no sort
+
+  @unit
+  Scenario: Keyboard navigation moves between visible rows only
+    Given a filter that shows rows 3 and 7
+    When I press the down arrow on row 3
+    Then the selection moves to row 7
+
+  # ============================================================================
+  # Workbench behaviour
+  # ============================================================================
+
+  @integration
+  Scenario: The results filter shows counts for all, failed and passed rows
+    Given a run with failed and passed rows
+    When I open the results filter
+    Then it shows the counts for all, failed and passed rows
+
+  @integration
+  Scenario: Filtering to failed rows hides passing rows
+    Given a run with failed and passed rows
+    When I filter to failed rows
+    Then only the failed rows are shown
+
+  @integration
+  Scenario: Editing a cell while filtered edits the right dataset row
+    Given the filter shows dataset rows 3 and 7
+    When I edit a cell in the first shown row
+    Then dataset row 3 changed
+
+  @integration
+  Scenario: Running selected rows while filtered runs the right dataset rows
+    Given the filter shows dataset rows 3 and 7
+    When I select both and run them
+    Then the run covers dataset rows 3 and 7
+
+  @integration
+  Scenario: Select all while filtered selects only the visible rows
+    Given the filter shows some of the rows
+    When I tick the header checkbox
+    Then only the visible rows are selected
+
+  @integration
+  Scenario: Rerun failed reruns only failed rows
+    Given a run with failed and passed rows
+    When I choose rerun failed
+    Then the run covers the failed rows only
+
+  @integration
+  Scenario: Rerun failed for one target uses the target-rows scope
+    Given a run with failed and passed rows
+    When I choose rerun failed from one target's menu
+    Then the run covers that target's failed rows only
+
+  @integration
+  Scenario: Rerun failed is hidden with no failures and disabled while running
+    Given a run with no failed rows
+    Then rerun failed is not offered
+    And while a run is going rerun failed is disabled
+
+  @integration
+  Scenario: Clearing the filter and sort restores dataset order
+    Given a filter and sort are active
+    When I clear them
+    Then every row shows in dataset order
+
+  @integration
+  Scenario: A filter with no matches shows an empty message with a clear action
+    Given a filter that matches no row
+    Then I see an empty message with a clear filter action
+
+  @integration
+  Scenario: The results filter is disabled before any run
+    Given a workbench that was never run
+    Then the results filter is disabled
+
+  @integration
+  Scenario: Switching dataset resets the filter
+    Given a failed filter is active
+    When I switch to another dataset
+    Then all rows show again
+
+  @integration
+  Scenario: Changing the filter does not change the persisted workbench state
+    Given a saved workbench state
+    When I change the filter and sort
+    Then the persisted workbench state is unchanged

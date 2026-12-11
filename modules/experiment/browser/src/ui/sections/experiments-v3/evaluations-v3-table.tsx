@@ -2,7 +2,12 @@ import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organiza
 import type { DatasetColumnType } from "@langwatch/dataset-contract";
 import { Box } from "@langwatch/design-system/primitives";
 import { isRowEmpty, isCellInExecution, toComparisonConfig } from "@langwatch/experiment-contract";
-import { createColumnHelper, getCoreRowModel, useReactTable } from "@tanstack/react-table";
+import {
+  createColumnHelper,
+  getCoreRowModel,
+  type Row,
+  useReactTable,
+} from "@tanstack/react-table";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -15,6 +20,11 @@ import { useDatasetSyncProps } from "../../../behavior/experiments-v3/use-datase
 import { useSyncPromptEditorMappings } from "../../../behavior/experiments-v3/use-evaluation-mappings.ts";
 import { useEvaluationsV3Store } from "../../../behavior/experiments-v3/use-evaluations-v3-store.ts";
 import { useOpenTargetEditor } from "../../../behavior/experiments-v3/use-open-target-editor.ts";
+import {
+  ResultsViewContext,
+  type ResultsViewApi,
+  useResultsView,
+} from "../../../behavior/experiments-v3/use-results-view.ts";
 import { useDatasetSelectionLoader } from "../../../behavior/experiments-v3/use-saved-dataset-loader.ts";
 import { useSyncWorkflowTargetFields } from "../../../behavior/experiments-v3/use-sync-workflow-target-fields.ts";
 import { useWorkbenchColumnSizing } from "../../../behavior/experiments-v3/use-workbench-column-sizing.ts";
@@ -45,6 +55,7 @@ import {
   savedDatasetUpdate,
 } from "../../../model/experiments-v3/workbench-dataset-edits.ts";
 import { VirtualizedTableBody } from "../../blocks/dataset/virtualized-table-body.tsx";
+import { ResultsViewEmpty } from "../../elements/experiments-v3/results-view-control.tsx";
 import { SelectionToolbar } from "../../elements/experiments-v3/selection-toolbar.tsx";
 import { TargetSuperHeader } from "../../elements/experiments-v3/target-super-header.tsx";
 import { DatasetSuperHeader } from "./dataset-super-header.tsx";
@@ -70,6 +81,52 @@ export const isComparisonConfigured = (e: EvaluatorConfig) => {
     isGoldenFieldSatisfied(comparison)
   );
 };
+
+/** The table rows to render: all of them, or the view's rows in its order. */
+const shownRowsOf = ({
+  isActive,
+  order,
+  coreRows,
+}: {
+  isActive: boolean;
+  order: number[];
+  coreRows: Row<TableRowData>[];
+}): Row<TableRowData>[] => (isActive ? order.flatMap((index) => coreRows[index] ?? []) : coreRows);
+
+/** The element's rendered height, kept current as it resizes. */
+const useMeasuredHeight = ({
+  ref,
+  initial,
+}: {
+  ref: React.RefObject<HTMLElement | null>;
+  initial: number;
+}): number => {
+  const [height, setHeight] = useState(initial);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => {
+      setHeight(element.getBoundingClientRect().height);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return height;
+};
+
+const useShownRows = ({
+  resultsView,
+  coreRows,
+}: {
+  resultsView: ResultsViewApi;
+  coreRows: Row<TableRowData>[];
+}): Row<TableRowData>[] =>
+  useMemo(
+    () => shownRowsOf({ isActive: resultsView.isActive, order: resultsView.visibleRows, coreRows }),
+    [resultsView.isActive, resultsView.visibleRows, coreRows],
+  );
 
 /**
  * One target's cell in one row: its output, evaluator chips, error (the engine's
@@ -417,6 +474,18 @@ export function EvaluationsV3Table({
     }
   }, [execute, selectedRows]);
 
+  // Filter, sort and rerun-failed state for the results; browser-only, never saved.
+  const resultsView = useResultsView({
+    targets,
+    evaluators,
+    results,
+    rowCount,
+    displayRowCount,
+    activeDatasetId,
+    execute,
+    isExecutionRunning,
+  });
+
   // Get columns from active dataset, filtering out hidden columns
   const allDatasetColumns = useMemo(() => activeDataset?.columns ?? [], [activeDataset?.columns]);
   const datasetColumns = useMemo(
@@ -429,6 +498,7 @@ export function EvaluationsV3Table({
     datasetColumns,
     targets,
     displayRowCount,
+    rowOrder: resultsView.keyboardRowOrder,
     editingCell: ui.editingCell,
     selectedCell: ui.selectedCell,
     setSelectedCell,
@@ -677,6 +747,11 @@ export function EvaluationsV3Table({
     meta: tableMeta,
   });
 
+  // Core rows keep their dataset index, so cells, edits and runs address the right row
+  // whatever the filter or sort shows.
+  const coreRows = table.getRowModel().rows;
+  const shownRows = useShownRows({ resultsView, coreRows });
+
   // Calculate colspan for super headers
   const datasetColSpan = 1 + datasetColumns.length;
   // +1 for the spacer column that's always present
@@ -688,18 +763,7 @@ export function EvaluationsV3Table({
   // border-collapse:separate table, leaving a gap through which body rows
   // bleed during vertical scroll.
   const superHeaderRowRef = useRef<HTMLTableRowElement>(null);
-  const [superHeaderHeight, setSuperHeaderHeight] = useState(51);
-  useLayoutEffect(() => {
-    const row = superHeaderRowRef.current;
-    if (!row) return;
-    const measure = () => {
-      setSuperHeaderHeight(row.getBoundingClientRect().height);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    return () => observer.disconnect();
-  }, []);
+  const superHeaderHeight = useMeasuredHeight({ ref: superHeaderRowRef, initial: 51 });
   const MENU_PLUS_PADDING = 56 + 16;
 
   return (
@@ -772,60 +836,69 @@ export function EvaluationsV3Table({
       }}
     >
       {/* Pairwise scoreboard moved into the column header — the top bar was
-          redundant with the column's mini-summary. CSV export + filter chips
-          will move into the column header's overflow menu in a follow-up. */}
-      <table ref={tableRef}>
-        <WorkbenchColGroup table={table} getColumnWidth={getColumnWidth} />
-        <thead>
-          <tr ref={superHeaderRowRef}>
-            <DatasetSuperHeader
-              colSpan={datasetColSpan}
-              activeDataset={activeDataset}
-              datasetHandlers={datasetHandlers}
-              isLoading={isLoadingExperiment}
-            />
-            <TargetSuperHeader
-              colSpan={targetsColSpan}
-              onAddClick={handleAddTarget}
-              showWarning={targets.length === 0}
-              isLoading={isLoadingExperiment}
-            />
-          </tr>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <tr key={headerGroup.id}>
-              {headerGroup.headers.map((header) => (
-                <WorkbenchHeaderCell
-                  key={header.id}
-                  header={header}
-                  highlightedTargetId={highlightedVariantTargetId}
-                  highlightOutcome={highlightedVariantOutcome}
-                  getColumnWidth={getColumnWidth}
-                  createResizeHandler={createResizeHandler}
-                  handleResizeDoubleClick={handleResizeDoubleClick}
-                  isColumnResizing={isColumnResizing}
-                />
-              ))}
-              <WorkbenchHeaderFiller hasTargets={targets.length > 0} onAddClick={handleAddTarget} />
+          redundant with the column's mini-summary. The results filter lives in the
+          targets' header row; CSV export is still a follow-up. */}
+      <ResultsViewContext.Provider value={resultsView}>
+        <table ref={tableRef}>
+          <WorkbenchColGroup table={table} getColumnWidth={getColumnWidth} />
+          <thead>
+            <tr ref={superHeaderRowRef}>
+              <DatasetSuperHeader
+                colSpan={datasetColSpan}
+                activeDataset={activeDataset}
+                datasetHandlers={datasetHandlers}
+                isLoading={isLoadingExperiment}
+              />
+              <TargetSuperHeader
+                colSpan={targetsColSpan}
+                onAddClick={handleAddTarget}
+                showWarning={targets.length === 0}
+                isLoading={isLoadingExperiment}
+              />
             </tr>
-          ))}
-        </thead>
-        <tbody>
-          <EvaluationsV3DatasetTableProvider>
-            <VirtualizedTableBody
-              rows={table.getRowModel().rows}
-              scrollContainer={scrollContainer}
-              columnCount={table.getAllColumns().length + 2}
-              selectedRows={selectedRows}
-              activeDatasetId={activeDatasetId}
-              isLoading={isLoadingExperiment || isLoadingDatasets}
-              shouldVirtualize={shouldVirtualize}
-              disableVirtualization={disableVirtualization}
-              displayRowCount={displayRowCount}
-              trailingSpacerWidth={DRAWER_WIDTH}
-            />
-          </EvaluationsV3DatasetTableProvider>
-        </tbody>
-      </table>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <tr key={headerGroup.id}>
+                {headerGroup.headers.map((header) => (
+                  <WorkbenchHeaderCell
+                    key={header.id}
+                    header={header}
+                    highlightedTargetId={highlightedVariantTargetId}
+                    highlightOutcome={highlightedVariantOutcome}
+                    getColumnWidth={getColumnWidth}
+                    createResizeHandler={createResizeHandler}
+                    handleResizeDoubleClick={handleResizeDoubleClick}
+                    isColumnResizing={isColumnResizing}
+                  />
+                ))}
+                <WorkbenchHeaderFiller
+                  hasTargets={targets.length > 0}
+                  onAddClick={handleAddTarget}
+                />
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            <EvaluationsV3DatasetTableProvider>
+              <VirtualizedTableBody
+                rows={shownRows}
+                emptyState={
+                  resultsView.isActive && shownRows.length === 0 ? (
+                    <ResultsViewEmpty columnCount={table.getAllColumns().length + 2} />
+                  ) : undefined
+                }
+                scrollContainer={scrollContainer}
+                columnCount={table.getAllColumns().length + 2}
+                selectedRows={selectedRows}
+                activeDatasetId={activeDatasetId}
+                isLoading={isLoadingExperiment || isLoadingDatasets}
+                shouldVirtualize={shouldVirtualize}
+                disableVirtualization={disableVirtualization}
+                trailingSpacerWidth={DRAWER_WIDTH}
+              />
+            </EvaluationsV3DatasetTableProvider>
+          </tbody>
+        </table>
+      </ResultsViewContext.Provider>
 
       <SelectionToolbar
         selectedCount={selectedRows.size}

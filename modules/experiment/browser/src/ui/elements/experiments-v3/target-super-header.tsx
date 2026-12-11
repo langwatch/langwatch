@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import React from "react";
 
 import { PulsingDot } from "./pulsing-dot.tsx";
+import { ResultsViewControl } from "./results-view-control.tsx";
 import { SuperHeader } from "./super-header.tsx";
 
 type TargetSuperHeaderProps = {
@@ -51,6 +52,7 @@ export const TargetSuperHeader = React.memo(function TargetSuperHeader({
           {showWarning && <PulsingDot />}
         </Button>
       )}
+      {!isLoading && <ResultsViewControl />}
     </SuperHeader>
   );
 });

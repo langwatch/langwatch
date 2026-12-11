@@ -22,7 +22,8 @@ type VirtualizedTableBodyProps<TData extends DatasetTableRowData> = {
   isLoading: boolean;
   shouldVirtualize: boolean;
   disableVirtualization: boolean;
-  displayRowCount: number;
+  /** Message row shown when there are no rows to render. */
+  emptyState?: React.ReactNode;
   /** Width of a trailing spacer column (e.g. room for an overlaying side
    *  drawer). When set, each row gets a filler cell too, and the host must
    *  declare matching filler + spacer entries in its colgroup/thead. */
@@ -42,7 +43,7 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
   isLoading,
   shouldVirtualize,
   disableVirtualization,
-  displayRowCount,
+  emptyState,
   trailingSpacerWidth,
 }: VirtualizedTableBodyProps<TData>) {
   // Stable callbacks for virtualizer
@@ -51,12 +52,14 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
 
   // Set up row virtualization (contained in this component to prevent parent re-renders)
   const rowVirtualizer = useVirtualizer({
-    count: displayRowCount,
+    count: rows.length,
     getScrollElement,
     estimateSize,
     overscan: 5, // Render 5 extra rows above/below viewport for smooth scrolling
     enabled: shouldVirtualize && !!scrollContainer,
   });
+
+  if (rows.length === 0 && emptyState) return <>{emptyState}</>;
 
   // Render all rows without virtualization when:
   // - Test mode (disableVirtualization prop)

@@ -1,0 +1,249 @@
+/**
+ * Which workbench rows to show once results are in: a pass/fail filter, scoped to a target
+ * or an evaluator, and a sort. Browser-only view state, worked out from the run results.
+ */
+import { parseEvaluationResult } from "@langwatch/evaluator-contract";
+import { toComparisonConfig } from "@langwatch/experiment-contract";
+
+import type { EvaluationResults, EvaluatorConfig, TargetConfig } from "./types.ts";
+import { isComparisonEvaluator } from "./types.ts";
+
+export type ResultsStatusFilter = "all" | "failed" | "passed";
+
+export type ResultsSort =
+  | { type: "dataset" }
+  | { type: "failures-first" }
+  | { type: "score"; evaluatorId: string; direction: "asc" | "desc" };
+
+export type ResultsView = {
+  status: ResultsStatusFilter;
+  targetId?: string;
+  evaluatorId?: string;
+  sort: ResultsSort;
+};
+
+export type RowVerdict = "failed" | "passed" | "neither";
+
+export const DEFAULT_RESULTS_VIEW: ResultsView = { status: "all", sort: { type: "dataset" } };
+
+type ResultsContext = {
+  targets: TargetConfig[];
+  evaluators: EvaluatorConfig[];
+  results: EvaluationResults;
+};
+
+type Scope = { targetId?: string; evaluatorId?: string };
+
+/** Whether the view hides rows or reorders them. */
+export const isResultsViewActive = (view: ResultsView): boolean =>
+  view.status !== "all" || view.sort.type !== "dataset";
+
+/** Whether any run produced something to filter on. */
+export const hasRunResults = ({ results }: { results: EvaluationResults }): boolean =>
+  [results.targetOutputs, results.errors, results.evaluatorResults].some(
+    (byTarget) => Object.keys(byTarget ?? {}).length > 0,
+  );
+
+/** The evaluators a pass/fail read can use: comparison judges give no pass or fail. */
+export const gradingEvaluators = ({
+  evaluators,
+}: {
+  evaluators: EvaluatorConfig[];
+}): EvaluatorConfig[] => evaluators.filter((evaluator) => !isComparisonEvaluator(evaluator));
+
+/** The result slots one target's row is graded on. */
+const resultKeysOf = ({
+  target,
+  evaluators,
+  evaluatorId,
+}: {
+  target: TargetConfig;
+  evaluators: EvaluatorConfig[];
+  evaluatorId?: string;
+}): string[] => {
+  const keys = gradingEvaluators({ evaluators }).map((evaluator) => evaluator.id);
+  if (target.type === "evaluator" && !toComparisonConfig(target)) keys.push(target.id);
+  return evaluatorId === undefined ? keys : keys.filter((key) => key === evaluatorId);
+};
+
+const targetsInScope = ({
+  targets,
+  targetId,
+}: {
+  targets: TargetConfig[];
+  targetId?: string;
+}): TargetConfig[] =>
+  targetId === undefined ? targets : targets.filter((target) => target.id === targetId);
+
+const verdictForTarget = ({
+  target,
+  rowIndex,
+  evaluators,
+  results,
+  evaluatorId,
+}: {
+  target: TargetConfig;
+  rowIndex: number;
+  evaluators: EvaluatorConfig[];
+  results: EvaluationResults;
+  evaluatorId?: string;
+}): RowVerdict => {
+  if (evaluatorId === undefined && results.errors[target.id]?.[rowIndex]) return "failed";
+  const statuses = resultKeysOf({ target, evaluators, evaluatorId }).map(
+    (key) => parseEvaluationResult(results.evaluatorResults[target.id]?.[key]?.[rowIndex]).status,
+  );
+  if (statuses.some((status) => status === "failed" || status === "error")) return "failed";
+  const settled = statuses.every((status) => status !== "pending" && status !== "running");
+  return settled && statuses.includes("passed") ? "passed" : "neither";
+};
+
+/**
+ * One row's verdict: failed when any evaluator failed or errored or a target errored, passed
+ * when something passed and nothing failed or is still open, otherwise neither.
+ */
+export const rowVerdict = ({
+  rowIndex,
+  targets,
+  evaluators,
+  results,
+  targetId,
+  evaluatorId,
+}: ResultsContext & { rowIndex: number } & Scope): RowVerdict => {
+  const verdicts = targetsInScope({ targets, targetId }).map((target) =>
+    verdictForTarget({ target, rowIndex, evaluators, results, evaluatorId }),
+  );
+  if (verdicts.includes("failed")) return "failed";
+  return verdicts.includes("passed") ? "passed" : "neither";
+};
+
+const rangeOf = (count: number): number[] => Array.from({ length: count }, (_, i) => i);
+
+/** How many of the dataset's real rows are failed and passed in this scope. */
+export const countRowsByVerdict = ({
+  rowCount,
+  ...context
+}: ResultsContext & { rowCount: number } & Scope): {
+  all: number;
+  failed: number;
+  passed: number;
+} => {
+  const counts = { all: rowCount, failed: 0, passed: 0 };
+  for (const rowIndex of rangeOf(rowCount)) {
+    const verdict = rowVerdict({ ...context, rowIndex });
+    if (verdict === "failed") counts.failed += 1;
+    if (verdict === "passed") counts.passed += 1;
+  }
+  return counts;
+};
+
+/** Every failed row in the whole dataset, whatever is shown. */
+export const failedRowIndices = ({
+  rowCount,
+  ...context
+}: ResultsContext & { rowCount: number } & Scope): number[] =>
+  rangeOf(rowCount).filter((rowIndex) => rowVerdict({ ...context, rowIndex }) === "failed");
+
+const scoreOfRow = ({
+  rowIndex,
+  evaluatorId,
+  targetId,
+  targets,
+  results,
+}: {
+  rowIndex: number;
+  evaluatorId: string;
+  targetId?: string;
+  targets: TargetConfig[];
+  results: EvaluationResults;
+}): number | undefined => {
+  const scores = targetsInScope({ targets, targetId })
+    .map(
+      (target) =>
+        parseEvaluationResult(results.evaluatorResults[target.id]?.[evaluatorId]?.[rowIndex]).score,
+    )
+    .filter((score): score is number => score !== undefined);
+  if (scores.length === 0) return undefined;
+  return scores.reduce((sum, score) => sum + score, 0) / scores.length;
+};
+
+const VERDICT_RANK: Record<RowVerdict, number> = { failed: 0, neither: 1, passed: 2 };
+
+/**
+ * The dataset indices to show, in display order. Without an active view this is every display
+ * row. With one it is the real rows only (the empty trailing row is hidden), filtered and sorted,
+ * with ties kept in dataset order.
+ */
+export const visibleRowIndices = ({
+  view,
+  rowCount,
+  displayRowCount,
+  ...context
+}: ResultsContext & {
+  view: ResultsView;
+  rowCount: number;
+  displayRowCount: number;
+}): number[] => {
+  if (!isResultsViewActive(view)) return rangeOf(displayRowCount);
+  const scope = { targetId: view.targetId, evaluatorId: view.evaluatorId };
+  const verdicts = new Map(
+    rangeOf(rowCount).map((rowIndex) => [rowIndex, rowVerdict({ ...context, ...scope, rowIndex })]),
+  );
+  const kept = rangeOf(rowCount).filter(
+    (rowIndex) => view.status === "all" || verdicts.get(rowIndex) === view.status,
+  );
+  return sortedRows({ view, kept, verdicts, context });
+};
+
+type SortInput = {
+  view: ResultsView;
+  kept: number[];
+  verdicts: Map<number, RowVerdict>;
+  context: ResultsContext;
+};
+
+/** The kept rows in the view's order; ties and unsorted views keep dataset order. */
+const sortedRows = ({ view, kept, verdicts, context }: SortInput): number[] => {
+  const { sort } = view;
+  if (sort.type === "failures-first") {
+    return kept.toSorted(
+      (a, b) => VERDICT_RANK[verdicts.get(a)!] - VERDICT_RANK[verdicts.get(b)!] || a - b,
+    );
+  }
+  if (sort.type !== "score") return kept;
+  const scores = new Map(
+    kept.map((rowIndex) => [
+      rowIndex,
+      scoreOfRow({ ...context, rowIndex, evaluatorId: sort.evaluatorId, targetId: view.targetId }),
+    ]),
+  );
+  const sign = sort.direction === "asc" ? 1 : -1;
+  return kept.toSorted((a, b) => {
+    const scoreA = scores.get(a);
+    const scoreB = scores.get(b);
+    if (scoreA === undefined || scoreB === undefined) {
+      return (scoreA === undefined ? 1 : 0) - (scoreB === undefined ? 1 : 0) || a - b;
+    }
+    return sign * (scoreA - scoreB) || a - b;
+  });
+};
+
+/** Falls back to all rows, unsorted, when the chosen target or evaluator is gone. */
+export const normaliseResultsView = ({
+  view,
+  targets,
+  evaluators,
+}: {
+  view: ResultsView;
+  targets: TargetConfig[];
+  evaluators: EvaluatorConfig[];
+}): ResultsView => {
+  const targetGone = view.targetId !== undefined && !targets.some((t) => t.id === view.targetId);
+  const knownKeys = new Set([
+    ...gradingEvaluators({ evaluators }).map((evaluator) => evaluator.id),
+    ...targets.filter((t) => t.type === "evaluator").map((t) => t.id),
+  ]);
+  const evaluatorGone = view.evaluatorId !== undefined && !knownKeys.has(view.evaluatorId);
+  const sortGone = view.sort.type === "score" && !knownKeys.has(view.sort.evaluatorId);
+  if (!targetGone && !evaluatorGone && !sortGone) return view;
+  return DEFAULT_RESULTS_VIEW;
+};

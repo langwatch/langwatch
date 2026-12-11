@@ -63,6 +63,7 @@ import type {
   TargetConfig,
 } from "../../../../model/experiments-v3/types.ts";
 import { isComparisonEvaluator } from "../../../../model/experiments-v3/types.ts";
+import { TargetResultsMenuItems } from "../../../elements/experiments-v3/results-view-control.tsx";
 import { ComparisonScoreboard } from "../../../elements/experiments-v3/TargetSection/comparison-scoreboard.tsx";
 import { VersionBadge } from "../../../elements/prompt/version-badge.tsx";
 import {
@@ -566,6 +567,7 @@ export const TargetHeader = memo(function TargetHeader({
             count={staleMappings.stale.length}
             onClear={staleMappings.clear}
           />
+          <TargetResultsMenuItems targetId={target.id} />
           <Menu.Separator />
           <Menu.Item value="remove" onClick={() => onRemove?.(target.id)}>
             <HStack gap={2} color="red.fg">
