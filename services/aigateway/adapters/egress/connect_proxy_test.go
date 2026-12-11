@@ -165,3 +165,45 @@ func TestConnectProxyCloseCancelsAPendingDial(t *testing.T) {
 		t.Fatal("Close waited on a dial the proxy no longer needs")
 	}
 }
+
+// tcpPair is two ends of one loopback TCP connection.
+func tcpPair(t *testing.T) (net.Conn, net.Conn) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, _ := ln.Accept()
+		accepted <- conn
+	}()
+	dialed, err := net.Dial("tcp", ln.Addr().String())
+	require.NoError(t, err)
+	other := <-accepted
+	require.NotNil(t, other)
+	t.Cleanup(func() { _ = dialed.Close(); _ = other.Close() })
+	return dialed, other
+}
+
+// A client that hangs up while the upstream stays silent must not hold the
+// tunnel open: Pipe closes both sides once either direction ends.
+func TestPipe_ReturnsWhenTheClientLeavesAndTheUpstreamStaysSilent(t *testing.T) {
+	clientPeer, clientSide := tcpPair(t)
+	upstreamSide, upstreamPeer := tcpPair(t)
+
+	done := make(chan struct{})
+	go func() {
+		Pipe(clientSide, clientSide, upstreamSide)
+		close(done)
+	}()
+
+	require.NoError(t, clientPeer.Close())
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Pipe kept the tunnel open after the client left")
+	}
+	_ = upstreamPeer.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, err := upstreamPeer.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, io.EOF, "the upstream connection is closed too")
+}

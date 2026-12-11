@@ -109,8 +109,13 @@ function buildProcessor() {
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       pool,
       nonces: VoiceNonceRegistryService.create({ nonces: MemoryVoiceNonceRepository.create() }),
+      judgeTraces: () => ({
+        pin: async () => ({ ok: true }),
+        read: async () => ({ status: 200, spans: [] }),
+      }),
     }),
     metrics: new SilentMetrics(),
+    batchStops: { isStopped: async () => false },
   });
 
   pool.connect(processor);

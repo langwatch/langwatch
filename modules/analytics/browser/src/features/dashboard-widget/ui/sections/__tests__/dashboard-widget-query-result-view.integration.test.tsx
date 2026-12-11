@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  * @see specs/lwql/slow-queries.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  *
  * The widget editor's query result shows the server's SLOW_QUERY note above the rows, in the
  * words the CLI and the REST API carry.
@@ -9,6 +10,7 @@ import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { OUTSIDE_DATA_FROM_ERROR } from "../../../../dashboards/model/board-data-from.ts";
 import type { QueryLastRun } from "../../../behavior/use-dashboard-widget-executor.ts";
 import { DashboardWidgetQueryResultView } from "../dashboard-widget-query-result-view.tsx";
 
@@ -59,5 +61,16 @@ describe("given a query run in the widget editor", () => {
 
       expect(screen.queryByTestId("slow-query-note")).toBeNull();
     });
+  });
+});
+
+describe("given a query run that names data outside the board's Data from", () => {
+  /** @scenario "A widget can narrow inside Data from, never reach past it" */
+  it("says so in words, with no error code", () => {
+    renderView({ ranAt: 0, error: OUTSIDE_DATA_FROM_ERROR });
+
+    expect(screen.getByText(OUTSIDE_DATA_FROM_ERROR.title)).toBeVisible();
+    expect(screen.getByText(OUTSIDE_DATA_FROM_ERROR.message)).toBeVisible();
+    expect(screen.queryByText(/dashboard_widget_outside_data_from/)).toBeNull();
   });
 });

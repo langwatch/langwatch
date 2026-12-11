@@ -4,6 +4,7 @@
  * what the query stores, else application. Only the sandboxed frame is stood in for, since jsdom
  * cannot run it.
  * @see modules/dashboard/specs/dashboards-v2.feature AC200
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import type { DashboardWidgetSource } from "@langwatch/analytics-contract/dashboard-widget-definition";
@@ -143,9 +144,15 @@ const READABLE_PROJECTS = [
  * One stored board with its widgets, and a query door that answers no rows; calls are kept.
  * `dashboardWidgets.update` stores the widget it is sent, as the server does.
  */
-function boardServer({ widgets = [WIDGET] }: { widgets?: readonly (typeof WIDGET)[] } = {}) {
+function boardServer({
+  widgets = [WIDGET],
+  dataFrom,
+}: {
+  widgets?: readonly (typeof WIDGET)[];
+  dataFrom?: { kind: "project"; projectId: string };
+} = {}) {
   const calls: UiProcedureCall[] = [];
-  const stored = { ...BOARD };
+  const stored = { ...BOARD, ...(dataFrom ? { dataFrom } : {}) };
   const storedWidgets = widgets.map((widget) => structuredClone(widget));
   const answer = (call: UiProcedureCall): Promise<unknown> => {
     calls.push(call);
@@ -330,14 +337,19 @@ function openBoard({
   permissions = MEMBER,
   widgets,
   query = {},
+  dataFrom,
 }: {
   isPersonal?: boolean;
   permissions?: readonly string[];
   widgets?: readonly (typeof WIDGET)[];
   /** The board's address, such as its range and grain. */
   query?: Readonly<Record<string, string>>;
+  dataFrom?: { kind: "project"; projectId: string };
 } = {}) {
-  const server = boardServer(widgets ? { widgets } : {});
+  const server = boardServer({
+    ...(widgets ? { widgets } : {}),
+    ...(dataFrom ? { dataFrom } : {}),
+  });
   const host = new AddressedHost({
     flags: FLAGS,
     permissions,
@@ -802,6 +814,19 @@ describe("given a member who reads Alpha and Beta and not Gamma", () => {
     await user.click(within(projectsRow(drawer)).getByRole("button", { name: /Add project/ }));
     const again = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
     expect(again).toEqual(["Test Project", "Alpha"]);
+  });
+
+  /** @scenario "A widget can narrow inside Data from, never reach past it" */
+  it("names the board's Data from, not the project in view, while none is picked", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    openBoard({ dataFrom: { kind: "project", projectId: "proj-a" } });
+    await screen.findByTestId("sandboxed-frame");
+    const drawer = await openEditor(user);
+
+    await vi.waitFor(() =>
+      expect(projectsRow(drawer).textContent).toContain("Alpha (the board's Data from)"),
+    );
+    expect(projectsRow(drawer).textContent).not.toContain("Test Project");
   });
 
   /** @scenario "AC208b Project: an editor sees the hidden project as a count and removes it by position" */

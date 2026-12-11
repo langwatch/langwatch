@@ -157,6 +157,7 @@ describe("SignUpScreeningService score and decision model", () => {
       expect(w.sent[0]).toMatchObject({
         promptHandle: "screening/account-question",
         promptVersion: 2,
+        mode: "watch",
       });
       expect(JSON.stringify(w.sent[0])).not.toContain("real person");
     });

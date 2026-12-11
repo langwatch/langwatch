@@ -6,9 +6,6 @@
 
 import { createHash } from "node:crypto";
 
-import { batchCharactersOf } from "../rules/pii-redaction-model.rules.ts";
-import { isAnsweredAsAlone } from "../rules/pii-redaction-split.rules.ts";
-
 /** Shorter texts are cheap to send again; only long ones are worth holding. */
 export const PII_REDACTION_REPEAT_MIN_CHARACTERS = 2_000;
 const REPEAT_TTL_MS = 10 * 60_000;
@@ -68,8 +65,9 @@ export class PiiRedactionRepeatsService {
   }
 
   /**
-   * Holds the long texts of a sent batch whose answer is the one each gets alone; `cleared`
-   * must answer every text, in order.
+   * Holds the long texts of a sent batch; `cleared` must answer every text, in order. Each answer
+   * is the one its text gets alone: one call, a text sent whole in a split call, or a text over
+   * 8,000 cut the same way alone (ADR-207 decisions 3 and 14).
    */
   remember({
     scope,
@@ -81,9 +79,8 @@ export class PiiRedactionRepeatsService {
     cleared: readonly (string | null)[];
   }): void {
     if (cleared.length !== texts.length) return;
-    const batchCharacters = batchCharactersOf(texts);
     texts.forEach((text, index) => {
-      if (!isHeld(text) || !isAnsweredAsAlone({ text, batchCharacters })) return;
+      if (!isHeld(text)) return;
       const key = keyOf({ scope, text, index });
       this.#drop(key);
       this.#hold({

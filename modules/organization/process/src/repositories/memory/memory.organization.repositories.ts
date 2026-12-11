@@ -24,6 +24,7 @@ import { MemorySeatApprovalPaymentRepository } from "./memory.seat-approval-paym
 import { MemorySeatHoldRepository } from "./memory.seat-hold.repository.ts";
 import { MemorySeatRequestRepository } from "./memory.seat-request.repository.ts";
 import { MemorySignUpAttemptRepository } from "./memory.sign-up-attempt.repository.ts";
+import { MemorySignUpCardRepository } from "./memory.sign-up-card.repository.ts";
 import { MemorySignUpPolicyRepository } from "./memory.sign-up-policy.repository.ts";
 import { MemorySignUpReviewRepository } from "./memory.sign-up-review.repository.ts";
 import { MemoryTeamRepository } from "./memory.team.repository.ts";
@@ -55,6 +56,7 @@ export function memoryOrganizationRepositories({
     signUpPolicy: MemorySignUpPolicyRepository.create({ memory }),
     bannedEmailDomains: MemoryBannedEmailDomainRepository.create(),
     signUpAttempts: MemorySignUpAttemptRepository.create(),
+    signUpCards: MemorySignUpCardRepository.create(),
     signUpReviews: MemorySignUpReviewRepository.create(),
     plusAddressDomains: MemoryPlusAddressDomainRepository.create(),
     plusAddressDecisionClaims: MemoryPlusAddressDecisionClaimRepository.create(),
