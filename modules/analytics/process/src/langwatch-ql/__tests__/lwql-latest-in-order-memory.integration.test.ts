@@ -119,6 +119,19 @@ const LABELS = Object.keys(READS) as ReadLabel[];
 const TRACE_READS = LABELS.filter((label) => !label.startsWith("coding_session_events"));
 const CODING_READS = LABELS.filter((label) => label.startsWith("coding_session_events"));
 
+/**
+ * Each one-day question on traces as shipped, against a read of it that the
+ * history does not cost.
+ */
+const COMPARISONS: readonly { shipped: ReadLabel; against: ReadLabel }[] = [
+  { shipped: "traces (LIMIT 1 BY), scalar", against: "traces (FINAL), scalar" },
+  { shipped: "traces (LIMIT 1 BY), attribute", against: "traces (FINAL), attribute" },
+  { shipped: "traces (LIMIT 1 BY), scalar", against: "trace_metrics, scalar" },
+];
+
+const medianRowsRead = (runs: readonly Run[]): number =>
+  runs.map((run) => run.rowsRead).toSorted((a, b) => a - b)[Math.floor(runs.length / 2)] ?? 0;
+
 const sortedBy = (key: string, rows: readonly Row[]) =>
   rows.toSorted((a, b) => String(a[key]).localeCompare(String(b[key])));
 
@@ -221,7 +234,7 @@ describe("given a project with six months of traces and coding-agent events, eac
   }, 120_000);
 
   describe("when one day of traces is read as provisioned, with FINAL and from trace_metrics", () => {
-    /** @scenario "Small reads on latest-in-order views cost more than FINAL or trace_metrics over a long history" */
+    /** @scenario "Small reads on traces as provisioned, with FINAL and on trace_metrics are measured over a long history" */
     it.each(TRACE_READS)(
       "%s returns the latest version of each recent trace",
       async (label) => {
@@ -233,33 +246,33 @@ describe("given a project with six months of traces and coding-agent events, eac
       CASE_TIMEOUT_MS,
     );
 
-    /** @scenario "Small reads on latest-in-order views cost more than FINAL or trace_metrics over a long history" */
-    it.each(["scalar", "attribute"] as const)(
-      "peaks lower with FINAL than with LIMIT 1 BY on the %s read, median of three",
-      async (question) => {
-        const latest = await measured(`traces (LIMIT 1 BY), ${question}`);
-        const final = await measured(`traces (FINAL), ${question}`);
-        expect(
-          median(final.runs),
-          `FINAL ${described(final.runs)} against LIMIT 1 BY ${described(latest.runs)}`,
-        ).toBeLessThan(median(latest.runs));
+    /** @scenario "Small reads on traces as provisioned, with FINAL and on trace_metrics are measured over a long history" */
+    it.each(COMPARISONS)(
+      "answers both $shipped and $against within the cap, so comparing them measures something",
+      async ({ shipped, against }) => {
+        expectAnswered({ runs: (await measured(shipped)).runs, context: shipped });
+        expectAnswered({ runs: (await measured(against)).runs, context: against });
       },
       CASE_TIMEOUT_MS,
     );
 
-    /** @scenario "Small reads on latest-in-order views cost more than FINAL or trace_metrics over a long history" */
-    it(
-      "peaks lower on trace_metrics than on traces with LIMIT 1 BY, median of three",
-      async () => {
-        const latest = await measured("traces (LIMIT 1 BY), scalar");
-        const metrics = await measured("trace_metrics, scalar");
-        expect(
-          median(metrics.runs),
-          `trace_metrics ${described(metrics.runs)} against LIMIT 1 BY ${described(latest.runs)}`,
-        ).toBeLessThan(median(latest.runs));
-      },
-      CASE_TIMEOUT_MS,
-    );
+    // langwatch/langwatch#10227 AC1, failing today: the fix flips `it.fails` to `it`. `it.fails`
+    // passes on any throw, so the answered guard lives in the plain test above. A loop, not
+    // `it.fails.each`: the feature-parity binder accepts one member after `it`.
+    for (const { shipped, against } of COMPARISONS) {
+      /** @scenario "A small read on traces as provisioned costs no more than FINAL or trace_metrics over a long history" */
+      it.fails(
+        `reads no more rows and peaks no higher on ${shipped} than on ${against}, median of three`,
+        async () => {
+          const asShipped = (await measured(shipped)).runs;
+          const baseline = (await measured(against)).runs;
+          const context = `${shipped} ${described(asShipped)} against ${against} ${described(baseline)}`;
+          expect(medianRowsRead(asShipped), context).toBeLessThanOrEqual(medianRowsRead(baseline));
+          expect(median(asShipped), context).toBeLessThanOrEqual(median(baseline));
+        },
+        CASE_TIMEOUT_MS,
+      );
+    }
   });
 
   describe("when one day of coding_session_events is read", () => {
