@@ -42,8 +42,8 @@ function statusOf({ value, watch, act, higherIsWorse = true }) {
 
 /** One comparison line in plain words: "Up 12% from 1,075 last period". */
 function versus({ now, before, label = "last period", format = fmt }) {
-  if (before === null) return `No data ${label} to compare with`;
-  if (now === null) return `No data this period (${format(before)} ${label})`;
+  if (before == null) return `No data ${label} to compare with`;
+  if (now == null) return `No data this period (${format(before)} ${label})`;
   if (now === before) return `Same as ${label} (${format(before)})`;
   const word = now > before ? "Up" : "Down";
   const change = before === 0 ? "" : ` ${Math.round((100 * Math.abs(now - before)) / before)}%`;
@@ -191,7 +191,7 @@ function Spark({ data, series, refY, refLabel, domain, xKey = "label" }) {
             border: `1px solid ${C("border-card")}`,
             fontSize: 11,
           }}
-          labelFormatter={(_, p) => (p && p[0] && p[0].payload.label) || ""}
+          labelFormatter={(l) => (l === null || l === undefined ? "" : String(l))}
           formatter={(v, name) => [v === null ? "–" : v, name]}
         />
         {refY === null || refY === undefined ? null : (

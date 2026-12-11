@@ -169,6 +169,14 @@ describe("the dashboard-widgets kit", () => {
         "No data this period (100 last period)",
       );
     });
+
+    it("says there is no data this period rather than NaN when now is undefined", () => {
+      // wrong-typed input: widget code can pass undefined when a row is missing
+      const result = loadKit().kit.versus({ now: undefined as unknown as null, before: 100 });
+
+      expect(result.startsWith("No data this period")).toBe(true);
+      expect(result).not.toContain("NaN");
+    });
   });
 
   describe("when gate checks query state", () => {
