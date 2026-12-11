@@ -5,6 +5,7 @@ import {
   batchCharactersOf,
   batchSizeOf,
   MODEL_CALL_RULES,
+  PII_REDACTION_MODEL_TIMEOUT_MS,
   SINGLE_CALL_RULES,
   SPLIT_RUN_RULES,
   piiRedactionModelTargetOf,
@@ -72,10 +73,17 @@ describe("MODEL_CALL_RULES", () => {
   /** @scenario "A guardrail is answered while every slot of trace redaction is taken" */
   it("holds every per-context rule: a single call unlimited, pieces with slots and eight failures", () => {
     expect(MODEL_CALL_RULES).toEqual({
-      single: { slots: null, failuresToOpen: 1, throttleCounts: false, coolDownMs: 120_000 },
+      single: { slots: null, failuresToOpen: 3, throttleCounts: false, coolDownMs: 60_000 },
       split: { slots: 8, failuresToOpen: 8, throttleCounts: true, coolDownMs: 60_000 },
       check: { slots: 40, failuresToOpen: 8, throttleCounts: false, coolDownMs: 60_000 },
     });
+  });
+
+  /** @scenario "A model that times out three times in a row is skipped for a minute" */
+  it("keeps every breaker open longer than its probe's time cap", () => {
+    for (const rules of Object.values(MODEL_CALL_RULES)) {
+      expect(rules.coolDownMs).toBeGreaterThan(PII_REDACTION_MODEL_TIMEOUT_MS);
+    }
   });
 });
 

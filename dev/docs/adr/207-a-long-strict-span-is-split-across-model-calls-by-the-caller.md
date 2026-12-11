@@ -161,7 +161,7 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     long, are columns of `MODEL_CALL_RULES`. The split breaker opens after **8 split calls in a
     row** timed out or were throttled (v7), as many as a process runs at once, so one slow call or
     one throttle no longer stops every long span. Any answer starts the count again. It stays open
-    for **1 minute (v9)**, whatever opened it, against 2 minutes for the single-call breaker; a call
+    for **1 minute (v9)**, whatever opened it, as the single-call breaker does since v11; a call
     already in flight when it opened does not prolong it. A cool-down must be longer than a call's
     50 s cap, or a second probe could start beside the first. **A redaction span waits for the next
     probe** within its deadline, holding no slot, instead of falling back: when the cool-down ends
@@ -170,8 +170,9 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     check does not wait: it fails as `breaker_open`, as before, so a guardrail waits no longer than
     it did. **A throttle still counts towards the split breaker (v9)**, and a throttled probe starts
     another minute: the pause is what leaves room for short batches while the model is full (see
-    "The split breaker at the cap"). **The single-call breaker opens on one timeout and never on a
-    throttle (v9)**, for redaction batches and evaluator checks. A throttle comes back at once and
+    "The split breaker at the cap"). **The single-call breaker opens on three timeouts in a row
+    (v11; one before) and never on a throttle (v9)**, for redaction batches and evaluator checks,
+    for 1 minute (v11; 2 minutes before). A throttle comes back at once and
     says the model is full, not down. **The pieces of evaluator checks have a third breaker (v10)**
     with the split breaker's numbers, so long spans and checks do not stop each other. Only
     timeouts open it: a check's caller is waiting, so it stops for a model that is down and not for
@@ -181,8 +182,11 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     answers in time nor that it does not. The try after a cool-down is given back, so the next call
     is the probe with no new cool-down; the throttled batch asks again only after its wait, so it
     cannot loop. The retry of the timeout that opened the breaker stays that cool-down's probe
-    through its waits: its answer closes the breaker, and the 2 minutes still count from the
-    timeout, after which any call may try. Rejected: giving that one to the next call too (it would
+    through its waits: its answer closes the breaker, and the cool-down still counts from the
+    timeout, after which any call may try, unless that retry is being sent again: each send holds
+    off other tries for one cool-down from its start (v11), longer than its 50 s cap, so a send
+    late in the cool-down never runs beside the next probe. Rejected: giving that one to the next
+    call too (it would
     end the cool-down a timeout opened); counting a throttled probe as failed (each would add 2
     minutes).
     Rejected: one shared breaker (a long span's throttle would push short spans, which work today,
@@ -202,11 +206,14 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     when none was sent, and `pii_redaction_model_repeats_held` counts every held text.
     Rejected: a shared Redis cache (cross-process state for a ten-minute saving; masked text
     leaves the process); pricing only what is sent (a retry would bill twice).
-15. **Retries.** A **single call** that times out or is refused is tried once more
-    (v6) with a fresh 50 s budget. Never after `too_long`, `unplaceable` or `breaker_open`, nor
-    after the probe that follows a cool-down. When the failure opened the breaker, the retry is that
-    window's probe, so its answer closes it again. A timeout that finds the breaker
-    already open is not retried: calls failing together send one retry, not one each.
+15. **Retries.** A **single call** that is refused, or whose timeout opens the breaker, is tried
+    once more (v6) with a fresh 50 s budget. Never after `too_long`, `unplaceable` or
+    `breaker_open`, nor after the probe that follows a cool-down. The retry of the timeout that
+    opened the breaker is that window's probe, so its answer closes it again. A timeout that leaves
+    the breaker closed (the first or second in a row, v11) is not retried: the aborted call may
+    still run on the model, a retry right after a cold start would likely meet another, and an
+    answer between timeouts would let every timeout send one. A timeout that finds the breaker
+    already open is not retried either: calls failing together send one retry, not one each.
     A **throttled single call of a redaction batch waits and is sent again (v9)**: 1 to 2 s, then
     doubling up to 15 to 30 s (jittered, holding no slot or connection), until it is answered or
     its waits add up to 2 minutes, the last one cut to what is left. Then it falls back as
@@ -228,7 +235,8 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     span), `retry` (each call sent again) and `retry_succeeded` (once per batch or piece answered
     by one). The usage line's `durationMs` includes the waits; spend uses the answered call's
     own. Each Presidio request has its own 60 s. A batch of 400,000 characters or less is one
-    request, so a single-call batch reaches Google DLP after 160 s at most, plus the 2 minutes it
+    request, so a single-call batch reaches Google DLP after 160 s at most (110 s unless its
+    timeout opened the breaker, v11), plus the 2 minutes it
     may wait when throttled and the time of each refused call, which those 2 minutes do not count.
     A longer one is read in requests one after another (four or five for
     1,000,000 characters) and leaves for DLP at the first that fails, so a split span reaches it
@@ -375,7 +383,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 | `PII_EVALUATION_PIECE_CHARACTERS`          | 1,000                                                                                                                                                                                                                                                                                                                                                                                                    | most characters in one call of an evaluator check (ADR-213) |
 | piece overlap                              | 200                                                                                                                                                                                                                                                                                                                                                                                                      | characters a piece repeats from the previous one            |
 | aborted call slot hold                     | 60,000 ms from start                                                                                                                                                                                                                                                                                                                                                                                     | the model's 55 s deadline + 5 s stop grace                  |
-| `MODEL_CALL_RULES`                         | `single`: 50 s a call, unlimited, 1 timeout opens its breaker for 2 minutes; `split`: 50 s a call, 8 slots per process, queued, 8 timeouts or throttles in a row open its breaker for 1 minute; `check`: as `split`, with 40 slots, and throttles do not count                                                                                                                                           | the time, slots and breaker of each context, in one table   |
+| `MODEL_CALL_RULES`                         | `single`: 50 s a call, unlimited, 3 timeouts in a row open its breaker for 1 minute (v11); `split`: 50 s a call, 8 slots per process, queued, 8 timeouts or throttles in a row open its breaker for 1 minute; `check`: as `split`, with 40 slots, and throttles do not count                                                                                                                             | the time, slots and breaker of each context, in one table   |
 
 ## Invariants
 
@@ -532,6 +540,15 @@ through the outage and 5 minutes after it, 8 seeds each:
   context of their own, `check`, and are 1,000 characters long (decisions 9 and 11, ADR-213). A throttled
   check waits for room until its caller's deadline, and throttles do not open the checks' breaker
   (decisions 11 and 15). Redaction is unchanged.
+- v11, 2026-12-08: the single-call breaker opened on one timeout for 2 minutes, so one cold start
+  of the model Lambda (about 70 s, over the 50 s cap) sent every organization's short batches on
+  that process to Presidio for 2 minutes. It now opens after 3 timeouts in a row, as the split and
+  check breakers count theirs, and stays open for 1 minute: the shortest round value longer than
+  the 50 s cap of its probe (decision 11). A timeout below the count is not retried and its batch
+  or check falls back as `timeout`, as before; the one that opens it is still retried as its probe
+  (decision 15). So a batch that is not throttled reaches Google DLP after 110 s, or 160 s when its
+  timeout opened the breaker. A refusal in time between timeouts starts the count again, and the
+  retry's send after throttle waits holds off the next probe until it ends (decision 11).
 - v12, 2026-12-08: a local load test found an agent's system prompt of 4,000 to 8,000 characters,
   repeated on every span as its own attribute and in the message list, sent to the model on every
   split span: it was cut there, and a cut answer differs from the one it gets alone, so decision

@@ -76,9 +76,10 @@ organization.
   be loaded stay on Presidio exactly as today, without reading the flag. The request's own level
   is not enough on its own: both of those send `STRICT` batches too.
 
-- **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`) and tried
-  once more, then the batch goes to Presidio, where each request gets its own 60 s. So a batch of
-  8,000 characters or less that is not throttled reaches Google DLP after 160 s at most. When the
+- **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`), then the
+  batch goes to Presidio, where each request gets its own 60 s; only the timeout that opens the
+  breaker (below) is tried once more first. So a batch of 8,000 characters or less that is not
+  throttled reaches Google DLP after 110 s, or 160 s when it was retried. When the
   model is full (below), up to 2 minutes of waits are added, plus the time of each refused call,
   which the 2 minutes do not count. A longer one that splits has its own deadline (below).
   The abort cancels the invoke request; the function itself may run on until its own timeout.
@@ -152,15 +153,20 @@ organization.
   batch waits the same way (`SPLIT_RUN_RULES`), until it is answered or the batch's 15 minutes end.
   An evaluator check, or a piece of one, waits 250 to 500 ms, doubling up to 4 to 8 s, until it is
   answered or its caller's deadline passes; then the check fails as `timeout`.
-- **Cool-down after a timeout.** When a batch's single model call times out, the process skips the
-  model for 2 minutes (`MODEL_CALL_RULES`): every routed batch goes straight
-  to Presidio, logged and counted as `breaker_open`. Then one batch tries the model while the
-  others still skip it; if it answers, the model is used again, if it times out, another cool-down
-  starts, and if it is throttled, the next batch tries instead. A refusal or a bad answer does not
-  start one: the model answered in time. The breaker is in memory and per process, not per
-  organization: the model is one deployment for every organization, so a slow model costs each
-  worker at most one 50 s wait per cool-down, not one per organization. Batches already in flight
-  when it opens still run to their own time cap.
+- **Cool-down after timeouts.** When single model calls time out three times in a row, with no
+  answer between them (a refusal in time counts as one), the process skips the model for 1 minute (`MODEL_CALL_RULES`), longer than
+  the 50 s cap of the one try that follows. One slow call, such as a cold start of the model, does
+  not open it: a timeout before the third goes to Presidio as `timeout` without a retry, since the
+  aborted call may still run on the model. The third is retried as the breaker's probe, and no
+  other batch tries the model while that retry is sent, even after throttle waits. While it
+  is open, every routed batch goes straight to Presidio, logged and counted as `breaker_open`. Then
+  one batch tries the model while the others still skip it; if it answers, the model is used
+  again, if it times out, another cool-down starts, and if it is throttled, the next batch tries
+  instead. A refusal or a bad answer does not start one: the model answered in time. The breaker
+  is in memory and per process, not per organization: the model is one deployment for every
+  organization, so a slow model costs each worker three 50 s timeouts to open the breaker and one
+  50 s try per cool-down, not that many per organization. Batches already in flight when it opens
+  still run to their own time cap.
   Over HTTP (`PII_REDACTION_MODEL_ENDPOINT`) a throttle cannot be told from other refusals, so it
   gets their one retry and no wait.
   Split calls have a breaker of their own, opened only by eight timeouts or throttles in a row, for 1 minute. A
