@@ -13,6 +13,7 @@ import {
 } from "@langwatch/eventing";
 
 import type { GatewayModule } from "../app/gateway.app.ts";
+import type { GatewayErasedSpendService } from "../features/spend/services/gateway-erased-spend.service.ts";
 import { GatewaySpendEventsRepository } from "../repositories/gateway-spend-events.repository.ts";
 import type { GatewayRepositories } from "../repositories/gateway.repositories.ts";
 import {
@@ -41,8 +42,8 @@ import { GatewaySpendFoldProjection, type GatewaySpendState } from "./gateway-sp
 /** gateway_spend, registered by the module that owns it, with its debit and settlement managers. */
 export const gatewaySpendEventing = defineEventingModule({
   pipeline: GATEWAY_SPEND_PIPELINE_NAME,
-  build: ({ app, participation }: EventingSetup<GatewayRepositories, GatewayModule>) =>
-    app.spendPipeline({ participation }),
+  build: ({ app, participation, eventStore }: EventingSetup<GatewayRepositories, GatewayModule>) =>
+    app.spendPipeline({ participation, eventStore }),
   connect: ({ app, commands }) => app.connectSpend(commands),
 });
 
@@ -66,6 +67,8 @@ interface EventingGatewaySpendAdapterOptions {
   cacheStore?: (
     inner: FoldProjectionStore<GatewaySpendState>,
   ) => FoldProjectionStore<GatewaySpendState>;
+  /** Clears the caller of erased traces; absent in a process that only sends commands. */
+  erasedSpend?: GatewayErasedSpendService;
   /** The gateway's budget debits (`gatewayDebits`); absent without the
    *  ClickHouse spend path (the ledger is the only spend store). */
   gatewayDebits?: GatewaySpendProcessManagerMount;
@@ -91,7 +94,7 @@ export class EventingGatewaySpendAdapter {
   private constructor(private readonly options: EventingGatewaySpendAdapterOptions) {}
 
   private foldStore(): FoldProjectionStore<GatewaySpendState> {
-    const inner = GatewaySpendStore.create(this.options.spendEvents);
+    const inner = GatewaySpendStore.create(this.options.spendEvents, this.options.erasedSpend);
     return this.options.cacheStore ? this.options.cacheStore(inner) : inner;
   }
 
@@ -100,6 +103,7 @@ export class EventingGatewaySpendAdapter {
     Record<string, Projection>,
     RegisteredCommand
   > {
+    const { erasedSpend } = this.options;
     let pipeline = definePipeline({
       name: GATEWAY_SPEND_PIPELINE_NAME,
       aggregate: defineAggregate({
@@ -113,10 +117,26 @@ export class EventingGatewaySpendAdapter {
         gatewaySpendSettledEventSchema,
       ])
       .withClickHouseFoldProjection(GatewaySpendFoldProjection.create({ store: this.foldStore() }))
-      .withCommand("admitSpend", AdmitSpendCommand)
-      .withCommand("confirmSpend", ConfirmSpendCommand)
-      .withCommand("failSpend", FailSpendCommand)
-      .withCommand("settleSpend", SettleSpendCommand);
+      .withCommandInstance({
+        name: "admitSpend",
+        handlerClass: AdmitSpendCommand,
+        instance: new AdmitSpendCommand(erasedSpend),
+      })
+      .withCommandInstance({
+        name: "confirmSpend",
+        handlerClass: ConfirmSpendCommand,
+        instance: new ConfirmSpendCommand(erasedSpend),
+      })
+      .withCommandInstance({
+        name: "failSpend",
+        handlerClass: FailSpendCommand,
+        instance: new FailSpendCommand(erasedSpend),
+      })
+      .withCommandInstance({
+        name: "settleSpend",
+        handlerClass: SettleSpendCommand,
+        instance: new SettleSpendCommand(erasedSpend),
+      });
     if (this.options.gatewayDebits) {
       pipeline = pipeline.withProcessManager(
         this.options.gatewayDebits.name,
@@ -170,6 +190,18 @@ class ProducerOnlyGatewaySpendEvents extends GatewaySpendEventsRepository {
     return Promise.reject(producerOnly(this.processName, "read a spend row for the fold"));
   }
 
+  findRequestIdsOfTraces(): Promise<never> {
+    return Promise.reject(producerOnly(this.processName, "find the spend rows of traces"));
+  }
+
+  findRequestIdsHoldingCallerData(): Promise<never> {
+    return Promise.reject(producerOnly(this.processName, "find spend rows to erase"));
+  }
+
+  clearCallerData(): Promise<never> {
+    return Promise.reject(producerOnly(this.processName, "erase caller data from spend rows"));
+  }
+
   readSpendEventsPage(): Promise<never> {
     return Promise.reject(producerOnly(this.processName, "page the spend ledger"));
   }
@@ -213,6 +245,10 @@ class ProducerOnlyGatewaySpendEvents extends GatewaySpendEventsRepository {
   countUsage(): Promise<never> {
     return Promise.reject(producerOnly(this.processName, "count the spend ledger"));
   }
+
+  findDailyKeySpend(): Promise<never> {
+    return Promise.reject(producerOnly(this.processName, "count the spend ledger"));
+  }
 }
 
 /** The gateway-spend pipeline for a process that only sends commands. */
@@ -239,17 +275,25 @@ export class GatewaySpendProducerAdapter {
   }
 }
 
+type ErasedSpendStates = Pick<GatewayErasedSpendService, "statesWithoutErasedCaller">;
+
 /**
  * FoldProjectionStore adapter for the gateway spend fold. `gateway_spend` round-trips the
  * WHOLE working state, so `get` decodes the last committed row; a version-stamped miss needs
  * `refoldOnStoreMiss` reintroduced, or it overwrites partial state from init().
  */
 export class GatewaySpendStore implements FoldProjectionStore<GatewaySpendState> {
-  static create(repo: GatewaySpendEventsRepository): GatewaySpendStore {
-    return new GatewaySpendStore(repo);
+  static create(
+    repo: GatewaySpendEventsRepository,
+    erasedSpend?: ErasedSpendStates,
+  ): GatewaySpendStore {
+    return new GatewaySpendStore(repo, erasedSpend);
   }
 
-  private constructor(private readonly repo: GatewaySpendEventsRepository) {}
+  private constructor(
+    private readonly repo: GatewaySpendEventsRepository,
+    private readonly erasedSpend: ErasedSpendStates | undefined,
+  ) {}
 
   async get(
     aggregateId: string,
@@ -262,14 +306,13 @@ export class GatewaySpendStore implements FoldProjectionStore<GatewaySpendState>
     return folded === null ? { kind: "empty" } : { kind: "folded", state: folded };
   }
 
-  async store(state: GatewaySpendState, context: ProjectionStoreContext): Promise<void> {
-    await this.repo.upsertFromFold([
-      {
-        tenantId: String(context.tenantId),
-        gatewayRequestId: String(context.aggregateId),
-        state,
-      },
-    ]);
+  /** Answers the state as stored, so the cache in front never keeps an erased caller. */
+  async store(
+    state: GatewaySpendState,
+    context: ProjectionStoreContext,
+  ): Promise<GatewaySpendState> {
+    const [stored = state] = await this.#storeAll([{ state, context }]);
+    return stored;
   }
 
   async storeBatch(
@@ -278,13 +321,20 @@ export class GatewaySpendStore implements FoldProjectionStore<GatewaySpendState>
       context: ProjectionStoreContext;
     }[],
   ): Promise<void> {
-    if (entries.length === 0) return;
-    await this.repo.upsertFromFold(
-      entries.map(({ state, context }) => ({
-        tenantId: String(context.tenantId),
-        gatewayRequestId: String(context.aggregateId),
-        state,
-      })),
-    );
+    if (entries.length > 0) await this.#storeAll(entries);
+  }
+
+  async #storeAll(
+    entries: readonly { state: GatewaySpendState; context: ProjectionStoreContext }[],
+  ): Promise<readonly GatewaySpendState[]> {
+    const rows = entries.map(({ state, context }) => ({
+      tenantId: String(context.tenantId),
+      gatewayRequestId: String(context.aggregateId),
+      state,
+    }));
+    const states = await this.erasedSpend?.statesWithoutErasedCaller(rows);
+    const stored = rows.map((row, index) => ({ ...row, state: states?.[index] ?? row.state }));
+    await this.repo.upsertFromFold(stored);
+    return stored.map(({ state }) => state);
   }
 }

@@ -6,12 +6,17 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import { ChevronRight, Clock, Zap } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 
+import { PASS_RATE_AMBER_COLOR } from "../../../../model/pass-rate-amber.ts";
 import { formatCost, formatLatency } from "../../../../model/suite/formatters.ts";
-import type { RunGroupSummary } from "../../../../model/suite/run-history-transforms.ts";
+import {
+  type RunGroupSummary,
+  runOutcome,
+  STOPPED_RUN_LABEL,
+} from "../../../../model/suite/run-history-transforms.ts";
 
 function getPassRateGradientColor(passRate: number | null): string {
   if (passRate === null) return "fg.subtle";
-  if (passRate <= 50) return "orange.fg";
+  if (passRate <= 50) return PASS_RATE_AMBER_COLOR;
   return "green.fg";
 }
 
@@ -225,6 +230,7 @@ export function RunMetricsSummary({ summary, size = "sm" }: RunMetricsSummaryPro
   const { isOpen, handleMouseEnter, handleMouseLeave } = useInteractiveTooltip(150);
   const pill = PILL_SIZES[size];
   const isRunning = summary.inProgressCount > 0 || summary.queuedCount > 0;
+  const outcome = runOutcome(summary);
 
   return (
     <Tooltip
@@ -265,8 +271,14 @@ export function RunMetricsSummary({ summary, size = "sm" }: RunMetricsSummaryPro
           </HStack>
         )}
 
+        {!isRunning && outcome.kind === "stopped" && (
+          <Text fontWeight="600" data-testid="run-metrics-stopped">
+            {STOPPED_RUN_LABEL}
+          </Text>
+        )}
+
         {/* Pass rate when there are completed runs */}
-        {!isRunning && summary.totalCount > 0 && (
+        {!isRunning && summary.totalCount > 0 && outcome.kind === "rate" && (
           <>
             <Text fontWeight="600">Pass</Text>
             <HStack gap={1}>
@@ -279,6 +291,9 @@ export function RunMetricsSummary({ summary, size = "sm" }: RunMetricsSummaryPro
                 )}
               </Text>
             </HStack>
+            {outcome.cancelledCount > 0 && (
+              <Text data-testid="run-metrics-cancelled">· {outcome.cancelledCount} cancelled</Text>
+            )}
           </>
         )}
         {isRunning && summary.completedCount > 0 && (

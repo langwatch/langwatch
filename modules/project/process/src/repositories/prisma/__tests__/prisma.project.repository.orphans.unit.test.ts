@@ -18,6 +18,8 @@ const stored = (id: string, team: unknown) => ({
   createdAt: created,
   teamId: `team-of-${id}`,
   isPersonal: false,
+  ownerUserId: null,
+  firstMessage: false,
   departmentId: null,
   presenceEnabled: true,
   archivedAt: null,
@@ -42,6 +44,25 @@ function repositoryOver(rows: readonly ReturnType<typeof stored>[]) {
   type ProjectDatabase = Parameters<typeof PrismaProjectRepository.create>[0]["prisma"];
   const prisma: ProjectDatabase = prismaDouble({
     project: { findMany: (args) => findMany((args ?? {}) as PageArgs) },
+  });
+  return PrismaProjectRepository.create({ prisma });
+}
+
+/** As Prisma without foreign keys: selecting a team that is gone fails the whole read. */
+function lookupOver(rows: readonly ReturnType<typeof stored>[]) {
+  type LookupArgs = { where?: { id?: { in?: string[] }; team?: unknown } };
+  const findMany = async (args: LookupArgs) => {
+    const where = args.where ?? {};
+    const asked = rows.filter((row) => where.id?.in?.includes(row.id) ?? true);
+    const read = where.team === undefined ? asked : asked.filter((row) => row.team !== null);
+    if (read.some((row) => row.team === null)) {
+      throw new Error("Inconsistent query result: Field team is required to return data, got null");
+    }
+    return read;
+  };
+  type ProjectDatabase = Parameters<typeof PrismaProjectRepository.create>[0]["prisma"];
+  const prisma: ProjectDatabase = prismaDouble({
+    project: { findMany: (args) => findMany((args ?? {}) as LookupArgs) },
   });
   return PrismaProjectRepository.create({ prisma });
 }
@@ -144,6 +165,19 @@ describe("PrismaProjectRepository over projects whose team or organization is go
         orphanIds: ["project-b"],
         next: "project-b",
       });
+    });
+  });
+
+  describe("when a peer resolves project ids to their organisations", () => {
+    /** @scenario "Resolving projects to their organisations leaves out a project whose team is gone" */
+    it("leaves out the project whose team is gone and maps the whole one", async () => {
+      const rows = [stored("project-a", null), stored("project-c", { organizationId: "org-1" })];
+
+      const owners = await lookupOver(rows).findOrganizationIds({
+        projectIds: ["project-a", "project-c"],
+      });
+
+      expect(owners).toEqual([{ id: "project-c", organizationId: "org-1" }]);
     });
   });
 });

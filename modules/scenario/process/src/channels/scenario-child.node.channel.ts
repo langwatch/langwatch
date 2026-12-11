@@ -4,7 +4,7 @@
  * @see specs/scenarios/pre-compiled-child-process.feature
  */
 
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 
@@ -21,6 +21,7 @@ import {
   type ScenarioLogContext,
   type ScenarioServerConfig,
 } from "@langwatch/scenario-contract";
+import { readsRunTraceThroughWorker } from "@langwatch/scenario-contract/judge-trace-child-messages";
 import { nowInstant } from "@langwatch/time";
 
 import type {
@@ -30,8 +31,11 @@ import type {
 import type { VoicePublicUrl } from "../features/voice/services/voice-public-url.service.ts";
 import { resolveChildTlsEnv } from "../rules/child-tls-env.rules.ts";
 import type { ExecutionJobData } from "../services/scenario-execution-pool.service.ts";
+import { getJudgeTraceReply, JudgeTraceReadBudget } from "./judge-trace-handoff.channels.ts";
 import type {
   ScenarioChildChannel,
+  ScenarioChildJudgeTraceRun,
+  ScenarioChildJudgeTraces,
   ScenarioChildNonceRegistry,
   ScenarioChildRunPool,
 } from "./scenario-child.channel.ts";
@@ -132,6 +136,7 @@ export class NodeScenarioChildChannel implements ScenarioChildChannel {
     environment: ScenarioChildEnvironment;
     pool: ScenarioChildRunPool;
     nonces: ScenarioChildNonceRegistry;
+    judgeTraces: ScenarioChildJudgeTraces;
     voicePublicUrl?: () => Promise<VoicePublicUrl>;
   }): Promise<ScenarioChildExecutionSession> => {
     const childLogger = logger.child({
@@ -173,11 +178,15 @@ export class NodeScenarioChildChannel implements ScenarioChildChannel {
       args: spawnConfig.args,
     });
 
-    // A voice child mints its own Twilio stream nonce and registers it before it
-    // dials; that round trip needs an IPC slot no other target's child has.
+    // A voice child registers its Twilio stream nonce before it dials, and an http or
+    // connected child's judge reads its run's trace through the worker: both need IPC.
+    const readsJudgeTrace = readsRunTraceThroughWorker(input.jobData.target.type);
     const child = spawn(spawnConfig.command, spawnConfig.args, {
       env: childEnvironment,
-      stdio: isVoiceChild ? ["pipe", "pipe", "pipe", "ipc"] : ["pipe", "pipe", "pipe"],
+      stdio:
+        isVoiceChild || readsJudgeTrace
+          ? ["pipe", "pipe", "pipe", "ipc"]
+          : ["pipe", "pipe", "pipe"],
       cwd: this.config.packageRoot,
     });
     if (isVoiceChild) {
@@ -190,6 +199,13 @@ export class NodeScenarioChildChannel implements ScenarioChildChannel {
         }).then((ack) => child.send?.(ack));
       });
     }
+    if (readsJudgeTrace) {
+      answerJudgeTraceRequests({
+        child,
+        run: input.judgeTraces({ projectId: input.jobData.projectId }),
+        log,
+      });
+    }
     log("info", "Child process spawned", {
       pid: child.pid,
       spawnMs: nowInstant().epochMilliseconds - spawnStartedAt,
@@ -197,6 +213,29 @@ export class NodeScenarioChildChannel implements ScenarioChildChannel {
 
     return superviseScenarioChild({ child, jobData: input.jobData, pool: input.pool, log });
   };
+}
+
+/** Answers the child's judge trace pin and reads for as long as it lives (ADR-229). */
+function answerJudgeTraceRequests({
+  child,
+  run,
+  log,
+}: {
+  child: ChildProcess;
+  run: ScenarioChildJudgeTraceRun;
+  log: (level: "warn", message: string, extra?: Record<string, unknown>) => void;
+}): void {
+  const onError = (error: unknown) =>
+    log("warn", "Judge trace request failed", { error: String(error) });
+  const budget = JudgeTraceReadBudget.create();
+  child.on("message", (message: unknown) => {
+    void getJudgeTraceReply({ message, run, budget, onError }).then((result) => {
+      if (result.kind === "ignored") return;
+      child.send?.(result.reply, (error) => {
+        if (error) onError(error);
+      });
+    });
+  });
 }
 
 /** A run child's environment: the base every child gets, plus a voice child's origin and keys. */
@@ -247,6 +286,8 @@ export function buildBaseEnvironment(input: {
     LANGWATCH_API_KEY: input.telemetry.apiKey,
     LANGWATCH_ENDPOINT: input.telemetry.endpoint,
     SCENARIO_HEADLESS: "true",
+    // A red team run reports on its result line; the library writes no report files.
+    SCENARIO_REDTEAM_REPORT: "0",
     OTEL_RESOURCE_ATTRIBUTES: buildOtelResourceAttributes(input.labels),
     [SCENARIO_EGRESS_POLICY_ENV]: encodeScenarioEgressPolicy(input.config.egress),
     ...input.extra,

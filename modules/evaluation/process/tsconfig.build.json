@@ -65,13 +65,25 @@
       "path": "../../monitor/contract/tsconfig.build.json"
     },
     {
+      "path": "../../notification/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../organization/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../model-provider/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../log/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/ksuid/tsconfig.build.json"
     },
     {
       "path": "../../instant-eval-judge/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../instant-eval/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/handled-error/tsconfig.build.json"
@@ -101,6 +113,9 @@
       "path": "../../data-retention/contract/tsconfig.build.json"
     },
     {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/config/tsconfig.build.json"
     },
     {
@@ -127,7 +142,10 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/clickhouse-migrations",
+        "@langwatch/data-privacy-process",
+        "@langwatch/evaluator-process",
         "@langwatch/module",
+        "@langwatch/monitor-process",
         "@langwatch/project-contract"
       ]
     }

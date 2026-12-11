@@ -110,10 +110,12 @@ function createRedis() {
   return {
     values,
     get: vi.fn(async (key: string) => values.get(key)?.value ?? null),
-    set: vi.fn(async (key: string, value: string, _mode: string, ttlSeconds: number) => {
+    set: vi.fn(async (key: string, value: string, _mode: string, ttlSeconds: number, nx?: "NX") => {
+      if (nx === "NX" && values.has(key)) return null;
       values.set(key, { value, ttlSeconds });
       return "OK";
     }),
+    del: vi.fn(async (key: string) => (values.delete(key) ? 1 : 0)),
   };
 }
 
@@ -154,6 +156,25 @@ describe("RedisCachedFoldStore", () => {
 
         expect(result).toEqual({ kind: "folded", state: { count: 5, UpdatedAt: 200 } });
         expect(inner.calls.get).toHaveLength(0);
+      });
+    });
+  });
+
+  describe("given a durable store that stamps the state it persists", () => {
+    describe("when the fold stores and then reads state", () => {
+      it("caches the state the durable store answered, not the one handed in", async () => {
+        const redis = createRedis();
+        const stamping: FoldProjectionStore<TestState> = {
+          get: async () => ({ kind: "empty" }),
+          store: async (state) => ({ ...state, count: state.count + 100 }),
+        };
+        const { store } = createStoreOver(redis, { store: stamping });
+
+        const persisted = await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
+        const result = await store.get("agg-1", CONTEXT);
+
+        expect(persisted).toEqual({ count: 105, UpdatedAt: 200 });
+        expect(result).toEqual({ kind: "folded", state: { count: 105, UpdatedAt: 200 } });
       });
     });
   });
@@ -259,7 +280,10 @@ describe("RedisCachedFoldStore", () => {
         redis.set.mockRejectedValueOnce(new Error("OOM"));
         const { store, inner } = createStore(redis);
 
-        await expect(store.store({ count: 5, UpdatedAt: 200 }, CONTEXT)).resolves.toBeUndefined();
+        await expect(store.store({ count: 5, UpdatedAt: 200 }, CONTEXT)).resolves.toEqual({
+          count: 5,
+          UpdatedAt: 200,
+        });
         expect(inner.calls.store).toHaveLength(1);
       });
     });
@@ -465,6 +489,158 @@ describe("RedisCachedFoldStore", () => {
       warnSpy.mockClear();
       expect(await ttlWrittenBy(600)).toBe(600);
       expect(warnSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a replay writes through the replay tier", () => {
+    const REPLAY_CONTEXT: ProjectionStoreContext = { ...CONTEXT, isReplay: true };
+
+    describe("when the aggregate holds a cached entry", () => {
+      it("writes the durable store, then caches the rebuilt row so the next read serves it", async () => {
+        const redis = createRedis();
+        const { store, inner } = createStore(redis);
+        await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
+        const liveTtl = redis.values.get(CACHE_KEY)?.ttlSeconds;
+
+        await store
+          .replayTier()
+          .store(
+            { count: 9, UpdatedAt: 300 },
+            { ...REPLAY_CONTEXT, appliedEventIds: ["e1", "e2"] },
+          );
+
+        expect(inner.calls.store).toEqual([
+          { count: 5, UpdatedAt: 200 },
+          { count: 9, UpdatedAt: 300 },
+        ]);
+        expect(await store.getWithApplied("agg-1", CONTEXT)).toEqual({
+          state: { count: 9, UpdatedAt: 300 },
+          appliedEventIds: ["e1", "e2"],
+        });
+        expect(inner.calls.get).toEqual([]);
+        expect(redis.values.get(CACHE_KEY)?.ttlSeconds).toBe(liveTtl);
+      });
+    });
+
+    describe("when the durable store writes in batches", () => {
+      it("caches every written aggregate's row, keyed as the live path keys it", async () => {
+        const redis = createRedis();
+        const batches: TestState[][] = [];
+        const batching: FoldProjectionStore<TestState> = {
+          get: async () => ({ kind: "empty" }),
+          store: async () => {},
+          storeBatch: async (entries) => void batches.push(entries.map(({ state }) => state)),
+        };
+        const { store } = createStoreOver(redis, { store: batching });
+        await store.store({ count: 1, UpdatedAt: 1 }, CONTEXT);
+        await store.store({ count: 1, UpdatedAt: 1 }, { ...CONTEXT, key: "custom-key" });
+
+        await store.replayTier().storeBatch?.([
+          { state: { count: 2, UpdatedAt: 2 }, context: REPLAY_CONTEXT },
+          { state: { count: 3, UpdatedAt: 3 }, context: { ...REPLAY_CONTEXT, key: "custom-key" } },
+        ]);
+
+        expect(batches).toEqual([
+          [
+            { count: 2, UpdatedAt: 2 },
+            { count: 3, UpdatedAt: 3 },
+          ],
+        ]);
+        expect((await store.getWithApplied("agg-1", CONTEXT)).state).toEqual({
+          count: 2,
+          UpdatedAt: 2,
+        });
+        expect((await store.getWithApplied("custom-key", CONTEXT)).state).toEqual({
+          count: 3,
+          UpdatedAt: 3,
+        });
+      });
+
+      it("offers a batch write only where the durable store has one", () => {
+        const { store } = createStore(createRedis());
+
+        expect(store.replayTier().storeBatch).toBeUndefined();
+      });
+    });
+
+    describe("when the cache write fails", () => {
+      it("fails the write so the replay retries, after the durable write landed", async () => {
+        const redis = createRedis();
+        const { store, inner } = createStore(redis);
+        await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
+        redis.set.mockRejectedValueOnce(new Error("READONLY"));
+        const errorsBefore = redisErrorCount("set");
+
+        await expect(
+          store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
+        ).rejects.toThrow("could not be written after a replay write");
+
+        expect(inner.calls.store.at(-1)).toEqual({ count: 9, UpdatedAt: 300 });
+        expect(redisErrorCount("set")).toBe(errorsBefore + 1);
+        // The pre-replay entry was dropped first, so a live fold reads the durable row.
+        expect(redis.values.has(CACHE_KEY)).toBe(false);
+      });
+    });
+
+    describe("when the old entry cannot be dropped", () => {
+      it("fails before the durable write, leaving the row and entry as they were", async () => {
+        const redis = createRedis();
+        const { store, inner } = createStore(redis);
+        await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
+        redis.del.mockRejectedValueOnce(new Error("READONLY"));
+        const errorsBefore = redisErrorCount("del");
+
+        await expect(
+          store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
+        ).rejects.toThrow("could not be dropped before a replay write");
+
+        expect(inner.calls.store).toEqual([{ count: 5, UpdatedAt: 200 }]);
+        expect(redisErrorCount("del")).toBe(errorsBefore + 1);
+      });
+    });
+
+    describe("when a live fold lands while the durable write is stalled past the lease", () => {
+      /** @scenario "A replay whose lease lapsed never starts another write" */
+      it("keeps the live fold's cached row, never the replay's older state", async () => {
+        const redis = createRedis();
+        let liveFoldLands = async () => {};
+        const stalling: FoldProjectionStore<TestState> = {
+          get: async () => ({ kind: "empty" }),
+          store: async (state) => {
+            if (state.count === 9) await liveFoldLands();
+          },
+        };
+        const { store } = createStoreOver(redis, { store: stalling });
+        liveFoldLands = async () =>
+          void (await store.store({ count: 10, UpdatedAt: 400 }, CONTEXT));
+
+        await store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT);
+
+        expect((await store.getWithApplied("agg-1", CONTEXT)).state).toEqual({
+          count: 10,
+          UpdatedAt: 400,
+        });
+      });
+    });
+
+    describe("when the durable write fails", () => {
+      it("throws with the old entry already dropped", async () => {
+        const redis = createRedis();
+        const failing: FoldProjectionStore<TestState> = {
+          get: async () => ({ kind: "empty" }),
+          store: async (state) => {
+            if (state.count === 9) throw new Error("clickhouse down");
+          },
+        };
+        const { store } = createStoreOver(redis, { store: failing });
+        await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
+
+        await expect(
+          store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
+        ).rejects.toThrow("clickhouse down");
+
+        expect(redis.values.has(CACHE_KEY)).toBe(false);
+      });
     });
   });
 });

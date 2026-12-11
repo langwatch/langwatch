@@ -68,7 +68,7 @@ const agentResponseSchemaDefinition = z.object({
   parameters: z
     .array(connectedParameterDefinitionSchema)
     .describe(
-      "The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind.",
+      "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none.",
     ),
   owner: z
     .object({ userId: z.string(), name: z.string().nullable() })

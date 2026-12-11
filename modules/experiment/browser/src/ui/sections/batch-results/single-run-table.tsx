@@ -3,13 +3,8 @@
  */
 
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
-import { Box, HStack, Text } from "@langwatch/design-system/primitives";
-import {
-  createColumnHelper,
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
+import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { createColumnHelper, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Swords } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -19,17 +14,25 @@ import {
   ESTIMATED_ROW_HEIGHT_PX,
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
+import {
+  passRateText,
+  repetitionLabel,
+  repetitionOf,
+  runRepeatExplanation,
+  type RowPassRate,
+} from "../../../model/batch-evaluation-results.run-repeat.ts";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
 import {
   type BatchTargetAggregate,
   computeAllBatchAggregates,
 } from "../batch-evaluation-results.aggregates.ts";
-import type {
-  BatchComparisonColumn,
-  BatchDatasetColumn,
-  BatchEvaluationData,
-  BatchResultRow,
-  BatchTargetColumn,
+import {
+  type BatchComparisonColumn,
+  type BatchDatasetColumn,
+  type BatchEvaluationData,
+  type BatchResultRow,
+  type BatchTargetColumn,
+  rowsInRun,
 } from "../batch-evaluation-results.types.ts";
 import { BatchTargetCell } from "./batch-target-cell.tsx";
 import { BatchTargetHeader } from "./batch-target-header.tsx";
@@ -42,7 +45,12 @@ import {
   type RenderDatasetImage,
   type RenderTracePeek,
 } from "./presentation.tsx";
-import { calculateMinTableWidth, getTableStyles, inferColumnType } from "./table-utils.ts";
+import {
+  calculateMinTableWidth,
+  getTableStyles,
+  inferColumnType,
+  renderColumnTemplate,
+} from "./table-utils.ts";
 
 type SingleRunTableProps = {
   /** Transformed batch evaluation data */
@@ -90,6 +98,9 @@ type BuildColumnsOptions = {
   renderTracePeek?: RenderTracePeek;
   onOpenTrace?: (traceId: string) => void;
   renderDatasetImage?: RenderDatasetImage;
+  /** How many times the run repeated every dataset row; absent ran each once. */
+  repeat?: number | undefined;
+  rowPassRates?: Map<string, RowPassRate> | undefined;
 };
 
 /** Infer a dataset column's type from its first non-null value. */
@@ -109,8 +120,79 @@ const inferDatasetColumnType = ({
   return "string";
 };
 
+/** A repeated run's dataset row pass rate, one line per target when it ran several. */
+const RowPassRateCell = ({
+  datasetRow,
+  targetColumns,
+  rowPassRates,
+}: {
+  datasetRow: number;
+  targetColumns: BatchTargetColumn[];
+  rowPassRates: Map<string, RowPassRate>;
+}) => (
+  <VStack align="start" gap={0} data-testid={`row-pass-rate-${datasetRow}`}>
+    {targetColumns.map((target) => (
+      <Text key={target.id} textStyle="caption" whiteSpace="nowrap" truncate maxWidth="full">
+        {targetColumns.length > 1 ? `${target.displayName ?? target.name}: ` : ""}
+        {passRateText(rowPassRates.get(`${datasetRow}:${target.id}`))}
+      </Text>
+    ))}
+  </VStack>
+);
+
 /**
- * Build columns for single run mode
+ * The row number column, and for a repeated run the pass rate column: such a run numbers each
+ * row by its dataset row and repetition.
+ */
+const rowNumberColumns = ({
+  targetColumns,
+  repeat,
+  rowPassRates,
+}: {
+  targetColumns: BatchTargetColumn[];
+  repeat?: number;
+  rowPassRates?: Map<string, RowPassRate>;
+}) => {
+  const rowNumber = columnHelper.display({
+    id: "rowNumber",
+    header: "",
+    size: repeat ? 56 : 32,
+    cell: ({ row }) => (
+      <Text
+        textStyle="caption"
+        color="fg.muted"
+        textAlign="right"
+        paddingRight={1}
+        whiteSpace="nowrap"
+        data-testid={repeat ? `run-row-repetition-${row.original.index}` : undefined}
+      >
+        {repeat ? repetitionLabel({ index: row.original.index, repeat }) : row.original.index + 1}
+      </Text>
+    ),
+  });
+  if (!repeat || !rowPassRates) return [rowNumber];
+  const passRate = columnHelper.display({
+    id: "rowPassRate",
+    header: () => (
+      <Text textStyle="caption" fontWeight="medium" title={runRepeatExplanation(repeat)}>
+        Pass rate
+      </Text>
+    ),
+    size: targetColumns.length > 1 ? 160 : 90,
+    cell: ({ row }) => (
+      <RowPassRateCell
+        datasetRow={repetitionOf({ index: row.original.index, repeat }).datasetRow}
+        targetColumns={targetColumns}
+        rowPassRates={rowPassRates}
+      />
+    ),
+  });
+  return [rowNumber, passRate];
+};
+
+/**
+ * Build columns for single run mode.
+ * A `header` or `cell` template is called, not mounted: no hooks in it.
  */
 const buildColumns = ({
   datasetColumns,
@@ -129,6 +211,8 @@ const buildColumns = ({
   renderTracePeek,
   onOpenTrace,
   renderDatasetImage,
+  repeat,
+  rowPassRates,
 }: BuildColumnsOptions) => {
   // Evaluator ids whose per-row chip is redundant with the dedicated Winner
   // column below — the generic `EvaluatorResultChip` renders the comparison
@@ -138,19 +222,7 @@ const buildColumns = ({
   const comparisonEvaluatorIds = new Set(comparisonColumns.map((p) => p.evaluatorId));
   const columns = [];
 
-  // Row number column
-  columns.push(
-    columnHelper.display({
-      id: "rowNumber",
-      header: "",
-      size: 32,
-      cell: ({ row }) => (
-        <Text textStyle="caption" color="fg.muted" textAlign="right" paddingRight={1}>
-          {row.index + 1}
-        </Text>
-      ),
-    }),
-  );
+  columns.push(...rowNumberColumns({ targetColumns, repeat, rowPassRates }));
 
   // Dataset columns with type icons (skip hidden columns)
   for (const col of datasetColumns) {
@@ -347,6 +419,8 @@ export function SingleRunTable({
       renderTracePeek,
       onOpenTrace,
       renderDatasetImage,
+      repeat: data.repeat,
+      rowPassRates: data.rowPassRates,
     });
   }, [
     data,
@@ -368,11 +442,19 @@ export function SingleRunTable({
   // Memoize getCoreRowModel to prevent React scheduling loops
   const coreRowModel = useMemo(() => getCoreRowModel(), []);
 
+  // Memoised by hand: the compiler skips a component that calls `useReactTable`, and the table
+  // renders for ever when its data is a new array on every render.
+  const heldRows = useMemo(() => (data ? rowsInRun(data.rows) : []), [data]);
+
   // Create table instance
   const table = useReactTable({
-    data: data?.rows ?? [],
+    data: heldRows,
     columns,
     getCoreRowModel: coreRowModel,
+    // A row is its dataset index: a live run's rows land out of order and move the ones after.
+    getRowId: (row) => String(row.index),
+    // TanStack pages and expands nothing here, and each reset it makes is one more render.
+    autoResetAll: false,
   });
 
   // State for scroll container - using state triggers re-render when mounted
@@ -384,19 +466,23 @@ export function SingleRunTable({
   }, []);
 
   // Get row count from source data to avoid React scheduling loops
-  const rowCount = data?.rows?.length ?? 0;
-  // const rowCount = table.getRowModel().rows.length;
+  const rowCount = heldRows.length;
 
   // Stable callbacks for virtualizer
   const getScrollElement = useCallback(() => scrollContainer, [scrollContainer]);
   const estimatedRowHeight = ESTIMATED_ROW_HEIGHT_PX[rowHeight];
   const estimateSize = useCallback(() => estimatedRowHeight, [estimatedRowHeight]);
+  const getItemKey = useCallback(
+    (position: number) => heldRows[position]?.index ?? position,
+    [heldRows],
+  );
 
   // Set up row virtualization with dynamic measurement
   const rowVirtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement,
     estimateSize,
+    getItemKey,
     overscan: 10,
     enabled: !!scrollContainer,
     // Enable dynamic measurement - measures actual row heights as they render
@@ -467,7 +553,7 @@ export function SingleRunTable({
                 <th key={header.id} style={{ width: `${header.getSize()}px` }}>
                   {header.isPlaceholder
                     ? null
-                    : flexRender(header.column.columnDef.header, header.getContext())}
+                    : renderColumnTemplate(header.column.columnDef.header, header.getContext())}
                 </th>
               ))}
             </tr>
@@ -480,7 +566,7 @@ export function SingleRunTable({
               <tr key={row.id} data-index={row.index}>
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                   </td>
                 ))}
               </tr>
@@ -509,7 +595,7 @@ export function SingleRunTable({
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}
                   </tr>

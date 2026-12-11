@@ -1,17 +1,24 @@
 import {
   ApiKeyAlreadyRevokedError,
+  ApiKeyNotFoundError,
   CLI_LOGIN_KEY_NAME_PREFIX,
   isSystemApiKey,
   type ApiKeyRevocationCause,
 } from "@langwatch/api-key-contract";
 import { generate } from "@langwatch/ksuid";
-import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
+import { fromDate, nowEpochMs, nowInstant, toDate, type Instant } from "@langwatch/time";
 
+import {
+  API_KEY_PENDING_WINDOW_MS,
+  API_KEY_SUSPENSION_PENDING_WINDOW_MS,
+} from "../../rules/api-key-record.rules.ts";
 import type {
   ApiKeyCreateRecord,
   ApiKeyRepository,
   ApiKeyRow,
   ApiKeyUpdateRecord,
+  KeyLiveness,
+  SuspensionRevokedKey,
 } from "../api-key.repository.ts";
 import type { MemoryApiKeyDatabase } from "./memory.api-key.database.ts";
 
@@ -51,8 +58,15 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     return structuredClone(key);
   }
 
-  async activate(input: { id: string }): Promise<ApiKeyRow> {
-    return this.#write(input.id, (key) => ({ ...key, revokedAt: null }));
+  async activate(input: { id: string; organizationId: string }): Promise<ApiKeyRow> {
+    return this.#write(input.id, (key) => {
+      const expired =
+        key.revokedAt !== null &&
+        key.revokedAt.getTime() <= nowEpochMs() - API_KEY_PENDING_WINDOW_MS;
+      if (key.organizationId !== input.organizationId) throw new ApiKeyNotFoundError(input.id);
+      if (key.revocationCause != null || expired) throw new ApiKeyAlreadyRevokedError(input.id);
+      return { ...key, revokedAt: null };
+    });
   }
 
   async findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null> {
@@ -91,6 +105,21 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     );
   }
 
+  async findEveryKeyInOrganization(input: {
+    organizationId: string;
+    limit: number;
+  }): Promise<ApiKeyRow[]> {
+    const keys = this.#list((key) => key.organizationId === input.organizationId);
+    return [
+      ...keys.filter((key) => key.revokedAt === null),
+      ...keys
+        .filter((key) => key.revokedAt !== null)
+        .toSorted(
+          (left, right) => (right.revokedAt?.getTime() ?? 0) - (left.revokedAt?.getTime() ?? 0),
+        ),
+    ].slice(0, input.limit);
+  }
+
   async update(input: ApiKeyUpdateRecord): Promise<ApiKeyRow> {
     const { id, grants: _grants, revokedAt, lastUsedAt, ...data } = input;
 
@@ -114,6 +143,40 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
         ? { ...key, revokedAt: toDate(nowInstant()), revocationCause: input.cause }
         : key,
     );
+  }
+
+  async revokeForSuspension(input: {
+    userId: string;
+    organizationIds: readonly string[];
+    cause: ApiKeyRevocationCause;
+  }): Promise<SuspensionRevokedKey[]> {
+    const now = toDate(nowInstant());
+    const live = this.#database
+      .keys()
+      .filter(
+        (key) =>
+          key.revokedAt === null &&
+          (key.userId === input.userId ||
+            key.lineageUserId === input.userId ||
+            input.organizationIds.includes(key.organizationId)),
+      );
+    for (const key of live) {
+      this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: input.cause });
+    }
+    const pending = this.#database
+      .keys()
+      .filter(
+        (key) =>
+          key.revokedAt !== null &&
+          key.revokedAt.getTime() > now.getTime() - API_KEY_SUSPENSION_PENDING_WINDOW_MS &&
+          key.revocationCause == null &&
+          (key.userId === input.userId ||
+            key.lineageUserId === input.userId ||
+            input.organizationIds.includes(key.organizationId)),
+      );
+    for (const key of pending) this.#database.replaceKey({ ...key, revocationCause: input.cause });
+
+    return live.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId }));
   }
 
   async rotateSecret(input: {
@@ -186,6 +249,22 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     return rows.map(({ id, organizationId }) => ({ id, organizationId }));
   }
 
+  async findLiveSystemManagedByName(input: {
+    organizationId: string;
+    name: string;
+    createdAtOrBefore: Instant;
+  }): Promise<{ id: string }[]> {
+    const createdAtOrBefore = input.createdAtOrBefore.epochMilliseconds;
+    return this.#list(
+      (key) =>
+        key.organizationId === input.organizationId &&
+        key.name === input.name &&
+        key.isSystemManaged === true &&
+        key.revokedAt === null &&
+        key.createdAt.getTime() <= createdAtOrBefore,
+    ).map(({ id }) => ({ id }));
+  }
+
   async findIngestKeysForUser(input: {
     organizationId: string;
     userId: string;
@@ -216,7 +295,9 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
           key.expiresAt.getTime() <= now.getTime(),
       );
 
-    for (const key of elapsed) this.#database.replaceKey({ ...key, revokedAt: now });
+    for (const key of elapsed) {
+      this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: "expired" });
+    }
 
     return elapsed.length;
   }
@@ -233,14 +314,16 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     ).map((key) => ({ id: key.id }));
   }
 
-  async findLivenessById(input: {
-    id: string;
-  }): Promise<{ revokedAt: Instant | null; expiresAt: Instant | null } | null> {
+  async findLivenessById(input: { id: string }): Promise<KeyLiveness | null> {
     const key = this.#database.keys().find((row) => row.id === input.id);
     if (!key) return null;
     return {
       revokedAt: key.revokedAt ? fromDate(key.revokedAt) : null,
       expiresAt: key.expiresAt ? fromDate(key.expiresAt) : null,
+      createdAt: fromDate(key.createdAt),
+      name: key.name,
+      isSystemManaged: key.isSystemManaged === true,
+      parentApiKeyId: key.parentApiKeyId ?? null,
     };
   }
 

@@ -158,6 +158,8 @@ describe("given the automation module installed on the worker role", () => {
     const { keys } = await installedOn("worker");
 
     expect(keys.toSorted()).toEqual([
+      "automation_trace_erasure:command:recordTraceRowsEraseFailed",
+      "automation_trace_erasure:command:recordTraceRowsErased",
       "automations:command:configureReportSchedule",
       "automations:command:pauseReportSchedule",
       "automations:command:recordTriggerMatch",
@@ -254,6 +256,7 @@ function planWithCeiling(
       free: false,
       maxMembers: 1,
       maxMembersLite: 1,
+      maxMembersDeveloper: 0,
       maxMessagesPerMonth: 1,
       canPublish: true,
       prices: { USD: 0, EUR: 0 },

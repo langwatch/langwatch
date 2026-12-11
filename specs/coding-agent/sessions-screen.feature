@@ -41,11 +41,41 @@ Feature: Coding-agent sessions screen
 Rule: The page lists my sessions with their context economics
 
   @unit
-  Scenario: The list answers with the sessions of the last ninety days
+  Scenario: With no period picked the list answers every retained session
     Given a personal workspace with coding-agent sessions
-    When the sessions list is read
-    Then it asks for the sessions of the trailing ninety days
+    When the sessions list is read with no period
+    Then it asks for the sessions active at any time up to now
     And it asks for no more sessions than one page can hold
+
+  @unit
+  Scenario: A picked period lists the sessions active inside it
+    Given a personal workspace with coding-agent sessions
+    When the sessions list is read for the last seven days
+    Then it asks for the sessions active inside those seven days
+
+  @integration
+  Scenario: A period keeps the sessions that worked inside it
+    Given a session that started before a past period and is still running
+    And a session that stopped before that period began
+    When that period is picked
+    Then the running session is listed
+    And the stopped one is not
+
+  @integration
+  Scenario: A picked period with no sessions keeps the toolbar to change it back
+    Given a personal workspace with coding-agent sessions
+    And a picked period no session was active in
+    When the Sessions page shows that period
+    Then it says no session matches and offers to clear the filters
+    And the period picker stays on the page
+
+  @integration
+  Scenario: A session kept open for weeks is listed by when it last worked
+    Given a session that started 95 days ago and made a model call an hour ago
+    And more sessions than one page holds that started after it but stopped working days ago
+    When the sessions list is read
+    Then the long session is on the page, ahead of the sessions that stopped working earlier
+    And a session that stopped working before a picked period began is not listed for it
 
   @unit
   Scenario: A row carries what a session cost in context, not only in tokens
@@ -61,6 +91,13 @@ Rule: The page lists my sessions with their context economics
     When the user opens their Sessions page
     Then each session is one row
     And the row shows its peak context, compactions, cache rebuilds and waiting time
+
+  @integration
+  Scenario: Active and waiting time, and compactions and cache rebuilds, share one text size
+    Given a session that both worked and waited, and both compacted and rebuilt its cache
+    When the user opens their Sessions page
+    Then its active and waiting time read at the same text size
+    And its compactions and cache rebuilds read at the same text size
 
   @unit
   Scenario: A viewer who may not price the project reads its sessions without their cost
@@ -86,6 +123,85 @@ Rule: The page lists my sessions with their context economics
     And the row's cost is the catalogue's price for those tokens
     And pi's own reported cost is carried separately, never summed into it
     And a cost the catalogue could not price reads blank rather than zero
+
+Rule: A picked period scopes a row's tokens and cost
+
+  An agent can keep one session open for months, so its stored totals are
+  its whole lifetime. Under "Last 7 days" a row must show what the session
+  spent in those seven days, not since it began.
+
+  @unit
+  Scenario: A row's totals count only the model calls inside the picked period
+    Given a session that made model calls before and inside the last seven days
+    When the sessions list is read for the last seven days
+    Then the row's token totals and cost add up only the model calls inside those seven days
+    And the model calls are summed in one read for the whole page
+
+  @unit
+  Scenario: A session with no model call inside the picked period reads zero
+    Given a session listed for the period but with no model call inside it
+    When the sessions list is read for that period
+    Then the row's token totals and cost are zero
+
+  @unit
+  Scenario: A session reported only through metrics keeps its usage for the picked period
+    Given a session with no model call events whose usage arrives only as metrics
+    When the sessions list is read for a period
+    Then the row's totals come from the metrics inside that exact period
+
+  @unit
+  Scenario: A cumulative metric counts only what it grew by inside the picked period
+    Given a session reported only through metrics that repeat a running total
+    And its running total already held usage before the period began
+    When the sessions list is read for that period
+    Then the row's totals are what the running total grew by inside the period
+
+  @unit
+  Scenario: A cost the model calls did not carry is filled from the period's metrics
+    Given a session whose model calls inside the period carry tokens but no cost
+    And its metrics carry a cost inside that period
+    When the sessions list is read for that period
+    Then the row keeps the model calls' tokens and takes the cost from the metrics
+
+  @unit
+  Scenario: A failed metrics read for a picked period fails the list
+    Given a session reported only through metrics
+    When the sessions list is read for a period and the metrics read fails
+    Then the list read fails instead of showing zero usage
+
+  @unit
+  Scenario: Without a picked period a row carries the session's lifetime totals
+    Given a session with stored token totals
+    When the sessions list is read with no period
+    Then the row's totals are summed from all of its model calls, the same read a period uses
+    And a stored total above that sum, from a session older than its call log, is kept
+
+  @unit
+  Scenario: A wider period never shows less than a narrower one
+    Given a session whose model calls spread over sixty days
+    When the sessions list is read for the last thirty days and with no period
+    Then every token total and the cost with no period are at least those of the thirty days
+    And a session reported only through metrics counts its recent metrics with no period too
+
+  @integration
+  Scenario: The model call totals read stops at the end of the period
+    Given model call events before, inside and after a period
+    When the per-session totals are read for that period
+    Then only the events inside the period are summed
+
+  @integration
+  Scenario: Picking a period asks for that period's totals and says so
+    Given the Sessions page with sessions listed
+    When the user picks a period
+    Then the list is read again with that period as its totals window
+    And the Total tooltip says the totals cover the selected period
+
+  @integration
+  Scenario: The previous period's totals are not shown while the picked one loads
+    Given the Sessions page with sessions listed
+    When the user picks a period and its totals are still loading
+    Then the sessions stay listed
+    And their token total and cost cells show a loading placeholder
 
 Rule: A session row exists once the session says something
 
@@ -134,7 +250,7 @@ Rule: A session is named by its generated title, else by its first prompt
   @unit
   Scenario: A session with no generated title is named by the first thing the user asked
     Given a session whose agent never generated a title
-    When its first prompt event arrives
+    When its first prompt event arrives with the user's own words on its first line
     Then the session is named by the prompt's first line
     And a later prompt does not rename it
 
@@ -151,27 +267,47 @@ Rule: A session is named by its generated title, else by its first prompt
     Then the session stays unnamed
 
   @unit
+  Scenario: A first prompt that opens with a markdown heading does not name the session
+    Given a session whose first prompt opens with a markdown heading like "## Your skills"
+    When the prompt event arrives
+    Then the session stays unnamed
+    And the next prompt that opens with the user's own words names it
+
+  @unit
+  Scenario: A stored name that reads as a markdown heading or a tag is not shown
+    Given a session stored before this rule with the name "## Your skills"
+    When the user reads its row
+    Then the row does not show that name
+
+  @unit
   Scenario: A viewer who may not read captured content gets no session title
     Given a viewer who may not read the project's captured content
     When the sessions list is read
     Then no row carries a title
     And the rest of the row is intact
 
+  @unit
+  Scenario: A viewer who may not read captured content gets no title on a trace's session
+    Given a viewer who may not read the project's captured content
+    When the session a trace belongs to is read for its terminal view
+    Then the session carries no title
+    And the rest of the session is intact
+
   @integration
-  Scenario: A session with no title reads as untitled
-    Given a session whose agent never generated a title or received a prompt
+  Scenario: A session with no title is named by its agent and the day it started
+    Given a Claude Code session whose agent never generated a title or received a prompt
     When the user reads its row
-    Then the row names it as an untitled session
+    Then the row names it "Claude Code session" with the day it started
 
   # A pi run carries its prompt only with content capture on, so a session sent
   # without it reaches this fallback. The risk is a fallback that reaches for the
   # nearest string it can find and prints a span name or a session id at a human.
 
   @integration
-  Scenario: A pi session falls back to untitled rather than to a span name
+  Scenario: A pi session falls back to its agent's name rather than to a span name
     Given a pi session folded from pi's own spans
     When the user reads its row
-    Then the row names it as an untitled session
+    Then the row names it as a pi session with the day it started
     And it is not named after a span name or pi's session id
 
 Rule: The session's own name outranks every derived title
@@ -208,6 +344,43 @@ Rule: The session's own name outranks every derived title
     When a later context record carries a whitespace name
     Then the row keeps the name it already had
 
+  # A launcher that runs the agent itself (a hosted agent platform, a CI job)
+  # may not run a LangWatch capture hook at all. It names its sessions the
+  # OpenTelemetry way instead: OTEL_RESOURCE_ATTRIBUTES carries
+  # langwatch.session.name, and every record the agent exports carries it too.
+
+  @unit
+  Scenario: A launcher names its sessions through the resource attributes
+    Given an agent launched with langwatch.session.name "Scout" in OTEL_RESOURCE_ATTRIBUTES
+    When one of its prompt events arrives
+    Then the record contributes the name "Scout"
+
+  @unit
+  Scenario: A name on the record itself outranks the resource's name
+    Given an agent launched with langwatch.session.name "Scout" in OTEL_RESOURCE_ATTRIBUTES
+    When a record arrives that carries the name "pr-reviewer" itself
+    Then the record contributes the name "pr-reviewer"
+
+  @unit
+  Scenario: A blank resource name names nothing
+    Given an agent launched with a whitespace langwatch.session.name
+    When one of its prompt events arrives
+    Then the record contributes no name
+
+  @unit
+  Scenario: Any record that carries a name names the session
+    Given a session with no context record
+    When a prompt event arrives carrying the name "Scout" and the first line "## Your skills"
+    Then the row wears the name "Scout"
+    And a later generated title does not replace it
+
+  @unit
+  Scenario: A launcher's name does not undo a harness rename
+    Given a session named "Scout" by its launcher
+    When a context record renames it "pr-reviewer"
+    And a later prompt event still carries the launcher's name "Scout"
+    Then the row keeps the name "pr-reviewer"
+
   @unit
   Scenario: The session's own name is the title the list shows
     Given a stored session row named by its harness
@@ -219,6 +392,22 @@ Rule: The session's own name outranks every derived title
     Given a session row stored before the title source column existed
     When the agent generates a new title
     Then the row wears the generated title
+
+  @unit
+  Scenario: A placeholder-shaped name gives way to any later name or title
+    Given a claude session in the folder "langwatch" named "langwatch-1c" by an older hook
+    When a later record names the session "laze"
+    Then the row wears "laze"
+    And with no later name, the first typed prompt or a generated title replaces "langwatch-1c"
+    And a codex session named "langwatch-ee" in that folder keeps its name
+
+  @unit @integration
+  Scenario: A placeholder name an older hook posted is taken back
+    Given a claude session an older hook named with claude's placeholder "widgets-81"
+    When a context record names that placeholder and carries the first typed prompt as its title
+    Then the row wears the first typed prompt as its title
+    And a generated title later replaces it
+    And a session named by the person keeps its name
 
 Rule: A session lists every pull request it drove
 
@@ -299,6 +488,40 @@ Rule: Clicking a session replays it in the terminal
     Then the session's terminal replay opens
 
   @integration
+  Scenario: A session whose traces are filed under its launcher's thread still replays
+    Given a session launched by a tool that names each trace's conversation after its own thread
+    When the user chooses its row
+    Then the session's latest stored trace opens in the terminal replay
+    And the reader is not told that nothing was stored
+
+  @unit
+  Scenario: The session's latest stored trace is found through its own trace map
+    Given a session whose traces were mapped to it as they arrived
+    When the latest turn of the session is asked for
+    Then the newest mapped trace is answered with the time it occurred
+    And a session with no mapped trace answers nothing
+
+  @unit
+  Scenario: A trace the session's telemetry only named is skipped for one that was stored
+    Given a session whose newest mapped trace came from a log record whose trace was never stored
+    And an older mapped trace of the session that was stored
+    When the latest turn of the session is asked for
+    Then the older stored trace is answered
+    And the reader never opens a trace that is not found
+
+  @integration
+  Scenario: The repository answers a session's newest mapped traces, newest first
+    Given a session with more mapped traces than one read asks for
+    When the session's recent traces are read with a limit
+    Then the newest traces are answered newest first, up to the limit
+
+  @unit
+  Scenario: The replay opens on the session's newest stored turn, not the first page of its history
+    Given a session whose conversation holds more traces than one page of turns
+    When the user chooses its row
+    Then the replay opens on the session's newest stored trace
+
+  @integration
   Scenario: Leaving the replay returns to the table as it was
     Given an open terminal replay reached from the table
     When the user closes it
@@ -350,6 +573,50 @@ Rule: A session can be replayed from wherever it is listed
     Then they are told the session stored none of its turns
     And no replay opens
 
+Rule: A link can open a session's replay on the Sessions page
+
+  Another tool (Laze's Investigate button) links straight to one session. The
+  link adds `session=<id>`, `sessionName=<name>` for the newest session with
+  that name, or both (the id first, the name when the id is not listed), to
+  `/<project>/sessions`. It combines with `langy=open` and
+  `langyPrompt=<text>` to have Langy ready with a question about the session.
+
+  @integration
+  Scenario: A session link opens that session's terminal replay
+    Given a listed session "session-1"
+    When the user opens the Sessions page with "session=session-1"
+    Then the session's terminal replay opens
+    And the address no longer has "session"
+
+  @integration
+  Scenario: A session name link opens the newest session with that name
+    Given two listed sessions named "Scout", the newer one updated last
+    When the user opens the Sessions page with "sessionName=Scout"
+    Then the newer session's terminal replay opens
+
+  @unit
+  Scenario: A link with a session id and a name falls back to the name
+    Given a link with "session=agent-1" and "sessionName=Scout"
+    And no listed session has the id "agent-1"
+    And a listed session is named "Scout"
+    When the session link is applied
+    Then the newest session named "Scout" is the one opened
+
+  @integration
+  Scenario: A link to a session that is not listed says so
+    Given no listed session is named "Ghost"
+    When the user opens the Sessions page with "sessionName=Ghost"
+    Then they are told the session is not listed here
+    And no replay opens
+    And the address no longer has "sessionName"
+
+  @unit
+  Scenario: A session link keeps the Langy question beside it
+    Given a link with "session=session-1", "langy=open" and "langyPrompt=Why so many tokens?"
+    When the session link is applied
+    Then only "session" is removed from the address
+    And "langy" and "langyPrompt" stay for Langy to apply
+
 Rule: A helper thread the agent ran for itself is not a session
 
   Codex generates a thread title, and a recap, on a hidden thread of its own
@@ -385,3 +652,10 @@ Rule: A helper thread the agent ran for itself is not a session
     When a later version marks it auxiliary
     And the sessions list is read
     Then the session is not in the list
+
+  @unit @integration
+  Scenario: A claude run a tool started for its own job stays off the list
+    Given a claude session and a claude run a tool started from it for a summary or a side question
+    And the run's context record marks it auxiliary and names the session as its parent
+    When the sessions list is read
+    Then only the session is listed

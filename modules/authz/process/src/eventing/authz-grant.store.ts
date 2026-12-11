@@ -3,11 +3,16 @@
  * behind every grant mutation, waiting (bounded) for the projection to land
  * attach- and role-shaped writes before returning (ADR-007's breaker doctrine).
  */
-import type { LedgerActor } from "@langwatch/authorization";
+import {
+  type GrantCondition,
+  isGrantablePermission,
+  type LedgerActor,
+} from "@langwatch/authorization";
 import {
   AuthzGrantNotConfirmedError,
   BILLING_ROLE_KEY,
   bindingScopeCanGrantPermission,
+  GRANT_SOURCE_BRAID,
   GrantValidationError,
   PlatformPermissionNotAssignableError,
   PLATFORM_OPERATOR_ROLE_ID,
@@ -21,6 +26,7 @@ import {
   type AuthzSharedProjectGrant,
   type DefineRoleCommandData,
   type GrantEventSource,
+  GrantPrincipalNotFoundError,
   newAuthzGrantId,
   type RevokeGrantCommandData,
 } from "@langwatch/authz-contract";
@@ -154,6 +160,18 @@ function refusePlatformTenant(organizationId: string): void {
   if (organizationId === PLATFORM_TENANT_ID) {
     throw new GrantValidationError("The platform tier is not an organization", { organizationId });
   }
+}
+
+/**
+ * No role, custom or a key's own, may list a permission minted onto a proof and never granted
+ * (`spans:braided`, ADR-201 §3), whether the role listed it before or not.
+ */
+function refuseMintedOnlyPermissions(permissions: readonly string[]): void {
+  const minted = permissions.filter((permission) => !isGrantablePermission(permission));
+  if (minted.length === 0) return;
+  throw new GrantValidationError("A role cannot list a permission that is never granted", {
+    permissions: minted,
+  });
 }
 
 /**
@@ -336,8 +354,8 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
 
   /**
    * Each USER principal's current lifetime, read under its membership row
-   * lock. A user with no live membership refuses the batch: letting the grant
-   * through unstamped is the race this exists to close.
+   * lock. A user with no live membership refuses the batch as a principal outside the
+   * organisation: letting the grant through unstamped is the race this exists to close.
    */
   private async captureMembershipStamps({
     organizationId,
@@ -354,7 +372,10 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       userIds,
     });
     const stamps = new Map(rows.map((row) => [row.userId, row.membershipStamp]));
-    if (userIds.some((userId) => !stamps.has(userId))) throw new BindingMissingError();
+    const outside = userIds.find((userId) => !stamps.has(userId));
+    if (outside !== undefined) {
+      throw new GrantPrincipalNotFoundError({ principalType: "user", principalId: outside });
+    }
     return stamps;
   }
 
@@ -554,6 +575,57 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     return { grantId, wasAttached: true };
   }
 
+  /**
+   * ADR-201 §1: appends one braid's grant under the id its write recorded; the caller holds the
+   * lock and awaits the projection with `awaitSharedProjectGrants`, so it knows the append landed.
+   */
+  async attachBraidGrant({
+    organizationId,
+    readerProjectId,
+    ownerProjectId,
+    condition,
+    expiresAtMs,
+    replacesGrantId,
+    actor,
+    grantId,
+    commandId,
+    occurredAtMs,
+  }: {
+    organizationId: string;
+    readerProjectId: string;
+    ownerProjectId: string;
+    condition: GrantCondition;
+    expiresAtMs?: number;
+    replacesGrantId?: string;
+    actor: LedgerActor;
+    /** Recorded by the braid service before the send; a resend reuses both (ADR-201 §1). */
+    grantId: string;
+    commandId: string;
+    occurredAtMs: number;
+  }): Promise<{ grantId: string }> {
+    refusePlatformTenant(organizationId);
+    await (
+      await this.commands()
+    ).commands.attachGrant.send({
+      tenantId: organizationId,
+      organizationId,
+      commandId,
+      grant: {
+        grantId,
+        principal: { type: "project", id: readerProjectId },
+        roleKey: sharedProjectReadsOf({ organizationId, readerProjectId }).roleKey,
+        scope: { type: "PROJECT", id: ownerProjectId },
+        condition,
+        ...(expiresAtMs === undefined ? {} : { expiresAtMs }),
+        ...(replacesGrantId === undefined ? {} : { replacesGrantId }),
+        source: GRANT_SOURCE_BRAID,
+        actor,
+        occurredAtMs,
+      },
+    });
+    return { grantId };
+  }
+
   /** One read-your-writes wait for a batch of shared reads; bumps the epoch once they land. */
   async awaitSharedProjectGrants({
     organizationId,
@@ -636,17 +708,19 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     bindingIds,
     actor,
     reason,
+    commandId,
   }: {
     organizationId: string;
     bindingIds: string[];
     actor: LedgerActor;
     reason?: string;
+    commandId?: string;
   }): Promise<void> {
     // A revoke names its grant id: a selector cannot address an aggregate,
     // so resolving "every grant this principal holds" into ids is the
     // caller's job now, and the deny below is what makes that safe.
     const revokedAtMs = this.now();
-    const batchId = this.options.newCommandId?.() ?? newCommandId();
+    const batchId = commandId ?? this.options.newCommandId?.() ?? newCommandId();
     const senders = (await this.commands()).commands;
     // One send at a time: in memory mode a send resolves once its job ran, and a batch as wide as
     // the queue's concurrency starves the projection jobs those commands wait on. A move onto the
@@ -740,11 +814,14 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     bindingIds,
     actor,
     reason,
+    commandId,
   }: {
     organizationId: string;
     bindingIds: string[];
     actor: LedgerActor;
     reason?: string;
+    /** A stable id makes a resent revocation the same fact (its idempotency key). */
+    commandId?: string;
   }): Promise<void> {
     refusePlatformTenant(organizationId);
     if (bindingIds.length === 0) return;
@@ -753,12 +830,14 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       bindingIds: string[];
       actor: LedgerActor;
       reason?: string;
+      commandId?: string;
     } = {
       organizationId,
       bindingIds,
       actor,
     };
     if (reason) revocation.reason = reason;
+    if (commandId) revocation.commandId = commandId;
     await this.appendGrantRevocation(revocation);
   }
 
@@ -865,6 +944,8 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     permissions,
     kind,
     actor,
+    commandId: callerCommandId,
+    occurredAtMs: callerOccurredAtMs,
     requireProjection = true,
   }: {
     organizationId: string;
@@ -874,6 +955,10 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     permissions: string[];
     kind: "custom" | "system_api_key";
     actor: LedgerActor;
+    /** The caller's stable id for this definition, same contract as `attachBindings`. */
+    commandId?: string;
+    /** The business time the caller's fact carries, the same on each of its retries. */
+    occurredAtMs?: number;
     /**
      * Whether an unlanded projection is an error, same contract as
      * {@link EventingAuthzLedgerAdapter.attachBindings}: turned on before
@@ -882,10 +967,12 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     requireProjection?: boolean;
   }): Promise<void> {
     refusePlatformTenant(organizationId);
+    refuseMintedOnlyPermissions(permissions);
     if (kind === "custom") {
       await this.refuseAddedPlatformPermissions({ organizationId, roleId, permissions });
     }
-    const occurredAtMs = this.now();
+    // A caller's fixed time keeps a late retry of its fact older than any later define.
+    const occurredAtMs = callerOccurredAtMs ?? this.now();
     const role: DefineRoleCommandData["role"] = {
       roleId,
       name,
@@ -899,7 +986,8 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     ).commands.defineRole.send({
       tenantId: organizationId,
       organizationId,
-      commandId: this.options.newCommandId?.() ?? newCommandId(),
+      // A caller's own id makes its retry the same fact; without one, every define is a new one.
+      commandId: callerCommandId ?? this.options.newCommandId?.() ?? newCommandId(),
       role,
       actor,
     });
@@ -952,6 +1040,7 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     awaitProjection?: boolean;
   }): Promise<void> {
     refusePlatformTenant(organizationId);
+    const occurredAtMs = this.now();
     await (
       await this.commands()
     ).commands.deleteRole.send({
@@ -960,7 +1049,14 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       commandId: this.options.newCommandId?.() ?? newCommandId(),
       roleId,
       actor,
-      occurredAtMs: this.now(),
+      occurredAtMs,
+    });
+    // An API key's own role is marked now, as a grant revoke is, so its delete is never in
+    // flight unseen; any other role's delete is left to the fold.
+    await this.options.revocation.enforceApiKeyRoleDeletion({
+      organizationId,
+      roleId,
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(occurredAtMs),
     });
     if (awaitProjection) {
       await this.awaitProjection({

@@ -450,7 +450,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
     Scenario: Skipping records my consent and stops the cards
       Given a permission card
       When I choose to skip all permission checks for this session
-      Then the choice is recorded in the conversation
+      Then the switch shows my choice from the first click and keeps it
+      And a refused choice puts the switch back and says why
+      And the choice is recorded in the conversation
       And the terminal reads that permission checks are off for this session
       And later commands run without a card
 
@@ -474,6 +476,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When the conversation switches to a model that is not allowed to skip
       Then the next command asks again
 
+  # ADR-232 removes shared chats (decision 12, Decided, built once a second product owner confirms
+  # it) and proposes keeping folders out of team conversations (decision 14, Proposed); the folder
+  # rule is "A team conversation connects no local folder" in specs/langy/team-conversation.feature.
   Rule: A shared folder answers only to the owner of its conversation
 
     # A conversation shared with the project is readable by a teammate. The

@@ -27,6 +27,8 @@ const audienceSchemaDefinition = z
     viewers: z.boolean().optional(),
     projectOwner: z.boolean().optional(),
     groupIds: z.array(z.string()).optional(),
+    /** ADR-208: API keys that read this content as Admins do. */
+    apiKeyIds: z.array(z.string()).max(50).optional(),
   })
   .strict();
 export interface AudienceSchema extends Named<typeof audienceSchemaDefinition> {}
@@ -124,6 +126,7 @@ const resolvedAudienceSchemaDefinition = z
     viewers: z.boolean(),
     projectOwner: z.boolean(),
     groupIds: z.array(z.string()),
+    apiKeyIds: z.array(z.string()),
   })
   .strict();
 export interface ResolvedAudienceSchema extends Named<typeof resolvedAudienceSchemaDefinition> {}
@@ -187,6 +190,7 @@ export const EMPTY_AUDIENCE: ResolvedAudience = {
   viewers: false,
   projectOwner: false,
   groupIds: [],
+  apiKeyIds: [],
 };
 export const PLATFORM_DEFAULT_DATA_PRIVACY: ResolvedDataPrivacy = {
   categories: {
@@ -207,7 +211,19 @@ export function resolveAudience(audience?: Audience): ResolvedAudience {
     viewers: audience?.viewers ?? false,
     projectOwner: audience?.projectOwner ?? false,
     groupIds: audience?.groupIds ?? [],
+    apiKeyIds: audience?.apiKeyIds ?? [],
   };
+}
+
+/** ADR-208: every key the content categories' audiences name, once each. */
+export function namedApiKeyIds(config: DataPrivacyConfig | undefined): string[] {
+  return [
+    ...new Set(
+      CONTENT_CATEGORIES.flatMap(
+        (category) => config?.categories?.[category]?.audience?.apiKeyIds ?? [],
+      ),
+    ),
+  ];
 }
 
 const dataPrivacyPolicySchemaDefinition = z
@@ -260,3 +276,67 @@ export type PrivacyPolicyRequestMemo = Map<string, Promise<ResolvedDataPrivacy>>
 export function newPrivacyPolicyRequestMemo(): PrivacyPolicyRequestMemo {
   return new Map();
 }
+
+// Strict model batch outcomes per UTC day and organization (pii-redaction-outcome-tally.feature).
+/** The UTC days that start in `[since, until)`, plus the day `since` falls in; epoch ms. */
+const piiRedactionOutcomeQuerySchemaDefinition = z.object({
+  since: z.number().int(),
+  until: z.number().int(),
+});
+export interface PiiRedactionOutcomeQuerySchema extends Named<
+  typeof piiRedactionOutcomeQuerySchemaDefinition
+> {}
+export const piiRedactionOutcomeQuerySchema: PiiRedactionOutcomeQuerySchema =
+  piiRedactionOutcomeQuerySchemaDefinition;
+export type PiiRedactionOutcomeQuery = z.infer<typeof piiRedactionOutcomeQuerySchema>;
+
+/** One organization's batches with one outcome on one UTC day (`day` is its start, epoch ms). */
+const piiRedactionOutcomeCountSchemaDefinition = z.object({
+  day: z.number().int(),
+  organizationId: z.string(),
+  outcome: z.string(),
+  batches: z.number().int().nonnegative(),
+});
+export interface PiiRedactionOutcomeCountSchema extends Named<
+  typeof piiRedactionOutcomeCountSchemaDefinition
+> {}
+export const piiRedactionOutcomeCountSchema: PiiRedactionOutcomeCountSchema =
+  piiRedactionOutcomeCountSchemaDefinition;
+export type PiiRedactionOutcomeCount = z.infer<typeof piiRedactionOutcomeCountSchema>;
+
+/** What a PII redaction model batch was for: a Strict span on ingest, or one evaluator check. */
+export const PII_REDACTION_USES = ["trace_masking", "evaluator"] as const;
+export type PiiRedactionUse = (typeof PII_REDACTION_USES)[number];
+
+/**
+ * One organization's batches of one use with one outcome on one UTC day, with their sizes
+ * (pii-redaction-outcome-tally.feature). `day` is the day's start, epoch ms.
+ */
+const piiRedactionUsageCountSchemaDefinition = z.object({
+  day: z.number().int(),
+  organizationId: z.string(),
+  use: z.string(),
+  outcome: z.string(),
+  batches: z.number().int().nonnegative(),
+  /** Texts the batch sent to the model, or held, or sent to Presidio on a fallback. */
+  texts: z.number().int().nonnegative(),
+  /** Characters of those texts, as the usage line counts them. */
+  characters: z.number().int().nonnegative(),
+  /** Model calls planned: 1 for a batch sent whole, one per piece call for a split one. */
+  calls: z.number().int().nonnegative(),
+  /** Texts answered from an earlier answer and not sent. */
+  heldTexts: z.number().int().nonnegative(),
+  /** Split calls answered from earlier piece answers and not sent. */
+  heldCalls: z.number().int().nonnegative(),
+  /** Batches whose texts held more than 8,000 characters together. */
+  oversizedBatches: z.number().int().nonnegative(),
+});
+export interface PiiRedactionUsageCountSchema extends Named<
+  typeof piiRedactionUsageCountSchemaDefinition
+> {}
+export const piiRedactionUsageCountSchema: PiiRedactionUsageCountSchema =
+  piiRedactionUsageCountSchemaDefinition;
+export type PiiRedactionUsageCount = z.infer<typeof piiRedactionUsageCountSchema>;
+
+/** The outcomes of a batch the model answered; every other outcome is a fallback reason. */
+export const PII_REDACTION_MODEL_ANSWERED_OUTCOMES: readonly string[] = ["ok", "held"];

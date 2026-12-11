@@ -1,6 +1,8 @@
 import {
   LANGY_CONVERSATION_STATUS,
   LangyAgentUnavailableError,
+  LangyCredentialResolutionError,
+  type LangyConversationVisibility,
   LangyModelNotAllowedError,
   LangyTurnInProgressError,
   langyWorkerCredentialsSchema,
@@ -26,8 +28,14 @@ import type {
   LangyWorkerDispatchInput,
   LangyWorkerProbeInput,
 } from "../../../../channels/langy-worker.channel.ts";
+import { langyTurnHandoffSchema } from "../../../../repositories/langy-live-turn.repository.ts";
+import { LangyMemoryStore } from "../../../../repositories/memory/langy-memory.store.ts";
+import { MemoryLangyPullRequestRepository } from "../../../../repositories/memory/memory.langy-pull-request.repository.ts";
 import { LangyGuidedKickoffService } from "../../../../services/langy-guided-kickoff.service.ts";
+import { LANGY_TEAM_READ } from "../../../../services/langy-team-read-gate.service.ts";
 import type { LangyConversationService } from "../../../conversation/services/langy-conversation.service.ts";
+import { LangyGithubPrPermitService } from "../../../github/services/langy-github-pr-permit.service.ts";
+import { LangyGithubPrQuotaService } from "../../../github/services/langy-github-pr-quota.service.ts";
 import { LangyTurnService, type StartConversationTurnInput } from "../langy-turn.service.ts";
 
 /**
@@ -65,11 +73,7 @@ function makeFixture(over: LangyTurnDepsOverrides = {}) {
       cancel: vi.fn(async () => undefined),
       warm: vi.fn(async () => undefined),
     },
-    permits: {
-      reserve: vi.fn(async () => ({ reserved: false, allowed: true, resetAt: 0 })),
-      release: vi.fn(async () => undefined),
-      check: vi.fn(async () => ({ allowed: true })),
-    },
+    permits: { check: vi.fn(async () => ({ allowed: true, resetAt: 0 })) },
     perDayPrCap: 5,
     sessionKeys: {
       mint: vi.fn(async () => ({ token: "session-key", apiKeyId: "key-1" })),
@@ -128,6 +132,172 @@ describe("LangyTurnService.startConversationTurn", () => {
       expect(fixture.findByIdVisible).not.toHaveBeenCalled();
       expect(fixture.findPendingHandoff).not.toHaveBeenCalled();
       expect(fixture.dispatch).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+/**
+ * Spec: specs/langy/team-conversation.feature (ADR-232 decision 8)
+ */
+describe("LangyTurnService.startConversationTurn turn keys", () => {
+  function keyFixture({
+    visibility,
+    isTeamMember = true,
+    origin = "interactive",
+  }: {
+    visibility: LangyConversationVisibility;
+    isTeamMember?: boolean;
+    /** A run conversation's reply is a read-only turn. */
+    origin?: "interactive" | "run";
+  }) {
+    const dispatch = vi.fn<LangyWorker["dispatch"]>(async () => "accepted");
+    const probe = vi.fn<(input: LangyWorkerProbeInput) => Promise<boolean>>(async () => true);
+    const mint = vi.fn(async () => ({ token: "person-key", apiKeyId: "person-key-id" }));
+    // As the credential service does: the team key is minted only on a member's answer.
+    const mintTeamTurnKey = vi.fn(async ({ team }: { team: string }) => {
+      if (team !== "member") throw new LangyCredentialResolutionError("not on the team");
+      return { token: "team-key" };
+    });
+    const answer = isTeamMember ? LANGY_TEAM_READ.MEMBER : LANGY_TEAM_READ.NOT_MEMBER;
+    const { deps } = makeFixture({
+      teamGate: { ask: vi.fn(async () => answer) },
+      conversations: {
+        ensureConversation: vi.fn(async () => ({ id: "conversation-1", isNew: false, visibility })),
+        findByIdVisible: vi.fn(async () =>
+          conversationDetail({ status: LANGY_CONVERSATION_STATUS.IDLE, visibility, origin }),
+        ),
+        findPendingHandoff: vi.fn(async () => null),
+        findRunToken: vi.fn(async () => "run-token"),
+        acceptTurn: vi.fn(async () => ({ turnId: "turn-1" })),
+        finalizeTurn: vi.fn(async () => ({ messageId: "message-1" })),
+      },
+      credentials: {
+        getOrProvision: vi.fn(async () => workerCredentials({ organizationId: "organization-1" })),
+        findEgressAllowlist: vi.fn(async () => null),
+        resolveMirrorTier: vi.fn(async () => "content" as const),
+        findModelsAllowed: vi.fn(async () => null),
+        mintTeamTurnKey,
+      },
+      worker: { probe, dispatch, cancel: vi.fn(async () => undefined), warm: vi.fn() },
+      sessionKeys: { mint, revoke: vi.fn(async () => undefined) },
+    });
+    const dispatchedKey = () => {
+      const dispatched = dispatch.mock.calls[0]?.[0];
+      return dispatched?.credentials as {
+        langwatchApiKey?: string;
+        langwatchApiKeyId?: string;
+        langwatchKeyRole?: string;
+      };
+    };
+
+    return { deps, dispatch, probe, mint, mintTeamTurnKey, dispatchedKey };
+  }
+
+  describe("when a team member sends a message in a team conversation", () => {
+    /** @scenario "A team turn runs on a key held to its project" */
+    it("runs on the project's team key, never borrowing a running worker's key", async () => {
+      const fixture = keyFixture({ visibility: "team" });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+
+      expect(fixture.mintTeamTurnKey).toHaveBeenCalledWith({
+        projectId: "project-1",
+        userId: "user-1",
+        team: "member",
+      });
+      expect(fixture.mint).not.toHaveBeenCalled();
+      expect(fixture.probe).not.toHaveBeenCalled();
+      expect(fixture.dispatchedKey()).toMatchObject({
+        langwatchApiKey: "team-key",
+        langwatchKeyRole: "team",
+      });
+      expect(fixture.dispatchedKey()).not.toHaveProperty("langwatchApiKeyId");
+    });
+  });
+
+  describe("when a read-only turn runs in a team conversation", () => {
+    /** The three ways a turn keeps the unattended ceiling (ADR-232 decision 8). */
+    const readOnlyTurns: {
+      trigger: string;
+      origin?: "run";
+      turn?: Partial<StartConversationTurnInput>;
+    }[] = [
+      { trigger: "a run's reply", origin: "run" },
+      {
+        trigger: "an unattended run",
+        turn: { unattended: { title: "Daily insights", countTurn: async () => undefined } },
+      },
+      {
+        trigger: "a CI follow-up",
+        turn: {
+          ciFollowUp: {
+            repositoryFullName: "acme/shop",
+            prNumber: 12,
+            headSha: "abc123",
+            countTurn: async () => undefined,
+          },
+        },
+      },
+    ];
+
+    /** @scenario "A read-only team turn keeps the read-only key" */
+    it.each(readOnlyTurns)(
+      "keeps the read-only key for $trigger and never mints the write-capable team key",
+      async ({ origin, turn }) => {
+        const fixture = keyFixture({ visibility: "team", ...(origin ? { origin } : {}) });
+
+        await LangyTurnService.create(fixture.deps).startConversationTurn({ ...input, ...turn });
+
+        expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+        expect(fixture.probe).not.toHaveBeenCalled();
+        expect(fixture.mint).toHaveBeenCalledWith(
+          expect.objectContaining({ ceiling: "unattended" }),
+        );
+        expect(fixture.dispatchedKey()).toMatchObject({
+          langwatchApiKey: "person-key",
+          langwatchApiKeyId: "person-key-id",
+          langwatchKeyRole: "read_only",
+        });
+      },
+    );
+  });
+
+  describe("when someone off the team sends a message in a team conversation", () => {
+    it("refuses the turn before anything is dispatched", async () => {
+      const fixture = keyFixture({ visibility: "team", isTeamMember: false });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(input),
+      ).rejects.toBeInstanceOf(LangyCredentialResolutionError);
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+      expect(fixture.mint).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a team member sends a message in a private conversation", () => {
+    // Today's rule, ADR-047's one-project key. Not bound: no scenario states it, and decision 13
+    // ("A private turn runs on the person's own access") waits for sign-off.
+    it("runs on the person's own session key and never asks for the team key", async () => {
+      const fixture = keyFixture({ visibility: "private" });
+      fixture.probe.mockResolvedValue(false);
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+
+      expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.probe).toHaveBeenCalledWith(
+        expect.objectContaining({ langwatchKeyRole: "person" }),
+      );
+      expect(fixture.mint).toHaveBeenCalledWith(
+        expect.objectContaining({ session: input.session, projectId: "project-1" }),
+      );
+      expect(fixture.mint).not.toHaveBeenCalledWith(
+        expect.objectContaining({ ceiling: "unattended" }),
+      );
+      expect(fixture.dispatchedKey()).toMatchObject({
+        langwatchApiKey: "person-key",
+        langwatchApiKeyId: "person-key-id",
+        langwatchKeyRole: "person",
+      });
     });
   });
 });
@@ -199,6 +369,25 @@ describe("LangyTurnService.startConversationTurn ui-action surface", () => {
  * with the durable admission commit — the golden path a turn takes end to end.
  */
 describe("LangyTurnPreparationService golden path", () => {
+  /** @scenario A turn handoff written during a rolling deploy parses on either release */
+  it("stashes a handoff the previous release can still parse", async () => {
+    const stashed: unknown[] = [];
+    const fixture = makeFixture({
+      handoffStore: {
+        stash: async (handoff: unknown) => {
+          stashed.push(handoff);
+        },
+      },
+    });
+
+    await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+
+    expect(stashed).toHaveLength(1);
+    expect(langyTurnHandoffSchema.required({ permitReserved: true }).validate(stashed[0])).toBe(
+      true,
+    );
+  });
+
   it("commits one atomic message + acceptance command and fast-dispatches it", async () => {
     const fixture = makeFixture();
 
@@ -317,26 +506,25 @@ describe("LangyTurnPreparationService golden path", () => {
     });
 
     /** @scenario "Connecting GitHub resumes the turn without a duplicate message" */
-    it("re-drives it with the token in place, one permit and no second copy of the message", async () => {
-      const reserve = vi.fn(async () => ({ reserved: true, allowed: true, resetAt: 0 }));
-      const permits = { reserve, release: vi.fn(async () => undefined), check: vi.fn() };
+    it("re-drives it with the token in place, reading the cap once and no second copy of the message", async () => {
+      const check = vi.fn(async () => ({ allowed: true, resetAt: 0 }));
       const before = makeFixture({
         credentials: githubCredentials(undefined),
-        permits: { ...permits, check: vi.fn(async () => ({ allowed: true })) },
+        permits: { check },
       });
       await LangyTurnService.create(before.deps).startConversationTurn({ ...input });
-      expect(reserve).not.toHaveBeenCalled();
+      expect(check).not.toHaveBeenCalled();
 
       const after = makeFixture({
         credentials: githubCredentials("gh-token"),
-        permits: { ...permits, check: vi.fn(async () => ({ allowed: true })) },
+        permits: { check },
       });
       await LangyTurnService.create(after.deps).startConversationTurn({
         ...input,
         isRetry: true,
       });
 
-      expect(reserve).toHaveBeenCalledTimes(1);
+      expect(check).toHaveBeenCalledTimes(1);
       expect(after.acceptTurn).toHaveBeenCalledWith(
         expect.not.objectContaining({ userMessage: expect.anything() }),
       );
@@ -348,8 +536,91 @@ describe("LangyTurnPreparationService golden path", () => {
     });
   });
 
+  describe("given more code turns in a day than the pull request cap, none of which opened one", () => {
+    /** @scenario "A code turn that opens no pull request spends nothing of the daily cap" */
+    it("still hands the next turn the GitHub token", async () => {
+      const cap = LangyGithubPrPermitService.create(
+        LangyGithubPrQuotaService.create({
+          pullRequests: MemoryLangyPullRequestRepository.create(LangyMemoryStore.create()),
+        }),
+      );
+      const permits = { check: (input: { userId: string }) => cap.check(input) };
+      const githubCredentials = {
+        getOrProvision: vi.fn(async () =>
+          workerCredentials({
+            organizationId: "organization-1",
+            githubToken: "gh-token",
+            githubLogin: "octocat",
+          }),
+        ),
+        findEgressAllowlist: vi.fn(async () => null),
+        resolveMirrorTier: vi.fn(async () => "content" as const),
+        findModelsAllowed: vi.fn(async () => null),
+      };
+
+      for (let turn = 0; turn < 25; turn += 1) {
+        const fixture = makeFixture({ credentials: githubCredentials, permits, perDayPrCap: 20 });
+        await LangyTurnService.create(fixture.deps).startConversationTurn({ ...input });
+        expect(fixture.dispatch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            prompt: expect.not.stringContaining("USER PR CAP REACHED"),
+            credentials: expect.objectContaining({ githubToken: "gh-token" }),
+          }),
+        );
+      }
+    });
+  });
+
+  describe("given one pull request opened today and many card clicks and retries after it", () => {
+    /** @scenario "Clicking a card or Try again spends nothing of the daily cap" */
+    it("counts only the opened pull request, however many turns the cards started", async () => {
+      const store = LangyMemoryStore.create();
+      store.pullRequests.set("acme/retriever#4", {
+        projectId: "project-1",
+        conversationId: "conversation-1",
+        userId: "user-1",
+        openedAt: Date.now(),
+      });
+      const quota = LangyGithubPrQuotaService.create({
+        pullRequests: MemoryLangyPullRequestRepository.create(store),
+      });
+      const cap = LangyGithubPrPermitService.create(quota);
+      const permits = { check: (permitInput: { userId: string }) => cap.check(permitInput) };
+      const githubCredentials = {
+        getOrProvision: vi.fn(async () =>
+          workerCredentials({
+            organizationId: "organization-1",
+            githubToken: "gh-token",
+            githubLogin: "octocat",
+          }),
+        ),
+        findEgressAllowlist: vi.fn(async () => null),
+        resolveMirrorTier: vi.fn(async () => "content" as const),
+        findModelsAllowed: vi.fn(async () => null),
+      };
+
+      for (let click = 0; click < 25; click += 1) {
+        const fixture = makeFixture({ credentials: githubCredentials, permits, perDayPrCap: 20 });
+        await LangyTurnService.create(fixture.deps).startConversationTurn({
+          ...input,
+          isRetry: click % 2 === 0,
+        });
+        expect(fixture.dispatch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            credentials: expect.objectContaining({ githubToken: "gh-token" }),
+          }),
+        );
+      }
+
+      await expect(quota.usage({ userId: "user-1", limit: 20 })).resolves.toMatchObject({
+        allowed: true,
+        remaining: 19,
+      });
+    });
+  });
+
   describe("given the user already opened the per-day maximum of pull requests", () => {
-    /** @scenario "The API process meters the daily pull-request cap on its own Redis" */
+    /** @scenario "The API process counts the daily pull-request cap from the pull requests Langy opened" */
     it("tells the turn the real per-day cap and the hour it resets", async () => {
       const fixture = makeFixture({
         credentials: {
@@ -364,11 +635,7 @@ describe("LangyTurnPreparationService golden path", () => {
           resolveMirrorTier: vi.fn(async () => "content" as const),
           findModelsAllowed: vi.fn(async () => null),
         },
-        permits: {
-          reserve: vi.fn(async () => ({ reserved: false, allowed: false, resetAt: 0 })),
-          release: vi.fn(async () => undefined),
-          check: vi.fn(async () => ({ allowed: false })),
-        },
+        permits: { check: vi.fn(async () => ({ allowed: false, resetAt: 0 })) },
       });
 
       await LangyTurnService.create(fixture.deps).startConversationTurn({ ...input });
@@ -393,11 +660,7 @@ describe("LangyTurnPreparationService golden path", () => {
           resolveMirrorTier: vi.fn(async () => "content" as const),
           findModelsAllowed: vi.fn(async () => null),
         },
-        permits: {
-          reserve: vi.fn(async () => ({ reserved: false, allowed: false, resetAt: 0 })),
-          release: vi.fn(async () => undefined),
-          check: vi.fn(async () => ({ allowed: false })),
-        },
+        permits: { check: vi.fn(async () => ({ allowed: false, resetAt: 0 })) },
       });
 
       await LangyTurnService.create(fixture.deps).startConversationTurn({ ...input });
@@ -449,11 +712,11 @@ describe("LangyTurnPreparationService golden path", () => {
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ intent: "continue" }));
   });
 
-  it("finalizes the GitHub permit before probing the worker signature", async () => {
+  it("reads the GitHub pull request cap before probing the worker signature", async () => {
     const order: string[] = [];
-    const reserve = vi.fn(async () => {
+    const check = vi.fn(async () => {
       order.push("permit");
-      return { reserved: false, allowed: false, resetAt: Date.now() + 60_000 };
+      return { allowed: false, resetAt: Date.now() + 60_000 };
     });
     const probe = vi.fn(async ({ hasGithubAuth }: { hasGithubAuth: boolean }) => {
       order.push(`probe:${String(hasGithubAuth)}`);
@@ -473,11 +736,7 @@ describe("LangyTurnPreparationService golden path", () => {
         resolveMirrorTier: vi.fn(async () => "content" as const),
         findModelsAllowed: vi.fn(async () => null),
       },
-      permits: {
-        reserve,
-        release: vi.fn(async () => undefined),
-        check: vi.fn(async () => ({ allowed: true })),
-      },
+      permits: { check },
       worker: {
         probe,
         dispatch,
@@ -554,10 +813,10 @@ describe("LangyTurnPreparationService golden path", () => {
     expect(fixture.dispatch).not.toHaveBeenCalled();
   });
 
-  /** @scenario "Invalid modelOverride must NOT burn a permit" */
+  /** @scenario "Invalid modelOverride never reads the daily cap" */
   it("rejects a disallowed model and releases the admission", async () => {
     const abort = vi.fn(async () => undefined);
-    const reserve = vi.fn(async () => ({ reserved: false, allowed: true, resetAt: 0 }));
+    const check = vi.fn(async () => ({ allowed: true, resetAt: 0 }));
     const fixture = makeFixture({
       credentials: {
         getOrProvision: vi.fn(async () => workerCredentials({ organizationId: "organization-1" })),
@@ -565,11 +824,7 @@ describe("LangyTurnPreparationService golden path", () => {
         resolveMirrorTier: vi.fn(async () => "content" as const),
         findModelsAllowed: vi.fn(async () => ["openai/gpt-5-mini"]),
       },
-      permits: {
-        reserve,
-        release: vi.fn(async () => undefined),
-        check: vi.fn(async () => ({ allowed: true })),
-      },
+      permits: { check },
       admission: {
         claim: vi.fn(async () => ({
           kind: "claimed" as const,
@@ -591,7 +846,7 @@ describe("LangyTurnPreparationService golden path", () => {
     ).rejects.toMatchObject({ code: "langy_model_not_allowed", httpStatus: 400 });
 
     expect(abort).toHaveBeenCalledOnce();
-    expect(reserve).not.toHaveBeenCalled();
+    expect(check).not.toHaveBeenCalled();
   });
 
   it("rejects a resolved default that is not on the allowlist before dispatch", async () => {
@@ -612,10 +867,8 @@ describe("LangyTurnPreparationService golden path", () => {
     expect(fixture.dispatch).not.toHaveBeenCalled();
   });
 
-  /** @scenario "Permit must be released on every non-PR exit" */
-  it("revokes the key, releases the permit, and aborts when acceptance fails", async () => {
+  it("revokes the key and aborts when acceptance fails", async () => {
     const revoke = vi.fn(async () => undefined);
-    const release = vi.fn(async () => undefined);
     const abort = vi.fn(async () => undefined);
     const acceptTurn = vi.fn(async () => {
       throw new Error("event store failed");
@@ -646,11 +899,6 @@ describe("LangyTurnPreparationService golden path", () => {
         mint: vi.fn(async () => ({ token: "session-key", apiKeyId: "key-1" })),
         revoke,
       },
-      permits: {
-        reserve: vi.fn(async () => ({ reserved: true, allowed: true, resetAt: 0 })),
-        release,
-        check: vi.fn(async () => ({ allowed: true })),
-      },
       admission: {
         claim: vi.fn(async () => ({
           kind: "claimed" as const,
@@ -670,7 +918,6 @@ describe("LangyTurnPreparationService golden path", () => {
 
     expect(fixture.dispatch).not.toHaveBeenCalled();
     expect(revoke).toHaveBeenCalledWith({ apiKeyId: "key-1", projectId: "project-1" });
-    expect(release).toHaveBeenCalledWith({ userId: "user-1" });
     expect(abort).toHaveBeenCalledOnce();
   });
 

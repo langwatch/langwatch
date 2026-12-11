@@ -67,3 +67,56 @@ describe("the deployment-secret door", () => {
     });
   });
 });
+
+const PREVIOUS = "previous-deployment-marker-for-rotation";
+
+function presentDuringRotation(authorization: string, previousToken: string | undefined) {
+  const door = BearerIdentity.create({ name: "operator", token: CONFIGURED, previousToken });
+  const request = new Request("http://door.test/", { headers: { authorization } });
+
+  try {
+    return { admitted: door.identify({ request }) };
+  } catch (failure) {
+    return { refused: (failure as { code?: string; httpStatus?: number }) ?? {} };
+  }
+}
+
+describe("the deployment-secret door during a rotation", () => {
+  describe("given a previous secret beside the current one", () => {
+    /** @scenario "The deployment-secret door admits the previous secret while it rotates" */
+    it("admits the current and the previous secret", () => {
+      expect(presentDuringRotation(`Bearer ${CONFIGURED}`, PREVIOUS).admitted).toBeDefined();
+      expect(presentDuringRotation(`Bearer ${PREVIOUS}`, `${PREVIOUS}\n`).admitted).toBeDefined();
+    });
+
+    /** @scenario "The deployment-secret door admits the previous secret while it rotates" */
+    it("refuses any other secret as unverified", () => {
+      expect(presentDuringRotation("Bearer another-marker", PREVIOUS).refused).toMatchObject({
+        code: "unauthorized",
+        httpStatus: 401,
+      });
+    });
+  });
+
+  describe("given no previous secret", () => {
+    /** @scenario "The deployment-secret door admits the previous secret while it rotates" */
+    it("refuses the retired secret, and a blank previous secret admits nothing extra", () => {
+      for (const previous of [undefined, "", "  "]) {
+        expect(presentDuringRotation(`Bearer ${PREVIOUS}`, previous).refused).toMatchObject({
+          code: "unauthorized",
+          httpStatus: 401,
+        });
+      }
+      expect(presentDuringRotation(`Bearer ${CONFIGURED}`, "").admitted).toBeDefined();
+    });
+
+    /** @scenario "The deployment-secret door admits the previous secret while it rotates" */
+    it("ignores a previous secret shorter than the minimum length", () => {
+      expect(presentDuringRotation("Bearer unset", "unset").refused).toMatchObject({
+        code: "unauthorized",
+        httpStatus: 401,
+      });
+      expect(presentDuringRotation(`Bearer ${CONFIGURED}`, "unset").admitted).toBeDefined();
+    });
+  });
+});

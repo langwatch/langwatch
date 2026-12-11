@@ -1,12 +1,13 @@
 /**
  * An own decision model's request and answer (ADR-182 decision 8). The Jev body is shared by
  * every System One host; OpenAI's Decisions API (also Azure and Fireworks) takes a list of named
- * questions, which is turned back into the Jev answer shape so one reader serves every wire.
+ * questions, turned back into the Jev answer shape; Gemini's answers in it natively.
  * @see specs/model-providers/instant-evals-decision-model.feature
  */
 
 import {
   classifierResponseSchema,
+  instantEvalTokenCountSchema,
   toClassifierQuestions,
   type InstantEvalDecisionWire,
   type InstantEvalQuestion,
@@ -27,6 +28,9 @@ export function decisionRequestBodyOf({
   text: string;
   questions: readonly InstantEvalQuestion[];
 }): Record<string, unknown> {
+  if (wire === "gemini_decisions") {
+    return { model: providerModel, input: text, questions: toGeminiDecisionQuestions(questions) };
+  }
   if (wire !== "openai_decisions") {
     return { model: providerModel, state: text, questions: toClassifierQuestions(questions) };
   }
@@ -35,6 +39,23 @@ export function decisionRequestBodyOf({
     input: text,
     questions: questions.map(toOpenAiDecisionQuestion),
   };
+}
+
+/** The Jev questions, with a yes or no question's sides under Gemini's description keys. */
+function toGeminiDecisionQuestions(
+  questions: readonly InstantEvalQuestion[],
+): Record<string, unknown> {
+  const wire: Record<string, unknown> = toClassifierQuestions(questions);
+  for (const question of questions) {
+    if (question.kind !== "boolean" || !question.criteria) continue;
+    const [whenTrue, whenFalse] = question.criteria;
+    wire[question.id] = {
+      type: "noul",
+      instructions: question.instructions,
+      criteria: { true_description: whenTrue, false_description: whenFalse },
+    };
+  }
+  return wire;
 }
 
 function toOpenAiDecisionQuestion(question: InstantEvalQuestion): Record<string, unknown> {
@@ -82,7 +103,20 @@ const openAiDecisionResponseSchema = z.object({
     }),
   ),
   usage: z
-    .object({ input_tokens: z.number().optional(), output_tokens: z.number().optional() })
+    .object({
+      input_tokens: instantEvalTokenCountSchema,
+      output_tokens: instantEvalTokenCountSchema,
+    })
+    .optional(),
+});
+
+const geminiDecisionResponseSchema = z.object({
+  answers: z.record(z.string(), z.unknown()),
+  usage: z
+    .object({
+      total_input_tokens: instantEvalTokenCountSchema,
+      total_output_tokens: instantEvalTokenCountSchema,
+    })
     .optional(),
 });
 
@@ -95,10 +129,29 @@ export function parseDecisionResponse({
   body: unknown;
 }): ClassifierResponse | undefined {
   if (wire === "openai_decisions") return parseOpenAiDecision(body);
+  if (wire === "gemini_decisions") return parseGeminiDecision(body);
   const unwrapped =
     wire === "cloudflare_jev" && isRecord(body) && isRecord(body.result) ? body.result : body;
   const parsed = classifierResponseSchema.safeParse(unwrapped);
   return parsed.success ? parsed.data : undefined;
+}
+
+function parseGeminiDecision(body: unknown): ClassifierResponse | undefined {
+  const envelope = geminiDecisionResponseSchema.safeParse(body);
+  if (!envelope.success) return undefined;
+  const parsed = classifierResponseSchema.safeParse({ answers: envelope.data.answers });
+  if (!parsed.success) return undefined;
+  const usage = envelope.data.usage;
+  if (usage === undefined) return parsed.data;
+  return {
+    ...parsed.data,
+    usage: {
+      ...(usage.total_input_tokens === undefined ? {} : { input_tokens: usage.total_input_tokens }),
+      ...(usage.total_output_tokens === undefined
+        ? {}
+        : { output_tokens: usage.total_output_tokens }),
+    },
+  };
 }
 
 function parseOpenAiDecision(body: unknown): ClassifierResponse | undefined {
@@ -107,12 +160,14 @@ function parseOpenAiDecision(body: unknown): ClassifierResponse | undefined {
 
   const answers = parseOpenAiAnswers(parsed.data.answers);
   const { usage } = parsed.data;
-  return {
+  // Read through the classifier's own schema, so its range checks hold on this wire too.
+  const response = classifierResponseSchema.safeParse({
     ...(parsed.data.model ? { model: parsed.data.model } : {}),
     answers,
     // Both counts carry through, so a hosted leg is billed for every token OpenAI reports.
     ...(usage === undefined ? {} : { usage }),
-  };
+  });
+  return response.success ? response.data : undefined;
 }
 
 type OpenAiAnswer = z.infer<typeof openAiDecisionResponseSchema>["answers"][number];
@@ -156,13 +211,22 @@ export type DecisionFailure =
 export function decisionFailureOf({
   status,
   isOwnModel,
+  isGatewayMetered = false,
+  isBudgetExceeded = false,
 }: {
   status: number;
   isOwnModel: boolean;
+  /** The gateway's 404 is a route or alias it lacks, a fault, never a model the account lacks. */
+  isGatewayMetered?: boolean;
+  /** The gateway's own 402 `budget_exceeded` is a cap; a 402 it relays stays a refusal. */
+  isBudgetExceeded?: boolean;
 }): DecisionFailure {
   if (status === 401 || status === 403) return { kind: "final", reason: "classifier_key_invalid" };
+  if (status === 402 && isGatewayMetered && isBudgetExceeded)
+    return { kind: "final", reason: "classifier_rate_limited" };
   if (status === 402) return { kind: "final", reason: "classifier_key_invalid" };
-  if (status === 404 && isOwnModel) return { kind: "final", reason: "classifier_not_configured" };
+  if (status === 404 && isOwnModel && !isGatewayMetered)
+    return { kind: "final", reason: "classifier_not_configured" };
   if (status === 413) return { kind: "final", reason: "classifier_input_too_large" };
   if (status === 429) return { kind: "retry", reason: "classifier_rate_limited" };
   if (status >= 500) return { kind: "retry", reason: "classifier_provider_unavailable" };

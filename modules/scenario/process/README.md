@@ -6,7 +6,7 @@ The server half of [scenario](../README.md). Scenarios and simulations: authored
 
 ## Installation
 
-`defineProcessModule("scenario").withRepositories(scenarioRepositories).withChannels(scenarioChannels).withApi(ScenarioModule).withTransports(…, …, …, scenarioAgentTestRest, scenarioEventsRest, scenarioGenerateRest, scenarioRunExportRest, scenarioVoiceRest, scenarioTrpcTransport).provideMiddlewareContext(…).withEventing(scenarioLifecycleEventing).withEventing(simulationProcessingEventing).withMigrations(…).withIdIndexes(SCENARIO_ID_INDEXES, …).withIdIndexes(SCENARIO_SECOND_ID_INDEXES, …)`, `src/scenario.module.ts:35`.
+`defineProcessModule("scenario").withRepositories(scenarioRepositories).withChannels(scenarioChannels).withApi(ScenarioModule).withTransports(…, …, …, judgePreviewRest, scenarioAgentTestRest, scenarioEventsRest, scenarioGenerateRest, scenarioRunExportRest, scenarioVoiceRest, scenarioTrpcTransport).provideMiddlewareContext(…).withEventing(scenarioLifecycleEventing).withEventing(simulationProcessingEventing).withEventing(scenarioTraceErasureEventing).withMigrations(…).withTasks(…).withIdIndexes(SCENARIO_ID_INDEXES, …).withIdIndexes(SCENARIO_SECOND_ID_INDEXES, …)`, `src/scenario.module.ts:39`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,12 +14,20 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The scenario application: what every scenario door calls, and what peer features such as Suite reach it by.
 
-Peers call these through the token, declared at `../contract/src/scenario.api.ts:251`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/scenario.api.ts:266`; nothing else in this package is public.
 
 #### `generateScenario`
 
 ```typescript
 generateScenario(input: ScenarioGenerateRequest): Promise<ScenarioGenerateResponse>;
+```
+
+#### `completeJudgePreviewChat`
+
+One call of the scenario judge on LangWatch Judge (preview): its verdict or its turn decision, answered as the tool call the judge asked for. Throws when the judge may not or cannot answer.
+
+```typescript
+completeJudgePreviewChat(input: JudgePreviewChatInput): Promise<JudgePreviewChatCompletion>;
 ```
 
 #### `reportScenarioEvent`
@@ -127,7 +135,7 @@ resolveRunParameters(input: ResolveScenarioRunParametersInput): Promise<Resolved
 #### `resolveRunParametersForScenarios`
 
 ```typescript
-resolveRunParametersForScenarios(input: { scenarios: ScenarioRunConfig[]; values?: RunParameterValues; }): Promise<ResolvedScenarioRunParametersForScenario[]>;
+resolveRunParametersForScenarios(input: { scenarios: ScenarioRunConfig[]; values?: RunParameterValues; } & RunTargetDeclarations): Promise<ResolvedScenarioRunParametersForScenario[]>;
 ```
 
 #### `getNamesByIds`
@@ -143,6 +151,8 @@ findTestSuite(input: ScenarioTestSuiteIdInput): Promise<ScenarioTestSuite | null
 ```
 
 #### `createTestSuite`
+
+With a `templateId`, refused with `LimitExceededError` once the Free suite cap is reached.
 
 ```typescript
 createTestSuite(input: ScenarioTestSuiteCreateInput): Promise<ScenarioTestSuite>;
@@ -204,8 +214,10 @@ readByIdIncludingArchived(input: ScenarioIdInput): Promise<ScenarioLookup>;
 
 #### `create`
 
+`sourceTemplateId` marks a scenario a suite template apply creates: the Free scenario cap skips the check and never counts it. Every other create, a copy included, counts.
+
 ```typescript
-create(input: Omit<ScenarioCreateInput, "lastUpdatedById">, by: ScenarioCaller): Promise<Scenario>;
+create(input: Omit<ScenarioCreateInput, "lastUpdatedById">, by: ScenarioCaller, options?: { sourceTemplateId?: string }): Promise<Scenario>;
 ```
 
 #### `update`
@@ -276,6 +288,14 @@ launchRun(input: ScenarioLaunchRunInput): Promise<ScenarioRunScheduled>;
 
 ```typescript
 prefetchExecution(input: ScenarioExecutionPrefetchInput): Promise<ScenarioExecutionPrefetchResult>;
+```
+
+#### `assertSimulationRunAllowed`
+
+Asks the plan's run cap once, so a caller about to queue a batch is refused before any run.
+
+```typescript
+assertSimulationRunAllowed(input: { projectId: string }): Promise<void>;
 ```
 
 #### `queueSimulationRun`
@@ -488,7 +508,37 @@ The usage report's figures (ADR-156, section 10).
 countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<ScenarioUsageCount>;
 ```
 
+#### `findRunCountsByProject`
+
+Runs started in `[since, until)` per project of one organization; counts only.
+
+```typescript
+findRunCountsByProject(input: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]>;
+```
+
 ## REST transport
+
+### `judgePreviewRest`
+
+|             |                                          |
+| ----------- | ---------------------------------------- |
+| Declared at | `src/transport/judge-preview.rest.ts:16` |
+| Base URL    | none: each route's path is its address   |
+| Addressing  | literal                                  |
+| Credential  | project                                  |
+
+#### `POST /api/judge-preview/v1/chat/completions` · `completeJudgePreviewChat`
+
+Answer one call of the scenario judge with LangWatch Judge (preview): the verdict on a run's criteria, or whether the conversation goes on. Not streamed. LangWatch Cloud only.
+
+Permission `scenarios:create`. Hidden from the OpenAPI document. Declared at `src/transport/judge-preview.rest.ts:20`.
+
+Answers at `/api/judge-preview/v1/chat/completions`.
+
+```typescript
+type Body = z.infer<typeof judgePreviewChatRequestSchema>; // ../contract/src/judge-preview-chat.ts:44
+type Response = z.infer<typeof judgePreviewChatCompletionSchema>; // ../contract/src/judge-preview-chat.ts:79
+```
 
 ### `scenarioAgentTestRest`
 
@@ -508,13 +558,13 @@ Permission `scenarios:create`. Declared at `src/transport/scenario-agent-test.re
 Answers at `/api/v1/agents/:id/test`.
 
 ```typescript
-// Params: agentTestRestParamsSchema, ../contract/src/scenario-rest.schemas.ts:273
+// Params: agentTestRestParamsSchema, ../contract/src/scenario-rest.schemas.ts:315
 interface Params {
   id: string;
 }
-// Body: testAgentBodySchema, ../contract/src/scenario-rest.schemas.ts:278
+// Body: testAgentBodySchema, ../contract/src/scenario-rest.schemas.ts:320
 type Body = Record<string, unknown>;
-// Response: agentTestRunResponseSchema, ../contract/src/scenario-rest.schemas.ts:289
+// Response: agentTestRunResponseSchema, ../contract/src/scenario-rest.schemas.ts:331
 interface Response {
   scenarioRunId: string;
   batchRunId: string;
@@ -526,7 +576,7 @@ interface Response {
 
 |             |                                                        |
 | ----------- | ------------------------------------------------------ |
-| Declared at | `src/transport/scenario-event.rest.ts:21`              |
+| Declared at | `src/transport/scenario-event.rest.ts:29`              |
 | Base URL    | `/api/scenario-events`, twin `/api/v1/scenario-events` |
 | Addressing  | dated                                                  |
 | Credential  | project                                                |
@@ -536,13 +586,13 @@ interface Response {
 
 Create a new scenario event
 
-Permission `scenarios:create`. Declared at `src/transport/scenario-event.rest.ts:24`.
+Permission `scenarios:create`. Declared at `src/transport/scenario-event.rest.ts:32`.
 
 Answers at `/api/scenario-events`, `/api/v1/scenario-events`; also, undocumented, `/api/scenario-events/2026-08-07`, `/api/v1/scenario-events/2026-08-07`, `/api/scenario-events/latest`, `/api/v1/scenario-events/latest`.
 
 ```typescript
-type Body = z.infer<typeof scenarioEventSchema>; // ../contract/src/schemas/event-schemas.ts:510
-// Response: inline, src/transport/scenario-event.rest.ts:29
+type Body = z.infer<typeof scenarioEventSchema>; // ../contract/src/schemas/event-schemas.ts:528
+// Response: inline, src/transport/scenario-event.rest.ts:37
 interface Response {
   success: boolean;
   url?: string | null;
@@ -553,7 +603,7 @@ interface Response {
 
 Offer a batch run to an already-open simulations tab on the caller's machine. Returns whether a live tab took it.
 
-Permission `scenarios:create`. Declared at `src/transport/scenario-event.rest.ts:51`.
+Permission `scenarios:create`. Declared at `src/transport/scenario-event.rest.ts:60`.
 
 Answers at `/api/scenario-events/browser-tab`, `/api/v1/scenario-events/browser-tab`; also, undocumented, `/api/scenario-events/2026-08-07/browser-tab`, `/api/v1/scenario-events/2026-08-07/browser-tab`, `/api/scenario-events/latest/browser-tab`, `/api/v1/scenario-events/latest/browser-tab`.
 
@@ -564,7 +614,7 @@ interface Body {
   batchRunId: string;
   scenarioSetId?: string;
 }
-// Response: inline, src/transport/scenario-event.rest.ts:56
+// Response: inline, src/transport/scenario-event.rest.ts:65
 interface Response {
   delivered: boolean;
   url: string;
@@ -575,7 +625,7 @@ interface Response {
 
 Archive simulation runs. Pass exactly one of scenarioSetId (archives every run in the set; scenarioSetId=default targets the implicit default set) or scenarioRunId (archives that one run).
 
-Permission `scenarios:manage`. Declared at `src/transport/scenario-event.rest.ts:71`.
+Permission `scenarios:manage`. Declared at `src/transport/scenario-event.rest.ts:80`.
 
 Answers at `/api/scenario-events`, `/api/v1/scenario-events`; also, undocumented, `/api/scenario-events/2026-08-07`, `/api/v1/scenario-events/2026-08-07`, `/api/scenario-events/latest`, `/api/v1/scenario-events/latest`.
 
@@ -683,14 +733,15 @@ Authenticated: The voice flag and scenarios:create are checked in the app; evalu
 Answers at `/api/voice/session`.
 
 ```typescript
-// Body: voiceSessionMintInputSchema, ../contract/src/voice/voice-session.schemas.ts:18
+// Body: voiceSessionMintInputSchema, ../contract/src/voice/voice-session.schemas.ts:20
 interface Body {
   projectId: string;
   transport: "elevenlabs_convai" | "phone";
   agentId: string;
   agentRowId?: string;
+  scenarioId?: string;
 }
-// Response: voiceSessionMintResultSchema, ../contract/src/voice/voice-session.schemas.ts:71
+// Response: voiceSessionMintResultSchema, ../contract/src/voice/voice-session.schemas.ts:73
 interface Response {
   transport: "elevenlabs_convai" | "phone";
   sessionToken: string;
@@ -705,17 +756,17 @@ interface Response {
 
 Ingest a finished browser voice call as a scenario run
 
-Authenticated: The voice flag and scenarios:create are checked in the app; evaluations:manage only when the call creates an agent, which a finish learns from its verified session token (#8021). Declared at `src/transport/scenario-voice.rest.ts:33`.
+Authenticated: The voice flag and scenarios:create are checked in the app; evaluations:manage only when the call creates an agent, which a finish learns from its verified session token (#8021). Declared at `src/transport/scenario-voice.rest.ts:35`.
 
 Answers at `/api/voice/session/:sessionId/finish`.
 
 ```typescript
-// Params: voiceSessionFinishParamsSchema, ../contract/src/voice/voice-session.schemas.ts:58
+// Params: voiceSessionFinishParamsSchema, ../contract/src/voice/voice-session.schemas.ts:60
 interface Params {
   sessionId: string;
 }
-type Body = z.infer<typeof voiceSessionFinishInputSchema>; // ../contract/src/voice/voice-session.schemas.ts:50
-// Response: voiceSessionFinishResultSchema, ../contract/src/voice/voice-session.schemas.ts:88
+type Body = z.infer<typeof voiceSessionFinishInputSchema>; // ../contract/src/voice/voice-session.schemas.ts:52
+// Response: voiceSessionFinishResultSchema, ../contract/src/voice/voice-session.schemas.ts:90
 interface Response {
   runId: string;
   agentId: string;
@@ -731,20 +782,20 @@ interface Response {
 
 Stream a voice call's recording from its provider
 
-Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:44`.
+Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:46`.
 
 Answers at `/api/voice/session/:conversationId/audio`.
 
 ```typescript
-// Params: voiceSessionAudioParamsSchema, ../contract/src/voice/voice-session.schemas.ts:107
+// Params: voiceSessionAudioParamsSchema, ../contract/src/voice/voice-session.schemas.ts:109
 interface Params {
   conversationId: string;
 }
-// Query: voiceSessionAudioQuerySchema, ../contract/src/voice/voice-session.schemas.ts:113
+// Query: voiceSessionAudioQuerySchema, ../contract/src/voice/voice-session.schemas.ts:115
 interface Query {
   projectId: string;
 }
-// Response: inline, src/transport/scenario-voice.rest.ts:48
+// Response: inline, src/transport/scenario-voice.rest.ts:50
 type Response = unknown;
 ```
 
@@ -752,17 +803,17 @@ type Response = unknown;
 
 Stream a headless voice run's whole-call recording from its provider
 
-Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:63`.
+Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:65`.
 
 Answers at `/api/voice/run/:scenarioRunId/audio`.
 
 ```typescript
-// Params: voiceRunAudioParamsSchema, ../contract/src/voice/voice-session.schemas.ts:128
+// Params: voiceRunAudioParamsSchema, ../contract/src/voice/voice-session.schemas.ts:130
 interface Params {
   scenarioRunId: string;
 }
-type Query = z.infer<typeof voiceSessionAudioQuerySchema>; // ../contract/src/voice/voice-session.schemas.ts:113
-// Response: inline, src/transport/scenario-voice.rest.ts:67
+type Query = z.infer<typeof voiceSessionAudioQuerySchema>; // ../contract/src/voice/voice-session.schemas.ts:115
+// Response: inline, src/transport/scenario-voice.rest.ts:69
 type Response = unknown;
 ```
 
@@ -770,7 +821,7 @@ type Response = unknown;
 
 |             |                                            |
 | ----------- | ------------------------------------------ |
-| Declared at | `src/transport/scenario.rest.ts:130`       |
+| Declared at | `src/transport/scenario.rest.ts:134`       |
 | Base URL    | `/api/scenarios`, twin `/api/v1/scenarios` |
 | Addressing  | dated                                      |
 | Credential  | project                                    |
@@ -780,82 +831,82 @@ type Response = unknown;
 
 Get all scenarios for a project
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:135`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:139`.
 
 Answers at `/api/scenarios`, `/api/v1/scenarios`; also, undocumented, `/api/scenarios/2026-08-07`, `/api/v1/scenarios/2026-08-07`, `/api/scenarios/latest`, `/api/v1/scenarios/latest`.
 
 ```typescript
-// Response: z.array(scenarioRestResponseWithPlatformUrlSchema) (inline, src/transport/scenario.rest.ts:137)
+// Response: z.array(scenarioRestResponseWithPlatformUrlSchema) (inline, src/transport/scenario.rest.ts:141)
 ```
 
 #### `GET /:id` · `getApiScenariosById`
 
 Get a specific scenario by ID
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:156`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:160`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
 ```typescript
-// Params: scenarioRestIdParamsSchema, ../contract/src/scenario-rest.schemas.ts:248
+// Params: scenarioRestIdParamsSchema, ../contract/src/scenario-rest.schemas.ts:290
 interface Params {
   id: string;
 }
-type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:89
+type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:114
 ```
 
 #### `POST /` · `postApiScenarios`
 
 Create a new scenario
 
-Permission `scenarios:create`. Declared at `src/transport/scenario.rest.ts:180`.
+Permission `scenarios:create`. Declared at `src/transport/scenario.rest.ts:184`.
 
 Answers at `/api/scenarios`, `/api/v1/scenarios`; also, undocumented, `/api/scenarios/2026-08-07`, `/api/v1/scenarios/2026-08-07`, `/api/scenarios/latest`, `/api/v1/scenarios/latest`.
 
 ```typescript
-type Body = z.infer<typeof scenarioRestCreateSchema>; // ../contract/src/scenario-rest.schemas.ts:211
-type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:89
+type Body = z.infer<typeof scenarioRestCreateSchema>; // ../contract/src/scenario-rest.schemas.ts:251
+type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:114
 ```
 
 #### `PUT /:id` · `putApiScenariosById`
 
 Update an existing scenario
 
-Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:228`.
+Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:240`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:248
-type Body = z.infer<typeof scenarioRestUpdateSchema>; // ../contract/src/scenario-rest.schemas.ts:241
-type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:89
+type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:290
+type Body = z.infer<typeof scenarioRestUpdateSchema>; // ../contract/src/scenario-rest.schemas.ts:283
+type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:114
 ```
 
 #### `PATCH /:id` · `patchApiScenariosById`
 
 Update an existing scenario
 
-Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:260`.
+Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:272`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:248
-type Body = z.infer<typeof scenarioRestUpdateSchema>; // ../contract/src/scenario-rest.schemas.ts:241
-type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:89
+type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:290
+type Body = z.infer<typeof scenarioRestUpdateSchema>; // ../contract/src/scenario-rest.schemas.ts:283
+type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:114
 ```
 
 #### `DELETE /:id` · `deleteApiScenariosById`
 
 Archive (soft-delete) a scenario
 
-Permission `scenarios:manage`. Declared at `src/transport/scenario.rest.ts:295`.
+Permission `scenarios:manage`. Declared at `src/transport/scenario.rest.ts:307`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:248
-// Response: scenarioRestArchivedSchema, ../contract/src/scenario-rest.schemas.ts:263
+type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:290
+// Response: scenarioRestArchivedSchema, ../contract/src/scenario-rest.schemas.ts:305
 interface Response {
   id: string;
   archived: boolean;
@@ -866,18 +917,18 @@ interface Response {
 
 List the saved versions of a scenario, newest first. A scenario saved before versions were recorded closes its history with a synthesized Created entry.
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:321`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:333`.
 
 Answers at `/api/scenarios/:id/versions`, `/api/v1/scenarios/:id/versions`; also, undocumented, `/api/scenarios/2026-08-07/:id/versions`, `/api/v1/scenarios/2026-08-07/:id/versions`, `/api/scenarios/latest/:id/versions`, `/api/v1/scenarios/latest/:id/versions`.
 
 ```typescript
-type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:248
-// Query: scenarioRestListVersionsQuerySchema, ../contract/src/scenario-rest.schemas.ts:173
+type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:290
+// Query: scenarioRestListVersionsQuerySchema, ../contract/src/scenario-rest.schemas.ts:198
 interface Query {
   limit?: number;
   cursor?: number;
 }
-// Response: scenarioRestVersionListResponseSchema, ../contract/src/scenario-rest.schemas.ts:130
+// Response: scenarioRestVersionListResponseSchema, ../contract/src/scenario-rest.schemas.ts:155
 interface Response {
   versions: {
     version: number;
@@ -896,17 +947,17 @@ interface Response {
 
 Get one saved version of a scenario, with the name, situation, criteria, labels and parameters as that version saved them.
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:359`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:371`.
 
 Answers at `/api/scenarios/:id/versions/:version`, `/api/v1/scenarios/:id/versions/:version`; also, undocumented, `/api/scenarios/2026-08-07/:id/versions/:version`, `/api/v1/scenarios/2026-08-07/:id/versions/:version`, `/api/scenarios/latest/:id/versions/:version`, `/api/v1/scenarios/latest/:id/versions/:version`.
 
 ```typescript
-// Params: scenarioRestIdVersionParamsSchema, ../contract/src/scenario-rest.schemas.ts:257
+// Params: scenarioRestIdVersionParamsSchema, ../contract/src/scenario-rest.schemas.ts:299
 interface Params {
   id: string;
   version: number;
 }
-type Response = z.infer<typeof scenarioRestVersionDetailResponseSchema>; // ../contract/src/scenario-rest.schemas.ts:158
+type Response = z.infer<typeof scenarioRestVersionDetailResponseSchema>; // ../contract/src/scenario-rest.schemas.ts:183
 ```
 
 ### `createSimulationRunsRest`
@@ -928,7 +979,7 @@ Permission `scenarios:view`. Declared at `src/transport/simulation-run.rest.ts:5
 Answers at `/api/simulation-runs`, `/api/v1/simulation-runs`; also, undocumented, `/api/simulation-runs/2026-08-07`, `/api/v1/simulation-runs/2026-08-07`, `/api/simulation-runs/latest`, `/api/v1/simulation-runs/latest`.
 
 ```typescript
-// Query: simulationRunListQuerySchema, ../contract/src/features/simulation/simulation-run.schemas.ts:144
+// Query: simulationRunListQuerySchema, ../contract/src/features/simulation/simulation-run.schemas.ts:150
 interface Query {
   scenarioSetId?: string;
   batchRunId?: string;
@@ -936,7 +987,7 @@ interface Query {
   cursor?: string;
   include?: "messages";
 }
-type Response = z.infer<typeof simulationRunListResponseSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:176
+type Response = z.infer<typeof simulationRunListResponseSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:182
 ```
 
 #### `GET /:scenarioRunId` · `getApiSimulationRunsByScenarioRunId`
@@ -948,11 +999,11 @@ Permission `scenarios:view`. Declared at `src/transport/simulation-run.rest.ts:7
 Answers at `/api/simulation-runs/:scenarioRunId`, `/api/v1/simulation-runs/:scenarioRunId`; also, undocumented, `/api/simulation-runs/2026-08-07/:scenarioRunId`, `/api/v1/simulation-runs/2026-08-07/:scenarioRunId`, `/api/simulation-runs/latest/:scenarioRunId`, `/api/v1/simulation-runs/latest/:scenarioRunId`.
 
 ```typescript
-// Params: scenarioRunIdParamsSchema, ../contract/src/features/simulation/simulation-run.schemas.ts:162
+// Params: scenarioRunIdParamsSchema, ../contract/src/features/simulation/simulation-run.schemas.ts:168
 interface Params {
   scenarioRunId: string;
 }
-type Response = z.infer<typeof scenarioRunRestResponseWithPlatformUrlSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:93
+type Response = z.infer<typeof scenarioRunRestResponseWithPlatformUrlSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:99
 ```
 
 #### `GET /batches/list` · `getApiSimulationRunsBatchesList`
@@ -964,13 +1015,13 @@ Permission `scenarios:view`. Declared at `src/transport/simulation-run.rest.ts:9
 Answers at `/api/simulation-runs/batches/list`, `/api/v1/simulation-runs/batches/list`; also, undocumented, `/api/simulation-runs/2026-08-07/batches/list`, `/api/v1/simulation-runs/2026-08-07/batches/list`, `/api/simulation-runs/latest/batches/list`, `/api/v1/simulation-runs/latest/batches/list`.
 
 ```typescript
-// Query: simulationBatchQuerySchema, ../contract/src/features/simulation/simulation-run.schemas.ts:155
+// Query: simulationBatchQuerySchema, ../contract/src/features/simulation/simulation-run.schemas.ts:161
 interface Query {
   scenarioSetId: string;
   limit?: number;
   cursor?: string;
 }
-type Response = z.infer<typeof simulationBatchListResponseSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:187
+type Response = z.infer<typeof simulationBatchListResponseSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:193
 ```
 
 #### `GET /batches/:batchRunId` · `getApiSimulationRunsBatchesByBatchRunId`
@@ -982,18 +1033,18 @@ Permission `scenarios:view`. Declared at `src/transport/simulation-run.rest.ts:1
 Answers at `/api/simulation-runs/batches/:batchRunId`, `/api/v1/simulation-runs/batches/:batchRunId`; also, undocumented, `/api/simulation-runs/2026-08-07/batches/:batchRunId`, `/api/v1/simulation-runs/2026-08-07/batches/:batchRunId`, `/api/simulation-runs/latest/batches/:batchRunId`, `/api/v1/simulation-runs/latest/batches/:batchRunId`.
 
 ```typescript
-// Params: batchRunIdParamsSchema, ../contract/src/features/simulation/simulation-run.schemas.ts:165
+// Params: batchRunIdParamsSchema, ../contract/src/features/simulation/simulation-run.schemas.ts:171
 interface Params {
   batchRunId: string;
 }
-type Response = z.infer<typeof simulationBatchSummaryRestSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:126
+type Response = z.infer<typeof simulationBatchSummaryRestSchema>; // ../contract/src/features/simulation/simulation-run.schemas.ts:132
 ```
 
 ## tRPC transport
 
 ### `scenarios`
 
-Contract `../contract/src/scenario.trpc.ts:185`, router `src/transport/scenario.trpc.ts:40`.
+Contract `../contract/src/scenario.trpc.ts:203`, router `src/transport/scenario.trpc.ts:40`.
 
 | Procedure                               | Kind         | Gate                                                                                                                                                                                                                                | Input                               | Output                               |
 | --------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------ |
@@ -1038,55 +1089,55 @@ Contract `../contract/src/scenario.trpc.ts:185`, router `src/transport/scenario.
 
 ```typescript
 // scenarios.create
-type Input = z.infer<typeof scenarioTrpcCreateSchema>; // ../contract/src/scenario.trpc.ts:105
-type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:63
+type Input = z.infer<typeof scenarioTrpcCreateSchema>; // ../contract/src/scenario.trpc.ts:121
+type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:199
 
 // scenarios.getAll
-// Input: projectSchema, ../contract/src/scenario.trpc.ts:67
+// Input: projectSchema, ../contract/src/scenario.trpc.ts:76
 interface Input {
   projectId: string;
 }
-// Output: scenarioSchema.array() (inline, ../contract/src/scenario.trpc.ts:193)
+// Output: scenarioSchema.array() (inline, ../contract/src/scenario.trpc.ts:211)
 
 // scenarios.getById
-// Input: scenarioIdSchema, ../contract/src/scenario.trpc.ts:75
+// Input: scenarioIdSchema, ../contract/src/scenario.trpc.ts:84
 interface Input {
   projectId: string;
   id: string;
 }
-type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:63
+type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:199
 
 // scenarios.getByIdIncludingArchived
-type Input = z.infer<typeof scenarioIdSchema>; // ../contract/src/scenario.trpc.ts:75
-// Output: scenarioSchema.nullable() (inline, ../contract/src/scenario.trpc.ts:201)
+type Input = z.infer<typeof scenarioIdSchema>; // ../contract/src/scenario.trpc.ts:84
+// Output: scenarioSchema.nullable() (inline, ../contract/src/scenario.trpc.ts:219)
 
 // scenarios.update
-type Input = z.infer<typeof scenarioTrpcUpdateSchema>; // ../contract/src/scenario.trpc.ts:136
-type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:63
+type Input = z.infer<typeof scenarioTrpcUpdateSchema>; // ../contract/src/scenario.trpc.ts:154
+type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:199
 
 // scenarios.archive
-type Input = z.infer<typeof scenarioIdSchema>; // ../contract/src/scenario.trpc.ts:75
-type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:63
+type Input = z.infer<typeof scenarioIdSchema>; // ../contract/src/scenario.trpc.ts:84
+type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:199
 
 // scenarios.moveToTestSuite
-// Input: inline, ../contract/src/scenario.trpc.ts:214
+// Input: inline, ../contract/src/scenario.trpc.ts:232
 interface Input {
   projectId: string;
   scenarioId: string;
   testSuiteId: string | null;
 }
-type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:63
+type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:199
 
 // scenarios.duplicate
-// Input: inline, ../contract/src/scenario.trpc.ts:223
+// Input: inline, ../contract/src/scenario.trpc.ts:241
 interface Input {
   projectId: string;
   scenarioId: string;
 }
-type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:63
+type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:199
 
 // scenarios.batchArchive
-// Input: inline, ../contract/src/scenario.trpc.ts:227
+// Input: inline, ../contract/src/scenario.trpc.ts:245
 interface Input {
   projectId: string;
   ids: string[];
@@ -1101,7 +1152,7 @@ interface Output {
 }
 
 // scenarios.listVersions
-// Input: inline, ../contract/src/scenario.trpc.ts:233
+// Input: inline, ../contract/src/scenario.trpc.ts:251
 interface Input {
   projectId: string;
   scenarioId: string;
@@ -1111,7 +1162,7 @@ interface Input {
 type Output = z.infer<typeof scenarioVersionPageSchema>; // ../contract/src/scenario.responses.ts:35
 
 // scenarios.getVersion
-// Input: inline, ../contract/src/scenario.trpc.ts:244
+// Input: inline, ../contract/src/scenario.trpc.ts:262
 interface Input {
   projectId: string;
   scenarioId: string;
@@ -1120,16 +1171,16 @@ interface Input {
 type Output = z.infer<typeof scenarioVersionDetailSchema>; // ../contract/src/scenario.version.ts:153
 
 // scenarios.restoreVersion
-// Input: inline, ../contract/src/scenario.trpc.ts:250
+// Input: inline, ../contract/src/scenario.trpc.ts:268
 interface Input {
   projectId: string;
   scenarioId: string;
   version: number;
 }
-type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:63
+type Output = z.infer<typeof scenarioSchema>; // ../contract/src/scenario.ts:199
 
 // scenarios.run
-type Input = z.infer<typeof scenarioTrpcRunSchema>; // ../contract/src/scenario.trpc.ts:157
+type Input = z.infer<typeof scenarioTrpcRunSchema>; // ../contract/src/scenario.trpc.ts:175
 // Output: scenarioRunScheduledSchema, ../contract/src/scenario.responses.ts:76
 interface Output {
   scheduled: true;
@@ -1139,7 +1190,7 @@ interface Output {
 }
 
 // scenarios.cancelJob
-// Input: inline, ../contract/src/scenario.trpc.ts:265
+// Input: inline, ../contract/src/scenario.trpc.ts:283
 interface Input {
   projectId: string;
   scenarioSetId: string;
@@ -1153,7 +1204,7 @@ interface Output {
 }
 
 // scenarios.cancelBatchRun
-// Input: inline, ../contract/src/scenario.trpc.ts:277
+// Input: inline, ../contract/src/scenario.trpc.ts:295
 interface Input {
   projectId: string;
   scenarioSetId: string;
@@ -1166,13 +1217,13 @@ interface Output {
 }
 
 // scenarios.getScenarioSetsData
-// Input: inline, ../contract/src/scenario.trpc.ts:283
+// Input: inline, ../contract/src/scenario.trpc.ts:301
 interface Input {
   projectId: string;
   startDate?: number;
   endDate?: number;
 }
-// Output: inline, ../contract/src/scenario.trpc.ts:284
+// Output: inline, ../contract/src/scenario.trpc.ts:302
 type Output = {
   scenarioSetId: string;
   scenarioCount: number;
@@ -1180,7 +1231,7 @@ type Output = {
 }[];
 
 // scenarios.getSuiteRunData
-// Input: inline, ../contract/src/scenario.trpc.ts:289
+// Input: inline, ../contract/src/scenario.trpc.ts:307
 interface Input {
   projectId: string;
   scenarioSetId?: string;
@@ -1190,33 +1241,33 @@ interface Input {
   startDate?: number;
   endDate?: number;
 }
-type Output = z.infer<typeof simulationAllSuitesRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:342
+type Output = z.infer<typeof simulationAllSuitesRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:350
 
 // scenarios.getLastResultSummaries
-// Input: inline, ../contract/src/scenario.trpc.ts:307
+// Input: inline, ../contract/src/scenario.trpc.ts:325
 interface Input {
   projectId: string;
   scenarioIds?: string[];
   startDate?: number;
   endDate?: number;
 }
-// Output: simulationLastResultSummarySchema.array() (inline, ../contract/src/scenario.trpc.ts:313)
+// Output: simulationLastResultSummarySchema.array() (inline, ../contract/src/scenario.trpc.ts:331)
 
 // scenarios.getSuiteRunFreshness
-// Input: inline, ../contract/src/scenario.trpc.ts:330
+// Input: inline, ../contract/src/scenario.trpc.ts:348
 interface Input {
   projectId: string;
   scenarioSetId?: string;
   startDate?: number;
   endDate?: number;
 }
-// Output: simulationRunFreshnessSchema, ../contract/src/features/simulation/simulation.ts:377
+// Output: simulationRunFreshnessSchema, ../contract/src/features/simulation/simulation.ts:385
 interface Output {
   lastUpdatedAt: number;
 }
 
 // scenarios.getScenarioSetRunData
-// Input: inline, ../contract/src/scenario.trpc.ts:336
+// Input: inline, ../contract/src/scenario.trpc.ts:354
 interface Input {
   projectId: string;
   scenarioSetId: string;
@@ -1225,41 +1276,41 @@ interface Input {
   startDate?: number;
   endDate?: number;
 }
-type Output = z.infer<typeof simulationScenarioSetRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:369
+type Output = z.infer<typeof simulationScenarioSetRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:377
 
 // scenarios.getAllScenarioSetRunData
-// Input: inline, ../contract/src/scenario.trpc.ts:348
+// Input: inline, ../contract/src/scenario.trpc.ts:366
 interface Input {
   projectId: string;
   scenarioSetId: string;
   startDate?: number;
   endDate?: number;
 }
-// Output: simulationRunDataSchema.array() (inline, ../contract/src/scenario.trpc.ts:349)
+// Output: simulationRunDataSchema.array() (inline, ../contract/src/scenario.trpc.ts:367)
 
 // scenarios.getRunState
-// Input: inline, ../contract/src/scenario.trpc.ts:352
+// Input: inline, ../contract/src/scenario.trpc.ts:370
 interface Input {
   projectId: string;
   scenarioRunId: string;
 }
-type Output = z.infer<typeof simulationRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:208
+type Output = z.infer<typeof simulationRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:216
 
 // scenarios.getScenarioSetBatchRunCount
-// Input: inline, ../contract/src/scenario.trpc.ts:356
+// Input: inline, ../contract/src/scenario.trpc.ts:374
 interface Input {
   projectId: string;
   scenarioSetId: string;
   startDate?: number;
   endDate?: number;
 }
-// Output: simulationBatchRunCountSchema, ../contract/src/features/simulation/simulation.ts:385
+// Output: simulationBatchRunCountSchema, ../contract/src/features/simulation/simulation.ts:393
 interface Output {
   count: number;
 }
 
 // scenarios.getScenarioSetBatchHistory
-// Input: inline, ../contract/src/scenario.trpc.ts:361
+// Input: inline, ../contract/src/scenario.trpc.ts:379
 interface Input {
   projectId: string;
   scenarioSetId: string;
@@ -1268,10 +1319,10 @@ interface Input {
   startDate?: number;
   endDate?: number;
 }
-type Output = z.infer<typeof simulationBatchHistorySchema>; // ../contract/src/features/simulation/simulation.ts:308
+type Output = z.infer<typeof simulationBatchHistorySchema>; // ../contract/src/features/simulation/simulation.ts:316
 
 // scenarios.getBatchRunData
-// Input: inline, ../contract/src/scenario.trpc.ts:375
+// Input: inline, ../contract/src/scenario.trpc.ts:393
 interface Input {
   projectId: string;
   scenarioSetId: string;
@@ -1279,16 +1330,16 @@ interface Input {
   sinceTimestamp?: number;
   runTimestamps?: Record<string, number>;
 }
-type Output = z.infer<typeof simulationBatchRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:323
+type Output = z.infer<typeof simulationBatchRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:331
 
 // scenarios.getExternalSetSummaries
-// Input: inline, ../contract/src/scenario.trpc.ts:393
+// Input: inline, ../contract/src/scenario.trpc.ts:411
 interface Input {
   projectId: string;
   startDate?: number;
   endDate?: number;
 }
-// Output: inline, ../contract/src/scenario.trpc.ts:394
+// Output: inline, ../contract/src/scenario.trpc.ts:412
 type Output = {
   scenarioSetId: string;
   passedCount: number;
@@ -1298,7 +1349,7 @@ type Output = {
 }[];
 
 // scenarios.getAllSuiteRunData
-// Input: inline, ../contract/src/scenario.trpc.ts:399
+// Input: inline, ../contract/src/scenario.trpc.ts:417
 interface Input {
   projectId: string;
   limit?: number;
@@ -1306,46 +1357,40 @@ interface Input {
   startDate?: number;
   endDate?: number;
 }
-type Output = z.infer<typeof simulationAllSuitesRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:342
+type Output = z.infer<typeof simulationAllSuitesRunDataSchema>; // ../contract/src/features/simulation/simulation.ts:350
 
 // scenarios.onSimulationUpdate
-// Input: inline, ../contract/src/scenario.trpc.ts:415
+// Input: inline, ../contract/src/scenario.trpc.ts:433
 interface Input {
   projectId: string;
   tabKey?: string;
   tabId?: string;
 }
-// Output: simulationStreamFrameSchema, ../contract/src/features/simulation/simulation.ts:400
+// Output: simulationStreamFrameSchema, ../contract/src/features/simulation/simulation.ts:408
 interface Output {
   event: unknown;
   timestamp?: number;
 }
 
 // scenarios.getCodeScenarios
-// Input: windowSchema, ../contract/src/scenario.trpc.ts:179
+// Input: windowSchema, ../contract/src/scenario.trpc.ts:197
 interface Input {
   projectId: string;
   startDate?: number;
   endDate?: number;
 }
-// Output: inline, ../contract/src/scenario.trpc.ts:430
+// Output: inline, ../contract/src/scenario.trpc.ts:448
 type Output = {
   key: string;
   name: string;
 }[];
 
 // scenarios.getRunTargets
-type Input = z.infer<typeof windowSchema>; // ../contract/src/scenario.trpc.ts:179
-// Output: inline, ../contract/src/scenario.trpc.ts:438
-type Output = {
-  key: string;
-  referenceId: string | null;
-  parameters: Record<string, string | number | boolean> | null;
-  name: string;
-}[];
+type Input = z.infer<typeof windowSchema>; // ../contract/src/scenario.trpc.ts:197
+// Output: runTargetSchema.array() (inline, ../contract/src/scenario.trpc.ts:456)
 
 // scenarios.getResultsOverview
-// Input: inline, ../contract/src/scenario.trpc.ts:449
+// Input: inline, ../contract/src/scenario.trpc.ts:467
 interface Input {
   projectId: string;
   startDate?: number;
@@ -1361,26 +1406,26 @@ interface Input {
 type Output = z.infer<typeof resultsOverviewSchema>; // ../contract/src/scenario.responses.ts:194
 
 // scenarios.getResultAtoms
-// Input: z.object({ ...resultsFilterSchema.shape, limit: z.number().int().min(1).max(MAX_ATOM_PAGE… (inline, ../contract/src/scenario.trpc.ts:466)
+// Input: z.object({ ...resultsFilterSchema.shape, limit: z.number().int().min(1).max(MAX_ATOM_PAGE… (inline, ../contract/src/scenario.trpc.ts:484)
 type Output = z.infer<typeof resultAtomsPageSchema>; // ../contract/src/scenario.responses.ts:145
 
 // scenarios.getRunConfigurations
-// Input: inline, ../contract/src/scenario.trpc.ts:480
+// Input: inline, ../contract/src/scenario.trpc.ts:498
 interface Input {
   projectId: string;
   startDate?: number;
   endDate?: number;
   limit?: number;
 }
-// Output: runConfigurationEntrySchema.array() (inline, ../contract/src/scenario.trpc.ts:487)
+// Output: runConfigurationEntrySchema.array() (inline, ../contract/src/scenario.trpc.ts:505)
 
 // scenarios.mintVoiceSession
-type Input = z.infer<typeof voiceSessionMintInputSchema>; // ../contract/src/voice/voice-session.schemas.ts:18
-type Output = z.infer<typeof voiceSessionMintResultSchema>; // ../contract/src/voice/voice-session.schemas.ts:71
+type Input = z.infer<typeof voiceSessionMintInputSchema>; // ../contract/src/voice/voice-session.schemas.ts:20
+type Output = z.infer<typeof voiceSessionMintResultSchema>; // ../contract/src/voice/voice-session.schemas.ts:73
 
 // scenarios.finishVoiceSession
-type Input = z.infer<typeof voiceSessionFinishInputSchema>; // ../contract/src/voice/voice-session.schemas.ts:50
-type Output = z.infer<typeof voiceSessionFinishResultSchema>; // ../contract/src/voice/voice-session.schemas.ts:88
+type Input = z.infer<typeof voiceSessionFinishInputSchema>; // ../contract/src/voice/voice-session.schemas.ts:52
+type Output = z.infer<typeof voiceSessionFinishResultSchema>; // ../contract/src/voice/voice-session.schemas.ts:90
 
 // scenarios.testAgentTurn
 // Input: agentApiTestTurnInputSchema, ../../agent/contract/src/agent.schemas.ts:50
@@ -1390,7 +1435,7 @@ interface Input {
   message: string;
   params?: Record<string, string | number | boolean>;
 }
-// Output: agentTestTurnResultSchema, ../../agent/contract/src/agent.queries.ts:246
+// Output: agentTestTurnResultSchema, ../../agent/contract/src/agent.queries.ts:250
 interface Output {
   output: unknown;
   durationMs: number;
@@ -1406,7 +1451,7 @@ interface Input {
   projectId: string;
   agentId: string;
 }
-// Output: agentTestRunResultSchema, ../../agent/contract/src/agent.queries.ts:258
+// Output: agentTestRunResultSchema, ../../agent/contract/src/agent.queries.ts:262
 interface Output {
   scenarioRunId: string;
   batchRunId: string;
@@ -1414,8 +1459,8 @@ interface Output {
 }
 
 // scenarios.testHttpAgent
-type Input = z.infer<typeof httpAgentTestInputSchema>; // ../../agent/contract/src/agent.commands.ts:32
-type Output = z.infer<typeof httpProxyResultSchema>; // ../../agent/contract/src/agent.queries.ts:280
+type Input = z.infer<typeof httpAgentTestInputSchema>; // ../../agent/contract/src/agent.commands.ts:33
+type Output = z.infer<typeof httpProxyResultSchema>; // ../../agent/contract/src/agent.queries.ts:284
 ```
 
 ## Sockets
@@ -1426,48 +1471,68 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `scenario_lifecycle` (aggregate `scenario`)
 
-Declared at `src/eventing/scenario-lifecycle.pipeline.ts:30`. Events: `scenarioCreatedEventSchema`.
+Declared at `src/eventing/scenario-lifecycle.pipeline.ts:34`. Events: `scenarioCreatedEventSchema`, `simulationSetCreatedEventSchema`.
 
-| Kind    | Name                    | Handles | Declared at                                      |
-| ------- | ----------------------- | ------- | ------------------------------------------------ |
-| command | `recordScenarioCreated` | –       | `src/eventing/scenario-lifecycle.pipeline.ts:37` |
+| Kind    | Name                         | Handles | Declared at                                      |
+| ------- | ---------------------------- | ------- | ------------------------------------------------ |
+| command | `recordScenarioCreated`      | –       | `src/eventing/scenario-lifecycle.pipeline.ts:41` |
+| command | `recordSimulationSetCreated` | –       | `src/eventing/scenario-lifecycle.pipeline.ts:42` |
+
+### Pipeline `scenario_trace_erasure` (aggregate `scenario_trace_erasure`)
+
+Declared at `src/eventing/scenario-trace-erasure.pipeline.ts:163`. Events: `scenarioTraceRowsErasedEventSchema`, `scenarioTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                           |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:168` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:169` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/scenario-trace-erasure.pipeline.ts:170` |
 
 ### Pipeline `simulation_processing` (aggregate `simulation_run`)
 
-Declared at `src/eventing/simulation-processing.pipeline.ts:117`. Events: `SimulationRunQueuedEventSchema`, `SimulationRunStartedEventSchema`, `SimulationMessageSnapshotEventSchema`, `SimulationRunFinishedEventSchema`, `SimulationRunEvaluatedEventSchema`, `SimulationTextMessageStartEventSchema`, `SimulationTextMessageEndEventSchema`, `SimulationRunMetricsComputedEventSchema`, `SimulationRunCancelRequestedEventSchema`, `SimulationRunAgentInstanceRecordedEventSchema`, `SimulationRunCutAtLimitRecordedEventSchema`, `SimulationRunHooksRecordedEventSchema`, `SimulationRunDeletedEventSchema`, `SimulationSetArchivedEventSchema`.
+Declared at `src/eventing/simulation-processing.pipeline.ts:118`. Events: `SimulationRunQueuedEventSchema`, `SimulationRunStartedEventSchema`, `SimulationMessageSnapshotEventSchema`, `SimulationRunFinishedEventSchema`, `SimulationRunEvaluatedEventSchema`, `SimulationTextMessageStartEventSchema`, `SimulationTextMessageEndEventSchema`, `SimulationRunMetricsComputedEventSchema`, `SimulationRunCancelRequestedEventSchema`, `SimulationRunAgentInstanceRecordedEventSchema`, `SimulationRunCutAtLimitRecordedEventSchema`, `SimulationRunHooksRecordedEventSchema`, `SimulationRunRedTeamReportRecordedEventSchema`, `SimulationRunDeletedEventSchema`, `SimulationSetArchivedEventSchema`.
 
 | Kind                       | Name                                                                                    | Handles                                                                                                                                                                                                                                                                                           | Declared at                                          |
 | -------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| command                    | –                                                                                       | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:174` |
-| command                    | `startRun`                                                                              | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:179` |
-| command                    | `messageSnapshot`                                                                       | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:180` |
-| command                    | `textMessageStart`                                                                      | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:181` |
-| command                    | `textMessageEnd`                                                                        | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:182` |
-| command                    | –                                                                                       | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:183` |
-| command                    | –                                                                                       | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:188` |
-| command                    | `cancelRun`                                                                             | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:193` |
-| command                    | `deleteRun`                                                                             | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:194` |
-| command                    | `recordAgentInstance`                                                                   | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:195` |
-| command                    | `recordCutAtLimit`                                                                      | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:196` |
-| command                    | `recordHooks`                                                                           | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:197` |
-| command                    | –                                                                                       | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:198` |
-| process manager            | `≈ deps.scenarioRunExecution.name`                                                      | ≈ applier `deps.scenarioRunExecution.process`                                                                                                                                                                                                                                                     | `src/eventing/simulation-processing.pipeline.ts:172` |
-| process manager            | `≈ deps.scenarioEvaluations.name`                                                       | ≈ applier `deps.scenarioEvaluations.process`                                                                                                                                                                                                                                                      | `src/eventing/simulation-processing.pipeline.ts:173` |
-| subscriber                 | `snapshotUpdateBroadcast`                                                               | `lw.simulation_run.queued`, `lw.simulation_run.started`, `lw.simulation_run.message_snapshot`, `lw.simulation_run.text_message_end`, `lw.simulation_run.finished`, `lw.simulation_run.evaluated`, `lw.simulation_run.deleted`, `lw.simulation_run.cancel_requested` from [scenario](../README.md) | `src/eventing/simulation-processing.pipeline.ts:145` |
-| subscriber                 | `traceMetricsSync`                                                                      | `lw.simulation_run.finished` from [scenario](../README.md)                                                                                                                                                                                                                                        | `src/eventing/simulation-processing.pipeline.ts:149` |
-| peer subscriber            | `traceSpanMetricsSync`                                                                  | `lw.obs.trace.span_received` from [trace](../../trace/README.md)                                                                                                                                                                                                                                  | `src/eventing/simulation-processing.pipeline.ts:153` |
-| ClickHouse fold projection | `≈ SimulationRunStateFoldProjection.create({ store: deps.simulationRunStore })`         | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:139` |
-| ClickHouse map projection  | `≈ SimulationRunMetricsMapProjection.create({ store: deps.simulationRunMetricsStore })` | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:142` |
-| lane aliases               | `≈ mainSimulationLaneAliases({ evaluationsProcess: deps.scenarioEvaluations.name })`    | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:212` |
-| retention                  | `≈ deps.retention`                                                                      | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:215` |
+| command                    | –                                                                                       | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:176` |
+| command                    | `startRun`                                                                              | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:181` |
+| command                    | `messageSnapshot`                                                                       | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:182` |
+| command                    | `textMessageStart`                                                                      | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:183` |
+| command                    | `textMessageEnd`                                                                        | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:184` |
+| command                    | –                                                                                       | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:185` |
+| command                    | –                                                                                       | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:190` |
+| command                    | `cancelRun`                                                                             | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:195` |
+| command                    | `deleteRun`                                                                             | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:196` |
+| command                    | `recordAgentInstance`                                                                   | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:197` |
+| command                    | `recordCutAtLimit`                                                                      | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:198` |
+| command                    | `recordHooks`                                                                           | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:199` |
+| command                    | `recordRedTeamReport`                                                                   | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:200` |
+| command                    | –                                                                                       | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:201` |
+| process manager            | `≈ deps.scenarioRunExecution.name`                                                      | ≈ applier `deps.scenarioRunExecution.process`                                                                                                                                                                                                                                                     | `src/eventing/simulation-processing.pipeline.ts:174` |
+| process manager            | `≈ deps.scenarioEvaluations.name`                                                       | ≈ applier `deps.scenarioEvaluations.process`                                                                                                                                                                                                                                                      | `src/eventing/simulation-processing.pipeline.ts:175` |
+| subscriber                 | `snapshotUpdateBroadcast`                                                               | `lw.simulation_run.queued`, `lw.simulation_run.started`, `lw.simulation_run.message_snapshot`, `lw.simulation_run.text_message_end`, `lw.simulation_run.finished`, `lw.simulation_run.evaluated`, `lw.simulation_run.deleted`, `lw.simulation_run.cancel_requested` from [scenario](../README.md) | `src/eventing/simulation-processing.pipeline.ts:147` |
+| subscriber                 | `traceMetricsSync`                                                                      | `lw.simulation_run.finished` from [scenario](../README.md)                                                                                                                                                                                                                                        | `src/eventing/simulation-processing.pipeline.ts:151` |
+| peer subscriber            | `traceSpanMetricsSync`                                                                  | `lw.obs.trace.span_received` from [trace](../../trace/README.md)                                                                                                                                                                                                                                  | `src/eventing/simulation-processing.pipeline.ts:155` |
+| ClickHouse fold projection | `≈ SimulationRunStateFoldProjection.create({ store: deps.simulationRunStore })`         | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:141` |
+| ClickHouse map projection  | `≈ SimulationRunMetricsMapProjection.create({ store: deps.simulationRunMetricsStore })` | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:144` |
+| lane aliases               | `≈ mainSimulationLaneAliases({ evaluationsProcess: deps.scenarioEvaluations.name })`    | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:215` |
+| retention                  | `≈ deps.retention`                                                                      | –                                                                                                                                                                                                                                                                                                 | `src/eventing/simulation-processing.pipeline.ts:218` |
+
+### Tasks
+
+Run by the tasks process, before serve.
+
+| Task                             | Class                     | Declared at                                  |
+| -------------------------------- | ------------------------- | -------------------------------------------- |
+| `scenario-run-metrics-recompute` | `RunMetricsRecomputeTask` | `src/tasks/run-metrics-recompute.task.ts:36` |
 
 ## Configuration
 
 | Kind   | Leaf                                                  | Environment variable                      | Declared at                              |
 | ------ | ----------------------------------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `voiceSessionSigning`                                 | `CREDENTIALS_SECRET`                      | `src/app/scenario.app.ts:271`            |
-| secret | `voiceSessionSigningFallback`                         | `NEXTAUTH_SECRET`                         | `src/app/scenario.app.ts:272`            |
-| secret | `nlpInternal`                                         | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/scenario.app.ts:274`            |
+| secret | `voiceSessionSigning`                                 | `CREDENTIALS_SECRET`                      | `src/app/scenario.app.ts:296`            |
+| secret | `voiceSessionSigningFallback`                         | `NEXTAUTH_SECRET`                         | `src/app/scenario.app.ts:297`            |
+| secret | `nlpInternal`                                         | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/scenario.app.ts:299`            |
 | config | `langwatchEndpoint`                                   | `LANGWATCH_ENDPOINT`                      | `../contract/src/scenario.config.ts:96`  |
 | config | `voicePublicBaseUrl`                                  | `VOICE_PUBLIC_BASE_URL`                   | `../contract/src/scenario.config.ts:98`  |
 | config | `voiceTunnel`                                         | `VOICE_TUNNEL`                            | `../contract/src/scenario.config.ts:100` |

@@ -1,5 +1,7 @@
+import { parseHandledError } from "@langwatch/handled-error/langwatch-handled-error";
 import { z } from "zod";
 
+import { isFailedResponse } from "@/client-sdk/services/_shared/failed-response";
 import { formatApiErrorMessage } from "@/client-sdk/services/_shared/format-api-error";
 import { createTracingProxy } from "@/client-sdk/tracing/create-tracing-proxy";
 import { type LangwatchApiClient } from "@/internal/api/client";
@@ -37,7 +39,10 @@ import {
   type DeleteRecordsResponse,
   type UploadResponse,
   type DatasetRecordResponse,
+  type UpsertRecordsOptions,
+  type UpsertRecordsResult,
 } from "./types";
+import { keyOf, stableJson } from "./upsert-keys";
 
 type ApiColumnType = NonNullable<
   operations["postApiDataset"]["requestBody"]["content"]["application/json"]["columnTypes"]
@@ -77,6 +82,24 @@ function toApiColumnTypes(
   });
 }
 
+/** The codes a plan-limit refusal carries: the legacy body's `error`, and the platform's own. */
+const PLAN_LIMIT_CODES = new Set(["limit_exceeded", "resource_limit_exceeded"]);
+
+/**
+ * A 403 is a plan limit only when its body says so; otherwise it is missing access (tasks#1132).
+ */
+function namesPlanLimit({ body }: { body: unknown }): boolean {
+  const { code, meta } = parseHandledError({ status: 403, body });
+  return PLAN_LIMIT_CODES.has(code) || typeof meta.limitType === "string";
+}
+
+/** Rows sent per batch create by an upsert: the smallest batch any plan accepts. */
+const CREATE_BATCH_SIZE = 1000;
+
+function sameEntry(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  return stableJson(a) === stableJson(b);
+}
+
 type DatasetServiceConfig = {
   langwatchApiClient: LangwatchApiClient;
   logger: Logger;
@@ -111,7 +134,7 @@ export class DatasetService {
       throw new DatasetNotFoundError(slugOrId);
     }
 
-    if (status === 403) {
+    if (status === 403 && namesPlanLimit({ body: error })) {
       const errorMessage = this.extractErrorMessage(error, status);
       throw new DatasetPlanLimitError(errorMessage, error);
     }
@@ -151,11 +174,12 @@ export class DatasetService {
    * Centralizes the repeated `if (error) handleApiError; return data` pattern.
    */
   private unwrapResponse<T>(
-    response: { data?: unknown; error?: unknown; response: { status: number } },
+    response: { data?: unknown; error?: unknown; response: { status: number; ok?: boolean } },
     operation: string,
     slugOrId?: string,
   ): T {
-    if (response.error) {
+    // A body-less refusal leaves `error` empty, so the response status decides too.
+    if (isFailedResponse({ error: response.error, response: response.response })) {
       this.handleApiError(operation, response.error, response.response.status, slugOrId);
     }
     if (response.data === undefined) {
@@ -277,7 +301,10 @@ export class DatasetService {
         params: { path: { slugOrId }, query: { page, limit } },
       }),
     );
-    if (!response.error && response.data !== undefined) {
+    if (
+      !isFailedResponse({ error: response.error, response: response.response }) &&
+      response.data !== undefined
+    ) {
       return response.data as ListRecordsApiResponse;
     }
 
@@ -373,6 +400,7 @@ export class DatasetService {
         body: {
           name: options.name,
           columnTypes: toApiColumnTypes(options.columnTypes ?? []),
+          ...(options.entries && options.entries.length > 0 ? { entries: options.entries } : {}),
         },
       }),
     );
@@ -467,6 +495,62 @@ export class DatasetService {
       `update record "${recordId}" in dataset "${slugOrId}"`,
       slugOrId,
     );
+  }
+
+  /**
+   * Updates the rows whose `key` column matches an entry, adds the entries whose key is new, and
+   * leaves alone the rows an entry would not change. Columns an entry leaves out keep their
+   * values. Refuses, before writing anything, a key that more than one existing row holds.
+   */
+  async upsertRecords(
+    slugOrId: string,
+    entries: Record<string, unknown>[],
+    { key }: UpsertRecordsOptions,
+  ): Promise<UpsertRecordsResult> {
+    const result: UpsertRecordsResult = { created: [], updated: [], unchanged: 0 };
+    if (entries.length === 0) {
+      // Still a read, so a mistyped slug answers DatasetNotFoundError.
+      await this.listRecords(slugOrId, { page: 1, limit: 1 });
+      return result;
+    }
+
+    const existing = new Map<string | undefined, DatasetEntry[]>();
+    for (const row of (await this.getDataset(slugOrId)).entries) {
+      if (!(key in row.entry)) continue;
+      const rowKey = keyOf(row.entry[key]);
+      existing.set(rowKey, [...(existing.get(rowKey) ?? []), row]);
+    }
+    const duplicated = entries
+      .filter((entry) => (existing.get(keyOf(entry[key]))?.length ?? 0) > 1)
+      .map((entry) => keyOf(entry[key]));
+    if (duplicated.length > 0) {
+      throw new DatasetValidationError(
+        `More than one row holds ${key} = ${duplicated.join(", ")}. ` +
+          "Delete the extra rows, then upsert again.",
+        "dataset_has_duplicate_key",
+      );
+    }
+
+    const toCreate: Record<string, unknown>[] = [];
+    for (const entry of entries) {
+      const row = existing.get(keyOf(entry[key]))?.[0];
+      if (!row) {
+        toCreate.push(entry);
+        continue;
+      }
+      const merged = { ...row.entry, ...entry };
+      if (sameEntry(merged, row.entry)) {
+        result.unchanged++;
+        continue;
+      }
+      result.updated.push(await this.updateRecord(slugOrId, row.id, merged));
+    }
+    for (let start = 0; start < toCreate.length; start += CREATE_BATCH_SIZE) {
+      const batch = toCreate.slice(start, start + CREATE_BATCH_SIZE);
+      result.created.push(...(await this.createRecords(slugOrId, batch)).data);
+    }
+
+    return result;
   }
 
   /**

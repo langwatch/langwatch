@@ -29,6 +29,7 @@ import {
   GOVERNANCE_EVENTS_PROCESS_NAME,
   WEBHOOK_DELIVERY_PROCESS_NAME,
 } from "../rules/webhook-delivery-contract.rules.ts";
+import type { WebhookErasedCallerService } from "../services/webhook-erased-caller.service.ts";
 import {
   runWebhookDeliveryPrune,
   WEBHOOK_DELIVERY_PRUNE_INITIAL_STATE,
@@ -68,6 +69,8 @@ export function buildWebhookDeliveryPipeline(input: {
   governanceProcess?: ProcessManagerApplier<WebhookDeliveryEvent>;
   gatewayEvents?: WebhookGatewayEventDelivery;
   prune?: WebhookDeliveryPruneDeps;
+  /** Clears the caller of erased traces; absent in a process that only sends commands. */
+  erasedCallers?: Pick<WebhookErasedCallerService, "requestWithoutErasedCaller"> | undefined;
   /** Each tenant's retention, stamped on the delivery event rows. */
   retention?: RetentionPolicyResolver | undefined;
 }): WebhookDeliveryDefinition {
@@ -79,7 +82,11 @@ export function buildWebhookDeliveryPipeline(input: {
       webhookSpendDeliveryRequestedEventSchema,
       webhookGovernanceDeliveryRequestedEventSchema,
     ])
-    .withCommand("requestSpendDelivery", RequestSpendDeliveryCommand)
+    .withCommandInstance({
+      name: "requestSpendDelivery",
+      handlerClass: RequestSpendDeliveryCommand,
+      instance: new RequestSpendDeliveryCommand(input.erasedCallers),
+    })
     .withCommand("requestGovernanceDelivery", RequestGovernanceDeliveryCommand);
   if (input.retention) pipeline.withRetention(input.retention);
   if (!input.deliveryProcess || !input.governanceProcess || !input.gatewayEvents || !input.prune) {
@@ -150,7 +157,8 @@ export const webhookDeliveryEventing = defineEventingModule({
     app,
     participation,
     processStore,
+    eventStore,
   }: EventingSetup<WebhookRepositories, WebhookModule>) =>
-    app.deliveryPipeline({ participation, processStore }),
+    app.deliveryPipeline({ participation, processStore, eventStore }),
   connect: ({ app, commands }) => app.connectDelivery(commands),
 });

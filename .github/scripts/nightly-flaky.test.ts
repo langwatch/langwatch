@@ -145,7 +145,7 @@ void describe("given the package suite runner in the hunt", () => {
       );
       assert.deepEqual(
         vitestArgsFor({
-          body: "playwright install --with-deps chromium && vitest run --config vitest.browser.config.ts",
+          body: "playwright install chromium && vitest run --config vitest.browser.config.ts",
           extra,
         }),
         extra,

@@ -13,6 +13,10 @@ import type {
   CreateUserInput,
   CreatedUser,
   UserEmailInput,
+  AdoptByFederatedSignInInput,
+  EmailConfirmationOutcome,
+  MarkEmailConfirmedInput,
+  ProofAdoption,
   MeProject,
   CredentialAccountInput,
   RemoveUserAvatarInput,
@@ -38,19 +42,23 @@ import type {
   UserSecureAccountOffer,
   UserPasswordRotationOutcome,
   UserProfile,
+  UserSignInAccount,
   UserProfilesInput,
   UserSsoStatus,
   UserTourPreference,
   UserCodeAccessPreference,
   UserNotificationPreference,
+  UserNotificationPreferenceSaved,
   UserNotificationTopicInput,
   SetUserNotificationPreferenceInput,
   UpdateUserEmailInput,
   UpdateUserProfileInput,
+  UserAccountOnDomain,
   UserUsageCount,
   UserAvatarRestParams,
   UserAvatarUrl,
   UserServerConfig,
+  InboxHolder,
 } from "@langwatch/user-contract";
 import {
   EmailAlreadyRegisteredError,
@@ -78,13 +86,17 @@ import {
   type UserCreatedFactBackfillReport,
   type UserCreatedFactBackfillRun,
 } from "../services/user-created-fact-backfill.service.ts";
+import { UserEmailConfirmationService } from "../services/user-email-confirmation.service.ts";
 import {
   UserLifecycleNoticeService,
   type UserLifecycleSenders,
 } from "../services/user-lifecycle-notice.service.ts";
 import { UserOrganizationDirectoryService } from "../services/user-organization-directory.service.ts";
 import { type UserPasswordHasher, UserPasswordService } from "../services/user-password.service.ts";
+import { UserSignInAccountService } from "../services/user-sign-in-account.service.ts";
 import { UserCredentialService } from "../services/user-signin-credential.service.ts";
+import { UserSignupReadsService } from "../services/user-signup-reads.service.ts";
+import { UserSuspensionHoldService } from "../services/user-suspension-hold.service.ts";
 import { UserService } from "../services/user.service.ts";
 
 const logger = createLogger("langwatch:user-app");
@@ -203,7 +215,10 @@ export class UserModule implements UserApi {
         platformOperators: dependencies.authz,
         lifecycle,
       }),
+      emailConfirmation: UserEmailConfirmationService.create({ repository: repositories.users }),
       lifecycle,
+      holds: UserSuspensionHoldService.create({ repository: repositories.users }),
+      signupReads: UserSignupReadsService.create({ repository: repositories.users }),
       createdFactBackfill: UserCreatedFactBackfillService.create({
         users: repositories.users,
         standings: repositories.standings,
@@ -212,6 +227,10 @@ export class UserModule implements UserApi {
       credentials: UserCredentialService.create({
         repository: repositories.credentials,
         passwords,
+      }),
+      signInAccounts: UserSignInAccountService.create({
+        users: repositories.users,
+        credentials: repositories.credentials,
       }),
       directory: UserOrganizationDirectoryService.create({
         directory: repositories.organizationDirectory,
@@ -228,10 +247,14 @@ export class UserModule implements UserApi {
   }
 
   readonly #users: UserService;
+  readonly #signupReads: UserSignupReadsService;
   readonly #lifecycle: UserLifecycleNoticeService;
+  readonly #holds: UserSuspensionHoldService;
   readonly #createdFactBackfill: UserCreatedFactBackfillService;
   readonly #credentials: UserCredentialService;
+  readonly #signInAccounts: UserSignInAccountService;
   readonly #account: UserAccountService;
+  readonly #emailConfirmation: UserEmailConfirmationService;
   readonly #peers: UserAppDependencies;
   readonly #authReads: UserChannels["authReads"];
   readonly #directory: UserOrganizationDirectoryService;
@@ -244,9 +267,13 @@ export class UserModule implements UserApi {
 
   private constructor(input: {
     users: UserService;
+    emailConfirmation: UserEmailConfirmationService;
     lifecycle: UserLifecycleNoticeService;
+    holds: UserSuspensionHoldService;
+    signupReads: UserSignupReadsService;
     createdFactBackfill: UserCreatedFactBackfillService;
     credentials: UserCredentialService;
+    signInAccounts: UserSignInAccountService;
     directory: UserOrganizationDirectoryService;
     avatarObjects: UserAvatarObjectService;
     rateLimits: UserRateLimitRepository;
@@ -258,10 +285,14 @@ export class UserModule implements UserApi {
     facts: UserFacts;
   }) {
     this.#users = input.users;
+    this.#signupReads = input.signupReads;
     this.#lifecycle = input.lifecycle;
+    this.#holds = input.holds;
     this.#createdFactBackfill = input.createdFactBackfill;
     this.#credentials = input.credentials;
+    this.#signInAccounts = input.signInAccounts;
     this.#account = UserAccountService.create();
+    this.#emailConfirmation = input.emailConfirmation;
     this.#peers = input.dependencies;
     this.#authReads = input.channels.authReads;
     this.#directory = input.directory;
@@ -299,13 +330,30 @@ export class UserModule implements UserApi {
     return this.#users.getProfiles(input);
   }
 
+  searchForOperators(input: { query: string; limit: number }): Promise<UserProfile[]> {
+    return this.#users.searchForOperators(input);
+  }
+
   findByEmail(input: UserEmailInput): Promise<UserProfile | null> {
     return this.#users.findByEmail(input);
+  }
+
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    return this.#signInAccounts.findInboxHolders(input);
+  }
+
+  findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]> {
+    return this.#signInAccounts.findByEmail(input);
   }
 
   /** The directory mint: an account row with no sign-in method attached yet. */
   create(input: CreateUserInput): Promise<UserProfile> {
     return this.#users.create(input);
+  }
+
+  /** An account Better Auth wrote itself: its created fact joins the outbox a mint uses. */
+  recordCreated(input: UserIdInput): Promise<void> {
+    return this.#users.recordCreated(input);
   }
 
   /** Everything the account screen reads about one user. */
@@ -361,7 +409,7 @@ export class UserModule implements UserApi {
   /** Records the person's answer about one topic's browser notifications. */
   setNotificationPreference(
     input: SetUserNotificationPreferenceInput,
-  ): Promise<UserNotificationPreference> {
+  ): Promise<UserNotificationPreferenceSaved> {
     return this.#users.setNotificationPreference(input);
   }
 
@@ -379,6 +427,22 @@ export class UserModule implements UserApi {
   /** Confirms an unfinished account and drops its pre-proof sign-in methods, as one step. */
   adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountOutcome> {
     return this.#users.adoptUnconfirmedAccount(input);
+  }
+
+  markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
+    return this.#emailConfirmation.markEmailConfirmed(input);
+  }
+
+  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption> {
+    return this.#emailConfirmation.adoptByPasswordReset(input);
+  }
+
+  adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption> {
+    return this.#emailConfirmation.adoptByFederatedSignIn(input);
+  }
+
+  countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number> {
+    return this.#emailConfirmation.countFederatedAdoptionDrops(input);
   }
 
   /** Mints the account a passkey ceremony is about to register its key against. */
@@ -539,9 +603,19 @@ export class UserModule implements UserApi {
     return this.#users.recordDeactivated(input);
   }
 
-  /** Restores a retired account. */
-  reactivate(input: UserLifecycleChangeInput): Promise<UserProfile> {
+  /** Restores a retired account, refused while a suspension holds it. */
+  async reactivate(input: UserLifecycleChangeInput): Promise<UserProfile> {
+    await this.#holds.assertReleased({ id: input.id });
     return this.#users.reactivate(input);
+  }
+
+  setSuspensionHold(input: {
+    id: string;
+    held: boolean;
+    suspensionId: string;
+    from?: string;
+  }): Promise<void> {
+    return this.#holds.set(input);
   }
 
   /** An operator's call alone, never while impersonating: it can restore an operator's grant. */
@@ -556,6 +630,7 @@ export class UserModule implements UserApi {
       throw new UserAccountAccessDeniedError();
     }
 
+    await this.#holds.assertReleased({ id: userId });
     await this.#users.reactivate({ id: userId, actor: { type: "user", id: caller.operatorId } });
   }
 
@@ -681,6 +756,14 @@ export class UserModule implements UserApi {
 
   hasAccountOnDomain(input: { domain: string }): Promise<boolean> {
     return this.#users.hasAccountOnDomain(input);
+  }
+
+  findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]> {
+    return this.#signupReads.findCreatedSince(input);
+  }
+
+  findAccountsOnDomain(input: { domain: string; limit: number }): Promise<UserAccountOnDomain[]> {
+    return this.#signupReads.findAccountsOnDomain(input);
   }
 
   hasAnyAccount(): Promise<boolean> {

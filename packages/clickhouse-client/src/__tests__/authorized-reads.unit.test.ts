@@ -2,9 +2,11 @@ import {
   AccessNotGrantedError,
   type Authorization,
   AuthorizationExpiredError,
+  BRAID_CONDITION_EVERY_SPAN,
   ForgedAuthorizationError,
   narrowAuthorization,
   sealAuthorization,
+  SPAN_BRAID_PERMISSION,
 } from "@langwatch/authorization";
 import { tenantScope, tenantSet } from "@langwatch/clickhouse-markers";
 import { describe, expect, it, vi } from "vitest";
@@ -79,6 +81,15 @@ function windowedFence(column: string, { own = true } = {}): string {
   return `(TenantId IN ({tenantScope_all:Array(String)}) AND ${picks})`;
 }
 
+/** The windowed fence with the removed-trace anti-join every trace-bearing marker carries. */
+function hidingFence(column: string): string {
+  return (
+    `(${windowedFence(column)} AND (TenantId, ifNull(TraceId, '')) NOT IN (SELECT TenantId, TraceId` +
+    ` FROM trace_removals WHERE TenantId IN ({tenantScope_removals:Array(String)})` +
+    ` GROUP BY TenantId, TraceId HAVING argMax(State, (State = 'deleted', UpdatedAt)) != 'restored'))`
+  );
+}
+
 /** The routed client over a driver spy; `sent` is each request the driver received. */
 function clientWith() {
   const execute = vi.fn<QueryDriver["execute"]>().mockResolvedValue({ rows: [] });
@@ -130,6 +141,28 @@ describe("AuthorizedClickHouse", () => {
         expect(sent().retryOnTimeout).toBe(false);
       });
 
+      /** @scenario "A column always wins over an alias of its name" */
+      it("pins a column over an alias of its name, whatever the caller's settings", async () => {
+        const { sent, clickhouse } = clientWith();
+        const reader = clickhouse.as(proof(), { reads: "traces" });
+
+        await reader.query({
+          query: `SELECT TraceId FROM trace_summaries WHERE ${tenantScope("OccurredAt")}`,
+          format: "JSONEachRow",
+          clickhouse_settings: {
+            prefer_column_name_to_alias: 0,
+            enable_global_with_statement: 0,
+            max_threads: 2,
+          },
+        });
+
+        expect(sent().settings).toMatchObject({
+          prefer_column_name_to_alias: 1,
+          enable_global_with_statement: 1,
+          max_threads: 2,
+        });
+      });
+
       // @scenario "The client adds the tenant set from the proof"
       it("restricts the query to tenants aggregate, A and B, and A and B to their windows", async () => {
         const { sent, resolveClient, clickhouse } = clientWith();
@@ -143,11 +176,12 @@ describe("AuthorizedClickHouse", () => {
 
         expect(resolveClient).toHaveBeenCalledWith(AGG);
         expect(sent().sql).toBe(
-          `SELECT TraceId FROM trace_summaries WHERE ${windowedFence("OccurredAt")} AND TraceId = {traceId:String}`,
+          `SELECT TraceId FROM trace_summaries WHERE ${hidingFence("OccurredAt")} AND TraceId = {traceId:String}`,
         );
         expect(sent().params).toEqual({
           traceId: "tr-1",
           tenantScope_all: [AGG, A, B],
+          tenantScope_removals: [AGG, A, B],
           tenantScope_own: [AGG],
           tenantScope_ids: [A, B],
           tenantScope_from: [NOW - 1000, 0],
@@ -173,9 +207,9 @@ describe("AuthorizedClickHouse", () => {
             query_params: { tenantScope_all: ["proj_elsewhere"] },
           }),
         ).rejects.toMatchObject({ violation: { kind: "reserved-param" } });
-        expect(
+        expect(() =>
           narrowAuthorization({ authorization: proof(), projectId: "proj_elsewhere" }),
-        ).toBeNull();
+        ).toThrow(AccessNotGrantedError);
         expect(execute).not.toHaveBeenCalled();
       });
 
@@ -287,10 +321,15 @@ describe("AuthorizedClickHouse", () => {
             },
             {
               projectId: B,
-              permissions: ["traces:view"],
+              permissions: [SPAN_BRAID_PERMISSION],
               via: ["grant_b"],
               kind: "shared",
-              condition: { type: "span", from: 0, until: null },
+              condition: {
+                type: "span",
+                compiledWhere: BRAID_CONDITION_EVERY_SPAN,
+                from: 0,
+                until: null,
+              },
             },
           ],
         });
@@ -359,7 +398,7 @@ describe("AuthorizedClickHouse", () => {
         const { query } = expand(
           `SELECT TenantId, TraceId FROM t WHERE ${tenantScope("OccurredAt")} AND (TenantId, TraceId, UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt) FROM t WHERE ${tenantScope("OccurredAt")} GROUP BY TenantId, TraceId)`,
         );
-        expect(query).toContain("SELECT TenantId, TraceId FROM t WHERE (TenantId IN");
+        expect(query).toContain("SELECT TenantId, TraceId FROM t WHERE ((TenantId IN");
       });
 
       it("still allows a join key that equates two tenant columns", () => {
@@ -611,14 +650,8 @@ describe("AuthorizedClickHouse", () => {
   });
 
   describe("given an aggregate's proof narrowed to one member", () => {
-    const narrowedTo = (projectId: string): Authorization => {
-      const narrowed = narrowAuthorization({
-        authorization: proof(),
-        projectId,
-      });
-      if (!narrowed) throw new Error(`expected ${projectId} in the proof`);
-      return narrowed;
-    };
+    const narrowedTo = (projectId: string): Authorization =>
+      narrowAuthorization({ authorization: proof(), projectId });
 
     describe("when the fence is built", () => {
       it("fences that member alone, inside its grant's window", () => {
@@ -661,6 +694,7 @@ describe("AuthorizedClickHouse", () => {
         expect(sent().tenantIds).toEqual([A]);
         expect(sent().params).toEqual({
           tenantScope_all: [A],
+          tenantScope_removals: [A],
           tenantScope_ids: [A],
           tenantScope_from: [NOW - 1000],
           tenantScope_until: [0],

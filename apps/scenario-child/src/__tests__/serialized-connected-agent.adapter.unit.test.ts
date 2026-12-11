@@ -4,6 +4,7 @@
  * @see specs/agents/connected-agents.feature
  */
 
+import { relayCallBodySchema } from "@langwatch/agent-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ConnectedAgentData } from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
@@ -143,6 +144,46 @@ describe("SerializedConnectedAgentAdapter", () => {
       await adapter.callHook({ kind: "teardown", timeoutMs: 1_000 });
 
       expect(adapter.servedInstance).toEqual({ hostname: "laptop", label: null });
+    });
+  });
+
+  describe("when the run has an object parameter beside a scalar one", () => {
+    const parameters = { loyalty_tier: "gold", customers: [{ name: "Anna" }] };
+
+    async function sendSetupTurnAndTeardown() {
+      const relay = fakeRelay([okReply(), okReply(), okReply()]);
+      const adapter = new HttpSerializedConnectedAgentChannel({
+        config,
+        logger: createLogger("test"),
+        projectApiKey: "sk-lw-project",
+        parameters,
+        fetchImpl: relay.fetchImpl,
+        sleep: async () => {},
+      });
+      await adapter.callHook({ kind: "setup", timeoutMs: 1_000 });
+      await adapter.call(turn("thread_a", "hi"));
+      await adapter.callHook({ kind: "teardown", timeoutMs: 1_000 });
+      return relay.sent;
+    }
+
+    /** @scenario "A connected agent's calls with an object parameter are accepted by the relay" */
+    it("sends setup, turn and teardown bodies the relay's call schema accepts", async () => {
+      const sent = await sendSetupTurnAndTeardown();
+
+      expect(sent).toHaveLength(3);
+      for (const call of sent) {
+        expect(relayCallBodySchema.validate(call.body)).toBe(true);
+      }
+    });
+
+    /** @scenario "A connected agent's calls carry object values in params" */
+    it("sends both values in params on every call, with no other copy in the run", async () => {
+      const sent = await sendSetupTurnAndTeardown();
+
+      for (const call of sent) {
+        expect(call.body).toMatchObject({ params: parameters });
+        expect(call.body).not.toHaveProperty("run.fixtures");
+      }
     });
   });
 

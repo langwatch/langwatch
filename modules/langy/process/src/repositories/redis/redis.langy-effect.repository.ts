@@ -8,6 +8,7 @@ import { createLogger } from "@langwatch/observability";
 import { type LangyWorker } from "../../channels/langy-worker.channel.ts";
 import type { LangyIntentEffects } from "../../eventing/langy-conversation.intent.ts";
 import type { LangyFailTurnCommand } from "../../eventing/langy-conversation.subscriber.ts";
+import { langyDispatchIntentOf } from "../../rules/langy-worker-runtime.rules.ts";
 import type { LangyTitleGenerator } from "../../services/langy-title-generator.service.ts";
 import type { LangyTurnHandoff } from "../langy-live-turn.repository.ts";
 import type { LangyTurnHandoffRedisRepository } from "./redis.langy-turn-handoff.repository.ts";
@@ -79,7 +80,7 @@ class LangyTurnDispatchEffect {
     const handoff = await this.liveHandoff(turn);
     if (!handoff) return;
     let current = handoff;
-    let intent = dispatchIntentOf({
+    let intent = langyDispatchIntentOf({
       resumable: Boolean(handoff.resumeToken),
       hasApiKey: Boolean(handoff.credentials.langwatchApiKey),
     });
@@ -87,6 +88,7 @@ class LangyTurnDispatchEffect {
 
     // A probe hit is only a latency hint: the worker may die before this durable effect reaches
     // it. The key is recovered once from the actor and persisted into the retryable handoff.
+    // A team turn never probes and its handoff carries the team key, so it never lands here.
     if (outcome === "credentialsRequired" && !current.credentials.langwatchApiKey) {
       current = await this.recoverCredentials({ turn, handoff: current });
       intent = current.resumeToken ? "revive" : "create";
@@ -140,6 +142,7 @@ class LangyTurnDispatchEffect {
       credentials: handoff.credentials,
       ...(handoff.modelOverride ? { modelOverride: handoff.modelOverride } : {}),
       ...(handoff.resumeToken ? { resumeToken: handoff.resumeToken } : {}),
+      ...(handoff.imageRefs?.length ? { imageRefs: handoff.imageRefs } : {}),
     });
   }
 
@@ -217,15 +220,4 @@ export class RedisLangyEffectRepository {
       },
     };
   }
-}
-
-function dispatchIntentOf({
-  resumable,
-  hasApiKey,
-}: {
-  resumable: boolean;
-  hasApiKey: boolean;
-}): DispatchIntent {
-  if (resumable) return "revive";
-  return hasApiKey ? "create" : "continue";
 }

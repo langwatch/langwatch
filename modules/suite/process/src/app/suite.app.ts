@@ -1,7 +1,7 @@
-import { AgentApi, type AgentApi as AgentApiType } from "@langwatch/agent-contract";
 /**
  * The suite feature's application: what both of its doors call.
  */
+import { AgentApi, type AgentApi as AgentApiType } from "@langwatch/agent-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import {
   EvaluatorApi,
@@ -9,6 +9,7 @@ import {
   type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import {
+  createTenantId,
   type EventingCommands,
   type FoldProjectionStore,
   type RetentionPolicyResolver,
@@ -26,9 +27,14 @@ import {
   loadRunAttachments,
   ScenarioApi,
   ScenarioTestSuiteNotFoundError,
+  type CancelScenarioBatchInput,
   type EvaluatorAttachment,
   type ScenarioApi as ScenarioApiType,
   type RunActor,
+  type RunTargetDeclarations,
+  type ScenarioActor,
+  type ScenarioCaller,
+  type ScenarioCancelBatchRunResult,
   type ScenarioRunConfig,
   type ScenarioTestSuite,
   type ScenarioTestSuiteCreateInput,
@@ -39,9 +45,14 @@ import {
 } from "@langwatch/scenario-contract";
 import {
   SuiteApi,
+  type AppliedSuiteTemplate,
+  type ApplySuiteTemplateTrpcInput,
+  type SuiteTemplate,
   SuiteNotFoundError,
   type SuiteRunParameters,
   type SuiteRunResult,
+  type HeldBackRunsTrpcInput,
+  type SuiteRunHeldBackRun,
   type SuiteRunStateData,
   SuiteScopeNotAllowedError,
   type SuiteServerConfig,
@@ -65,14 +76,17 @@ import {
   type UpdateSuiteCommand,
   OrganizationNotFoundForProjectError,
 } from "@langwatch/suite-contract";
-import type { Instant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 
+import type { SuiteRunMaxParallelEffects } from "../eventing/suite-run-max-parallel.process.ts";
 import {
   buildSuiteRunProcessingPipeline,
   type SuiteRunProcessingPipeline,
 } from "../eventing/suite-run-processing.pipeline.ts";
+import { SuiteTemplateService } from "../features/suite-templates/services/suite-template.service.ts";
 import type { SuiteRepositories } from "../repositories/suite.repositories.ts";
 import { suitePlatformUrl } from "../rules/suite-platform-url.rules.ts";
+import { HELD_BACK_OPEN_WINDOW_MS, heldBackRunsOfSet } from "../rules/suite-run-open.rules.ts";
 import { AgentOwnerNamesService } from "../services/agent-owner-names.service.ts";
 import {
   ConnectedTargetService,
@@ -84,12 +98,21 @@ import {
   type SuiteRunEvaluatorsResolver,
 } from "../services/suite-execution.service.ts";
 import { SuitePlatformLinkService } from "../services/suite-platform-link.service.ts";
+import { SuiteRunCancellationService } from "../services/suite-run-cancellation.service.ts";
 import { SuiteRunItemCommandsService } from "../services/suite-run-item-commands.service.ts";
+import {
+  type SuiteRunHeldBackReader,
+  SuiteRunMaxParallelService,
+} from "../services/suite-run-max-parallel.service.ts";
 import {
   SuiteRunModelsService,
   type SuiteRunModelsResolver,
 } from "../services/suite-run-models.service.ts";
 import { SuiteRunScenarioFactsService } from "../services/suite-run-scenario-facts.service.ts";
+import {
+  SuiteRunTeardownService,
+  type SuiteRunTeardownResolver,
+} from "../services/suite-run-teardown.service.ts";
 import { SuiteService } from "../services/suite.service.ts";
 
 /**
@@ -122,6 +145,12 @@ interface SuiteAppInfrastructure {
   connectedPresence: ConnectedPresenceReader;
   publicBaseUrl: string | undefined;
 }
+
+/** The suite-run reads the module answers held-back runs from. */
+type SuiteRunReads = Pick<
+  SuiteRepositories["runProcessing"],
+  "findOpenRunsOfSet" | "findRunsOfBatches"
+>;
 
 export class SuiteModule implements SuiteApi {
   static readonly contract = SuiteApi;
@@ -159,9 +188,13 @@ export class SuiteModule implements SuiteApi {
           scenarioId,
           planId,
         }),
+      resolveTeardowns: SuiteRunTeardownService.create(dependencies.agents).resolve,
       publicBaseUrl: config.publicBaseUrl,
     });
     const defaultRetentionDays = () => dependencies.retention.getPlatformDefaultRetentionDays();
+    const suiteRunStateFoldStore = repositories.runProcessing.openRunStateFoldStore({
+      defaultRetentionDays,
+    });
 
     const suites = SuiteService.create({
       repository: repositories.suites,
@@ -184,17 +217,37 @@ export class SuiteModule implements SuiteApi {
         publicBaseUrl: infrastructure.publicBaseUrl,
       }),
       publicBaseUrl: infrastructure.publicBaseUrl,
+      suiteRuns: repositories.runProcessing,
       pipeline: SuiteModule.buildEventingPipeline({
-        suiteRunStateFoldStore: repositories.runProcessing.openRunStateFoldStore({
-          defaultRetentionDays,
-        }),
+        suiteRunStateFoldStore,
         retention: {
           resolve: (tenantId) =>
             dependencies.retention.getResolvedForProject({ projectId: tenantId }),
         },
         scenarioRunFacts: SuiteRunScenarioFactsService.create(runItems),
+        maxParallel: SuiteRunMaxParallelService.create({
+          scenarios: dependencies.scenarios,
+          runItems,
+          heldBack: SuiteModule.heldBackReader(suiteRunStateFoldStore),
+        }),
       }),
     });
+  }
+
+  /**
+   * The fold store, narrowed to the one read the max-parallel delivery makes of it. Read-only: it
+   * never stores; a suite run the fold has not stored yet holds nothing back.
+   */
+  static heldBackReader(store: FoldProjectionStore<SuiteRunStateData>): SuiteRunHeldBackReader {
+    return {
+      async findHeldBackRuns({ tenantId, batchRunId }) {
+        const read = await store.get(batchRunId, {
+          aggregateId: batchRunId,
+          tenantId: createTenantId(tenantId),
+        });
+        return read.kind === "folded" ? (read.state.HeldBackRuns ?? []) : [];
+      },
+    };
   }
 
   /** `suite_run_processing` (ADR-144), over the fold store the repositories open. */
@@ -202,6 +255,7 @@ export class SuiteModule implements SuiteApi {
     suiteRunStateFoldStore: FoldProjectionStore<SuiteRunStateData>;
     retention: RetentionPolicyResolver;
     scenarioRunFacts: SuiteRunScenarioFactsService;
+    maxParallel: SuiteRunMaxParallelEffects;
   }) {
     return buildSuiteRunProcessingPipeline(options);
   }
@@ -227,10 +281,14 @@ export class SuiteModule implements SuiteApi {
    */
   private static infrastructureOver(input: {
     agents: Pick<AgentApiType, "getPresence">;
-    scenarios: Pick<ScenarioApiType, "resolveRunParametersForScenarios" | "queueSimulationRun">;
+    scenarios: Pick<
+      ScenarioApiType,
+      "assertSimulationRunAllowed" | "resolveRunParametersForScenarios" | "queueSimulationRun"
+    >;
     commands: SuiteRunCommands;
     resolveRunModels?: SuiteRunModelsResolver;
     resolveRunEvaluators?: SuiteRunEvaluatorsResolver;
+    resolveTeardowns?: SuiteRunTeardownResolver;
     publicBaseUrl: string | undefined;
   }): SuiteAppInfrastructure {
     return {
@@ -239,6 +297,7 @@ export class SuiteModule implements SuiteApi {
         scenarios: input.scenarios,
         ...(input.resolveRunModels ? { resolveRunModels: input.resolveRunModels } : {}),
         ...(input.resolveRunEvaluators ? { resolveRunEvaluators: input.resolveRunEvaluators } : {}),
+        ...(input.resolveTeardowns ? { resolveTeardowns: input.resolveTeardowns } : {}),
       }),
       connectedPresence: (presenceInput) => input.agents.getPresence(presenceInput),
       publicBaseUrl: input.publicBaseUrl,
@@ -286,6 +345,7 @@ export class SuiteModule implements SuiteApi {
         publicBaseUrl: infrastructure.publicBaseUrl,
       }),
       publicBaseUrl: infrastructure.publicBaseUrl,
+      suiteRuns: setup.repositories.runProcessing,
     });
   }
 
@@ -295,6 +355,9 @@ export class SuiteModule implements SuiteApi {
   readonly #runItems: SuiteRunItemCommandsService;
   readonly #runPlans: RunPlanReadService;
   readonly #connectedTargets: ConnectedTargetService;
+  readonly #templates: SuiteTemplateService;
+  readonly #cancellation: SuiteRunCancellationService;
+  readonly #suiteRuns: SuiteRunReads;
 
   private constructor(
     dependencies: SuiteAppDependencies & {
@@ -302,15 +365,22 @@ export class SuiteModule implements SuiteApi {
       runItems: SuiteRunItemCommandsService;
       runPlans: RunPlanReadService;
       publicBaseUrl: string | undefined;
+      suiteRuns: SuiteRunReads;
       pipeline?: SuiteRunProcessingPipeline;
     },
   ) {
-    const { publicBaseUrl, pipeline, runItems, runPlans, ...rest } = dependencies;
+    const { publicBaseUrl, pipeline, runItems, runPlans, suiteRuns, ...rest } = dependencies;
     this.#publicBaseUrl = publicBaseUrl;
+    this.#suiteRuns = suiteRuns;
     this.#pipeline = pipeline;
     this.#runItems = runItems;
     this.#runPlans = runPlans;
     this.#dependencies = rest;
+    this.#templates = SuiteTemplateService.create({ scenarios: rest.scenarios });
+    this.#cancellation = SuiteRunCancellationService.create({
+      scenarios: rest.scenarios,
+      runItems,
+    });
     this.#connectedTargets = ConnectedTargetService.create({
       agents: rest.agents,
       owners: AgentOwnerNamesService.create(rest.agents),
@@ -346,6 +416,27 @@ export class SuiteModule implements SuiteApi {
 
   regradeSuiteRunItem(input: RegradeSuiteRunItemCommandData): Promise<void> {
     return this.#runItems.regradeSuiteRunItem(input);
+  }
+
+  cancelRun(input: CancelScenarioBatchInput): Promise<ScenarioCancelBatchRunResult> {
+    return this.#cancellation.cancel(input);
+  }
+
+  /** The runs this plan's capped suite runs hold back, and those they closed before queueing. */
+  async getHeldBackRuns(input: HeldBackRunsTrpcInput): Promise<SuiteRunHeldBackRun[]> {
+    const tenantId = input.projectId;
+    const [open, ofBatches] = await Promise.all([
+      this.#suiteRuns.findOpenRunsOfSet({
+        tenantId,
+        scenarioSetId: input.scenarioSetId,
+        startedAfterMs: nowInstant().epochMilliseconds - HELD_BACK_OPEN_WINDOW_MS,
+      }),
+      this.#suiteRuns.findRunsOfBatches({ tenantId, batchRunIds: input.batchRunIds }),
+    ]);
+    return heldBackRunsOfSet({
+      runs: [...open, ...ofBatches],
+      scenarioSetId: input.scenarioSetId,
+    });
   }
 
   getRunAttachments(input: {
@@ -480,6 +571,18 @@ export class SuiteModule implements SuiteApi {
   /** A new, empty test-suite test suite. */
   createTestSuite(input: ScenarioTestSuiteCreateInput): Promise<ScenarioTestSuite> {
     return this.#dependencies.suites.createTestSuite(input);
+  }
+
+  async listTemplates(_input: { projectId: string }): Promise<SuiteTemplate[]> {
+    return this.#templates.listTemplates();
+  }
+
+  applyTemplate(
+    input: ApplySuiteTemplateTrpcInput,
+    by: ScenarioCaller,
+    author?: ScenarioActor,
+  ): Promise<AppliedSuiteTemplate> {
+    return this.#templates.applyTemplate(input, by, author);
   }
 
   /**
@@ -636,6 +739,9 @@ const EXECUTION_FIELD_REFUSALS = {
   repeatCount: "A test suite has no repeat count; it travels with each run",
   simulatorModel: "A test suite has no simulator model; it travels with each run",
   judgeModel: "A test suite has no judge model; it travels with each run",
+  traceQuietPeriodMs: "A test suite has no trace quiet period; it travels with each run",
+  traceWaitTimeoutMs: "A test suite has no trace wait; it travels with each run",
+  maxParallel: "A test suite has no max parallel runs; it travels with each run",
 } as const;
 
 function refuseExecutionSettings(input: UpdateSuiteCommand): void {
@@ -665,6 +771,8 @@ export interface SuiteExecution {
     scenarioVersions: Map<string, number>;
     scenarioConfigs: ScenarioRunConfig[];
     activeTargets: SuiteTarget[];
+    /** What each target's own agent declares, by reference id; absent declares none. */
+    targetDeclarations?: ReadonlyMap<string, RunTargetDeclarations>;
     repeatCount: number;
     skippedArchived: SuiteRunResult["skippedArchived"];
     idempotencyKey: string;
@@ -678,10 +786,16 @@ export interface SuiteExecution {
      */
     simulatorModel?: string | null;
     judgeModel?: string | null;
+    /** The plan's judge trace wait in ms, stamped on every run; it wins over the scenario's. */
+    traceQuietPeriodMs?: number | null;
+    traceWaitTimeoutMs?: number | null;
+    /** At most this many runs in flight; each next one is queued as a slot frees. */
+    maxParallel?: number;
   }): Promise<SuiteRunResult>;
 }
 
-/** The suite run's own start command; each scenario run is queued by the scenario owner. */
+/** The suite run's start command, and the item close for a run the cap refused to queue. */
 export interface SuiteRunCommands {
   startSuiteRun(data: StartSuiteRunCommandData): Promise<void>;
+  completeSuiteRunItem(data: CompleteSuiteRunItemCommandData): Promise<void>;
 }

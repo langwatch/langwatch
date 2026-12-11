@@ -1,4 +1,5 @@
 import type { RunParameterValues } from "../../scenario.parameters.ts";
+import type { RedTeamRunReport } from "../../scenario.ts";
 import type { ResolvedRunModels } from "../run/run-models.ts";
 import type { RunSecretCiphertext } from "../run/run-parameters.ts";
 import type {
@@ -18,7 +19,7 @@ export interface ScenarioExecutionJob {
   setId: string;
   scenarioName?: string;
   target: {
-    type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+    type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
     referenceId: string;
     scenarioMappings?: TargetConfig["scenarioMappings"];
   };
@@ -125,5 +126,15 @@ export abstract class ScenarioExecutionService {
     projectId: string;
     scenarioRunId: string;
     hooks: ScenarioRunHooks;
+    /** The run's identity, so a suite run capping runs in flight can match the fact to its item. */
+    scenarioId?: string;
+    batchRunId?: string;
+    scenarioSetId?: string;
+  }): Promise<void>;
+  /** Records a red team run's held or broke report on the run's metadata. */
+  abstract recordRedTeamReport(input: {
+    projectId: string;
+    scenarioRunId: string;
+    report: RedTeamRunReport;
   }): Promise<void>;
 }

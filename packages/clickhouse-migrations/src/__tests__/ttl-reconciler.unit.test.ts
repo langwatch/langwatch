@@ -309,8 +309,10 @@ describe("ttlReconciler", () => {
         "metric_series",
         "metric_time_rollups",
         "stored_spans",
+        "span_analytics",
         "trace_summaries",
         "trace_analytics",
+        "trace_evaluation_analytics",
         "trace_analytics_rollup",
         "evaluation_analytics",
         "evaluation_analytics_rollup",
@@ -322,6 +324,7 @@ describe("ttlReconciler", () => {
         "governance_cost_rollup_restatement_index",
         "instant_eval_judgments",
         "instant_eval_runs",
+        "eval_results",
       ]);
     });
 

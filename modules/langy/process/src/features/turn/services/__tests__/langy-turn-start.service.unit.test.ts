@@ -4,6 +4,8 @@
  * ever touching the worker, session keys, or the acceptance command.
  */
 import {
+  LangyAgentUnavailableError,
+  LangyConversationNotFoundError,
   LangyEmptyMessageError,
   LangyIdempotencyMismatchError,
   LangyModelNotConfiguredError,
@@ -17,10 +19,21 @@ import {
   workerCredentials,
   conversationDetail,
 } from "../../../../__tests__/support/langy-turn-deps.ts";
+import { LangyMemoryStore } from "../../../../repositories/memory/langy-memory.store.ts";
+import { MemoryLangyTurnAdmissionRepository } from "../../../../repositories/memory/memory.langy-turn-admission.repository.ts";
+import type { LangyConversationService } from "../../../conversation/services/langy-conversation.service.ts";
+import { LangyTurnSharedService } from "../langy-turn-shared.service.ts";
 import { LangyTurnService, type StartConversationTurnInput } from "../langy-turn.service.ts";
 
-function makeFixture(over: LangyTurnDepsOverrides = {}) {
-  const ensureConversation = vi.fn(async () => ({ id: "conversation-1", isNew: false }));
+function makeFixture(
+  over: LangyTurnDepsOverrides = {},
+  findByIdVisible = vi.fn(async () => conversationDetail({ status: "idle" })),
+) {
+  const ensureConversation = vi.fn<LangyConversationService["ensureConversation"]>(async () => ({
+    id: "conversation-1",
+    isNew: false,
+  }));
+  const conversationExists = vi.fn(async () => false);
   const acceptTurn = vi.fn(async () => ({ turnId: "turn-1" }));
   const dispatch = vi.fn(async () => "accepted" as const);
   const claim = vi.fn(
@@ -38,7 +51,8 @@ function makeFixture(over: LangyTurnDepsOverrides = {}) {
   const deps = langyTurnDeps({
     conversations: {
       ensureConversation,
-      findByIdVisible: vi.fn(async () => conversationDetail({ status: "idle" })),
+      conversationExists,
+      findByIdVisible,
       findPendingHandoff: vi.fn(async () => null),
       findRunToken: vi.fn(async () => "run-token"),
       acceptTurn,
@@ -58,9 +72,7 @@ function makeFixture(over: LangyTurnDepsOverrides = {}) {
       warm: vi.fn(async () => undefined),
     },
     permits: {
-      reserve: vi.fn(async () => ({ reserved: false, allowed: true, resetAt: 0 })),
-      release: vi.fn(async () => undefined),
-      check: vi.fn(async () => ({ allowed: true })),
+      check: vi.fn(async () => ({ allowed: true, resetAt: 0 })),
     },
     perDayPrCap: 5,
     sessionKeys: { mint, revoke: vi.fn(async () => undefined) },
@@ -78,7 +90,17 @@ function makeFixture(over: LangyTurnDepsOverrides = {}) {
     ...over,
   });
 
-  return { deps, ensureConversation, acceptTurn, dispatch, claim, commit, abort, mint };
+  return {
+    deps,
+    ensureConversation,
+    conversationExists,
+    acceptTurn,
+    dispatch,
+    claim,
+    commit,
+    abort,
+    mint,
+  };
 }
 
 const input = (over: Partial<StartConversationTurnInput> = {}): StartConversationTurnInput => ({
@@ -130,7 +152,11 @@ describe("LangyTurnStartService", () => {
       const probe = vi.fn(async () => false);
       const fixture = makeFixture({
         admission: {
-          claim: vi.fn(async () => ({ kind: "busy" as const })),
+          claim: vi.fn(async () => ({
+            kind: "busy" as const,
+            conversationId: "conversation-1",
+            heldTurnId: "turn-running",
+          })),
           commit: vi.fn(async () => undefined),
           confirmAccepted: vi.fn(async () => undefined),
           abort: vi.fn(async () => undefined),
@@ -151,6 +177,167 @@ describe("LangyTurnStartService", () => {
       expect(probe).not.toHaveBeenCalled();
       expect(fixture.mint).not.toHaveBeenCalled();
       expect(fixture.acceptTurn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given the turn holding the conversation already ended on its live edge", () => {
+    const ended = {
+      readTail: vi.fn(async () => ({
+        reads: [
+          { id: "1-0", entry: { type: "delta" as const, text: "done" } },
+          { id: "2-0", entry: { type: "end" as const } },
+        ],
+        lastId: "2-0",
+      })),
+    };
+    const busy = {
+      kind: "busy" as const,
+      conversationId: "conversation-1",
+      heldTurnId: "turn-ended",
+    };
+
+    /** @scenario A message sent right after a reply ends waits for the reply to be saved */
+    it("waits for the ended turn to release the conversation, then admits the send", async () => {
+      const claim = vi
+        .fn()
+        .mockResolvedValueOnce(busy)
+        .mockResolvedValueOnce(busy)
+        .mockImplementation(async ({ conversationId, turnId }) => ({
+          kind: "claimed" as const,
+          claimToken: "claim-1",
+          conversationId,
+          turnId,
+        }));
+      const fixture = makeFixture({
+        tokenBuffer: ended,
+        endedTurnWait: { waitMs: 1_000, pollMs: 1 },
+        admission: {
+          claim,
+          commit: vi.fn(async () => undefined),
+          confirmAccepted: vi.fn(async () => undefined),
+          abort: vi.fn(async () => undefined),
+          release: vi.fn(async () => undefined),
+        },
+      });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(input()),
+      ).resolves.toMatchObject({ conversationId: "conversation-1" });
+      expect(claim).toHaveBeenCalledTimes(3);
+      expect(fixture.dispatch).toHaveBeenCalledOnce();
+    });
+
+    /** @scenario A reply whose save outlasts the wait answers retry shortly, not still replying */
+    it("answers retry shortly when the release outlasts the wait", async () => {
+      const fixture = makeFixture({
+        tokenBuffer: ended,
+        endedTurnWait: { waitMs: 5, pollMs: 1 },
+        admission: {
+          claim: vi.fn(async () => busy),
+          commit: vi.fn(async () => undefined),
+          confirmAccepted: vi.fn(async () => undefined),
+          abort: vi.fn(async () => undefined),
+          release: vi.fn(async () => undefined),
+        },
+      });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(input()),
+      ).rejects.toBeInstanceOf(LangyAgentUnavailableError);
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+    });
+
+    /** @scenario A fold that still reads running for an ended turn does not refuse the send */
+    it("waits for the fold of the ended turn instead of refusing the send as busy", async () => {
+      const findByIdVisible = vi
+        .fn()
+        .mockResolvedValueOnce(
+          conversationDetail({ status: "running", currentTurnId: "turn-ended" }),
+        )
+        .mockResolvedValueOnce(
+          conversationDetail({ status: "running", currentTurnId: "turn-ended" }),
+        )
+        .mockResolvedValue(conversationDetail({ status: "idle" }));
+      const fixture = makeFixture(
+        { tokenBuffer: ended, endedTurnWait: { waitMs: 1_000, pollMs: 1 } },
+        findByIdVisible,
+      );
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(input()),
+      ).resolves.toMatchObject({ conversationId: "conversation-1" });
+      expect(findByIdVisible).toHaveBeenCalledTimes(3);
+      expect(fixture.dispatch).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("given the turn holding the conversation is still replying", () => {
+    /** @scenario A send while Langy is still replying is refused at once */
+    it("refuses the send as in progress without waiting", async () => {
+      const claim = vi.fn(async () => ({
+        kind: "busy" as const,
+        conversationId: "conversation-1",
+        heldTurnId: "turn-running",
+      }));
+      const fixture = makeFixture({
+        tokenBuffer: {
+          readTail: vi.fn(async () => ({
+            reads: [{ id: "1-0", entry: { type: "delta" as const, text: "still going" } }],
+            lastId: "1-0",
+          })),
+        },
+        endedTurnWait: { waitMs: 1_000, pollMs: 1 },
+        admission: {
+          claim,
+          commit: vi.fn(async () => undefined),
+          confirmAccepted: vi.fn(async () => undefined),
+          abort: vi.fn(async () => undefined),
+          release: vi.fn(async () => undefined),
+        },
+      });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(input()),
+      ).rejects.toBeInstanceOf(LangyTurnInProgressError);
+      expect(claim).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("given a copy of the send is still being prepared", () => {
+    /** @scenario A send that clashes with a copy still being prepared is refused as Langy unavailable */
+    it("refuses before minting, accepting or dispatching", async () => {
+      const twin = MemoryLangyTurnAdmissionRepository.create(LangyMemoryStore.create());
+      const sent = input();
+      const { turnId } = LangyTurnSharedService.create().langyTurnIdentity({
+        userId: "user-1",
+        idempotencyKey: sent.idempotencyKey,
+        messages: sent.messages,
+      });
+      const first = await twin.claim({
+        projectId: "project-1",
+        userId: "user-1",
+        idempotencyKey: sent.idempotencyKey,
+        conversationId: "conversation-1",
+        turnId,
+      });
+      expect(first.kind).toBe("claimed");
+      const fixture = makeFixture({
+        admission: {
+          claim: twin.claim.bind(twin),
+          commit: twin.commit.bind(twin),
+          confirmAccepted: twin.confirmAccepted.bind(twin),
+          abort: twin.abort.bind(twin),
+          release: twin.release.bind(twin),
+        },
+      });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(input()),
+      ).rejects.toBeInstanceOf(LangyAgentUnavailableError);
+
+      expect(fixture.mint).not.toHaveBeenCalled();
+      expect(fixture.acceptTurn).not.toHaveBeenCalled();
+      expect(fixture.dispatch).not.toHaveBeenCalled();
     });
   });
 
@@ -231,6 +418,128 @@ describe("LangyTurnStartService", () => {
       );
       expect(fixture.dispatch).toHaveBeenCalledWith(
         expect.objectContaining({ conversationId: "conv-warmed" }),
+      );
+    });
+  });
+
+  describe("given a resent message whose claim resumes an earlier send elsewhere", () => {
+    type TurnConversation = { id: string; isNew: boolean; visibility?: "private" | "team" };
+
+    /** The claim answers with the earlier receipt's conversation, not the one this turn asked. */
+    function reboundFixture({
+      from = { id: "conversation-fresh", isNew: true },
+    }: { from?: TurnConversation } = {}) {
+      const fixture = makeFixture(
+        {},
+        vi.fn(async () =>
+          conversationDetail({ id: from.id, visibility: from.visibility ?? "private" }),
+        ),
+      );
+      fixture.ensureConversation.mockResolvedValueOnce(from);
+      fixture.claim.mockImplementationOnce(async ({ turnId }) => ({
+        kind: "claimed" as const,
+        claimToken: "claim-1",
+        conversationId: "conversation-earlier",
+        turnId,
+      }));
+      return fixture;
+    }
+
+    async function expectRefused({
+      fixture,
+      refusal,
+    }: {
+      fixture: ReturnType<typeof reboundFixture>;
+      refusal: new (...args: never[]) => Error;
+    }) {
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(input()),
+      ).rejects.toBeInstanceOf(refusal);
+      // The receipt is let go, so the next resend decides afresh for its own conversation.
+      expect(fixture.abort).toHaveBeenCalled();
+      expect(fixture.acceptTurn).not.toHaveBeenCalled();
+      expect(fixture.mint).not.toHaveBeenCalled();
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+    }
+
+    /** The team answer each existence read was handed, in call order. */
+    function teamAnswersPassed(fixture: ReturnType<typeof reboundFixture>) {
+      return fixture.ensureConversation.mock.calls.map(([call]) => call.team);
+    }
+
+    /** @scenario "A resent message never lands in a conversation its turn did not decide for" */
+    it.each([
+      { from: "an existing team conversation", visibility: "team" as const },
+      { from: "an existing private conversation", visibility: "private" as const },
+    ])("refuses it when sent from $from into a new one", async ({ visibility }) => {
+      const fixture = reboundFixture({
+        from: { id: "conversation-1", isNew: false, visibility },
+      });
+
+      await expectRefused({ fixture, refusal: LangyIdempotencyMismatchError });
+
+      // Refused before reading where it would land: nothing decided for it applies there.
+      expect(fixture.ensureConversation).toHaveBeenCalledTimes(1);
+      expect(fixture.conversationExists).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A resent message never lands in a conversation its turn did not decide for" */
+    it.each([
+      {
+        earlier: "a conversation that exists",
+        answer: { id: "conversation-earlier", isNew: false },
+        archived: false,
+        refusal: LangyIdempotencyMismatchError,
+      },
+      {
+        earlier: "a team conversation the sender was removed from",
+        rejection: new LangyConversationNotFoundError("conversation-earlier"),
+        archived: false,
+        refusal: LangyConversationNotFoundError,
+      },
+      {
+        earlier: "an archived conversation",
+        answer: { id: "conversation-minted", isNew: true },
+        archived: true,
+        refusal: LangyIdempotencyMismatchError,
+      },
+    ])(
+      "refuses it when sent from none and the earlier send was in $earlier",
+      async ({ answer, rejection, archived, refusal }) => {
+        const fixture = reboundFixture();
+        if (answer) fixture.ensureConversation.mockResolvedValueOnce(answer);
+        if (rejection) fixture.ensureConversation.mockRejectedValueOnce(rejection);
+        fixture.conversationExists.mockResolvedValue(archived);
+
+        await expectRefused({ fixture, refusal });
+
+        expect(fixture.ensureConversation).toHaveBeenLastCalledWith(
+          expect.objectContaining({ conversationId: "conversation-earlier" }),
+        );
+        // The turn asks membership once: the read where it lands reuses that one answer.
+        const [decided, reused] = teamAnswersPassed(fixture);
+        expect(reused).toBeTypeOf("function");
+        expect(reused).toBe(decided);
+      },
+    );
+
+    /** @scenario "A resent message never lands in a conversation its turn did not decide for" */
+    it("resumes a send from none whose earlier new conversation was never written", async () => {
+      const fixture = reboundFixture();
+      fixture.ensureConversation.mockResolvedValueOnce({ id: "conversation-minted", isNew: true });
+
+      const started = await LangyTurnService.create(fixture.deps).startConversationTurn(input());
+
+      expect(started.conversationId).toBe("conversation-earlier");
+      expect(fixture.conversationExists).toHaveBeenCalledWith({
+        projectId: "project-1",
+        conversationId: "conversation-earlier",
+      });
+      const [decided, reused] = teamAnswersPassed(fixture);
+      expect(reused).toBe(decided);
+      expect(fixture.abort).not.toHaveBeenCalled();
+      expect(fixture.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: "conversation-earlier" }),
       );
     });
   });

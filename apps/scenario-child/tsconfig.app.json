@@ -8,10 +8,16 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
+      "path": "../../modules/model-provider/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/workflow/contract/tsconfig.build.json"
     },
     {
       "path": "../../packages/time/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/secret/contract/tsconfig.build.json"
     },
     {
       "path": "../../modules/scenario/process/tsconfig.build.json"

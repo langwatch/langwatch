@@ -22,13 +22,29 @@ import type {
   UpdateProjectMetadataInput,
   ProjectIdPage,
   ProjectIdPageInput,
+  ProjectLwqlKey,
   ProjectLwqlKeyPage,
+  ProjectLwqlKeysByOrganizationInput,
   ProjectOrganizationPage,
+  ProjectOrganizationRef,
   ProjectPrivateS3Page,
   ProjectUsageCount,
   ProjectKind,
 } from "@langwatch/project-contract";
 import type { Instant } from "@langwatch/time";
+
+/** A project as a slug change reads it: who it is, what it is called and its address. */
+export type ProjectSlugHolder = Readonly<{ id: string; name: string; slug: string }>;
+
+/** How a slug move ended: moved, the project no longer held `from`, or another holds `to`. */
+export type ProjectSlugMove = "moved" | "gone" | "taken";
+
+/** One project's legacy key column and the digest stored beside it, for the digest backfill. */
+export type LegacyKeyRow = Readonly<{
+  projectId: string;
+  apiKey: string;
+  apiKeyHash: string | null;
+}>;
 
 /** A live project whose legacy `apiKey` still authenticates; never the key itself. */
 export type LiveLegacyKey = Readonly<{
@@ -56,7 +72,10 @@ export interface ProjectWithOrgAdmin {
   organizationCreatedAt: Instant | null;
 }
 
-/** One stored project as the project facts step reads it, with its organization's oldest admin. */
+/**
+ * One stored project as the project data steps read it (the facts step and the history listing),
+ * with its organization's oldest admin.
+ */
 export type ProjectBackfillRow = Readonly<{
   id: string;
   createdAt: Instant;
@@ -67,10 +86,13 @@ export type ProjectBackfillRow = Readonly<{
   presenceEnabled: boolean;
   isArchived: boolean;
   adminUserId: string | null;
+  /** A personal project's owner; null for a shared project. */
+  ownerUserId: string | null;
+  firstMessage: boolean;
 }>;
 
 /**
- * One row of the projects table for the facts step: a whole project, or an orphan whose team or
+ * One row of the projects table for the data steps: a whole project, or an orphan whose team or
  * organization is gone, so nothing can be recorded for it.
  */
 export type ProjectBackfillEntry =
@@ -94,6 +116,10 @@ export interface ProjectRepository {
     kind: InternalProjectKind;
   }): Promise<InternalProject | null>;
   findInternalBySlug(slug: string): Promise<InternalProject | null>;
+  /** The project holding exactly this slug, archived ones included; empty when none does. */
+  findSlugHolders(input: { slug: string }): Promise<ProjectSlugHolder[]>;
+  /** Moves a project from one slug to another, only while it still holds `from`. */
+  replaceSlug(input: { projectId: string; from: string; to: string }): Promise<ProjectSlugMove>;
   findLiveInternalIds(input: { kind: InternalProjectKind }): Promise<string[]>;
   createInternalOrFindWinner(input: {
     id: string;
@@ -108,6 +134,8 @@ export interface ProjectRepository {
 
   findById(id: string): Promise<Project | null>;
   findOrganizationId(projectId: string): Promise<string | undefined>;
+  /** Each project that exists, archived included, with its team's organisation. */
+  findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]>;
   findWithTeam(id: string): Promise<ProjectWithTeam | null>;
   /** `findWithTeam` for many projects in one read; archived and unknown ones are left out. */
   findLiveWithTeamByIds(ids: readonly string[]): Promise<ProjectWithTeam[]>;
@@ -136,6 +164,8 @@ export interface ProjectRepository {
     projectIds?: string[];
     includeGovernance?: boolean;
     hiddenKinds?: ProjectKind[];
+    /** Leaves out personal workspaces of anyone but this user; absent lists them all. */
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects>;
   findAllByTeam(input: {
     organizationId: string;
@@ -163,8 +193,18 @@ export interface ProjectRepository {
   countLiveNonGovernanceProjects(organizationId: string): Promise<number>;
   findTraceDestination(projectId: string): Promise<TraceDestinationProject | null>;
   findTraceDestinations(projectIds: string[]): Promise<TraceDestinationProject[]>;
-  /** The live project the legacy `apiKey` column names, or nothing. */
+  /**
+   * The live project holding this legacy key, found by its digest; a key with no digest yet is
+   * found by the column and gets one, and a digest the column no longer matches is cleared.
+   */
   findIdByLegacyApiKey(input: { token: string }): Promise<string | null>;
+  /** Every project, archived ones included, ordered by id, after `afterProjectId`. */
+  findLegacyKeyPage(input: {
+    afterProjectId: string | null;
+    limit: number;
+  }): Promise<LegacyKeyRow[]>;
+  /** Writes the digest `apiKey` calls for, only while the row still holds that key. */
+  storeLegacyKeyHash(input: { projectId: string; apiKey: string }): Promise<boolean>;
   markLegacyApiKeyUsed(input: { projectId: string; at: Instant }): Promise<void>;
   /** When the legacy key last authenticated, or nothing when no use was stamped. */
   findLegacyApiKeyLastUsedAt(input: { projectId: string }): Promise<Instant | null>;
@@ -212,6 +252,7 @@ export interface ProjectRepository {
   listAllWithOrganization(input?: ProjectIdPageInput): Promise<ProjectOrganizationPage>;
   listAllWithPrivateS3(input?: ProjectIdPageInput): Promise<ProjectPrivateS3Page>;
   listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage>;
+  findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]>;
   /** Replaces a live aggregate's validated rule; `ProjectNotFoundError` when none has the id. */
   updateAggregateRule(input: {
     id: string;

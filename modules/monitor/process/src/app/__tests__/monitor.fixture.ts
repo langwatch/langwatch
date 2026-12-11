@@ -70,11 +70,21 @@ export class FakeMonitorEvaluators {
   /** Config each evaluator holds at a deploy label, as `labelled[evaluatorId][label]`. */
   readonly labelled: Record<string, Record<string, unknown>> = {};
 
-  async atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator> {
-    const config = this.labelled[input.evaluator.id]?.[input.label];
-    return config === undefined
-      ? input.evaluator
-      : evaluatorSchema.parse({ ...input.evaluator, config });
+  /** The workflow each evaluator holds at a deploy label, as `labelledWorkflows[id][label]`. */
+  readonly labelledWorkflows: Record<string, Record<string, string>> = {};
+
+  async atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
+    const { label } = input;
+    const config = label === null ? undefined : this.labelled[input.evaluator.id]?.[label];
+    const workflowId =
+      label === null ? undefined : this.labelledWorkflows[input.evaluator.id]?.[label];
+    if (config === undefined && workflowId === undefined) return input.evaluator;
+
+    return evaluatorSchema.parse({
+      ...input.evaluator,
+      ...(config === undefined ? {} : { config }),
+      ...(workflowId === undefined ? {} : { type: "workflow", workflowId }),
+    });
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
@@ -137,6 +147,8 @@ export function createMonitorTestApp(
     repositories?: MonitorRepositories;
     permissions?: AuthzApi;
     evaluators?: FakeMonitorEvaluators;
+    /** The real evaluator module, in place of the evaluators double, for version reads. */
+    evaluatorApi?: EvaluatorApi;
     recoverySwitch?: FakeRecoverySwitch;
     replication?: FakeMonitorReplication;
     publicBaseUrl?: string;
@@ -156,13 +168,15 @@ export function createMonitorTestApp(
     dependencies: {
       permissions:
         input.permissions ?? createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
-      evaluators: createApiFixture<EvaluatorApi>({
-        getById: (scope) => evaluators.getById(scope),
-        findById: (scope) => evaluators.findById(scope),
-        atLabelOrLatest: (pinned) => evaluators.atLabelOrLatest(pinned),
-        archive: (scope) => evaluators.archive(scope),
-        copy: (copy) => replication.copy(copy),
-      }),
+      evaluators:
+        input.evaluatorApi ??
+        createApiFixture<EvaluatorApi>({
+          getById: (scope) => evaluators.getById(scope),
+          findById: (scope) => evaluators.findById(scope),
+          atLabelOrLatest: (pinned) => evaluators.atLabelOrLatest(pinned),
+          archive: (scope) => evaluators.archive(scope),
+          copy: (copy) => replication.copy(copy),
+        }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: (flagKey) => recoverySwitch.isEnabled(flagKey),
       }),

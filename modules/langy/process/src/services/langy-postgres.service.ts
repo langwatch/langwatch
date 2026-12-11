@@ -19,6 +19,7 @@ import {
 import type { LangyDeleteConfirmationRepository } from "../repositories/langy-delete-confirmation.repository.ts";
 import type { LangyFeedbackPromptRepository } from "../repositories/langy-feedback-prompt.repository.ts";
 import type { LangyDatabaseRepositories } from "../repositories/langy-repositories.registry.ts";
+import type { LangyPullRequestsOpenedRecord } from "../rules/langy-ci-follow-up.rules.ts";
 import type { LangyBlockMetrics } from "./langy-block-metrics-otel.service.ts";
 import {
   LangyCredentialService,
@@ -31,6 +32,7 @@ import {
 import { LangyFeedbackPromptService } from "./langy-feedback-prompt.service.ts";
 import { LangyFinalPartsService } from "./langy-final-parts.service.ts";
 import { LangyMessageService } from "./langy-message.service.ts";
+import type { LangyTeamReadGateService } from "./langy-team-read-gate.service.ts";
 import {
   LangyService,
   type OpenLangyRelay,
@@ -51,6 +53,7 @@ abstract class LangyTrustedMessage {
 /** Application-owned technical credential adapters; the repository remains private. */
 type LangyCredentialComposition = {
   sessionKeys: LangySessionKeyMintingService;
+  teamKeys: Pick<ApiKeyApi, "mintRunKey">;
   virtualKeys: LangyVirtualKeyService;
   github: LangyGithubService;
   runtime: LangyCredentialRuntimeService;
@@ -61,6 +64,7 @@ type LangyCredentialComposition = {
 export class LangyEventingMembers {
   readonly langyConversationState: StateProjectionStore<LangyConversationStateData>;
   readonly langyConversationTurnState: StateProjectionStore<LangyConversationTurnData>;
+  readonly langyPullRequests: AppendStore<LangyPullRequestsOpenedRecord>;
   readonly langyMessageStorage: AppendStore<LangyMessageProjectionRecord>;
   readonly langyTurnAdmission: LangyTurnAdmissionCapability;
   readonly trustedMessages: LangyTrustedMessage;
@@ -68,12 +72,14 @@ export class LangyEventingMembers {
   constructor(input: {
     langyConversationState: StateProjectionStore<LangyConversationStateData>;
     langyConversationTurnState: StateProjectionStore<LangyConversationTurnData>;
+    langyPullRequests: AppendStore<LangyPullRequestsOpenedRecord>;
     langyMessageStorage: AppendStore<LangyMessageProjectionRecord>;
     langyTurnAdmission: LangyTurnAdmissionCapability;
     trustedMessages: LangyTrustedMessage;
   }) {
     this.langyConversationState = input.langyConversationState;
     this.langyConversationTurnState = input.langyConversationTurnState;
+    this.langyPullRequests = input.langyPullRequests;
     this.langyMessageStorage = input.langyMessageStorage;
     this.langyTurnAdmission = input.langyTurnAdmission;
     this.trustedMessages = input.trustedMessages;
@@ -90,6 +96,8 @@ export type LangyServiceCompositionOptions = {
   openRelay: OpenLangyRelay;
   feedbackPrompts: LangyFeedbackPromptRepository;
   blockMetrics: LangyBlockMetrics;
+  /** Release first, then live membership, for every read of a team row (ADR-232). */
+  teamGate?: Pick<LangyTeamReadGateService, "ask">;
 };
 
 interface LangyPostgresServiceOptions {
@@ -108,6 +116,7 @@ export class LangyPostgresService {
     this.eventingCapabilities = new LangyEventingMembers({
       langyConversationState: this.repositories.conversationState,
       langyConversationTurnState: this.repositories.conversationTurnState,
+      langyPullRequests: this.repositories.pullRequests,
       langyMessageStorage: this.repositories.messageStorage,
       langyTurnAdmission: this.repositories.admission,
       trustedMessages: LangyMessageService.createTrustedMessageReader(this.repositories.messages),
@@ -158,11 +167,9 @@ export class LangyPostgresService {
       turnStates: this.repositories.conversationTurnState,
       finalParts: LangyFinalPartsService.create(options.blockMetrics.blockCounter()),
       runtime: options.runtime,
+      teamGate: options.teamGate ?? null,
     });
-    const messages = LangyMessageService.create(
-      this.repositories.messages,
-      this.repositories.conversations,
-    );
+    const messages = LangyMessageService.create(this.repositories.messages, conversations);
     const credentials = LangyCredentialService.create({
       repository: this.repositories.credentials,
       ...options.credentials,

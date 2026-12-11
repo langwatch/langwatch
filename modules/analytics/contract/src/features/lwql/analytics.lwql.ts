@@ -48,6 +48,7 @@ export const LWQL_DIAGNOSTIC_CODES = [
   "SHARE_WINDOW_LIMITED",
   "SOURCES_IGNORED",
   "GRANULARITY_COARSENED",
+  "SLOW_QUERY",
 ] as const;
 export const langWatchQLDiagnosticCodeSchema = z.enum(LWQL_DIAGNOSTIC_CODES);
 export type LangWatchQLDiagnosticCode = z.infer<typeof langWatchQLDiagnosticCodeSchema>;
@@ -298,6 +299,8 @@ export type LangWatchQLRunContext = Readonly<{
   timeWindow?: LangWatchQLTimeWindow;
   granularitySeconds?: number;
   onBudgetOverflow?: LangWatchQLBudgetOverflowMode;
+  /** The reader's IANA zone for `{dashboard_context_timezone:String}`; UTC when absent. */
+  timeZone?: string;
   /** A widget query's sources (AC200), `null` for its default; the default when absent. */
   sources?: RunSources;
   /** The projects a card names (AC207); absent, the board's project. */
@@ -306,7 +309,10 @@ export type LangWatchQLRunContext = Readonly<{
   userId?: string;
   /** The caller's request, as main's query took it: a hang-up stops judging (eval-functions). */
   signal?: AbortSignal;
-  /** Who ran it, for its log line and metrics only; it never changes what the query reads. */
+  /**
+   * Who ran it, for its log line and metrics, and the widget its kept eval results name
+   * (ADR-189); it never changes what the query reads.
+   */
   telemetry?: LangWatchQLRunTelemetry;
 }>;
 
@@ -489,6 +495,8 @@ export abstract class LangWatchQLService {
     input: { protections: LangWatchQLProtections } & LangWatchQLEvalGate,
   ): LangWatchQLSchema;
   abstract validate(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement;
+  /** For a run about to start: the placement gate, then the route, then the statement on it. */
+  abstract validateForRun(input: LangWatchQLValidationInput): Promise<LangWatchQLAcceptedStatement>;
   abstract execute(
     input: LangWatchQLExecuteInput & LangWatchQLEvalGate,
   ): Promise<LangWatchQLQueryResult>;

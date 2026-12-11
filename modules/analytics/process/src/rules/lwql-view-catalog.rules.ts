@@ -13,6 +13,7 @@ import {
   LWQL_POSTGRES_CATALOG,
   LWQL_POSTGRES_CATALOGUE,
 } from "../features/lwql-catalogue/rules/lwql-postgres-view-catalog.rules.ts";
+import { LWQL_SOURCE_ALIAS } from "../features/lwql-catalogue/rules/lwql-source-alias.rules.ts";
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import {
   defineLwqlCatalog,
@@ -55,7 +56,15 @@ const TRACES: UngatedViewDefinition = {
   joinKeys: ["TenantId", "TraceId"],
   timeColumn: "OccurredAt",
   freshness: PROJECTION_FRESHNESS,
-  dedup: { keyColumns: ["TenantId", "TraceId"], versionColumn: "UpdatedAt" },
+  // Not grouped on `OccurredAt`: a row folded before the anchor froze (ADR-071) may have moved
+  // it, and the view keeps one row per trace (analytics ADR-006). No floor: a newer version may
+  // carry an earlier anchor (analytics ADR-006, amendment 2026-11-16).
+  dedup: {
+    keyColumns: ["TenantId", "TraceId"],
+    versionColumn: "UpdatedAt",
+    strategy: "latest-in-order",
+    tieBreakColumns: ["Version"],
+  },
   columns: [
     {
       name: "TenantId",
@@ -408,6 +417,134 @@ const SPANS: UngatedViewDefinition = {
   ],
 };
 
+/**
+ * Span metrics: one row per span, the span facts the stock widgets read and no map, written by
+ * the trace module's spanAnalytics projection (analytics ADR-006). History from the replay's floor.
+ */
+const SPAN_METRICS: UngatedViewDefinition = {
+  name: "span_metrics",
+  sourceTable: "span_analytics",
+  description:
+    "One row per span with its timing, status, cost and the LangWatch facts dashboards group by, and no attribute map. Holds spans from the span_analytics floor on.",
+  grain: "one row per (TenantId, TraceId, SpanId)",
+  joinKeys: ["TenantId", "TraceId", "SpanId"],
+  timeColumn: "StartTime",
+  freshness: PROJECTION_FRESHNESS,
+  // SpanAnalyticsStore looks a span's key up before appending, so a re-sent span keeps its
+  // first copy. Duplicates are rare (ADR-034 amendment residuals) and a read counts them. A
+  // dedup here held every span key of the period in memory (analytics ADR-006).
+  dedup: {
+    keyColumns: ["TenantId", "TraceId", "SpanId"],
+    strategy: "none",
+  },
+  columns: [
+    {
+      name: "TenantId",
+      type: "String",
+      description: "Project the span belongs to.",
+      sourceColumns: ["TenantId"],
+    },
+    {
+      name: "TraceId",
+      type: "String",
+      description: "Trace the span belongs to.",
+      sourceColumns: ["TraceId"],
+    },
+    {
+      name: "SpanId",
+      type: "String",
+      description: "Span identifier, unique within the trace.",
+      sourceColumns: ["SpanId"],
+    },
+    {
+      name: "ParentSpanId",
+      type: "Nullable(String)",
+      description: "Parent span, null for the root span.",
+      sourceColumns: ["ParentSpanId"],
+      nullIsValue: true,
+    },
+    {
+      name: "StartTime",
+      type: "DateTime64(3)",
+      description: "When the span started. Filter on this to prune partitions.",
+      sourceColumns: ["StartTime"],
+    },
+    {
+      name: "EndTime",
+      type: "DateTime64(3)",
+      description: "When the span ended.",
+      sourceColumns: ["EndTime"],
+    },
+    {
+      name: "DurationMs",
+      type: "UInt64",
+      unit: "ms",
+      description: "Span duration in milliseconds.",
+      sourceColumns: ["DurationMs"],
+    },
+    {
+      name: "SpanName",
+      type: "LowCardinality(String)",
+      description: "Operation name of the span.",
+      sourceColumns: ["SpanName"],
+    },
+    {
+      name: "SpanKind",
+      type: "UInt8",
+      description: "OpenTelemetry span kind.",
+      sourceColumns: ["SpanKind"],
+    },
+    {
+      name: "StatusCode",
+      type: "Nullable(UInt8)",
+      description: "OpenTelemetry status code.",
+      sourceColumns: ["StatusCode"],
+    },
+    {
+      name: "Cost",
+      type: "Nullable(Float64)",
+      unit: "USD",
+      description: "Billed cost attributed to the span, in USD.",
+      sourceColumns: ["Cost"],
+    },
+    {
+      name: "NonBilledCost",
+      type: "Nullable(Float64)",
+      unit: "USD",
+      description: "Cost attributed to the span that is not billed, in USD.",
+      sourceColumns: ["NonBilledCost"],
+    },
+    {
+      name: "SpanType",
+      type: "LowCardinality(String)",
+      description:
+        "LangWatch's kind of span, such as llm, tool or rag, from langwatch.span.type. Empty when the span sent none.",
+      sourceColumns: ["SpanType"],
+    },
+    {
+      name: "ErrorType",
+      type: "String",
+      description:
+        "The type of error the span recorded, from exception.type, else error.type. Empty when it recorded neither.",
+      sourceColumns: ["ErrorType"],
+    },
+    {
+      name: "RagContextCount",
+      type: "UInt32",
+      description:
+        "How many contexts a retrieval span returned, the length of langwatch.rag.contexts. 0 when it returned none or sent no list.",
+      sourceColumns: ["RagContextCount"],
+    },
+    {
+      name: "DeploymentEnvironment",
+      type: "String",
+      description:
+        "The environment the span's service ran in, from the resource's deployment.environment, else deployment.environment.name. Empty when it sent neither.",
+      sourceColumns: ["DeploymentEnvironment"],
+    },
+  ],
+};
+
 /** Evaluations: one row per evaluation run. */
 const EVALUATIONS: UngatedViewDefinition = {
   name: "evaluations",
@@ -417,9 +554,13 @@ const EVALUATIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "TraceId"],
   timeColumn: "ScheduledAt",
   freshness: PROJECTION_FRESHNESS,
+  // No floor: a newer version may carry an earlier ScheduledAt (analytics ADR-006, amendment
+  // 2026-11-16).
   dedup: {
     keyColumns: ["TenantId", "EvaluationId"],
     versionColumn: "UpdatedAt",
+    strategy: "latest-in-order",
+    tieBreakColumns: ["Version"],
   },
   columns: [
     {
@@ -531,6 +672,60 @@ const EVALUATIONS: UngatedViewDefinition = {
       description: "The payload the evaluator was given.",
       sourceColumns: ["Inputs"],
     },
+    {
+      name: "EvaluatorVersion",
+      type: "Nullable(UInt32)",
+      description:
+        "Version of the evaluator that judged the run. Null when the evaluator has no versions, or the run was written before this column existed.",
+      sourceColumns: ["EvaluatorVersion"],
+    },
+    {
+      name: "Origin",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "Why the run happened: online (as traces arrive), backfill (over past traces) or audit (a stronger model re-judging a sample). Null when the run did not record it.",
+      sourceColumns: ["Origin"],
+      nullIsValue: true,
+    },
+    {
+      name: "Engine",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "Kind of evaluator that judged the run: llm_judge, decision, agent, code, query or specialised. Null when the run did not record it.",
+      sourceColumns: ["Engine"],
+      nullIsValue: true,
+    },
+    {
+      name: "JudgedOn",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "What the judge read: text, audio or image. Null when the run never reached its evaluator or did not record it.",
+      sourceColumns: ["JudgedOn"],
+      nullIsValue: true,
+    },
+    {
+      name: "Reason",
+      type: "Nullable(String)",
+      description: "Reason code the judge gave for a fail. Null when it gave none.",
+      sourceColumns: ["Reason"],
+      nullIsValue: true,
+    },
+    {
+      name: "ConversationId",
+      type: "Nullable(String)",
+      description:
+        "Conversation (thread) the evaluated trace belongs to. Null when it has none or the run did not record it.",
+      sourceColumns: ["ConversationId"],
+      nullIsValue: true,
+    },
+    {
+      name: "CostUsd",
+      type: "Nullable(Float64)",
+      unit: "USD",
+      description:
+        "What the run cost, in US dollars. Null when it cost nothing billable or the run did not record it.",
+      sourceColumns: ["CostUsd"],
+    },
   ],
 };
 
@@ -546,6 +741,8 @@ const SIMULATIONS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "ScenarioRunId"],
     versionColumn: "UpdatedAt",
+    strategy: "latest-in-order",
+    tieBreakColumns: ["Version"],
   },
   columns: [
     {
@@ -698,6 +895,10 @@ const TRACE_METRICS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "OccurredAt", "TraceId"],
     versionColumn: "UpdatedAt",
+    strategy: "latest-in-order",
+    tieBreakColumns: ["Version"],
+    // In the key: a floor keeps or drops a key's versions together (analytics ADR-006).
+    floorColumn: "OccurredAt",
   },
   columns: [
     {
@@ -943,6 +1144,44 @@ const TRACE_METRICS: UngatedViewDefinition = {
       description:
         "The topic the application gave the trace, from the trace's metadata.topic. Empty when the trace sent none.",
       sourceColumns: ["MetadataTopic"],
+    },
+    // Three more keys the stock widgets read (goose 00128), so no stock widget opens a map.
+    {
+      name: "MetadataOutcomeReason",
+      type: "String",
+      description:
+        "Why the conversation ended as it did, from the trace's metadata.outcome_reason. Empty when the trace sent none.",
+      sourceColumns: ["MetadataOutcomeReason"],
+    },
+    {
+      name: "MetadataPromptVersion",
+      type: "String",
+      description:
+        "The prompt or configuration version the application names, from the trace's metadata.prompt_version. Empty when the trace sent none.",
+      sourceColumns: ["MetadataPromptVersion"],
+    },
+    {
+      name: "MetadataEnvironment",
+      type: "String",
+      description:
+        "The environment the application ran in, from the trace's metadata.environment, else metadata.env. Empty when the trace sent neither.",
+      sourceColumns: ["MetadataEnvironment"],
+    },
+    // Folded (goose 00133) so att-change reads it here, never the unfloored `traces` (ADR-006).
+    {
+      name: "LastUsedPromptVersionId",
+      type: "String",
+      description:
+        "Version of the last managed prompt the trace used, by the rule traces.LastUsedPromptVersionId follows; the two can differ for a trace whose prompt span arrived late. Empty when the trace used none, or was last folded before this column existed.",
+      sourceColumns: ["LastUsedPromptVersionId"],
+    },
+    // Folded (goose 00135) so the Release check reads releases with no map (ADR-004).
+    {
+      name: "AppVersion",
+      type: "String",
+      description:
+        "The application version the trace ran on: the resource attribute service.version, else metadata.version, else metadata.app_version. Empty when the trace sent none, or was last folded before this column existed.",
+      sourceColumns: ["AppVersion"],
     },
     // `HasAnnotation`, `EarliestSpanStartMs` and `Attributes` are withheld: the first would answer
     // "annotated?" two ways against the authoritative `annotations` table, the second is fold
@@ -1210,6 +1449,8 @@ const EVALUATION_METRICS: UngatedViewDefinition = {
     strategy: "in-tuple",
     keyColumns: ["TenantId", "OccurredAt", "EvaluationId"],
     versionColumn: "UpdatedAt",
+    // The fold writes OccurredAt as the running max of its events' times.
+    floorColumn: "OccurredAt",
   },
   columns: [
     {
@@ -1480,6 +1721,255 @@ const EVALUATION_METRICS_BY_MINUTE: UngatedViewDefinition = {
         "Cost of the bucket's evaluations that is not billed, in USD. Billed cost is the difference from CostSum.",
       sourceColumns: ["NonBilledCostSum"],
       summed: true,
+    },
+  ],
+};
+
+type UngatedColumn = UngatedViewDefinition["columns"][number];
+
+/** The columns both views over `trace_evaluation_analytics` expose, one definition each. */
+const TRACE_EVALUATION_COLUMNS = {
+  TenantId: {
+    name: "TenantId",
+    type: "String",
+    description: "Project the evaluation belongs to.",
+    sourceColumns: ["TenantId"],
+  },
+  TraceId: {
+    name: "TraceId",
+    type: "String",
+    description: "Trace the evaluation ran against.",
+    sourceColumns: ["TraceId"],
+  },
+  OccurredAt: {
+    name: "OccurredAt",
+    type: "DateTime64(3)",
+    description:
+      "When the evaluation reached its latest state. Filter on this to prune partitions.",
+    sourceColumns: ["OccurredAt"],
+  },
+  TraceOccurredAt: {
+    name: "TraceOccurredAt",
+    type: "DateTime64(3)",
+    description:
+      "When the evaluated trace was first observed, as trace_metrics.OccurredAt has it. Filter on this to keep the traces of a period.",
+    sourceColumns: ["TraceOccurredAt"],
+  },
+  EvaluatorName: {
+    name: "EvaluatorName",
+    type: "Nullable(String)",
+    description: "Display name of the evaluator.",
+    sourceColumns: ["EvaluatorName"],
+  },
+  IsGuardrail: {
+    name: "IsGuardrail",
+    type: "Bool",
+    description: "Whether the evaluator ran as a guardrail.",
+    sourceColumns: ["IsGuardrail"],
+  },
+  Passed: {
+    name: "Passed",
+    type: "Nullable(Bool)",
+    description: "Pass/fail outcome, when the evaluator produced one.",
+    sourceColumns: ["Passed"],
+  },
+  Source: {
+    name: "Source",
+    type: "String",
+    description:
+      "The source the evaluation counts under, as evaluation_metrics.Source has it: its Origin when LangWatch lists it, application when the origin is missing or empty, other for any origin LangWatch does not list.",
+    sourceColumns: ["Origin"],
+    expression: (source) => sourceOfOrigin(source("Origin")),
+  },
+  TraceSource: {
+    name: "TraceSource",
+    type: "String",
+    description:
+      "The source the evaluated trace counts under, as trace_metrics.Source has it: its origin when LangWatch lists it, application when the origin is missing or empty, other for any origin LangWatch does not list. Filter it with {dashboard_context_sources:Array(String)}.",
+    sourceColumns: ["TraceOrigin"],
+    expression: (source) => sourceOfOrigin(source("TraceOrigin")),
+  },
+} satisfies Record<string, UngatedColumn>;
+
+/**
+ * Trace evaluations: one row per evaluation of a trace, written by the trace's fold beside the
+ * trace's time and dimensions. Read without FINAL by the settled dedup (analytics ADR-007).
+ */
+const TRACE_EVALUATION_METRICS: UngatedViewDefinition = {
+  name: "trace_evaluation_metrics",
+  sourceTable: "trace_evaluation_analytics",
+  description:
+    "One row per evaluation of a trace, its live outcome, carrying the evaluated trace's time, source and dimensions, so a read by the trace's period needs no join.",
+  grain:
+    "one row per (TenantId, TraceId, EvaluationId): each revision grouped with its retractions, kept while its signs sum above zero",
+  grainColumns: ["TenantId", "TraceId", "EvaluationId"],
+  joinKeys: ["TenantId", "TraceId"],
+  timeColumn: "OccurredAt",
+  freshness: PROJECTION_FRESHNESS,
+  dedup: {
+    strategy: "settled",
+    keyColumns: ["TenantId", "OccurredAt", "TraceId", "EvaluationId"],
+    versionColumn: "Revision",
+    signColumn: "Sign",
+    floorColumn: "OccurredAt",
+  },
+  columns: [
+    TRACE_EVALUATION_COLUMNS.TenantId,
+    TRACE_EVALUATION_COLUMNS.TraceId,
+    {
+      name: "EvaluationId",
+      type: "String",
+      description: "Evaluation run identifier.",
+      sourceColumns: ["EvaluationId"],
+    },
+    TRACE_EVALUATION_COLUMNS.OccurredAt,
+    {
+      name: "UpdatedAt",
+      type: "DateTime64(3)",
+      description: "When this version of the row was written.",
+      sourceColumns: ["UpdatedAt"],
+    },
+    TRACE_EVALUATION_COLUMNS.TraceOccurredAt,
+    TRACE_EVALUATION_COLUMNS.EvaluatorName,
+    {
+      name: "Status",
+      type: "LowCardinality(String)",
+      description: "Terminal state of the run: processed, skipped, or error.",
+      sourceColumns: ["Status"],
+    },
+    TRACE_EVALUATION_COLUMNS.IsGuardrail,
+    TRACE_EVALUATION_COLUMNS.Passed,
+    {
+      name: "Label",
+      type: "Nullable(String)",
+      description: "Categorical outcome, when the evaluator produced one.",
+      sourceColumns: ["Label"],
+    },
+    TRACE_EVALUATION_COLUMNS.Source,
+    TRACE_EVALUATION_COLUMNS.TraceSource,
+    {
+      name: "CustomerId",
+      type: "Nullable(String)",
+      description: "Customer account the evaluated trace was recorded for.",
+      sourceColumns: ["CustomerId"],
+    },
+    {
+      name: "TopicId",
+      type: "Nullable(String)",
+      description: "Topic the evaluated trace was clustered into.",
+      sourceColumns: ["TopicId"],
+    },
+    {
+      name: "Labels",
+      type: "Array(String)",
+      description: "Labels the SDK attached to the evaluated trace.",
+      sourceColumns: ["Labels"],
+    },
+    {
+      name: "MetadataTopic",
+      type: "String",
+      description:
+        "The topic the application gave the trace, from the trace's metadata.topic. Empty when the trace sent none.",
+      sourceColumns: ["MetadataTopic"],
+    },
+    {
+      name: "MetadataDocumentType",
+      type: "String",
+      description:
+        "The kind of document the trace handled, from the trace's metadata.document_type. Empty when the trace sent none.",
+      sourceColumns: ["MetadataDocumentType"],
+    },
+    {
+      name: "MetadataLanguage",
+      type: "String",
+      description:
+        "The language of the conversation, from the trace's metadata.language. Empty when the trace sent none.",
+      sourceColumns: ["MetadataLanguage"],
+    },
+    {
+      name: "MetadataTeam",
+      type: "String",
+      description:
+        "The team the trace counts under, from the trace's metadata.team. Empty when the trace sent none.",
+      sourceColumns: ["MetadataTeam"],
+    },
+    {
+      name: "MetadataFlow",
+      type: "String",
+      description:
+        "The flow of the application that ran the trace, from the trace's metadata.flow. Empty when the trace sent none.",
+      sourceColumns: ["MetadataFlow"],
+    },
+    {
+      name: "MetadataSegment",
+      type: "String",
+      description:
+        "The customer segment the trace counts under, from the trace's metadata.segment. Empty when the trace sent none.",
+      sourceColumns: ["MetadataSegment"],
+    },
+    {
+      name: "MetadataPromptVersion",
+      type: "String",
+      description:
+        "The prompt or configuration version the application names, from the trace's metadata.prompt_version. Empty when the trace sent none.",
+      sourceColumns: ["MetadataPromptVersion"],
+    },
+  ],
+};
+
+/** The narrow grain the count widgets read: every dimension they filter or group by. */
+const TRACE_EVALUATION_CHECKS_GRAIN = [
+  "TenantId",
+  "TraceId",
+  "OccurredAt",
+  "TraceOccurredAt",
+  "EvaluatorName",
+  "Passed",
+  "IsGuardrail",
+  "Source",
+  "TraceSource",
+];
+
+/**
+ * Trace evaluation checks: the live evaluations of `trace_evaluation_metrics` counted per narrow
+ * grain, so a count widget groups a few columns instead of every column (analytics ADR-007).
+ */
+const TRACE_EVALUATION_CHECKS: UngatedViewDefinition = {
+  name: "trace_evaluation_checks",
+  sourceTable: "trace_evaluation_analytics",
+  description:
+    "Live evaluations of traces counted per trace, evaluator and outcome, carrying the evaluated trace's time and source. Sum Evaluations to count evaluations.",
+  grain:
+    "one row per (TenantId, TraceId, OccurredAt, TraceOccurredAt, EvaluatorName, Passed, IsGuardrail, Source, TraceSource), Evaluations summed",
+  joinKeys: TRACE_EVALUATION_CHECKS_GRAIN,
+  timeColumn: "OccurredAt",
+  freshness: PROJECTION_FRESHNESS,
+  // The grain is the key the view's GROUP BY sums signs over; the source's own key is wider.
+  dedup: {
+    strategy: "settled",
+    keyColumns: TRACE_EVALUATION_CHECKS_GRAIN,
+    signColumn: "Sign",
+    aggregating: true,
+    floorColumn: "OccurredAt",
+  },
+  columns: [
+    TRACE_EVALUATION_COLUMNS.TenantId,
+    TRACE_EVALUATION_COLUMNS.TraceId,
+    TRACE_EVALUATION_COLUMNS.OccurredAt,
+    TRACE_EVALUATION_COLUMNS.TraceOccurredAt,
+    TRACE_EVALUATION_COLUMNS.EvaluatorName,
+    TRACE_EVALUATION_COLUMNS.Passed,
+    TRACE_EVALUATION_COLUMNS.IsGuardrail,
+    TRACE_EVALUATION_COLUMNS.Source,
+    TRACE_EVALUATION_COLUMNS.TraceSource,
+    {
+      name: "Evaluations",
+      type: "Int64",
+      description:
+        "Live evaluations in the row. Sum it to count evaluations; a row never holds zero.",
+      sourceColumns: ["Sign"],
+      aggregate: true,
+      expression: (source) => `sum(${source("Sign")})`,
     },
   ],
 };
@@ -2068,6 +2558,33 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 };
 
 /**
+ * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`).
+ * One aggregation and a plain join, so a session filter reaches it. A prompt hook's set starts
+ * at the newest prompt within 30 s, if no earlier declaration followed it.
+ */
+function attributeDeclarationsSql(table: string): string {
+  return `SELECT TenantId, SessionId,
+  arrayMap(
+    (declared, i) -> if(
+      declared.2
+        AND arrayLast(prompt -> prompt <= declared.1, Prompts) >= declared.1 - toIntervalSecond(30)
+        AND arrayLast(prompt -> prompt <= declared.1, Prompts) > if(i = 1, toDateTime64(0, 3), Declarations[i - 1].1),
+      arrayLast(prompt -> prompt <= declared.1, Prompts),
+      declared.1),
+    Declarations, arrayEnumerate(Declarations)) AS TimeUnixMs,
+  arrayMap(declared -> declared.3, Declarations) AS Attributes
+FROM (
+  SELECT TenantId, SessionId,
+    arraySort(groupArrayIf(TimeUnixMs, EventKind = 'user_prompt')) AS Prompts,
+    arraySort(declared -> declared.1, groupArrayIf(
+      (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
+  FROM ${table}
+  WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')
+  GROUP BY TenantId, SessionId
+)`;
+}
+
+/**
  * Coding-agent session events: one row per per-call fact of a session (ADR-056, migration 00073 and
  * 00087) — a model call, compaction, rate limit, API error, tool run, prompt or sub-agent
  * completion.
@@ -2084,6 +2601,17 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "SessionId", "TimeUnixMs", "RecordId"],
     versionColumn: "UpdatedAt",
+  },
+  join: {
+    table: "coding_agent_session_events",
+    alias: "declared",
+    kind: "LEFT",
+    select: attributeDeclarationsSql,
+    on:
+      `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +
+      `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\``,
+    onSourceColumns: { primary: ["TenantId", "SessionId"] },
+    sourceColumns: ["TenantId", "SessionId", "EventKind", "Attributes", "TimeUnixMs"],
   },
   columns: [
     {
@@ -2114,7 +2642,8 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     {
       name: "EventKind",
       type: "LowCardinality(String)",
-      description: "What kind of event this row is.",
+      description:
+        "What kind of event this row is. attributes_declared and prompt_attributes_declared rows are attribute declarations, not activity: filter on EventKind when counting events.",
       sourceColumns: ["EventKind"],
     },
     {
@@ -2368,6 +2897,82 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
       description: "Branch active when the event happened.",
       sourceColumns: ["Branch"],
     },
+    {
+      name: "AccountId",
+      type: "String",
+      description:
+        "Subscription account the call ran on: langwatch.account.id, else the agent's own account id. Set on model_call and rate_limit rows only; empty on other kinds and when none was sent.",
+      sourceColumns: ["AccountId"],
+    },
+    {
+      name: "AccountName",
+      type: "String",
+      description:
+        "Label the account's owner set. Set on model_call and rate_limit rows only; empty on other kinds and when none was sent.",
+      sourceColumns: ["AccountName"],
+    },
+    {
+      name: "AccountSource",
+      type: "LowCardinality(String)",
+      description:
+        "Where the login came from: personal, pool or computer, as the launcher reported it. Set on model_call and rate_limit rows only.",
+      sourceColumns: ["AccountSource"],
+    },
+    {
+      name: "AccountUsagePercent",
+      type: "Nullable(Float64)",
+      description:
+        "The provider's own usage figure for the account, 0 to 100, as reported with the call. Set on model_call and rate_limit rows only; NULL on other kinds and when none was sent.",
+      sourceColumns: ["AccountUsagePercent"],
+    },
+    {
+      name: "AccountUsageWindow",
+      type: "LowCardinality(String)",
+      description:
+        "Which usage window the reading is for, such as five_hour or seven_day. Set on model_call and rate_limit rows only, and only with a percent, reset or limit.",
+      sourceColumns: ["AccountUsageWindow"],
+    },
+    {
+      name: "AccountUsageResetsAt",
+      type: "Nullable(DateTime64(3))",
+      description:
+        "When that usage window resets. Set on model_call and rate_limit rows only; NULL when not reported.",
+      sourceColumns: ["AccountUsageResetsAt"],
+    },
+    {
+      name: "AccountUsageReadAt",
+      type: "Nullable(DateTime64(3))",
+      description:
+        "When the launcher read the usage figure. Set on model_call and rate_limit rows only, and only with a percent, reset or limit; NULL otherwise.",
+      sourceColumns: ["AccountUsageReadAt"],
+    },
+    {
+      name: "AccountLimitedUntil",
+      type: "Nullable(DateTime64(3))",
+      description:
+        "While the account is out of usage, when it can run again. Set on model_call and rate_limit rows only; NULL otherwise.",
+      sourceColumns: ["AccountLimitedUntil"],
+    },
+    {
+      name: "Attributes",
+      // Not the source's `Map(LowCardinality(String), String)`: the view casts to
+      // one type every server version returns (plainStringMapSql).
+      type: "Map(String, String)",
+      description:
+        "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared. Declarations are rows of their own, EventKind attributes_declared or prompt_attributes_declared.",
+      sourceColumns: ["Attributes", "TimeUnixMs"],
+      joinedSourceColumns: ["Attributes", "TimeUnixMs"],
+      // The newest declaration that took effect at or before the row; a row no
+      // declaration governs keeps the set stored on it (rows stamped when written).
+      expression: (source, joined) => {
+        const governing = `arrayLastIndex(at -> at <= ${source("TimeUnixMs")}, ${joined!("TimeUnixMs")})`;
+        return plainStringMapSql(
+          contentFilteredMapSql(
+            `if(${governing} = 0, ${source("Attributes")}, arrayElement(${joined!("Attributes")}, ${governing}))`,
+          ),
+        );
+      },
+    },
   ],
 };
 
@@ -2506,6 +3111,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
     access: { allOf: ["analytics:view", "traces:view"] },
     columns: {
       ProjectionId: "omit",
+      IdLayout: "omit",
       TenantId: "inherit",
       TraceId: "inherit",
       SpanId: "inherit",
@@ -2549,6 +3155,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
     access: { allOf: ["analytics:view", "evaluations:view"] },
     columns: {
       ProjectionId: "omit",
+      IdLayout: "omit",
       TenantId: "inherit",
       EvaluationId: "inherit",
       Version: "omit",
@@ -2578,6 +3185,13 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       NextAttemptAt: "omit",
       LastProcessedEventId: "omit",
       LastEventOccurredAt: "omit",
+      EvaluatorVersion: "inherit",
+      Origin: "inherit",
+      Engine: "inherit",
+      JudgedOn: "inherit",
+      Reason: { content: "output" },
+      ConversationId: "inherit",
+      CostUsd: { access: { allOf: ["cost:view"] } },
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },
@@ -2699,6 +3313,14 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       MetadataSegment: "inherit",
       MetadataTeam: "inherit",
       MetadataTopic: "inherit",
+      MetadataOutcomeReason: "inherit",
+      MetadataPromptVersion: "inherit",
+      MetadataEnvironment: "inherit",
+      // The fold's working state for trace_evaluation_analytics (goose 00129), not a trace fact.
+      EvaluationOutcomes: "omit",
+      EvaluationRowsDigest: "omit",
+      LastUsedPromptVersionId: "inherit",
+      AppVersion: "inherit",
     },
   }),
   trace_metrics_by_minute: defineTableCatalogue({
@@ -2797,6 +3419,71 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       DurationSum: "inherit",
       CostSum: { access: { allOf: ["cost:view"] } },
       NonBilledCostSum: { access: { allOf: ["cost:view"] } },
+      _retention_days: "omit",
+    },
+  }),
+  trace_evaluation_metrics: defineTableCatalogue({
+    sourceTable: "trace_evaluation_analytics",
+    access: { allOf: ["analytics:view", "evaluations:view", "traces:view"] },
+    columns: {
+      TenantId: "inherit",
+      TraceId: "inherit",
+      EvaluationId: "inherit",
+      OccurredAt: "inherit",
+      UpdatedAt: "inherit",
+      TraceOccurredAt: "inherit",
+      EvaluatorName: "inherit",
+      Status: "inherit",
+      IsGuardrail: "inherit",
+      Passed: "inherit",
+      Label: "inherit",
+      Source: { source: "Origin" },
+      TraceSource: { source: "TraceOrigin" },
+      CustomerId: "inherit",
+      TopicId: "inherit",
+      Labels: "inherit",
+      MetadataTopic: "inherit",
+      MetadataDocumentType: "inherit",
+      MetadataLanguage: "inherit",
+      MetadataTeam: "inherit",
+      MetadataFlow: "inherit",
+      MetadataSegment: "inherit",
+      MetadataPromptVersion: "inherit",
+      // Read by the settled dedup only (analytics ADR-007).
+      Sign: "omit",
+      Revision: "omit",
+      _retention_days: "omit",
+    },
+  }),
+  trace_evaluation_checks: defineTableCatalogue({
+    sourceTable: "trace_evaluation_analytics",
+    access: { allOf: ["analytics:view", "evaluations:view", "traces:view"] },
+    columns: {
+      TenantId: "inherit",
+      TraceId: "inherit",
+      OccurredAt: "inherit",
+      TraceOccurredAt: "inherit",
+      EvaluatorName: "inherit",
+      Passed: "inherit",
+      IsGuardrail: "inherit",
+      Source: { source: "Origin" },
+      TraceSource: { source: "TraceOrigin" },
+      Evaluations: { source: "Sign" },
+      EvaluationId: "omit",
+      UpdatedAt: "omit",
+      Status: "omit",
+      Label: "omit",
+      CustomerId: "omit",
+      TopicId: "omit",
+      Labels: "omit",
+      MetadataTopic: "omit",
+      MetadataDocumentType: "omit",
+      MetadataLanguage: "omit",
+      MetadataTeam: "omit",
+      MetadataFlow: "omit",
+      MetadataSegment: "omit",
+      MetadataPromptVersion: "omit",
+      Revision: "omit",
       _retention_days: "omit",
     },
   }),
@@ -2958,6 +3645,16 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       RepositoryName: "inherit",
       Branch: "inherit",
       AiUnits: "omit",
+      AccountId: "inherit",
+      AccountName: "inherit",
+      AccountSource: "inherit",
+      AccountUsagePercent: "inherit",
+      AccountUsageWindow: "inherit",
+      AccountUsageResetsAt: "inherit",
+      AccountUsageReadAt: "inherit",
+      AccountLimitedUntil: "inherit",
+      // Read off the declaration rows of the same table, through the as-of join.
+      Attributes: "inherit",
     },
   }),
   coding_tool_results: defineTableCatalogue({
@@ -2965,6 +3662,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
     access: { allOf: ["analytics:view", "traces:view"] },
     columns: {
       ProjectionId: "omit",
+      IdLayout: "omit",
       TenantId: "inherit",
       TraceId: "inherit",
       SpanId: "inherit",
@@ -3084,6 +3782,32 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       UpdatedAt: "inherit",
       _retention_days: "inherit",
       _size_bytes: "inherit",
+    },
+  }),
+  span_metrics: defineTableCatalogue({
+    sourceTable: "span_analytics",
+    access: { allOf: ["analytics:view", "traces:view"] },
+    columns: {
+      TenantId: "inherit",
+      TraceId: "inherit",
+      SpanId: "inherit",
+      ParentSpanId: "inherit",
+      StartTime: "inherit",
+      EndTime: "inherit",
+      DurationMs: "inherit",
+      SpanName: "inherit",
+      SpanKind: "inherit",
+      StatusCode: "inherit",
+      Cost: { access: { allOf: ["cost:view"] } },
+      NonBilledCost: { access: { allOf: ["cost:view"] } },
+      SpanType: "inherit",
+      ErrorType: "inherit",
+      RagContextCount: "inherit",
+      // Withheld: the analytics views expose no captured content, not even its hash (#6856).
+      InputHash: "omit",
+      DeploymentEnvironment: "inherit",
+      ProjectedAt: "omit",
+      _retention_days: "omit",
     },
   }),
   experiment_items: defineTableCatalogue({
@@ -3714,6 +4438,8 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       PassRateBps: "inherit",
       PassedCount: "inherit",
       GradedCount: "inherit",
+      // Run-view plumbing (the runs a capped suite run holds back), not an analytics fact.
+      HeldBackRuns: "omit",
       CreatedAt: "inherit",
       UpdatedAt: "inherit",
       StartedAt: "inherit",
@@ -3782,6 +4508,7 @@ function clickhouseView(view: string, joinKeys?: readonly string[]): LangWatchQL
 export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   handWrittenView(TRACES),
   handWrittenView(SPANS),
+  handWrittenView(SPAN_METRICS),
   handWrittenView(EVALUATIONS),
   handWrittenView(SIMULATIONS),
   handWrittenView(TRACE_METRICS),
@@ -3789,6 +4516,8 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   handWrittenView(MODEL_USAGE_BY_MINUTE),
   handWrittenView(EVALUATION_METRICS),
   handWrittenView(EVALUATION_METRICS_BY_MINUTE),
+  handWrittenView(TRACE_EVALUATION_METRICS),
+  handWrittenView(TRACE_EVALUATION_CHECKS),
   handWrittenView(CODING_AGENT_SESSIONS),
   handWrittenView(CODING_AGENT_SESSION_EVENTS),
   handWrittenView(CODING_TOOL_RESULTS),
@@ -3874,8 +4603,8 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   // Deliberately excluded (absent = unqueryable), see specs/lwql/catalog-inclusion.feature:
   // the *_mv materialised-view objects, the *_id_index tables (read plumbing that maps an id to
   // its time range, dev/docs/plans/id-index-2026-10-10.md), goose_db_version (tooling, no tenant
-  // column), instant_eval_runs (read through the runs API) and lwql_api_key_tenant_map
-  // (access-control plumbing the row policy reads).
+  // column), instant_eval_runs (read through the runs API), lwql_api_key_tenant_map
+  // (access-control plumbing the row policy reads) and trace_removals (read only by the views).
   ...LWQL_POSTGRES_CATALOG,
 ];
 

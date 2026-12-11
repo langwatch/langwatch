@@ -155,7 +155,9 @@ LangWatch provides a comprehensive set of custom attributes for LLM-specific obs
 | `langwatch.params`            | object        | Parameter data for operations                   | `{ temperature: 0.7 }`         |
 | `langwatch.metrics`           | object        | Custom metrics data                             | `{ response_time: 1250 }`      |
 | `langwatch.timestamps`        | object        | Timing information for events                   | `{ start: 1234567890 }`        |
-| `langwatch.evaluation.custom` | object        | Custom evaluation data                          | `{ score: 0.95 }`              |
+| `langwatch.evaluation.*`      | various       | Evaluation fields the `gen_ai.evaluation.result` event has no attribute for, see [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) | `langwatch.evaluation.passed: true` |
+
+On Claude Code traces, `langwatch.thread.id` does not set the conversation: they are grouped by the Claude Code session, or by `langwatch.session.id` when you set one, and the thread stays on the spans as an attribute you can filter by. See [Headless and CI](/coding-agents/headless-and-ci#keep-a-long-lived-agent-on-one-session).
 
 ### SDK Information Attributes
 
@@ -233,7 +235,10 @@ span.set_attribute(AttributeKey.LangWatchPromptHandle, "customer-support-greetin
 | `ATTR_LANGWATCH_SDK_NAME`              | `langwatch.sdk.name`              |
 | `ATTR_LANGWATCH_SDK_LANGUAGE`          | `langwatch.sdk.language`          |
 | `ATTR_LANGWATCH_TIMESTAMPS`            | `langwatch.timestamps`            |
-| `ATTR_LANGWATCH_EVALUATION_CUSTOM`     | `langwatch.evaluation.custom`     |
+| `EVENT_GEN_AI_EVALUATION_RESULT`       | `gen_ai.evaluation.result`        |
+| `ATTR_LANGWATCH_EVALUATION_PASSED`     | `langwatch.evaluation.passed`     |
+| `ATTR_LANGWATCH_EVALUATION_STATUS`     | `langwatch.evaluation.status`     |
+| `ATTR_LANGWATCH_EVALUATION_ID`         | `langwatch.evaluation.id`         |
 | `ATTR_LANGWATCH_PARAMS`                | `langwatch.params`                |
 | `ATTR_LANGWATCH_CUSTOMER_ID`           | `langwatch.customer.id`           |
 | `ATTR_LANGWATCH_THREAD_ID`             | `langwatch.thread.id`             |
@@ -260,7 +265,10 @@ span.set_attribute(AttributeKey.LangWatchPromptHandle, "customer-support-greetin
 | `AttributeKey.LangWatchSDKName`               | `langwatch.sdk.name`              |
 | `AttributeKey.LangWatchSDKLanguage`           | `langwatch.sdk.language`          |
 | `AttributeKey.LangWatchTimestamps`            | `langwatch.timestamps`            |
-| `AttributeKey.LangWatchEventEvaluationCustom` | `langwatch.evaluation.custom`     |
+| `AttributeKey.GenAIEvaluationResult`          | `gen_ai.evaluation.result`        |
+| `AttributeKey.LangWatchEvaluationPassed`      | `langwatch.evaluation.passed`     |
+| `AttributeKey.LangWatchEvaluationStatus`      | `langwatch.evaluation.status`     |
+| `AttributeKey.LangWatchEvaluationId`          | `langwatch.evaluation.id`         |
 | `AttributeKey.LangWatchParams`                | `langwatch.params`                |
 | `AttributeKey.LangWatchCustomerId`            | `langwatch.customer.id`           |
 | `AttributeKey.LangWatchThreadId`              | `langwatch.thread.id`             |

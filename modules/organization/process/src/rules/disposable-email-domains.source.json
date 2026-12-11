@@ -1,0 +1,52 @@
+{
+  "sources": [
+    {
+      "repository": "disposable-email-domains/disposable-email-domains",
+      "file": "disposable_email_blocklist.conf",
+      "commit": "0659917089935b00a40c88a550add7609b1ae866",
+      "domains": 10520
+    },
+    {
+      "repository": "disposable/disposable-email-domains",
+      "file": "domains.txt",
+      "commit": "49bf6169f5696adff804cd7a3684cc160b2939aa",
+      "domains": 109191
+    }
+  ],
+  "excluded": ["21cn.com", "99.com", "hola.org", "sify.com"],
+  "publicSuffixes": [
+    "3utilities.com",
+    "cloudns.asia",
+    "cloudns.cc",
+    "cloudns.cx",
+    "cloudns.org",
+    "ddns.net",
+    "ddnsfree.com",
+    "dns-cloud.net",
+    "dnsabr.com",
+    "dnsiskinky.com",
+    "dyn.ddnss.de",
+    "dyn.home-webserver.de",
+    "dyndns.ddnss.de",
+    "dyndns.org",
+    "dynu.net",
+    "f5.si",
+    "ggff.net",
+    "gleeze.com",
+    "hopto.org",
+    "kozow.com",
+    "msk.ru",
+    "no-ip.net",
+    "noip.me",
+    "onthewifi.com",
+    "pp.ua",
+    "servebeer.com",
+    "serveexchange.com",
+    "servegame.com",
+    "sytes.net",
+    "webhop.me",
+    "za.com",
+    "zone.id"
+  ],
+  "domains": 109164
+}

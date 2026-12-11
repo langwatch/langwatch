@@ -2,11 +2,15 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   expandLatestAlias,
   isCodexModel,
+  ModelExecutionUnavailableError,
   ModelProviderDisabledError,
   type ModelProviderApi,
+  ModelProviderUnavailableError,
+  type PrivateEndpointsHeaders,
 } from "@langwatch/model-provider-contract";
 import type { LanguageModel } from "ai";
 
+import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import { handleForParameters } from "../rules/execution-handle.rules.ts";
 import {
   getProjectModelProviders,
@@ -19,7 +23,7 @@ import type { ModelProviderUsageMeteringService } from "./model-provider-usage-m
 /**
  * The handle a Codex model executes through, via the AI gateway's Responses endpoint — not this
  * feature's vertical, so a process with no gateway credential passes nothing and the cascade
- * refuses codex models by name; every other provider is unaffected.
+ * refuses codex models as `model_execution_unavailable`; every other provider is unaffected.
  */
 abstract class ModelProviderCodexHandle {
   abstract resolve(input: {
@@ -36,6 +40,8 @@ type ModelProviderExecutionHandleInput = {
   projectId: string;
   model?: string;
   featureKey?: string;
+  /** The project's signed private endpoint headers, when the caller already made them. */
+  privateEndpointsHeaders?: PrivateEndpointsHeaders;
 };
 
 /**
@@ -63,11 +69,13 @@ export type ModelProviderExecutionHandleOptions = {
   nlpInternalSecret?: string | undefined;
   /**
    * Codex's own road, where the process composed one. Absent means codex
-   * models refuse by name — see {@link ModelProviderCodexHandle}.
+   * models are refused with a typed code — see {@link ModelProviderCodexHandle}.
    */
   codexHandles?: ModelProviderCodexHandle;
   /** Writes each answered call's usage to the spend ledger; absent writes nothing (ADR-193). */
   metering?: Pick<ModelProviderUsageMeteringService, "metered">;
+  /** Where the organization's bound hostnames are read, sent to nlpgo with the call (ADR-203). */
+  privateEndpoints?: Pick<PrivateModelEndpointService, "headersForProject">;
 };
 
 async function resolveModel({
@@ -197,17 +205,11 @@ export class ModelProviderExecutionHandleService {
     const modelProvider = modelProviders[providerKey];
 
     if (!modelProvider) {
-      throw new Error(
-        `Model provider "${providerKey}" is not configured for this project. ` +
-          "Go to Settings → Model Providers to add it.",
-      );
+      throw new ModelProviderUnavailableError({ providerKey, reason: "not_configured" });
     }
 
     if (!modelProvider.enabled) {
-      throw new Error(
-        `Model provider "${providerKey}" is configured but disabled. ` +
-          "Go to Settings → Model Providers to enable it.",
-      );
+      throw new ModelProviderUnavailableError({ providerKey, reason: "disabled" });
     }
 
     // Codex never goes through the nlpgo chat-completions proxy: the codex
@@ -217,11 +219,7 @@ export class ModelProviderExecutionHandleService {
     // cannot bypass a disconnected or disabled provider row.
     if (isCodexModel(model_)) {
       if (!input.codexHandles) {
-        throw new Error(
-          "Codex models cannot be executed by this process: it composes no AI gateway " +
-            `credential, and "${model_}" has no other road. Configure the gateway, or ` +
-            "choose a model from another provider.",
-        );
+        throw new ModelExecutionUnavailableError({ model: model_, featureKey });
       }
 
       return input.codexHandles.resolve({
@@ -243,6 +241,9 @@ export class ModelProviderExecutionHandleService {
       parameters: litellmParams,
       executionProxyBaseUrl: input.executionProxyBaseUrl,
       internalSecret: input.nlpInternalSecret,
+      privateEndpointsHeaders:
+        input.privateEndpointsHeaders ??
+        (await input.privateEndpoints?.headersForProject({ projectId })),
     });
     return input.metering
       ? input.metering.metered(handle, {

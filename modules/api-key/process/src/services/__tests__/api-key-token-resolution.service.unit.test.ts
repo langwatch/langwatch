@@ -55,6 +55,7 @@ function serviceWith(fakes: Fakes = {}) {
   const service = ApiKeyTokenResolutionService.create({
     // The key's grants live on authz's grants head, not on its row.
     authz: {
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings: async () =>
         Array.isArray(row?.grants)
           ? row.grants.map((binding: Record<string, unknown>) => ({
@@ -73,9 +74,17 @@ function serviceWith(fakes: Fakes = {}) {
         if (fakes.upgradeFails) throw new Error("write failed");
       },
       findLivenessById: async () =>
-        fakes.parentLiveness === undefined
-          ? { revokedAt: null, expiresAt: null }
-          : fakes.parentLiveness,
+        fakes.parentLiveness === null
+          ? null
+          : {
+              revokedAt: null,
+              expiresAt: null,
+              createdAt: fromDate(new Date()),
+              name: "CLI login",
+              isSystemManaged: false,
+              parentApiKeyId: null,
+              ...fakes.parentLiveness,
+            },
     },
     tokens: {
       findTokenParts: (token: string) =>

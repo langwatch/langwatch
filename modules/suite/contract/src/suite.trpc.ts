@@ -5,12 +5,18 @@
  */
 
 import { defineTrpcContract } from "@langwatch/module";
-import { SIMULATION_RUN_EVENT_TYPES, scenarioTestSuiteSchema } from "@langwatch/scenario-contract";
+import {
+  SIMULATION_RUN_EVENT_TYPES,
+  scenarioCancelBatchRunResultSchema,
+  scenarioTestSuiteSchema,
+} from "@langwatch/scenario-contract";
 import { z } from "zod";
 
 import {
+  cancelSuiteRunTrpcInputSchema,
   createSuiteTrpcInputSchema,
   createTestSuiteTrpcInputSchema,
+  heldBackRunsTrpcInputSchema,
   listSuitesTrpcInputSchema,
   renameTestSuiteTrpcInputSchema,
   runAllSuitesTrpcInputSchema,
@@ -30,7 +36,13 @@ import {
   updateSuiteTrpcInputSchema,
   updateTestSuiteTrpcInputSchema,
 } from "./suite-trpc.schemas.ts";
-import { suiteSchema } from "./suite.ts";
+import {
+  appliedSuiteTemplateSchema,
+  applySuiteTemplateTrpcInputSchema,
+  suiteRunHeldBackRunSchema,
+  suiteSchema,
+  suiteTemplateSchema,
+} from "./suite.ts";
 
 export const suiteTrpc = defineTrpcContract("suites")
   .mutation("create")
@@ -85,6 +97,29 @@ export const suiteTrpc = defineTrpcContract("suites")
   .withInput(runAllSuitesTrpcInputSchema)
   .withOutput(suiteRunAllReceiptSchema)
 
+  /**
+   * Stops a suite run: its runs in flight, and the runs a capped suite run holds back.
+   * @see modules/suite/specs/suite-run-max-parallel.feature
+   */
+  .mutation("cancelRun")
+  .withInput(cancelSuiteRunTrpcInputSchema)
+  .withOutput(scenarioCancelBatchRunResultSchema)
+
+  /**
+   * The runs a capped suite run of this plan holds back until a slot frees, for the run view's
+   * Queued rows.
+   * @see modules/suite/specs/suite-run-max-parallel.feature
+   */
+  .query("getHeldBackRuns", {
+    invalidatedBy: [
+      SIMULATION_RUN_EVENT_TYPES.QUEUED,
+      SIMULATION_RUN_EVENT_TYPES.STARTED,
+      SIMULATION_RUN_EVENT_TYPES.FINISHED,
+    ],
+  })
+  .withInput(heldBackRunsTrpcInputSchema)
+  .withOutput(suiteRunHeldBackRunSchema.array())
+
   .query("getSummaries", {
     invalidatedBy: [
       SIMULATION_RUN_EVENT_TYPES.QUEUED,
@@ -123,4 +158,13 @@ export const testSuiteTrpc = defineTrpcContract("suites.testSuites")
   .mutation("archive")
   .withInput(testSuiteTrpcIdInputSchema)
   .withOutput(scenarioTestSuiteSchema)
+
+  // Every shipped suite template, with full scenario data for a preview.
+  .query("listTemplates")
+  .withInput(suiteProjectInputSchema)
+  .withOutput(suiteTemplateSchema.array())
+
+  .mutation("applyTemplate")
+  .withInput(applySuiteTemplateTrpcInputSchema)
+  .withOutput(appliedSuiteTemplateSchema)
   .build();

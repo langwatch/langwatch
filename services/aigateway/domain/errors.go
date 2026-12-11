@@ -180,9 +180,16 @@ const (
 	// so the fix is a change to the contract rather than to the install.
 	ErrConnectServiceNotEntitled = herr.Code("connect_service_not_entitled")
 	// ErrHostedServiceUnavailable means the gateway could not get an answer
-	// from the control plane for a hosted-service call. Nothing was judged and
-	// nothing was charged, so the caller can retry.
+	// from the control plane for a hosted-service call. A LangWatch models call
+	// that timed out may still have been charged; its message says so.
 	ErrHostedServiceUnavailable = herr.Code("hosted_service_unavailable")
+	// ErrOperationUnsupported means the named model is not answered on this route.
+	ErrOperationUnsupported = herr.Code("operation_unsupported")
+	// ErrPermissionDenied means the key lacks the permission the call needs.
+	ErrPermissionDenied = herr.Code("permission_denied")
+	// ErrProjectRequired means a LangWatch key reaches more than one project,
+	// so no single project's models key can answer for it.
+	ErrProjectRequired = herr.Code("project_required")
 	// ErrNoProviderConfigured means the virtual key's bundle carries zero
 	// provider credentials — the organization has no ModelProvider configured.
 	// Without this guard the dispatcher would hand Bifrost a zero-value
@@ -216,6 +223,13 @@ const (
 // cache's own check are the same answer to the same person, and two copies of
 // it drift.
 const KeyExpiredMessage = "This key has expired. Extend its expiration date, or create a new key."
+
+// KeyDisabledMessage and KeyRevokedMessage are what a tenant reads for a key
+// refused by the control plane or by the gateway's revocation list.
+const (
+	KeyDisabledMessage = "This key is disabled. An administrator can re-enable it; the key material is unchanged."
+	KeyRevokedMessage  = "This key was revoked."
+)
 
 // noFallbackError marks a dispatch error the engine has already declared
 // terminal for the whole credential chain, carrying that verdict to the

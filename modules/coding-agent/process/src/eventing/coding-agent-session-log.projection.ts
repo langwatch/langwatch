@@ -6,6 +6,7 @@ import {
   SESSION_CONTEXT_ATTR,
   SESSION_CONTEXT_EVENT,
   SESSION_NAME_FACT_KEY,
+  SESSION_PLACEHOLDER_NAME_FACT_KEY,
   SESSION_TITLE_FACT_KEY,
   SESSION_TITLE_FALLBACK_FACT_KEY,
   type SessionWorkingContext,
@@ -46,6 +47,7 @@ const LANGWATCH = {
     TITLE: SESSION_TITLE_FACT_KEY,
     TITLE_FALLBACK: SESSION_TITLE_FALLBACK_FACT_KEY,
     NAME: SESSION_NAME_FACT_KEY,
+    PLACEHOLDER_NAME: SESSION_PLACEHOLDER_NAME_FACT_KEY,
   },
 } as const;
 const RATE_LIMIT_STATUS = "429";
@@ -103,7 +105,18 @@ export class CodingAgentSessionLogProjection {
     const event = normalizeEventName(this.stateProjection.coerceString(attrs["event.name"]));
     if (event === null) return state;
 
-    const base = this.stateProjection.withIdentity(state, attrs);
+    // A launcher's name (OTEL_RESOURCE_ATTRIBUTES) rides every record and names
+    // an unnamed session; only the context record renames, so a harness rename
+    // is never undone by the next record that still carries the launcher's name.
+    const identified = this.stateProjection.withIdentity(state, attrs);
+    const base =
+      event === LANGWATCH.EVENT.SESSION_CONTEXT || identified.titleSource === "name"
+        ? identified
+        : this.stateProjection.withTitle({
+            state: identified,
+            value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.NAME]),
+            source: "name",
+          });
 
     switch (event) {
       case CLAUDE.EVENT.USER_PROMPT:
@@ -131,7 +144,7 @@ export class CodingAgentSessionLogProjection {
         });
 
       case LANGWATCH.EVENT.SESSION_CONTEXT:
-        return this.foldSessionContext({ base, attrs });
+        return this.foldSessionContext({ base, attrs, agent });
 
       case CLAUDE.EVENT.TOOL_RESULT:
         return this.foldToolResult({ base, attrs, agent, occurredAtMs });
@@ -270,29 +283,28 @@ export class CodingAgentSessionLogProjection {
       : withReported;
   }
 
-  private foldSessionContext({ base, attrs }: LogFoldStep): CodingAgentSessionData {
+  /**
+   * Older hooks posted claude's placeholder (`langwatch-81`) as the session's name,
+   * which outranks every title. A record naming the placeholder takes it off a row
+   * still titled exactly that, so the record's title and later ones can land.
+   */
+  private withoutPlaceholderName({ base, attrs }: LogFoldStep): CodingAgentSessionData {
+    const placeholder = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.PLACEHOLDER_NAME]);
+    if (placeholder === null) return base;
+    if (base.titleSource !== "name" || base.title?.trim() !== placeholder.trim()) return base;
+    return { ...base, title: null, titleSource: null };
+  }
+
+  private foldSessionContext({ base, attrs, agent }: LogFoldStep): CodingAgentSessionData {
     // Everything here is present tense, last write wins: the row answers
     // where a resumed session is NOW, even across branches, worktrees and
     // repositories. Per-branch history lives on the fact rows instead, so
-    // every branch the session passed through also joins the set — it
+    // every branch the session passed through also joins the set: it
     // still drove the branch it left, and the pull request opened there.
     const branch = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.BRANCH]);
-    // Two titles can ride the record. The context title is codex's
-    // prompt-derived name (codex withholds prompt text from its own
-    // events), filling an empty row only. The session NAME is what the
-    // harness itself holds — claude's --name/rename, codex's thread name —
-    // and the newest name always replaces the title, never the reverse.
-    const named = this.stateProjection.withTitle({
-      state: this.stateProjection.withTitle({
-        state: base,
-        value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.TITLE]),
-        source: "prompt",
-      }),
-      value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.NAME]),
-      source: "name",
-    });
-    return {
-      ...named,
+    const placed: CodingAgentSessionData = {
+      ...base,
+      agent: base.agent ?? agent ?? null,
       repositoryHost:
         this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_HOST]) ??
         base.repositoryHost,
@@ -310,6 +322,18 @@ export class CodingAgentSessionLogProjection {
           ? this.stateProjection.addToBoundedSet(base.gitBranches, branch)
           : base.gitBranches,
     };
+    // The context title is codex's prompt-derived name and fills an empty row only. The session
+    // NAME is what the harness holds (claude's --name, codex's thread name); the newest replaces
+    // the title. Titles go after the place, so a placeholder is told by this record's folder.
+    return this.stateProjection.withTitle({
+      state: this.stateProjection.withTitle({
+        state: this.withoutPlaceholderName({ base: placed, attrs }),
+        value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.TITLE]),
+        source: "prompt",
+      }),
+      value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.NAME]),
+      source: "name",
+    });
   }
 
   private foldToolResult({

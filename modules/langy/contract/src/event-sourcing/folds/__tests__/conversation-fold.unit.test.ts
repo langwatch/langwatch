@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { LANGY_CONVERSATION_EVENT_TYPES, LANGY_CONVERSATION_STATUS } from "../../../constants.ts";
+import {
+  LANGY_CONVERSATION_EVENT_TYPES,
+  LANGY_CONVERSATION_STATUS,
+  type LangyConversationScopeType,
+  type LangyConversationVisibility,
+} from "../../../constants.ts";
 import {
   foldLangyConversationState,
   initLangyConversationState,
@@ -77,7 +82,15 @@ function recorded({
   };
 }
 
-function started({ origin }: { origin?: "interactive" | "run" } = {}): LangyConversationStateEvent {
+function started({
+  origin,
+  scopeType,
+  visibility,
+}: {
+  origin?: "interactive" | "run";
+  scopeType?: LangyConversationScopeType;
+  visibility?: LangyConversationVisibility;
+} = {}): LangyConversationStateEvent {
   return {
     type: LANGY_CONVERSATION_EVENT_TYPES.CONVERSATION_STARTED,
     occurredAt: 500,
@@ -86,6 +99,8 @@ function started({ origin }: { origin?: "interactive" | "run" } = {}): LangyConv
       userId: "user-1",
       title: null,
       ...(origin ? { origin } : {}),
+      ...(scopeType ? { scopeType } : {}),
+      ...(visibility ? { visibility } : {}),
     },
   };
 }
@@ -112,6 +127,13 @@ describe("foldLangyConversationState", () => {
       expect(fold([forked({ origin: "run" })]).Origin).toBe("run");
       expect(fold([forked()]).Origin).toBe("interactive");
     });
+
+    it("makes the copy private to the person who forked it", () => {
+      const state = fold([forked()]);
+
+      expect(state.Visibility).toBe("private");
+      expect(state.ScopeType).toBeNull();
+    });
   });
 
   describe("when a conversation is started", () => {
@@ -124,6 +146,30 @@ describe("foldLangyConversationState", () => {
       const state = fold([started({ origin: "run" }), accepted({ turnId: "t1" })]);
 
       expect(state.Origin).toBe("run");
+    });
+
+    describe("when the start recorded no scope and no visibility", () => {
+      /** @scenario "A conversation started before team Langy is private" */
+      it("reads as private, with no scope of its own so its project decides it", () => {
+        const state = fold([started(), accepted({ turnId: "t1" })]);
+
+        expect(state.Visibility).toBe("private");
+        expect(state.ScopeType).toBeNull();
+      });
+    });
+
+    describe("when the start recorded a scope and a visibility", () => {
+      /** @scenario "A team member's new team conversation is recorded as team" */
+      it("keeps both through the turns that follow", () => {
+        const state = fold([
+          started({ scopeType: "llm_ops_project", visibility: "team" }),
+          accepted({ turnId: "t1" }),
+          responded({ turnId: "t1" }),
+        ]);
+
+        expect(state.ScopeType).toBe("llm_ops_project");
+        expect(state.Visibility).toBe("team");
+      });
     });
   });
 

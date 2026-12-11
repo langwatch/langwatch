@@ -13,6 +13,7 @@ import type {
   CodingAgentSession,
   CodingAgentSessionBranchRecord,
   CodingAgentSessionContextUsage,
+  CodingAgentDailySessionCount,
   CodingAgentUsageCount,
 } from "@langwatch/coding-agent-contract";
 import { EventUtils, SecurityError } from "@langwatch/eventing";
@@ -20,6 +21,13 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
+import {
+  sessionHoldsRemovedTraceSql,
+  shownSessionColumnsSql,
+  withoutRemovedSessionsSql,
+  withoutUnattributedSessionContent,
+} from "../../rules/coding-agent-removed-traces.rules.ts";
+import { byLastActivityDesc } from "../../rules/coding-agent-session-activity.rules.ts";
 import type { CodingAgentClock } from "../../services/coding-agent-clock.service.ts";
 import {
   type CodingAgentReadMetrics,
@@ -41,6 +49,8 @@ import {
 const TABLE_NAME = "coding_agent_sessions" as const;
 const SESSION_ID_KEY = ["SessionId"] as const;
 const SESSION_ID_INDEX = idIndexName({ source: TABLE_NAME, key: SESSION_ID_KEY });
+/** Project ids per daily statement: about 38 KB of parameter, under the field cap. */
+const DAILY_READ_CHUNK = 1_000;
 
 /** A time predicate spliced into a statement, with the parameters it names. */
 type TimeBound = { sql: string; params: Record<string, number> };
@@ -101,8 +111,47 @@ const BRANCH_SESSION_COLUMNS = `
   LastEventOccurredAt,
   ModelCalls,
   ToolCalls,
-  Prompts
+  Prompts,
+  toUInt8(${sessionHoldsRemovedTraceSql({
+    tenantPredicate: "TenantId IN ({tenantIds:Array(String)})",
+  })}) AS HoldsRemovedTrace
 `;
+
+/** One session's outer columns and predicate: as stored for the fold, as shown for a page. */
+type SessionReadShape = { columns: string; predicate: string };
+
+const STORED_SESSION: SessionReadShape = { columns: "*", predicate: "" };
+
+/** The trace map is read from the session's own start, so old partitions stay out of it. */
+const SHOWN_SESSION: SessionReadShape = {
+  columns: `*, ${shownSessionColumnsSql({ tenantPredicate: "TenantId = {tenantId:String}" })}`,
+  predicate: withoutRemovedSessionsSql({
+    tenantPredicate: "TenantId = {tenantId:String}",
+    traceMapPredicate: `SessionId = {sessionId:String} AND OccurredAt >= (
+      SELECT min(StartedAt) FROM ${TABLE_NAME}
+      WHERE TenantId = {tenantId:String}
+        AND SessionId = {sessionId:String}
+        {{idBound:coding_agent_sessions.SessionId:sessionId}}
+    )`,
+  }),
+};
+
+/** A listed session has a trace inside the window it is listed for. */
+const LISTED_TRACE_MAP_PREDICATE = "OccurredAt >= fromUnixTimestamp64Milli({from:Int64})";
+
+/** When a session last did something: its last event, or its start before it has one. */
+const LAST_ACTIVITY_SQL = "greatest(LastEventOccurredAt, StartedAt)";
+
+/** The sessions the fenced page lists: started by the window end, active after its start. */
+const ACTIVE_IN_WINDOW_SQL = `StartedAt <= fromUnixTimestamp64Milli({to:Int64})
+  AND ${LAST_ACTIVITY_SQL} >= fromUnixTimestamp64Milli({from:Int64})`;
+
+/** The trace map of the window's sessions, read from the first of them to start. */
+function activeTraceMapPredicate(tenantPredicate: string): string {
+  return `OccurredAt >= (
+    SELECT min(StartedAt) FROM ${TABLE_NAME} WHERE ${tenantPredicate} AND ${ACTIVE_IN_WINDOW_SQL}
+  )`;
+}
 
 /**
  * How much `findManyRecent` over-reads so its TypeScript dedup cannot shorten the page.
@@ -261,7 +310,7 @@ function toBranchSessionRow(record: Record<string, unknown>): CodingAgentBranchS
     gitBranch: asString(record.GitBranch),
     gitBranches: asStringArray(record.GitBranches),
     usageByContext: asContextUsageRows(record.UsageByContext),
-    title: asString(record.Title),
+    title: isPartlyRemoved(record) ? "" : asString(record.Title),
   };
 }
 
@@ -623,10 +672,12 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     tenantId,
     sessionId,
     window,
+    shape,
   }: {
     tenantId: string;
     sessionId: string;
     window?: { fromMs: number; toMs: number };
+    shape: SessionReadShape;
   }): Promise<Record<string, unknown> | null> {
     EventUtils.validateTenantId(
       { tenantId },
@@ -637,32 +688,36 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
       return this.readLatestRecord({
         tenantId,
         sessionId,
+        shape,
         outer: {
           sql: "AND StartedAt BETWEEN fromUnixTimestamp64Milli({from:Int64}) AND fromUnixTimestamp64Milli({to:Int64})",
           params: { from: window.fromMs, to: window.toMs },
         },
       });
     }
-    return this.readLatestRecordById({ tenantId, sessionId });
+    return this.readLatestRecordById({ tenantId, sessionId, shape });
   }
 
   /** The latest version by id, both scans bounded by the session id index once ready. */
   private async readLatestRecordById({
     tenantId,
     sessionId,
+    shape,
   }: {
     tenantId: string;
     sessionId: string;
+    shape: SessionReadShape;
   }): Promise<Record<string, unknown> | null> {
     const { rows } = await this.clickhouse.query<Record<string, unknown>>({
       tenantId,
       table: TABLE_NAME,
       kind: "read",
       sql: `
-        SELECT *
+        SELECT ${shape.columns}
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND SessionId = {sessionId:String}
+          ${shape.predicate}
           {{idBound:coding_agent_sessions.SessionId:sessionId}}
           AND (TenantId, SessionId, UpdatedAt) IN (
             SELECT TenantId, SessionId, max(UpdatedAt)
@@ -684,10 +739,12 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
   private async readLatestRecord({
     tenantId,
     sessionId,
+    shape,
     outer,
   }: {
     tenantId: string;
     sessionId: string;
+    shape: SessionReadShape;
     outer: TimeBound;
   }): Promise<Record<string, unknown> | null> {
     const { rows } = await this.clickhouse.query<Record<string, unknown>>({
@@ -696,10 +753,11 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
       kind: "read",
       // The caller's window bounds the outer scan; the id index bounds the dedup (ADR-071).
       sql: `
-        SELECT *
+        SELECT ${shape.columns}
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND SessionId = {sessionId:String}
+          ${shape.predicate}
           ${outer.sql}
           AND (TenantId, SessionId, UpdatedAt) IN (
             SELECT TenantId, SessionId, max(UpdatedAt)
@@ -719,20 +777,39 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     return rows[0] ?? null;
   }
 
-  /** One session by its key, or null. */
+  /** One session by its key as a page shows it, or null when all its traces were removed. */
   async findBySessionId(params: {
     tenantId: string;
     sessionId: string;
     window?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSessionRow | null> {
-    const record = await this.findLatestRecord(params);
-    return record ? fromRecord(record) : null;
+    const record = await this.findLatestRecord({ ...params, shape: SHOWN_SESSION });
+    return record ? toShownSession(record) : null;
+  }
+
+  async deleteSession({
+    tenantId,
+    sessionId,
+  }: {
+    tenantId: string;
+    sessionId: string;
+  }): Promise<void> {
+    for (const table of [TABLE_NAME, `${TABLE_NAME}_id_index`]) {
+      await this.clickhouse.command({
+        tenantId,
+        table,
+        kind: "write",
+        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND SessionId = {sessionId:String}`,
+        params: { tenantId, sessionId },
+        settings: { mutations_sync: 2 },
+      });
+    }
   }
 
   /**
    * The session plus its applied-event-id watermark (ADR-066, migration 00054).
-   * One ClickHouse read — the same query as `findBySessionId` — with the
-   * watermark carried alongside the mapped row rather than inside it.
+   * One ClickHouse read of the row as stored, whatever the pages hide since,
+   * with the watermark beside the mapped row rather than inside it.
    */
   async findBySessionIdWithApplied(params: {
     tenantId: string;
@@ -742,7 +819,7 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     row: CodingAgentSessionRow;
     appliedEventIds: string[];
   } | null> {
-    const record = await this.findLatestRecord(params);
+    const record = await this.findLatestRecord({ ...params, shape: STORED_SESSION });
     if (!record) return null;
     return {
       row: fromRecord(record),
@@ -805,18 +882,27 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     fromMs,
     toMs,
     limit,
+    shouldIncludeRemoved = false,
   }: {
     tenantId: string;
     userId?: string;
     fromMs: number;
     toMs: number;
     limit: number;
+    shouldIncludeRemoved?: boolean;
   }): Promise<CodingAgentSessionRow[]> {
     EventUtils.validateTenantId(
       { tenantId },
       "CodingAgentSessionClickHouseRepository.findManyRecent",
     );
     const userFilter = userId !== undefined ? "AND UserId = {userId:String}" : "";
+    const tenantPredicate = "TenantId = {tenantId:String}";
+    const removedFilter = shouldIncludeRemoved
+      ? ""
+      : withoutRemovedSessionsSql({
+          tenantPredicate,
+          traceMapPredicate: LISTED_TRACE_MAP_PREDICATE,
+        });
 
     const startedAt = performance.now();
     const observe = (outcome: CodingAgentSessionListReadOutcome) =>
@@ -843,10 +929,11 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
         table: TABLE_NAME,
         kind: "read",
         sql: `
-          SELECT *
+          SELECT *, ${shownSessionColumnsSql({ tenantPredicate })}
           FROM ${TABLE_NAME}
           WHERE TenantId = {tenantId:String}
             ${userFilter}
+            ${removedFilter}
             AND StartedAt BETWEEN fromUnixTimestamp64Milli({from:Int64}) AND fromUnixTimestamp64Milli({to:Int64})
             AND (TenantId, SessionId, UpdatedAt) IN (
               SELECT TenantId, SessionId, max(UpdatedAt)
@@ -884,15 +971,16 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
 
     // Marked sessions left with the dedup group above; this repeats the rule on the settled row.
     return dedupToLatestPerSession(rows)
-      .map(fromRecord)
+      .map(toShownSession)
       .filter((row) => !row.auxiliary)
       .toSorted((a, b) => b.startedAtMs - a.startedAtMs)
       .slice(0, limit);
   }
 
   /**
-   * `findManyRecent` through a proof's fence: the fence picks the tenants, a shared
-   * grant's window cuts `StartedAt`, and the dedup group is bound to the same set.
+   * The sessions active in the window, through a proof's fence: the fence picks the tenants, a
+   * shared grant's window cuts `StartedAt`. A session is in the window when it started before the
+   * window ends and its last event falls after the window starts.
    */
   async findManyRecentFenced({
     authorization,
@@ -916,17 +1004,21 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     let rows: Record<string, unknown>[];
     try {
       const reader = this.reader(authorization);
-      const dedup = await this.fencedDedupBound({ reader, fromMs, toMs });
+      const dedup = await this.fencedDedupBound({ reader, toMs });
       if (dedup === null) {
         observe("no_sessions");
         return [];
       }
       const result = await reader.query<Record<string, unknown>>({
         query: `
-          SELECT *
+          SELECT *, ${shownSessionColumnsSql({ tenantPredicate: tenantSet() })}
           FROM ${TABLE_NAME}
           WHERE ${tenantScope("StartedAt")}
-            AND StartedAt BETWEEN fromUnixTimestamp64Milli({from:Int64}) AND fromUnixTimestamp64Milli({to:Int64})
+            ${withoutRemovedSessionsSql({
+              tenantPredicate: tenantSet(),
+              traceMapPredicate: activeTraceMapPredicate(tenantSet()),
+            })}
+            AND ${ACTIVE_IN_WINDOW_SQL}
             AND (TenantId, SessionId, UpdatedAt) IN (
               SELECT TenantId, SessionId, max(UpdatedAt)
               FROM ${TABLE_NAME}
@@ -935,7 +1027,7 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
               GROUP BY TenantId, SessionId
               HAVING max(toUInt8(Auxiliary)) = 0
             )
-          ORDER BY StartedAt DESC
+          ORDER BY ${LAST_ACTIVITY_SQL} DESC
           LIMIT {limit:UInt32}
         `,
         query_params: {
@@ -955,20 +1047,22 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     observe(rows.length > 0 ? "hit" : "empty");
 
     return dedupToLatestPerSession(rows)
-      .map(fromRecord)
+      .map(toShownSession)
       .filter((row) => !row.auxiliary)
-      .toSorted((a, b) => b.startedAtMs - a.startedAtMs)
+      .toSorted(byLastActivityDesc)
       .slice(0, limit);
   }
 
-  /** The fenced page's dedup bound, read from the id index under the fence's tenants. */
+  /**
+   * The fenced page's dedup bound, read from the id index under the fence's tenants: every
+   * session that started by `toMs`, since one that started long before the window can still
+   * have worked inside it.
+   */
   private async fencedDedupBound({
     reader,
-    fromMs,
     toMs,
   }: {
     reader: TenantScopedReader;
-    fromMs: number;
     toMs: number;
   }): Promise<TimeBound | null> {
     const { fence } = reader;
@@ -978,7 +1072,7 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     return this.spanBound({
       read: "recent_list_fenced",
       tenants: { tenantId, tenantIds },
-      overlapping: { fromMs, toMs },
+      overlapping: { fromMs: 0, toMs },
       whenNotReady: "unbounded",
     });
   }
@@ -1230,7 +1324,7 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
           tenants: { tenantId },
           whenNotReady: "unbounded",
         });
-        if (lifetime === null) return { sessions: 0, first: [] };
+        if (lifetime === null) return { sessions: 0, first: [], last: [] };
         const read = async (sql: string) =>
           usageRowsSchema.parse(
             (
@@ -1249,32 +1343,98 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
           )[0];
         const [counted, earliest] = await Promise.all([
           read(`
-            SELECT toString(uniqExact(SessionId)) AS Total, '0' AS FirstMs
+            SELECT toString(uniqExact(SessionId)) AS Total, '0' AS FirstMs, '0' AS LastMs
             FROM ${TABLE_NAME}
             WHERE TenantId = {tenantId:String}
               ${lifetime.sql}
               ${window}`),
           read(`
             SELECT toString(count()) AS Total,
-                   toString(toUnixTimestamp64Milli(min(StartedAt))) AS FirstMs
+                   toString(toUnixTimestamp64Milli(min(StartedAt))) AS FirstMs,
+                   toString(toUnixTimestamp64Milli(max(StartedAt))) AS LastMs
             FROM ${TABLE_NAME}
             WHERE TenantId = {tenantId:String}
               ${lifetime.sql}`),
         ]);
+        const none = Number.parseInt(earliest?.Total ?? "0", 10) === 0;
         return {
           sessions: Number.parseInt(counted?.Total ?? "0", 10),
-          first:
-            Number.parseInt(earliest?.Total ?? "0", 10) === 0
-              ? []
-              : [Number(earliest?.FirstMs ?? "0")],
+          first: none ? [] : [Number(earliest?.FirstMs ?? "0")],
+          last: none ? [] : [Number(earliest?.LastMs ?? "0")],
         };
       }),
     );
     const firsts = perProject.flatMap((project) => project.first);
+    const lasts = perProject.flatMap((project) => project.last);
     return {
       sessions: perProject.reduce((sum, project) => sum + project.sessions, 0),
       ...(firsts.length === 0 ? {} : { firstSessionAt: Math.min(...firsts) }),
+      ...(lasts.length === 0 ? {} : { lastSessionAt: Math.max(...lasts) }),
     };
+  }
+
+  /**
+   * Each session at its latest version, dated by that version's `StartedAt`: a refold counts once,
+   * even one that moved `StartedAt` across midnight or out of the window. One organization's
+   * projects, one tenant-set read (and its bound) per chunk of them, one chunk after another.
+   */
+  async findDailySessionCounts({
+    projectIds,
+    since,
+    until,
+  }: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<CodingAgentDailySessionCount[]> {
+    const unique = [...new Set(projectIds)];
+    const counts: CodingAgentDailySessionCount[] = [];
+    for (let start = 0; start < unique.length; start += DAILY_READ_CHUNK) {
+      const tenantIds = unique.slice(start, start + DAILY_READ_CHUNK);
+      const tenantId = routingTenantOf(tenantIds);
+      const dedup = await this.spanBound({
+        read: "daily_count",
+        tenants: { tenantId, tenantIds },
+        overlapping: { fromMs: since, toMs: until },
+        whenNotReady: "unbounded",
+      });
+      if (dedup === null) continue;
+      const { rows } = await this.clickhouse.query<unknown>({
+        tenantId,
+        tenantIds,
+        table: TABLE_NAME,
+        kind: "read",
+        sql: `
+          SELECT TenantId,
+                 toString(toUnixTimestamp(toStartOfDay(StartedAt, 'UTC')) * 1000) AS DayMs,
+                 Agent,
+                 toString(uniqExact(SessionId)) AS Sessions,
+                 toString(uniqExactIf(UserId, UserId != '')) AS Users
+          FROM ${TABLE_NAME}
+          WHERE TenantId IN ({tenantIds:Array(String)})
+            AND StartedAt >= fromUnixTimestamp64Milli({since:Int64})
+            AND StartedAt < fromUnixTimestamp64Milli({until:Int64})
+            AND (TenantId, SessionId, UpdatedAt) IN (
+              SELECT TenantId, SessionId, max(UpdatedAt)
+              FROM ${TABLE_NAME}
+              WHERE TenantId IN ({tenantIds:Array(String)})
+                ${dedup.sql}
+              GROUP BY TenantId, SessionId
+            )
+          GROUP BY TenantId, DayMs, Agent`,
+        params: { tenantIds, since, until, ...dedup.params },
+      });
+      for (const row of dailyRowsSchema.parse(rows)) {
+        counts.push({
+          projectId: row.TenantId,
+          day: Number(row.DayMs),
+          agent: row.Agent,
+          sessions: Number.parseInt(row.Sessions, 10),
+          users: Number.parseInt(row.Users, 10),
+        });
+      }
+    }
+    return counts;
   }
 }
 
@@ -1287,7 +1447,18 @@ function startedAtWithin(span: SessionSpan): TimeBound {
   };
 }
 
-const usageRowsSchema = z.array(z.object({ Total: z.string(), FirstMs: z.string() }));
+const usageRowsSchema = z.array(
+  z.object({ Total: z.string(), FirstMs: z.string(), LastMs: z.string() }),
+);
+const dailyRowsSchema = z.array(
+  z.object({
+    TenantId: z.string(),
+    DayMs: z.string(),
+    Agent: z.string(),
+    Sessions: z.string(),
+    Users: z.string(),
+  }),
+);
 
 const asNumberArray = (value: unknown): number[] =>
   Array.isArray(value) ? value.map(asNumber) : [];
@@ -1419,9 +1590,22 @@ function preferredOf(
   return next.startedAt < held.startedAt ? challenger : incumbent;
 }
 
-/**
- * Decode one `JSONEachRow` record.
- */
+function isPartlyRemoved(record: Record<string, unknown>): boolean {
+  return asNumber(record.HoldsRemovedTrace) === 1;
+}
+
+/** The row as a page shows it; needs the columns of `shownSessionColumnsSql`. */
+function toShownSession(record: Record<string, unknown>): CodingAgentSessionRow {
+  const session = fromRecord(record);
+  if (!isPartlyRemoved(record)) return session;
+  const removed = new Set(asStringArray(record.RemovedTraceIds));
+  return withoutUnattributedSessionContent({
+    session,
+    isRemoved: (traceId) => removed.has(traceId),
+  });
+}
+
+/** Decode one `JSONEachRow` record. */
 function fromRecord(record: Record<string, unknown>): CodingAgentSessionRow {
   const steps = Array.isArray(record.Steps) ? record.Steps : [];
   return {

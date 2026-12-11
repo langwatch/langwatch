@@ -322,11 +322,11 @@ const TERMINAL_STATUSES = new Set([401, 402, 403, 404, 410]);
 
 /**
  * True when retrying is pointless — see {@link TERMINAL_STATUSES}. Only ever said of a failure
- * the platform NAMED. An members failure is ours and transient by default, and a status
- * we read off a proxy's error page is not a verdict the platform reached.
+ * the platform NAMED and did not mark retryable: a trace that is still being stored answers 404
+ * and `retryable`, and waiting is the fix.
  */
 export const isTerminalFailure = (error: LangWatchHandledErrorShape): boolean =>
-  error.isHandled && TERMINAL_STATUSES.has(error.httpStatus);
+  error.isHandled && !error.retryable && TERMINAL_STATUSES.has(error.httpStatus);
 
 /**
  * The constructors raised for a fault in the PROGRAM, not a request that did
@@ -391,9 +391,13 @@ const hasTransportEvidence = (error: unknown): boolean => {
 const isProgramFault = (error: unknown): boolean =>
   error instanceof Error && PROGRAM_FAULT_NAMES.has(error.name) && !hasTransportEvidence(error);
 
-/** A stable code for a failure the platform did not name itself. */
+/**
+ * A stable code for a failure the platform did not name itself. A 403 is
+ * missing access, never a lapsed sign-in (tasks#1132).
+ */
 const codeForStatus = (status: number): string => {
-  if (status === 401 || status === 403) return "unauthorized";
+  if (status === 401) return "unauthorized";
+  if (status === 403) return "forbidden";
   if (status === 404) return "not_found";
   if (status === 429) return "rate_limited";
   if (status >= SERVER_ERROR_STATUS) return "internal_error";

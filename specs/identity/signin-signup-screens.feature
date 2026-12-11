@@ -575,9 +575,14 @@ Feature: The first-party sign-in and sign-up screens - the auth screen is ours
 
   # ── No dead ends: the two doors converge ───────────────────────────────
 
+  # Since 2026-12-04 the server names an existing account only where it cannot mail one
+  # (specs/identity/signin-router.feature): an installation that sends email answers it as
+  # "check your email" and mails a sign-in notice. Where the server does name it, the screen
+  # converts as below.
   @integration
   Scenario: Sign-up with an address that already has an account becomes a log-in
     Given I start signing up with an address that already has an account
+    And the server answers that the address is already registered
     When the address step resolves
     Then the page becomes the log-in step with my address already in it
     And no notice, banner or refusal about an existing account is shown
@@ -1035,6 +1040,27 @@ Feature: The first-party sign-in and sign-up screens - the auth screen is ours
     Then the refusal is on the auth screens' card, on the auth screens' ground
     And the words and the recovery action are the ones it always offered
     And the error code from the query string is never shown to me
+
+  # Linking GitHub from Settings > Security with an account whose email
+  # differs ends here. The server rule stays; the screen sends the person
+  # back to where they started and says what to do.
+  @integration
+  Scenario: Linking an account with a different email sends me back to Security and says what to do
+    Given I started linking a sign-in method from Settings > Security
+    When the account I picked uses a different email from my LangWatch address
+    Then the screen tells me to link an account that has my LangWatch address as a verified email, or to add that address to it first
+    And the button reads "Back to Settings" and opens Settings > Security, not the organization's sign-in policy
+
+  # Linking GitHub from Settings > Security with a GitHub account that is already connected to
+  # somebody else's LangWatch account ends here. Advice to sign out or to connect the method in
+  # Settings is wrong: that is where the person already is.
+  @integration
+  Scenario: Linking a provider account that belongs to another LangWatch account says so and sends me back to Security
+    Given I started linking a sign-in method from Settings > Security
+    When the account I picked is already connected to a different LangWatch account
+    Then the screen tells me to sign in to that LangWatch account and disconnect it there, or to connect a different account
+    And the button reads "Back to Settings" and opens Settings > Security
+    And the screen does not tell me to sign out or that an account already exists
 
   @integration
   Scenario: The invitation and join screens stand on the same ground

@@ -130,4 +130,41 @@ describe("LangyAccessService", () => {
       expect(JSON.stringify(isEnabled.mock.calls)).not.toContain("userEmail");
     });
   });
+
+  describe("when asking whether team Langy is released", () => {
+    describe("when the team release flag is off for the organisation", () => {
+      it("says team Langy is not released, asking under the project and its organisation", async () => {
+        const { service, isEnabled } = featureFlags(false);
+
+        await expect(
+          LangyAccessService.create({ featureFlags: service }).isTeamReleased({
+            user: { id: "customer-6" },
+            projectId: "project-6",
+            organizationId: "org-6",
+          }),
+        ).resolves.toBe(false);
+
+        expect(isEnabled).toHaveBeenCalledWith("release_langy_team_enabled", {
+          kind: "project",
+          userId: "customer-6",
+          projectId: "project-6",
+          organizationId: "org-6",
+        });
+      });
+    });
+
+    describe("when the team release flag is on for the organisation", () => {
+      it("says team Langy is released", async () => {
+        const { service } = featureFlags(true);
+
+        await expect(
+          LangyAccessService.create({ featureFlags: service }).isTeamReleased({
+            user: { id: "customer-7" },
+            projectId: "project-7",
+            organizationId: "org-7",
+          }),
+        ).resolves.toBe(true);
+      });
+    });
+  });
 });

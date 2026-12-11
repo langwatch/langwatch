@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/url"
 	"regexp"
 	"sort"
@@ -77,6 +79,10 @@ type Credentials struct {
 	// still hiding (or still offering) the wrong set. Threaded to the
 	// pi adapter, which denies the model access to these skills.
 	DisabledSkillIds []string `json:"disabledSkillIds,omitempty"`
+	// LangwatchKeyRole says whose authority LangwatchAPIKey carries: "person",
+	// "read_only" or "team" (ADR-232 decision 8). Never a secret. Folded into the
+	// worker signature, so a turn never runs on a worker booted with another role's key.
+	LangwatchKeyRole string `json:"langwatchKeyRole,omitempty"`
 }
 
 // MirrorTier is the fidelity of the ADR-061 mirror copy, resolved per
@@ -116,9 +122,10 @@ func NormalizeMirrorTier(v string) MirrorTier {
 // reuse legitimately arrives with no key (the live worker already has one in its
 // env), whereas a spawn without a key would produce a worker that cannot call
 // LangWatch at all. Rather than let that worker boot broken, Acquire refuses with
-// ErrCredentialsRequired and the control plane mints and retries.
+// ErrCredentialsRequired and the control plane mints and retries. A blank key
+// counts as none: it would boot a CLI that tells the user to log in.
 func (c Credentials) Spawnable() bool {
-	return c.LangwatchAPIKey != ""
+	return strings.TrimSpace(c.LangwatchAPIKey) != ""
 }
 
 // CredentialSignature is a stable fingerprint of the credential capabilities a
@@ -164,6 +171,50 @@ type CredentialSignature struct {
 	// flip changes what the worker must hide, so it must recycle rather than
 	// keep running under the set it booted with.
 	DisabledSkillIds string
+	// LLMVirtualKeyHash is the SHA-256 hex of the gateway virtual key the worker
+	// booted with, never the key. The control plane replaces a project's revoked
+	// key; folding the hash in recycles a worker still holding the dead one.
+	LLMVirtualKeyHash string
+	// LangwatchKeyRole is the role of the LangWatch key the worker booted with
+	// (Credentials.LangwatchKeyRole). The key lives in the worker's env from spawn,
+	// so a team or read-only turn must never reuse a worker holding a person's key.
+	LangwatchKeyRole string
+}
+
+// WithLangwatchKeyRole binds the signature to the role of the worker's LangWatch
+// key. Unlike the virtual key hash, an empty role is compared as is: a probe that
+// names no role misses rather than matching a worker of any role.
+func (s CredentialSignature) WithLangwatchKeyRole(role string) CredentialSignature {
+	s.LangwatchKeyRole = role
+	return s
+}
+
+// WithLLMVirtualKeyHash binds the signature to one gateway virtual key. The
+// spawn path passes LLMVirtualKeyHash(creds.LLMVirtualKey); the probe passes
+// the hash the control plane sent, so neither side puts the key on the wire twice.
+func (s CredentialSignature) WithLLMVirtualKeyHash(hash string) CredentialSignature {
+	s.LLMVirtualKeyHash = hash
+	return s
+}
+
+// MatchesProbe reports whether a worker booted with s answers the probe p. A probe
+// with no virtual key hash comes from a control plane that predates the hash, so
+// the hash is left out of the comparison rather than read as a miss on every turn.
+func (s CredentialSignature) MatchesProbe(p CredentialSignature) bool {
+	if p.LLMVirtualKeyHash == "" {
+		p.LLMVirtualKeyHash = s.LLMVirtualKeyHash
+	}
+	return s == p
+}
+
+// LLMVirtualKeyHash is the SHA-256 hex digest the control plane also computes
+// for the probe. Empty in, empty out.
+func LLMVirtualKeyHash(key string) string {
+	if key == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
 }
 
 // SignatureOf derives the comparable signature from the parts that must match for

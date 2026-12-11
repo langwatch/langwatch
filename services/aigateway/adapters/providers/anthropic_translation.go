@@ -93,8 +93,27 @@ func buildMessagesResponsesRequest(
 	bfReq.Fallbacks = nil
 	normalizeReasoningBudget(bfReq)
 	restoreReasoningItemIDs(bfReq)
+	dropAnthropicOnlyParams(bfReq)
 
 	return bfReq, nil
+}
+
+// anthropicOnlyParams are the /v1/messages fields an OpenAI-compatible
+// endpoint has no equivalent for.
+var anthropicOnlyParams = []string{"context_management", "inference_geo", "speed", "task_budget"}
+
+// dropAnthropicOnlyParams removes them for a custom endpoint. That lane copies
+// every extra parameter into the outgoing body, and an endpoint that validates
+// its input refuses the whole request over one it does not know. Claude Code
+// sends context_management on its own, so its turns failed there. The providers
+// that host Claude models keep the fields.
+func dropAnthropicOnlyParams(bfReq *bfschemas.BifrostResponsesRequest) {
+	if bfReq.Provider != bfschemas.VLLM || bfReq.Params == nil {
+		return
+	}
+	for _, name := range anthropicOnlyParams {
+		delete(bfReq.Params.ExtraParams, name)
+	}
 }
 
 // normalizeReasoningBudget turns an Anthropic thinking budget into a reasoning
@@ -167,6 +186,7 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
 	}
 
+	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	resp, berr := r.bf.ResponsesRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)
@@ -255,6 +275,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
 	}
 
+	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)

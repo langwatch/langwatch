@@ -6,7 +6,7 @@ The server half of [data-privacy](../README.md). Data privacy: per-scope rules a
 
 ## Installation
 
-`defineProcessModule("data-privacy").withRepositories(dataPrivacyRepositories).withChannels(dataPrivacyChannels).withApi(DataPrivacyModule).withTransports(dataPrivacyTrpcTransport)`, `src/data-privacy.module.ts:13`.
+`defineProcessModule("data-privacy").withRepositories(dataPrivacyRepositories).withChannels(dataPrivacyChannels).withApi(DataPrivacyModule).withTransports(dataPrivacyTrpcTransport).withEventing(piiRedactionSpendEventing)`, `src/data-privacy.module.ts:14`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:50`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:69`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -94,12 +94,52 @@ setScopeRule(input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & Dat
 removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void>;
 ```
 
+#### `acceptPiiRedactionModel`
+
+Records an organization admin's acceptance of the PII Redaction Model's price, which a priced Cloud organization needs before Strict runs on the model (ADR-201 decision 15). The door authorizes the organization; a second acceptance keeps the first.
+
+```typescript
+acceptPiiRedactionModel(input: { organizationId: string } & DataPrivacyCallerInput): Promise<void>;
+```
+
+#### `detectPii`
+
+A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin accepted the price, then priced per character once per `requestKey`.
+
+```typescript
+detectPii(input: PiiCallInput): Promise<PiiDetection>;
+```
+
+#### `redactPii`
+
+As `detectPii`, answering the text with each entity replaced by its type marker.
+
+```typescript
+redactPii(input: PiiCallInput): Promise<PiiRedaction>;
+```
+
 #### `dropsAnyContent`
 
 True when this project's resolved policy drops any span content at all — the interlock the ingest edge checks before externalizing inline media, so bytes are never stored for content the policy will discard.
 
 ```typescript
 dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+```
+
+#### `countPiiRedactionOutcomes`
+
+Every organization's tallied PII redaction model outcomes per UTC day over the range.
+
+```typescript
+countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
+```
+
+#### `findPiiRedactionUsage`
+
+Every organization's tallied PII redaction model usage per UTC day, use and outcome over the range, with characters, calls and held repeats. Tallied from release 2026-12-09 on.
+
+```typescript
+findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
 ```
 
 #### `redactLog`
@@ -122,6 +162,22 @@ Redacts the span and its resource in place, at the level the ingest resolved.
 redactSpan(input: { span: OtlpSpan; resource: OtlpResource | null; piiRedactionLevel: DataPrivacyPiiRedactionLevel; tenantId: string; }): Promise<void>;
 ```
 
+#### `evaluatePiiOnModel`
+
+Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan. `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
+
+```typescript
+evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
+```
+
+#### `getPiiEvaluationAccess`
+
+Whether the project's organization can run the PII evaluator, for the picker (ADR-213).
+
+```typescript
+getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
+```
+
 #### `dropSpanContent`
 
 Strips the content the project's policy never stores; fail-open, never throws.
@@ -138,13 +194,14 @@ None: this module declares no REST family.
 
 ### `dataPrivacy`
 
-Contract `../contract/src/data-privacy.trpc.ts:47`, router `src/transport/data-privacy.trpc.ts:36`.
+Contract `../contract/src/data-privacy.trpc.ts:55`, router `src/transport/data-privacy.trpc.ts:36`.
 
-| Procedure                    | Kind     | Gate                                                                                                                                                                                                                                                          | Input                               | Output                      |
-| ---------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | --------------------------- |
-| `dataPrivacy.getSnapshot`    | query    | Permission `project:view`                                                                                                                                                                                                                                     | `dataPrivacyProjectScopeSchema`     | `dataPrivacySnapshotSchema` |
-| `dataPrivacy.setForScope`    | mutation | Service-authorized: SCOPE_TARGETED_PERMISSIONS; The authorized target is the organization, department, team or project named by `scope`, which the app anchors to this project's organization first — the `projectId` this input also carries is not acted on | inline                              | `dataPrivacyPolicySchema`   |
-| `dataPrivacy.removeForScope` | mutation | Service-authorized: SCOPE_TARGETED_PERMISSIONS; The authorized target is the organization, department, team or project named by `scope`, which the app anchors to this project's organization first — the `projectId` this input also carries is not acted on | `dataPrivacyScopeTargetInputSchema` | –                           |
+| Procedure                             | Kind     | Gate                                                                                                                                                                                                                                                          | Input                                | Output                      |
+| ------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | --------------------------- |
+| `dataPrivacy.getSnapshot`             | query    | Permission `project:view`                                                                                                                                                                                                                                     | `dataPrivacyProjectScopeSchema`      | `dataPrivacySnapshotSchema` |
+| `dataPrivacy.setForScope`             | mutation | Service-authorized: SCOPE_TARGETED_PERMISSIONS; The authorized target is the organization, department, team or project named by `scope`, which the app anchors to this project's organization first — the `projectId` this input also carries is not acted on | inline                               | `dataPrivacyPolicySchema`   |
+| `dataPrivacy.removeForScope`          | mutation | Service-authorized: SCOPE_TARGETED_PERMISSIONS; The authorized target is the organization, department, team or project named by `scope`, which the app anchors to this project's organization first — the `projectId` this input also carries is not acted on | `dataPrivacyScopeTargetInputSchema`  | –                           |
+| `dataPrivacy.acceptPiiRedactionModel` | mutation | Permission `organization:manage`                                                                                                                                                                                                                              | `dataPrivacyOrganizationInputSchema` | –                           |
 
 ```typescript
 // dataPrivacy.getSnapshot
@@ -152,14 +209,14 @@ Contract `../contract/src/data-privacy.trpc.ts:47`, router `src/transport/data-p
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:98
+type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:113
 
 // dataPrivacy.setForScope
-// Input: z.object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }) (inline, ../contract/src/data-privacy.trpc.ts:64)
-type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:226
+// Input: z.object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }) (inline, ../contract/src/data-privacy.trpc.ts:72)
+type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:242
 
 // dataPrivacy.removeForScope
-// Input: dataPrivacyScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:45
+// Input: dataPrivacyScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:53
 interface Input {
   projectId: string;
   scope: {
@@ -167,6 +224,12 @@ interface Input {
     scopeId: string;
   };
   personalOnly: boolean;
+}
+
+// dataPrivacy.acceptPiiRedactionModel
+// Input: dataPrivacyOrganizationInputSchema, ../contract/src/data-privacy.trpc.ts:31
+interface Input {
+  organizationId: string;
 }
 ```
 
@@ -176,17 +239,27 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
 
-None: data-privacy declares no pipeline, process manager, subscriber or task.
+### Pipeline `data_privacy_pii_redaction_spend` (aggregate `pii_redaction_spend`)
+
+Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedactionSpendPricedEventSchema`.
+
+| Kind    | Name                | Handles | Declared at                                       |
+| ------- | ------------------- | ------- | ------------------------------------------------- |
+| command | `recordSpendPriced` | –       | `src/eventing/pii-redaction-spend.pipeline.ts:40` |
 
 ## Configuration
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:104`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:157`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:159`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:160`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:161`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:11` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:16` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:18` |
 | config | `langevalsEndpoint`            | `LANGEVALS_ENDPOINT`                 | `../contract/src/data-privacy.config.ts:20` |
 | config | `piiRedactionModelEndpoint`    | `PII_REDACTION_MODEL_ENDPOINT`       | `../contract/src/data-privacy.config.ts:25` |
+| config | `isSaas`                       | `IS_SAAS`                            | `../contract/src/data-privacy.config.ts:27` |
 
 <!-- readme:generated:end -->

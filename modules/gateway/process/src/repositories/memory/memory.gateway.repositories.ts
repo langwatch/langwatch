@@ -6,12 +6,14 @@ import type {
   GatewayAuditRepository,
 } from "../gateway-audit.repository.ts";
 import { GatewayBudgetChangeDedupeRepository } from "../gateway-budget-change-dedupe.repository.ts";
+import { GatewayInternalNonceRepository } from "../gateway-internal-nonce.repository.ts";
 import type { GatewaySpendFoldCacheRepository } from "../gateway-spend-fold-cache.repository.ts";
 import type {
   GatewayPersistenceTransaction,
   GatewayTransactionRepository,
 } from "../gateway-transaction.repository.ts";
 import type { GatewayRepositories } from "../gateway.repositories.ts";
+import { MemoryGatewayA2aTargetRepository } from "./memory.gateway-a2a-target.repository.ts";
 import { MemoryGatewayAgentCacheEntryRepository } from "./memory.gateway-agent-cache.repository.ts";
 import { MemoryGatewayBudgetSpendRepository } from "./memory.gateway-budget-spend.repository.ts";
 import { MemoryGatewayBudgetRepository } from "./memory.gateway-budget.repository.ts";
@@ -23,6 +25,7 @@ import { MemoryGatewayInternalStoreRepository } from "./memory.gateway-internal-
 import { MemoryGatewayKeyBudgetRepository } from "./memory.gateway-key-budget.repository.ts";
 import { MemoryGatewayOpenAdmissionsRepository } from "./memory.gateway-open-admissions.repository.ts";
 import { MemoryGatewayOrganizationDirectoryRepository } from "./memory.gateway-organization-directory.repository.ts";
+import { MemoryGatewayPiiRedactionLedgerRepository } from "./memory.gateway-pii-redaction-ledger.repository.ts";
 import { MemoryGatewayPrincipalSpendRepository } from "./memory.gateway-principal-spend.repository.ts";
 import { MemoryGatewayProviderLabelRepository } from "./memory.gateway-provider-label.repository.ts";
 import { MemoryGatewayRealtimeSessionRepository } from "./memory.gateway-realtime-session.repository.ts";
@@ -78,6 +81,7 @@ export class MemoryGatewayRepositories {
       directBudgets: MemoryVirtualKeyDirectBudgetRepository.create(store),
       spendScope: MemoryGatewaySpendScopeRepository.create(store),
       connectUpstream: MemoryGatewayConnectUpstreamRepository.create(),
+      a2aTargets: MemoryGatewayA2aTargetRepository.create(),
       realtimeSessions: MemoryGatewayRealtimeSessionRepository.create(),
       internalStore: MemoryGatewayInternalStoreRepository.create(),
       traceExportKeys: MemoryGatewayTraceExportKeyRepository.create(),
@@ -86,9 +90,11 @@ export class MemoryGatewayRepositories {
       principalSpend: MemoryGatewayPrincipalSpendRepository.create(),
       spendEvents,
       openAdmissions: MemoryGatewayOpenAdmissionsRepository.create(spendEvents),
+      piiRedactionLedger: MemoryGatewayPiiRedactionLedgerRepository.create(spendEvents),
       agentCache: MemoryGatewayAgentCacheEntryRepository.create(),
       spendFoldCache: MemoryGatewaySpendFoldCacheRepository.create(),
       budgetChangeDedupe: MemoryGatewayBudgetChangeDedupeRepository.create(),
+      internalNonces: MemoryGatewayInternalNonceRepository.create(),
     };
   }
 }
@@ -139,6 +145,8 @@ class MemoryGatewaySpendFoldCacheRepository implements GatewaySpendFoldCacheRepo
   cached<State>(store: FoldProjectionStore<State>): FoldProjectionStore<State> {
     return store;
   }
+
+  async evict(): Promise<void> {}
 }
 
 /** One unit of work over the shared memory rows: a throw leaves them as they were. */
@@ -151,5 +159,25 @@ export class MemoryGatewayTransactionRepository implements GatewayTransactionRep
 
   run<T>(work: (transaction: GatewayPersistenceTransaction) => Promise<T>): Promise<T> {
     return this.store.atomically(() => work({}));
+  }
+}
+
+/** Claimed nonces in a set; a memory twin keeps them for the life of the process. */
+export class MemoryGatewayInternalNonceRepository extends GatewayInternalNonceRepository {
+  static create(): MemoryGatewayInternalNonceRepository {
+    return new MemoryGatewayInternalNonceRepository();
+  }
+
+  readonly #claimed = new Set<string>();
+
+  private constructor() {
+    super();
+  }
+
+  claimOnce({ nonce }: { nonce: string; ttlSeconds: number }): Promise<boolean> {
+    if (this.#claimed.has(nonce)) return Promise.resolve(false);
+    this.#claimed.add(nonce);
+
+    return Promise.resolve(true);
   }
 }

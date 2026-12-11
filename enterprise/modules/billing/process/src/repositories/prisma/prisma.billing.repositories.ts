@@ -10,10 +10,13 @@ import { PrismaBillingProjectDirectoryRepository } from "./prisma.billing-projec
 import { PrismaBillingReportOrganizationRepository } from "./prisma.billing-report-organization.repository.ts";
 import { PrismaBillingWebhookOrganizationRepository } from "./prisma.billing-webhook-organization.repository.ts";
 import { PrismaBillingWebhookSubscriptionRepository } from "./prisma.billing-webhook-subscription.repository.ts";
+import { PrismaBlockedSeatChangeRepository } from "./prisma.blocked-seat-change.repository.ts";
 import { PrismaConnectedBillingRepository } from "./prisma.connected-billing.repository.ts";
 import { PrismaDuplicateSubscriptionsReportRepository } from "./prisma.duplicate-subscriptions-report.repository.ts";
 import { PrismaLicenseRenewalClaimRepository } from "./prisma.license-renewal-claim.repository.ts";
 import { PrismaOrganizationPricingRepository } from "./prisma.organization-pricing.repository.ts";
+import { PrismaOverPlanRepository } from "./prisma.over-plan.repository.ts";
+import { PrismaPaymentRecoveryRepository } from "./prisma.payment-recovery.repository.ts";
 import { PrismaSeatEventSubscriptionRepository } from "./prisma.seat-event-subscription.repository.ts";
 import { PrismaBillingSubscriptionRepository } from "./prisma.subscription.repository.ts";
 
@@ -30,6 +33,7 @@ export class PostgresBillingRepositories {
     const subscriptions = PrismaBillingSubscriptionRepository.create(prisma);
 
     return {
+      blockedSeatChanges: PrismaBlockedSeatChangeRepository.create(prisma),
       checkpoints: PrismaBillingCheckpointRepository.create(prisma),
       connectedBilling: PrismaConnectedBillingRepository.create(prisma),
       contractBudgets: PrismaBillingContractBudgetRepository.create(prisma),
@@ -39,6 +43,8 @@ export class PostgresBillingRepositories {
       licenseRenewalClaims: PrismaLicenseRenewalClaimRepository.create(prisma),
       organizations: PrismaBillingOrganizationRepository.create(prisma),
       organizationPricing: PrismaOrganizationPricingRepository.create(prisma),
+      paymentRecovery: PrismaPaymentRecoveryRepository.create(prisma),
+      overPlan: PrismaOverPlanRepository.create(prisma),
       projects: PrismaBillingProjectDirectoryRepository.create(prisma),
       reportOrganizations: PrismaBillingReportOrganizationRepository.create(prisma),
       seatEventSubscriptions: PrismaSeatEventSubscriptionRepository.create(prisma),

@@ -4,17 +4,19 @@
  */
 import { SYSTEM_ACTORS } from "@langwatch/authorization";
 import { newAuthzGrantId, type AuthzGrantCaller } from "@langwatch/authz-contract";
-import { getRoleChangeType, isFullMember } from "@langwatch/entitlement-contract";
-import { createLogger } from "@langwatch/observability";
 import {
-  MemberSeatLimitReachedError,
-  type OrganizationUserRole,
-} from "@langwatch/organization-contract";
+  classifyMemberType,
+  getRoleChangeType,
+  isFullMember,
+} from "@langwatch/entitlement-contract";
+import { createLogger } from "@langwatch/observability";
+import type { OrganizationUserRole } from "@langwatch/organization-contract";
 
 import type { OrganizationMembershipRepository } from "../repositories/organization-membership.repository.ts";
 import type { SeatLease } from "../repositories/organization-seat.repository.ts";
 import type { SeatTransition } from "../repositories/seat-hold.repository.ts";
 import type { SeatRequestRepository } from "../repositories/seat-request.repository.ts";
+import { assertSeatFree } from "../rules/payment-hold.rules.ts";
 import type {
   OrganizationAdmissions,
   OrganizationMemberAdmissionService,
@@ -41,8 +43,8 @@ type OrganizationMemberSeatDependencies = {
   seatHolds: SeatHoldService;
   admission: Pick<OrganizationMemberAdmissionService, "deleteMember">;
   admissions: OrganizationAdmissions;
-  /** The person's seat request, closed once they hold the seat (seat-requests.feature). */
-  seatRequests: Pick<SeatRequestRepository, "findForUser" | "resolve">;
+  /** The person's seat request, closed once they hold the seat or leave (seat-requests.feature). */
+  seatRequests: Pick<SeatRequestRepository, "findForUser" | "resolve" | "settleSeat">;
 };
 
 const logger = createLogger("langwatch:organization:member-seats");
@@ -90,9 +92,7 @@ export class OrganizationMemberSeatService {
         resource: "members",
         user: actingUser ?? undefined,
       });
-      throw new MemberSeatLimitReachedError({
-        meta: { limitType: limit.limitType, current: limit.current, max: limit.max },
-      });
+      assertSeatFree({ ...limit, allowed: false });
     }
     const seat = await this.seatOnEnable({
       organizationId,
@@ -100,13 +100,20 @@ export class OrganizationMemberSeatService {
       actingUser: actingUser ?? undefined,
     });
     await lease.assertHeld();
-    await this.repo.setMemberDisabled({ organizationId, userId, disabled: false, seat });
+    await this.repo.setMemberDisabled({
+      organizationId,
+      userId,
+      disabled: false,
+      seat,
+      actorUserId: actingUser?.id ?? null,
+    });
     return false;
   }
 
   /**
    * The seat an enable takes, checked against the member's pool: a full member takes their hold
-   * back or a free full seat, a Lite Member a free Lite seat, a Developer no capped seat.
+   * back or a free full seat, a Lite Member a free Lite seat, a Developer or Billing-only member
+   * no capped seat.
    */
   async seatOnEnable({
     organizationId,
@@ -125,17 +132,13 @@ export class OrganizationMemberSeatService {
       : "FullMember";
     const takesHoldBack =
       type === "FullMember" && (await seatHolds.hasLiveHold({ organizationId, userId }));
-    if (type !== "Developer" && !takesHoldBack) {
+    if (type !== "Developer" && type !== "BillingOnly" && !takesHoldBack) {
       const result = await seats.checkLimit({
         organizationId,
         resource: type === "FullMember" ? "members" : "membersLite",
         user: actingUser,
       });
-      if (!result.allowed) {
-        throw new MemberSeatLimitReachedError({
-          meta: { limitType: result.limitType, current: result.current, max: result.max },
-        });
-      }
+      assertSeatFree(result);
     }
     if (!standing || standing.disabledAt === null || type !== "FullMember") {
       return { kind: "unchanged" };
@@ -153,6 +156,8 @@ export class OrganizationMemberSeatService {
     active: boolean;
     oldRole: OrganizationUserRole;
     oldPermissions: string[] | undefined;
+    /** A Billing-only member holds no seat now, so any role it moves to is metered (ADR-205). */
+    oldBillingOnly?: boolean;
     role: OrganizationUserRole;
     planUser: OrganizationPlanUser | undefined;
   }): Promise<SeatTransition> {
@@ -166,6 +171,7 @@ export class OrganizationMemberSeatService {
         organizationId,
         currentRole: input.oldRole,
         userPermissions: input.oldPermissions,
+        currentBillingOnly: input.oldBillingOnly ?? false,
         role: input.role,
         user: input.planUser,
       });
@@ -186,7 +192,7 @@ export class OrganizationMemberSeatService {
     caller: AuthzGrantCaller;
   }): Promise<{ seatGivenToUserId: string | null; seatHandoverFailed: boolean }> {
     const { organizationId, userId, actingUserId, giveSeatToUserId, caller } = params;
-    await this.dependencies.admission.deleteMember({ organizationId, userId, actingUserId });
+    await this.deleteMember({ organizationId, userId, actingUserId });
     if (!giveSeatToUserId) return { seatGivenToUserId: null, seatHandoverFailed: false };
     try {
       const admitted = await this.dependencies.seats.withSeat({
@@ -228,6 +234,7 @@ export class OrganizationMemberSeatService {
     const { seatHolds, seats, seatNotices, grantCache } = this.dependencies;
     if (!(await seatHolds.isWaiting({ organizationId, userId }))) return false;
     if (!(await seatHolds.hasLiveHold({ organizationId, userId }))) {
+      // An unpaid invoice's hold leaves them waiting, as a full plan does.
       const fit = await seats.checkLimit({ organizationId, resource: "members" });
       if (!fit.allowed) return false;
     }
@@ -240,8 +247,10 @@ export class OrganizationMemberSeatService {
       userId,
       pendingAdmissionId: grantId,
       seat: await seatHolds.takeOf({ organizationId, userId }),
+      actorUserId: actingUserId,
     });
     if (!enabled) return false;
+    seatNotices.memberAdmitted({ organizationId, userId, role: "MEMBER", via: "seat_admission" });
     try {
       await this.finishAdmission({ organizationId, userId, grantId, actingUserId, caller });
     } catch (error) {
@@ -255,7 +264,7 @@ export class OrganizationMemberSeatService {
     await Promise.all([
       seatNotices.memberEnabled({ organizationId, userId, enabledByUserId: actingUserId }),
       grantCache.invalidateOrganization({ organizationId }),
-      this.closeSeatRequest({ organizationId, userId, actingUserId }),
+      this.closeSeatRequests({ organizationId, userId, actingUserId, status: "APPROVED" }),
     ]).catch((error: unknown) => {
       logger.error(
         { error, organizationId },
@@ -265,15 +274,52 @@ export class OrganizationMemberSeatService {
     return true;
   }
 
-  /** Approves the person's open seat request in this organization, if they have one. */
-  private async closeSeatRequest({
+  /**
+   * Removes a member; their open seat request closes with them, so an approval never invites
+   * the address back. The removal stands even when the close fails.
+   */
+  async deleteMember(params: {
+    organizationId: string;
+    userId: string;
+    actingUserId: string | null;
+  }): Promise<void> {
+    await this.dependencies.admission.deleteMember(params);
+    await this.closeSeatRequests({ ...params, status: "DECLINED" }).catch((error: unknown) => {
+      logger.error({ error, organizationId: params.organizationId }, "seat request close failed");
+    });
+  }
+
+  /** A role change onto a full seat answers the person's open seat request; the role stands. */
+  async closeOnFullSeat(input: {
+    organizationId: string;
+    userId: string;
+    role: OrganizationUserRole;
+    /** Who changed the role: the acting user, or the current user id a direct change names. */
+    actingUser?: { id: string } | null;
+    currentUserId?: string | null;
+  }): Promise<void> {
+    if (input.role !== "MEMBER" && input.role !== "ADMIN") return;
+    const actingUserId = input.currentUserId ?? input.actingUser?.id ?? null;
+    const close = { ...input, actingUserId, status: "APPROVED" as const };
+    await this.closeSeatRequests(close).catch((error: unknown) => {
+      logger.error({ error, organizationId: input.organizationId }, "seat request close failed");
+    });
+  }
+
+  /**
+   * Closes the person's open seat request in this organization, if they have one: approved once
+   * they hold a full seat, its seat marked given, or declined once they left.
+   */
+  async closeSeatRequests({
     organizationId,
     userId,
     actingUserId,
+    status,
   }: {
     organizationId: string;
     userId: string;
     actingUserId: string | null;
+    status: "APPROVED" | "DECLINED";
   }): Promise<void> {
     const { seatRequests, seatHolds } = this.dependencies;
     const open = (await seatRequests.findForUser({ userId })).filter(
@@ -281,13 +327,13 @@ export class OrganizationMemberSeatService {
     );
     const at = seatHolds.now().epochMilliseconds;
     for (const request of open) {
-      await seatRequests.resolve({
-        organizationId,
-        id: request.id,
-        status: "APPROVED",
+      const closed = { organizationId, id: request.id, at };
+      const resolved = await seatRequests.resolve({
+        ...closed,
+        status,
         resolvedByUserId: actingUserId,
-        at,
       });
+      if (resolved && status === "APPROVED") await seatRequests.settleSeat(closed);
     }
   }
 
@@ -418,6 +464,7 @@ export class OrganizationMemberSeatService {
     active,
     oldRole,
     oldPermissions,
+    oldBillingOnly = false,
     role,
   }: {
     organizationId: string;
@@ -425,6 +472,7 @@ export class OrganizationMemberSeatService {
     active: boolean;
     oldRole: OrganizationUserRole;
     oldPermissions: string[] | undefined;
+    oldBillingOnly?: boolean;
     role: OrganizationUserRole;
   }): Promise<SeatTransition> {
     // A disabled membership holds no seat, so changing its role moves none.
@@ -432,13 +480,17 @@ export class OrganizationMemberSeatService {
     const change = getRoleChangeType({
       oldRole,
       oldPermissions,
+      oldBillingOnly,
       newRole: role,
       newPermissions: undefined,
     });
     const { seatHolds } = this.dependencies;
     if (change === "lite-to-full") return seatHolds.takeOf({ organizationId, userId });
+    const wasBillingOnly =
+      classifyMemberType(oldRole, oldPermissions, { billingOnly: oldBillingOnly }) ===
+      "BillingOnly";
     const leavesFullSeat =
-      change === "full-to-lite" ||
+      (change === "full-to-lite" && !wasBillingOnly) ||
       (change === "to-developer" && isFullMember(oldRole, oldPermissions));
     if (!leavesFullSeat) return { kind: "unchanged" };
     return seatHolds.releaseOf({ organizationId, userId, reason: "DEMOTED" });

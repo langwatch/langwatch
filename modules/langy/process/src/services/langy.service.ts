@@ -14,6 +14,8 @@ import {
   type LangyStopTurnInput,
   type LangyTurnResultInput,
   type LangyLocalRecord,
+  type LangyTurnFacts,
+  type LangyTurnOutcomeCounts,
   type LangyUsageCount,
 } from "@langwatch/langy-contract";
 
@@ -23,6 +25,7 @@ import {
   type LangyConversationEventsReader,
   type LangyConversationRuntime,
 } from "../features/conversation/services/langy-conversation.service.ts";
+import type { LangyCiFollowUpTurn } from "../features/turn/services/langy-turn-shared.service.ts";
 import type { LangyTurnService } from "../features/turn/services/langy-turn.service.ts";
 import type { LatestControlRequestReading } from "../rules/langy-local-control-request-state.rules.ts";
 import type { LangyCredentialService } from "./langy-credential.service.ts";
@@ -118,6 +121,18 @@ export class LangyService {
     return this.conversations.countUsage(input);
   }
 
+  findTurnOutcomeCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<LangyTurnOutcomeCounts> {
+    return this.conversations.findTurnOutcomeCounts(input);
+  }
+
+  getTurnFacts(input: { projectId: string; conversationId: string }): Promise<LangyTurnFacts[]> {
+    return this.conversations.getTurnFacts(input);
+  }
+
   getPage(input: {
     projectId: string;
     userId: string;
@@ -187,6 +202,15 @@ export class LangyService {
     return this.conversations.getById(input);
   }
 
+  /** The conversation as the reader's list shows it, closed ones included (ADR-232). */
+  findShownById(input: {
+    id: string;
+    projectId: string;
+    userId: string;
+  }): Promise<ContractConversationDetail | null> {
+    return this.conversations.findShownById(input);
+  }
+
   getAllByConversation(input: {
     conversationId: string;
     projectId: string;
@@ -226,7 +250,20 @@ export class LangyService {
   /** A turn for a person who is not at the keyboard: read-only, in a run conversation. */
   startUnattendedTurn(
     input: LangyStartConversationTurnInput & {
-      unattended: { title: string; countTurn: () => Promise<void> };
+      unattended: {
+        title: string;
+        countTurn: () => Promise<void>;
+        heldKeyMinRemainingMs?: number;
+      };
+    },
+  ): Promise<{ conversationId: string; turnId: string }> {
+    return this.turns.startConversationTurn(input);
+  }
+
+  /** A turn CI started on a pull request Langy opened, in the conversation that opened it. */
+  startCiFollowUpTurn(
+    input: LangyStartConversationTurnInput & {
+      ciFollowUp: LangyCiFollowUpTurn;
     },
   ): Promise<{ conversationId: string; turnId: string }> {
     return this.turns.startConversationTurn(input);

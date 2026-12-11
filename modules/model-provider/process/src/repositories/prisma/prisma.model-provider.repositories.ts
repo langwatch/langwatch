@@ -6,6 +6,7 @@ import { PrismaModelCostRepository } from "./prisma.model-cost.repository.ts";
 import { PrismaModelDefaultRepository } from "./prisma.model-default.repository.ts";
 import { PrismaModelProviderCredentialMapper } from "./prisma.model-provider-credential.mapper.ts";
 import { PrismaModelProviderRepository } from "./prisma.model-provider.repository.ts";
+import { PrismaPrivateModelEndpointRepository } from "./prisma.private-model-endpoint.repository.ts";
 
 /** The Postgres stores; the provider store seals and opens credentials with the cipher. */
 export class PostgresModelProviderRepositories {
@@ -15,12 +16,13 @@ export class PostgresModelProviderRepositories {
   }: Readonly<{
     prisma: PrismaClient;
     encryption: ModelProviderCredentialCipher;
-  }>): Omit<ModelProviderRepositories, "rateLimits"> {
+  }>): Omit<ModelProviderRepositories, "rateLimits" | "servedModels"> {
     const credentials = PrismaModelProviderCredentialMapper.create({ cipher: encryption });
     return {
       providers: PrismaModelProviderRepository.create(prisma, credentials),
       defaults: PrismaModelDefaultRepository.create(prisma),
       costs: PrismaModelCostRepository.create(prisma),
+      privateEndpoints: PrismaPrivateModelEndpointRepository.create(prisma),
     };
   }
 }

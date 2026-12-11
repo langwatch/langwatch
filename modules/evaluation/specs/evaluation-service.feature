@@ -112,6 +112,16 @@ Feature: Evaluation service boundary
     When the cost is recorded
     Then the ledger holds one entry under the id the call chose, inside its project only
 
+  # An edge proxy closes a request that sends nothing for 100 seconds, so a judge
+  # that needs longer reached the caller as a 524 and the row got no grade.
+  @integration
+  Scenario: An evaluate caller behind a proxy can ask for the answer as an event stream
+    Given an evaluate call that sends Accept text/event-stream
+    When the evaluator runs
+    Then the answer is an event stream that the framework keeps alive while it waits
+    And its one result event carries the status and the JSON body the plain call would answer
+    And a failure after the stream opened is written into that event without internal detail
+
   # The verdict was answered 200 even when its reported event could not be sent,
   # so a result the caller saw was never stored.
   @integration
@@ -134,6 +144,21 @@ Feature: Evaluation service boundary
     When an evaluate call names a monitor slug the project holds
     Then the monitor's id, name, check type, settings and enabled flag come back
     And a slug the project does not hold answers no monitor rather than an error
+
+  @unit
+  Scenario: An evaluate call by monitor slug runs the labelled or latest evaluator version
+    Given a monitor that runs a saved evaluator, pinned to the label "production" or following its latest version
+    And that version's engine and settings differ from the monitor row
+    When an evaluate call names that monitor by slug
+    Then the engine, settings and version number of that version come back, not the monitor row's
+    And a monitor with no saved evaluator answers its own check type and settings
+
+  @unit
+  Scenario: An evaluate call by monitor slug still answers when the settings-recovery flag cannot be read
+    Given a monitor that runs a saved evaluator
+    And the settings-recovery rollback flag cannot be read
+    When an evaluate call names that monitor by slug
+    Then the monitor comes back with settings recovery left active
 
   @unit
   Scenario: An evaluate call resolves a saved evaluator through the evaluator module
@@ -351,6 +376,13 @@ Feature: Evaluation service boundary
     When the evaluator request is built for langevals
     Then each context is the chunk's content, not the JSON envelope around it
     And an unmapped or empty contexts field is sent as no contexts rather than one empty string
+
+  @unit
+  Scenario: A conversation mapping that resolves to nothing reaches langevals as no turns
+    Given a monitor whose conversation mapping resolves to an empty string
+    When the evaluator request is built for langevals
+    Then the conversation is sent as an empty list, not as one empty turn
+    And an empty turn beside real ones is dropped
 
   @unit
   Scenario: Invalid evaluator settings are refused even when generation parameters ride along
