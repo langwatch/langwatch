@@ -184,6 +184,43 @@ Feature: Team and private Langy conversations
       Then the message is refused and no turn starts
 
     @unit
+    Scenario: The starter of a team conversation writes in it while still on the team
+      Given a team member who started a team conversation
+      When they send another message to it
+      Then the message is taken in that team conversation
+
+    @unit
+    Scenario: A membership check that fails refuses instead of answering
+      Given a team conversation in the project
+      When asking a person's membership fails
+      Then reading, listing and writing in team conversations is refused for them
+
+    @unit
+    Scenario: An authz outage still starts a new private conversation
+      Given asking membership fails
+      When a person starts a new conversation, team or private asked for
+      Then the conversation starts, and it is private
+
+    @unit
+    Scenario: An authz outage refuses a turn in an existing team conversation
+      Given asking membership fails
+      When a team member sends a message in a team conversation
+      Then the message is refused and nothing lands in the team conversation
+
+    @unit
+    Scenario: A turn asks team membership once
+      When a team member sends a message in a team conversation
+      Then membership is asked once for the whole turn
+      And every check in that turn uses that one answer
+
+    @unit
+    Scenario: A team turn whose conversation can no longer be read is refused
+      Given a team member sends a message in a team conversation
+      When the conversation can no longer be read before the turn starts
+      Then the message is refused
+      And nothing lands in the team conversation, not even as a private turn
+
+    @unit
     Scenario: Live updates of a team conversation reach team members only
       Given a team member and the member who is not on the team both have Langy open
       When Langy answers in a team conversation
@@ -248,6 +285,25 @@ Feature: Team and private Langy conversations
       Then the turn runs on a key that may read and write in the project
       And the key reaches no other project
       And no person owns the key
+
+    @unit
+    Scenario: A team turn never runs on a worker started with a person's key
+      Given Langy's worker for a team conversation was started with a team member's own key
+      When a team member sends a message in that team conversation
+      Then the turn runs on a worker started with the project's team key
+
+    @unit
+    Scenario: A read-only turn never runs on a worker started with a writing key
+      Given Langy's worker for a conversation was started by a turn that may write
+      When a read-only turn such as a CI follow-up runs in that conversation
+      Then the turn runs on a worker started with the read-only key
+
+    @unit
+    Scenario: A read-only team turn keeps the read-only key
+      When a read-only turn runs in a team conversation
+      And it is a run's reply, an unattended run or a CI follow-up
+      Then the turn runs on the read-only key
+      And the team key, which can write, is never minted for it
 
     @unit @unimplemented
     Scenario: A team turn cannot reach another project

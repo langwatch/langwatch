@@ -7,12 +7,15 @@ import {
 import type { Prisma } from "@langwatch/prisma-client/generated";
 import { z } from "zod";
 
-import { langyConversationVisibilityOf } from "../../rules/langy-conversation-scope.rules.ts";
+import {
+  type LangyConversationOwnership,
+  langyConversationOwnershipOf,
+  langyConversationVisibilityOf,
+} from "../../rules/langy-conversation-scope.rules.ts";
 import type { LangyTurnFactRow, LangyTurnOutcomeRow } from "../../rules/langy-turn-facts.rules.ts";
 import { LangyConversationRepository } from "../langy-conversation-projection.repository.ts";
 import type {
   LangyConversationListCursor,
-  LangyConversationOwnership,
   LangyConversationResumeState,
   LangyConversationRow,
 } from "../langy-conversation-projection.repository.ts";
@@ -304,15 +307,12 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
       },
       select: { UserId: true, ArchivedAt: true, Visibility: true },
     });
-    if (!row) return "missing";
-    // Archived is its own answer, not "missing": most callers treat the two
-    // alike (a stale id legitimately yields a fresh conversation), but id
-    // ADOPTION must refuse an archived collision rather than silently append
-    // to a closed aggregate — see `ensureConversation`.
-    if (row.ArchivedAt !== null) return "archived";
-    const isTeam = row.Visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
-    if (row.UserId === userId) return isTeam ? "owned_team" : "owned";
-    return isTeam ? "other_team" : "other";
+    return langyConversationOwnershipOf({
+      row: row
+        ? { ownerUserId: row.UserId, archived: row.ArchivedAt !== null, visibility: row.Visibility }
+        : null,
+      userId,
+    });
   }
 
   async findAllForUser({

@@ -1,5 +1,6 @@
 import type { LangyConversationVisibility, LangyUsageCount } from "@langwatch/langy-contract";
 
+import type { LangyConversationOwnership } from "../rules/langy-conversation-scope.rules.ts";
 import type { LangyTurnFactRow, LangyTurnOutcomeRow } from "../rules/langy-turn-facts.rules.ts";
 
 export interface LangyConversationRow {
@@ -41,18 +42,6 @@ export interface LangyConversationResumeState {
   pendingHandoff: { token: string; turnId: string } | null;
   runToken: string | null;
 }
-
-/**
- * Who holds a conversation. A team one says so, since only its team may write in it, asked live
- * by the caller (ADR-232); archived and missing say nothing about who held it.
- */
-export type LangyConversationOwnership =
-  | "owned"
-  | "other"
-  | "owned_team"
-  | "other_team"
-  | "archived"
-  | "missing";
 
 /** Stable keyset cursor for the recent-conversations ordering. */
 export interface LangyConversationListCursor {

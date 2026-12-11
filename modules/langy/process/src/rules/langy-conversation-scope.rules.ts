@@ -79,6 +79,35 @@ export function langyConversationVisibilityOf(stored: string | null): LangyConve
 }
 
 /**
+ * Who holds a conversation, asked by one reader. A team one says so, since only its team may write
+ * in it (ADR-232). Archived is its own answer, not missing: id adoption must refuse an archived
+ * collision rather than append to a closed aggregate, while a stale id may mint a fresh one.
+ */
+export type LangyConversationOwnership =
+  | "owned"
+  | "other"
+  | "owned_team"
+  | "other_team"
+  | "archived"
+  | "missing";
+
+/** The ownership answer for a stored conversation row, or for none (`missing`). */
+export function langyConversationOwnershipOf({
+  row,
+  userId,
+}: {
+  row: { ownerUserId: string; archived: boolean; visibility: string | null } | null;
+  userId: string;
+}): LangyConversationOwnership {
+  if (!row) return "missing";
+  if (row.archived) return "archived";
+  const visibility = langyConversationVisibilityOf(row.visibility);
+  const isTeam = visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+  if (row.ownerUserId === userId) return isTeam ? "owned_team" : "owned";
+  return isTeam ? "other_team" : "other";
+}
+
+/**
  * Whether the reader may open a conversation they can see: a team conversation is closed to
  * anyone the live membership answer leaves off the team (ADR-232, decision 7).
  */

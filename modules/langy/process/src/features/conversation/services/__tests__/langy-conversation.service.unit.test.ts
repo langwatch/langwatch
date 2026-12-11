@@ -464,9 +464,11 @@ describe("LangyConversationService", () => {
         conversationId: "scenariothread_3I8C5T9e7qLkChHcSqdFitI9wjp",
         adoptUnknownId: true,
       });
+      // An existing conversation says it is private, so its turn never asks team membership.
       expect(result).toEqual({
         id: "scenariothread_3I8C5T9e7qLkChHcSqdFitI9wjp",
         isNew: false,
+        visibility: "private",
       });
     });
 

@@ -13,7 +13,7 @@ import {
 import { z } from "zod";
 
 import type { LangyCredentialRepository } from "../repositories/langy-credential.repository.ts";
-import type { LangyTeamAccessService } from "./langy-team-access.service.ts";
+import { LANGY_TEAM_READ, type LangyTeamReadAnswer } from "./langy-team-read-gate.service.ts";
 
 const virtualKeyConfigSchema = z
   .object({ modelsAllowed: z.array(z.string()).nullable().default(null) })
@@ -64,7 +64,6 @@ type LangyCredentialServiceOptions = {
   sessionKeys: LangySessionKeyMintingService;
   /** Mints a team turn's key: nobody's, held to its project. */
   teamKeys: Pick<ApiKeyApi, "mintRunKey">;
-  teamAccess: Pick<LangyTeamAccessService, "isTeamMember">;
   virtualKeys: LangyVirtualKeyService;
   github: LangyGithubService;
   runtime: LangyCredentialRuntimeService;
@@ -171,17 +170,20 @@ export class LangyCredentialService {
 
   /**
    * A team turn's key: no person owns it, and it reads and writes in its project and nowhere else
-   * (ADR-232 decision 8). Membership is asked live here, so no caller can widen a person's access
-   * by calling a turn a team turn. It expires on its own, so it carries no id to revoke.
+   * (ADR-232 decision 8). Minted only on the turn's live team answer, asked once by the turn, so
+   * calling a turn a team turn never widens a person's access. It expires on its own.
    */
   async mintTeamTurnKey({
     projectId,
     userId,
+    team,
   }: {
     projectId: string;
     userId: string;
+    /** The turn's one team answer: anything but member is refused. */
+    team: LangyTeamReadAnswer;
   }): Promise<{ token: string }> {
-    if (!(await this.deps.teamAccess.isTeamMember({ userId, projectId }))) {
+    if (team !== LANGY_TEAM_READ.MEMBER) {
       throw new LangyCredentialResolutionError(
         "Only a member of this project's team can ask in a team conversation. Ask in a private conversation instead.",
       );

@@ -23,6 +23,8 @@ export type LangyWorkerProbeInput = {
   disabledSkillIds?: string[];
   /** SHA-256 hex of the turn's gateway key, never the key: a replaced key recycles the worker. */
   llmVirtualKeyHash?: string;
+  /** Whose authority the turn's key carries: a worker started with another role's key misses. */
+  langwatchKeyRole?: string;
 };
 
 export type LangyWorkerWarmInput = {

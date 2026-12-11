@@ -8,12 +8,12 @@ import {
   LangySessionKeyScopeError,
   LangyTurnInProgressError,
   extractLangyTextFromParts,
-  type LangyConversationVisibility,
 } from "@langwatch/langy-contract";
 import { trace } from "@opentelemetry/api";
 
 import type { LangyTurnAdmissionClaim } from "../../../repositories/langy-turn-admission.repository.ts";
 import type { LangyNewConversationScope } from "../../../rules/langy-conversation-scope.rules.ts";
+import type { AskTeam } from "../../../services/langy-team-read-gate.service.ts";
 import { LANGY_LAST_REPLY_SAVING, LangyEndedTurnService } from "./langy-ended-turn.service.ts";
 import { LangyTurnAttemptService } from "./langy-turn-attempt.service.ts";
 import { LangyTurnBaseDependenciesService } from "./langy-turn-base-dependencies.service.ts";
@@ -63,7 +63,7 @@ export class LangyTurnStartService {
       resolvedModel,
       readOnly,
       newConversationScope,
-      visibility,
+      team,
     } = await LangyTurnBaseDependenciesService.create().resolve({
       deps: this.deps,
       projectId: input.projectId,
@@ -103,7 +103,7 @@ export class LangyTurnStartService {
       claimed,
       readOnly,
       newConversationScope,
-      visibility,
+      team,
     });
   }
 
@@ -267,7 +267,7 @@ export class LangyTurnStartService {
     claimed,
     readOnly,
     newConversationScope,
-    visibility,
+    team,
   }: {
     input: StartConversationTurnInput;
     request: ReturnType<LangyTurnStartService["prepareRequest"]>;
@@ -277,7 +277,7 @@ export class LangyTurnStartService {
     claimed: ClaimedTurn;
     readOnly: boolean;
     newConversationScope: LangyNewConversationScope | undefined;
-    visibility: LangyConversationVisibility;
+    team: AskTeam;
   }): Promise<{ conversationId: string; turnId: string }> {
     const attempt = LangyTurnAttemptService.create(
       {
@@ -325,7 +325,7 @@ export class LangyTurnStartService {
         turnModel,
         conversation: claimed.conversation,
         ...(newConversationScope ? { newConversationScope } : {}),
-        visibility,
+        team,
         turnId: claimed.turnId,
         attempt,
       });

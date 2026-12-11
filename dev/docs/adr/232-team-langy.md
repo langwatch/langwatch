@@ -207,6 +207,14 @@ team chats; this record would then be amended.
   - querying one's own team conversations through LWQL waits on a reader-aware view (question 4).
 - The team key is a run key no person owns (`mintRunKey` with no user, `modules/api-key`). Its
   exact permission set also defines membership, so it is decided once for both.
+- A worker keeps the LangWatch key it started with, so the key's role (`person`, `read_only` or
+  `team`, never the key) is part of the worker manager's reuse signature: a team or read-only
+  turn never runs on a worker started with a person's key. The panel's warm skips team
+  conversations, whose first turn starts the worker on the team key.
+- A turn asks the release and membership once and passes that one answer to every check it makes,
+  the team key's mint included; a team conversation that then reads as gone refuses the turn.
+  A failed answer only takes team away: a new conversation starts private, a turn in an existing
+  team conversation is refused, and a turn in an existing private conversation never asks.
 - If decision 13 is signed off, the private key changes shape: today it is minted for one project
   (ADR-047 §B; `mintRunKey` takes one `projectId`, `modules/api-key/contract/src/api-key.run-key.ts`).
   The PR that builds it chooses the shape and amends ADR-047 §B with it.

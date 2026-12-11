@@ -5,7 +5,11 @@
  * @see modules/langy/specs/langy-virtual-key.feature
  * @see specs/langy/team-conversation.feature
  */
-import { RUN_KEY_MAX_REMAINING_MS } from "@langwatch/api-key-contract";
+import {
+  RUN_KEY_MAX_REMAINING_MS,
+  mintRunKeyInputSchema,
+  type MintRunKeyInput,
+} from "@langwatch/api-key-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   LANGY_TEAM_KEY_PERMISSIONS,
@@ -22,6 +26,7 @@ import type { LangyCredentialRepository } from "../../repositories/langy-credent
 import { langyWorkerRuntimeOf } from "../../rules/langy-worker-runtime.rules.ts";
 import { LangyCredentialService } from "../langy-credential.service.ts";
 import type { LangySessionKeyMintingService } from "../langy-credential.service.ts";
+import { LANGY_TEAM_READ, type LangyTeamReadAnswer } from "../langy-team-read-gate.service.ts";
 
 const NO_ADDRESSES: LangyServerConfig = {
   agentUrl: undefined,
@@ -50,7 +55,6 @@ function credentialsFor(config: Partial<LangyServerConfig>) {
     }),
     sessionKeys: createApiFixture<LangySessionKeyMintingService>(),
     teamKeys: { mintRunKey: vi.fn() },
-    teamAccess: { isTeamMember: vi.fn() },
     virtualKeys: LangyVirtualKeyGatewayService.create({
       secrets: createApiFixture<SecretApi>({
         getReserved: async () => ({ state: "readable", value: "vk-stored" }),
@@ -68,18 +72,43 @@ function credentialsFor(config: Partial<LangyServerConfig>) {
   });
 }
 
-/** A turn's key, team or private, for a person who is or is not on the project's team. */
-function keysFor({ isTeamMember }: { isTeamMember: boolean }) {
-  const mintRunKey = vi.fn(async () => "team-key");
+/** The scope a run key holds, as the api-key module's run-key mint binds it. */
+type MintedRunKey = {
+  ownerUserId: string | null;
+  bindings: { scopeType: "PROJECT"; scopeId: string }[];
+  permissions: string[];
+};
+
+/**
+ * The api-key contract's run-key mint, over its own input schema: one key per call, owned by the
+ * caller's `userId` and bound to the one project asked for. The real binding is pinned in
+ * modules/api-key (run-key-mint.service.unit.test.ts, "mints an ownerless, project-bound key").
+ */
+function runKeys() {
+  const minted = new Map<string, MintedRunKey>();
+  const mintRunKey = vi.fn(async (input: MintRunKeyInput) => {
+    const { userId, projectId, permissions } = mintRunKeyInputSchema.parse(input);
+    const token = `run-key-${minted.size + 1}`;
+    minted.set(token, {
+      ownerUserId: userId,
+      bindings: [{ scopeType: "PROJECT", scopeId: projectId }],
+      permissions,
+    });
+    return token;
+  });
+  return { mintRunKey, scopeOf: (token: string) => minted.get(token) };
+}
+
+/** A turn's key, team or private, for a person the turn's team answer puts on or off the team. */
+function keysFor({ team }: { team: LangyTeamReadAnswer }) {
+  const { mintRunKey, scopeOf } = runKeys();
   const mint = vi.fn(async () => ({ token: "person-key", apiKeyId: "person-key-id" }));
-  const isMember = vi.fn(async () => isTeamMember);
   const service = LangyCredentialService.create({
     repository: createApiFixture<LangyCredentialRepository>({
       getProject: async () => ({ organizationId: "org_1" }),
     }),
     sessionKeys: createApiFixture<LangySessionKeyMintingService>({ mint }),
     teamKeys: { mintRunKey },
-    teamAccess: { isTeamMember: isMember },
     virtualKeys: { provision: async () => "vk" },
     github: { enabled: false, findTurnTokens: async () => [] },
     runtime: {
@@ -91,25 +120,27 @@ function keysFor({ isTeamMember }: { isTeamMember: boolean }) {
   const session = { user: { id: "user_1" } };
   const provision = () => service.getOrProvision({ projectId: "project_1", session });
   const mintTeamKey = () =>
-    service.mintTeamTurnKey({ projectId: "project_1", userId: session.user.id });
+    service.mintTeamTurnKey({ projectId: "project_1", userId: session.user.id, team });
 
-  return { provision, mintTeamKey, session, mintRunKey, mint, isMember };
+  return { provision, mintTeamKey, session, mintRunKey, scopeOf, mint };
 }
 
 describe("LangyCredentialService", () => {
   describe("when a team member's team turn asks for its key", () => {
+    /** @scenario "A team turn runs on a key held to its project" */
     it("mints a key nobody owns, held to the project, that reads and writes there", async () => {
-      const { mintTeamKey, mintRunKey, mint, isMember } = keysFor({ isTeamMember: true });
+      const { mintTeamKey, mintRunKey, scopeOf, mint } = keysFor({ team: LANGY_TEAM_READ.MEMBER });
 
-      await expect(mintTeamKey()).resolves.toEqual({ token: "team-key" });
+      const { token } = await mintTeamKey();
 
-      expect(isMember).toHaveBeenCalledWith({ userId: "user_1", projectId: "project_1" });
-      expect(mintRunKey).toHaveBeenCalledWith({
-        userId: null,
-        projectId: "project_1",
+      expect(scopeOf(token)).toEqual({
+        ownerUserId: null,
+        bindings: [{ scopeType: "PROJECT", scopeId: "project_1" }],
         permissions: [...LANGY_TEAM_KEY_PERMISSIONS],
-        minRemainingMs: RUN_KEY_MAX_REMAINING_MS,
       });
+      expect(mintRunKey).toHaveBeenCalledWith(
+        expect.objectContaining({ minRemainingMs: RUN_KEY_MAX_REMAINING_MS }),
+      );
       expect(LANGY_TEAM_KEY_PERMISSIONS).toEqual(
         expect.arrayContaining(["traces:view", "traces:create"]),
       );
@@ -119,7 +150,7 @@ describe("LangyCredentialService", () => {
 
   describe("when a private turn's credentials mint their own key", () => {
     it("mints the person's own session key and never asks for the team key", async () => {
-      const { provision, session, mintRunKey, mint, isMember } = keysFor({ isTeamMember: true });
+      const { provision, session, mintRunKey, mint } = keysFor({ team: LANGY_TEAM_READ.MEMBER });
 
       await expect(provision()).resolves.toMatchObject({
         langwatchApiKey: "person-key",
@@ -131,18 +162,24 @@ describe("LangyCredentialService", () => {
         organizationId: "org_1",
       });
       expect(mintRunKey).not.toHaveBeenCalled();
-      expect(isMember).not.toHaveBeenCalled();
     });
   });
 
   describe("when a person who is not on the team asks for a team turn", () => {
     /** @scenario "A custom role that lacks one permission of the team key is not a team member" */
     it("refuses the team key, and still provisions their private turn", async () => {
-      const { provision, mintTeamKey, mintRunKey } = keysFor({ isTeamMember: false });
+      const { provision, mintTeamKey, mintRunKey } = keysFor({ team: LANGY_TEAM_READ.NOT_MEMBER });
 
       await expect(mintTeamKey()).rejects.toBeInstanceOf(LangyCredentialResolutionError);
       expect(mintRunKey).not.toHaveBeenCalled();
       await expect(provision()).resolves.toMatchObject({ langwatchApiKey: "person-key" });
+    });
+
+    it("refuses the team key where team Langy is not released", async () => {
+      const { mintTeamKey, mintRunKey } = keysFor({ team: LANGY_TEAM_READ.NO_TEAM });
+
+      await expect(mintTeamKey()).rejects.toBeInstanceOf(LangyCredentialResolutionError);
+      expect(mintRunKey).not.toHaveBeenCalled();
     });
   });
 

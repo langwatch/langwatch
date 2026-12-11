@@ -2,6 +2,8 @@ import { HandledError } from "@langwatch/handled-error";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { LANGY_WORKER_KEY_ROLES } from "./constants.ts";
+
 export const LANGY_FEATURE_ID = "langy" as const;
 
 export const langyConversationIdSchema = z.string().min(1).max(120);
@@ -217,6 +219,8 @@ const langyWorkerCredentialsSchemaDefinition = z
     mirrorTier: langyMirrorTierSchema.optional(),
     harness: z.enum(["opencode", "pi"]).optional(),
     disabledSkillIds: z.array(z.string().min(1)).optional(),
+    /** Whose authority `langwatchApiKey` carries: part of the worker's reuse signature. */
+    langwatchKeyRole: z.enum(LANGY_WORKER_KEY_ROLES).optional(),
   })
   .strict();
 export interface LangyWorkerCredentialsSchema extends Named<

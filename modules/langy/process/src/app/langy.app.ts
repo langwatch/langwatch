@@ -619,21 +619,22 @@ export class LangyModule implements LangyApiContract {
       }),
       publicBaseUrl,
     });
-    // One team release and one membership check, shared by the turn path and the credentials.
-    const teamRelease = LangyAccessService.create({ featureFlags: dependencies.featureFlags });
-    const teamAccess = LangyTeamAccessService.create({
-      authz: dependencies.authz,
+    // One team gate: the release, then live membership, for every read and every turn (ADR-232).
+    const teamGate = LangyTeamReadGateService.create({
       projects: dependencies.projects,
-      organizations: dependencies.organizations,
-      teamRelease,
-      users: dependencies.users,
+      team: LangyTeamAccessService.create({
+        authz: dependencies.authz,
+        projects: dependencies.projects,
+        organizations: dependencies.organizations,
+        teamRelease: LangyAccessService.create({ featureFlags: dependencies.featureFlags }),
+        users: dependencies.users,
+      }),
     });
     return {
       turns: {
         models: LangyModelService.create({ modelProviders: dependencies.modelProviders }),
         projects: dependencies.projects,
-        teamRelease,
-        teamMembers: teamAccess,
+        teamGate,
         worker,
         attachments,
         tokenBuffer: repositories.tokenBuffer.open(),
@@ -655,7 +656,6 @@ export class LangyModule implements LangyApiContract {
       credentials: {
         sessionKeys,
         teamKeys: dependencies.apiKeys,
-        teamAccess,
         virtualKeys: LangyVirtualKeyGatewayService.create({
           secrets: dependencies.secrets,
           gateway: dependencies.gateway,
@@ -665,11 +665,7 @@ export class LangyModule implements LangyApiContract {
       },
       blockMetrics: LangyBlockMetricsOtelService.create(),
       feedbackPrompts: repositories.feedbackPrompts,
-      // Reads ask the release first and membership only where it is on (ADR-232).
-      teamGate: LangyTeamReadGateService.create({
-        projects: dependencies.projects,
-        team: teamAccess,
-      }),
+      teamGate,
       openRelay: LangyModule.#relayOpener({
         repositories,
         baseHost: publicBaseUrl ?? "",
