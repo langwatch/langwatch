@@ -35,6 +35,7 @@ const server = vi.hoisted(() => ({
   runsCached: new Set<string>(),
   /** The input of every list call. */
   listInputs: [] as { pageOffset?: number; pageSize?: number }[],
+  listIntervals: [] as (number | false | undefined)[],
   /** The URL's query: the page size the person chose lives here. */
   query: {} as Record<string, string>,
 }));
@@ -63,8 +64,12 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
     }),
     experiments: {
       getAllForEvaluationsList: {
-        useQuery: (input: { pageOffset?: number; pageSize?: number }) => {
+        useQuery: (
+          input: { pageOffset?: number; pageSize?: number },
+          options?: { refetchInterval?: number | false },
+        ) => {
           server.listInputs.push(input);
+          server.listIntervals.push(options?.refetchInterval);
           return { ...server.list, refetch };
         },
       },
@@ -190,6 +195,7 @@ beforeEach(() => {
   server.enabledNow = new Map();
   server.runsCached = new Set();
   server.listInputs = [];
+  server.listIntervals = [];
   server.query = {};
   server.runs = { e1: [runOf("r1", 1000, 0.7), runOf("r2", 2000, 0.8)] };
   server.run = undefined;
@@ -1159,6 +1165,7 @@ describe("given the Status filter", () => {
     for (const id of ["e1", "e3", "e4"])
       expect(screen.queryByTestId(`experiment-row-${id}`)).toBeNull();
     expect(server.listInputs.at(-1)).toMatchObject({ pageSize: 10_000 });
+    expect(server.listIntervals.at(-1)).toBe(60_000);
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Status: Running" }));
     await user.click(await screen.findByRole("menuitemcheckbox", { name: "Stopped" }));
@@ -1168,6 +1175,7 @@ describe("given the Status filter", () => {
     await user.click(screen.getByRole("button", { name: "Reset" }));
     expect(screen.getByTestId("experiment-row-e4")).toBeTruthy();
     expect(server.listInputs.at(-1)).toMatchObject({ pageSize: 25 });
+    expect(server.listIntervals.at(-1)).toBe(false);
   });
 });
 

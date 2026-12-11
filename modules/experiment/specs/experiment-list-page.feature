@@ -300,6 +300,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     When I pick Running and then Stopped in the Status menu
     Then only those experiments are shown, and Reset brings every row back
     And the state is the one the list reports, so a row whose run changed since may differ
+    And while a Status is picked the list is reloaded every minute, so a live run stays Running
 
   @integration
   Scenario: Paging a search happens here and starts over with each new search
