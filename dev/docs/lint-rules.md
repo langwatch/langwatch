@@ -195,7 +195,7 @@ Messages:
 - `bannedModelName`
   - what: This literal names the retired or overpriced model `{{name}}`.
   - fix: Use `gpt-6-luna` instead. Read the `testing` skill.
-  - why: gpt-6-luna is OpenAI's named replacement for gpt-5-nano and costs less than gpt-5-mini did; gpt-5-mini and gpt-5-nano were shut down on 11 Dec 2026.
+  - why: One cheap, current model across the suite keeps it affordable, and makes a provider retirement a one-line change.
 
 ## `langwatch/banned-verb-prefix`
 

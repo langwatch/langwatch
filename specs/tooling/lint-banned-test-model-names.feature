@@ -1,7 +1,7 @@
 Feature: The banned-test-model-names lint rule
   A test, fixture, scenario or seed that names a specific OpenAI model picks
   one that is cheap and capable so the suite stays affordable to run
-  (the rule points to `gpt-6-luna`). The rule watches test directories,
+  (the suite's test model is `gpt-6-luna`). The rule watches test directories,
   `.test.`, `.fixture.` and `.scenario.` files, and everything under
   `specs/`, for a retired or overpriced model name in a string or template
   literal; production source is ungoverned, since a gateway's own provider
