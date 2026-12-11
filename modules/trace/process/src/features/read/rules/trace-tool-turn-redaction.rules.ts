@@ -44,7 +44,8 @@ const CAMEL_TOOL_PART_TYPE = /^(tool|function)(Call|Result|Use|Response)/;
 
 /**
  * Text that can only be a printed tool turn (a role, id or call list in key form, quotes maybe
- * escaped, Gemini's protobuf `function_call {`, Node's `role: 'tool'`): hidden anywhere.
+ * escaped, Gemini's protobuf `function_call {`, Node's `role: 'tool'` or `tool_calls: [`): hidden
+ * in any string, prose included.
  */
 const STRONG_TOOL_TURN_MARKER = new RegExp(
   [

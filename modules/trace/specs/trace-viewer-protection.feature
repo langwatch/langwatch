@@ -226,7 +226,7 @@ Scenario: A failed group membership read hides group-restricted trace content
   @unit
   Scenario: A tool turn printed inside text is hidden from the line where it opens
     Given "dave" cannot see tool calls
-    When "dave" opens a message whose text prints a tool turn, as JSON, a repr or a protobuf dump
+    When "dave" opens a message whose text prints a tool turn, as JSON, a repr, a protobuf dump or a Node printed object
     Then the text reads the placeholder from the line where the printed turn opens
     And the lines before it stay visible
     And a line before it whose brackets hold a quote, such as (see "x"), is hidden too
