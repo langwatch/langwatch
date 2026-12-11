@@ -42,8 +42,8 @@ import {
 
 import { protectByOwner } from "../features/braid/rules/braided-span-owner.rules.ts";
 import {
+  hideEventToolTurns,
   hideToolTurns,
-  hideToolTurnWhole,
 } from "../features/read/rules/trace-tool-turn-redaction.rules.ts";
 import { readTruncatedAttributes } from "./trace-attribute-cap.rules.ts";
 import {
@@ -801,25 +801,6 @@ function hideRootToolCall({
     inputRedacted: redacted.inputRedacted,
     outputRedacted: redacted.outputRedacted,
   });
-}
-
-/** One span event with its tool turns hidden; a `gen_ai.tool.*` event is a tool turn whole. */
-function hideEventToolTurns<E extends { name?: string; attributes?: Record<string, unknown> }>({
-  event,
-  placeholder,
-  whole,
-}: {
-  event: E;
-  placeholder: string;
-  whole: boolean;
-}): E {
-  if (!event.attributes) return event;
-  const attributes =
-    whole || event.name?.startsWith("gen_ai.tool.")
-      ? hideToolTurnWhole(event.attributes, placeholder)
-      : (hideToolTurns(event.attributes, placeholder) as Record<string, unknown>);
-
-  return { ...event, attributes };
 }
 
 /**

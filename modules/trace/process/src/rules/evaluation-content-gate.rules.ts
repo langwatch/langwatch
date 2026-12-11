@@ -10,12 +10,13 @@ type EvaluationContent = {
   details: string | null;
   error: string | null;
   errorDetails?: string | null;
+  lastAttemptError?: string | null;
 };
 
 /**
- * Inputs, details and error text quote captured content, tool calls included, so they survive
- * only for a viewer who may read all of it; score, verdict and label always survive. On an
- * aggregate the protections are the strictest member's (ADR-177 decision 9).
+ * Inputs, details and error text (a retry's last error too) quote captured content, tool calls
+ * included, so they survive only for a viewer who may read all of it; score, verdict and label
+ * always survive. On an aggregate the protections are the strictest member's (ADR-177 decision 9).
  */
 export function gateEvaluationContent<T extends EvaluationContent>({
   evaluation,
@@ -31,6 +32,7 @@ export function gateEvaluationContent<T extends EvaluationContent>({
     details: null,
     error: evaluation.error === null ? null : "",
     ...(evaluation.errorDetails != null && { errorDetails: null }),
+    ...(evaluation.lastAttemptError != null && { lastAttemptError: null }),
   };
 }
 

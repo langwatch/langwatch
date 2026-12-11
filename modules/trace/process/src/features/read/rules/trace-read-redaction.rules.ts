@@ -23,7 +23,7 @@ import {
   redactedPlaceholder,
   TOOL_ERROR_KEYS,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
-import { hideToolTurns } from "./trace-tool-turn-redaction.rules.ts";
+import { hideEventToolTurns, hideToolTurns } from "./trace-tool-turn-redaction.rules.ts";
 import { redactSpanContent, redactTraceContent } from "./trace-visibility-teaser.rules.ts";
 
 // Stable display order for the content categories a drop policy can strip, so
@@ -529,9 +529,9 @@ export function applyEventProtections(
 }
 
 /**
- * Applies redaction protections to the derived trace events, blanking
- * attributes for a viewer who can't read content or is past the
- * visibility cutoff. Static arrow property — see redactObject above.
+ * Applies redaction protections to the derived trace events: blanks attributes for a viewer who
+ * can't read content or is past the visibility cutoff, and hides tool turns as the span-detail
+ * read does. Static arrow property — see redactObject above.
  */
 export const applyDerivedTraceEventProtections = (
   events: DerivedTraceEvent[],
@@ -541,6 +541,7 @@ export const applyDerivedTraceEventProtections = (
   const cutoffMs = protections.visibilityCutoffMs;
   const blank = (attrs: Record<string, string>): Record<string, string> =>
     Object.fromEntries(Object.keys(attrs).map((key) => [key, "[REDACTED]"]));
+  const hideTools = traceEventToolTurnHider({ protections });
 
   return events.map((event) => {
     const beyondCutoff = cutoffMs != null && event.timestamp < cutoffMs;
@@ -548,14 +549,32 @@ export const applyDerivedTraceEventProtections = (
       return { ...event, attributes: blank(event.attributes) };
     }
 
-    return {
+    return hideTools({
       ...event,
       attributes:
         createAttributeRedactor({ hidden: protections.hiddenAttributes })(event.attributes) ??
         event.attributes,
-    };
+    });
   });
 };
+
+/**
+ * Hides a trace event's tool turns under a hidden tools category. The event row has no span
+ * type, so an exception event fails closed and is hidden whole: on a tool span its message and
+ * stacktrace can repeat the call's arguments or result.
+ */
+function traceEventToolTurnHider({
+  protections,
+}: {
+  protections: Protections;
+}): (event: DerivedTraceEvent) => DerivedTraceEvent {
+  const audience = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!audience.hidden) return (event) => event;
+  const placeholder = redactedPlaceholder(audience.visibleTo);
+
+  return (event) =>
+    hideEventToolTurns({ event, placeholder, whole: event.name.startsWith("exception") });
+}
 
 /**
  * Applies redaction protections to a trace and its spans, returning the trace as this viewer may

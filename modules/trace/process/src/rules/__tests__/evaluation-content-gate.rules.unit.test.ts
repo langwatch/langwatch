@@ -122,6 +122,37 @@ describe("gateEvaluationContent", () => {
     });
   });
 
+  describe("when a retried run recorded its last attempt's error", () => {
+    const retried = { ...run, lastAttemptError: "timed out reading 'my card number'" };
+
+    /** @scenario "Every trace read withholds evaluation content from a viewer who cannot see tool calls" */
+    it("withholds the last attempt error from a viewer who cannot see tool calls", () => {
+      const protections = {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: categories(false),
+      };
+
+      expect(gateEvaluationContent({ evaluation: retried, protections })).toMatchObject({
+        lastAttemptError: null,
+        score: 0.5,
+        passed: false,
+        label: "off topic",
+      });
+    });
+
+    /** @scenario "Every trace read withholds evaluation content from a viewer who cannot see tool calls" */
+    it("keeps the last attempt error for a viewer who can see tool calls", () => {
+      const protections = {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: categories(true),
+      };
+
+      expect(gateEvaluationContent({ evaluation: retried, protections })).toBe(retried);
+    });
+  });
+
   describe("when the protections name some categories but not tools", () => {
     /** @scenario "An evaluation's inputs and details are withheld from a viewer who cannot see tool calls" */
     it("reads tools as visible and returns the evaluation unchanged", () => {

@@ -262,6 +262,17 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" opens a span whose events carry tool messages and tool calls
     Then each tool message's content and each tool call's arguments read "[REDACTED] (visible to Admins)"
 
+  # The trace-level event read does not know each event's span type, so every exception event
+  # fails closed: it may be a tool call's error, which can repeat the call's arguments or result.
+  @unit
+  Scenario: Hidden tool calls in trace-level span events are redacted
+    Given "dave" can see input and output but not tool calls, which are restricted to "Admins"
+    When "dave" opens the trace's event timeline in the drawer or on its share page
+    Then each exception event's message and stacktrace read "[REDACTED] (visible to Admins)"
+    And each tool message's content and each tool call's arguments read the same placeholder
+    And the other content of each event and its name, span and time are still visible to "dave"
+    And a viewer who can see tool calls reads every event as captured
+
   @unit
   Scenario: A trace whose root is a tool call hides its input and output
     Given "dave" cannot see tool calls, which are restricted to "Admins"

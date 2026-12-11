@@ -347,3 +347,16 @@ function hideToolTurnsAt(value: unknown, placeholder: string, depth: number): un
 export function hideToolTurns(value: unknown, placeholder: string): unknown {
   return hideToolTurnsAt(value, placeholder, 0);
 }
+
+/** One span event with its tool turns hidden; a `gen_ai.tool.*` event is a tool turn whole. */
+export function hideEventToolTurns<
+  E extends { name?: string; attributes?: Record<string, unknown> },
+>({ event, placeholder, whole }: { event: E; placeholder: string; whole: boolean }): E {
+  if (!event.attributes) return event;
+  const attributes =
+    whole || event.name?.startsWith("gen_ai.tool.")
+      ? hideToolTurnWhole(event.attributes, placeholder)
+      : (hideToolTurns(event.attributes, placeholder) as Record<string, unknown>);
+
+  return { ...event, attributes };
+}
