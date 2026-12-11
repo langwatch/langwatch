@@ -712,9 +712,7 @@ class LangWatchTrace:
         sig = inspect.signature(func)
         parameters = list(sig.parameters.values())
 
-        all_args = {
-            str(parameter.name): value for parameter, value in zip(parameters, args)
-        }
+        all_args = sig.bind_partial(*args).arguments
 
         # Skip self parameters because it doesn't really help with debugging, becomes just noise
         if "self" in all_args and len(all_args) > 0 and parameters[0].name == "self":
