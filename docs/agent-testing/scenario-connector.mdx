@@ -21,7 +21,10 @@ Use [`connectAgent`](/agent-testing/connect-your-agent) when the agent's code, d
 4. Pick the **Secrets** the blocks may read, and set any **Run parameters** and an optional **Call timeout (seconds)**.
 5. Create the agent, then choose it as the run target of a scenario.
 
-You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames`, `timeoutMs` and `runParameters`. A `fixturesDatasetId` or `fixtureTypes` from an earlier version is still accepted and kept on save, and LangWatch ignores it.
+You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames`, `timeoutMs` and `runParameters`.
+<Note>
+  **Upgrading from an older SDK:** a connector config that still holds `fixturesDatasetId` or `fixtureTypes` is accepted and kept on save, and LangWatch ignores both.
+</Note>
 
 ## What are the setup, call and teardown blocks
 
