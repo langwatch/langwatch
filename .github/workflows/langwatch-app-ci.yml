@@ -1412,6 +1412,8 @@ jobs:
           # Each suite gets two vitest workers (patches/vitest@5.0.5.patch), so one
           # at a time left half the cores idle. A heavy suite still runs alone.
           PACKAGE_SUITES_CONCURRENCY: "2"
+          # Leg deadline: the job's timeout-minutes (45) less setup (~276s) and 120s slack, rounded down to 60.
+          PACKAGE_SUITES_LEG_DEADLINE_SECONDS: "2280"
           # A pull request runs the suites its change reaches; main runs all.
           PACKAGE_SUITES_ONLY: ${{ needs.affected.outputs.projects }}
           # The hook records what each cached suite reads outside its package (ADR-150).

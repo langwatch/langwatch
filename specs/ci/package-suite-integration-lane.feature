@@ -139,7 +139,25 @@ Feature: A package's integration suite runs in CI when it declares one
     Scenario: Unset or empty limits give the defaults
       Given PACKAGE_SUITES_TIMEOUT_SECONDS or PACKAGE_SUITES_LEG_DEADLINE_SECONDS is unset or empty
       When the limits are read
-      Then the suite limit is 1800 seconds and the leg deadline is 2280 seconds
+      Then the suite limit is 1800 seconds and there is no leg deadline
+
+    @unit
+    Scenario: A set leg deadline applies
+      Given PACKAGE_SUITES_LEG_DEADLINE_SECONDS is set to a positive integer
+      When the limit is read
+      Then that many seconds is the leg deadline
+
+    @unit
+    Scenario: A malformed leg deadline is refused
+      Given PACKAGE_SUITES_LEG_DEADLINE_SECONDS is set to something that is not a positive integer
+      When the limit is read
+      Then the run refuses it rather than guessing
+
+    @unit
+    Scenario: CI sets the leg deadline from the job's timeout
+      Given the package-suites job times out at 45 minutes and the nightly flaky hunt at 60
+      When the workflows are read
+      Then the first sets PACKAGE_SUITES_LEG_DEADLINE_SECONDS to 2280 and the second to 3180
 
     @unit
     Scenario: A late suite is killed at the leg deadline and named

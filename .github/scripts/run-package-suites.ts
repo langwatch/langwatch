@@ -414,23 +414,20 @@ export const commandFor = (job: SuiteJob): string[] =>
     : ["--filter", job.pkg.name, "run", job.script];
 
 /**
- * Suite 1800s (slowest 706s); leg 2280s from runner start, as setup took up to
- * 276s: 276 + 2280 + 120s slack fits the 45-minute job. A suite dies at the
+ * A suite gets 1800s. A leg deadline, counted from runner start, applies only
+ * when CI sets it: job timeout minus setup and slack. A suite dies at the
  * sooner of the two, named in an error line.
  */
 export const DEFAULT_SUITE_TIMEOUT_SECONDS = 1800;
-export const DEFAULT_LEG_DEADLINE_SECONDS = 2280;
 
 const parsePositiveSeconds = ({
   value,
   name,
-  fallback,
 }: {
   value: string | undefined;
   name: string;
-  fallback: number;
-}): number => {
-  if (value === undefined || value.trim() === "") return fallback;
+}): number | undefined => {
+  if (value === undefined || value.trim() === "") return undefined;
   const seconds = Number(value);
   if (!Number.isInteger(seconds) || seconds < 1)
     throw new Error(`${name} must be a positive integer, got "${value}".`);
@@ -439,19 +436,12 @@ const parsePositiveSeconds = ({
 
 /** Reads PACKAGE_SUITES_TIMEOUT_SECONDS; unset or empty gives the default. */
 export const parseSuiteTimeoutSeconds = (value: string | undefined): number =>
-  parsePositiveSeconds({
-    value,
-    name: "PACKAGE_SUITES_TIMEOUT_SECONDS",
-    fallback: DEFAULT_SUITE_TIMEOUT_SECONDS,
-  });
+  parsePositiveSeconds({ value, name: "PACKAGE_SUITES_TIMEOUT_SECONDS" }) ??
+  DEFAULT_SUITE_TIMEOUT_SECONDS;
 
-/** Reads PACKAGE_SUITES_LEG_DEADLINE_SECONDS; unset or empty gives the default. */
-export const parseLegDeadlineSeconds = (value: string | undefined): number =>
-  parsePositiveSeconds({
-    value,
-    name: "PACKAGE_SUITES_LEG_DEADLINE_SECONDS",
-    fallback: DEFAULT_LEG_DEADLINE_SECONDS,
-  });
+/** Reads PACKAGE_SUITES_LEG_DEADLINE_SECONDS; unset or empty means no leg deadline. */
+export const parseLegDeadlineSeconds = (value: string | undefined): number | undefined =>
+  parsePositiveSeconds({ value, name: "PACKAGE_SUITES_LEG_DEADLINE_SECONDS" });
 
 /**
  * SIGKILLs the script's process group (it is spawned detached), so vitest and
@@ -723,7 +713,7 @@ export const createSuiteRunner = ({
   timeoutMs = Number.POSITIVE_INFINITY,
   legDeadlineMs = Number.POSITIVE_INFINITY,
   schedule = realSchedule,
-  kill = () => {},
+  kill = killProcessTree,
 }: {
   live: boolean;
   start: (job: SuiteJob) => ScriptProcess;
@@ -1130,7 +1120,7 @@ if (isEntrypoint()) {
     console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
   }
-  let legDeadlineSeconds: number;
+  let legDeadlineSeconds: number | undefined;
   try {
     legDeadlineSeconds = parseLegDeadlineSeconds(process.env.PACKAGE_SUITES_LEG_DEADLINE_SECONDS);
   } catch (error) {
@@ -1145,8 +1135,7 @@ if (isEntrypoint()) {
   const runner = createSuiteRunner({
     live,
     timeoutMs: suiteTimeoutSeconds * 1000,
-    legDeadlineMs: legDeadlineSeconds * 1000,
-    kill: killProcessTree,
+    legDeadlineMs: legDeadlineSeconds === undefined ? undefined : legDeadlineSeconds * 1000,
     start: (job) =>
       trackWhileRunning({
         running,

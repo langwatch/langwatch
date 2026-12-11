@@ -7,7 +7,6 @@ import {
   balanceByWallTime,
   commandFor,
   createSuiteRunner,
-  DEFAULT_LEG_DEADLINE_SECONDS,
   DEFAULT_SUITE_TIMEOUT_SECONDS,
   parseLegDeadlineSeconds,
   parseSuiteTimeoutSeconds,
@@ -486,13 +485,22 @@ void describe("given a suite that never ends", () => {
   });
 
   /** @scenario "Unset or empty limits give the defaults" */
-  void it("gives 1800 and 2280 seconds when the limits are unset or empty", () => {
+  void it("gives 1800 seconds per suite and no leg deadline when the limits are unset or empty", () => {
     assert.equal(DEFAULT_SUITE_TIMEOUT_SECONDS, 1800);
     assert.equal(parseSuiteTimeoutSeconds(""), 1800);
-    assert.equal(DEFAULT_LEG_DEADLINE_SECONDS, 2280);
-    assert.equal(parseLegDeadlineSeconds(undefined), 2280);
-    assert.equal(parseLegDeadlineSeconds("  "), 2280);
+    assert.equal(parseLegDeadlineSeconds(undefined), undefined);
+    assert.equal(parseLegDeadlineSeconds("  "), undefined);
+    assert.equal(parseLegDeadlineSeconds(""), undefined);
+  });
+
+  /** @scenario "A set leg deadline applies" */
+  void it("applies a leg deadline that is set", () => {
+    assert.equal(parseLegDeadlineSeconds("2280"), 2280);
     assert.equal(parseLegDeadlineSeconds("600"), 600);
+  });
+
+  /** @scenario "A malformed leg deadline is refused" */
+  void it("refuses a leg deadline that is not a positive integer", () => {
     assert.throws(() => parseLegDeadlineSeconds("1.5"), /PACKAGE_SUITES_LEG_DEADLINE_SECONDS/);
     assert.throws(() => parseLegDeadlineSeconds("0"), /positive integer/);
   });

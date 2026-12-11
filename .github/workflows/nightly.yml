@@ -400,6 +400,8 @@ jobs:
           # Unset on the browser leg, which runs every browser suite as one shard.
           PACKAGE_SUITES_SHARD: ${{ matrix.lanes != 'browser' && format('{0}/{1}', matrix.shard, matrix.total) || '' }}
           PACKAGE_SUITES_LANES: ${{ matrix.lanes }}
+          # Leg deadline: the job's timeout-minutes (60) less setup (~276s) and 120s slack, rounded down to 60.
+          PACKAGE_SUITES_LEG_DEADLINE_SECONDS: "3180"
           PACKAGE_SUITES_VITEST_ARGS: --sequence.shuffle --sequence.seed=${{ steps.seed.outputs.seed }}
           PACKAGE_SUITES_REPORT_DIR: flaky-results/seed-${{ steps.seed.outputs.seed }}
         run: |
