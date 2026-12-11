@@ -128,6 +128,9 @@ Each decision carries one label, or none:
     conversation first and a private one second. Recent chats lists a Team group (schedule
     conversations included) and a Private group. A personal project shows no Team group and no
     chooser.
+    **Assumed:** a question asked from a page or the command bar starts the way a new chat does,
+    as a team conversation where team is on offer. It awaits the product owner's ruling
+    (langwatch/tasks#1419).
 11. **Lite members get private Langy only.** Lite members, who hold no Langy permission today
     (`modules/authz/contract/src/roles.ts`), may chat privately with Langy and never read or join
     team conversations. One they wrote in before becoming a lite member shows as closed, by title

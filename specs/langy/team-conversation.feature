@@ -167,6 +167,13 @@ Feature: Team and private Langy conversations
       Then the question waits
       And it starts the new conversation once the answer arrives
 
+    # Assumed in ADR-232, decision 10 (tasks#1419): waits for the product owner's sign-off.
+    @integration @unimplemented @pending-signoff
+    Scenario: A question asked from a page starts a team conversation where team is on offer
+      Given team is on offer in the project
+      When a team member asks Langy a question from a page, or from the command bar
+      Then it starts a team conversation, the way a new chat does
+
     @integration
     Scenario: A message in a conversation already open never waits for team access
       Given a team member has a conversation open
@@ -178,6 +185,13 @@ Feature: Team and private Langy conversations
       Given team Langy is not released for the organisation
       When a person sends the first message of a new chat while Langy is still asking about team access
       Then it is sent at once
+
+    @integration
+    Scenario: A message sent before the release flag answers waits, then is sent when it answers off
+      Given a team member has a new chat open
+      When they send a message before the release flag answers
+      Then the message waits in the queue
+      And once the flag answers off it is sent in a plain new chat with no Team marker
 
     @unit
     Scenario: A first message waiting for team access never goes to another project

@@ -507,6 +507,7 @@ describe("given a team member whose team read fails", () => {
     expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
   });
 
+  /** @scenario A first message sent after a failed team access read starts a plain private chat */
   it("offers a plain New chat whose first send asks for a private conversation", async () => {
     const user = userEvent.setup();
     renderPanel({ host: new TeamMemberHost() });

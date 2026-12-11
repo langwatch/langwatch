@@ -567,7 +567,7 @@ describe("given a team member opens Langy in a project", () => {
       await waitFor(() => expect(openChat()).toBe("team-latest"));
     });
 
-    /** @scenario "A first message sent after a failed team access read starts a plain private chat" */
+    // The mocked engine hides the transport's visibility; langy-panel-private-only binds that half.
     it("sends a first message at once as a plain new chat, and a later answer never swaps it away", async () => {
       // The mocked engine never reaches the transport, so it names the chat as the server does:
       // a private one, sent while team access had failed.
@@ -748,6 +748,34 @@ describe("given the release flag has not answered yet", () => {
     await waitFor(() => expect(sentTexts()).toEqual(["why do refunds escalate?"]));
     expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
     expect(queuedTexts()).toEqual([]);
+  });
+});
+
+describe("given the release flag has not answered yet and then answers off", () => {
+  beforeEach(() => {
+    fixture.current = {
+      list: "settled",
+      teamAccess: "unanswered",
+      teamReleased: false,
+      flagLoading: true,
+      conversations: [row("team-latest", "team", 3_000)],
+    };
+  });
+
+  /** @scenario A message sent before the release flag answers waits, then is sent when it answers off */
+  it("holds the first message, then sends it as a plain new chat with no Team marker", async () => {
+    renderPanel();
+
+    await sendFromComposer("why do refunds escalate?");
+
+    expect(sentTexts()).toEqual([]);
+    expect(queuedTexts()).toEqual(["why do refunds escalate?"]);
+
+    act(() => fixture.update({ flagLoading: false, teamReleased: false }));
+
+    await waitFor(() => expect(sentTexts()).toEqual(["why do refunds escalate?"]));
+    expect(queuedTexts()).toEqual([]);
+    expect(teamMarker()).toBeNull();
   });
 });
 
