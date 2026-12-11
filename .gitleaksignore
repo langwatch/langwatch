@@ -75,3 +75,53 @@ f483fe302e7c3dfb100e1d6fa9c99b6d9a049c20:specs/server/feature-configuration.feat
 # It was never a credential; the test now builds it with sha("pw"), so only
 # this pull request's history still carries the literal.
 394229f593f12061ac86dc2c53b294cb27b8a6d8:infra/clickhouse-serverless/internal/access/caps_test.go:generic-api-key:218
+
+# A crash-redaction test asserted that a token assigned in a crash message is
+# masked, using a made-up twenty-character value that clears the generic-api-key
+# bar beside a `token=` or `api_key=` name. It was never a credential; the test
+# now builds the value at runtime, so only this pull request's history carries it.
+1d121cc04de163d7029f63a3b1baa57c1b1bdea0:packages/browser-host/src/__tests__/crash-redaction.unit.test.ts:generic-api-key:15
+1d121cc04de163d7029f63a3b1baa57c1b1bdea0:packages/browser-host/src/__tests__/crash-redaction.unit.test.ts:generic-api-key:18
+1d121cc04de163d7029f63a3b1baa57c1b1bdea0:packages/browser-host/src/__tests__/crash-redaction.unit.test.ts:generic-api-key:56
+1d121cc04de163d7029f63a3b1baa57c1b1bdea0:packages/browser-host/src/__tests__/crash-redaction.unit.test.ts:generic-api-key:75
+1d121cc04de163d7029f63a3b1baa57c1b1bdea0:packages/browser-host/src/__tests__/crash-redaction.unit.test.ts:generic-api-key:76
+
+# The migration-compat ClickHouse grant step passed the CI service container's
+# throwaway password to curl -u. It now reads CLICKHOUSE_BASE_URL, so the tree
+# is clean and only this pull request's history still carries the literal.
+5660559ce9c3120aecb6ee6cb4a3709f1eb01efb:.github/workflows/migration-compat.yml:curl-auth-user:219
+5660559ce9c3120aecb6ee6cb4a3709f1eb01efb:.github/workflows/migration-compat.yml:curl-auth-user:590
+
+# A Developer seats drawer test stubbed the reissued license as
+# `eyJkZXYiOjd9.signature`, base64 for {"dev":7} plus a placeholder signature,
+# which clears the generic-api-key bar beside a `licenseKey:` key. It was never
+# a credential; the stub now reads `signed-dev-seats`, so only this pull
+# request's history still carries the literal.
+913bf65da63f16c127d03e9484c997f5652feb5a:modules/ops/browser/src/features/admin/__tests__/license-developer-seats.integration.test.tsx:generic-api-key:91
+
+# A Langy turn-facts rules test fed a made-up `sk_live_` string to prove an unknown failure code
+# reads as `other`. It was never a credential; the fixture now reads `acme_key_not_a_code`, so the
+# tree is clean and only this pull request's history still carries the literal.
+f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests__/langy-turn-facts.rules.unit.test.ts:stripe-access-token:20
+f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests__/langy-turn-facts.rules.unit.test.ts:stripe-access-token:21
+
+# The trace functions' leak test fed a made-up `sk_live_` string as a span attribute to prove it is
+# withheld. It was never a credential; the fixture is now joined from parts, so the tree is clean
+# and only this pull request's history still carries the literal.
+678a8fcad16f9910e86bc76ee4d416a8c7f8ef36:modules/staff-access/process/src/features/traces/rules/__tests__/trace-span-answer.rules.unit.test.ts:stripe-access-token:25
+
+# An OAuth storage test fed a made-up JWT-shaped idToken to prove the adapter stores no provider token.
+# It was never a credential; the fixture now reads `id-token`, and only this pull request's history
+# still carries the literal.
+1d6037c7304ac4b74b5587aac2a28253362e9d77:modules/identity/process/src/__tests__/identity-storage-adapter-oauth-tokens.unit.test.ts:generic-api-key:19
+
+# The private endpoints suites embedded a test-only Ed25519 key pair: the public
+# half of the counting seed 0x01..0x20 as a verify key (a cross-language vector
+# the TS signer and Go verifier share), and the same value passed through the
+# NLP Lambda config. A key derived from 0x01..0x20 signs nothing outside those
+# tests and was never a credential. The suites now derive or generate their keys
+# at run time and use a plain placeholder where no key is used, so the tree is
+# clean; only this pull request's history still carries the literals.
+7065966f65ea2583dc19c54258262f53867cc99b:modules/workflow/process/src/rules/__tests__/nlp-lambda-config.rules.unit.test.ts:generic-api-key:97
+7065966f65ea2583dc19c54258262f53867cc99b:modules/workflow/process/src/rules/__tests__/nlp-lambda-config.rules.unit.test.ts:generic-api-key:102
+7065966f65ea2583dc19c54258262f53867cc99b:services/aigateway/domain/private_endpoint_envelope_test.go:generic-api-key:123

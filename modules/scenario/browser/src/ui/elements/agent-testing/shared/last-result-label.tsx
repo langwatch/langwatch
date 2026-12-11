@@ -1,10 +1,11 @@
 /**
- * What the last run of a scenario said, in one line: "Passed (3/3)". The
- * verdict's own dot replaces an icon, so a column of rows reads as coloured
- * text. Met-every-criterion-but-failed-required reads "Failed"; hover names it.
+ * What the last run of a scenario said, in one line: "Passed (3/3)". The verdict's own dot
+ * replaces an icon, so a column of rows reads as coloured text. Met-every-criterion-but-
+ * failed-required reads "Failed"; hover names it. A queued run reads as a still clock.
  */
-import { Badge, Box, HStack, Spinner, Text } from "@langwatch/design-system/primitives";
-import type { ScenarioRunStatus } from "@langwatch/scenario-contract";
+import { Badge, Box, HStack, Icon, Spinner, Text } from "@langwatch/design-system/primitives";
+import { ScenarioRunStatus } from "@langwatch/scenario-contract";
+import { Clock } from "lucide-react";
 
 import {
   failedRequiredEvaluatorName,
@@ -49,10 +50,27 @@ export function LastResultLabel({
     : null;
   const title = failedEvaluator ? `Failed · ${failedEvaluator}` : undefined;
 
+  if (status === ScenarioRunStatus.QUEUED) {
+    return (
+      <HStack gap={1.5} whiteSpace="nowrap">
+        <Icon
+          as={Clock}
+          boxSize="12px"
+          color={config.fgColor}
+          flexShrink={0}
+          data-testid="run-status-queued-icon"
+        />
+        <Text textStyle="caption" fontWeight="medium" color="fg.muted">
+          {label}
+        </Text>
+      </HStack>
+    );
+  }
+
   if (!config.isComplete) {
     return (
       <HStack gap={1.5}>
-        <Spinner size="xs" color={config.fgColor} />
+        <Spinner size="xs" color={config.fgColor} data-testid="run-status-spinner" />
         <Text textStyle="caption" fontWeight="medium" color={config.fgColor}>
           {label}
         </Text>

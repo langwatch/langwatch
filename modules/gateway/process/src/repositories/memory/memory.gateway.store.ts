@@ -6,6 +6,7 @@ import type {
   GatewayVirtualKeyRecord,
   GatewayVirtualKeyScope,
   ModelProvider,
+  VirtualKeyProviderCredentialKeys,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
@@ -83,6 +84,7 @@ type Tables = {
   virtualKeys: Map<string, GatewayVirtualKeyRecord>;
   connectColumns: Map<string, MemoryGatewayConnectColumns>;
   mintedAsPersonal: Set<string>;
+  providerCredentials: Map<string, VirtualKeyProviderCredentialKeys>;
 };
 
 /**
@@ -102,6 +104,8 @@ export class MemoryGatewayStore {
   connectColumns = new Map<string, MemoryGatewayConnectColumns>();
   /** Ids of the keys whose `mintedAsPersonal` column is set; the key record does not carry it. */
   mintedAsPersonal = new Set<string>();
+  /** A key's own provider credential by key id, held in clear as a cipher would open it. */
+  providerCredentials = new Map<string, VirtualKeyProviderCredentialKeys>();
   readonly guardrails = new Map<string, GatewayGuardrailResource>();
   /** The audit trail, oldest first; the audit twin appends and a test reads it back. */
   readonly auditEntries: AppendGatewayAuditInput[] = [];
@@ -134,7 +138,7 @@ export class MemoryGatewayStore {
     return `${prefix}_${this.#nextId.toString().padStart(8, "0")}`;
   }
 
-  /** Runs `work` over the tables; a throw restores them as they were. */
+  /** Runs `work` over the tables and the audit trail; a throw restores them as they were. */
   async atomically<T>(work: () => Promise<T>): Promise<T> {
     const before: Tables = {
       budgets: new Map(this.budgets),
@@ -142,7 +146,9 @@ export class MemoryGatewayStore {
       virtualKeys: new Map(this.virtualKeys),
       connectColumns: new Map(this.connectColumns),
       mintedAsPersonal: new Set(this.mintedAsPersonal),
+      providerCredentials: new Map(this.providerCredentials),
     };
+    const auditEntriesBefore = this.auditEntries.length;
     try {
       return await work();
     } catch (error) {
@@ -151,6 +157,8 @@ export class MemoryGatewayStore {
       this.virtualKeys = before.virtualKeys;
       this.connectColumns = before.connectColumns;
       this.mintedAsPersonal = before.mintedAsPersonal;
+      this.providerCredentials = before.providerCredentials;
+      this.auditEntries.splice(auditEntriesBefore);
       throw error;
     }
   }

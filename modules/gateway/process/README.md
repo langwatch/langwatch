@@ -6,13 +6,13 @@ The server half of [gateway](../README.md). The AI Gateway: virtual keys, gatewa
 
 ## Installation
 
-`defineProcessModule("gateway").withRepositories(gatewayRepositories).withChannels(gatewayChannels).withApi(GatewayModule).withTransports(agentCacheRest, elevenLabsWebhookRest, gatewayInternalRest, gatewayBudgetTrpcTransport, gatewayCacheRuleTrpcTransport, gatewayGuardrailTrpcTransport, gatewayPlatformRest, gatewaySpendRest, gatewaySpendEventTrpcTransport, gatewayUsageTrpcTransport, virtualKeyTrpcTransport).withEventing(gatewayGovernanceEventsEventing).withEventing(gatewaySpendEventing).withEventing(gatewayRealtimeSessionEventing).withEventing(gatewayPulledUsageLedgerEventing).withEventing(gatewayInstantEvalJudgeSpendEventing).withEventing(gatewayPiiRedactionSpendEventing).withEventing(gatewayConnectManagedKeyEventing).withTasks(…).withMigrations(…).provideMiddlewareBindings(…).provideMiddlewareContext(…).withIdIndexes(GATEWAY_ID_INDEXES, …)`, `src/gateway.module.ts:53`.
+`defineProcessModule("gateway").withRepositories(gatewayRepositories).withChannels(gatewayChannels).withApi(GatewayModule).withTransports(agentCacheRest, elevenLabsWebhookRest, gatewayInternalRest, gatewayBudgetTrpcTransport, gatewayA2aTargetTrpcTransport, gatewayCacheRuleTrpcTransport, gatewayGuardrailTrpcTransport, gatewayPlatformRest, gatewaySpendRest, gatewaySpendEventTrpcTransport, gatewayUsageTrpcTransport, virtualKeyTrpcTransport).withEventing(gatewayGovernanceEventsEventing).withEventing(gatewaySpendEventing).withEventing(gatewayRealtimeSessionEventing).withEventing(gatewayPulledUsageLedgerEventing).withEventing(gatewayInstantEvalJudgeSpendEventing).withEventing(gatewayPiiRedactionSpendEventing).withEventing(gatewayConnectManagedKeyEventing).withEventing(gatewayTraceErasureEventing).withTasks(…).provideMiddlewareBindings(…).provideMiddlewareContext(…).withIdIndexes(GATEWAY_ID_INDEXES, …)`, `src/gateway.module.ts:50`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:582`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:718`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -135,28 +135,18 @@ listProjectBudgetsWithHealth(projectId: string): Promise<GatewayBudgetListWithHe
 listBudgetScopeTargets(budgets: { scopeType: string; scopeId: string }[], organizationId: string | null): Promise<Map<string, GatewayBudgetScopeTarget>>;
 ```
 
+#### `findBudgetDetail`
+
+```typescript
+findBudgetDetail(input: { id: string; organizationId: string; }): Promise<GatewayBudgetDetail | null>;
+```
+
 #### `getBudgetDetail`
 
-The budget's detail as `actorUserId` may see it: opened as `assertBudgetOpensFor` does, with personal-key ledger rows under the same rule. Throws the handled 404 otherwise.
+The budget's detail; throws the handled 404 when this organization holds none by that id.
 
 ```typescript
-getBudgetDetail(input: { id: string; organizationId: string; actorUserId: string; }): Promise<GatewayBudgetDetail>;
-```
-
-#### `assertBudgetOpensFor`
-
-Throws the handled 404 for a budget scoped to one member or to a personal key, unless the reader is that member or holds `virtualKeys:viewOtherPersonal` at the organization.
-
-```typescript
-assertBudgetOpensFor(input: { id: string; organizationId: string; reader: GatewayBudgetReader; }): Promise<void>;
-```
-
-#### `assertBudgetScopeOpensFor`
-
-Refuses to create a budget on a member or a personal key the reader could not open afterwards (see `assertBudgetOpensFor`): a key as `virtual_key_not_found`, a member as outside the org.
-
-```typescript
-assertBudgetScopeOpensFor(input: { scope: GatewayBudgetScope; organizationId: string; reader: GatewayBudgetReader; }): Promise<void>;
+getBudgetDetail(input: { id: string; organizationId: string }): Promise<GatewayBudgetDetail>;
 ```
 
 #### `createBudget`
@@ -305,6 +295,66 @@ updateCacheRule(input: UpdateGatewayCacheRuleInput): Promise<GatewayCacheRuleRes
 
 ```typescript
 archiveCacheRule(input: ArchiveGatewayCacheRuleInput): Promise<GatewayCacheRuleResource>;
+```
+
+#### `listA2aTargets`
+
+Org-wide and project-scoped A2A targets; each A2A operation refuses a missing organization.
+
+```typescript
+listA2aTargets(organizationId: string): Promise<GatewayA2aTargetDto[]>;
+```
+
+#### `createA2aTarget`
+
+```typescript
+createA2aTarget(input: CreateGatewayA2aTargetInput): Promise<GatewayA2aTargetDto>;
+```
+
+#### `updateA2aTarget`
+
+```typescript
+updateA2aTarget(input: UpdateGatewayA2aTargetInput): Promise<GatewayA2aTargetDto>;
+```
+
+#### `setA2aTargetBlocked`
+
+The kill switch for one target: the gateway refuses calls to a blocked target.
+
+```typescript
+setA2aTargetBlocked(input: SetGatewayA2aTargetBlockedInput): Promise<GatewayA2aTargetDto>;
+```
+
+#### `archiveA2aTarget`
+
+```typescript
+archiveA2aTarget(input: { id: string; organizationId: string; actorUserId: string; }): Promise<GatewayA2aTargetDto>;
+```
+
+#### `listProjectA2aTargets`
+
+The project's own targets; org-wide ones stay with the organization.
+
+```typescript
+listProjectA2aTargets(input: { projectId: string }): Promise<GatewayA2aTargetDto[]>;
+```
+
+#### `updateProjectA2aTarget`
+
+```typescript
+updateProjectA2aTarget(input: UpdateProjectGatewayA2aTargetInput): Promise<GatewayA2aTargetDto>;
+```
+
+#### `setProjectA2aTargetBlocked`
+
+```typescript
+setProjectA2aTargetBlocked(input: SetProjectGatewayA2aTargetBlockedInput): Promise<GatewayA2aTargetDto>;
+```
+
+#### `archiveProjectA2aTarget`
+
+```typescript
+archiveProjectA2aTarget(input: { id: string; projectId: string; actorUserId: string; }): Promise<GatewayA2aTargetDto>;
 ```
 
 #### `listGuardrails`
@@ -475,6 +525,30 @@ rotateVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayMintedVirtualK
 revokeVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayVirtualKeyRecord>;
 ```
 
+#### `revokeManagedVirtualKey`
+
+Ends a product-managed key for the feature that minted it, which `revokeVirtualKey` refuses. A key that is not product-managed or already gone is left alone, so it is safe to repeat.
+
+```typescript
+revokeManagedVirtualKey(input: GatewayVirtualKeyCommand): Promise<void>;
+```
+
+#### `revokeOrganizationVirtualKeys`
+
+Suspension (ADR-209): every unrevoked key of the organization, product-managed ones too, each through `revokeVirtualKey`'s path. Answers how many this call revoked; a rerun, 0.
+
+```typescript
+revokeOrganizationVirtualKeys(input: GatewayOrganizationVirtualKeysRevokeCommand): Promise<{ revoked: number }>;
+```
+
+#### `revokeVirtualKeysOfUser`
+
+Revokes the live virtual keys in these organizations created by or attributed to this person (ADR-209), each through `revokeVirtualKey`'s path. A rerun answers 0.
+
+```typescript
+revokeVirtualKeysOfUser(input: GatewayUserVirtualKeysRevokeCommand): Promise<{ revoked: number }>;
+```
+
 #### `disableVirtualKey`
 
 ```typescript
@@ -500,7 +574,7 @@ authorizeVirtualKeyScopeSelection(input: { actor: GatewayCaller; organizationId:
 The whole create pre-flight, including the guardrail references. A project credential names its project: a key for exactly that project needs create, not manage.
 
 ```typescript
-authorizeVirtualKeyCreate(input: { actor: GatewayCaller; /** A session's impersonator: no key is minted while one acts as a member. */ impersonatorId?: string | undefined; organizationId: string; scopes: readonly GatewayVirtualKeyScope[]; traceProjectId?: string | null; guardrailAttachments?: unknown; callerProjectId?: string; }): Promise<void>;
+authorizeVirtualKeyCreate(input: { actor: GatewayCaller; /** A session's impersonator: no key is minted while one acts as a member. */ impersonatorId?: string | undefined; organizationId: string; scopes: readonly GatewayVirtualKeyScope[]; traceProjectId?: string | null; guardrailAttachments?: unknown; callerProjectId?: string; /** The key carries its own provider credential, which needs provider manage. */ setsProviderCredential?: boolean; }): Promise<void>;
 ```
 
 #### `authorizeVirtualKeyUpdate`
@@ -508,7 +582,7 @@ authorizeVirtualKeyCreate(input: { actor: GatewayCaller; /** A session's imperso
 The update pre-flight: standing on the key, plus manage on any new scope. Answers the stored key it judged, so a caller that needs it does not read the row a second time.
 
 ```typescript
-authorizeVirtualKeyUpdate(input: { actor: GatewayCaller; organizationId: string; id: string; scopes?: readonly GatewayVirtualKeyScope[]; traceProjectId?: string | null; guardrailAttachments?: unknown; }): Promise<GatewayVirtualKeyRecord>;
+authorizeVirtualKeyUpdate(input: { actor: GatewayCaller; organizationId: string; id: string; scopes?: readonly GatewayVirtualKeyScope[]; traceProjectId?: string | null; guardrailAttachments?: unknown; /** The update sets, replaces or clears the key's own provider credential. */ setsProviderCredential?: boolean; }): Promise<GatewayVirtualKeyRecord>;
 ```
 
 #### `authorizeVirtualKeyOperation`
@@ -641,6 +715,14 @@ What one request type has cost these tenants, in integer nano-USD, over the whol
 sumSpendNanoUsdByRequestType(input: GatewaySpendByRequestTypeQuery): Promise<number>;
 ```
 
+#### `findPiiRedactionSpendDays`
+
+Staff investigation read (ADR-202): every organization's PII redaction model batches per UTC day in `[fromMs, toMs)`, across every ClickHouse server; a server that cannot be read is named in `unreadServers` rather than failing the read.
+
+```typescript
+findPiiRedactionSpendDays(input: { fromMs: number; toMs: number }): Promise<{ days: GatewayPiiRedactionSpendDay[]; unreadServers: number; }>;
+```
+
 #### `listConfirmedSpendByRequestType`
 
 The confirmed rows `sumSpendNanoUsdByRequestType` sums, one page at a time, for a copy that needs each request (ADR-174 decision 17). An empty page where there is no spend source.
@@ -687,6 +769,38 @@ The usage report's figures (ADR-156, section 10).
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<GatewayUsageCount>;
+```
+
+#### `findDailyKeySpend`
+
+Requests in `[since, until)` per project, UTC day, virtual key and provider row. The projects are one organization's, read as one set.
+
+```typescript
+findDailyKeySpend(input: { projectIds: readonly string[]; since: number; until: number; }): Promise<GatewayDailyKeySpend[]>;
+```
+
+#### `findKeyDispatchChains`
+
+Staff investigation reads (ADR-202): each key's dispatch chain as its config bundle resolves it. Ids of another organization's keys, or of no key, are left out.
+
+```typescript
+findKeyDispatchChains(input: { organizationId: string; virtualKeyIds: readonly string[]; }): Promise<GatewayKeyDispatchChain[]>;
+```
+
+#### `findVirtualKeysForProject`
+
+Every key of the organization scoped to, or tracing into, one project, oldest first.
+
+```typescript
+findVirtualKeysForProject(input: { organizationId: string; projectId: string; }): Promise<GatewayProjectKeyRef[]>;
+```
+
+#### `findVirtualKeyOpsFacts`
+
+Staff investigation reads (ADR-202): the keys among these ids in any organization, oldest first. An id no key has is left out.
+
+```typescript
+findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]>;
 ```
 
 #### `getPrincipalSpendSummary`
@@ -831,41 +945,42 @@ type Response = unknown;
 
 |             |                                              |
 | ----------- | -------------------------------------------- |
-| Declared at | `src/transport/gateway-internal.rest.ts:114` |
+| Declared at | `src/transport/gateway-internal.rest.ts:128` |
 | Base URL    | none: each route's path is its address       |
 | Addressing  | literal                                      |
 | Credential  | internal_secret                              |
 
 #### `GET /api/internal/gateway/health` · `gatewayInternalHealth`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:122`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:136`.
 
 Answers at `/api/internal/gateway/health`.
 
 #### `POST /api/internal/gateway/resolve-key` · `gatewayInternalResolveKey`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:129`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:143`.
 
 Answers at `/api/internal/gateway/resolve-key`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:132)
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:326
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:146)
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:359
 ```
 
 #### `POST /api/internal/gateway/codex/refresh` · `gatewayInternalCodexRefresh`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:142`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:156`.
 
 Answers at `/api/internal/gateway/codex/refresh`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:145)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:159)
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:359
 ```
 
 #### `GET /api/internal/gateway/config/:vk_id` · `gatewayInternalConfig`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:152`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:172`.
 
 Answers at `/api/internal/gateway/config/:vk_id`.
 
@@ -874,17 +989,17 @@ Answers at `/api/internal/gateway/config/:vk_id`.
 interface Params {
   vk_id: string;
 }
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:326
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:359
 ```
 
 #### `GET /api/internal/gateway/changes` · `gatewayInternalChanges`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:162`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:186`.
 
 Answers at `/api/internal/gateway/changes`.
 
 ```typescript
-// Query: gatewayInternalChangesQuerySchema, ../contract/src/gateway-internal.schemas.ts:336
+// Query: gatewayInternalChangesQuerySchema, ../contract/src/gateway-internal.schemas.ts:369
 interface Query {
   organization_id?: string;
   since?: string;
@@ -894,22 +1009,22 @@ interface Query {
 
 #### `POST /api/internal/gateway/guardrail/check` · `gatewayInternalGuardrailCheck`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:169`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:193`.
 
 Answers at `/api/internal/gateway/guardrail/check`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:172)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:196)
 ```
 
 #### `GET /api/internal/gateway/budget-bucket-spend` · `gatewayInternalBudgetBucketSpend`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:179`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:203`.
 
 Answers at `/api/internal/gateway/budget-bucket-spend`.
 
 ```typescript
-// Query: gatewayInternalBucketQuerySchema, ../contract/src/gateway-internal.schemas.ts:345
+// Query: gatewayInternalBucketQuerySchema, ../contract/src/gateway-internal.schemas.ts:378
 interface Query {
   budget_id?: string;
   end_user_id?: string;
@@ -918,27 +1033,27 @@ interface Query {
 
 #### `POST /api/internal/gateway/spend-commands` · `gatewayInternalSpendCommands`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:186`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:210`.
 
 Answers at `/api/internal/gateway/spend-commands`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:189)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:213)
 ```
 
 #### `POST /api/internal/gateway/realtime-sessions` · `gatewayInternalReserveRealtimeSession`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:197`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:221`.
 
 Answers at `/api/internal/gateway/realtime-sessions`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:200)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:224)
 ```
 
 #### `PATCH /api/internal/gateway/realtime-sessions/:session_id` · `gatewayInternalPatchRealtimeSession`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:207`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:231`.
 
 Answers at `/api/internal/gateway/realtime-sessions/:session_id`.
 
@@ -947,23 +1062,37 @@ Answers at `/api/internal/gateway/realtime-sessions/:session_id`.
 interface Params {
   session_id: string;
 }
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:214)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:238)
 ```
 
 #### `POST /api/internal/gateway/realtime-sessions/:session_id/usage` · `gatewayInternalReportRealtimeSessionUsage`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:223`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:247`.
 
 Answers at `/api/internal/gateway/realtime-sessions/:session_id/usage`.
 
 ```typescript
 type Params = z.infer<typeof gatewayInternalSessionParamsSchema>; // ../contract/src/gateway-internal.schemas.ts:200
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:230)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:254)
+```
+
+#### `POST /api/internal/gateway/models/:operation` · `gatewayInternalModelsCall`
+
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:264`.
+
+Answers at `/api/internal/gateway/models/:operation`.
+
+```typescript
+// Params: gatewayInternalModelsParamsSchema, ../contract/src/gateway-internal.schemas.ts:244
+interface Params {
+  operation: string;
+}
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:269)
 ```
 
 #### `GET /api/internal/gateway/bootstrap` · `gatewayInternalBootstrap`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:243`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:282`.
 
 Answers at `/api/internal/gateway/bootstrap`.
 
@@ -971,7 +1100,7 @@ Answers at `/api/internal/gateway/bootstrap`.
 
 |             |                                              |
 | ----------- | -------------------------------------------- |
-| Declared at | `src/transport/gateway-platform.rest.ts:319` |
+| Declared at | `src/transport/gateway-platform.rest.ts:304` |
 | Base URL    | `/api/gateway/v1`                            |
 | Addressing  | v1-in-path                                   |
 | Credential  | project                                      |
@@ -980,65 +1109,65 @@ Answers at `/api/internal/gateway/bootstrap`.
 
 List virtual keys
 
-Permission `virtualKeys:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:328`.
+Permission `virtualKeys:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:313`.
 
 Answers at `/api/gateway/v1/virtual-keys`.
 
 ```typescript
-// Query: gatewayVirtualKeyListQuerySchema, ../contract/src/gateway-platform.schemas.ts:221
+// Query: gatewayVirtualKeyListQuerySchema, ../contract/src/gateway-platform.schemas.ts:226
 interface Query {
   cursor?: string;
   limit?: number;
   external_id?: string;
 }
-// Response: z.object({ data: z.array(gatewayVirtualKeyDtoSchema), next_cursor: gatewayNextCursorSchem… (inline, src/transport/gateway-platform.rest.ts:333)
+// Response: z.object({ data: z.array(gatewayVirtualKeyDtoSchema), next_cursor: gatewayNextCursorSchem… (inline, src/transport/gateway-platform.rest.ts:318)
 ```
 
 #### `POST /virtual-keys` · `postApiGatewayV1VirtualKeys`
 
 Create virtual key
 
-Permission `virtualKeys:create`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:360`.
+Permission `virtualKeys:create`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:345`.
 
 Answers at `/api/gateway/v1/virtual-keys`.
 
 ```typescript
-type Body = z.infer<typeof gatewayCreateVirtualKeySchema>; // ../contract/src/gateway-platform.schemas.ts:309
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema, secret: z.string().optional().describ… (inline, src/transport/gateway-platform.rest.ts:368)
+type Body = z.infer<typeof gatewayCreateVirtualKeySchema>; // ../contract/src/gateway-platform.schemas.ts:319
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema, secret: z.string().optional().describ… (inline, src/transport/gateway-platform.rest.ts:354)
 ```
 
 #### `GET /virtual-keys/:id` · `getApiGatewayV1VirtualKeysById`
 
 Get virtual key
 
-Permission `virtualKeys:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:427`.
+Permission `virtualKeys:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:415`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id`.
 
 ```typescript
-// Params: gatewayIdParamsSchema, ../contract/src/gateway-platform.schemas.ts:422
+// Params: gatewayIdParamsSchema, ../contract/src/gateway-platform.schemas.ts:438
 interface Params {
   id: string;
 }
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:431)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:419)
 ```
 
 #### `GET /virtual-keys/:id/spend` · `getApiGatewayV1VirtualKeysByIdSpend`
 
 Read a virtual key's spend
 
-Permission `gatewayUsage:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:444`.
+Permission `gatewayUsage:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:432`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id/spend`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Query: gatewayVkSpendWindowSchema, ../contract/src/gateway-platform.schemas.ts:256
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Query: gatewayVkSpendWindowSchema, ../contract/src/gateway-platform.schemas.ts:261
 interface Query {
   from?: number;
   to?: number;
 }
-// Response: gatewaySpendSummaryDtoSchema, ../contract/src/gateway-platform.schemas.ts:137
+// Response: gatewaySpendSummaryDtoSchema, ../contract/src/gateway-platform.schemas.ts:142
 interface Response {
   virtual_key_id: string;
   spent_usd: string;
@@ -1054,134 +1183,134 @@ interface Response {
 
 Update virtual key
 
-Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:482`.
+Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:470`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-type Body = z.infer<typeof gatewayUpdateVirtualKeySchema>; // ../contract/src/gateway-platform.schemas.ts:328
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:489)
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+type Body = z.infer<typeof gatewayUpdateVirtualKeySchema>; // ../contract/src/gateway-platform.schemas.ts:344
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:477)
 ```
 
 #### `POST /virtual-keys/:id/rotate` · `postApiGatewayV1VirtualKeysByIdRotate`
 
 Rotate virtual key secret
 
-Permission `virtualKeys:rotate`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:528`.
+Permission `virtualKeys:rotate`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:518`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id/rotate`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Body: gatewayRotateVirtualKeyBodySchema, ../contract/src/gateway-platform.schemas.ts:430
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Body: gatewayRotateVirtualKeyBodySchema, ../contract/src/gateway-platform.schemas.ts:446
 type Body = Record<string, unknown>;
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema, secret: z.string() }) (inline, src/transport/gateway-platform.rest.ts:535)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema, secret: z.string() }) (inline, src/transport/gateway-platform.rest.ts:526)
 ```
 
 #### `POST /virtual-keys/:id/disable` · `postApiGatewayV1VirtualKeysByIdDisable`
 
 Disable virtual key
 
-Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:560`.
+Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:551`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id/disable`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Body: gatewayDisableVkSchema, ../contract/src/gateway-platform.schemas.ts:334
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Body: gatewayDisableVkSchema, ../contract/src/gateway-platform.schemas.ts:350
 interface Body {
   reason?: string;
 }
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:567)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:558)
 ```
 
 #### `POST /virtual-keys/:id/enable` · `postApiGatewayV1VirtualKeysByIdEnable`
 
 Enable virtual key
 
-Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:592`.
+Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:583`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id/enable`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Body: gatewayEnableVirtualKeyBodySchema, ../contract/src/gateway-platform.schemas.ts:438
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Body: gatewayEnableVirtualKeyBodySchema, ../contract/src/gateway-platform.schemas.ts:454
 type Body = Record<string, unknown>;
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:599)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:590)
 ```
 
 #### `POST /virtual-keys/:id/revoke` · `postApiGatewayV1VirtualKeysByIdRevoke`
 
 Revoke virtual key
 
-Permission `virtualKeys:delete`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:618`.
+Permission `virtualKeys:delete`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:609`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id/revoke`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Body: gatewayRevokeVirtualKeyBodySchema, ../contract/src/gateway-platform.schemas.ts:446
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Body: gatewayRevokeVirtualKeyBodySchema, ../contract/src/gateway-platform.schemas.ts:462
 type Body = Record<string, unknown>;
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:625)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:616)
 ```
 
 #### `GET /budgets` · `getApiGatewayV1Budgets`
 
 List budgets
 
-Permission `gatewayBudgets:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:646`.
+Permission `gatewayBudgets:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:637`.
 
 Answers at `/api/gateway/v1/budgets`.
 
 ```typescript
-// Query: gatewayBudgetListQuerySchema, ../contract/src/gateway-platform.schemas.ts:237
+// Query: gatewayBudgetListQuerySchema, ../contract/src/gateway-platform.schemas.ts:242
 interface Query {
   cursor?: string;
   limit?: number;
   scope_type?: string;
   external_id?: string;
 }
-// Response: z.object({ data: z.array(gatewayPlatformBudgetDtoSchema), spend_available: z.boolean(), n… (inline, src/transport/gateway-platform.rest.ts:651)
+// Response: z.object({ data: z.array(gatewayPlatformBudgetDtoSchema), spend_available: z.boolean(), n… (inline, src/transport/gateway-platform.rest.ts:642)
 ```
 
 #### `GET /budgets/:id` · `getApiGatewayV1BudgetsById`
 
 Get budget
 
-Permission `gatewayBudgets:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:690`.
+Permission `gatewayBudgets:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:681`.
 
 Answers at `/api/gateway/v1/budgets/:id`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema, spend_available: z.boolean() }) (inline, src/transport/gateway-platform.rest.ts:694)
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema, spend_available: z.boolean() }) (inline, src/transport/gateway-platform.rest.ts:685)
 ```
 
 #### `POST /budgets` · `postApiGatewayV1Budgets`
 
 Create budget
 
-Permission `gatewayBudgets:create`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:710`.
+Permission `gatewayBudgets:create`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:698`.
 
 Answers at `/api/gateway/v1/budgets`.
 
 ```typescript
-type Body = z.infer<typeof gatewayCreateBudgetSchema>; // ../contract/src/gateway-platform.schemas.ts:375
-// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:717)
+type Body = z.infer<typeof gatewayCreateBudgetSchema>; // ../contract/src/gateway-platform.schemas.ts:391
+// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:705)
 ```
 
 #### `PATCH /budgets/:id` · `patchApiGatewayV1BudgetsById`
 
 Update budget
 
-Permission `gatewayBudgets:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:759`.
+Permission `gatewayBudgets:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:745`.
 
 Answers at `/api/gateway/v1/budgets/:id`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Body: gatewayUpdateBudgetSchema, ../contract/src/gateway-platform.schemas.ts:390
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Body: gatewayUpdateBudgetSchema, ../contract/src/gateway-platform.schemas.ts:406
 interface Body {
   name?: string;
   description?: string | null;
@@ -1191,123 +1320,123 @@ interface Body {
   external_id?: string | null;
   metadata?: Record<string, string>;
 }
-// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:766)
+// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:752)
 ```
 
 #### `DELETE /budgets/:id` · `deleteApiGatewayV1BudgetsById`
 
 Archive budget
 
-Permission `gatewayBudgets:delete`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:795`.
+Permission `gatewayBudgets:delete`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:778`.
 
 Answers at `/api/gateway/v1/budgets/:id`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:801)
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:784)
 ```
 
 #### `POST /budgets/:id/reset` · `postApiGatewayV1BudgetsByIdReset`
 
 Reset budget period
 
-Permission `gatewayBudgets:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:818`.
+Permission `gatewayBudgets:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:798`.
 
 Answers at `/api/gateway/v1/budgets/:id/reset`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Query: gatewayResetBudgetQuerySchema, ../contract/src/gateway-platform.schemas.ts:246
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Query: gatewayResetBudgetQuerySchema, ../contract/src/gateway-platform.schemas.ts:251
 interface Query {
   end_user_id?: string;
 }
-// Body: gatewayResetBudgetSchema, ../contract/src/gateway-platform.schemas.ts:343
+// Body: gatewayResetBudgetSchema, ../contract/src/gateway-platform.schemas.ts:359
 interface Body {
   reason?: string;
 }
-// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:826)
+// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:806)
 ```
 
 #### `GET /cache-rules` · `getApiGatewayV1CacheRules`
 
 List cache-control rules
 
-Permission `gatewayCacheRules:view`. Declared at `src/transport/gateway-platform.rest.ts:857`.
+Permission `gatewayCacheRules:view`. Declared at `src/transport/gateway-platform.rest.ts:834`.
 
 Answers at `/api/gateway/v1/cache-rules`.
 
 ```typescript
-// Query: gatewayPageQuerySchema, ../contract/src/gateway-platform.schemas.ts:205
+// Query: gatewayPageQuerySchema, ../contract/src/gateway-platform.schemas.ts:210
 interface Query {
   cursor?: string;
   limit?: number;
 }
-// Response: z.object({ data: z.array(gatewayPlatformCacheRuleDtoSchema), next_cursor: gatewayNextCurs… (inline, src/transport/gateway-platform.rest.ts:861)
+// Response: z.object({ data: z.array(gatewayPlatformCacheRuleDtoSchema), next_cursor: gatewayNextCurs… (inline, src/transport/gateway-platform.rest.ts:838)
 ```
 
 #### `GET /cache-rules/:id` · `getApiGatewayV1CacheRulesById`
 
 Get a cache rule
 
-Permission `gatewayCacheRules:view`. Declared at `src/transport/gateway-platform.rest.ts:889`.
+Permission `gatewayCacheRules:view`. Declared at `src/transport/gateway-platform.rest.ts:866`.
 
 Answers at `/api/gateway/v1/cache-rules/:id`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:892)
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:869)
 ```
 
 #### `POST /cache-rules` · `postApiGatewayV1CacheRules`
 
 Create a cache rule
 
-Permission `gatewayCacheRules:create`. Declared at `src/transport/gateway-platform.rest.ts:904`.
+Permission `gatewayCacheRules:create`. Declared at `src/transport/gateway-platform.rest.ts:881`.
 
 Answers at `/api/gateway/v1/cache-rules`.
 
 ```typescript
-type Body = z.infer<typeof gatewayCreateCacheRuleSchema>; // ../contract/src/gateway-platform.schemas.ts:404
-// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:910)
+type Body = z.infer<typeof gatewayCreateCacheRuleSchema>; // ../contract/src/gateway-platform.schemas.ts:420
+// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:887)
 ```
 
 #### `PATCH /cache-rules/:id` · `patchApiGatewayV1CacheRulesById`
 
 Update a cache rule
 
-Permission `gatewayCacheRules:update`. Declared at `src/transport/gateway-platform.rest.ts:939`.
+Permission `gatewayCacheRules:update`. Declared at `src/transport/gateway-platform.rest.ts:916`.
 
 Answers at `/api/gateway/v1/cache-rules/:id`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-type Body = z.infer<typeof gatewayUpdateCacheRuleSchema>; // ../contract/src/gateway-platform.schemas.ts:418
-// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:946)
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+type Body = z.infer<typeof gatewayUpdateCacheRuleSchema>; // ../contract/src/gateway-platform.schemas.ts:434
+// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:923)
 ```
 
 #### `DELETE /cache-rules/:id` · `deleteApiGatewayV1CacheRulesById`
 
 Archive a cache rule
 
-Permission `gatewayCacheRules:delete`. Declared at `src/transport/gateway-platform.rest.ts:975`.
+Permission `gatewayCacheRules:delete`. Declared at `src/transport/gateway-platform.rest.ts:952`.
 
 Answers at `/api/gateway/v1/cache-rules/:id`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:980)
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:957)
 ```
 
 #### `GET /providers` · `getApiGatewayV1Providers`
 
 List provider bindings
 
-Permission `gatewayProviders:view`. Declared at `src/transport/gateway-platform.rest.ts:1004`.
+Permission `gatewayProviders:view`. Declared at `src/transport/gateway-platform.rest.ts:981`.
 
 Answers at `/api/gateway/v1/providers`.
 
 ```typescript
-// Response: inline, src/transport/gateway-platform.rest.ts:1006
+// Response: inline, src/transport/gateway-platform.rest.ts:983
 type Response = unknown;
 ```
 
@@ -1315,14 +1444,14 @@ type Response = unknown;
 
 Bind a model provider to the gateway
 
-Permission `gatewayProviders:manage`. Declared at `src/transport/gateway-platform.rest.ts:1019`.
+Permission `gatewayProviders:manage`. Declared at `src/transport/gateway-platform.rest.ts:996`.
 
 Answers at `/api/gateway/v1/providers`.
 
 ```typescript
-// Body: gatewayRetiredProviderBindingBodySchema, ../contract/src/gateway-platform.schemas.ts:454
+// Body: gatewayRetiredProviderBindingBodySchema, ../contract/src/gateway-platform.schemas.ts:470
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/gateway-platform.rest.ts:1024
+// Response: inline, src/transport/gateway-platform.rest.ts:1001
 type Response = unknown;
 ```
 
@@ -1330,14 +1459,14 @@ type Response = unknown;
 
 Update provider binding
 
-Permission `gatewayProviders:update`. Declared at `src/transport/gateway-platform.rest.ts:1037`.
+Permission `gatewayProviders:update`. Declared at `src/transport/gateway-platform.rest.ts:1014`.
 
 Answers at `/api/gateway/v1/providers/:id`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-type Body = z.infer<typeof gatewayRetiredProviderBindingBodySchema>; // ../contract/src/gateway-platform.schemas.ts:454
-// Response: inline, src/transport/gateway-platform.rest.ts:1043
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+type Body = z.infer<typeof gatewayRetiredProviderBindingBodySchema>; // ../contract/src/gateway-platform.schemas.ts:470
+// Response: inline, src/transport/gateway-platform.rest.ts:1020
 type Response = unknown;
 ```
 
@@ -1345,13 +1474,13 @@ type Response = unknown;
 
 Disable provider binding
 
-Permission `gatewayProviders:manage`. Declared at `src/transport/gateway-platform.rest.ts:1055`.
+Permission `gatewayProviders:manage`. Declared at `src/transport/gateway-platform.rest.ts:1032`.
 
 Answers at `/api/gateway/v1/providers/:id`.
 
 ```typescript
-type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:422
-// Response: inline, src/transport/gateway-platform.rest.ts:1060
+type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
+// Response: inline, src/transport/gateway-platform.rest.ts:1037
 type Response = unknown;
 ```
 
@@ -1415,6 +1544,120 @@ type Response = z.infer<typeof gatewayEndUserSpendResponseSchema>; // ../contrac
 
 ## tRPC transport
 
+### `gatewayA2aTargets`
+
+Contract `../contract/src/gateway-a2a-target.trpc.ts:20`, router `src/transport/gateway-a2a-target.trpc.ts:12`.
+
+| Procedure                                | Kind     | Gate                                  | Input                   | Output                      |
+| ---------------------------------------- | -------- | ------------------------------------- | ----------------------- | --------------------------- |
+| `gatewayA2aTargets.list`                 | query    | Permission `gatewayA2aTargets:view`   | inline                  | inline                      |
+| `gatewayA2aTargets.create`               | mutation | Permission `gatewayA2aTargets:manage` | inline                  | `gatewayA2aTargetDtoSchema` |
+| `gatewayA2aTargets.update`               | mutation | Permission `gatewayA2aTargets:manage` | inline                  | `gatewayA2aTargetDtoSchema` |
+| `gatewayA2aTargets.setBlocked`           | mutation | Permission `gatewayA2aTargets:manage` | inline                  | `gatewayA2aTargetDtoSchema` |
+| `gatewayA2aTargets.archive`              | mutation | Permission `gatewayA2aTargets:manage` | `targetIdSchema`        | `gatewayA2aTargetDtoSchema` |
+| `gatewayA2aTargets.listForProject`       | query    | Permission `gatewayA2aTargets:view`   | inline                  | inline                      |
+| `gatewayA2aTargets.updateForProject`     | mutation | Permission `gatewayA2aTargets:manage` | inline                  | `gatewayA2aTargetDtoSchema` |
+| `gatewayA2aTargets.setBlockedForProject` | mutation | Permission `gatewayA2aTargets:manage` | inline                  | `gatewayA2aTargetDtoSchema` |
+| `gatewayA2aTargets.archiveForProject`    | mutation | Permission `gatewayA2aTargets:manage` | `projectTargetIdSchema` | `gatewayA2aTargetDtoSchema` |
+
+```typescript
+// gatewayA2aTargets.list
+// Input: inline, ../contract/src/gateway-a2a-target.trpc.ts:22
+interface Input {
+  organizationId: string;
+}
+// Output: gatewayA2aTargetDtoSchema.array() (inline, ../contract/src/gateway-a2a-target.trpc.ts:23)
+
+// gatewayA2aTargets.create
+// Input: inline, ../contract/src/gateway-a2a-target.trpc.ts:26
+interface Input {
+  organizationId: string;
+  projectId: string | null;
+  name: string;
+  agentName: string;
+  cardUrl: string;
+  upstreamUrl: string;
+  upstreamHeaders?: Record<string, string>;
+  allowedVirtualKeyIds?: string[] | null;
+  blocked?: boolean;
+  blockReason?: string | null;
+}
+type Output = z.infer<typeof gatewayA2aTargetDtoSchema>; // ../contract/src/gateway-a2a-target.ts:129
+
+// gatewayA2aTargets.update
+// Input: inline, ../contract/src/gateway-a2a-target.trpc.ts:30
+interface Input {
+  id: string;
+  organizationId: string;
+  agentName?: string;
+  cardUrl?: string;
+  upstreamUrl?: string;
+  upstreamHeaders?: Record<string, string>;
+  allowedVirtualKeyIds?: string[] | null;
+  blocked?: boolean;
+  blockReason?: string | null;
+}
+type Output = z.infer<typeof gatewayA2aTargetDtoSchema>; // ../contract/src/gateway-a2a-target.ts:129
+
+// gatewayA2aTargets.setBlocked
+// Input: inline, ../contract/src/gateway-a2a-target.trpc.ts:34
+interface Input {
+  id: string;
+  organizationId: string;
+  blocked: boolean;
+  blockReason: string | null;
+}
+type Output = z.infer<typeof gatewayA2aTargetDtoSchema>; // ../contract/src/gateway-a2a-target.ts:129
+
+// gatewayA2aTargets.archive
+// Input: targetIdSchema, ../contract/src/gateway-a2a-target.trpc.ts:17
+interface Input {
+  organizationId: string;
+  id: string;
+}
+type Output = z.infer<typeof gatewayA2aTargetDtoSchema>; // ../contract/src/gateway-a2a-target.ts:129
+
+// gatewayA2aTargets.listForProject
+// Input: inline, ../contract/src/gateway-a2a-target.trpc.ts:42
+interface Input {
+  projectId: string;
+}
+// Output: gatewayA2aTargetDtoSchema.array() (inline, ../contract/src/gateway-a2a-target.trpc.ts:43)
+
+// gatewayA2aTargets.updateForProject
+// Input: inline, ../contract/src/gateway-a2a-target.trpc.ts:46
+interface Input {
+  id: string;
+  agentName?: string;
+  cardUrl?: string;
+  upstreamUrl?: string;
+  upstreamHeaders?: Record<string, string>;
+  allowedVirtualKeyIds?: string[] | null;
+  blocked?: boolean;
+  blockReason?: string | null;
+  projectId: string;
+}
+type Output = z.infer<typeof gatewayA2aTargetDtoSchema>; // ../contract/src/gateway-a2a-target.ts:129
+
+// gatewayA2aTargets.setBlockedForProject
+// Input: inline, ../contract/src/gateway-a2a-target.trpc.ts:50
+interface Input {
+  id: string;
+  blocked: boolean;
+  blockReason: string | null;
+  projectId: string;
+}
+type Output = z.infer<typeof gatewayA2aTargetDtoSchema>; // ../contract/src/gateway-a2a-target.ts:129
+
+// gatewayA2aTargets.archiveForProject
+// Input: projectTargetIdSchema, ../contract/src/gateway-a2a-target.trpc.ts:18
+interface Input {
+  projectId: string;
+  id: string;
+}
+type Output = z.infer<typeof gatewayA2aTargetDtoSchema>; // ../contract/src/gateway-a2a-target.ts:129
+```
+
 ### `gatewayBudgets`
 
 Contract `../contract/src/features/budget/gateway-budget.trpc.ts:25`, router `src/transport/gateway-budget.trpc.ts:78`.
@@ -1433,30 +1676,30 @@ Contract `../contract/src/features/budget/gateway-budget.trpc.ts:25`, router `sr
 
 ```typescript
 // gatewayBudgets.list
-// Input: gatewayBudgetApiOrganizationInputSchema, ../contract/src/features/budget/gateway.budget.ts:489
+// Input: gatewayBudgetApiOrganizationInputSchema, ../contract/src/features/budget/gateway.budget.ts:483
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof gatewayBudgetListSchema>; // ../contract/src/gateway.responses.ts:203
+type Output = z.infer<typeof gatewayBudgetListSchema>; // ../contract/src/gateway.responses.ts:205
 
 // gatewayBudgets.listForProject
-// Input: gatewayBudgetApiProjectInputSchema, ../contract/src/features/budget/gateway.budget.ts:497
+// Input: gatewayBudgetApiProjectInputSchema, ../contract/src/features/budget/gateway.budget.ts:491
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof gatewayBudgetListSchema>; // ../contract/src/gateway.responses.ts:203
+type Output = z.infer<typeof gatewayBudgetListSchema>; // ../contract/src/gateway.responses.ts:205
 
 // gatewayBudgets.get
-// Input: gatewayBudgetApiBudgetInputSchema, ../contract/src/features/budget/gateway.budget.ts:508
+// Input: gatewayBudgetApiBudgetInputSchema, ../contract/src/features/budget/gateway.budget.ts:502
 interface Input {
   organizationId: string;
   id: string;
 }
-type Output = z.infer<typeof gatewayBudgetDetailSchema>; // ../contract/src/gateway.responses.ts:229
+type Output = z.infer<typeof gatewayBudgetDetailSchema>; // ../contract/src/gateway.responses.ts:231
 
 // gatewayBudgets.groupTargets
-type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:489
-// Output: gatewayBudgetGroupTargetsSchema, ../contract/src/gateway.responses.ts:241
+type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:483
+// Output: gatewayBudgetGroupTargetsSchema, ../contract/src/gateway.responses.ts:243
 type Output = {
   id: string;
   name: string;
@@ -1464,15 +1707,15 @@ type Output = {
 }[];
 
 // gatewayBudgets.personalBudget
-type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:489
-type Output = z.infer<typeof gatewayPersonalBudgetSchema>; // ../contract/src/gateway.responses.ts:400
+type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:483
+type Output = z.infer<typeof gatewayPersonalBudgetSchema>; // ../contract/src/gateway.responses.ts:402
 
 // gatewayBudgets.create
-type Input = z.infer<typeof gatewayBudgetApiCreateInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:544
-type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:244
+type Input = z.infer<typeof gatewayBudgetApiCreateInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:538
+type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
 
 // gatewayBudgets.update
-// Input: gatewayBudgetApiUpdateInputSchema, ../contract/src/features/budget/gateway.budget.ts:559
+// Input: gatewayBudgetApiUpdateInputSchema, ../contract/src/features/budget/gateway.budget.ts:553
 interface Input {
   organizationId: string;
   id: string;
@@ -1482,21 +1725,21 @@ interface Input {
   onBreach?: "BLOCK" | "WARN";
   timezone?: string | null;
 }
-type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:244
+type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
 
 // gatewayBudgets.archive
-type Input = z.infer<typeof gatewayBudgetApiBudgetInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:508
-type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:244
+type Input = z.infer<typeof gatewayBudgetApiBudgetInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:502
+type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
 
 // gatewayBudgets.reset
-// Input: gatewayBudgetApiResetInputSchema, ../contract/src/features/budget/gateway.budget.ts:571
+// Input: gatewayBudgetApiResetInputSchema, ../contract/src/features/budget/gateway.budget.ts:565
 interface Input {
   organizationId: string;
   id: string;
   endUserId?: string;
   reason?: string;
 }
-type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:244
+type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
 ```
 
 ### `gatewayCacheRules`
@@ -1525,19 +1768,19 @@ interface Input {
   organizationId: string;
   id: string;
 }
-type Output = z.infer<typeof gatewayCacheRuleDtoSchema>; // ../contract/src/gateway.responses.ts:147
+type Output = z.infer<typeof gatewayCacheRuleDtoSchema>; // ../contract/src/gateway.responses.ts:149
 
 // gatewayCacheRules.create
 type Input = z.infer<typeof cacheRuleCreateInputSchema>; // ../contract/src/gateway-cache-rule.trpc.ts:19
-type Output = z.infer<typeof gatewayCacheRuleDtoSchema>; // ../contract/src/gateway.responses.ts:147
+type Output = z.infer<typeof gatewayCacheRuleDtoSchema>; // ../contract/src/gateway.responses.ts:149
 
 // gatewayCacheRules.update
 type Input = z.infer<typeof cacheRuleUpdateInputSchema>; // ../contract/src/gateway-cache-rule.trpc.ts:29
-type Output = z.infer<typeof gatewayCacheRuleDtoSchema>; // ../contract/src/gateway.responses.ts:147
+type Output = z.infer<typeof gatewayCacheRuleDtoSchema>; // ../contract/src/gateway.responses.ts:149
 
 // gatewayCacheRules.archive
 type Input = z.infer<typeof cacheRuleIdSchema>; // ../contract/src/gateway-cache-rule.trpc.ts:17
-type Output = z.infer<typeof gatewayCacheRuleDtoSchema>; // ../contract/src/gateway.responses.ts:147
+type Output = z.infer<typeof gatewayCacheRuleDtoSchema>; // ../contract/src/gateway.responses.ts:149
 ```
 
 ### `gatewayGuardrails`
@@ -1612,7 +1855,7 @@ Contract `../contract/src/features/spend/gateway-spend-event.trpc.ts:30`, router
 ```typescript
 // gatewaySpendEvents.list
 type Input = z.infer<typeof listInputSchema>; // ../contract/src/features/spend/gateway-spend-event.trpc.ts:12
-type Output = z.infer<typeof gatewaySpendEventPageSchema>; // ../contract/src/gateway.responses.ts:304
+type Output = z.infer<typeof gatewaySpendEventPageSchema>; // ../contract/src/gateway.responses.ts:306
 ```
 
 ### `gatewayUsage`
@@ -1632,7 +1875,7 @@ interface Input {
   fromDate: string;
   toDate: string;
 }
-type Output = z.infer<typeof gatewayUsageSummarySchema>; // ../contract/src/gateway.responses.ts:340
+type Output = z.infer<typeof gatewayUsageSummarySchema>; // ../contract/src/gateway.responses.ts:342
 
 // gatewayUsage.summaryForVirtualKey
 // Input: usageSummaryForVirtualKeyInputSchema, ../contract/src/gateway-usage.trpc.ts:21
@@ -1643,7 +1886,7 @@ interface Input {
   toDate: string;
   model?: string;
 }
-type Output = z.infer<typeof gatewayVirtualKeyUsageSummarySchema>; // ../contract/src/gateway.responses.ts:373
+type Output = z.infer<typeof gatewayVirtualKeyUsageSummarySchema>; // ../contract/src/gateway.responses.ts:375
 ```
 
 ### `virtualKeys`
@@ -1677,11 +1920,11 @@ interface Input {
   organizationId: string;
   id: string;
 }
-type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:53
+type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:55
 
 // virtualKeys.spendThisMonth
 type Input = z.infer<typeof virtualKeyApiOrganizationInputSchema>; // ../contract/src/virtual-key.schemas.ts:34
-// Output: virtualKeySpendThisMonthSchema, ../contract/src/gateway.responses.ts:92
+// Output: virtualKeySpendThisMonthSchema, ../contract/src/gateway.responses.ts:94
 type Output = {
   virtualKeyId: string;
   spentUsd: string;
@@ -1707,23 +1950,23 @@ interface Input {
   traceProjectId?: string | null;
   principalUserId?: string | null;
 }
-type Output = z.infer<typeof virtualKeyApplicableBudgetsSchema>; // ../contract/src/gateway.responses.ts:119
+type Output = z.infer<typeof virtualKeyApplicableBudgetsSchema>; // ../contract/src/gateway.responses.ts:121
 
 // virtualKeys.create
 type Input = z.infer<typeof virtualKeyApiCreateInputSchema>; // ../contract/src/virtual-key.schemas.ts:125
-type Output = z.infer<typeof virtualKeyMintedSchema>; // ../contract/src/gateway.responses.ts:66
+type Output = z.infer<typeof virtualKeyMintedSchema>; // ../contract/src/gateway.responses.ts:68
 
 // virtualKeys.update
 type Input = z.infer<typeof virtualKeyApiUpdateInputSchema>; // ../contract/src/virtual-key.schemas.ts:146
-type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:53
+type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:55
 
 // virtualKeys.rotate
 type Input = z.infer<typeof virtualKeyApiKeyInputSchema>; // ../contract/src/virtual-key.schemas.ts:45
-type Output = z.infer<typeof virtualKeyMintedSchema>; // ../contract/src/gateway.responses.ts:66
+type Output = z.infer<typeof virtualKeyMintedSchema>; // ../contract/src/gateway.responses.ts:68
 
 // virtualKeys.revoke
 type Input = z.infer<typeof virtualKeyApiKeyInputSchema>; // ../contract/src/virtual-key.schemas.ts:45
-type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:53
+type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:55
 
 // virtualKeys.disable
 // Input: virtualKeyApiDisableInputSchema, ../contract/src/virtual-key.schemas.ts:56
@@ -1732,11 +1975,11 @@ interface Input {
   id: string;
   reason?: string;
 }
-type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:53
+type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:55
 
 // virtualKeys.enable
 type Input = z.infer<typeof virtualKeyApiKeyInputSchema>; // ../contract/src/virtual-key.schemas.ts:45
-type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:53
+type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:55
 ```
 
 ## Sockets
@@ -1762,12 +2005,15 @@ Declared at `src/eventing/gateway-connect-managed-key.pipeline.ts:63`. Events: `
 
 ### Pipeline `governance_events_processing` (aggregate `governance_subject`)
 
-Declared at `src/eventing/gateway-governance-events.pipeline.ts:34`. Events: `gatewayVkLifecycleEventSchema`, `gatewayBudgetCrossingEventSchema`.
+Declared at `src/eventing/gateway-governance-events.pipeline.ts:54`. Events: `gatewayVkLifecycleEventSchema`, `gatewayBudgetCrossingEventSchema`, `gatewayVkFirstRequestEventSchema`, `gatewayUnbudgetedSpendEventSchema`.
 
-| Kind    | Name                   | Handles | Declared at                                             |
-| ------- | ---------------------- | ------- | ------------------------------------------------------- |
-| command | `recordVkLifecycle`    | –       | `src/eventing/gateway-governance-events.pipeline.ts:39` |
-| command | `recordBudgetCrossing` | –       | `src/eventing/gateway-governance-events.pipeline.ts:40` |
+| Kind            | Name                    | Handles                                                                                         | Declared at                                             |
+| --------------- | ----------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| command         | `recordVkLifecycle`     | –                                                                                               | `src/eventing/gateway-governance-events.pipeline.ts:64` |
+| command         | `recordBudgetCrossing`  | –                                                                                               | `src/eventing/gateway-governance-events.pipeline.ts:65` |
+| command         | `recordVkFirstRequest`  | –                                                                                               | `src/eventing/gateway-governance-events.pipeline.ts:66` |
+| command         | `recordUnbudgetedSpend` | –                                                                                               | `src/eventing/gateway-governance-events.pipeline.ts:67` |
+| process manager | `unbudgetedSpendSweep`  | every 6 h (`UNBUDGETED_SPEND_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/gateway-governance-events.pipeline.ts:68` |
 
 ### Pipeline `gateway_instant_eval_judge_spend` (aggregate `global`)
 
@@ -1795,25 +2041,36 @@ Declared at `src/eventing/gateway-pulled-usage-ledger.pipeline.ts:32`.
 
 ### Pipeline `gateway_realtime_session_maintenance` (aggregate `global`)
 
-Declared at `src/eventing/gateway-realtime-session.pipeline.ts:41`.
+Declared at `src/eventing/gateway-realtime-session.pipeline.ts:61`.
 
-| Kind            | Name                              | Handles                                                                                                                                           | Declared at                                            |
-| --------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| process manager | `gatewayRealtimeSessionReconcile` | every 1 min (`GATEWAY_REALTIME_SESSION_RECONCILE_INTERVAL_MS = realtimeSessionReconciliationConfig.tickIntervalMs`); intents `reconcile` (outbox) | `src/eventing/gateway-realtime-session.pipeline.ts:46` |
+| Kind            | Name                                 | Handles                                                                                                                                           | Declared at                                            |
+| --------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| process manager | `gatewayRealtimeSessionReconcile`    | every 1 min (`GATEWAY_REALTIME_SESSION_RECONCILE_INTERVAL_MS = realtimeSessionReconciliationConfig.tickIntervalMs`); intents `reconcile` (outbox) | `src/eventing/gateway-realtime-session.pipeline.ts:66` |
+| process manager | `gatewayRealtimeSessionErasureSweep` | every 1 h (`GATEWAY_REALTIME_SESSION_ERASURE_SWEEP_INTERVAL_MS = realtimeSessionErasureSweepConfig.tickIntervalMs`); intents `sweep` (outbox)     | `src/eventing/gateway-realtime-session.pipeline.ts:83` |
 
 ### Pipeline `gateway_spend_processing` (aggregate `gateway_request`)
 
-Declared at `src/eventing/gateway-spend.pipeline.ts:103`. Events: `gatewaySpendAdmittedEventSchema`, `gatewaySpendConfirmedEventSchema`, `gatewaySpendFailedEventSchema`, `gatewaySpendSettledEventSchema`.
+Declared at `src/eventing/gateway-spend.pipeline.ts:107`. Events: `gatewaySpendAdmittedEventSchema`, `gatewaySpendConfirmedEventSchema`, `gatewaySpendFailedEventSchema`, `gatewaySpendSettledEventSchema`.
 
 | Kind                       | Name                                                               | Handles                                                                                | Declared at                                  |
 | -------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | -------------------------------------------- |
-| command                    | `admitSpend`                                                       | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:116` |
-| command                    | `confirmSpend`                                                     | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:117` |
-| command                    | `failSpend`                                                        | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:118` |
-| command                    | `settleSpend`                                                      | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:119` |
-| process manager            | `≈ this.options.gatewayDebits.name`                                | ≈ applier `this.options.gatewayDebits.applier`                                         | `src/eventing/gateway-spend.pipeline.ts:121` |
-| process manager            | `spendSettlement`                                                  | every 5 min (`SETTLEMENT_SWEEP_INTERVAL_MS = 5 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/gateway-spend.pipeline.ts:127` |
-| ClickHouse fold projection | `≈ GatewaySpendFoldProjection.create({ store: this.foldStore() })` | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:115` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:120` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:125` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:130` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:135` |
+| process manager            | `≈ this.options.gatewayDebits.name`                                | ≈ applier `this.options.gatewayDebits.applier`                                         | `src/eventing/gateway-spend.pipeline.ts:141` |
+| process manager            | `spendSettlement`                                                  | every 5 min (`SETTLEMENT_SWEEP_INTERVAL_MS = 5 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/gateway-spend.pipeline.ts:147` |
+| ClickHouse fold projection | `≈ GatewaySpendFoldProjection.create({ store: this.foldStore() })` | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:119` |
+
+### Pipeline `gateway_trace_erasure` (aggregate `gateway_trace_erasure`)
+
+Declared at `src/eventing/gateway-trace-erasure.pipeline.ts:161`. Events: `gatewayTraceRowsErasedEventSchema`, `gatewayTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                          |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/gateway-trace-erasure.pipeline.ts:166` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/gateway-trace-erasure.pipeline.ts:167` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/gateway-trace-erasure.pipeline.ts:168` |
 
 ### Tasks
 
@@ -1827,17 +2084,23 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1176`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1177`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1178`          |
-| config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:27` |
-| config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:29` |
-| config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:31` |
-| config | `publicBaseUrl`               | `BASE_HOST`                             | `../contract/src/gateway.config.ts:33` |
-| config | `baseUrl`                     | `LW_GATEWAY_BASE_URL`                   | `../contract/src/gateway.config.ts:35` |
-| config | `publicUrl`                   | `LW_GATEWAY_PUBLIC_URL`                 | `../contract/src/gateway.config.ts:37` |
-| config | `isSaas`                      | `IS_SAAS`                               | `../contract/src/gateway.config.ts:39` |
-| config | `allowLoopbackVoiceProviders` | `VOICE_UNSAFE_ALLOW_LOOPBACK_PROVIDERS` | `../contract/src/gateway.config.ts:41` |
-| config | `foldCacheTtlSeconds`         | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`      | `../contract/src/gateway.config.ts:42` |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1236`          |
+| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1238`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1239`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1240`          |
+| config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:30` |
+| config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:32` |
+| config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:34` |
+| config | `publicBaseUrl`               | `BASE_HOST`                             | `../contract/src/gateway.config.ts:36` |
+| config | `baseUrl`                     | `LW_GATEWAY_BASE_URL`                   | `../contract/src/gateway.config.ts:38` |
+| config | `publicUrl`                   | `LW_GATEWAY_PUBLIC_URL`                 | `../contract/src/gateway.config.ts:40` |
+| config | `isSaas`                      | `IS_SAAS`                               | `../contract/src/gateway.config.ts:42` |
+| config | `nodeEnvironment`             | `NODE_ENV`                              | `../contract/src/gateway.config.ts:44` |
+| config | `allowLoopbackVoiceProviders` | `VOICE_UNSAFE_ALLOW_LOOPBACK_PROVIDERS` | `../contract/src/gateway.config.ts:46` |
+| config | `foldCacheTtlSeconds`         | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`      | `../contract/src/gateway.config.ts:47` |
+| config | `blockLocalHttpCalls`         | `BLOCK_LOCAL_HTTP_CALLS`                | `../contract/src/gateway.config.ts:49` |
+| config | `allowedProxyHosts`           | `ALLOWED_PROXY_HOSTS`                   | `../contract/src/gateway.config.ts:50` |
+| config | `configSealingPublicKey`      | `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY`  | `../contract/src/gateway.config.ts:52` |
+| config | `internalStrict`              | `LW_GATEWAY_INTERNAL_STRICT`            | `../contract/src/gateway.config.ts:54` |
 
 <!-- readme:generated:end -->

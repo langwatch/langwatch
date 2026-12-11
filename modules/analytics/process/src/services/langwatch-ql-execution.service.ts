@@ -12,6 +12,7 @@ import {
   type LangWatchQLRunTelemetry,
   type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+import type { LangWatchQLSlowQueryThresholds } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { createLogger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
 
@@ -33,13 +34,11 @@ import { LangWatchQLFlooredReadService } from "./langwatch-ql-floored-read.servi
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import type { LangWatchQLGranularityResolution } from "./langwatch-ql-time-window.service.ts";
 
-const lwqlDiagnostics = LangWatchQLDiagnosticsService.create();
 const flooredRead = LangWatchQLFlooredReadService.create();
 
 const logger = createLogger("langwatch:analytics:lwql");
 
 type LangWatchQLExecutionDependencies = {
-  readonly database: string;
   readonly views: readonly LangWatchQLViewDefinition[];
   readonly limits: LangWatchQLResultLimits;
   /** The clock the diagnostics ask "has this period finished yet" against. */
@@ -49,10 +48,14 @@ type LangWatchQLExecutionDependencies = {
   readonly extraction: Pick<LangWatchQLExtractionService, "hydrate">;
   /** Counts each answered run; the app's one instance, which counts its doors' refusals too. */
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
+  /** When a run earns the `SLOW_QUERY` note; the shipped thresholds unless a test lowers them. */
+  readonly slowQueryThresholds?: LangWatchQLSlowQueryThresholds;
 };
 
 type LangWatchQLExecutionInput = {
   readonly executor: LangWatchQLExecutorRepository;
+  /** The database this run's route names; where unqualified views resolve. */
+  readonly database: string;
   readonly projects: readonly LangWatchQLCaller[];
   readonly protections: LangWatchQLProtections;
   readonly sql: string;
@@ -69,12 +72,18 @@ type LangWatchQLExecutionInput = {
 };
 
 export class LangWatchQLExecutionService {
-  /** Builds the runner over the deployment's database, views, limits and clocks. */
+  /** Builds the runner over views, limits, clocks and services; the database comes per run. */
   static create(deps: LangWatchQLExecutionDependencies): LangWatchQLExecutionService {
     return new LangWatchQLExecutionService(deps);
   }
 
-  private constructor(private readonly deps: LangWatchQLExecutionDependencies) {}
+  private readonly diagnostics: LangWatchQLDiagnosticsService;
+
+  private constructor(private readonly deps: LangWatchQLExecutionDependencies) {
+    this.diagnostics = LangWatchQLDiagnosticsService.create(
+      deps.slowQueryThresholds ? { slowQueryThresholds: deps.slowQueryThresholds } : {},
+    );
+  }
 
   /**
    * Runs a statement that passed every gate as the restricted identity, and
@@ -87,16 +96,19 @@ export class LangWatchQLExecutionService {
     telemetry,
     ...run
   }: LangWatchQLExecutionInput): Promise<LangWatchQLQueryResult> {
-    const { database, views } = this.deps;
-    const { validation, granularity, memberWindows } = run;
+    const { views } = this.deps;
+    const { database, validation, granularity, memberWindows } = run;
     const execution = await this.runRestricted({ ...run, projects });
     const hydrationStartedMs = this.deps.stopwatch();
+    // A widget's eval results are kept under the widget; any other query's under itself.
+    const widgetId = telemetry?.widgetId;
     const answer = await this.deps.extraction.hydrate({
       projects: hydratableProjects({ projects, memberWindows }),
       protections,
       validation,
       execution,
       ...(signal ? { signal } : {}),
+      ...(widgetId === undefined ? {} : { source: { kind: "dashboard" as const, id: widgetId } }),
     });
     // The database's own time plus what hydration spent reading and judging: a judged query
     // that took three seconds must not report the sixty milliseconds ClickHouse saw of it.
@@ -106,7 +118,7 @@ export class LangWatchQLExecutionService {
     // The facts the walk recorded, plus what actually came back. Both halves
     // are needed and neither is re-derived: a rule about the query's shape
     // reads `validation`, a rule about the answer reads the rows.
-    const diagnostics = lwqlDiagnostics.diagnose({
+    const diagnostics = this.diagnostics.diagnose({
       validation,
       database,
       views,
@@ -114,6 +126,9 @@ export class LangWatchQLExecutionService {
       rows: answer.rows,
       now: this.deps.now(),
       ...(answer.appFunctions ? { appFunctions: answer.appFunctions } : {}),
+      // The database's own time: the 60 s refusal the note warns of counts only that, and the
+      // read is what its fixes change. Judging time is not the read's.
+      statistics: { ...execution.statistics, rowsReturned: answer.rows.length },
     });
 
     const outcome = this.deps.runTelemetry.recordAnswered({
@@ -159,6 +174,7 @@ export class LangWatchQLExecutionService {
   /** The statement as the database runs it, refused when its rows outgrow `maxResultBytes`. */
   private async runRestricted({
     executor,
+    database,
     projects,
     sql,
     validation,
@@ -170,7 +186,7 @@ export class LangWatchQLExecutionService {
     LangWatchQLExecutionInput,
     "protections" | "signal" | "telemetry"
   >): Promise<LangWatchQLExecutionResult> {
-    const { database, views, limits } = this.deps;
+    const { views, limits } = this.deps;
     // The resolved record plus the step this run was bucketed at, when the
     // statement declares the parameter. Built unconditionally and omitted when
     // empty, so an unparameterised query keeps the request shape it had.

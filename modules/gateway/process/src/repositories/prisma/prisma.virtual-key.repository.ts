@@ -1,12 +1,18 @@
-import type { GatewayVirtualKeyRecord, GatewayVirtualKeyScope } from "@langwatch/gateway-contract";
+import type {
+  GatewayVirtualKeyRecord,
+  GatewayVirtualKeyScope,
+  VirtualKeyProviderCredentialKeys,
+  VirtualKeyProviderCredentialSummary,
+  VirtualKeyPurpose,
+} from "@langwatch/gateway-contract";
 import { identityPatchData } from "@langwatch/gateway-contract";
-import { skipTenantCheck } from "@langwatch/prisma-client";
 /**
  * Data-access for VirtualKey. Post-collapse: organization-scoped + reachable
  * from N (scopeType, scopeId) VirtualKeyScope entries. dbMultiTenancyProtection
  * enforces every where-clause carries organizationId, an id, a secret, or scopes.
  */
-import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
+import { skipTenantCheck } from "@langwatch/prisma-client";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
 import { z } from "zod";
 
@@ -15,10 +21,19 @@ import {
   GatewayVirtualKeyRepository,
   type CreateGatewayVirtualKeyInput,
   type GatewayLicensedKey,
+  type GatewayRecentlyUsedKey,
+  type GatewayVirtualKeyOpsRow,
   type SetGatewayVirtualKeyDisabledInput,
   type UpdateGatewayVirtualKeyInput,
 } from "../../repositories/gateway-virtual-key.repository.ts";
 import { keysetAfter } from "../../rules/gateway-wire-pagination.rules.ts";
+import {
+  type ProviderCredentialCipher,
+  toProviderCredentialSummary,
+  hasStoredProviderCredential,
+  sealProviderCredential,
+  decodeProviderCredential,
+} from "../../rules/virtual-key-provider-credential.rules.ts";
 import type { GatewayPersistenceTransaction } from "../gateway-transaction.repository.ts";
 
 /**
@@ -32,11 +47,18 @@ type CreateVirtualKeyData = CreateGatewayVirtualKeyInput;
 type SetVirtualKeyDisabledData = SetGatewayVirtualKeyDisabledInput;
 
 export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyRepository {
-  static create(database: PrismaClient): PrismaGatewayVirtualKeyRepository {
-    return new PrismaGatewayVirtualKeyRepository(database);
+  /** Without a cipher the repository refuses to store a provider credential and opens none. */
+  static create(
+    database: PrismaClient,
+    cipher?: ProviderCredentialCipher,
+  ): PrismaGatewayVirtualKeyRepository {
+    return new PrismaGatewayVirtualKeyRepository(database, cipher);
   }
 
-  constructor(private readonly prisma: PrismaClient) {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly cipher?: ProviderCredentialCipher,
+  ) {
     super();
   }
 
@@ -170,6 +192,72 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     );
   }
 
+  async findByIdsInOrganization(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<VirtualKeyWithScopes[]> {
+    if (input.ids.length === 0) return [];
+    return toVirtualKeyRecordsFrom(
+      this.client().virtualKey.findMany({
+        where: { organizationId: input.organizationId, id: { in: [...input.ids] } },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: { select: gatewayRoutingPolicySelect },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+    );
+  }
+
+  async findRefsForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]> {
+    const rows = await this.client().virtualKey.findMany({
+      where: {
+        organizationId: input.organizationId,
+        OR: [
+          { traceProjectId: input.projectId },
+          { scopes: { some: { scopeType: "PROJECT", scopeId: input.projectId } } },
+        ],
+      },
+      select: { id: true, createdAt: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map((row) => ({ id: row.id, createdAt: fromDate(row.createdAt) }));
+  }
+
+  async findOpsRowsByIds(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsRow[]> {
+    if (input.ids.length === 0) return [];
+    const rows = await this.client().virtualKey.findMany({
+      where: { id: { in: [...input.ids] } },
+      select: {
+        id: true,
+        organizationId: true,
+        name: true,
+        status: true,
+        purpose: true,
+        createdAt: true,
+        revokedAt: true,
+        disabledAt: true,
+        principalUserId: true,
+        traceProjectId: true,
+        scopes: { select: { scopeType: true, scopeId: true } },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map((row) => ({
+      ...row,
+      createdAt: fromDate(row.createdAt),
+      revokedAt: row.revokedAt ? fromDate(row.revokedAt) : null,
+      disabledAt: row.disabledAt ? fromDate(row.disabledAt) : null,
+      scopes: row.scopes.toSorted(
+        (a, b) => a.scopeType.localeCompare(b.scopeType) || a.scopeId.localeCompare(b.scopeId),
+      ),
+    }));
+  }
+
   async findAllInOrganization(
     organizationId: string,
     tx?: GatewayPersistenceTransaction,
@@ -184,6 +272,46 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           routingPolicy: {
             select: gatewayRoutingPolicySelect,
           },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    );
+  }
+
+  async findUnrevokedInOrganization(organizationId: string): Promise<VirtualKeyWithScopes[]> {
+    return toVirtualKeyRecordsFrom(
+      this.client().virtualKey.findMany({
+        where: { organizationId, revokedAt: null },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: { select: gatewayRoutingPolicySelect },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    );
+  }
+
+  async findUnrevokedOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+  }): Promise<VirtualKeyWithScopes[]> {
+    return toVirtualKeyRecordsFrom(
+      this.client().virtualKey.findMany({
+        where: {
+          organizationId: { in: [...input.organizationIds] },
+          revokedAt: null,
+          purpose: "USER",
+          OR: [
+            { createdById: input.userId },
+            { principalUserId: input.userId },
+            { lineageUserId: input.userId },
+          ],
+        },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: { select: gatewayRoutingPolicySelect },
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -214,6 +342,26 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
         orderBy: { createdAt: "desc" },
       }),
     );
+  }
+
+  async findLiveUsedSince(input: {
+    purpose: VirtualKeyPurpose;
+    since: Instant;
+  }): Promise<GatewayRecentlyUsedKey[]> {
+    const rows = await this.client().$queryRaw<unknown[]>`
+      SELECT "id", "organizationId", "name", "principalUserId", "traceProjectId"
+        FROM "VirtualKey"
+       WHERE "purpose" = ${input.purpose}::"VirtualKeyPurpose"
+         AND "status" = 'ACTIVE'
+         AND "revokedAt" IS NULL
+         AND "lastUsedAt" >= ${toDate(input.since)}
+       ORDER BY "id"
+      ${skipTenantCheck({
+        // The 6-hourly unbudgeted-spend sweep spans every organization; it reads no secret column.
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return recentlyUsedKeyRowsSchema.parse(rows);
   }
 
   /**
@@ -262,6 +410,8 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           displayPrefix: data.displayPrefix,
           principalUserId: data.principalUserId ?? null,
           mintedAsPersonal: (data.principalUserId ?? null) !== null,
+          lineageUserId: data.lineageUserId ?? null,
+          lineageApiKeyId: data.lineageApiKeyId ?? null,
           traceProjectId: data.traceProjectId ?? null,
           expiresAt: data.expiresAt ? toDate(data.expiresAt) : null,
           config: jsonInput(data.config),
@@ -271,6 +421,9 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           routingPolicyId: data.routingPolicyId ?? null,
           ...(data.routingMode ? { routingMode: data.routingMode } : {}),
           purpose: data.purpose ?? "USER",
+          ...(data.providerCredential
+            ? { providerCredential: this.sealed(data.providerCredential) }
+            : {}),
           revision: 1n,
           scopes: {
             create: data.scopes.map((s) => ({
@@ -312,6 +465,14 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
             : {}),
           traceProjectId: input.traceProjectId,
           routingMode: input.routingMode,
+          ...(input.providerCredential === undefined
+            ? {}
+            : {
+                providerCredential:
+                  input.providerCredential === null
+                    ? Prisma.DbNull
+                    : this.sealed(input.providerCredential),
+              }),
           revision: { increment: 1n },
         },
         // The same projection every other read materialises. Without the two
@@ -362,6 +523,26 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
         SKIP_TENANT_CHECK: true,
       })}
     `;
+  }
+
+  async findProviderCredentialKeys(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<VirtualKeyProviderCredentialKeys | null> {
+    const row = await this.client().virtualKey.findFirst({
+      where: { id: input.id, organizationId: input.organizationId },
+      select: { providerCredential: true },
+    });
+    return row
+      ? decodeProviderCredential({ raw: row.providerCredential, cipher: this.cipher })
+      : null;
+  }
+
+  private sealed(keys: VirtualKeyProviderCredentialKeys): Prisma.InputJsonValue {
+    if (!this.cipher) throw new ProviderCredentialCipherMissingError();
+    return jsonInput(
+      sealProviderCredential({ keys, cipher: this.cipher, updatedAt: nowInstant().toString() }),
+    );
   }
 
   async findRoutingPolicyOwner({
@@ -455,6 +636,53 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           revokedById,
           previousHashedSecret: null,
           previousSecretValidUntil: null,
+          providerCredential: Prisma.DbNull,
+          revision: { increment: 1n },
+        },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: {
+            select: gatewayRoutingPolicySelect,
+          },
+        },
+      }),
+    );
+  }
+
+  async clearProviderCredential(
+    { id, organizationId }: { id: string; organizationId: string },
+    tx?: Prisma.TransactionClient,
+  ): Promise<VirtualKeyWithScopes> {
+    return toVirtualKeyRecordOf(
+      this.client(tx).virtualKey.update({
+        where: { id, organizationId },
+        data: { providerCredential: Prisma.DbNull },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: {
+            select: gatewayRoutingPolicySelect,
+          },
+        },
+      }),
+    );
+  }
+
+  async reactivateManaged(
+    { id, organizationId }: { id: string; organizationId: string },
+    tx?: Prisma.TransactionClient,
+  ): Promise<VirtualKeyWithScopes> {
+    const client = this.client(tx);
+    return toVirtualKeyRecordOf(
+      client.virtualKey.update({
+        where: { id, organizationId, purpose: "LANGWATCH_MODELS" },
+        data: {
+          status: "ACTIVE",
+          revokedAt: null,
+          revokedById: null,
+          disabledAt: null,
+          disabledReason: null,
           revision: { increment: 1n },
         },
         include: {
@@ -612,10 +840,17 @@ type StoredKeyMoments = {
   lastUsedAt: Date | null;
 };
 
+/** A stored row's moments and credential summary: the sealed credential never leaves here. */
+type MappedKey<Row> = Omit<Row, keyof StoredKeyMoments | "providerCredential"> &
+  KeyMoments & {
+    providerCredential: VirtualKeyProviderCredentialSummary | null;
+    hasProviderCredential: boolean;
+  };
+
 /** A read that hands back one key, or none, mapped onto instants. */
 async function toVirtualKeyRecordFrom<Row extends StoredKeyMoments>(
   query: PromiseLike<Row | null>,
-): Promise<(Omit<Row, keyof StoredKeyMoments> & KeyMoments) | null> {
+): Promise<MappedKey<Row> | null> {
   const row = await query;
 
   return row ? toVirtualKeyRecord(row) : null;
@@ -624,23 +859,24 @@ async function toVirtualKeyRecordFrom<Row extends StoredKeyMoments>(
 /** A write that hands back the one key it touched, mapped onto instants. */
 async function toVirtualKeyRecordOf<Row extends StoredKeyMoments>(
   query: PromiseLike<Row>,
-): Promise<Omit<Row, keyof StoredKeyMoments> & KeyMoments> {
+): Promise<MappedKey<Row>> {
   return toVirtualKeyRecord(await query);
 }
 
 /** A read that hands back many keys, mapped onto instants. */
 async function toVirtualKeyRecordsFrom<Row extends StoredKeyMoments>(
   query: PromiseLike<Row[]>,
-): Promise<(Omit<Row, keyof StoredKeyMoments> & KeyMoments)[]> {
+): Promise<MappedKey<Row>[]> {
   return (await query).map(toVirtualKeyRecord);
 }
 
 /** The one place a stored key's Dates become instants. */
-function toVirtualKeyRecord<Row extends StoredKeyMoments>(
-  row: Row,
-): Omit<Row, keyof StoredKeyMoments> & KeyMoments {
+function toVirtualKeyRecord<Row extends StoredKeyMoments>(row: Row): MappedKey<Row> {
+  const { providerCredential, ...rest } = row as Row & { providerCredential?: unknown };
   return {
-    ...row,
+    ...(rest as Omit<Row, keyof StoredKeyMoments | "providerCredential">),
+    providerCredential: toProviderCredentialSummary(providerCredential),
+    hasProviderCredential: hasStoredProviderCredential(providerCredential),
     disabledAt: row.disabledAt ? fromDate(row.disabledAt) : null,
     expiresAt: row.expiresAt ? fromDate(row.expiresAt) : null,
     previousSecretValidUntil: row.previousSecretValidUntil
@@ -650,9 +886,27 @@ function toVirtualKeyRecord<Row extends StoredKeyMoments>(
     createdAt: fromDate(row.createdAt),
     updatedAt: fromDate(row.updatedAt),
     lastUsedAt: row.lastUsedAt ? fromDate(row.lastUsedAt) : null,
-  };
+  } as MappedKey<Row>;
 }
+
+const recentlyUsedKeyRowsSchema = z.array(
+  z.object({
+    id: z.string(),
+    organizationId: z.string(),
+    name: z.string(),
+    principalUserId: z.string().nullable(),
+    traceProjectId: z.string().nullable(),
+  }),
+);
 
 function jsonInput(value: unknown): Prisma.InputJsonValue {
   return z.json().parse(value) as Prisma.InputJsonValue;
+}
+
+/** Thrown when a credential is written through a repository built without a cipher. */
+export class ProviderCredentialCipherMissingError extends Error {
+  constructor() {
+    super("A virtual key's provider credential cannot be stored without the credentials cipher");
+    this.name = "ProviderCredentialCipherMissingError";
+  }
 }

@@ -39,6 +39,10 @@ manager:
   port: 8080
   maxWorkers: 20
   workerIdleMs: 600000 # 10 min — idle workers are reaped
+  # Workers older than this are retired between turns (never mid-turn) and the
+  # next turn spawns a fresh one with a fresh session key. Keep it below the
+  # 6h session key lifetime.
+  workerMaxAgeMs: 18000000 # 5h
   # How long to wait for a freshly-spawned worker to report ready before
   # aborting the spawn. Under gVisor (runsc), process/syscall startup is
   # materially slower than runc: a cold worker boot on the dev gVisor node
@@ -68,9 +72,14 @@ service:
 # langwatch-app:
 #   kubectl create secret generic langwatch-langyagent-auth \
 #     --from-literal=LANGY_INTERNAL_SECRET=$(openssl rand -hex 32)
+#
+# internalSecretPreviousKey: key in the same Secret holding the previous value
+# while the secret rotates. The agent accepts both; empty accepts only the
+# current one.
 secrets:
   existingSecretName: langwatch-langyagent-auth
   internalSecretKey: LANGY_INTERNAL_SECRET
+  internalSecretPreviousKey: ""
 
 # Mirror lane (ADR-061) — a secondary exporter for the turn's gen_ai trace
 # data: the manager ALSO posts a copy of each Langy turn's traces into a

@@ -78,4 +78,49 @@ export const projectProcessModule: PublishedProcessModule<"project", ProjectApi>
           return { ...report, dryRun };
         },
       }),
+      // `/dashboards` became a top-level address (ADR-002 in modules/dashboard). No release
+      // since slugs gained their id suffix can mint it; the step waits for old writers as every
+      // step does.
+      defineMigrationStep({
+        id: "project:reslug-reserved-dashboards",
+        kind: "data",
+        mode: "background",
+        needsOldWritersGone: true,
+        description:
+          "Gives a project whose address is exactly /dashboards the usual name-and-id address instead.",
+        run: async ({ dryRun, signal }) => {
+          const report = await app.reslugReservedProjects({ dryRun, signal });
+          return { ...report, dryRun };
+        },
+      }),
+      // An old image rotates the key column alone; run once none serves, so no stale digest stays.
+      defineMigrationStep({
+        id: "project:hash-legacy-api-keys",
+        kind: "data",
+        mode: "background",
+        needsOldWritersGone: true,
+        description:
+          "Stores the SHA-256 digest of every live legacy project key, the value the key is looked up by, and clears digests of revoked keys.",
+        run: async ({ checkpoint, dryRun, signal }) => {
+          const resumed = checkpoint.resumeFrom?.afterProjectId;
+          const count = (key: "hashed" | "cleared" | "wouldHash" | "wouldClear"): number => {
+            const counted = checkpoint.resumeFrom?.[key];
+            return typeof counted === "number" ? counted : 0;
+          };
+          const report = await app.hashLegacyApiKeys({
+            dryRun,
+            signal,
+            afterProjectId: typeof resumed === "string" ? resumed : null,
+            countedBefore: {
+              hashed: count("hashed"),
+              cleared: count("cleared"),
+              wouldHash: count("wouldHash"),
+              wouldClear: count("wouldClear"),
+            },
+            onPageDone: ({ afterProjectId, report: page }) =>
+              checkpoint.save({ report: { afterProjectId, ...page } }),
+          });
+          return { ...report, dryRun };
+        },
+      }),
     ]);

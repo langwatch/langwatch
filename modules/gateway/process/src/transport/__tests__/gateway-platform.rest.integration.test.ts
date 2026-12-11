@@ -59,6 +59,10 @@ const callerOf: Pick<GatewayApi, "actorForCredential" | "getVirtualKeyCaller"> =
     actor: caller,
     actorUserId: caller.kind === "project" ? `svc_${caller.projectId}` : (caller.userId ?? "svc"),
     projectId: PROJECT_ID,
+    requestedBy: {
+      apiKeyId: caller.kind === "apiKey" ? caller.apiKeyId : null,
+      userId: caller.kind === "project" ? null : caller.userId,
+    },
   }),
 };
 
@@ -293,6 +297,7 @@ const IDEMPOTENCY_KEY = "idem_key_1234567890";
 
 const virtualKeyDto: GatewayVirtualKeySnakeDto = {
   id: "vk_1",
+  provider_credential: null,
   organization_id: ORGANIZATION_ID,
   name: "k",
   description: null,

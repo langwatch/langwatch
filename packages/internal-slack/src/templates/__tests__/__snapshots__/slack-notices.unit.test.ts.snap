@@ -196,6 +196,76 @@ No such price",
 }
 `;
 
+exports[`given the Slack notice registry > when duplicate-active-subscriptions / an ops… is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ More than one active subscription",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Organization*
+Acme Robotics",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Admin*
+morgan@acme.example",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Plan*
+Growth",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Subscription 1*
+\`subscription_2nVvAcmeNew\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Subscription 2*
+\`subscription_2nVvAcmeOld\`",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "duplicate-active-subscriptions_0",
+          "style": "primary",
+          "text": {
+            "text": "Open org in admin",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/cloud/subscriptions?q=organization_acme",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ More than one active subscription · Organization: Acme Robotics · Admin: morgan@acme.example · Plan: Growth · Subscription 1: subscription_2nVvAcmeNew · Subscription 2: subscription_2nVvAcmeOld",
+}
+`;
+
 exports[`given the Slack notice registry > when license-purchase / an annual licence is rendered > matches its stored rendering 1`] = `
 {
   "blocks": [
@@ -243,255 +313,6 @@ $12,500.00",
     },
   ],
   "text": "🎉 New license purchase · Buyer: morgan@acme.example · Plan: ENTERPRISE · Seats: 25 · Amount: $12,500.00",
-}
-`;
-
-exports[`given the Slack notice registry > when new-organization / from a campaign is rendered > matches its stored rendering 1`] = `
-{
-  "blocks": [
-    {
-      "actions": [
-        {
-          "action_id": "new-organization_0",
-          "text": {
-            "text": "User in ops",
-            "type": "plain_text",
-          },
-          "type": "button",
-          "url": "https://app.langwatch.ai/ops/users?q=user_morgan",
-        },
-        {
-          "action_id": "new-organization_1",
-          "style": "primary",
-          "text": {
-            "text": "Organisation in ops",
-            "type": "plain_text",
-          },
-          "type": "button",
-          "url": "https://app.langwatch.ai/ops/organizations?q=organization_acme",
-        },
-      ],
-      "body": {
-        "text": "Campaign launch-week · +31 20 555 0100",
-        "type": "mrkdwn",
-      },
-      "subtitle": {
-        "text": "Morgan Ellis · morgan.ellis@acme.example",
-        "type": "mrkdwn",
-      },
-      "title": {
-        "text": "🏢 Acme Robotics · new organisation",
-        "type": "mrkdwn",
-      },
-      "type": "card",
-    },
-    {
-      "elements": [
-        {
-          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
-          "type": "mrkdwn",
-        },
-      ],
-      "type": "context",
-    },
-  ],
-  "text": "🏢 Acme Robotics · new organisation · Morgan Ellis · morgan.ellis@acme.example · Campaign launch-week · +31 20 555 0100",
-}
-`;
-
-exports[`given the Slack notice registry > when new-organization / with only an email is rendered > matches its stored rendering 1`] = `
-{
-  "blocks": [
-    {
-      "actions": [
-        {
-          "action_id": "new-organization_0",
-          "text": {
-            "text": "User in ops",
-            "type": "plain_text",
-          },
-          "type": "button",
-          "url": "https://app.langwatch.ai/ops/users?q=user_morgan",
-        },
-        {
-          "action_id": "new-organization_1",
-          "style": "primary",
-          "text": {
-            "text": "Organisation in ops",
-            "type": "plain_text",
-          },
-          "type": "button",
-          "url": "https://app.langwatch.ai/ops/organizations?q=organization_acme",
-        },
-      ],
-      "subtitle": {
-        "text": "morgan.ellis@acme.example",
-        "type": "mrkdwn",
-      },
-      "title": {
-        "text": "🏢 An organisation · new organisation",
-        "type": "mrkdwn",
-      },
-      "type": "card",
-    },
-    {
-      "elements": [
-        {
-          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
-          "type": "mrkdwn",
-        },
-      ],
-      "type": "context",
-    },
-  ],
-  "text": "🏢 An organisation · new organisation · morgan.ellis@acme.example",
-}
-`;
-
-exports[`given the Slack notice registry > when new-user / joined by invitation is rendered > matches its stored rendering 1`] = `
-{
-  "blocks": [
-    {
-      "actions": [
-        {
-          "action_id": "new-user_0",
-          "text": {
-            "text": "User in ops",
-            "type": "plain_text",
-          },
-          "type": "button",
-          "url": "https://app.langwatch.ai/ops/users?q=user_riley",
-        },
-        {
-          "action_id": "new-user_1",
-          "style": "primary",
-          "text": {
-            "text": "Organisation in ops",
-            "type": "plain_text",
-          },
-          "type": "button",
-          "url": "https://app.langwatch.ai/ops/organizations?q=organization_acme",
-        },
-      ],
-      "subtitle": {
-        "text": "riley.chen@acme.example · via invitation",
-        "type": "mrkdwn",
-      },
-      "title": {
-        "text": "👋 Riley Chen joined Acme Robotics",
-        "type": "mrkdwn",
-      },
-      "type": "card",
-    },
-    {
-      "elements": [
-        {
-          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
-          "type": "mrkdwn",
-        },
-      ],
-      "type": "context",
-    },
-  ],
-  "text": "👋 Riley Chen joined Acme Robotics · riley.chen@acme.example · via invitation",
-}
-`;
-
-exports[`given the Slack notice registry > when new-user / joined through SSO is rendered > matches its stored rendering 1`] = `
-{
-  "blocks": [
-    {
-      "actions": [
-        {
-          "action_id": "new-user_0",
-          "text": {
-            "text": "User in ops",
-            "type": "plain_text",
-          },
-          "type": "button",
-          "url": "https://app.langwatch.ai/ops/users?q=user_riley",
-        },
-        {
-          "action_id": "new-user_1",
-          "style": "primary",
-          "text": {
-            "text": "Organisation in ops",
-            "type": "plain_text",
-          },
-          "type": "button",
-          "url": "https://app.langwatch.ai/ops/organizations?q=organization_acme",
-        },
-      ],
-      "subtitle": {
-        "text": "riley.chen@acme.example · via SSO (Okta)",
-        "type": "mrkdwn",
-      },
-      "title": {
-        "text": "👋 Riley Chen joined Acme Robotics",
-        "type": "mrkdwn",
-      },
-      "type": "card",
-    },
-    {
-      "elements": [
-        {
-          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
-          "type": "mrkdwn",
-        },
-      ],
-      "type": "context",
-    },
-  ],
-  "text": "👋 Riley Chen joined Acme Robotics · riley.chen@acme.example · via SSO (Okta)",
-}
-`;
-
-exports[`given the Slack notice registry > when new-user / with only an id is rendered > matches its stored rendering 1`] = `
-{
-  "blocks": [
-    {
-      "actions": [
-        {
-          "action_id": "new-user_0",
-          "text": {
-            "text": "User in ops",
-            "type": "plain_text",
-          },
-          "type": "button",
-          "url": "https://app.langwatch.ai/ops/users?q=user_riley",
-        },
-        {
-          "action_id": "new-user_1",
-          "style": "primary",
-          "text": {
-            "text": "Organisation in ops",
-            "type": "plain_text",
-          },
-          "type": "button",
-          "url": "https://app.langwatch.ai/ops/organizations?q=organization_acme",
-        },
-      ],
-      "subtitle": {
-        "text": "via SCIM",
-        "type": "mrkdwn",
-      },
-      "title": {
-        "text": "👋 Somebody joined an organisation",
-        "type": "mrkdwn",
-      },
-      "type": "card",
-    },
-    {
-      "elements": [
-        {
-          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
-          "type": "mrkdwn",
-        },
-      ],
-      "type": "context",
-    },
-  ],
-  "text": "👋 Somebody joined an organisation · via SCIM",
 }
 `;
 
@@ -973,6 +794,297 @@ unknown",
     },
   ],
   "text": "🌱 A self-hosted install grew past a team · Company: Unknown · Release: unknown · Users: - · Traces, last 28 days: - · Instance: instance_7c1f0e",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-card / allowed, then held for a… is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "⚠️ *Held* · jordan.mvx@acme.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "text": "Email · acme52116 · fake pattern ×37",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-card_0",
+          "style": "primary",
+          "text": {
+            "text": "Accept",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users?q=user_jordan&review=accept",
+        },
+        {
+          "action_id": "sign-up-card_1",
+          "text": {
+            "text": "Switch off",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/suspensions?suspend=user_jordan",
+        },
+      ],
+      "type": "actions",
+    },
+  ],
+  "colour": "#ECB22E",
+  "text": "⚠️ Held · jordan.mvx@acme.example · Email · acme52116 · fake pattern ×37",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-card / banned domain, at two do… is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "⛔ *Refused* · sam@acme-banned.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "text": "Email, Google · Banned domain · No account",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#E01E5A",
+  "text": "⛔ Refused · sam@acme-banned.example · Email, Google · Banned domain · No account",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-card / gmail alias tries is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "✅ *Allowed* · riley.chen@mailbox.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "text": "Email · No warning signs · 2 alias tries",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-card_0",
+          "text": {
+            "text": "Ops",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users?q=user_riley",
+        },
+      ],
+      "type": "actions",
+    },
+  ],
+  "colour": "#2EB67D",
+  "text": "✅ Allowed · riley.chen@mailbox.example · Email · No warning signs · 2 alias tries",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-card / google, all fine, then a… is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "✅ *Allowed* · noor.haddad@acme.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "text": "Google · No warning signs · Haddad Labs",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-card_0",
+          "text": {
+            "text": "Ops",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users?q=user_noor",
+        },
+      ],
+      "type": "actions",
+    },
+  ],
+  "colour": "#2EB67D",
+  "text": "✅ Allowed · noor.haddad@acme.example · Google · No warning signs · Haddad Labs",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-card / old account, the AI judg… is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "🚨 *Held* · kx7wq2mz@acme.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "text": "Old account · AI 93% fake",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-card_0",
+          "style": "primary",
+          "text": {
+            "text": "Accept",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users?q=user_kx7wq2mz&review=accept",
+        },
+        {
+          "action_id": "sign-up-card_1",
+          "text": {
+            "text": "Switch off",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/suspensions?suspend=user_kx7wq2mz",
+        },
+      ],
+      "type": "actions",
+    },
+  ],
+  "colour": "#E01E5A",
+  "text": "🚨 Held · kx7wq2mz@acme.example · Old account · AI 93% fake",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-card / the AI judge says no is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "⛔ *Refused* · dana.pierce.88@acme.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "text": "Google · AI 93% fake · No account",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#E01E5A",
+  "text": "⛔ Refused · dana.pierce.88@acme.example · Google · AI 93% fake · No account",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-card / trash email is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "⛔ *Refused* · xo4rstqd@trash-mail.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "text": "Email · Trash email · No account",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#E01E5A",
+  "text": "⛔ Refused · xo4rstqd@trash-mail.example · Email · Trash email · No account",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-refusal-digest / a flood is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "⛔ *37 more would be refused* · more than 10 within 15 minutes",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "text": "Random-looking address ×31 · Numbered suffix ×29 · Trash email ×6",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-refusal-digest_0",
+          "style": "primary",
+          "text": {
+            "text": "Users in ops",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users",
+        },
+      ],
+      "type": "actions",
+    },
+  ],
+  "colour": "#E01E5A",
+  "text": "⛔ 37 more would be refused · more than 10 within 15 minutes · Random-looking address ×31 · Numbered suffix ×29 · Trash email ×6",
 }
 `;
 

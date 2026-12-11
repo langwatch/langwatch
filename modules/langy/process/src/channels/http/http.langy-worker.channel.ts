@@ -92,6 +92,7 @@ export class HttpLangyWorkerChannel extends LangyWorker {
     mirrorTier,
     harness,
     disabledSkillIds,
+    llmVirtualKeyHash,
   }: LangyWorkerProbeInput): Promise<boolean> {
     try {
       const response = await fetch(`${this.agentUrl}/worker/probe`, {
@@ -108,6 +109,7 @@ export class HttpLangyWorkerChannel extends LangyWorker {
           ...(mirrorTier ? { mirrorTier } : {}),
           ...(harness ? { harness } : {}),
           ...(disabledSkillIds?.length ? { disabledSkillIds } : {}),
+          ...(llmVirtualKeyHash ? { llmVirtualKeyHash } : {}),
         }),
         signal: AbortSignal.timeout(AGENT_PROBE_TIMEOUT_MS),
       });
@@ -179,6 +181,7 @@ export class HttpLangyWorkerChannel extends LangyWorker {
     credentials,
     modelOverride,
     resumeToken,
+    images,
   }: LangyWorkerDispatchInput): Promise<LangyDispatchOutcome> {
     return this.tracer.withActiveSpan(
       "langy.chat.dispatch_turn",
@@ -208,6 +211,7 @@ export class HttpLangyWorkerChannel extends LangyWorker {
               credentials,
               ...(modelOverride ? { modelOverride } : {}),
               ...(resumeToken ? { resumeToken } : {}),
+              ...(images?.length ? { images } : {}),
             }),
             signal: AbortSignal.timeout(AGENT_DISPATCH_TIMEOUT_MS),
           });

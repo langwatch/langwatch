@@ -169,6 +169,10 @@ export interface AuthzApi {
   ): Promise<Queries.AuthzActiveOrganizationAdministrators>;
   /** The caller's session version (ADR-170): 0 until first bumped; throws when unreadable. */
   getSessionVersion(input: { userId: string }): Promise<number>;
+  /** A person and an organisation's standing, from the one standing record (ADR-210). */
+  getStanding(args: Queries.AuthzStandingInput): Promise<Queries.AuthzStanding>;
+  /** A deactivation, recorded in that standing record before the deactivation returns. */
+  recordUserDeactivated(args: Commands.AuthzUserDeactivatedInput): Promise<void>;
   revoke(args: Commands.AuthzRevokeGrantInput): Promise<void>;
   offboard(args: Commands.AuthzOffboardInput): Promise<Commands.AuthzOffboardOutput>;
   invalidateOrganization(args: { organizationId: string }): Promise<void>;
@@ -296,7 +300,10 @@ export interface AuthzApi {
   listBillingMembers(
     args: Billing.AuthzListBillingMembersInput,
   ): Promise<readonly Billing.AuthzBillingMember[]>;
-  /** Grants or revokes the Billing role; idempotent. Refuses a person with no membership. */
+  /**
+   * Grants or revokes the Billing role; idempotent. Refuses a person with no membership, and
+   * taking a held grant from a Billing-only member (`billing_only_keeps_billing`, ADR-205).
+   */
   setBillingRole(args: Billing.AuthzSetBillingRoleInput): Promise<void>;
   /** The escalation rule every door shares: what of these the caller lacks at that scope. */
   findPermissionsBeyondCaller(
@@ -341,6 +348,12 @@ export const AuthzApi = moduleApi<AuthzApi>()("authz");
 
 // A binding's id is caller-minted, in the persisted format shared across processes.
 const GRANT_KSUID_RESOURCE = "rolebinding";
+
+/**
+ * Begins the stable command id an API key's create writes its own role and grants under, so the
+ * audit trail keys those attaches on their fact: a retry under the same id writes no second row.
+ */
+export const API_KEY_OWN_GRANT_COMMAND_PREFIX = "apikeygrant:";
 
 /** The id a new role binding gets: one scheme, minted by whoever calls `attachBindings`. */
 export const newAuthzGrantId = (): string => generate(GRANT_KSUID_RESOURCE).toString();

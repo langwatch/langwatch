@@ -18,7 +18,10 @@ import {
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { StatTile, StatTileFigure } from "@langwatch/design-system/stat-tile";
-import { ingestionSourceIsLive } from "@langwatch/enterprise-governance-contract";
+import {
+  ingestionSourceIsLive,
+  SECURITY_LAKE_SOURCE_TYPE,
+} from "@langwatch/enterprise-governance-contract";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { Temporal, toDate, toEpochMs, type TimeInput } from "@langwatch/time";
@@ -34,7 +37,6 @@ import { confirmArchiveSource } from "../../../features/ingestion-sources/model/
 import {
   needsIngestSecret,
   SOURCE_TYPE_OPTIONS,
-  type SourceType,
 } from "../../../features/ingestion-sources/model/ingestion-source-catalog.ts";
 import {
   runCompleteness,
@@ -53,6 +55,7 @@ import { PermissionRequiredNotice } from "../../../ui/elements/permission-requir
 import GovernanceLayout from "../../../ui/sections/governance-layout.tsx";
 import { withGovernanceSection } from "../../../ui/sections/governance-section-gate.tsx";
 import { useDestinationContext } from "./ingestion-source-forms.ts";
+import { buildClaudeCodeEnvBlock } from "./inventory/secret-modal-commands.ts";
 import { SourceEditDrawer } from "./inventory/source-edit-drawer.tsx";
 
 /**
@@ -84,6 +87,9 @@ function isNotFoundError(error: unknown): boolean {
   return readHandledError(error)?.httpStatus === 404;
 }
 
+/** Where a Security Lake source is edited: its own section on the Sources tab. */
+const SECURITY_LAKE_SETTINGS_HREF = "/governance/inventory?tab=sources";
+
 const fmtRelative = (iso: string | null): string =>
   iso ? (formatTimeAgo(toEpochMs(iso)) ?? "-") : "-";
 
@@ -91,8 +97,8 @@ function formatMoment(value: TimeInput): string {
   return toDate(Temporal.Instant.fromEpochMilliseconds(toEpochMs(value))).toLocaleString();
 }
 
-/** Back link, name, status, and the two manage-only controls. */
-function SourceDetailHeader({
+/** Back link, name, status, and the manage-only controls. */
+export function SourceDetailHeader({
   source,
   canManage,
   isRotating,
@@ -141,12 +147,19 @@ function SourceDetailHeader({
           `ingestionSources:manage`. */}
       {canManage && (
         <>
-          <PageLayout.HeaderButton onClick={onEdit} title="Edit this source's configuration">
-            <Pencil size={14} /> Edit
-          </PageLayout.HeaderButton>
-          {needsIngestSecret({
-            sourceType: source.sourceType as SourceType,
-          }) && (
+          {source.sourceType === SECURITY_LAKE_SOURCE_TYPE ? (
+            <PageLayout.HeaderButton
+              onClick={() => router.push(SECURITY_LAKE_SETTINGS_HREF)}
+              title="Security Lake sources are edited in their own section"
+            >
+              <Pencil size={14} /> Edit in Security Lake settings
+            </PageLayout.HeaderButton>
+          ) : (
+            <PageLayout.HeaderButton onClick={onEdit} title="Edit this source's configuration">
+              <Pencil size={14} /> Edit
+            </PageLayout.HeaderButton>
+          )}
+          {needsIngestSecret({ sourceType: source.sourceType }) && (
             <PageLayout.HeaderButton
               onClick={onRotate}
               loading={isRotating}
@@ -847,41 +860,7 @@ function SecretRevealModal({
   const usesWebhookUrl = sourceType === "workato" || sourceType === "s3_custom";
   const isClaudeCode = sourceType === "claude_code";
 
-  // Claude Code's monitoring-usage doc requires CLAUDE_CODE_ENABLE_TELEMETRY=1
-  // plus the standard OTEL_*_EXPORTER env vars before any signals are emitted.
-  // We also recommend OTEL_TRACES_EXPORTER=otlp so any spans Claude Code does
-  // instrument propagate to LangWatch and any logs/metrics emitted INSIDE a
-  // span get correlated. Standalone records still arrive without trace context
-  // (logs emitted outside spans always will, per OTLP proto v1.0.0 where
-  // trace_id/span_id are optional on LogRecord), but the receiver synthesizes
-  // a stable trace id from service.name + service.instance.id so each session
-  // surfaces as one named trace in the listing. Pre-build the shell export
-  // block so admins paste once instead of stitching seven lines off the docs
-  // page.
-  // Plus the four content-unlock knobs (USER_PROMPTS + TOOL_DETAILS +
-  // TOOL_CONTENT + RAW_API_BODIES). Without these, the OTel wire is
-  // metadata-only: tokens, cost, durations, tool sizes-in-bytes - but
-  // no user prompt text, no assistant response text, no tool I/O
-  // content. With them on, langwatch.input + langwatch.output lift
-  // verbatim from claude's api_request + api_response_body events.
-  // Payload risk is bounded: claude caps api_request_body +
-  // api_response_body at 60KB INLINE per event; the langwatch receiver
-  // adds a defense-in-depth content cap on top.
-  const claudeCodeEnvBlock = isClaudeCode
-    ? [
-        `export CLAUDE_CODE_ENABLE_TELEMETRY=1`,
-        `export OTEL_TRACES_EXPORTER=otlp`,
-        `export OTEL_LOGS_EXPORTER=otlp`,
-        `export OTEL_METRICS_EXPORTER=otlp`,
-        `export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`,
-        `export OTEL_LOG_USER_PROMPTS=1`,
-        `export OTEL_LOG_TOOL_DETAILS=1`,
-        `export OTEL_LOG_TOOL_CONTENT=1`,
-        `export OTEL_LOG_RAW_API_BODIES=1`,
-        `export OTEL_EXPORTER_OTLP_ENDPOINT="${otlpUrl}"`,
-        `export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${details.secret}"`,
-      ].join("\n")
-    : "";
+  const claudeCodeEnvBlock = isClaudeCode ? buildClaudeCodeEnvBlock({ details, otlpUrl }) : "";
 
   const copy = (value: string) => {
     void navigator.clipboard?.writeText(value);

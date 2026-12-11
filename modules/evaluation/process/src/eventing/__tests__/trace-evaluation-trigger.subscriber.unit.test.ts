@@ -716,6 +716,45 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
     });
   });
 
+  describe("when the deferred fallback resolves the origin of a trace that started over an hour ago", () => {
+    const HOUR = 60 * 60 * 1000;
+    const lateResolution = (createdAt: number) => ({
+      type: ORIGIN_RESOLVED_EVENT_TYPE,
+      occurredAt: Date.now() - 2 * HOUR,
+      createdAt,
+      origin: "application",
+    });
+
+    /** @scenario "A late application mark is scored before the summary has folded it" */
+    it("dispatches one evaluation per monitor, carrying the resolved origin", async () => {
+      const { built, dispatch } = subscriber({});
+      built.folded.state = foldState({ attributes: {}, occurredAt: Date.now() - 2 * HOUR });
+
+      await built.trigger({
+        tenantId: "tenant-1",
+        traceId: "trace-1",
+        event: lateResolution(Date.now()),
+      });
+
+      expect(dispatch.sent).toHaveLength(1);
+      expect(dispatch.sent[0]?.data.origin).toBe("application");
+    });
+
+    /** @scenario "A replayed late application mark scores nothing" */
+    it("dispatches nothing when the same event is replayed an hour after it was written", async () => {
+      const { built, dispatch } = subscriber({});
+      built.folded.state = foldState({ attributes: {}, occurredAt: Date.now() - 2 * HOUR });
+
+      await built.trigger({
+        tenantId: "tenant-1",
+        traceId: "trace-1",
+        event: lateResolution(Date.now() - 2 * HOUR),
+      });
+
+      expect(dispatch.sent).toEqual([]);
+    });
+  });
+
   describe("when trace has no origin", () => {
     /** @scenario "Evaluation trigger skips traces with empty origin and no SDK info" */
     it("returns early without dispatching evaluations", async () => {

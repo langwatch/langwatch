@@ -30,6 +30,8 @@ import type {
   SimulationRecordRedTeamReport,
   SimulationExportFilterInput,
   SimulationExportRunsInput,
+  SimulationProjectRunCount,
+  SimulationRunCountsInput,
   SimulationExternalSetCountInput,
   SimulationExternalSetSummary,
   SimulationAllSuitesRunData,
@@ -38,7 +40,6 @@ import type {
   SimulationLastResultSummariesInput,
   SimulationLastResultSummary,
   SimulationProjectDateRangeInput,
-  SimulationProjectIdsInput,
   SimulationFinishRun,
   RecordEvaluationsCommandData,
   SimulationMessageSnapshot,
@@ -78,6 +79,10 @@ export class SimulationService extends SimulationServiceContract {
 
   findScenarioRunData(input: SimulationScenarioRunInput): Promise<SimulationRunData | null> {
     return this.repository.findScenarioRunData(input);
+  }
+
+  hasRemovedTrace(input: SimulationScenarioRunInput): Promise<boolean> {
+    return this.repository.hasRemovedTrace(input);
   }
 
   getBatchHistoryForScenarioSet(
@@ -140,10 +145,6 @@ export class SimulationService extends SimulationServiceContract {
     return this.repository.findAllRunIdsForSet(input);
   }
 
-  getDistinctExternalSetIds(input: SimulationProjectIdsInput): Promise<Set<string>> {
-    return this.repository.findDistinctExternalSetIds(input);
-  }
-
   countRunsForExport(input: SimulationExportFilterInput): Promise<number> {
     return this.repository.countRunsForExport(input);
   }
@@ -154,6 +155,10 @@ export class SimulationService extends SimulationServiceContract {
 
   countOrganizationRuns(input: { projectIds: readonly string[] }): Promise<number> {
     return this.repository.countOrganizationRuns(input);
+  }
+
+  findRunCountsByProject(input: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]> {
+    return this.repository.findRunCountsByProject(input);
   }
 
   listRunsForExport(

@@ -10,10 +10,9 @@ reads it or acts on it (ADR-003).
   and the `InsightModule`; and the `insight_daily_run` pipeline, which keeps each
   person's daily run setting on a board, wakes it, carries the run out and keeps
   how the last one ended.
-- `browser/`: the Insights page, the top bar bell, the sidebar count, the
-  "Save as insight" action on Langy answers, Copy, which is how an owner
-  shares an insight, and "Daily insights" in a board's header, where a person
-  sets their daily run for that board.
+- `browser/`: the Insights page, the top bar bell, the sidebar count, Copy,
+  which is how an owner shares an insight, and "Daily insights" in a board's
+  header, where a person sets their daily run for that board.
 
 An insight may point at the board and widget it came from, and keeps its
 evidence as a query with fixed dates. Analytics lends the links and the chart
@@ -37,7 +36,7 @@ and [the daily run](./specs/insight-daily-run.feature). Decisions: [ADRs](./adrs
 | Classification | core (`modules/catalogue.json`)                                                                       |
 | Subjects       | insight                                                                                               |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                              |
-| Api token      | `InsightApi` = `moduleApi<InsightApi>()("insight")`, `contract/src/insight.api.ts:58` (11 operations) |
+| Api token      | `InsightApi` = `moduleApi<InsightApi>()("insight")`, `contract/src/insight.api.ts:64` (12 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                            |
 
 ## What insight owns
@@ -47,6 +46,7 @@ and [the daily run](./specs/insight-daily-run.feature). Decisions: [ADRs](./adrs
 | Postgres table | `InsightDailyScheduleProjection` | `process/src/repositories/prisma/prisma.insight-daily-schedule-projection.repository.ts:28` |
 | Postgres table | `InsightProjection`              | `process/src/repositories/prisma/prisma.insight-projection.repository.ts:39`                |
 | Postgres table | `InsightReaderProjection`        | `process/src/repositories/prisma/prisma.insight-reader-projection.repository.ts:27`         |
+| Postgres table | `InsightRunInFlightProjection`   | `process/src/repositories/prisma/prisma.insight-run-in-flight-projection.repository.ts:14`  |
 | Postgres table | `InsightProjection`              | `process/src/repositories/prisma/prisma.insight.repository.ts:22`                           |
 | Postgres table | `InsightReaderProjection`        | `process/src/repositories/prisma/prisma.insight.repository.ts:22`                           |
 
@@ -54,16 +54,18 @@ Anything else insight needs belongs to another module and is reached through its
 
 ## Peers (static dependencies)
 
-| Name           | Token            | Module                                    |
-| -------------- | ---------------- | ----------------------------------------- |
-| `analytics`    | `AnalyticsApi`   | [analytics](../analytics/README.md)       |
-| `auditLog`     | `AuditLogApi`    | [audit-log](../audit-log/README.md)       |
-| `authz`        | `AuthzApi`       | [authz](../authz/README.md)               |
-| `dashboards`   | `DashboardApi`   | [dashboard](../dashboard/README.md)       |
-| `featureFlags` | `FeatureFlagApi` | [feature-flag](../feature-flag/README.md) |
-| `langy`        | `LangyApi`       | [langy](../langy/README.md)               |
-| `projects`     | `ProjectApi`     | [project](../project/README.md)           |
-| `users`        | `UserApi`        | [user](../user/README.md)                 |
+| Name            | Token                 | Module                                    |
+| --------------- | --------------------- | ----------------------------------------- |
+| `analytics`     | `AnalyticsApi`        | [analytics](../analytics/README.md)       |
+| `auditLog`      | `AuditLogApi`         | [audit-log](../audit-log/README.md)       |
+| `authz`         | `AuthzApi`            | [authz](../authz/README.md)               |
+| `dashboards`    | `DashboardApi`        | [dashboard](../dashboard/README.md)       |
+| `featureFlags`  | `FeatureFlagApi`      | [feature-flag](../feature-flag/README.md) |
+| `langy`         | `LangyApi`            | [langy](../langy/README.md)               |
+| `notifications` | `NotificationService` | [notification](../notification/README.md) |
+| `organizations` | `OrganizationApi`     | [organization](../organization/README.md) |
+| `projects`      | `ProjectApi`          | [project](../project/README.md)           |
+| `users`         | `UserApi`             | [user](../user/README.md)                 |
 
 ## Who depends on insight
 

@@ -20,6 +20,9 @@ const FORWARDED_FOR_HEADER = "x-forwarded-for";
 /** Written by Cloudflare, and by anyone reaching the origin directly: read only when trusted. */
 const CLOUDFLARE_ADDRESS_HEADER = "cf-connecting-ip";
 
+/** Cloudflare's country for the caller: read only when its address header was believed. */
+const CLOUDFLARE_COUNTRY_HEADER = "cf-ipcountry";
+
 export class ClientAddress {
   /**
    * The hops this deployment trusts, as IPv4/IPv6 addresses or CIDR ranges; absent or empty, no
@@ -41,9 +44,15 @@ export class ClientAddress {
     return (request as { [RESOLVED]?: string })[RESOLVED];
   }
 
+  /** The caller's country as Cloudflare named it, only where its address was believed too. */
+  static countryFor(request: Request | IncomingMessage): string | undefined {
+    return (request as { [RESOLVED_COUNTRY]?: string })[RESOLVED_COUNTRY];
+  }
+
   /** A request rebuilt from another (a buffered body, a rewritten path) keeps its caller. */
   static carried({ from, to }: { from: Request; to: Request }): Request {
     stamp(to, ClientAddress.resolvedFor(from));
+    stampCountry(to, ClientAddress.countryFor(from));
     return to;
   }
 
@@ -58,27 +67,25 @@ export class ClientAddress {
    * decides who called, never what they are told.
    */
   handle(exchange: { request: Request; socketAddress: string | undefined }): void {
-    stamp(
-      exchange.request,
-      this.of({
-        header: (name) => exchange.request.headers.get(name) ?? void 0,
-        ...(exchange.socketAddress ? { socketAddress: exchange.socketAddress } : {}),
-      }),
-    );
+    const addressed: AddressedRequest = {
+      header: (name) => exchange.request.headers.get(name) ?? void 0,
+      ...(exchange.socketAddress ? { socketAddress: exchange.socketAddress } : {}),
+    };
+    stamp(exchange.request, this.of(addressed));
+    stampCountry(exchange.request, this.countryOf(addressed));
   }
 
   /** The same answer for a raw Node request, which a raw door reads ahead of the mux. */
   handleIncoming(request: IncomingMessage): void {
-    stamp(
-      request,
-      this.of({
-        header: (name) => {
-          const value = request.headers[name];
-          return Array.isArray(value) ? value.join(",") : value;
-        },
-        ...(request.socket?.remoteAddress ? { socketAddress: request.socket.remoteAddress } : {}),
-      }),
-    );
+    const addressed: AddressedRequest = {
+      header: (name) => {
+        const value = request.headers[name];
+        return Array.isArray(value) ? value.join(",") : value;
+      },
+      ...(request.socket?.remoteAddress ? { socketAddress: request.socket.remoteAddress } : {}),
+    };
+    stamp(request, this.of(addressed));
+    stampCountry(request, this.countryOf(addressed));
   }
 
   /**
@@ -93,6 +100,19 @@ export class ClientAddress {
     if (cloudflare !== void 0) return cloudflare;
 
     return this.forwardedAddress(request) ?? socket;
+  }
+
+  /**
+   * The two-character country Cloudflare wrote, under the same trust as its address header: a
+   * trusted peer, the flag on, and a CF-Connecting-IP the address was read from. Else nothing.
+   */
+  countryOf(request: AddressedRequest): string | undefined {
+    const socket = request.socketAddress ? (parseAddress(request.socketAddress) ?? void 0) : void 0;
+    if (socket === void 0 || !this.isTrustedHop(socket) || !this.trustCloudflare) return void 0;
+    if (cloudflareAddress(request) === void 0) return void 0;
+
+    const country = (request.header(CLOUDFLARE_COUNTRY_HEADER) ?? "").trim().toUpperCase();
+    return /^[A-Z][A-Z0-9]$/.test(country) ? country : void 0;
   }
 
   private isTrustedHop(address: string): boolean {
@@ -123,10 +143,19 @@ export class ClientAddress {
 /** Where the one resolved address is left for everything behind the door. */
 const RESOLVED = Symbol.for("langwatch.api.clientAddress");
 
+/** Where the country resolved alongside it is left. */
+const RESOLVED_COUNTRY = Symbol.for("langwatch.api.clientCountry");
+
 function stamp(request: object, address: string | undefined): void {
   if (address === void 0) return;
 
   Object.defineProperty(request, RESOLVED, { value: address, configurable: true });
+}
+
+function stampCountry(request: object, country: string | undefined): void {
+  if (country === void 0) return;
+
+  Object.defineProperty(request, RESOLVED_COUNTRY, { value: country, configurable: true });
 }
 
 /**

@@ -9,6 +9,10 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve({ providers: [] });
   }
 
+  findOpsFactsForOrganization(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   countEnabledInScopes(): Promise<number> {
     return Promise.resolve(0);
   }
@@ -25,6 +29,14 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.reject(new Error("Not used by Trace tests."));
   }
 
+  getGatewayCustomKeys(): Promise<never> {
+    return Promise.reject(new Error("Not used by Trace tests."));
+  }
+
+  getGatewayKeysEpoch(): string {
+    throw new Error("Not used by Trace tests.");
+  }
+
   readonly costInputs: ModelCostEstimateInput[] = [];
 
   constructor(private readonly cost = 0) {}
@@ -32,6 +44,10 @@ export class TestModelProviderService implements ModelProviderApi {
   estimateCost(input: ModelCostEstimateInput): number {
     this.costInputs.push(input);
     return this.cost;
+  }
+
+  listForProjectWithServedModels(): Promise<[]> {
+    return Promise.resolve([]);
   }
 
   listForProject(): Promise<[]> {
@@ -65,8 +81,17 @@ export class TestModelProviderService implements ModelProviderApi {
   prepareExecution(): Promise<Record<string, string>> {
     return Promise.resolve({});
   }
-  prepareEvaluatorModelEnv(): Promise<Record<string, string>> {
-    return Promise.resolve({});
+  prepareLangevalsExecution(): Promise<{
+    parameters: Record<string, string>;
+    headers: Record<string, string>;
+  }> {
+    return Promise.resolve({ parameters: {}, headers: {} });
+  }
+  prepareEvaluatorModelEnv(): Promise<{
+    env: Record<string, string>;
+    headers: Record<string, string>;
+  }> {
+    return Promise.resolve({ env: {}, headers: {} });
   }
 
   runPlaygroundCompletion(): Promise<never> {
@@ -226,5 +251,57 @@ export class TestModelProviderService implements ModelProviderApi {
 
   platformProviderChain(): Promise<[]> {
     return Promise.resolve([]);
+  }
+
+  privateEndpointBindingsForOrganization(): Promise<never> {
+    return Promise.reject(
+      new Error("privateEndpointBindingsForOrganization is not used by Trace tests."),
+    );
+  }
+
+  privateEndpointBindingsForProject(): Promise<never> {
+    return Promise.reject(
+      new Error("privateEndpointBindingsForProject is not used by Trace tests."),
+    );
+  }
+
+  privateEndpointsHeadersForProject(): Promise<never> {
+    return Promise.reject(
+      new Error("privateEndpointsHeadersForProject is not used by Trace tests."),
+    );
+  }
+
+  listPrivateEndpointsForOrganization(): Promise<never> {
+    return Promise.reject(
+      new Error("listPrivateEndpointsForOrganization is not used by Trace tests."),
+    );
+  }
+
+  listPrivateEndpointsForStaff(): Promise<never> {
+    return Promise.reject(new Error("listPrivateEndpointsForStaff is not used by Trace tests."));
+  }
+
+  bindPrivateEndpointHostname(): Promise<never> {
+    return Promise.reject(new Error("bindPrivateEndpointHostname is not used by Trace tests."));
+  }
+
+  rebindPrivateEndpointHostname(): Promise<never> {
+    return Promise.reject(new Error("rebindPrivateEndpointHostname is not used by Trace tests."));
+  }
+
+  unbindPrivateEndpointHostname(): Promise<never> {
+    return Promise.reject(new Error("unbindPrivateEndpointHostname is not used by Trace tests."));
+  }
+
+  registerPrivateEndpoint(): Promise<never> {
+    return Promise.reject(new Error("registerPrivateEndpoint is not used by Trace tests."));
+  }
+
+  updatePrivateEndpoint(): Promise<never> {
+    return Promise.reject(new Error("updatePrivateEndpoint is not used by Trace tests."));
+  }
+
+  removePrivateEndpoint(): Promise<never> {
+    return Promise.reject(new Error("removePrivateEndpoint is not used by Trace tests."));
   }
 }

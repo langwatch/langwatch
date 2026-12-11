@@ -37,10 +37,15 @@ describe("given the memory model-provider repositories", () => {
       const repositories = MemoryModelProviderRepositories.create();
       await repositories.providers.create(
         provider({ id: "mp_2", createdAt: new Date("2026-02-01T00:00:00.000Z") }),
+        { userId: null, apiKeyId: null },
       );
-      await repositories.providers.create(provider({ id: "mp_1" }));
+      await repositories.providers.create(provider({ id: "mp_1" }), {
+        userId: null,
+        apiKeyId: null,
+      });
       await repositories.providers.create(
         provider({ id: "mp_other", scopes: [{ scopeType: "PROJECT", scopeId: "project_2" }] }),
+        { userId: null, apiKeyId: null },
       );
 
       const rows = await repositories.providers.findForProject([PROJECT_SCOPE]);
@@ -50,7 +55,10 @@ describe("given the memory model-provider repositories", () => {
 
     it("refuses a row outside the scopes it was asked for", async () => {
       const repositories = MemoryModelProviderRepositories.create();
-      await repositories.providers.create(provider({ id: "mp_1" }));
+      await repositories.providers.create(provider({ id: "mp_1" }), {
+        userId: null,
+        apiKeyId: null,
+      });
 
       await expect(
         repositories.providers.getById({
@@ -62,7 +70,10 @@ describe("given the memory model-provider repositories", () => {
 
     it("reports a stored credential only once one is written", async () => {
       const repositories = MemoryModelProviderRepositories.create();
-      await repositories.providers.create(provider({ id: "mp_1" }));
+      await repositories.providers.create(provider({ id: "mp_1" }), {
+        userId: null,
+        apiKeyId: null,
+      });
       expect(await repositories.providers.hasStoredCredentials("mp_1")).toBe(false);
 
       await repositories.providers.update(
@@ -76,10 +87,16 @@ describe("given the memory model-provider repositories", () => {
   describe("when two rows claim one routing handle", () => {
     it("refuses the second and recognises the refusal as a handle conflict", async () => {
       const repositories = MemoryModelProviderRepositories.create();
-      await repositories.providers.create(provider({ id: "mp_1", routingHandle: "fast" }));
+      await repositories.providers.create(provider({ id: "mp_1", routingHandle: "fast" }), {
+        userId: null,
+        apiKeyId: null,
+      });
 
       const conflict = await repositories.providers
-        .create(provider({ id: "mp_2", provider: "anthropic", routingHandle: "fast" }))
+        .create(provider({ id: "mp_2", provider: "anthropic", routingHandle: "fast" }), {
+          userId: null,
+          apiKeyId: null,
+        })
         .catch((error: unknown) => error);
 
       expect(conflict).toBeInstanceOf(MemoryRoutingHandleConflictError);

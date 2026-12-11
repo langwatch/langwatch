@@ -1,0 +1,313 @@
+---
+title: "Test an Agent with Code and the Platform"
+sidebarTitle: With code and the platform
+keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, test data, params, json, test suite, CI, refund
+description: Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their test data and the suite in the platform.
+---
+
+This cookbook splits the work the way many teams do. Engineers own the agent and the code that makes data: the agent connects to LangWatch from their process, and its setup and teardown hooks create and delete records through the app's own API.
+
+Product owns the scenarios: the situation, the criteria, the test data and the test suite live in the platform, where anyone on the project can read and run them. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the hybrid path.
+
+The running example is the same: Anna, a gold customer with a delivered order of 49.90, asks a refund-support agent for her money back.
+
+## Before you start
+
+<Note>
+  Object and list values in `params` need the `langwatch` SDK release after 2.5.0 (TypeScript) and after 2.0.1 (Python). An older TypeScript SDK drops them, so setup receives no test data. Until that release ships, these examples do not run on a published version.
+</Note>
+
+`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
+
+Install the packages on a first run:
+
+```bash
+npm install "langwatch@>2.5.0"            # TypeScript, run the agent with npx tsx agent.ts
+pip install "langwatch>2.0.1" httpx       # Python, run the agent with python agent.py
+```
+
+## 1. Write the test data module
+
+Setup receives the scenario's test data in `params`, as two JSON objects: `customer` and `order`. This module creates the customer through your support app's API, then the order for that customer, fills in its own defaults for the fields the scenario leaves out, and deletes in reverse. It reads `SUPPORT_API_URL` and `SUPPORT_API_KEY` from your process's environment, never from the state.
+
+The customer also gets an `externalRef` with the run id, a field the test data never sets, so leftovers from a run can be found even when the test data names the customer.
+
+<CodeGroup>
+
+
+```typescript test-data.ts
+type Entity = Record<string, unknown>;
+
+const headers = {
+  Authorization: `Bearer ${process.env.SUPPORT_API_KEY}`,
+  "Content-Type": "application/json",
+};
+
+const CUSTOMER_DEFAULTS: Entity = { name: "Test Customer", plan: "pro", loyaltyTier: "standard" };
+const ORDER_DEFAULTS: Entity = { status: "delivered", total: 49.9 };
+
+async function request(method: "POST" | "DELETE", path: string, body?: Entity): Promise<Entity> {
+  const response = await fetch(process.env.SUPPORT_API_URL + path, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (method === "DELETE" && response.status === 404) return {}; // already gone
+  if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}`);
+  return method === "POST" ? ((await response.json()) as Entity) : {};
+}
+
+/** Creates the customer, then its order, and returns both with defaults and real ids filled in. */
+export async function createTestData({
+  customer,
+  order,
+  runId,
+}: {
+  customer: unknown;
+  order: unknown;
+  runId: string;
+}) {
+  // externalRef: a field the test data never sets, so leftovers from this run can be found
+  const customerBody = { ...CUSTOMER_DEFAULTS, ...(customer as Entity), externalRef: runId };
+  const createdCustomer = { ...customerBody, id: (await request("POST", "/customers", customerBody)).id };
+  try {
+    const orderBody = { ...ORDER_DEFAULTS, ...(order as Entity), customerId: createdCustomer.id };
+    const createdOrder = { ...orderBody, id: (await request("POST", "/orders", orderBody)).id };
+    return { customer: createdCustomer, order: createdOrder };
+  } catch (error) {
+    await deleteTestData({ customer: createdCustomer }).catch(() => undefined); // keep the original error
+    throw error;
+  }
+}
+
+/** Deletes the order, then the customer, and returns how many of each it deleted. */
+export async function deleteTestData(state: Record<string, unknown>) {
+  const deleted: Record<string, number> = {};
+  for (const [key, path] of [["order", "/orders"], ["customer", "/customers"]] as const) {
+    const id = (state[key] as Entity | undefined)?.id;
+    if (id == null) continue;
+    await request("DELETE", `${path}/${id}`);
+    deleted[`${key}s`] = 1;
+  }
+  return { deleted };
+}
+```
+
+```python test_data.py
+import os
+
+import httpx
+
+CUSTOMER_DEFAULTS = {"name": "Test Customer", "plan": "pro", "loyaltyTier": "standard"}
+ORDER_DEFAULTS = {"status": "delivered", "total": 49.9}
+
+
+def _client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        base_url=os.environ["SUPPORT_API_URL"],
+        headers={"Authorization": "Bearer " + os.environ["SUPPORT_API_KEY"]},
+        timeout=20,
+    )
+
+
+async def _create(client: httpx.AsyncClient, path: str, body: dict) -> dict:
+    response = await client.post(path, json=body)
+    response.raise_for_status()
+    return {**body, "id": response.json()["id"]}
+
+
+async def create_test_data(customer: dict, order: dict, run_id: str) -> dict:
+    """Create the customer, then its order, and return both with defaults and real ids filled in."""
+    async with _client() as client:
+        # externalRef: a field the test data never sets, so leftovers from this run can be found
+        created_customer = await _create(
+            client, "/customers", {**CUSTOMER_DEFAULTS, **customer, "externalRef": run_id}
+        )
+        try:
+            created_order = await _create(
+                client, "/orders", {**ORDER_DEFAULTS, **order, "customerId": created_customer["id"]}
+            )
+        except Exception:
+            try:
+                await delete_test_data({"customer": created_customer})
+            except Exception:
+                pass  # keep the original error, not the cleanup's
+            raise
+    return {"customer": created_customer, "order": created_order}
+
+
+async def delete_test_data(state: dict) -> dict:
+    """Delete the order, then the customer, and return how many of each it deleted."""
+    deleted: dict = {}
+    async with _client() as client:
+        for key, path in (("order", "/orders"), ("customer", "/customers")):
+            record_id = (state.get(key) or {}).get("id")
+            if record_id is None:
+                continue
+            response = await client.delete(f"{path}/{record_id}")
+            if response.status_code != 404:  # already gone counts as removed
+                response.raise_for_status()
+            deleted[f"{key}s"] = 1
+    return {"deleted": deleted}
+```
+
+</CodeGroup>
+
+## 2. Connect the agent and declare the hooks
+
+This is the whole agent file. `runSupportAgent` (`run_support_agent`) stands in for your agent: it answers from the order in the state, so the file runs as it stands. Replace it with the call into your real agent, passing it the ids from the state.
+
+Setup reads `customer` and `order` from `params`, creates them and returns them with real ids as the state. The agent function reads what it needs from the state. Teardown deletes in reverse; it gets `null` (`None`) when setup failed.
+
+<CodeGroup>
+
+```typescript agent.ts
+import { connectAgent } from "langwatch/agent";
+
+import { createTestData, deleteTestData } from "./test-data";
+
+type Order = { id: string; status: string; total: number };
+type RefundState = { customer?: { id: string }; order?: Order };
+
+// Stands in for your agent: replace it with the call into your real support agent.
+async function runSupportAgent({ order }: { order: Order | undefined }): Promise<string> {
+  if (!order) return "I can't find any orders on your account.";
+  if (order.status === "delivered") return `Order ${order.id} was delivered. I can refund ${order.total.toFixed(2)}.`;
+  return `Order ${order.id} is ${order.status}, so it can't be refunded yet.`;
+}
+
+const supportAgent = connectAgent({ name: "support-agent" }, async ({ state }) => {
+  // `state` is what setup returned: the records with real ids
+  const order = (state as RefundState | null)?.order;
+  return await runSupportAgent({ order });
+});
+
+supportAgent.scenario.setup(async (run, params) => {
+  return await createTestData({
+    customer: params.customer,
+    order: params.order,
+    runId: run.scenarioRunId ?? "unknown-run",
+  });
+});
+
+supportAgent.scenario.teardown(async (run, state) => {
+  // null when setup failed; {} when it returned nothing
+  if (!state) return;
+  return await deleteTestData(state);
+});
+
+// A script with no server of its own: keep the process alive while the agent is connected.
+setInterval(() => {}, 1 << 30);
+```
+
+```python agent.py
+import langwatch
+
+from test_data import create_test_data, delete_test_data
+
+
+def run_support_agent(order: dict | None) -> str:
+    """Stands in for your agent: replace it with the call into your real support agent."""
+    if not order:
+        return "I can't find any orders on your account."
+    if order["status"] == "delivered":
+        return f"Order {order['id']} was delivered. I can refund {order['total']:.2f}."
+    return f"Order {order['id']} is {order['status']}, so it can't be refunded yet."
+
+
+@langwatch.connect_agent(name="support-agent")
+async def support_agent(messages: list[dict], state: dict | None = None) -> str:
+    # `state` is what setup returned: the records with real ids
+    return run_support_agent((state or {}).get("order"))
+
+
+@support_agent.scenario.setup
+async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+    return await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+
+
+@support_agent.scenario.teardown
+async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
+    # None when setup failed; {} when it returned nothing
+    if not state:
+        return None
+    return await delete_test_data(state)
+
+
+langwatch.agent.serve()  # blocks until Ctrl-C
+```
+
+</CodeGroup>
+
+Start it with `LANGWATCH_API_KEY`, `SUPPORT_API_URL` and `SUPPORT_API_KEY` set. The agent appears on the **Agents** page as `support-agent`, marked **Online**. In a real service, put the connect call on the service's startup path instead of a script: see [Connect your agent](/agent-testing/connect-your-agent).
+
+## 3. Write the scenario, its test data and the suite in the platform
+
+Create the `Refunds` suite and the `refund for a delivered order` scenario, with its situation and criteria, as in [step 3 of the in-the-app cookbook](/cookbooks/scenario-testing-in-the-app#3-create-the-test-suite-and-the-scenario).
+
+Then give the scenario its test data: two parameters, `customer` and `order`, with Anna and her order. Open the scenario, choose **Add parameters**, then **View as JSON**, and paste:
+
+```json
+{
+  "customer": { "name": "Anna", "loyaltyTier": "gold" },
+  "order": { "status": "delivered", "total": 49.9 }
+}
+```
+
+Press **View as rows** to check them, then **Save**. Each row shows its object on one line; the run drawer marks such a value **JSON**. LangWatch fills in no defaults: the module in [step 1](#1-write-the-test-data-module) applies its own.
+
+To set them from a script instead, send one call to the scenario REST API (see [how test data is set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)). Copy the scenario id from the address bar after `drawer.scenarioId=`, and create a key in **Settings > API Keys** (see [API keys](/platform/api-keys)). Set both as `SCENARIO_ID` and `LANGWATCH_API_KEY`, then send:
+
+```bash
+curl -X PATCH "${LANGWATCH_ENDPOINT:-https://app.langwatch.ai}/api/v1/scenarios/${SCENARIO_ID}" \
+  -H "X-Auth-Token: ${LANGWATCH_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "parameters": [
+      { "name": "customer", "defaultValue": { "name": "Anna", "loyaltyTier": "gold" } },
+      { "name": "order", "defaultValue": { "status": "delivered", "total": 49.9 } }
+    ]
+  }'
+```
+
+The `parameters` list replaces the scenario's parameters, so add any other parameter the scenario should keep.
+
+The key needs the `scenarios:update` permission, which `scenarios:manage` includes. A key that reaches more than one project also needs the project named: add `-H "X-Project-Id: ${LANGWATCH_PROJECT_ID}"` to the request. On a self-hosted instance, set `LANGWATCH_ENDPOINT` to its address; the request uses app.langwatch.ai otherwise.
+
+Plain values that vary between runs of the same world, such as the model the agent uses, are run parameters set in the platform: see [Parameters and suites](/agent-testing/best-practices/parameters-and-suites).
+
+## 4. Run it from the platform or from CI
+
+From the platform: open the `Refunds` suite, press **Run suite**, choose `support-agent` as the agent and start the run. Your process must be online while the run lasts, because it answers the turns and the hooks.
+
+In CI, the SDK does not connect unless you say so: it stays off when `CI` is set. Pass `enabled: true` (`enabled=True` in Python) to the connect call in the job:
+
+<CodeGroup>
+
+```typescript TypeScript
+const supportAgent = connectAgent({ name: "support-agent", enabled: true }, async ({ state }) => {
+```
+
+```python Python
+@langwatch.connect_agent(name="support-agent", enabled=True)
+```
+
+</CodeGroup>
+
+A value you pass replaces the `CI` rule, so gate it on your own setting if the same file runs in production. `LANGWATCH_AGENT_CONNECT=0` still turns the connection off.
+
+Then start the suite against the connected agent and wait for the result:
+
+```bash
+langwatch test-suite run "Refunds" --target connected:support-agent --wait
+```
+
+The job needs an instance of the agent online, either started in the job or deployed in an environment, such as `connected:support-agent@staging`. See [Run from CI](/agent-testing/run-from-ci) and [Environments](/agent-testing/environments).
+
+## 5. Read the results
+
+Each row shows the conversation and the verdict. The run's **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows `{"deleted": {"orders": 1, "customers": 1}}` under **Returned by teardown**.
+
+A **Not scored** row means setup failed, timed out or found the agent offline: read the error on the setup band, fix the cause and run again. See [where to see what a hook did](/agent-testing/setup-and-teardown-hooks#where-do-i-see-what-a-hook-did) and [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
+
+Also check: [Test an agent fully in code](/cookbooks/scenario-testing-in-code), [Test an agent in the app](/cookbooks/scenario-testing-in-the-app), [Test data](/agent-testing/best-practices/test-data).

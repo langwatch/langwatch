@@ -15,8 +15,8 @@ interface LangyTurnAttemptIdentity {
 
 /** Owns every compensating action until the durable turn acceptance commits. */
 export class LangyTurnAttemptService {
-  private permitReserved = false;
   private mintedApiKeyId: string | null = null;
+  private heldKey: string | undefined;
   private turnCommitted = false;
 
   private constructor(
@@ -31,12 +31,10 @@ export class LangyTurnAttemptService {
     return new LangyTurnAttemptService(identity, deps);
   }
 
-  retainPermit(reserved: boolean): void {
-    this.permitReserved = reserved;
-  }
-
-  retainSessionKey(apiKeyId: string): void {
+  /** `holdKey` when the key was held, so its revoke also drops the held entry. */
+  retainSessionKey(apiKeyId: string, holdKey?: string): void {
     this.mintedApiKeyId = apiKeyId;
+    this.heldKey = holdKey;
   }
 
   /** From this point the worker/terminal-event lifecycle owns all resources. */
@@ -64,15 +62,12 @@ export class LangyTurnAttemptService {
     }
 
     const cleanups: Promise<unknown>[] = [this.deps.admission.abort({ ...this.identity })];
-    if (this.permitReserved) {
-      cleanups.push(this.deps.permits.release({ userId: this.identity.userId }));
-    }
-
     if (this.mintedApiKeyId) {
       cleanups.push(
         this.deps.sessionKeys.revoke({
           apiKeyId: this.mintedApiKeyId,
           projectId: this.identity.projectId,
+          ...(this.heldKey ? { holdKey: this.heldKey } : {}),
         }),
       );
     }

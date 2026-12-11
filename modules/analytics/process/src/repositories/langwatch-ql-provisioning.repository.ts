@@ -67,6 +67,14 @@ export interface ClickHouseAdminStatements {
   }): Promise<void>;
 }
 
+/** One row policy: the table it guards and who it applies to. */
+export interface LwqlRowPolicy {
+  readonly table: string;
+  readonly appliesTo: readonly string[];
+  readonly appliesToAll: boolean;
+  readonly hasExceptions: boolean;
+}
+
 /** The admin ClickHouse the access model is provisioned on, over one connection per run. */
 export abstract class LangWatchQLProvisioningRepository {
   abstract runStatements(input: {
@@ -111,6 +119,21 @@ export abstract class LangWatchQLProvisioningRepository {
   }): Promise<ConfigStoreLwqlEntity[]>;
   abstract probeOwner(input: { names: LwqlAccessModelIdentity }): Promise<LwqlAccessModelOwner>;
   abstract queryRows(sql: string): Promise<Record<string, unknown>[]>;
+  /** Every row policy on `tables` (`database.table`), as the server holds it. */
+  abstract findRowPolicies(input: { tables: readonly string[] }): Promise<LwqlRowPolicy[]>;
+  /** Whether `user` may select every one of `columns` of `database.table`; throws if unread. */
+  abstract holdsSelectGrant(input: {
+    user: string;
+    database: string;
+    table: string;
+    columns: readonly string[];
+  }): Promise<boolean>;
+  /** Which of `views` in `database` exist with a definition that names `relation`. */
+  abstract findViewsNaming(input: {
+    database: string;
+    views: readonly string[];
+    relation: string;
+  }): Promise<string[]>;
   abstract findKeyMapHashes(input: { table: string; tenantId: string }): Promise<string[]>;
   abstract insertKeyMapRows(input: {
     table: string;

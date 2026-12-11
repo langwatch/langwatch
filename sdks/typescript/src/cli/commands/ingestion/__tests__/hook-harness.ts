@@ -95,6 +95,11 @@ export interface RunHookOptions {
   tool?: string;
   /** Claude's live session registry. Defaults to an empty per-test one. */
   claudeRegistryDir?: string;
+  /**
+   * Command lines by process id, standing in for the machine's processes.
+   * Defaults to none, so no test ever reads a real process's command line.
+   */
+  processArgs?: Record<number, string[]>;
   readCliConfig?: Parameters<typeof hookCommand>[0]["readCliConfig"];
   /**
    * The healer a rejected key is handed to. Defaults to one that declines, so
@@ -107,6 +112,10 @@ export interface RunHookOptions {
    * an environment. Every other run seeds `OTEL_EXPORTER_OTLP_ENDPOINT`.
    */
   shouldOmitExporterEnv?: boolean;
+  /** The attribute providers folder. Defaults to an empty per-test one. */
+  providersDir?: string;
+  /** Answers each provider run, standing in for the child processes. */
+  runProvider?: Parameters<typeof hookCommand>[0]["runProvider"];
 }
 
 export interface HookHarness {
@@ -187,9 +196,12 @@ export const installHookHarness = (): HookHarness => {
       now = NOW,
       tool = "claude-code",
       claudeRegistryDir,
+      processArgs = {},
       readCliConfig = NO_CLI_CONFIG,
       healRevokedKey = async () => ({ status: "declined" }) as const,
       shouldOmitExporterEnv = false,
+      providersDir,
+      runProvider,
     }: RunHookOptions = {}) =>
       hookCommand({
         tool,
@@ -204,8 +216,15 @@ export const installHookHarness = (): HookHarness => {
         // Empty by default, so no test ever reads the machine's real
         // registry and finds a name it did not plant.
         claudeRegistryDir: claudeRegistryDir ?? path.join(stateDir, "claude-sessions"),
+        readProcessArgs: (pid) => {
+          const args = processArgs[pid];
+          return args ? { args, exact: true } : null;
+        },
         readCliConfig,
         healRevokedKey,
+        // Empty by default, so no test ever runs the machine's real providers.
+        providersDir: providersDir ?? path.join(stateDir, "attribute-providers"),
+        ...(runProvider ? { runProvider } : {}),
       }),
   };
 };

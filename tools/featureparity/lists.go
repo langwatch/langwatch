@@ -58,7 +58,9 @@ var (
 		"tools/thuishaven",
 		"tools/herrgen",
 		"tools/ciguard",
-		"tools/waitforchecks",
+		"cmd/lambdaextension",
+		"tools/waitcontainers",
+		"tools/apipostgres",
 		"tools/deployimpact",
 		"tools/operatornotes",
 		"tools/cachesweep",
@@ -69,7 +71,10 @@ var (
 		"tools/ecrtag",
 		"tools/docsdeploy",
 		"tools/chartheap",
+		"tools/lambdaboot",
 		"tools/charts3region",
+		"tools/chartdeps",
+		"tools/newestimage",
 		"tools/suiteweights",
 		"tools/matrixseed",
 		"cmd/matrixseed",
@@ -101,7 +106,6 @@ var (
 		"modules/authz/specs/access-reviews.feature",
 		"modules/authz/specs/agent-principals.feature",
 		"modules/authz/specs/authz-passports.feature",
-		"modules/dashboard/specs/dashboards-organization-area.feature",
 		"specs/agents/create-workflow-agent.feature",
 		"specs/agents/workflow-agent-editor.feature",
 		"specs/ai-gateway/budgets-principal-cascade.feature",
@@ -226,7 +230,6 @@ var (
 		"specs/features/devtools/worktree-creation.feature",
 		"specs/features/evaluation-cli.feature",
 		"specs/features/graph-cli.feature",
-		"specs/features/model-provider-cli.feature",
 		"specs/features/onboarding/primary-use-setting.feature",
 		"specs/features/prompt-versions-cli.feature",
 		"specs/features/secret-cli.feature",
@@ -255,7 +258,6 @@ var (
 		"specs/langy/langy-empty-state-suggestions.feature",
 		"specs/langy/langy-panel-fold-motion.feature",
 		"specs/langy/langy-selfhost-install.feature",
-		"specs/langy/langy-session-key-lifecycle.feature",
 		"specs/langy/langy-shutdown-handoff.feature",
 		"specs/langy/langy-workbench-sidebar.feature",
 		"specs/langy/langy-worker-isolation.feature",
@@ -273,7 +275,6 @@ var (
 		"specs/model-config/anthropic-empty-content.feature",
 		"specs/model-config/litellm-reasoning-params.feature",
 		"specs/model-config/model-parameter-display.feature",
-		"specs/model-config/model-selector-ux.feature",
 		"specs/model-config/unified-reasoning-ui.feature",
 		"specs/model-providers/custom-model-max-tokens.feature",
 		"specs/model-providers/default-provider.feature",
@@ -342,7 +343,6 @@ var (
 		"specs/trace-drawer/attribute-table.feature",
 		"specs/trace-drawer/eval-chips-in-header.feature",
 		"specs/trace-drawer/playground-affordance.feature",
-		"specs/trace-processing/oversized-trace-lighter-processing.feature",
 		"specs/traces-v2/accessibility.feature",
 		"specs/traces-v2/attribute-value-readability.feature",
 		"specs/traces-v2/column-configuration.feature",
@@ -395,6 +395,10 @@ var (
 		"specs/workflows/studio-usage-limits.feature",
 	}
 	legacyPartial = []string{
+		// Reason: left legacyInert when the list gained the Updated column and the
+		// organization scope, and the organization write scenarios were bound. The
+		// older list and set scenarios stay untagged.
+		"specs/features/model-provider-cli.feature",
 		// Reason: left legacyInert when the not-found scenarios were bound: a tool
 		// that cannot start exits 127 with a docs link and no setup written. The
 		// login, env and routing scenarios stay untagged.
@@ -408,6 +412,10 @@ var (
 		"specs/langy/langy-peek-dock.feature",
 		"specs/traces-v2/grouping-engine.feature",
 		"specs/traces-v2/metrics.feature",
+		// Reason: left legacyInert when the blank-key refusal and the worker age
+		// cap were bound to Go tests. The older mint and revoke scenarios describe
+		// what the control plane does and stay untagged.
+		"specs/langy/langy-session-key-lifecycle.feature",
 		"specs/features/analytics-cli.feature",
 		"specs/traces-v2/trace-drawer-shell.feature",
 		"sdks/typescript/specs/cli/daemon.feature",

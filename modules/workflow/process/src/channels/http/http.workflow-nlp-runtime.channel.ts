@@ -1,6 +1,7 @@
 /**
  * The NLP engine, reached over HTTP.
  */
+import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
 
 import {
@@ -74,6 +75,8 @@ type NlpDispatchRequest = Readonly<{
   parentTrace?: { traceId: string; parentSpanId: string };
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** The organization's signed private endpoint headers (ADR-203); none sends no header. */
+  privateEndpointsHeaders?: PrivateEndpointsHeaders;
 }>;
 
 /** How the adapter is composed, whichever engine it reaches. */
@@ -107,19 +110,12 @@ export class HttpWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime {
     return nlpProxyBaseUrl(input);
   }
 
+  /** The single shared service, the one engine that checks the shared secret. */
   static create(options: {
-    /**
-     * Where the engine answers: `http://127.0.0.1:5561`, or the ARN of a
-     * per-project Lambda when the deployment fronts the engine with one.
-     */
+    /** Where the engine answers (`http://127.0.0.1:5561`); a project's function is not this. */
     serviceUrl: string;
     /** Injected so a test drives the wire without a listener. */
     fetch?: typeof fetch;
-    /** Composed only where the engine is reached by ARN; see the transport. */
-    lambda?: NlpLambdaInvoke | undefined;
-    /** Where an oversized ARN invoke is parked; absent, such an invoke refuses by name. */
-    staging?: NlpPayloadStaging | undefined;
-    stagingConfig?: Partial<NlpInvokeStagingConfig> | undefined;
     /** The engine hop's shared credential, as the process resolved it. */
     internalSecret?: string | undefined;
   }): HttpWorkflowNlpRuntimeAdapter {
@@ -131,19 +127,22 @@ export class HttpWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime {
     });
   }
 
-  /** Each project's engine on its own function, as main's `nlpgoFetch` reaches it. */
+  /**
+   * Each project's engine on its own function, as main's `nlpgoFetch` reaches it. No shared
+   * engine secret: the IAM invoke authorises it, and user code there can read its invokes.
+   */
   static onProjectFunctions(options: {
     functions: NlpLambdaFunctionReader;
     lambda: NlpLambdaInvoke;
     staging?: NlpPayloadStaging | undefined;
     stagingConfig?: Partial<NlpInvokeStagingConfig> | undefined;
-    /** The engine hop's shared credential, as the process resolved it. */
-    internalSecret?: string | undefined;
   }): HttpWorkflowNlpRuntimeAdapter {
-    const { functions, ...rest } = options;
+    const { functions, lambda, staging, stagingConfig } = options;
 
     return new HttpWorkflowNlpRuntimeAdapter({
-      ...rest,
+      lambda,
+      staging,
+      stagingConfig,
       targetFor: (projectId) => functions.arnFor({ projectId }),
     });
   }
@@ -160,6 +159,9 @@ export class HttpWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime {
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
       ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.privateEndpointsHeaders
+        ? { privateEndpointsHeaders: input.privateEndpointsHeaders }
+        : {}),
     });
   }
 
@@ -182,6 +184,8 @@ export class HttpWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime {
       "Content-Type": "application/json",
       "X-LangWatch-Origin": request.origin,
       ...nlpInternalSecretHeaders({ secret: this.options.internalSecret }),
+      // The only place a workflow run's bindings travel: nlpgo never reads them from the body.
+      ...request.privateEndpointsHeaders,
     };
 
     // Causality depth is forwarded ONLY when the caller is part of an

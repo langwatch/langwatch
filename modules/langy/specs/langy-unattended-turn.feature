@@ -68,6 +68,20 @@ Feature: Unattended Langy turns
       And the turn's handoff carries that key
 
     @unit
+    Scenario: An unattended turn holds its key under the run and releases it on revoke
+      When an unattended turn is started
+      Then its key is minted held under a name from the person and the run's idempotency key
+      And a retry whose brief changed holds the same key
+      And revoking it after an abandoned turn releases the held entry by that id
+      And a reply in a run conversation holds no key
+
+    @unit
+    Scenario: A held key's refusal reaches the caller with the pace it asked for
+      Given the held key's grants have not landed
+      When an unattended turn is started
+      Then it fails with "authz_grant_not_confirmed" carrying retryAfterMs
+
+    @unit
     Scenario: A chat turn keeps the full ceiling and its GitHub token
       Given a project with GitHub connected
       When a person sends a chat turn
@@ -154,6 +168,12 @@ Feature: Unattended Langy turns
       Then no push is requested
       And a long turn that completes in a chat conversation still requests one
 
+    @integration
+    Scenario: A run conversation is listed in the person's history
+      Given an unattended turn started for a member
+      When the member lists their conversations
+      Then the run conversation is listed, with origin run
+
   Rule: Every turn in a run conversation keeps the unattended limits
 
     @unit
@@ -227,6 +247,12 @@ Feature: Unattended Langy turns
       When another unattended turn is started
       Then it is refused with langy_turns_rate_limited
       And a chat turn in the same project still starts
+
+    @unit
+    Scenario: A caller can start an unattended turn outside the window
+      Given a project whose unattended turns reached their window
+      When an unattended turn is started that its caller marks as not counted
+      Then it starts, and the window counts nothing for it
 
   Rule: The settled answer is handed back whole
 

@@ -20,6 +20,7 @@ import {
   deriveToolName,
   SESSION_CONTEXT_EVENT_NAME,
   deriveSessionTitleFromPrompt,
+  isUsableSessionTitle,
 } from "../coding-agent-normalization.ts";
 
 describe("detectCodingAgent", () => {
@@ -294,6 +295,25 @@ describe("extractCodingAgentLogFacts", () => {
       });
     });
 
+    /** @scenario "A claude run a tool started for its own job stays off the list" */
+    it("lifts the lineage, the auxiliary mark and the placeholder name", () => {
+      const facts = extractCodingAgentLogFacts({
+        scopeName: "langwatch.coding_agent.hook",
+        attributes: {
+          ...attributes,
+          parent_session_id: "sess-parent",
+          "langwatch.session.auxiliary": "true",
+          "langwatch.session.placeholder_name": "widgets-81",
+        },
+      });
+
+      expect(facts).toMatchObject({
+        parent_session_id: "sess-parent",
+        "langwatch.session.auxiliary": "true",
+        "langwatch.session.placeholder_name": "widgets-81",
+      });
+    });
+
     /** @scenario A langwatch session context event passes the log lift without a vendor scope */
     it("required no vendor instrumentation scope to be admitted", () => {
       // The proof that the admission is the event name and nothing else: the
@@ -491,6 +511,17 @@ describe("isCodingAgentMetricName", () => {
   });
 });
 
+describe("isUsableSessionTitle", () => {
+  /** @scenario A stored name that reads as a markdown heading or a tag is not shown */
+  it("refuses a heading, a tag or nothing, and accepts a person's words", () => {
+    expect(isUsableSessionTitle("## Your skills")).toBe(false);
+    expect(isUsableSessionTitle("<system-reminder>")).toBe(false);
+    expect(isUsableSessionTitle(null)).toBe(false);
+    expect(isUsableSessionTitle("  ")).toBe(false);
+    expect(isUsableSessionTitle("Fix the retry loop")).toBe(true);
+  });
+});
+
 describe("deriveSessionTitleFromPrompt", () => {
   describe("given the first thing a user typed", () => {
     /** @scenario A session with no generated title is named by the first thing the user asked */
@@ -515,6 +546,20 @@ describe("deriveSessionTitleFromPrompt", () => {
           "<current_datetime>2026-10-21T15:36:06+02:00</current_datetime>\n\nCount the files",
         ),
       ).toBe("Count the files");
+    });
+  });
+
+  describe("given a prompt that opens with a document the harness injected", () => {
+    /** @scenario A first prompt that opens with a markdown heading does not name the session */
+    it("answers null for a heading, front matter or a code fence", () => {
+      expect(deriveSessionTitleFromPrompt("## Your skills\n- laze: read your inbox")).toBeNull();
+      expect(deriveSessionTitleFromPrompt("# Context\nYou are Content.")).toBeNull();
+      expect(deriveSessionTitleFromPrompt("---\nname: content\n---\nWrite it")).toBeNull();
+      expect(deriveSessionTitleFromPrompt("```json\n{}\n```")).toBeNull();
+    });
+
+    it("keeps a line that only mentions a hash", () => {
+      expect(deriveSessionTitleFromPrompt("#9775 needs a rebase")).toBe("#9775 needs a rebase");
     });
   });
 

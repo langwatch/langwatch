@@ -15,6 +15,8 @@ function docsUrl(path: string): string {
 
 interface RemediationEntry {
   readonly tips?: readonly string[];
+  /** Tips for a retryable cause where the code has a lasting one too; `tips` holds the lasting. */
+  readonly tipsWhenRetryable?: readonly string[];
   /** Leading-slashed Mintlify path, e.g. "/platform/data-retention". */
   readonly docsPath?: string;
 }
@@ -31,6 +33,31 @@ const registry = {
     tips: [
       'Send `projects`, a list of the project ids to read, or the string "all" for every project the key can read; the answer\'s `params.dashboard_context_projects` lists what was read',
       "A key that reads exactly one project, such as a project API key, needs none: it defaults to that project",
+    ],
+  },
+  billing_facts_unavailable: {
+    tips: [
+      "Read billing facts from the LangWatch Cloud deployment that bills the organization",
+      "On Cloud, check that the Stripe secret key is configured when the price catalogue is refused",
+    ],
+  },
+  billing_price_catalogue_too_large: {
+    tips: [
+      "Archive retired prices in the Stripe dashboard to bring the catalogue under the read's cap",
+      "Raise the price page cap in billing's ops facts service when the catalogue has really grown",
+    ],
+  },
+  billing_only_keeps_billing: {
+    tips: [
+      "To stop a Billing-only member paying, remove them from the organization",
+      "To keep them in the organization without Billing, change their organization role to a seat role first, then turn Billing off",
+    ],
+  },
+  billing_only_no_team_access: {
+    tips: [
+      "Send the Billing-only invite with no `teams` and no `teamIds`",
+      "For someone not yet in the organization who needs a team, invite them with a seat role instead, which uses a seat",
+      "For a current Billing-only member, change their organization role to a seat role first, then add them to the team",
     ],
   },
   projects_unreadable: {
@@ -55,10 +82,43 @@ const registry = {
   },
 
   // ---- identity ----
+  passkey_assertion_refused: {
+    tips: [
+      "meta.reason names the refusal: unknown_credential, wrong_user, user_verification_missing or bad_signature",
+      "Sign with a passkey registered to your own account and unlock it with a fingerprint, face or PIN; a fresh request gets a fresh challenge",
+    ],
+  },
+  email_confirmation_required: {
+    tips: [
+      "Open the confirmation link sent to your email address, or send a new one from Settings > Security (/settings/security), then retry",
+      "Reading stays open; models, evaluators, keys and outbound URLs wait for a confirmed address",
+    ],
+  },
   identity_password_reset_required: {
     tips: [
       "This password may no longer be used; request a reset link from the forgot-password screen and choose a new password",
       "Signing in through single sign-on, a social provider or a passkey is not affected",
+    ],
+  },
+  auth_human_check_failed: {
+    tips: [
+      "If this page was open a long while, reload it so the check starts again",
+      "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
+    ],
+  },
+  auth_human_check_unavailable: {
+    tips: ["Wait a minute, then press the button again"],
+  },
+  auth_sign_up_challenge_failed: {
+    tips: [
+      "Each check works once: wait for the new check to finish, then press the button again",
+      "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
+    ],
+  },
+  auth_sign_up_challenge_unavailable: {
+    tips: [
+      "Wait a minute, then complete the check and press the button again",
+      "Signing in to an account you already have is not affected",
     ],
   },
 
@@ -114,6 +174,13 @@ const registry = {
     ],
     docsPath: "/platform/data-retention",
   },
+  data_retention_length_above_plan_maximum: {
+    tips: [
+      "Pick 1 year or less, the longest length a paid cloud plan below Enterprise keeps",
+      "Contact us about Enterprise to keep data longer",
+    ],
+    docsPath: "/platform/data-retention",
+  },
 
   // ---- automations ----
   automation_dataset_unavailable: {
@@ -126,10 +193,18 @@ const registry = {
   // ---- traces ----
   trace_not_found: {
     tips: [
-      "Check the trace id; traces are deleted after the retention window",
       "If you just sent this trace, retry in a few seconds; ingestion is asynchronous",
+      "The id was looked up as a trace id, a trace id prefix, a span id and a scenario run id, in this project and every project of the organisation you can read",
+      'Find it by what it contained instead: `langwatch trace search -q "<text>" --since 30d`',
+      "Traces are deleted after the project's retention window",
     ],
     docsPath: "/platform/data-retention",
+  },
+  scenario_run_has_many_traces: {
+    tips: [
+      "Open one of the listed traces: `langwatch trace get <traceId>`",
+      'List them all: `langwatch trace search --filter "scenarioRun:<scenarioRunId>" --since 30d`',
+    ],
   },
   trace_withheld_over_plan: {
     tips: [
@@ -153,6 +228,7 @@ const registry = {
   },
   query_scan_limit_exceeded: {
     tips: [
+      "If the query reads captured input or output, leave those columns out until the rows are narrowed",
       "Narrow the time range so fewer partitions are read",
       "Add filters to reduce the amount of data scanned",
       "Aggregate in the query rather than reading raw rows",
@@ -169,7 +245,12 @@ const registry = {
     ],
   },
   filter_field_unknown: {
-    tips: ["Use one of the fields listed in meta.knownFields", "Field names are case-sensitive"],
+    tips: [
+      "Use one of the fields listed in meta.knownFields; meta.hint names the likely one",
+      "Field names are case-sensitive",
+      "Text in the trace input or output has no field: search it with a quoted phrase and no field, or -q",
+      "`label:<name>` matches the trace's metadata labels",
+    ],
   },
   filter_value_refused: {
     tips: [
@@ -210,6 +291,7 @@ const registry = {
       "`dashboard_context_period_start` and `dashboard_context_period_end` are supplied by the surface showing the chart; send `timeWindow: { start, end }` instead and drop them from `parameters`",
       "`dashboard_context_granularity_seconds` is likewise supplied by the surface; drop it from `parameters` and send it as the request's own `granularitySeconds` field instead",
       "`dashboard_context_sources` and `dashboard_context_projects` are likewise supplied; drop them from `parameters` and send the request's own `sources` and `projects` fields instead",
+      "`dashboard_context_timezone` is likewise supplied; drop it from `parameters` and send the request's own `timeZone` field, an IANA name such as `America/Los_Angeles`",
     ],
   },
   lwql_reserved_parameter_type: {
@@ -217,6 +299,7 @@ const registry = {
       "Read `meta.parameters`; it lists the reserved names declared with the wrong type",
       "Declare each time-window name as `DateTime` or `DateTime64`, for example `{dashboard_context_period_start:DateTime}`; the interval they describe is half-open, `>= {dashboard_context_period_start:DateTime} AND < {dashboard_context_period_end:DateTime}`",
       "Declare `dashboard_context_sources` and `dashboard_context_projects` as `Array(String)`, for example `{dashboard_context_sources:Array(String)}`",
+      "Declare `dashboard_context_timezone` as `String`, for example `toStartOfDay(OccurredAt, {dashboard_context_timezone:String})`",
     ],
   },
   lwql_result_too_large: {
@@ -312,9 +395,18 @@ const registry = {
     ],
   },
   lwql_unavailable: {
+    // Split by `retryable`: lasting (not set up, a key map conflict or unreadable
+    // mode) gets the setup step and no retry wording; passing (a key map filling
+    // in, a server not answering) gets the retry. Each tip is one sentence of the
+    // presentation description, so the app does not show it twice.
     tips: [
-      "The LangWatchQL analytics SQL API is not provisioned on this deployment; retrying will not help",
-      "Contact support to have it enabled for this workspace",
+      "Analytics SQL isn't set up on the server that holds this workspace's data, or its set-up needs a fix only an administrator can make",
+      "Ask your workspace administrator to check how analytics SQL is set up, or contact LangWatch support",
+    ],
+    tipsWhenRetryable: [
+      "This usually clears within a few minutes, so try again shortly",
+      "If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering",
+      "If it keeps happening, ask your workspace administrator or contact support",
     ],
   },
   lwql_provisioning_incomplete: {
@@ -457,6 +549,19 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
+  pii_model_plan_required: {
+    tips: [
+      "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",
+      "Upgrade the organization's plan, or on a self-hosted deployment add an Enterprise licence",
+    ],
+    docsPath: "/pricing",
+  },
+  pii_text_too_long: {
+    tips: [
+      "PII detection takes at most 1,000,000 characters per text",
+      "Split the text into shorter parts and check each one",
+    ],
+  },
   enterprise_plan_required: {
     tips: [
       "This part of the API is available on the Enterprise plan; meta.feature names which capability was refused",
@@ -500,6 +605,12 @@ const registry = {
   organization_slug_taken: {
     tips: [
       "Organization slugs are unique across the instance; pick a different slug, or omit it to derive one from the name",
+    ],
+  },
+  organization_suspended: {
+    tips: [
+      "Re-enable a member, or reactivate a member's account, then create the credential again",
+      "Keys and virtual keys made before stay as they are; revoke the ones you no longer need",
     ],
   },
   workflow_result_too_large: {
@@ -583,6 +694,13 @@ const registry = {
       "Open the agent, fix what the message names, save it and test again",
     ],
     docsPath: "/agent-testing/connect-your-agent",
+  },
+  scenario_parameter_values_too_large: {
+    tips: [
+      "Every value a run reads counts toward the cap, a scenario's defaults as well as the values supplied for the run",
+      "Keep object and list values to what the agent needs, and let setup create the rest",
+    ],
+    docsPath: "/agent-testing/run-parameters",
   },
   scenario_parameter_option_invalid: {
     tips: [
@@ -678,7 +796,9 @@ const registry = {
     docsPath: "/governance/kill-switch",
   },
   governance_aws_connection_not_found: {
-    tips: ["Create the AWS connection on the Agents page before naming it in a stop plan"],
+    tips: [
+      "Create the AWS connection on the Agents page before naming it in a stop plan or an AWS agent source",
+    ],
     docsPath: "/governance/kill-switch",
   },
   agent_offline: {
@@ -937,6 +1057,49 @@ const registry = {
     docsPath: "/platform/model-providers",
   },
 
+  ai_content_filtered: {
+    tips: [
+      "The provider's own content filter refused the input; on Azure OpenAI the answer is 400 content_filter, often a jailbreak (Prompt Shields) match on instruction-like text",
+      "Relax or adjust the content filter on the deployment the feature's model points at, or try other text",
+      "Retrying the same text fails the same way",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
+  provider_endpoint_refused: {
+    tips: [
+      "The outbound policy refused the base URL, so nothing was sent to it; a policy refusal reads the same whatever the reason, and the reason is in the server log",
+      "A base URL that is not a full http or https address is named as such (meta.refusal is invalid_url); correct the address",
+      "On a self-hosted instance, a private or .local host is lifted by naming the exact host in ALLOWED_PROXY_HOSTS",
+      "A cloud provider internal domain (amazonaws.com, .internal) is never lifted; point a DNS name of your own at the endpoint instead",
+      "A cloud metadata endpoint is never lifted, whatever name points at it; use the address the provider serves",
+    ],
+    docsPath: "/self-hosting/configuration/environment-variables",
+  },
+
+  model_provider_credentials_required: {
+    tips: [
+      "Send the provider's credential in customKeys with the save, for example OPENAI_API_KEY for openai",
+      "A provider whose endpoint needs no key can be saved with its base URL instead, for example OPENAI_BASE_URL",
+      "Saving the provider with enabled false stores it without credentials; switch it on once they are added",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
+  model_call_incomplete: {
+    tips: [
+      "usage.cost_usd in the answer is what the call was charged",
+      "The status is 422 so clients do not retry it on their own; a retry is charged again",
+    ],
+  },
+
+  pii_price_not_accepted: {
+    tips: [
+      "An organization admin accepts the PII Redaction 1 price in Settings, then Data privacy",
+      "Nothing was charged; send the same call again once the price is accepted",
+    ],
+  },
+
   model_provider_unavailable: {
     tips: [
       "meta.reason is not_configured when the project has no row for the provider, disabled when the row is switched off",
@@ -1043,6 +1206,9 @@ const registry = {
       "The same idempotency key was reused with different content; mint a fresh key for every new send",
     ],
   },
+  langy_attachment_refused: {
+    tips: ["Attach a PNG, JPEG, GIF or WebP image of 5 MB or less, at most four per message"],
+  },
   langy_empty_message: {
     tips: ["Send a message with actual text content"],
   },
@@ -1117,7 +1283,7 @@ const registry = {
   },
   langy_agent_errored: {
     tips: [
-      "The model call was rejected upstream; check meta/reasons for the provider's typed failure, then retry",
+      "The reply failed before it finished; when meta/reasons name a cause, fix that first, then retry",
     ],
   },
   langy_turn_timeout: {
@@ -1127,7 +1293,59 @@ const registry = {
     tips: ["An update interrupted this reply; resend the message"],
   },
 
+  // ---- billing ----
+  seat_payment_unavailable: {
+    tips: [
+      "Stripe held the seat change for payment but answered no hosted invoice page; the invoice was voided",
+    ],
+  },
+  seat_payment_waiting: {
+    tips: [
+      "One seat payment waits per organization: pay or let the waiting seat invoice lapse first",
+    ],
+  },
+  seat_request_full_member: {
+    tips: [
+      "A seat request is for Lite Members: a full member refused an action is missing a permission instead",
+    ],
+  },
+  seat_request_no_email: {
+    tips: [
+      "A seat request is filed and answered by email: the account needs an email address, or an admin changes the role directly",
+    ],
+  },
+  seat_change_needs_support: {
+    tips: [
+      "The organization's active subscription is ENTERPRISE or carries limits an operator set, so no card checkout is offered",
+      "Change the seats in Ops on that subscription; billing does not adopt or close such a row on its own",
+    ],
+  },
+  seat_checkout_required: {
+    tips: [
+      "Open a seat checkout with subscription.createSeatCheckout; its completion links the existing row",
+      "The organization's only active subscription has no Stripe subscription id, usually an Ops-added row",
+    ],
+  },
+  subscription_ambiguous: {
+    tips: [
+      "Ops are alerted with the organization and both subscription ids; nothing was charged",
+      "In Ops, cancel the subscription that is not the live Stripe one, then retry the seat change",
+    ],
+  },
+
+  // ---- ops Cloud admin ----
+  ops_subscription_already_active: {
+    tips: [
+      "Keep the row linked to the live Stripe subscription; seat changes refuse while two are active",
+    ],
+  },
+
   // ---- licensing ----
+  license_in_use: {
+    tips: [
+      "Reload the license: it now shows the install, and the new license waits for its next sync",
+    ],
+  },
   license_signing_key_not_pem: {
     tips: [
       "Provide the whole private key, including its BEGIN and END lines (PRIVATE KEY, RSA PRIVATE KEY and EC PRIVATE KEY are all accepted)",
@@ -1281,6 +1499,277 @@ const registry = {
       "The report expired or was never stored; ask the install to send the step's diagnostics again",
     ],
   },
+  staff_copy_source_invalid: {
+    tips: ["Request the source access again and pass its ops token"],
+  },
+  staff_copy_scope_missing: {
+    tips: [
+      "Request copy:source on the source and copy:target on the target, each naming the other organization",
+    ],
+  },
+  staff_copy_same_organization: {
+    tips: ["Copy into a different organization"],
+  },
+  staff_copy_approvals_mismatch: {
+    tips: ["Request both approvals from the same agent and approve them as the same operator"],
+  },
+  staff_copy_direction_mismatch: {
+    tips: ["Request both approvals again with langwatch ops copy, which names both organizations"],
+  },
+  staff_copy_window_closed: {
+    tips: ["Request both approvals again, so both are live together"],
+  },
+  staff_access_unavailable: {
+    tips: ["Staff access is off on this deployment; ask a platform operator"],
+  },
+  staff_access_revoked: {
+    tips: ["Ask an operator to approve a new request"],
+  },
+  staff_access_expired: {
+    tips: ["Ask an operator to approve a new request"],
+  },
+  staff_access_ip_mismatch: {
+    tips: ["Use the key from the machine that redeemed it, or request access again"],
+  },
+  staff_access_operator_lost: {
+    tips: ["Ask a current operator to approve a new request"],
+  },
+  staff_spend_not_approved: {
+    tips: ["Request support access again and ask the operator to allow runs"],
+  },
+  staff_content_not_approved: {
+    tips: ["Request access again with the org:content scope"],
+  },
+  staff_function_unknown: {
+    tips: ["Run langwatch ops functions to list every function"],
+  },
+  staff_function_not_approved: {
+    tips: ["Request access again naming this function with --function"],
+  },
+  staff_function_scope_mismatch: {
+    tips: ["Ask ops:read for lookup and platform functions, an org scope for org functions"],
+  },
+  staff_function_bad_input: {
+    tips: ["Check the input against the schema langwatch ops functions prints"],
+  },
+  staff_function_bad_cursor: {
+    tips: ["Start again without a cursor"],
+  },
+  staff_function_not_found: {
+    tips: ["Check the id against the organization's projects"],
+  },
+  staff_observability_not_configured: {
+    tips: ["Set PROMETHEUS_QUERY_ENDPOINT on the api"],
+  },
+  staff_observability_store_unavailable: {
+    tips: ["Ask for a shorter window or a longer step, or try again in a moment"],
+  },
+  staff_trace_busy: {
+    tips: ["Wait for the running query to answer, then call the function again"],
+  },
+  staff_trace_too_large: {
+    tips: [
+      'Search inside the trace with a narrower query, such as { trace:id = "..." && status = error }',
+    ],
+  },
+  staff_trace_query_refused: {
+    tips: ["Change the part of the query the error names and call the function again"],
+  },
+  staff_traces_not_configured: {
+    tips: ["Set TEMPO_QUERY_ENDPOINT on the api to the trace store's query address"],
+  },
+  staff_trace_store_unavailable: {
+    tips: ["Ask for a shorter window or fewer spans, or try again in a moment"],
+  },
+  staff_write_not_allowed: {
+    tips: ["Ask a member of the organization to make this change"],
+  },
+  staff_webhook_not_allowed: {
+    tips: [
+      "Use an email or Slack destination, or ask a member of the organization to add the webhook",
+    ],
+  },
+  staff_access_audit_unavailable: {
+    tips: ["Try again in a moment"],
+  },
+  already_redeemed: {
+    tips: ["Request access again from the agent"],
+  },
+  staff_access_not_configured: {
+    tips: ["Set the public base URL (BASE_HOST) on this deployment"],
+  },
+  staff_access_already_ended: {
+    tips: ["Refresh the page to see the session's current state"],
+  },
+  staff_access_confirmation_mismatch: {
+    tips: ['Type "revoke all" exactly'],
+  },
+  invalid_code_verifier: {
+    tips: ["Redeem from the same agent run that made the request"],
+  },
+  organization_ambiguous: {
+    tips: ["Request access again naming the organization by its id"],
+  },
+  organization_name_mismatch: {
+    tips: ["Type the organization name exactly as the page shows it"],
+  },
+  passkey_required: {
+    tips: ["Add a passkey in your account settings, then try again"],
+  },
+  staff_access_rate_limited: {
+    tips: ["Wait an hour, or approve one of the pending requests"],
+  },
+  request_not_pending: {
+    tips: ["Ask the agent to request access again if it still needs it"],
+  },
+  request_expired: {
+    tips: ["Ask the agent to request access again"],
+  },
+  request_not_approved: {
+    tips: ["Wait for an operator to approve it, or request again"],
+  },
+  account_not_suspended: {
+    tips: ["Check the account in Ops: suspensions"],
+  },
+  account_suspension_decision_changed: {
+    tips: [
+      "Reload Ops: suspensions, check the account and sign again",
+      "An agent asks again with a new request for its operator to approve",
+    ],
+  },
+  account_suspension_decision_expired: {
+    tips: ["Start the suspension again and sign with your passkey"],
+  },
+  account_suspension_lift_unfinished: {
+    tips: ["Lift the account again on Ops: suspensions, then suspend it"],
+  },
+  account_suspension_operator_refused: {
+    tips: ["Remove the operator grant on Ops: operators first"],
+  },
+  account_suspension_self_refused: {
+    tips: ["Ask another platform operator"],
+  },
+  account_suspension_user_not_found: {
+    tips: ["Copy the user id from Ops: users"],
+  },
+  account_under_review: {
+    tips: [
+      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
+      "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
+    ],
+  },
+  banned_email_domain_invalid: {
+    tips: ["Enter only the domain, such as spam-domain.example"],
+  },
+  banned_email_domain_mail_provider: {
+    tips: [
+      "Consumer mail providers such as gmail.com cannot be banned; ban the throwaway domain instead",
+    ],
+  },
+  banned_email_domain_bare_suffix: {
+    tips: [
+      "Enter a registrable domain below the suffix, such as spam-domain.example or spam.co.uk",
+    ],
+  },
+  banned_email_domain_duplicate: {
+    tips: ["The domain and its subdomains are already refused at sign-up"],
+  },
+  banned_email_domain_not_found: {
+    tips: ["Reload Ops: banned email domains to see the current list"],
+  },
+  staff_ban_domain_mismatch: {
+    tips: ["Request a new approval naming these domains"],
+  },
+  staff_feature_flag_mismatch: {
+    tips: ["Request a new approval naming this flag, value and these organizations"],
+  },
+  staff_feature_flag_organization_unknown: {
+    tips: [
+      "Check the organization ids with the orgs.find ops function",
+      "Request a new approval without the unknown organizations; a signed rule cannot change",
+    ],
+  },
+  staff_feature_flag_rules_full: {
+    tips: [
+      "Clean up the flag's rules on Ops: feature flags, then request a new approval",
+      "Or request a new approval naming fewer organizations; a signed rule cannot change",
+    ],
+  },
+  staff_feature_flag_unknown: {
+    tips: ["Check the flag key against Ops: feature flags"],
+  },
+  staff_plus_domain_mismatch: {
+    tips: ["Request a new approval naming this change and these domains"],
+  },
+  plus_address_domain_invalid: {
+    tips: ["Enter only the domain, such as your-domain.example"],
+  },
+  plus_address_domain_mail_provider: {
+    tips: ["Consumer mail providers such as gmail.com cannot be listed"],
+  },
+  plus_address_domain_bare_suffix: {
+    tips: ["Enter a registrable domain below the suffix, such as your-domain.example"],
+  },
+  plus_address_domain_duplicate: {
+    tips: ["The domain and its subdomains are already listed"],
+  },
+  plus_address_domain_not_found: {
+    tips: ["Reload Ops: banned email domains to see the current list"],
+  },
+  plus_address_domain_decision_used: {
+    tips: ["Make the change again and sign it with your passkey"],
+  },
+  plus_address_domain_decision_expired: {
+    tips: ["Make the change again and sign it within five minutes"],
+  },
+  auth_sign_up_inbox_taken: {
+    tips: ["Sign in with the address you first used, or use another inbox"],
+  },
+  staff_lease_account_domain_in_use: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_not_recent: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_paying: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_shared: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_suspended_before: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_batch_too_large: {
+    tips: ["Split the call into calls of at most 10"],
+  },
+  staff_lease_cap_reached: {
+    tips: ["Wait for the hour to pass, or ask a person to act in Ops"],
+  },
+  staff_lease_domain_established: {
+    tips: ["Ban this domain from Ops: banned email domains, after a person checks it"],
+  },
+  staff_lease_domain_in_use: {
+    tips: ["Ban this domain from Ops: banned email domains, after a person checks it"],
+  },
+  staff_lease_target_failed: {
+    tips: [
+      "Check whether the account is suspended or the domain banned before naming it again",
+      "The other targets in the call were answered",
+    ],
+  },
+  staff_suspend_subject_mismatch: {
+    tips: ["Request a new approval naming this account"],
+  },
+  staff_suspend_subject_without_email: {
+    tips: ["Suspend this account from Ops: suspensions, where no email is asked for"],
+  },
+  user_suspended: {
+    tips: ["Lift the suspension on Ops: suspensions"],
+  },
+  account_email_mismatch: {
+    tips: ["Type every email shown on the approval page, one per line"],
+  },
 } as const satisfies Record<string, RemediationEntry>;
 
 export type RemediationCode = keyof typeof registry;
@@ -1296,17 +1785,21 @@ export const REMEDIATION_DOC_PATHS: readonly string[] = Object.values(
   .filter((p): p is string => p !== undefined);
 
 /**
- * The remediation fields for a handled-error code, ready to spread into a
- * HandledError constructor's options: `{ tips, docsUrl }`, omitting either
- * when the registry has none.
+ * The remediation fields for a handled-error code, ready to spread into a HandledError
+ * constructor's options: `{ tips, docsUrl }`, omitting either when the registry has none.
+ * `retryable` picks `tipsWhenRetryable` where the code registers them.
  */
-export function remediation(code: RemediationCode): {
+export function remediation(
+  code: RemediationCode,
+  { retryable = false }: { retryable?: boolean } = {},
+): {
   tips?: readonly string[];
   docsUrl?: string;
 } {
   const entry = registry[code] as RemediationEntry;
+  const tips = (retryable ? entry.tipsWhenRetryable : undefined) ?? entry.tips;
   return {
-    ...(entry.tips ? { tips: entry.tips } : {}),
+    ...(tips ? { tips } : {}),
     ...(entry.docsPath ? { docsUrl: docsUrl(entry.docsPath) } : {}),
   };
 }

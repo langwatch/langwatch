@@ -5,7 +5,6 @@
 
 import type { PiiLevel, ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
-import { createLogger } from "@langwatch/observability";
 import {
   isHeldOutIdentifierAttribute,
   redactAttributeNative,
@@ -14,6 +13,11 @@ import {
 } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
+import {
+  budgetedTextOf,
+  budgetUsedAfter,
+  storedTextOf,
+} from "../rules/pii-redaction-budget.rules.ts";
 import type {
   OtlpSpanPiiRedactionServiceDependencies,
   PiiAnalysisItem,
@@ -27,7 +31,8 @@ import type {
  */
 type RedactionBatch = {
   items: PiiAnalysisItem[];
-  writes: ((redacted: string) => void)[];
+  /** One per sent item: stores the item's clearing, or its value with the marker if cut. */
+  writes: ((cleared: string | null) => void)[];
   tryPush: (entry: {
     key: string;
     value: string;
@@ -43,8 +48,6 @@ export class OtlpRecordPiiRedactionService {
   }): OtlpRecordPiiRedactionService {
     return new OtlpRecordPiiRedactionService(options.deps, options.policy);
   }
-
-  private readonly logger = createLogger("langwatch:trace-processing:record-pii-redaction-service");
 
   private constructor(
     private readonly deps: OtlpSpanPiiRedactionServiceDependencies,
@@ -149,7 +152,10 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
-      await this.lambdaRedactLog(log, piiRedactionLevel, { projectId: tenantId });
+      await this.lambdaRedactLog(log, piiRedactionLevel, {
+        projectId: tenantId,
+        levelUnresolved: native.levelUnresolved,
+      });
 
       return;
     }
@@ -161,7 +167,7 @@ export class OtlpRecordPiiRedactionService {
         entities: lambda.entities,
         exceptPatterns: lambda.exceptPatterns,
         projectId: tenantId,
-        resolvedPiiLevel: native.level,
+        effectivePiiLevel: native.level,
       });
     }
   }
@@ -179,7 +185,8 @@ export class OtlpRecordPiiRedactionService {
       entities?: readonly string[];
       exceptPatterns?: readonly string[];
       projectId?: string | undefined;
-      resolvedPiiLevel?: PiiLevel | undefined;
+      effectivePiiLevel?: PiiLevel | undefined;
+      levelUnresolved?: true | undefined;
     },
   ): Promise<void> {
     const redaction = await this.policy.resolveRedactionOptions({
@@ -187,7 +194,8 @@ export class OtlpRecordPiiRedactionService {
       entities: lambda?.entities,
       exceptPatterns: lambda?.exceptPatterns,
       projectId: lambda?.projectId,
-      resolvedPiiLevel: lambda?.resolvedPiiLevel,
+      effectivePiiLevel: lambda?.effectivePiiLevel,
+      levelUnresolved: lambda?.levelUnresolved,
     });
     if (redaction.kind === "skip_redaction") {
       return;
@@ -233,7 +241,10 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
-      await this.lambdaRedactMetricAttributes(metric, piiRedactionLevel, { projectId: tenantId });
+      await this.lambdaRedactMetricAttributes(metric, piiRedactionLevel, {
+        projectId: tenantId,
+        levelUnresolved: native.levelUnresolved,
+      });
 
       return;
     }
@@ -259,7 +270,7 @@ export class OtlpRecordPiiRedactionService {
         entities: lambda.entities,
         exceptPatterns: lambda.exceptPatterns,
         projectId: tenantId,
-        resolvedPiiLevel: native.level,
+        effectivePiiLevel: native.level,
       });
     }
   }
@@ -277,7 +288,8 @@ export class OtlpRecordPiiRedactionService {
       entities?: readonly string[];
       exceptPatterns?: readonly string[];
       projectId?: string | undefined;
-      resolvedPiiLevel?: PiiLevel | undefined;
+      effectivePiiLevel?: PiiLevel | undefined;
+      levelUnresolved?: true | undefined;
     },
   ): Promise<void> {
     const redaction = await this.policy.resolveRedactionOptions({
@@ -285,7 +297,8 @@ export class OtlpRecordPiiRedactionService {
       entities: lambda?.entities,
       exceptPatterns: lambda?.exceptPatterns,
       projectId: lambda?.projectId,
-      resolvedPiiLevel: lambda?.resolvedPiiLevel,
+      effectivePiiLevel: lambda?.effectivePiiLevel,
+      levelUnresolved: lambda?.levelUnresolved,
     });
     if (redaction.kind === "skip_redaction") {
       return;
@@ -299,34 +312,29 @@ export class OtlpRecordPiiRedactionService {
     await this.applyRedactionBatch(batch, options, metric.recordKey);
   }
 
+  /** A record's batch: each value budgeted in order, so the record sends at most its limit. */
   private createRedactionBatch(): RedactionBatch {
     const items: PiiAnalysisItem[] = [];
-    const writes: ((redacted: string) => void)[] = [];
-    const maxLen = this.deps.piiRedactionMaxAttributeLength;
-    const logger = this.logger;
-    const state = { totalLength: 0 };
+    const writes: ((cleared: string | null) => void)[] = [];
+    const budget = this.deps.piiRedactionMaxAttributeLength;
+    const used = { characters: 0 };
 
     return {
       items,
       writes,
-      tryPush({ key, value, isNameExempt, write }) {
-        if (state.totalLength + value.length > maxLen) {
-          logger.warn(
-            {
-              key,
-              valueLength: value.length,
-              totalLength: state.totalLength,
-              maxLength: maxLen,
-            },
-            "Skipping PII redaction — cumulative batch size would exceed limit",
-          );
-
+      tryPush({ value, isNameExempt, write }) {
+        const budgeted = budgetedTextOf({ text: value, used: used.characters, budget });
+        used.characters = budgetUsedAfter({ budgeted, used: used.characters, budget });
+        const store = (cleared: string | null) => {
+          const stored = storedTextOf({ budgeted, cleared });
+          if (stored !== value) write(stored);
+        };
+        if (budgeted.sent.length === 0) {
+          store(null);
           return;
         }
-
-        items.push({ text: value, isNameExempt });
-        writes.push(write);
-        state.totalLength += value.length;
+        items.push({ text: budgeted.sent, isNameExempt });
+        writes.push(store);
       },
     };
   }
@@ -376,8 +384,7 @@ export class OtlpRecordPiiRedactionService {
     );
 
     batch.writes.forEach((write, index) => {
-      const redacted = results[index];
-      if (redacted != null) write(redacted);
+      write(results[index] ?? null);
     });
   }
 }

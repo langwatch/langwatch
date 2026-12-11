@@ -45,6 +45,7 @@ const ORGANIZATION_ID = "organization_1";
 
 const virtualKeyDto: GatewayVirtualKeySnakeDto = {
   id: "vk_1",
+  provider_credential: null,
   organization_id: ORGANIZATION_ID,
   name: "k",
   description: null,
@@ -116,6 +117,7 @@ function mount(
       actor: { kind: "legacyProjectKey" },
       actorUserId: `svc_${PROJECT_ID}`,
       projectId: PROJECT_ID,
+      requestedBy: { apiKeyId: null, userId: null },
     }),
     assertBudgetOpensFor: async () => undefined,
     assertBudgetScopeOpensFor: async () => undefined,

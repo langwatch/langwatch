@@ -24,6 +24,11 @@ function process_(role: "api" | "worker") {
         relayTurnCeilingMs: undefined,
         publicBaseUrl: undefined,
         nlpCodeBlockTimeoutSeconds: undefined,
+        isSaas: false,
+        blockLocalHttpCalls: false,
+        allowedProxyHosts: [],
+        deploymentEnvironment: "local",
+        privateEndpointsVerifyKey: undefined,
       },
     })
     .withStores(memoryStores())

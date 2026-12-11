@@ -113,8 +113,13 @@ function buildProcessor() {
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       pool,
       nonces: VoiceNonceRegistryService.create({ nonces: MemoryVoiceNonceRepository.create() }),
+      judgeTraces: () => ({
+        pin: async () => ({ ok: true }),
+        read: async () => ({ status: 200, spans: [] }),
+      }),
     }),
     metrics: new SilentMetrics(),
+    batchStops: { isStopped: async () => false },
   });
 
   pool.connect(processor);
@@ -150,6 +155,9 @@ describe("given a scenario child whose agent declared hooks", () => {
         projectId: "proj_hooks",
         scenarioRunId: "scenariorun_hooks",
         hooks: HOOKS,
+        scenarioId: "scen_hooks",
+        batchRunId: "batch_hooks",
+        scenarioSetId: "set_hooks",
       });
       expect(finishUnsuccessfulRun).not.toHaveBeenCalled();
     }, 30_000);
@@ -184,6 +192,9 @@ describe("given a scenario child whose agent declared hooks", () => {
         projectId: "proj_hooks",
         scenarioRunId: "scenariorun_hooks",
         hooks,
+        scenarioId: "scen_hooks",
+        batchRunId: "batch_hooks",
+        scenarioSetId: "set_hooks",
       });
     }, 30_000);
   });
