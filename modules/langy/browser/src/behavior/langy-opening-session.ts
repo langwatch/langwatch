@@ -5,11 +5,6 @@
  */
 import { nowEpochMs, toZonedDateTime } from "@langwatch/time";
 
-import {
-  isLangyOpeningFromEarlierDay,
-  isLangyOpeningSettled,
-} from "../features/langy/model/logic/langy-team-opening.ts";
-
 const OPENING_SETTLED_KEY = "langwatch:langy:opening-settled";
 
 interface InProject {
@@ -27,7 +22,7 @@ function localToday(): string {
 }
 
 /** The day the project's opening was settled in this session; a refused store reads as never. */
-function settledOn({ projectId }: InProject): string | null {
+function storedDay({ projectId }: InProject): string | null {
   if (!projectId) return null;
   try {
     return globalThis.sessionStorage?.getItem(keyOf(projectId)) ?? null;
@@ -36,20 +31,17 @@ function settledOn({ projectId }: InProject): string | null {
   }
 }
 
-/** True once something chose a conversation in the project in this session today. */
-export function isLangyOpeningSettledToday({ projectId }: InProject): boolean {
-  return isLangyOpeningSettled({ settledOn: settledOn({ projectId }), today: localToday() });
+/**
+ * When this session settled the project's opening, read once: "today" counts only on the same
+ * local day (a tab left open overnight chooses again), "earlier" on a past day, else "never".
+ */
+export function openingSettledOn({ projectId }: InProject): "today" | "earlier" | "never" {
+  const day = storedDay({ projectId });
+  if (day === null) return "never";
+  return day === localToday() ? "today" : "earlier";
 }
 
-/** True when this session settled the project's opening on an earlier day than today. */
-export function isLangyOpeningSettledBeforeToday({ projectId }: InProject): boolean {
-  return isLangyOpeningFromEarlierDay({
-    settledOn: settledOn({ projectId }),
-    today: localToday(),
-  });
-}
-
-/** Remembered for the session and the day: sign-out clears it with the rest of the tab's store. */
+/** Only a date, kept per tab: nothing here is cleared on sign-out, and it holds no user data. */
 export function markLangyOpeningSettledToday({ projectId }: InProject): void {
   if (!projectId) return;
   try {

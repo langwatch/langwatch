@@ -19,7 +19,10 @@ import { useOrganizationTeamProject } from "../../../../behavior/use-organizatio
 import { useScrolledFromTop } from "../../../../behavior/use-scrolled-from-top.ts";
 import { type LangyUiActionHandlers } from "../../../../model/ui-actions/langy-ui-action-types.ts";
 import { LangyContextTargetLayer } from "../../../../ui/sections/langy-context-target-layer.tsx";
-import { useLangyMessageQueue } from "../../../composer/behavior/langy-message-queue.store.ts";
+import {
+  selectHasQueuedForNewChat,
+  useLangyMessageQueue,
+} from "../../../composer/behavior/langy-message-queue.store.ts";
 import { useLangyImageUpload } from "../../../composer/behavior/use-langy-image-attach.ts";
 import { mergeContextChips } from "../../../context-target/behavior/langy-context-chips.ts";
 import { removeContextChip } from "../../../context-target/behavior/langy-context-target.store.ts";
@@ -321,7 +324,6 @@ function LangyPanel({
   const list = useLangyConversationList();
   const team = useLangyTeamPanel({
     conversations: list.items,
-    isListSettled: list.isFetched && !list.isPlaceholderData,
     activeConversationId,
   });
   const { isClosed } = team;
@@ -385,10 +387,8 @@ function LangyPanel({
   useLangyFreshness(activeConversationId);
 
   // A first message held for the team answer shows in the thread, not behind the empty state.
-  const hasQueuedFirstMessage = useLangyMessageQueue(
-    (s) =>
-      !activeConversationId && s.messages.some(({ conversationId }) => conversationId === null),
-  );
+  const hasQueuedFirstMessage =
+    useLangyMessageQueue(selectHasQueuedForNewChat) && !activeConversationId;
   const flags = langyColumnFlags({
     hasActiveConversation: !!activeConversationId,
     messageCount: engine.messages.length,

@@ -143,6 +143,7 @@ describe("Recent chats in Team and Private groups", () => {
     ]);
   });
 
+  /** @scenario "A schedule's conversation sits under Team" */
   it("marks a schedule's conversation under Team as a schedule", () => {
     renderRecentChats([
       conversation({ id: "c1", title: "Daily insights", visibility: "team", origin: "run" }),
@@ -259,6 +260,7 @@ describe("Closed team conversations in Recent chats", () => {
     ]);
   });
 
+  /** @scenario "Recent chats shows closed team conversations and keeps private ones" */
   it("shows a former member the closed chat under Team, closed, openable and with no row actions", async () => {
     const user = userEvent.setup();
     renderRecentChats(

@@ -7,10 +7,12 @@ import { useEffect } from "react";
 
 import { selectDraftVisibility, useLangyStore } from "../../../../behavior/langy.store.ts";
 import { useOptionalLangyHost } from "../../../../model/langy-host.ts";
-import { useLangyMessageQueue } from "../../../composer/behavior/langy-message-queue.store.ts";
+import {
+  selectHasQueuedForNewChat,
+  useLangyMessageQueue,
+} from "../../../composer/behavior/langy-message-queue.store.ts";
 import {
   langyTeamMarkerOf,
-  latestOpenTeamConversation,
   type LangyTeamMarkerKind,
   openConversationVisibility,
 } from "../../model/logic/langy-team-opening.ts";
@@ -38,24 +40,6 @@ export interface LangyTeamPanel {
   members: LangyTeamMemberDto[];
   /** Who is reading, so the members list can say "(you)". */
   currentUserId: string | null;
-}
-
-/**
- * The conversation Langy opens on: the server's answer covers the whole project, and the loaded
- * list rows stand in only for an older server that names none.
- */
-function latestTeamConversationId({
-  canTeam,
-  serverLatest,
-  conversations,
-}: {
-  canTeam: boolean;
-  serverLatest: string | null | undefined;
-  conversations: LangyConversationListItemDto[];
-}): string | null {
-  if (!canTeam) return null;
-  if (serverLatest !== undefined) return serverLatest;
-  return latestOpenTeamConversation(conversations)?.id ?? null;
 }
 
 /** What the panel holds while the open chat's closure is undecided. */
@@ -91,9 +75,7 @@ export function langyConversationHold({
 /** Words typed or queued in the new chat count as a choice: the opening rule leaves them be. */
 function useHasWordsWaiting(): boolean {
   const hasDraft = useLangyStore((s) => s.draft.trim().length > 0);
-  const hasQueued = useLangyMessageQueue((s) =>
-    s.messages.some(({ conversationId }) => conversationId === null),
-  );
+  const hasQueued = useLangyMessageQueue(selectHasQueuedForNewChat);
   return hasDraft || hasQueued;
 }
 
@@ -104,12 +86,9 @@ function useHasWordsWaiting(): boolean {
  */
 export function useLangyTeamPanel({
   conversations,
-  isListSettled,
   activeConversationId,
 }: {
   conversations: LangyConversationListItemDto[];
-  /** The list has answered for THIS project: fetched, and not another project's placeholder. */
-  isListSettled: boolean;
   activeConversationId: string | null;
 }): LangyTeamPanel {
   const access = useLangyTeamAccess();
@@ -119,8 +98,8 @@ export function useLangyTeamPanel({
   const awaitingOpeningChoice = useLangyStore((s) => s.awaitingOpeningChoice);
   const resolveOpening = useLangyStore((s) => s.resolveOpening);
   const draftVisibility = useLangyStore((s) => selectDraftVisibility(s, { canTeam }));
-  const isStartedHere = useLangyStore(
-    (s) => !!activeConversationId && s.unconfirmedConversations[activeConversationId] === true,
+  const startedVisibility = useLangyStore((s) =>
+    activeConversationId ? (s.startedVisibility[activeConversationId] ?? null) : null,
   );
   const hasWordsWaiting = useHasWordsWaiting();
   const { closure, detailVisibility } = useLangyConversationClosed({
@@ -131,12 +110,10 @@ export function useLangyTeamPanel({
 
   const scopeEpoch = useLangyStore((s) => s.conversationEpoch);
 
-  const serverLatest = access.latestTeamConversationId;
-  const knowsLatest = serverLatest !== undefined || isListSettled;
-  const latestTeamId = latestTeamConversationId({ canTeam, serverLatest, conversations });
+  const latestTeamId = canTeam ? access.latestTeamConversationId : null;
   const pick = hasWordsWaiting ? null : latestTeamId;
   // Only an answer decides: a failed read leaves the rule armed for the retry that succeeds.
-  const canDecide = awaitingOpeningChoice && isOpen && isAnswered && (!canTeam || knowsLatest);
+  const canDecide = awaitingOpeningChoice && isOpen && isAnswered;
   // The epoch re-arms the decision when a later scope announcement (the layout's, after this
   // panel's) wipes a choice already made with cached reads: every other input looks unchanged.
   useEffect(() => {
@@ -147,7 +124,7 @@ export function useLangyTeamPanel({
     activeConversationId,
     conversations,
     detailVisibility,
-    isStartedHere,
+    startedVisibility,
     draftVisibility,
   });
   return {

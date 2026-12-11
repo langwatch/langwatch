@@ -42,11 +42,7 @@ import {
   parseStoredPanelWidths,
 } from "../model/langy-panel-resize.ts";
 import type { LangyProgressSample } from "../model/values/langy-turn.ts";
-import {
-  isLangyOpeningSettledBeforeToday,
-  isLangyOpeningSettledToday,
-  markLangyOpeningSettledToday,
-} from "./langy-opening-session.ts";
+import { markLangyOpeningSettledToday, openingSettledOn } from "./langy-opening-session.ts";
 
 export type {
   LangyAttachedContext,
@@ -242,6 +238,8 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
    * Conversations THIS tab created whose read-side projection has not yet been seen.
    */
   unconfirmedConversations: Record<string, true>;
+  /** What each unconfirmed chat was sent as, so a later team answer never re-labels it. */
+  startedVisibility: Record<string, LangyConversationVisibility>;
   /** A durable read or signal proved the conversation's projection exists. */
   confirmConversation: (id: string) => void;
   /** Start a fresh, empty conversation. */
@@ -344,7 +342,12 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
    */
   beginSend: () => void;
   /** A turn was dispatched (transport adopted its ids): adopt it, go `active`. */
-  beginTurn: (args: { conversationId: string; turnId: string }) => void;
+  beginTurn: (args: {
+    conversationId: string;
+    turnId: string;
+    /** What the send asked the server to store, for a chat this dispatch mints. */
+    visibility?: LangyConversationVisibility;
+  }) => void;
   /**
    * The user hit Stop: `active` → `stopping` (a no-op in any other phase).
    * `dispatched: false` says the caller had no turn id to name yet, so the
@@ -673,8 +676,13 @@ function withProposalApplyingCleared(state: LangyState, id: string): Partial<Lan
 
 function beganTurn(
   s: LangyState,
-  { conversationId, turnId }: { conversationId: string; turnId: string },
+  {
+    conversationId,
+    turnId,
+    visibility,
+  }: { conversationId: string; turnId: string; visibility?: LangyConversationVisibility },
 ): Partial<LangyState> {
+  const isMinted = s.activeConversationId !== conversationId;
   return {
     ...reduceBeginTurn(s, turnId),
     // The phase transition adopts the turn; the store rides alongside it,
@@ -690,6 +698,10 @@ function beganTurn(
       s.activeConversationId === conversationId
         ? s.unconfirmedConversations
         : { ...s.unconfirmedConversations, [conversationId]: true },
+    startedVisibility:
+      isMinted && visibility
+        ? { ...s.startedVisibility, [conversationId]: visibility }
+        : s.startedVisibility,
     turnStatus: null,
     turnStatusIsReadiness: false,
     turnProgress: null,
@@ -743,7 +755,8 @@ export function selectConversationOpenIn(s: LangyState, projectId: string | unde
 function withConversationConfirmed(s: LangyState, id: string): Partial<LangyState> {
   if (!s.unconfirmedConversations[id]) return s;
   const { [id]: _confirmed, ...rest } = s.unconfirmedConversations;
-  return { unconfirmedConversations: rest };
+  const { [id]: _started, ...startedRest } = s.startedVisibility;
+  return { unconfirmedConversations: rest, startedVisibility: startedRest };
 }
 
 function stopRequested(
@@ -894,7 +907,7 @@ function openFromLink({
 function openedPanel(state: LangyState): Partial<LangyState> {
   const opened = { isOpen: true, savedOpenBeforeLink: null };
   const projectId = state.activeConversationScope?.projectId ?? null;
-  if (state.isOpen || !isLangyOpeningSettledBeforeToday({ projectId })) return opened;
+  if (state.isOpen || openingSettledOn({ projectId }) !== "earlier") return opened;
   return { ...opened, awaitingOpeningChoice: true };
 }
 
@@ -1183,8 +1196,9 @@ export const useLangyStore = defineSlice<LangyState>({
         turnPlan: null,
         interruptedConversationId: null,
       })),
-    beginTurn: ({ conversationId, turnId }) => set((s) => beganTurn(s, { conversationId, turnId })),
+    beginTurn: (args) => set((s) => beganTurn(s, args)),
     unconfirmedConversations: {},
+    startedVisibility: {},
     confirmConversation: (id) => set((s) => withConversationConfirmed(s, id)),
     interruptedConversationId: null,
     requestStop: (args) => set((s) => stopRequested(s, args)),
@@ -1255,9 +1269,10 @@ export const useLangyStore = defineSlice<LangyState>({
     revive: (saved) => ({
       ...saved,
       panelWidths: parseStoredPanelWidths(saved.panelWidths),
-      awaitingOpeningChoice: !isLangyOpeningSettledToday({
-        projectId: saved.activeConversationScope?.projectId ?? null,
-      }),
+      awaitingOpeningChoice:
+        openingSettledOn({
+          projectId: saved.activeConversationScope?.projectId ?? null,
+        }) !== "today",
     }),
     partialize: (state) => ({
       isOpen: state.savedOpenBeforeLink ?? state.isOpen,

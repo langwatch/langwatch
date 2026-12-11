@@ -1,11 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
-
-import { useLangyStore } from "../behavior/langy.store.ts";
-
 /**
  * The opening rule gets one say per arrival in a scope, and never over a choice already made.
  * Spec: specs/langy/team-conversation.feature (Rule: Langy opens on a team conversation)
  */
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { useLangyStore } from "../behavior/langy.store.ts";
 
 const langy = () => useLangyStore.getState();
 

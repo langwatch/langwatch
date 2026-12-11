@@ -10,9 +10,13 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryLangyRepositories } from "../memory/memory.langy.repositories.ts";
 
-function contextFor(conversationId: string, key?: string): ProjectionStoreContext {
+function contextFor(
+  conversationId: string,
+  key?: string,
+  projectId = "proj_1",
+): ProjectionStoreContext {
   return {
-    tenantId: createTenantId("proj_1"),
+    tenantId: createTenantId(projectId),
     aggregateId: conversationId,
     ...(key ? { key } : {}),
   };
@@ -52,6 +56,7 @@ async function storeConversation(
   repositories: ReturnType<typeof MemoryLangyRepositories.create>,
   conversationId: string,
   state: Partial<LangyConversationStateData>,
+  projectId = "proj_1",
 ): Promise<void> {
   await repositories.conversationState.store(
     {
@@ -62,7 +67,7 @@ async function storeConversation(
       updatedAt: 1_000,
       version: "v1",
     },
-    contextFor(conversationId),
+    contextFor(conversationId, undefined, projectId),
   );
 }
 
@@ -109,6 +114,50 @@ describe("given the memory tier's database rows", () => {
           userId: "user_1",
         }),
       ).toBe("archived");
+    });
+  });
+
+  describe("when the project's recent team conversations are asked for", () => {
+    it("holds the project's open team conversations only, latest activity first, nulls last, then id descending", async () => {
+      const repositories = MemoryLangyRepositories.create();
+      const team = { Visibility: "team" } as const;
+      await storeConversation(repositories, "conv_old", { ...team, LastActivityAt: 1 });
+      await storeConversation(repositories, "conv_new", { ...team, LastActivityAt: 9 });
+      await storeConversation(repositories, "conv_tie_a", { ...team, LastActivityAt: 5 });
+      await storeConversation(repositories, "conv_tie_b", { ...team, LastActivityAt: 5 });
+      await storeConversation(repositories, "conv_quiet", { ...team, LastActivityAt: null });
+      await storeConversation(repositories, "conv_private", { LastActivityAt: 99 });
+      await storeConversation(repositories, "conv_archived", {
+        ...team,
+        LastActivityAt: 98,
+        ArchivedAt: 2_000,
+      });
+      await storeConversation(
+        repositories,
+        "conv_elsewhere",
+        { ...team, LastActivityAt: 97 },
+        "proj_2",
+      );
+
+      expect(
+        await repositories.conversations.findRecentTeamConversationIds({
+          projectId: "proj_1",
+          limit: 10,
+        }),
+      ).toEqual(["conv_new", "conv_tie_b", "conv_tie_a", "conv_old", "conv_quiet"]);
+    });
+
+    it("stops at the limit", async () => {
+      const repositories = MemoryLangyRepositories.create();
+      await storeConversation(repositories, "conv_a", { Visibility: "team", LastActivityAt: 1 });
+      await storeConversation(repositories, "conv_b", { Visibility: "team", LastActivityAt: 2 });
+
+      expect(
+        await repositories.conversations.findRecentTeamConversationIds({
+          projectId: "proj_1",
+          limit: 1,
+        }),
+      ).toEqual(["conv_b"]);
     });
   });
 

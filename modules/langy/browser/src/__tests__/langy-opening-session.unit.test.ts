@@ -5,9 +5,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  isLangyOpeningSettledBeforeToday,
-  isLangyOpeningSettledToday,
   markLangyOpeningSettledToday,
+  openingSettledOn,
 } from "../behavior/langy-opening-session.ts";
 
 /** A tab's session store held in memory. */
@@ -42,10 +41,10 @@ describe("the opening marker", () => {
 
       markLangyOpeningSettledToday(IN_A);
 
-      expect(isLangyOpeningSettledToday(IN_A)).toBe(true);
-      expect(isLangyOpeningSettledBeforeToday(IN_A)).toBe(false);
+      expect(openingSettledOn(IN_A)).toBe("today");
     });
 
+    /** @scenario Coming back the next day in the same tab opens on the latest team conversation */
     it("reads as from an earlier day once the day has turned", () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.stubGlobal("sessionStorage", rememberingStore());
@@ -54,8 +53,7 @@ describe("the opening marker", () => {
 
       vi.setSystemTime(Date.UTC(2026, 11, 11, 12));
 
-      expect(isLangyOpeningSettledToday(IN_A)).toBe(false);
-      expect(isLangyOpeningSettledBeforeToday(IN_A)).toBe(true);
+      expect(openingSettledOn(IN_A)).toBe("earlier");
     });
   });
 
@@ -65,8 +63,8 @@ describe("the opening marker", () => {
 
       markLangyOpeningSettledToday(IN_A);
 
-      expect(isLangyOpeningSettledToday({ projectId: "project-b" })).toBe(false);
-      expect(isLangyOpeningSettledToday({ projectId: null })).toBe(false);
+      expect(openingSettledOn({ projectId: "project-b" })).toBe("never");
+      expect(openingSettledOn({ projectId: null })).toBe("never");
     });
   });
 
@@ -74,8 +72,7 @@ describe("the opening marker", () => {
     it("reads as never settled, so the rule chooses on each load but is not re-armed on open", () => {
       vi.stubGlobal("sessionStorage", refusingStore);
 
-      expect(isLangyOpeningSettledToday(IN_A)).toBe(false);
-      expect(isLangyOpeningSettledBeforeToday(IN_A)).toBe(false);
+      expect(openingSettledOn(IN_A)).toBe("never");
     });
 
     it("swallows the refused write", () => {

@@ -120,12 +120,24 @@ Feature: Team and private Langy conversations
       But a chat the team member already started or picked stays open
 
     @integration
-    Scenario: Without the server naming it, Langy finds the latest team chat in this project's list
-      Given the server does not name the project's latest team conversation, as an older server
-      And the conversation list still shows another project's conversations
-      When a team member opens Langy
-      Then nothing opens until this project's list arrives
-      And then the project's most recent team conversation opens
+    Scenario: A first message sent after a failed team access read starts a plain private chat
+      Given Langy could not learn whether team is on offer in the project
+      When a person sends the first message of a new chat
+      Then it is sent at once in a plain new chat with no Team marker
+      And a later answer that team is on offer does not swap that chat away
+
+    @integration
+    Scenario: Without team on offer, Langy opens a plain new chat at once
+      Given team conversations are not on offer in the project
+      When a person opens Langy
+      Then it opens a new chat with no Team marker, without waiting for the conversation list
+
+    @integration
+    Scenario: Before the server answers, Langy draws no Team chrome and opens nothing
+      Given the server has not answered whether team is on offer
+      When a person opens Langy
+      Then the panel draws no Team marker
+      And no conversation is opened yet
 
     @integration
     Scenario: Words typed before Langy picks the opening conversation stay in the new chat
@@ -182,13 +194,13 @@ Feature: Team and private Langy conversations
       And below it a private conversation, just them and Langy
       And the team conversation is the default
 
-    @integration @unimplemented
+    @integration
     Scenario: Picking team starts an empty team conversation
       When a team member starts a new team conversation
       Then it opens empty and marked Team
       And the other team member sees it in their Recent chats
 
-    @integration @unimplemented
+    @integration
     Scenario: Picking private starts a conversation only its owner sees
       When a team member starts a private conversation
       Then it opens without the Team marker
@@ -203,7 +215,7 @@ Feature: Team and private Langy conversations
       Then team conversations are listed under Team and private ones under Private
       And each group keeps the date headings
 
-    @integration @unimplemented
+    @integration
     Scenario: A schedule's conversation sits under Team
       Given the project has a Langy schedule that has run
       When a team member opens Recent chats
@@ -388,7 +400,7 @@ Feature: Team and private Langy conversations
       When Langy is still asking whether that conversation is closed to them
       Then neither its messages nor the composer show yet
 
-    @integration @unimplemented
+    @integration
     Scenario: Recent chats shows closed team conversations and keeps private ones
       Given a former team member who wrote in some team conversations
       When they open Recent chats
@@ -396,7 +408,7 @@ Feature: Team and private Langy conversations
       And team conversations they never wrote in are not listed
       And their private conversations are listed as before
 
-    @integration @unimplemented
+    @integration
     Scenario: A former team member can still chat privately
       Given a former team member
       When they start a private conversation and ask about the project

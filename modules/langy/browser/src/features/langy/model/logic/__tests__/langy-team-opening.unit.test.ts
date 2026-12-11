@@ -6,13 +6,7 @@
 import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
 import { describe, expect, it } from "vitest";
 
-import {
-  isLangyOpeningFromEarlierDay,
-  isLangyOpeningSettled,
-  langyTeamMarkerOf,
-  latestOpenTeamConversation,
-  openConversationVisibility,
-} from "../langy-team-opening.ts";
+import { langyTeamMarkerOf, openConversationVisibility } from "../langy-team-opening.ts";
 
 type Row = Pick<LangyConversationListItemDto, "id" | "visibility" | "access" | "lastActivityAtMs">;
 
@@ -30,55 +24,6 @@ function row({
   return { id, visibility, access, lastActivityAtMs };
 }
 
-describe("latestOpenTeamConversation", () => {
-  it("picks the most recently active team conversation, whatever the list order", () => {
-    const conversations = [
-      row({ id: "team-old", lastActivityAtMs: 1_000 }),
-      row({ id: "team-new", lastActivityAtMs: 3_000 }),
-      row({ id: "team-mid", lastActivityAtMs: 2_000 }),
-    ];
-
-    expect(latestOpenTeamConversation(conversations)?.id).toBe("team-new");
-  });
-
-  it("never picks a newer private conversation", () => {
-    const conversations = [
-      row({ id: "private-new", visibility: "private", lastActivityAtMs: 9_000 }),
-      row({ id: "team", lastActivityAtMs: 1_000 }),
-    ];
-
-    expect(latestOpenTeamConversation(conversations)?.id).toBe("team");
-  });
-
-  it("never picks a newer closed team conversation", () => {
-    const conversations = [
-      row({ id: "team-closed", access: "closed", lastActivityAtMs: 9_000 }),
-      row({ id: "team-open", lastActivityAtMs: 1_000 }),
-    ];
-
-    expect(latestOpenTeamConversation(conversations)?.id).toBe("team-open");
-  });
-
-  it("keeps the first listed of two equally recent team conversations", () => {
-    const conversations = [
-      row({ id: "team-first", lastActivityAtMs: 5_000 }),
-      row({ id: "team-second", lastActivityAtMs: 5_000 }),
-    ];
-
-    expect(latestOpenTeamConversation(conversations)?.id).toBe("team-first");
-  });
-
-  it("is null when the list holds no open team conversation", () => {
-    const conversations = [
-      row({ id: "private", visibility: "private", lastActivityAtMs: 1_000 }),
-      row({ id: "team-closed", access: "closed", lastActivityAtMs: 2_000 }),
-    ];
-
-    expect(latestOpenTeamConversation(conversations)).toBeNull();
-    expect(latestOpenTeamConversation([])).toBeNull();
-  });
-});
-
 describe("openConversationVisibility", () => {
   const conversations = [
     row({ id: "team-1", lastActivityAtMs: 1_000 }),
@@ -91,7 +36,7 @@ describe("openConversationVisibility", () => {
         activeConversationId: null,
         conversations,
         detailVisibility: null,
-        isStartedHere: false,
+        startedVisibility: null,
         draftVisibility: "team",
       }),
     ).toBe("team");
@@ -103,7 +48,7 @@ describe("openConversationVisibility", () => {
         activeConversationId: "private-1",
         conversations,
         detailVisibility: null,
-        isStartedHere: true,
+        startedVisibility: "team",
         draftVisibility: "team",
       }),
     ).toBe("private");
@@ -112,20 +57,20 @@ describe("openConversationVisibility", () => {
         activeConversationId: "team-1",
         conversations,
         detailVisibility: null,
-        isStartedHere: false,
+        startedVisibility: null,
         draftVisibility: "private",
       }),
     ).toBe("team");
   });
 
-  it("keeps the draft's kind for a chat this tab just started that the list lacks", () => {
+  it("keeps the kind it was sent as, not the live draft, for a chat this tab just started that the list lacks", () => {
     expect(
       openConversationVisibility({
         activeConversationId: "just-started",
         conversations,
         detailVisibility: null,
-        isStartedHere: true,
-        draftVisibility: "private",
+        startedVisibility: "private",
+        draftVisibility: "team",
       }),
     ).toBe("private");
   });
@@ -136,7 +81,7 @@ describe("openConversationVisibility", () => {
         activeConversationId: "restored-team",
         conversations,
         detailVisibility: "team",
-        isStartedHere: true,
+        startedVisibility: "team",
         draftVisibility: "private",
       }),
     ).toBe("team");
@@ -148,7 +93,7 @@ describe("openConversationVisibility", () => {
         activeConversationId: "private-1",
         conversations,
         detailVisibility: "team",
-        isStartedHere: false,
+        startedVisibility: null,
         draftVisibility: "team",
       }),
     ).toBe("private");
@@ -160,7 +105,7 @@ describe("openConversationVisibility", () => {
         activeConversationId: "elsewhere",
         conversations,
         detailVisibility: null,
-        isStartedHere: false,
+        startedVisibility: null,
         draftVisibility: "team",
       }),
     ).toBeNull();
@@ -189,35 +134,5 @@ describe("langyTeamMarkerOf", () => {
       langyTeamMarkerOf({ isClosed: false, isSettled: true, visibility: "private" }),
     ).toBeNull();
     expect(langyTeamMarkerOf({ isClosed: false, isSettled: true, visibility: null })).toBeNull();
-  });
-});
-
-describe("isLangyOpeningSettled", () => {
-  it("holds for a marker set today", () => {
-    expect(isLangyOpeningSettled({ settledOn: "2026-12-11", today: "2026-12-11" })).toBe(true);
-  });
-
-  /** @scenario Coming back the next day in the same tab opens on the latest team conversation */
-  it("lapses for a marker set on an earlier day", () => {
-    expect(isLangyOpeningSettled({ settledOn: "2026-12-10", today: "2026-12-11" })).toBe(false);
-  });
-
-  it("does not hold when the session never settled it", () => {
-    expect(isLangyOpeningSettled({ settledOn: null, today: "2026-12-11" })).toBe(false);
-  });
-});
-
-describe("isLangyOpeningFromEarlierDay", () => {
-  it("is true only for a marker from an earlier day", () => {
-    expect(isLangyOpeningFromEarlierDay({ settledOn: "2026-12-10", today: "2026-12-11" })).toBe(
-      true,
-    );
-    expect(isLangyOpeningFromEarlierDay({ settledOn: "2026-12-11", today: "2026-12-11" })).toBe(
-      false,
-    );
-  });
-
-  it("is false when the session never settled it, so a forgetful tab is not re-armed on open", () => {
-    expect(isLangyOpeningFromEarlierDay({ settledOn: null, today: "2026-12-11" })).toBe(false);
   });
 });

@@ -120,6 +120,13 @@ export function discardQueuedMessage(message: LangyQueuedMessage): void {
   revoke(message.images);
 }
 
+/** Whether any message waits in the queue for the new chat, the one with no id yet. */
+export function selectHasQueuedForNewChat(
+  state: Pick<LangyMessageQueueState, "messages">,
+): boolean {
+  return state.messages.some(({ conversationId }) => conversationId === null);
+}
+
 /** Whether the conversation's queue waits for Send now. */
 export function isQueueHeld({
   held,

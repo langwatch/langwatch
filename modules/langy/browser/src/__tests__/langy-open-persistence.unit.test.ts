@@ -6,7 +6,7 @@ import {
 } from "@langwatch/browser-host/storage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isLangyOpeningSettledToday } from "../behavior/langy-opening-session.ts";
+import { openingSettledOn } from "../behavior/langy-opening-session.ts";
 import { useLangyStore } from "../behavior/langy.store.ts";
 
 /**
@@ -284,11 +284,11 @@ describe("Langy opening across browser sessions", () => {
   describe("given they sign out of this tab", () => {
     /** @scenario Signing out lets Langy choose the opening conversation again */
     it("forgets the settled opening, so the next load lets the rule choose", () => {
-      expect(isLangyOpeningSettledToday({ projectId: "project-a" })).toBe(true);
+      expect(openingSettledOn({ projectId: "project-a" })).toBe("today");
 
       clearSessionUiStorage();
 
-      expect(isLangyOpeningSettledToday({ projectId: "project-a" })).toBe(false);
+      expect(openingSettledOn({ projectId: "project-a" })).not.toBe("today");
       reloadPage();
       expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
     });

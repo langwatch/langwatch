@@ -222,6 +222,7 @@ describe("given team conversations are on offer in the project", () => {
   });
 
   describe("when the member picks the team conversation", () => {
+    /** @scenario "Picking team starts an empty team conversation" */
     it("opens an empty chat marked Team whose first send asks for a team conversation", async () => {
       const user = userEvent.setup();
       renderPanel();
@@ -240,6 +241,7 @@ describe("given team conversations are on offer in the project", () => {
   });
 
   describe("when the member picks the private conversation", () => {
+    /** @scenario "Picking private starts a conversation only its owner sees" */
     it("opens without the Team marker and its first send asks for a private conversation", async () => {
       const user = userEvent.setup();
       renderPanel();

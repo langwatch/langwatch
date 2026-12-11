@@ -251,6 +251,7 @@ function openOn(conversationId: string) {
     awaitingOpeningChoice: false,
     draftVisibility: null,
     unconfirmedConversations: {},
+    startedVisibility: {},
   });
 }
 
@@ -306,7 +307,7 @@ describe("given a former team member who wrote in a team conversation", () => {
       expect(screen.queryByRole("button", { name: /^Team/ })).toBeNull();
     });
 
-    /** @scenario "A team conversation shows as closed to someone who lost access" */
+    /** @scenario "A former team member can still chat privately" */
     it("starts a private conversation from its offer", async () => {
       const user = userEvent.setup();
       renderPanel();

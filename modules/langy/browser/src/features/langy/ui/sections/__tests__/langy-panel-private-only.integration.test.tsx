@@ -366,6 +366,7 @@ beforeEach(() => {
     awaitingOpeningChoice: true,
     draftVisibility: null,
     unconfirmedConversations: {},
+    startedVisibility: {},
     turnPhase: "idle",
   });
 });

@@ -326,7 +326,11 @@ export function useLangyPanelTransport({
             sendStrandedRef.current?.();
             return false;
           }
-          store.beginTurn({ conversationId, turnId });
+          store.beginTurn({
+            conversationId,
+            turnId,
+            visibility: turnContextRef.current?.visibility,
+          });
           dispatchedTurnIdRef.current = turnId;
           // The words are a bubble on screen now, so they are no longer a
           // draft to hand back.

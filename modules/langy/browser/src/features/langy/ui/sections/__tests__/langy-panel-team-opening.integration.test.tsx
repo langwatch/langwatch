@@ -98,8 +98,7 @@ interface TeamAnswer {
   canTeam: boolean;
   members: typeof TEAM;
   membersTruncated?: boolean;
-  /** Absent in an older server's answer, which leaves the loaded list to decide. */
-  latestTeamConversationId?: string | null;
+  latestTeamConversationId: string | null;
 }
 
 /** The server's answer for a team member, naming the project's latest team conversation. */
@@ -116,9 +115,6 @@ const NO_TEAM_ANSWER: TeamAnswer = {
   membersTruncated: false,
   latestTeamConversationId: null,
 };
-
-/** An older server's answer: it names no latest team conversation. */
-const OLDER_SERVER_TEAM_ANSWER: TeamAnswer = { canTeam: true, members: TEAM };
 
 interface Reads {
   conversations: ListRow[];
@@ -296,6 +292,7 @@ function arriveInProject() {
     awaitingOpeningChoice: true,
     draftVisibility: null,
     unconfirmedConversations: {},
+    startedVisibility: {},
     draft: "",
     turnPhase: "idle",
     pendingPrompt: null,
@@ -480,6 +477,7 @@ describe("given a team member opens Langy in a project", () => {
       };
     });
 
+    /** @scenario "Opening Langy in a project shows the latest team conversation" */
     it("chooses again, though every read it decides on looks unchanged", async () => {
       renderPanel({
         panel: (
@@ -491,53 +489,6 @@ describe("given a team member opens Langy in a project", () => {
 
       await waitFor(() => expect(openChat()).toBe("team-latest"));
       expect(useLangyStore.getState().activeConversationScope?.userId).toBe("user-1");
-    });
-  });
-
-  describe("when an older server names no latest team chat and the list is not fetched yet", () => {
-    beforeEach(() => {
-      fixture.current = {
-        list: "unfetched",
-        teamAccess: OLDER_SERVER_TEAM_ANSWER,
-        conversations: [row("team-latest", "team", 3_000)],
-      };
-    });
-
-    /** @scenario Without the server naming it, Langy finds the latest team chat in this project's list */
-    it("opens nothing until the list arrives, then its latest team chat", async () => {
-      renderPanel();
-
-      await screen.findByRole("button", { name: "New chat" });
-      expect(openChat()).toBeNull();
-      expect(awaitingOpeningChoice()).toBe(true);
-
-      act(() => fixture.update({ list: "settled" }));
-
-      await waitFor(() => expect(openChat()).toBe("team-latest"));
-    });
-  });
-
-  describe("when an older server names no latest team chat and the list shows another project's", () => {
-    beforeEach(() => {
-      fixture.current = {
-        list: "placeholder",
-        teamAccess: OLDER_SERVER_TEAM_ANSWER,
-        conversations: [row("team-latest", "team", 3_000)],
-        placeholderConversations: [row("other-project-team", "team", 9_000)],
-      };
-    });
-
-    /** @scenario Without the server naming it, Langy finds the latest team chat in this project's list */
-    it("opens nothing until this project's list arrives, then its latest team chat", async () => {
-      renderPanel();
-
-      await screen.findByRole("button", { name: "New chat" });
-      expect(openChat()).toBeNull();
-      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
-
-      act(() => fixture.update({ list: "settled" }));
-
-      await waitFor(() => expect(openChat()).toBe("team-latest"));
     });
   });
 
@@ -573,6 +524,7 @@ describe("given a team member opens Langy in a project", () => {
       };
     });
 
+    /** @scenario "Words typed before Langy picks the opening conversation stay in the new chat" */
     it("still opens the latest team conversation: only the new chat's words hold it", async () => {
       renderPanel();
       await screen.findByRole("button", { name: "New chat" });
@@ -610,6 +562,38 @@ describe("given a team member opens Langy in a project", () => {
       act(() => fixture.update({ teamAccess: teamAnswer("team-latest") }));
 
       await waitFor(() => expect(openChat()).toBe("team-latest"));
+    });
+
+    /** @scenario "A first message sent after a failed team access read starts a plain private chat" */
+    it("sends a first message at once as a plain new chat, and a later answer never swaps it away", async () => {
+      // The mocked engine never reaches the transport, so it names the chat as the server does:
+      // a private one, sent while team access had failed.
+      chat.sendMessage.mockImplementationOnce(() => {
+        useLangyStore
+          .getState()
+          .beginTurn({
+            conversationId: "started-private",
+            turnId: "turn-1",
+            visibility: "private",
+          });
+        return Promise.resolve();
+      });
+      renderPanel();
+
+      await sendFromComposer("why do refunds escalate?");
+
+      await waitFor(() => expect(sentTexts()).toEqual(["why do refunds escalate?"]));
+      expect(queuedTexts()).toEqual([]);
+      expect(teamMarker()).toBeNull();
+      const startedChat = openChat();
+      expect(startedChat).toBe("started-private");
+      expect(awaitingOpeningChoice()).toBe(false);
+
+      act(() => fixture.update({ teamAccess: teamAnswer("team-latest") }));
+
+      await waitFor(() => expect(teamMarker()).toBeNull());
+      expect(openChat()).toBe(startedChat);
+      expect(sentTexts()).toEqual(["why do refunds escalate?"]);
     });
   });
 });
@@ -762,6 +746,7 @@ describe("given team conversations are not on offer", () => {
     };
   });
 
+  /** @scenario "Without team on offer, Langy opens a plain new chat at once" */
   it("starts on a new chat with no Team marker, as before team Langy", async () => {
     renderPanel();
 
@@ -770,6 +755,7 @@ describe("given team conversations are not on offer", () => {
     expect(teamMarker()).toBeNull();
   });
 
+  /** @scenario "Without team on offer, Langy opens a plain new chat at once" */
   it("decides at once, without waiting for this project's list", async () => {
     fixture.current = { ...fixture.current, list: "placeholder", placeholderConversations: [] };
     renderPanel();
@@ -788,6 +774,7 @@ describe("given the server has not answered whether team is on offer", () => {
     };
   });
 
+  /** @scenario "Before the server answers, Langy draws no Team chrome and opens nothing" */
   it("draws no Team chrome and opens nothing yet", async () => {
     renderPanel();
 

@@ -598,32 +598,6 @@ describe("LangyPanel conversation history", () => {
         });
       });
 
-      describe("and team conversations are on offer", () => {
-        it("opens the newest team conversation, never a newer private one", async () => {
-          teamAccessRef.current = {
-            canTeam: true,
-            members: [{ userId: "user-1", name: "Ana", image: null }],
-          };
-          installScenario({
-            conversations: [
-              {
-                ...makeConv("conv-team", "Team chat", "2026-05-05T10:00:00.000Z"),
-                visibility: "team",
-              },
-              {
-                ...makeConv("conv-mine", "My chat", "2026-05-10T10:00:00.000Z"),
-                visibility: "private",
-              },
-            ],
-            messagesById: { "conv-team": [{ id: "m3", role: "user", text: "hello team" }] },
-          });
-          renderPanel();
-          await waitFor(() => {
-            expect(useLangyStore.getState().activeConversationId).toBe("conv-team");
-          });
-        });
-      });
-
       it("renders the recent list ordered by last activity (newest first)", async () => {
         installScenario({ conversations, messagesById });
         renderPanel();
