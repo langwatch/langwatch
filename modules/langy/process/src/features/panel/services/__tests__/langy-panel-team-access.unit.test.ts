@@ -250,7 +250,7 @@ describe("LangyPanelConversationService.getTeamAccess", () => {
   });
 
   describe("given a project that can have no team", () => {
-    /** @scenario "No one reads a team where team Langy cannot run" */
+    /** @scenario "No one reads a team while team Langy is not released" */
     /** @scenario "Without the release flag, Langy works as today" */
     it("answers a team member no while team Langy is not released", async () => {
       const service = panel({ teamAccess: teamAccess({ released: false }) });
@@ -260,7 +260,7 @@ describe("LangyPanelConversationService.getTeamAccess", () => {
       ).resolves.toEqual(NO_TEAM);
     });
 
-    /** @scenario "No one reads a team where team Langy cannot run" */
+    /** @scenario "No one reads a team in a personal or aggregate project" */
     it("answers no in a personal project", async () => {
       const service = panel({ teamAccess: teamAccess({ isPersonal: true }) });
 
@@ -269,7 +269,7 @@ describe("LangyPanelConversationService.getTeamAccess", () => {
       ).resolves.toEqual(NO_TEAM);
     });
 
-    /** @scenario "No one reads a team where team Langy cannot run" */
+    /** @scenario "No one reads a team in a personal or aggregate project" */
     it("answers no in an aggregate project rather than refusing", async () => {
       const service = panel({ teamAccess: teamAccess({ kind: "aggregate" }) });
 

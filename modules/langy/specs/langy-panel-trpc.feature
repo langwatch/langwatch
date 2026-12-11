@@ -93,9 +93,16 @@ Feature: The Langy panel's tRPC procedures
     When the panel asks whether they can start a team conversation
     Then the answer is no, naming nobody
 
+  # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
+  @unit @pending-signoff
+  Scenario: No one reads a team while team Langy is not released
+    Given team Langy is not released
+    When the panel asks whether a team member can start a team conversation
+    Then the answer is no, naming nobody
+
   @unit
-  Scenario: No one reads a team where team Langy cannot run
-    Given team Langy is not released, or the project is personal or aggregate
+  Scenario: No one reads a team in a personal or aggregate project
+    Given the project is personal or aggregate
     When the panel asks whether a team member can start a team conversation
     Then the answer is no, naming nobody
 
