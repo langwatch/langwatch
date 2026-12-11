@@ -5,12 +5,8 @@
  */
 
 import {
-  LangWatchQLNotPermittedError,
   LangWatchQLParameterMissingError,
-  LangWatchQLUnavailableError,
   langWatchQLPassSchema,
-  LWQL_DEFAULT_TIME_ZONE,
-  LWQL_TIME_ZONE_PARAMETER,
   type LangWatchQLEvalGate,
   type LangWatchQLExecuteInput,
   type LangWatchQLMemberScope,
@@ -24,17 +20,12 @@ import {
 } from "@langwatch/analytics-contract";
 import type { LangWatchQLSlowQueryThresholds } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
-import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
 import type { LangWatchQLHydrationService } from "../features/hydration/services/langwatch-ql-hydration.service.ts";
 import {
-  type LangWatchQLCapabilityDomain,
-  type LangWatchQLExecutorRepository,
   type LangWatchQLResultLimits,
-  type LangWatchQLRoute,
   type LangWatchQLRouter,
-  PLAIN_CAPABILITY_DOMAIN,
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
@@ -47,39 +38,34 @@ import {
 } from "../rules/langwatch-ql-reserved-names.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
 import { resolveRunSources } from "../rules/langwatch-ql-run-params.rules.ts";
-import { withRunNotes } from "../rules/langwatch-ql-run-result.rules.ts";
 import {
   langWatchQLMissingParameters,
   type ValidatedLangWatchQL,
 } from "../rules/langwatch-ql-validation-shape.rules.ts";
 import type { LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
-import { namesKeyedFloorView } from "../rules/lwql-dedup-floor.rules.ts";
 import { LWQL_CATALOG, LWQL_VIEW_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLCapabilityService } from "./langwatch-ql-capability.service.ts";
-import { LangWatchQLCompletenessService } from "./langwatch-ql-completeness.service.ts";
 import { LangWatchQLExecutionService } from "./langwatch-ql-execution.service.ts";
 import { LangWatchQLExtractionService } from "./langwatch-ql-extraction.service.ts";
 import { LangWatchQLPassRunService } from "./langwatch-ql-pass-run.service.ts";
 import type { LangWatchQLPlacementGateService } from "./langwatch-ql-placement-gate.service.ts";
 import { LangWatchQLPolicyValidationService } from "./langwatch-ql-policy-validation.service.ts";
+import { LangWatchQLProjectSetRunService } from "./langwatch-ql-project-set-run.service.ts";
 import {
   type LangWatchQLFlagLookup,
   LangWatchQLReleaseFlagsService,
-  LWQL_KEYED_FLOOR_FLAG,
-  LWQL_REQUIRE_TIME_BOUND_FLAG,
 } from "./langwatch-ql-release-flags.service.ts";
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
+import { LangWatchQLRouteService } from "./langwatch-ql-route.service.ts";
 import { LangWatchQLSchemaService } from "./langwatch-ql-schema.service.ts";
+import { LangWatchQLTimeBoundService } from "./langwatch-ql-time-bound.service.ts";
 import { LangWatchQLTimeWindowService } from "./langwatch-ql-time-window.service.ts";
 
 const lwqlCapability = LangWatchQLCapabilityService.create();
 const timeWindows = LangWatchQLTimeWindowService.create();
 const lwqlSchema = LangWatchQLSchemaService.create();
-const lwqlCompleteness = LangWatchQLCompletenessService.create();
 const lwqlPassRun = LangWatchQLPassRunService.create();
-
-const logger = createLogger("langwatch:analytics:lwql");
 
 export interface LangWatchQLServiceDependencies {
   /**
@@ -125,8 +111,9 @@ export class LangWatchQLService {
   private readonly views: readonly LangWatchQLViewDefinition[];
   private readonly catalog: LwqlCatalogue;
   private readonly policyValidation: LangWatchQLPolicyValidationService;
-  private readonly execution: LangWatchQLExecutionService;
-  private readonly releaseFlags: LangWatchQLReleaseFlagsService;
+  private readonly route: LangWatchQLRouteService;
+  private readonly timeBound: LangWatchQLTimeBoundService;
+  private readonly projectSetRun: LangWatchQLProjectSetRunService;
 
   /** Releases the transport the executor holds, where it holds one. */
   async close(): Promise<void> {
@@ -140,7 +127,7 @@ export class LangWatchQLService {
       views: this.views,
       catalog: this.catalog,
     });
-    this.execution = LangWatchQLExecutionService.create({
+    const execution = LangWatchQLExecutionService.create({
       views: this.views,
       limits: deps.limits ?? DEFAULT_LWQL_RESULT_LIMITS,
       now: deps.now ?? nowInstant,
@@ -152,9 +139,19 @@ export class LangWatchQLService {
       runTelemetry: deps.runTelemetry,
       ...(deps.slowQueryThresholds ? { slowQueryThresholds: deps.slowQueryThresholds } : {}),
     });
-    this.releaseFlags = LangWatchQLReleaseFlagsService.create(
-      deps.releaseFlags ? { isEnabled: deps.releaseFlags } : {},
-    );
+    this.projectSetRun = LangWatchQLProjectSetRunService.create({ execution, views: this.views });
+    this.route = LangWatchQLRouteService.create({
+      executor: deps.executor,
+      placement: deps.placement,
+      database: deps.database,
+    });
+    this.timeBound = LangWatchQLTimeBoundService.create({
+      policyValidation: this.policyValidation,
+      releaseFlags: LangWatchQLReleaseFlagsService.create(
+        deps.releaseFlags ? { isEnabled: deps.releaseFlags } : {},
+      ),
+      views: this.views,
+    });
   }
 
   static create(deps: LangWatchQLServiceDependencies): LangWatchQLService {
@@ -276,12 +273,12 @@ export class LangWatchQLService {
   async validateForRun(
     input: Omit<Parameters<LangWatchQLService["validate"]>[0], "database">,
   ): Promise<ValidatedLangWatchQL> {
-    const { executor, database, capabilityDomain } = await this.admittedRoute({
+    const { executor, database, capabilityDomain } = await this.route.admittedRoute({
       tenantIds: [input.projectId],
     });
     const validation = this.validate({ ...input, database });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
-    await this.assertTimeBound({
+    await this.timeBound.assertTimeBound({
       executor,
       validation,
       database,
@@ -289,64 +286,6 @@ export class LangWatchQLService {
       projectIds: [input.projectId],
     });
     return validation;
-  }
-
-  /** Asked only when the flag can change the statement, so other runs never wait on the store. */
-  private async isKeyedFloorOn({
-    sql,
-    projectIds,
-  }: {
-    readonly sql: string;
-    readonly projectIds: readonly string[];
-  }): Promise<boolean> {
-    if (!namesKeyedFloorView({ sql, views: this.views })) return false;
-    return this.releaseFlags.isOnForEvery({ flag: LWQL_KEYED_FLOOR_FLAG, projectIds });
-  }
-
-  /**
-   * Refuses, while `release_lwql_require_time_bound` is on for every project the run reads, a
-   * whole-history read with no usable lower bound (analytics ADR-010), asking the flag only when
-   * a read would be refused. A cost guard: with no executor it yields to `lwql_unavailable`.
-   */
-  private async assertTimeBound({
-    executor,
-    validation,
-    database,
-    protections,
-    projectIds,
-    timeBoundExemption,
-  }: {
-    readonly executor: LangWatchQLExecutorRepository | undefined;
-    readonly validation: ValidatedLangWatchQL;
-    readonly database: string;
-    readonly protections: LangWatchQLProtections;
-    readonly projectIds: readonly string[];
-    readonly timeBoundExemption?: Readonly<{ reason: string }> | undefined;
-  }): Promise<void> {
-    if (!executor) return;
-    const violations = this.policyValidation.timeRangeViolations({
-      validation,
-      database,
-      protections,
-    });
-    if (violations.length === 0) return;
-    if (timeBoundExemption) {
-      logger.info(
-        { projectIds, reason: timeBoundExemption.reason },
-        "LangWatchQL run exempt from the required time window",
-      );
-      return;
-    }
-    const isRequired = await this.releaseFlags.isOnForEvery({
-      flag: LWQL_REQUIRE_TIME_BOUND_FLAG,
-      projectIds,
-    });
-    if (!isRequired) return;
-    logger.info(
-      { projectIds, violations: violations.map(({ code }) => code) },
-      "LangWatchQL refused by policy",
-    );
-    throw new LangWatchQLNotPermittedError(violations);
   }
 
   /**
@@ -358,52 +297,6 @@ export class LangWatchQLService {
     ...input
   }: LangWatchQLExecuteInput & LangWatchQLEvalGate): Promise<LangWatchQLQueryResult> {
     return this.executeForProjects({ ...input, projects: [project] });
-  }
-
-  /**
-   * The placement gate, then the route, once and before anything is judged (ADR-200): a refused
-   * run resolves no route and builds no routed executor. With no executor there is no route: the
-   * run is judged on the shared database, then refused by `requireExecutor`: policy refusal first.
-   */
-  private async admittedRoute({ tenantIds }: { readonly tenantIds: readonly string[] }): Promise<{
-    readonly executor?: LangWatchQLExecutorRepository;
-    readonly database: string;
-    readonly capabilityDomain: LangWatchQLCapabilityDomain;
-  }> {
-    const { executor } = this.deps;
-    if (!executor)
-      return { database: this.deps.database, capabilityDomain: PLAIN_CAPABILITY_DOMAIN };
-
-    await this.deps.placement.admit({ projectIds: tenantIds });
-    const route: LangWatchQLRoute = await executor.resolveRoute({ tenantIds });
-    return {
-      executor: route.executor,
-      database: route.database ?? this.deps.database,
-      capabilityDomain: route.capabilityDomain ?? PLAIN_CAPABILITY_DOMAIN,
-    };
-  }
-
-  /**
-   * Fails closed. Checked at run time rather than in the constructor, so a deployment with no
-   * LangWatchQL identity still serves the schema endpoint and refuses per request.
-   */
-  private requireExecutor({
-    executor,
-    tenantIds,
-    kind,
-  }: {
-    readonly executor: LangWatchQLExecutorRepository | undefined;
-    readonly tenantIds: readonly string[];
-    readonly kind: "query" | "pass";
-  }): LangWatchQLExecutorRepository {
-    if (executor) return executor;
-
-    logger.error(
-      { projectIds: tenantIds },
-      `LangWatchQL ${kind} refused: no restricted identity is provisioned`,
-    );
-
-    throw new LangWatchQLUnavailableError();
   }
 
   /**
@@ -424,7 +317,7 @@ export class LangWatchQLService {
       executor: routed,
       database,
       capabilityDomain,
-    } = await this.admittedRoute({ tenantIds: [project.id] });
+    } = await this.route.admittedRoute({ tenantIds: [project.id] });
     const validation = this.validate({
       projectId: project.id,
       database,
@@ -435,7 +328,7 @@ export class LangWatchQLService {
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
-    await this.assertTimeBound({
+    await this.timeBound.assertTimeBound({
       executor: routed,
       validation,
       database,
@@ -449,7 +342,7 @@ export class LangWatchQLService {
     });
     // A pass is not scoped, so the FINAL/SAMPLE refusal runs here too.
     assertNoUnsupportedTableModifiers({ sql, views: this.views, database });
-    const executor = this.requireExecutor({
+    const executor = this.route.requireExecutor({
       executor: routed,
       tenantIds: [project.id],
       kind: "pass",
@@ -492,8 +385,7 @@ export class LangWatchQLService {
     // Both the run and its completeness read take their windows from here, never the request's.
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
-    const boundSources = resolveRunSources(sources);
-    const route = await this.admittedRoute({ tenantIds: projectIds });
+    const route = await this.route.admittedRoute({ tenantIds: projectIds });
     const { database, capabilityDomain } = route;
     const validation = this.validate({
       projectId: projectIds.join(",") || "(none)",
@@ -502,12 +394,12 @@ export class LangWatchQLService {
       sql,
       ...(parameters ? { parameters } : {}),
       ...(timeWindow ? { timeWindow } : {}),
-      lists: { sources: boundSources, projects: projectIds },
+      lists: { sources: resolveRunSources(sources), projects: projectIds },
       timeZone,
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
-    await this.assertTimeBound({
+    await this.timeBound.assertTimeBound({
       executor: route.executor,
       validation,
       database,
@@ -523,7 +415,7 @@ export class LangWatchQLService {
       ...(onBudgetOverflow ? { onBudgetOverflow } : {}),
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
-    const executor = this.requireExecutor({
+    const executor = this.route.requireExecutor({
       executor: route.executor,
       tenantIds: projectIds,
       kind: "query",
@@ -532,12 +424,9 @@ export class LangWatchQLService {
       secrets: projects.map((project) => project.lwqlKey),
       domain: capabilityDomain,
     });
-    // Only a statement that follows the window reads within it; one with its own range, such
-    // as month to date, would lose Langy traces older than the window from the origin lookup.
-    const followedWindow = validation.followsTimeWindow ? timeWindow : void 0;
     // The run and its completeness read both follow it, so the two count the same rows.
-    const keyedFloor = await this.isKeyedFloorOn({ sql, projectIds });
-    const result = await this.execution.execute({
+    const keyedFloor = await this.timeBound.isKeyedFloorOn({ sql, projectIds });
+    return this.projectSetRun.run({
       executor,
       database,
       projects,
@@ -546,43 +435,14 @@ export class LangWatchQLService {
       validation,
       granularity,
       tenantCapability,
-      ...(memberWindows ? { memberWindows } : {}),
-      ...(followedWindow ? { timeWindow: followedWindow } : {}),
-      ...(signal ? { signal } : {}),
-      telemetry,
       keyedFloor,
-    });
-    // After the main query, never beside it: a refused or failed query costs no second read.
-    const completeness = await lwqlCompleteness.assess({
-      executor,
-      tenantCapability,
-      projectIds,
-      validation,
-      database,
-      views: this.views,
-      ...(memberWindows ? { memberWindows } : {}),
-      timeWindow: followedWindow,
-      granularitySeconds: granularity.followsGranularity ? granularity.granularitySeconds : void 0,
-      timeZone: getBucketTimeZone(validation),
-      keyedFloor,
-    });
-    const limited = withRunNotes({
-      result,
-      validation,
-      granularity,
-      followedWindow,
-      memberWindows,
       sources,
+      telemetry,
+      ...(memberWindows ? { memberWindows } : {}),
+      ...(timeWindow ? { timeWindow } : {}),
+      ...(signal ? { signal } : {}),
     });
-    if (completeness.kind !== "reported") return limited;
-    return { ...limited, completeness: completeness.completeness };
   }
-}
-
-/** The zone the statement's buckets follow: the one it was bound to, else UTC. */
-function getBucketTimeZone(validation: ValidatedLangWatchQL): string {
-  const bound = validation.boundParameters?.[LWQL_TIME_ZONE_PARAMETER];
-  return typeof bound === "string" ? bound : LWQL_DEFAULT_TIME_ZONE;
 }
 
 /**
