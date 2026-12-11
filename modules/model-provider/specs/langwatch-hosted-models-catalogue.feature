@@ -16,14 +16,14 @@ Feature: LangWatch's own models are one list with their listed prices
   @unit
   Scenario: The listed prices are the reviewed prices
     When the hosted model list is read
-    Then Instant is listed at 0.055 USD per 1M input tokens and 0 per 1M output tokens
+    Then Instant is listed at 0.0546 USD per 1M input tokens and 0 per 1M output tokens
     And Evals and Judge are each listed at 0.13 USD per 1M input tokens and 0.65 per 1M output tokens, marked as an average
     And PII Redaction 1 is listed at 0.50 USD per 1M characters
 
   @unit
   Scenario: Instant's listed price is the price Instant Evals charges
     When Instant's listed input price is compared with the Instant Evals rate times its markup
-    Then they are equal to three decimal places
+    Then they are equal to the nano-USD
 
   @unit
   Scenario: PII Redaction 1's listed price is the price a redaction call charges
