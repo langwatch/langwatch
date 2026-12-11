@@ -37,12 +37,13 @@ LANGWATCH_API_KEY="your_langwatch_api_key"
 LANGWATCH_ENDPOINT="https://app.langwatch.ai"
 
 # Use curl to send the POST request, e.g.:
-curl -X POST "$LANGWATCH_ENDPOINT/api/v1/collector" \
+curl -X POST "$LANGWATCH_ENDPOINT/api/collector" \
      -H "X-Auth-Token: $LANGWATCH_API_KEY" \
      -H "Content-Type: application/json" \
      -d @- <<EOF
 {
   "trace_id": "trace-123",
+  "origin": "application",
   "spans": [
     {
       "type": "llm",
@@ -102,6 +103,10 @@ For the type reference of how a `span` should look like, check out our [types de
 
 It's optional but highly recommended to pass the `user_id` on the metadata if you want to use user-specific analytics and the `thread_id` to group related traces together. Read more about those and other [concepts](../concepts).
 
+Set `origin` to `application` for your production traffic. It tells LangWatch where the trace came from (it becomes the trace's `langwatch.origin`, the same attribute an OpenTelemetry exporter sets), and a trace becomes eligible for online evaluations (monitors) once its origin is known; each monitor's own sampling and preconditions still apply. An origin is up to 64 characters: a lowercase letter, then lowercase letters, digits or underscores (`application`, `my_app`). Anything else, `my-app` included, is refused with a 400.
+
+Left out or `null`, a trace that has no origin yet is treated as `application` after about five minutes, and becomes eligible then. An origin an earlier span already set is kept.
+
 3.  Execute the `curl` command. If successful, LangWatch will process your trace data.
 
 This method of integration sends traces from any system capable of making HTTP requests, including a less common programming language or a custom-built platform.
@@ -124,10 +129,11 @@ endpoint = os.environ.get("LANGWATCH_ENDPOINT", "https://app.langwatch.ai")
 now = int(time.time() * 1000)
 
 response = requests.post(
-    f"{endpoint}/api/v1/collector",
+    f"{endpoint}/api/collector",
     headers={"X-Auth-Token": os.environ["LANGWATCH_API_KEY"]},
     json={
         "trace_id": "trace-123",
+        "origin": "application",
         "spans": [
             {
                 "type": "llm",

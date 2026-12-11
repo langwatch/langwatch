@@ -205,6 +205,10 @@ var envHelpText = `Environment variables.
                                  identity (admin login, PATs) — see
                                  the seed script's header comment.
 
+  Outbound
+    LANGWATCH_HAVEN_SLACK_BOT=0  Leave the sim bot token and card channel unset: sign-up cards
+                                 use the webhook and the ops bug-report alert stays off.
+
   ClickHouse
     LANGWATCH_HAVEN_CH=0         Do not manage ClickHouse (use .env CLICKHOUSE_URL).
     LANGWATCH_HAVEN_CH_STOP_IDLE=1  Daemon stops the CH container when no stacks run.

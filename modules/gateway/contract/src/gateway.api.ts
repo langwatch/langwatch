@@ -499,6 +499,26 @@ export type GatewaySpendByRequestTypeQuery = {
   toMs?: number;
 };
 
+/**
+ * One organization's PII redaction model batches on one UTC day, from the confirmed
+ * `pii_redaction` rows of the spend ledger (ADR-201): one row per batch the model answered or
+ * held, priced or free. Failed calls are never recorded there.
+ */
+export type GatewayPiiRedactionSpendDay = {
+  /** Start of the UTC day, epoch milliseconds. */
+  day: number;
+  organizationId: string;
+  batches: number;
+  texts: number;
+  characters: number;
+  /** Characters of batches recorded at price zero: the free list, a free plan or self-hosted. */
+  freeCharacters: number;
+  /** The customer price, integer nano-USD. */
+  priceNanoUsd: number;
+  /** Our own estimated model cost (Lambda duration at 7 GB plus the request fee), nano-USD. */
+  costNanoUsd: number;
+};
+
 /** One page of these tenants' confirmed rows of one request type, oldest change first. */
 export type GatewayConfirmedSpendQuery = {
   tenantIds: readonly string[];
@@ -1094,6 +1114,16 @@ export interface GatewayApi extends GatewayInternalProtocol {
    * deployment has no spend source: an absent ledger was never written to.
    */
   sumSpendNanoUsdByRequestType(input: GatewaySpendByRequestTypeQuery): Promise<number>;
+
+  /**
+   * Staff investigation read (ADR-202): every organization's PII redaction model batches per UTC
+   * day in `[fromMs, toMs)`, across every ClickHouse server; a server that cannot be read is
+   * named in `unreadServers` rather than failing the read.
+   */
+  findPiiRedactionSpendDays(input: { fromMs: number; toMs: number }): Promise<{
+    days: GatewayPiiRedactionSpendDay[];
+    unreadServers: number;
+  }>;
 
   /**
    * The confirmed rows `sumSpendNanoUsdByRequestType` sums, one page at a time, for a copy that
