@@ -51,7 +51,8 @@ Every query reads the dashboard's own period: bound the view's time column with 
 - `parameters` declares what a `LW.query` call may pass for this query: each entry is `{ name, type, default? }`, where `type` is one of `"string" | "number" | "boolean"` (the JS type of the value, not the SQL type). Any key the widget code passes that is **not** declared here is rejected before any request fires — declare it or don't pass it.
 - The reserved bound names `{dashboard_context_period_start:DateTime}`, `{dashboard_context_period_end:DateTime}`, `{dashboard_context_granularity_seconds:UInt32}` and `{dashboard_context_timezone:String}` (the reader's time zone, see "Time" below) are opt-in: use them in a query's SQL and the executor fills them from the page's own time window automatically. The `dashboard_context_` prefix is reserved — supplied by the dashboard, read-only; author-declared params are separate. **Do not** add them to that query's `parameters` array, and never pass them yourself in a `LW.query` call — either mistake is refused with `dashboard_widget_query_reserved_param` / a schema validation error. On the dashboard-widgets authoring page, that window comes from a session-only range chip (1h / 24h / 7d / 30d, default 24h, resets on reload) — a query using the reserved bounds automatically re-runs when the chip changes. On a dashboard, a pinned widget instead follows that dashboard's own period selector.
 - `sources` lists the trace origins `{dashboard_context_sources:Array(String)}` is bound to, from `application`, `simulation`, `evaluation`, `sample`, `coding_agent`, `ai_tool`, `gateway`, `workflow`, `playground`, `langy` and `other` (any origin not listed). A query that names none counts `["application"]`, and a new widget is stored with that. Add an origin when the question is about those traces: `langy` for the user's own conversations with Langy (`TraceName = 'langy.turn'`, Langy's failed or refused requests), `simulation` for scenario runs. Without it, such a widget is always empty. An unknown name is refused.
-- A query is kept to its `sources` **only where its SQL reads `{dashboard_context_sources:Array(String)}`**, for example `WHERE Source IN {dashboard_context_sources:Array(String)}` (the `Source` column of `trace_metrics` and `evaluation_metrics` is the origin: `application` for a missing one, `other` for an unlisted one; reach the other views through `(TenantId, TraceId) IN (SELECT TenantId, TraceId FROM trace_metrics WHERE Source IN {dashboard_context_sources:Array(String)} AND OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime})`). A query that does not read it counts every origin, and the editor says "The SQL does not read {dashboard_context_sources}". Every run answers with `params`, a flat map of each placeholder the SQL declares by its SQL name (`dashboard_context_sources`, `dashboard_context_projects`, your own) plus the `period`. Read `diagnostics` too: `SOURCES_IGNORED` means the query counts every origin whatever `sources` holds, `SHARE_WINDOW_LIMITED` means a project shared only from some date on, so the rows start later than the period asked for, `GRANULARITY_COARSENED` means the step ran coarser than asked, and `SLOW_QUERY` means the database spent 5 s or more on the query, or it read a third of a limit: its message says what it read, the likely heavy part and the fixes. Apply only the fixes that keep the answer the widget asks for (its period, projects and sources stay as they are) and run it again before you save the widget. A refusal, or a memory limit (`query_memory_exceeded`), means rewrite the query narrower (a shorter window, fewer groups, pre-aggregate) and never save it as it is. A `SLOW_QUERY` that no safe fix shortens may be saved, with the person told it is slow and why. `coding_session_events` grouped per agent is heavy: keep the window to about 3 days and say so in the widget's (i) text.
+- A query is kept to its `sources` **only where its SQL reads `{dashboard_context_sources:Array(String)}`**, for example `WHERE Source IN {dashboard_context_sources:Array(String)}` (the `Source` column of `trace_metrics` and `evaluation_metrics` is the origin: `application` for a missing one, `other` for an unlisted one; reach the other views through `(TenantId, TraceId) IN (SELECT TenantId, TraceId FROM trace_metrics WHERE Source IN {dashboard_context_sources:Array(String)} AND OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime})`). A query that does not read it counts every origin, and the editor says "The SQL does not read {dashboard_context_sources}".
+- **Failure modes.** Every run answers with `params`, a flat map of each placeholder the SQL declares by its SQL name (`dashboard_context_sources`, `dashboard_context_projects`, your own) plus the `period`. Read `diagnostics` too: `SOURCES_IGNORED` means the query counts every origin whatever `sources` holds, `SHARE_WINDOW_LIMITED` means a project shared only from some date on, so the rows start later than the period asked for, `GRANULARITY_COARSENED` means the step ran coarser than asked, and `SLOW_QUERY` means the database spent 5 s or more on the query, or it read a third of a limit: its message says what it read, the likely heavy part and the fixes. Apply only the fixes that keep the answer the widget asks for (its period, projects and sources stay as they are) and run it again before you save the widget. A refusal, or a memory limit (`query_memory_exceeded`), means rewrite the query narrower (a shorter window, fewer groups, pre-aggregate) and never save it as it is. A `SLOW_QUERY` that no safe fix shortens may be saved, with the person told it is slow and why. `coding_session_events` grouped per agent is heavy: keep the window to about 3 days and say so in the widget's (i) text.
 - `projects` lists the project ids the query reads, bound to `{dashboard_context_projects:Array(String)}`. A query that names none reads its board's project. Name only projects the user can read; a project the writer cannot read, one that does not exist and one of another organization are all refused with `project_not_found` (404) and no id. A widget does not store `"all"` (it is for `langwatch query --projects all` and `run_query`, never in a queries file or `widget add --projects`); name the ids.
 - `{dashboard_context_sources:Array(String)}` and `{dashboard_context_projects:Array(String)}` are reserved like the period names: type `Array(String)`, never in `parameters`, never passed by you, and never assigned or aliased in the SQL (`SET param_…`, `WITH … AS dashboard_context_projects`) — all are refused with `lwql_reserved_parameter_supplied`.
 - Your own bind parameters use the same ClickHouse-style SQL placeholder syntax as `lwql-charts` (`{since:DateTime}`, `{model:String}`, …), declared with their JS type in `parameters`.
@@ -91,11 +92,15 @@ For code outside a component (or when you need a raw promise instead of hook sem
 
 - The title states the takeaway or asks the question ("Errors doubled since Monday"), not "Errors by day".
 - Every number has a comparison: the last period, a baseline or a target.
-- Default grey plus one accent colour; amber or red always comes with a word.
+- Colour carries meaning only: grey (`fg-subtle`) for everything, `chart-1` for the one thing the title is about, `fg-error` plus a word for "act". No amber token exists in the frame: for "watch" use `chart-1` plus a word. Never red against green.
 - At most 5 series; group the rest as "Other".
 - Sorted horizontal bars to compare, lines for trends, never a pie or donut for more than 3 parts.
 - Tables only behind a click.
-- No description line or footnote: rigour goes in the (i) hover.
+- No gridlines, and no legend that repeats the axis: label lines and bars directly. Bars start at zero.
+- A comparison is a second query over the same-length window just before the period (the reserved period names, shifted back by the period's length), or a baseline row in the same query.
+- Plain words and real names: "85% → 63%", model names, never codes or "-22.3 pts". No money headline unless the project set values.
+- Every number opens its traces (`LW.navigate("traces", ...)`, or `navigateTo` on `Leaderboard`). A widget that flags problems says "All clear" when there are none.
+- No description line or footnote: rigour (sample size, method, coverage) goes in the (i) hover, which shows the widget's description: set it with `--description` on `widget add` or `update`.
 - Never show prompt text or full commands.
 - Board: problems first, 4 to 6 cards, one time range for the whole board.
 
@@ -103,7 +108,7 @@ For code outside a component (or when you need a raw promise instead of hook sem
 
 The widget runs in a frame on the dashboard, in the reader's light or dark theme. The frame sets the theme's colours as CSS variables, so use only these, written as `var(--chakra-colors-fg)`:
 
-- `--chakra-colors-fg` (text), `--chakra-colors-fg-subtle` (labels, axes), `--chakra-colors-border-muted` (grid lines, tile borders)
+- `--chakra-colors-fg` (text), `--chakra-colors-fg-subtle` (labels, axes), `--chakra-colors-border-muted` (tile borders)
 - `--chakra-colors-bg-card` and `--chakra-colors-border-card` (a tooltip or panel), `--chakra-colors-fg-error`, `--chakra-colors-fg-success`
 - `--chakra-colors-chart-1` to `--chakra-colors-chart-8` (series colours)
 
@@ -131,7 +136,9 @@ GROUP BY bucket ORDER BY bucket
 
 ### Prebuilt charts: `@langwatch/charts`
 
-Ten chart primitives, prebuilt and themed, so most widgets don't need to hand-roll a Recharts layout: `MetricStat`, `Sparkline`, `AreaTimeseries`, `StackedBars`, `GroupedBars`, `ProjectionBars`, `Donut`, `Leaderboard`, `Heatmap`. Plus `LwqlChart`, an auto-picker that infers a chart type (area / bars / donut / leaderboard / table) from a query's row shape — pass it `data`, and optionally `kind` to force one.
+Nine chart primitives, prebuilt and themed, so most widgets don't need to hand-roll a Recharts layout: `MetricStat`, `Sparkline`, `AreaTimeseries`, `StackedBars`, `GroupedBars`, `ProjectionBars`, `Donut`, `Leaderboard`, `Heatmap`. Plus `LwqlChart`, an auto-picker that infers a chart type (area / bars / donut / leaderboard) from a query's row shape — pass it `data`, and optionally `kind` to force one. Never pass `kind="table"` for a card face.
+
+Map the kit to the Design rules: `MetricStat` or `Sparkline` for the headline, `AreaTimeseries` for a trend, `Leaderboard` for sorted bars.
 
 Every component consumes `LW.useChartQuery` rows directly, themes itself and fills its card when you pass no `height` — no color or style props needed.
 
@@ -186,47 +193,62 @@ langwatch dashboard widget delete <dashboardId> <widgetId>
 
 `add` places the widget at the dashboard's next free row — edit it from the widget's menu on that dashboard. `langwatch analytics-report list` lists the old Analytics Reports, which hold no widgets.
 
-**Which dashboard:** place on the dashboard the user named; if they named none, on the dashboard they are on. If no dashboard is in context, ask which one with the `question` tool, one option per dashboard from `langwatch dashboard list` with its id in `ref`. If that list is empty, create a board named after what they asked for and say so in the first line of your reply. Never choose between existing dashboards for the user.
+**Which dashboard:** place on the dashboard the user named; if they named none, on the dashboard they are on. If no dashboard is in context, ask which one with the `question` tool, one option per dashboard from `langwatch dashboard list` with its id in `ref`. If that list is empty, create a board named after what they asked for and say so in the first line of your reply. Never choose between existing dashboards for the user. Never pick a dashboard for the user.
 
-- **Never pick a dashboard for the user.** When more than one dashboard fits, ask with the `question` tool (a choices card): one option per dashboard from `langwatch dashboard list`, its id in `ref`.
 - **Confirm before any delete** of a dashboard or widget with a choices card (`Delete "NAME"?` with Delete and Keep), and run the command only on Delete. Deleting a dashboard takes its widgets with it.
 - The project needs Dashboards switched on. A 404 with `dashboards_not_released` means it is off: tell the user, do not retry.
 
 `--sources` and `--projects A,B` on `widget add` or `update` set the same list on every query of the widget, and override `sources` and `projects` in the queries file. `widget update` accepts `--name`, `--description`, `--sources` or `--projects` on its own, or a full definition (`--code`/`--code-file` together with `--queries-file`) — passing one definition flag without the other is refused locally rather than saving half a widget. A call with nothing to change is refused too.
 
-## Worked example: bar chart of daily trace counts
+## Worked example: trend with a comparison
+
+Meets the Design rules: a line for the trend in grey, the newest point in `chart-1`, a headline with a comparison, no gridlines or legend.
 
 `widget.tsx`:
 
 ```jsx
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
 const color = (name) => `var(--chakra-colors-${name})`;
 
 export default function Widget() {
   const { data } = LW.useChartQuery("daily_traces", {});
+  const { data: before } = LW.useChartQuery("previous_traces", {});
 
-  if (data === null) return null;
+  if (data === null || before === null) return null;
 
   const rows = data.map((row) => ({
     day: LW.formatTime(row.day, { month: "short", day: "numeric" }),
     traces: Number(row.traces),
   }));
   const total = rows.reduce((sum, row) => sum + row.traces, 0);
+  const previous = Number(before[0]?.traces ?? 0);
+  const change = previous > 0 ? Math.round(((total - previous) / previous) * 100) : null;
+  const trend = change === null ? "" : `, ${Math.abs(change)}% ${change >= 0 ? "up" : "down"} on the previous period`;
+  const newest = rows.length - 1;
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", gap: 4 }}>
-      <div style={{ fontSize: 11, color: color("fg-subtle") }}>{total.toLocaleString()} traces</div>
+      <div style={{ fontSize: 13, color: color("fg") }}>{total.toLocaleString()} traces{trend}</div>
       <div style={{ flex: 1, minHeight: 0 }}>
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={rows}>
+          <LineChart data={rows}>
             <XAxis dataKey="day" tick={{ fontSize: 10, fill: color("fg-subtle") }} />
-            <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: color("fg-subtle") }} />
             <Tooltip
               contentStyle={{ background: color("bg-card"), border: `1px solid ${color("border-card")}` }}
             />
-            <Bar dataKey="traces" fill={color("chart-1")} />
-          </BarChart>
+            <Line
+              dataKey="traces"
+              stroke={color("fg-subtle")}
+              dot={({ cx, cy, index }) =>
+                index === newest ? (
+                  <circle key={index} cx={cx} cy={cy} r={5} fill={color("chart-1")} />
+                ) : (
+                  <g key={index} />
+                )
+              }
+            />
+          </LineChart>
         </ResponsiveContainer>
       </div>
     </div>
@@ -234,13 +256,18 @@ export default function Widget() {
 }
 ```
 
-`queries.json`:
+`queries.json` (the second query reads the window of the same length just before the period):
 
 ```json
 [
   {
     "name": "daily_traces",
     "sql": "SELECT toTimeZone(toStartOfDay(OccurredAt, {dashboard_context_timezone:String}), 'UTC') AS day, uniqExact(TraceId) AS traces FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)} GROUP BY day ORDER BY day",
+    "parameters": []
+  },
+  {
+    "name": "previous_traces",
+    "sql": "SELECT uniqExact(TraceId) AS traces FROM trace_metrics WHERE OccurredAt >= subtractSeconds({dashboard_context_period_start:DateTime}, dateDiff('second', {dashboard_context_period_start:DateTime}, {dashboard_context_period_end:DateTime})) AND OccurredAt < {dashboard_context_period_start:DateTime} AND Source IN {dashboard_context_sources:Array(String)}",
     "parameters": []
   }
 ]
