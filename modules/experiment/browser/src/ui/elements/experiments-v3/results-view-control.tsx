@@ -1,5 +1,5 @@
 import { Menu } from "@langwatch/design-system/menu";
-import { Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
+import { Box, Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { Check, ListFilter, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -24,6 +24,10 @@ const STATUS_LABEL: Record<ResultsStatusFilter, string> = {
   failed: "Failed",
   passed: "Passed",
 };
+
+/** "LLM score" stays "LLM score" instead of "LLM score score". */
+export const scoreName = (name: string): string =>
+  /\bscore$/i.test(name.trim()) ? name.trim() : `${name} score`;
 
 const sameSort = (a: ResultsSort, b: ResultsSort): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -223,7 +227,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   );
 
   return (
-    <HStack gap={0.5}>
+    <HStack gap={0.5} position="sticky" left={2} zIndex={1}>
       <ResultsCountsWhileOpen open={menuOpen} />
       <Menu.Root
         positioning={{ placement: "bottom-start" }}
@@ -239,7 +243,19 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               data-testid="results-view-trigger"
             >
               <ListFilter size={12} />
-              {isActive && <span data-testid="results-view-summary">{summaryText}</span>}
+              {isActive && (
+                <Box
+                  as="span"
+                  data-testid="results-view-summary"
+                  title={summaryText}
+                  maxWidth="220px"
+                  overflow="hidden"
+                  textOverflow="ellipsis"
+                  whiteSpace="nowrap"
+                >
+                  {summaryText}
+                </Box>
+              )}
             </Button>
           </Menu.Trigger>
         </Tooltip>
@@ -302,7 +318,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               (["desc", "asc"] as const).map((direction) =>
                 sortLine({
                   sort: { type: "score", evaluatorId: id, direction },
-                  label: `${evaluatorName(id)} score, ${direction === "desc" ? "high to low" : "low to high"}`,
+                  label: `${scoreName(evaluatorName(id))}, ${direction === "desc" ? "high to low" : "low to high"}`,
                   id: `${id}-${direction}`,
                 }),
               ),
@@ -337,13 +353,15 @@ export function ResultsViewEmpty({ columnCount }: { columnCount: number }) {
   return (
     <tr data-testid="results-view-empty">
       <td colSpan={columnCount} aria-label={message}>
-        <HStack justify="center" gap={3} paddingY={8}>
-          <Text color="fg.muted">{message}</Text>
-          <Button size="xs" variant="outline" onClick={api.clearView}>
-            <RotateCcw size={12} />
-            Clear filter
-          </Button>
-        </HStack>
+        <Box position="sticky" left={0} width="min(640px, 90vw)">
+          <HStack justify="center" gap={3} paddingY={8}>
+            <Text color="fg.muted">{message}</Text>
+            <Button size="xs" variant="outline" onClick={api.clearView}>
+              <RotateCcw size={12} />
+              Clear filter
+            </Button>
+          </HStack>
+        </Box>
       </td>
     </tr>
   );
@@ -387,7 +405,7 @@ function TargetResultsItems({ api, targetId }: { api: ResultsViewApi; targetId: 
         <MenuLine
           key={id}
           value={`sort-${id}`}
-          label={`Sort by ${nameOf(id)} score`}
+          label={`Sort by ${scoreName(nameOf(id))}`}
           testId={`target-sort-${targetId}-${id}`}
           onSelect={() =>
             api.setView({

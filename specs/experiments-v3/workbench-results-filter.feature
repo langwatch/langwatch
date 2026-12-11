@@ -299,3 +299,8 @@ Feature: Workbench results filter, sort and rerun failed
     When the results are cleared
     Then the trigger is disabled and a clear button is still shown
 
+
+  @unit
+  Scenario: Sort labels do not repeat the word score
+    Given an evaluator whose name already ends in score
+    Then its sort labels name it once

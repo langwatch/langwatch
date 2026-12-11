@@ -7,7 +7,7 @@ import {
   DEFAULT_RESULTS_VIEW,
   type ResultsView,
 } from "../../../../model/experiments-v3/results-view.ts";
-import { resultsViewSummary } from "../results-view-control.tsx";
+import { resultsViewSummary, scoreName } from "../results-view-control.tsx";
 
 const summaryOf = ({
   view,
@@ -64,5 +64,13 @@ describe("given a results view", () => {
         }),
       ).toBe("Failed · 2 of 10 · sorted by Exact match");
     });
+  });
+});
+
+describe("given an evaluator name that already ends in score", () => {
+  /** @scenario "Sort labels do not repeat the word score" */
+  it("does not repeat the word", () => {
+    expect(scoreName("LLM score")).toBe("LLM score");
+    expect(scoreName("Exact match")).toBe("Exact match score");
   });
 });
