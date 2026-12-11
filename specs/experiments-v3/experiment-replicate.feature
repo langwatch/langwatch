@@ -97,3 +97,9 @@ Feature: Replicating an experiment creates an independent copy
     Given a reader whose save was refused on one experiment
     When another experiment is opened in the same editor
     Then the reader still cannot save and no save is sent
+
+  @integration
+  Scenario: Reloading the same experiment keeps the runs started here
+    Given the editor holds an experiment with runs started on this page
+    When the same experiment is reloaded from the server
+    Then the editor shows the fresh content and still recognises those runs

@@ -1,6 +1,6 @@
 /**
- * The editor half of replicating an experiment, through the real autosave hook:
- * open a row (load path), edit, wait for the debounced save (save path), and check
+ * Opening experiments in the editor through the real autosave hook (copies, switching,
+ * undo, refusal, same-id reload): open a row, edit, wait for the debounced save, and check
  * which experiment id the save is addressed to.
  * @see specs/experiments-v3/experiment-replicate.feature
  * @vitest-environment jsdom
@@ -120,7 +120,7 @@ const open = async (slug: string) => {
 };
 const savedIds = () => mocks.mutateAsync.mock.calls.map(([arg]) => arg.experimentId);
 
-describe("editing a replicated experiment through the autosave hook", () => {
+describe("opening experiments in the editor through the autosave hook", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -240,7 +240,7 @@ describe("editing a replicated experiment through the autosave hook", () => {
       const view = await open("orig-slug");
       expect(useEvaluationsV3Store.getState().experimentId).toBe("orig-id");
 
-      // Navigate within the same mounted page: the store is NOT reset.
+      // The page stays mounted; only the load resets the store.
       mocks.route.slug = "copy-slug";
       view.rerender(tree());
       await settle();
@@ -419,7 +419,7 @@ describe("editing a replicated experiment through the autosave hook", () => {
       expect(mocks.mutateAsync).not.toHaveBeenCalled();
     });
 
-    /** @scenario "Opening another experiment starts from a clean editor" */
+    /** @scenario "Reloading the same experiment keeps the runs started here" */
     it("lays a same-experiment reload over the editor and keeps the runs started here", async () => {
       mocks.rows.set("orig-slug", row("orig-id", "orig-slug", baseState()));
       await open("orig-slug");
