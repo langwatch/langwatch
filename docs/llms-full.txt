@@ -387,7 +387,7 @@ The practices are the same on every path. What changes is where the scenario, th
 | You want | Path | Scenario lives in | Test data is made by | What you need | Start with |
 |---|---|---|---|---|---|
 | Tests in your repository, run by pytest or vitest | Code | Your test files | A pytest fixture, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and the Scenario SDK release after 2.0.0 (Python and TypeScript) | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK release after TypeScript 3.1.0 and Python 2.2.0 | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
+| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK: Python 2.2.0 or later, or the TypeScript release after 3.1.0 | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
 Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process.
@@ -395,7 +395,7 @@ Pick the code path when every scenario change goes through code review anyway. P
 On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
-  The code path needs the Scenario SDK release after `langwatch-scenario` 2.0.0 and `@langwatch/scenario` 2.0.0, with vitest 4.1 or later. The hybrid path needs the `langwatch` SDK release after TypeScript 3.1.0 and Python 2.2.0. Until those releases ship, only the app path runs on published versions.
+  The code path needs the Scenario SDK release after `langwatch-scenario` 2.0.0 and `@langwatch/scenario` 2.0.0, with vitest 4.1 or later. The hybrid path needs `langwatch` 2.2.0 or later in Python, which is published, so it runs today. In TypeScript it needs the release after 3.1.0. Until that release ships, only the app path runs on published TypeScript versions.
 </Note>
 
 ## Why test data makes results repeatable
@@ -4869,7 +4869,7 @@ The hook arguments:
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run: text, numbers, booleans, and JSON objects and lists, with the same values the agent and the scenario read. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
 <Note>
-  **Upgrading from an older SDK:** `run.fixtures` is empty, so a hook that reads it gets no data. Read the test data from `params`, which carries JSON object and list values from the SDK release after TypeScript 3.1.0 and Python 2.2.0. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade the SDK first.
+  **Upgrading from an older SDK:** `run.fixtures` is empty, so a hook that reads it gets no data. Read the test data from `params`, which carries JSON object and list values from Python `langwatch` 2.2.0 and from the TypeScript release after 3.1.0. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade the SDK first. The Python SDK needs 2.2.0 or later, which is published.
 </Note>
 
 Pass what a turn needs from setup through the state: setup returns the created records, and the agent reads their ids from `state`, as in the example.
@@ -33775,7 +33775,7 @@ The running example is the same: Anna, a gold customer with a delivered order of
 ## Before you start
 
 <Note>
-  Object and list values in `params` need the `langwatch` SDK release after TypeScript 3.1.0 and Python 2.2.0. The TypeScript SDK up to 3.1.0 drops them, so setup receives no test data. Until that release ships, these examples do not run on a published version.
+  Object and list values in `params` need `langwatch` 2.2.0 or later in Python, which is published, so the Python examples run today. In TypeScript they need the release after 3.1.0, because the TypeScript SDK up to 3.1.0 drops them and setup receives no test data. Until that release ships, the TypeScript examples do not run on a published version.
 </Note>
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
@@ -33784,7 +33784,7 @@ Install the packages on a first run:
 
 ```bash
 npm install "langwatch@>3.1.0"            # TypeScript, run the agent with npx tsx agent.ts
-pip install "langwatch>2.2.0" httpx       # Python, run the agent with python agent.py
+pip install "langwatch>=2.2.0" httpx      # Python, run the agent with python agent.py
 ```
 
 ## 1. Write the test data module
