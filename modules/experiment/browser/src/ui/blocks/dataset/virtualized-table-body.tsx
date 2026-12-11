@@ -128,7 +128,7 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
         return (
           <tr
             key={row.id}
-            data-index={virtualRow.index}
+            data-index={row.index}
             style={{ height: `${COMPACT_ROW_HEIGHT}px` }}
             data-selected={selectedRows.has(row.index) ? "true" : void 0}
           >

@@ -198,6 +198,24 @@ const combineVerdicts = (verdicts: RowVerdict[]): RowVerdict => {
   return verdicts.includes("passed") ? "passed" : "neither";
 };
 
+type TargetRead = { id: string; read: TargetRowRead };
+
+/** The single scope-and-combine step shared by every caller: reads narrowed to the view's scope. */
+const scopedVerdict = ({
+  reads,
+  targetId,
+  evaluatorId,
+}: {
+  reads: TargetRead[];
+  targetId?: string;
+  evaluatorId?: string;
+}): RowVerdict =>
+  combineVerdicts(
+    reads
+      .filter(({ id }) => targetId === undefined || id === targetId)
+      .map(({ read }) => verdictInScope({ read, evaluatorId })),
+  );
+
 /**
  * One row's verdict: failed when any evaluator failed or errored or a target errored, passed
  * when something passed and nothing failed or is still open, otherwise neither.
@@ -210,14 +228,14 @@ export const rowVerdict = ({
   targetId,
   evaluatorId,
 }: ResultsContext & { rowIndex: number } & Scope): RowVerdict =>
-  combineVerdicts(
-    targetsInScope({ targets, targetId }).map((target) =>
-      verdictInScope({
-        read: readTargetRow({ target, rowIndex, evaluators, results }),
-        evaluatorId,
-      }),
-    ),
-  );
+  scopedVerdict({
+    reads: targetsInScope({ targets, targetId }).map((target) => ({
+      id: target.id,
+      read: readTargetRow({ target, rowIndex, evaluators, results }),
+    })),
+    targetId,
+    evaluatorId,
+  });
 
 const bump = ({ tally, key }: { tally: Record<string, number>; key: string }) => {
   if (key in tally) tally[key] += 1;
@@ -255,8 +273,7 @@ export const summariseResults = ({
   );
   const scoredEvaluatorIds = new Set<string>();
   for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
-    const scoped: RowVerdict[] = [];
-    const scopedShow: RowVerdict[] = [];
+    const reads: TargetRead[] = [];
     const failedEvaluators = new Set<string>();
     for (const target of graded) {
       const read = readTargetRow({
@@ -267,13 +284,12 @@ export const summariseResults = ({
         scored: scoredEvaluatorIds,
       });
       if (read.whole === "failed") bump({ tally: failedByTarget, key: target.id });
+      reads.push({ id: target.id, read });
       if (targetId !== undefined && target.id !== targetId) continue;
-      scoped.push(verdictInScope({ read, evaluatorId }));
-      scopedShow.push(read.whole);
       read.failedKeys.forEach((key) => failedEvaluators.add(key));
     }
-    tallyVerdict({ counts, verdict: combineVerdicts(scoped) });
-    tallyVerdict({ counts: showCounts, verdict: combineVerdicts(scopedShow) });
+    tallyVerdict({ counts, verdict: scopedVerdict({ reads, targetId, evaluatorId }) });
+    tallyVerdict({ counts: showCounts, verdict: scopedVerdict({ reads, targetId }) });
     failedEvaluators.forEach((key) => bump({ tally: failedByEvaluator, key }));
   }
   return { counts, showCounts, failedByTarget, failedByEvaluator, scoredEvaluatorIds };

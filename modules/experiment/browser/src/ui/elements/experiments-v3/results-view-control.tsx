@@ -30,7 +30,9 @@ export const scoreName = (name: string): string =>
   /\bscore$/i.test(name.trim()) ? name.trim() : `${name} score`;
 
 const sameSort = (a: ResultsSort, b: ResultsSort): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
+  a.type === b.type &&
+  (a.type !== "score" ||
+    (b.type === "score" && a.evaluatorId === b.evaluatorId && a.direction === b.direction));
 
 /** Display names: `graderName` for evaluators and evaluator targets, `targetName` for targets. */
 const useGraderNames = ({

@@ -304,3 +304,8 @@ Feature: Workbench results filter, sort and rerun failed
   Scenario: Sort labels do not repeat the word score
     Given an evaluator whose name already ends in score
     Then its sort labels name it once
+
+  @integration
+  Scenario: The virtualized body renders only the filtered rows
+    Given a virtualized table body showing 3 filtered rows of a larger dataset
+    Then it sizes the virtualizer to the shown rows and labels each row with its dataset index
