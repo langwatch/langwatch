@@ -226,6 +226,7 @@ import {
   type TraceReadSampleTracesInput,
   TrackedEventInvalidError,
   trackEventRESTParamsValidatorSchema,
+  SpanContentWithheldError,
   SpanNotFoundError,
   traceListPageSchema,
   type TracesConversationContext,
@@ -356,6 +357,11 @@ import {
   describeTraceLegacyValidationError,
   traceLegacySearchBodySchema,
 } from "../features/legacy/rules/trace-legacy-search-body.rules.ts";
+import {
+  promptStudioContentHidden,
+  promptStudioSpanAccess,
+  redactPromptStudioRows,
+} from "../features/legacy/rules/trace-prompt-studio-protection.rules.ts";
 import { LegacyFilterMatchingService } from "../features/legacy/services/legacy-filter-matching.service.ts";
 import { LegacyTraceMappingService } from "../features/legacy/services/legacy-trace-mapping.service.ts";
 import { AmbiguousTraceIdPrefixError } from "../features/legacy/services/trace-alternate-id.service.ts";
@@ -2567,30 +2573,59 @@ export class TraceModule implements TraceApi, CollectorApp {
       occurredAtMs?: number;
     };
   }): Promise<unknown> {
-    if (input.trace !== undefined) {
-      const spans = await this.#spanReads.read("findStoredSpansByTraceId", {
-        authorization: await this.authorizationForTrace(input.trace),
-        traceId: input.trace.traceId,
-        ...occurredAtHint(input.trace.occurredAtMs),
-      });
-      const span = derivePromptStudioSpan({
-        rows: spans.map(promptStudioRowFromStoredSpan),
-        spanId: input.spanId,
-      });
-      if (!span) throw new SpanNotFoundError(input.spanId);
-      return span;
-    }
+    // One rule for both reads (#8549): the drawer's content protections and the
+    // plan's visibility window decide, and a span the viewer may not fully read
+    // is refused rather than opened as an editable prompt.
+    // Narrow the proof to the link's member first, as the span detail read does, so a
+    // restriction on a member the span does not belong to cannot hide it.
+    const narrowed =
+      input.trace === undefined ? undefined : await this.authorizationForTrace(input.trace);
     const protections = await this.resolveViewerProtections({
       projectId: input.projectId,
       userId: input.viewerUserId,
+      ...(narrowed === undefined ? {} : { authorization: narrowed }),
     });
-    const span = await this.findPromptStudioSpan({
-      projectId: input.projectId,
-      spanId: input.spanId,
-      protections,
-    });
+    if (promptStudioContentHidden(protections)) {
+      throw new SpanContentWithheldError(input.spanId, "content_hidden");
+    }
+    const span =
+      input.trace === undefined || narrowed === undefined
+        ? await this.findPromptStudioSpan({
+            projectId: input.projectId,
+            spanId: input.spanId,
+            protections,
+          })
+        : await this.#tracePromptStudioSpan({
+            spanId: input.spanId,
+            trace: input.trace,
+            authorization: narrowed,
+            protections,
+          });
     if (!span) throw new SpanNotFoundError(input.spanId);
+    const access = promptStudioSpanAccess({ span, protections });
+    if (access !== "open") throw new SpanContentWithheldError(input.spanId, access);
     return span;
+  }
+
+  /** The prompt studio span read through a link naming its trace, attributes protected. */
+  async #tracePromptStudioSpan(input: {
+    spanId: string;
+    trace: { traceId: string; occurredAtMs?: number };
+    /** The proof already narrowed to the link's member. */
+    authorization: Authorization;
+    protections: Protections;
+  }): Promise<PromptStudioSpanResult | null> {
+    const spans = await this.#spanReads.read("findStoredSpansByTraceId", {
+      authorization: input.authorization,
+      traceId: input.trace.traceId,
+      ...occurredAtHint(input.trace.occurredAtMs),
+    });
+    return (
+      derivePromptStudioSpan({
+        rows: redactPromptStudioRows(spans.map(promptStudioRowFromStoredSpan), input.protections),
+        spanId: input.spanId,
+      }) ?? null
+    );
   }
 
   /** The viewer's protections and whether the trace sits past their visibility window. */
@@ -3294,7 +3329,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   findPromptStudioSpan(input: {
     projectId: string;
     spanId: string;
-    protections: unknown;
+    protections: Protections;
   }): Promise<PromptStudioSpanResult | null> {
     return this.#dependencies.traces.read.findSpanForPromptStudio(input);
   }

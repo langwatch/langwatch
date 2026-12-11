@@ -15,6 +15,7 @@ import {
   type CustomersAndLabelsResult,
   type DistinctFieldNamesResult,
   type PromptStudioSpanResult,
+  type Protections,
   type ThreadTraceIds,
 } from "@langwatch/trace-contract";
 
@@ -126,7 +127,7 @@ export interface TraceLegacyRead {
   findSpanForPromptStudio(input: {
     projectId: string;
     spanId: string;
-    protections: unknown;
+    protections: Protections;
   }): Promise<PromptStudioSpanResult | null>;
 }
 
