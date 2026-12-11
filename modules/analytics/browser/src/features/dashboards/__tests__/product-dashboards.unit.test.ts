@@ -1,6 +1,7 @@
 /**
  * A product sidebar's Dashboards section: which boards it lists, in which group and order.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import { describe, expect, it } from "vitest";
@@ -119,6 +120,39 @@ describe("given the member's own order of a section", () => {
       "alpha",
       "aardvark",
       "gamma",
+    ]);
+  });
+});
+
+describe("given my stars in the Dashboards sidebar, My dashboard among them", () => {
+  const starred = (overrides: Partial<LibraryBoard> & Pick<LibraryBoard, "id">) =>
+    board({ homeProduct: "llm-ops", isStarred: true, ...overrides });
+  const boards = [
+    starred({ id: "mine", name: "My dashboard", createdById: ME, myDashboardOfUserId: ME }),
+    starred({ id: "answer", name: "Answer quality" }),
+    starred({ id: "team", name: "Team spend" }),
+  ];
+  const listed = ({ order = [], addedIds }: { order?: string[]; addedIds: string[] }) =>
+    productSidebarBoards({
+      boards,
+      product: "dashboards",
+      userId: ME,
+      projectId: SHOP.id,
+      order,
+      placements: { addedIds, removedIds: [] },
+    }).map(({ id }) => id);
+
+  /** @scenario "Starred boards list oldest star first, and I can drag them" */
+  it("lists My dashboard where its star falls, oldest first, never pinned above the others", () => {
+    expect(listed({ addedIds: ["answer", "team", "mine"] })).toEqual(["answer", "team", "mine"]);
+  });
+
+  /** @scenario "Starred boards list oldest star first, and I can drag them" */
+  it("keeps the order I dragged, and a board starred later goes after the others", () => {
+    expect(listed({ order: ["team", "answer"], addedIds: ["answer", "team", "mine"] })).toEqual([
+      "team",
+      "answer",
+      "mine",
     ]);
   });
 });

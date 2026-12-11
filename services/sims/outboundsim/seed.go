@@ -13,11 +13,20 @@ const seedSlowDelay = 15 * time.Second
 
 func seedWorkspace() *slackWorkspace {
 	return &slackWorkspace{
-		team: "outboundsim", teamID: "T0SIM", user: "outboundsim", userID: "U0SIM",
+		team: "outboundsim", teamID: "T0SIM", user: "outboundsim", userID: "U0SIM", appName: "LangWatch",
+		history: map[string][]*slackMessage{}, hooks: map[string][]*slackMessage{},
+		// The channel each webhook path of haven's overlay stands for.
+		hookNames: map[string]string{
+			"B0SIGNUPS": "new-signups", "B0PLANLIMIT": "plan-limits",
+			"B0SUBSCRIPTIONS": "subscriptions", "B0SELFHOSTED": "self-hosted",
+		},
 		channels: []slackChannel{
 			{ID: "C0GENERAL", Name: "general", IsChannel: true, IsMember: true},
 			{ID: "C0ALERTS", Name: "alerts", IsChannel: true, IsMember: true},
 			{ID: "C0BUGS", Name: "bug-reports", IsChannel: true, IsMember: true},
+			{ID: "C0SIGNUPS", Name: "new-signups", IsChannel: true, IsMember: true},
+			// The ops bug-report bot posts to #dev when no channel is configured.
+			{ID: "C0DEV", Name: "dev", IsChannel: true, IsMember: true},
 			{ID: "C0OLD", Name: "old-archive", IsChannel: true, IsMember: true, IsArchived: true},
 		},
 	}

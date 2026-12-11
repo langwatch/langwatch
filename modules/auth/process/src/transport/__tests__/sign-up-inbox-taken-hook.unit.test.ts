@@ -5,17 +5,20 @@
  * @see specs/auth/sign-up-one-account-per-inbox.feature
  */
 import type { OrganizationApi, SignUpVerdict } from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   createBeforeUserCreateHook,
   NO_SIGN_UP_REQUEST_SCOPE,
+  type SignUpPolicy,
 } from "../../channels/http/http.better-auth-hooks.channel.ts";
 
 const TAKEN: SignUpVerdict = {
   allowed: false,
   reason: "inbox_taken",
   holderEmail: "dev@acme.example",
+  holderUserId: "user_holder",
 };
 const RESTRICTED: SignUpVerdict = { allowed: false, reason: "invite_only" };
 
@@ -32,7 +35,11 @@ function userCreateBefore({
     outcome: "off",
   }));
   const before = createBeforeUserCreateHook({
-    policy: { checkSignUp, screenSignUp, linkSignUpScreening: async () => undefined },
+    // The before hook links nothing: an account-link call here throws by name.
+    policy: createApiFixture<SignUpPolicy>(
+      { checkSignUp, recordSignUpRefusal: async () => undefined, screenSignUp },
+      "SignUpPolicy",
+    ),
     findGoverningConnections,
     request: NO_SIGN_UP_REQUEST_SCOPE,
   });

@@ -54,6 +54,7 @@ function harness({
     runSecretSeal: createApiFixture<ScenarioRunSecretSeal>(),
     cancellations: channel,
     cancellationSubscriptions: channel,
+    batchStops: { isStopped: async () => false },
     config: { ...scenarioTestConfig, langwatchEndpoint },
     host: {
       voicePublicUrl: async () => scenarioTestVoicePublicUrl,

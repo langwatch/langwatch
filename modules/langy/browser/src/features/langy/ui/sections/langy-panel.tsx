@@ -65,6 +65,7 @@ import {
 } from "../../behavior/panel/use-langy-composer-model.ts";
 import {
   useLangyConversationFacts,
+  useLangyChatOpening,
   useLangyEmptySuggestions,
 } from "../../behavior/panel/use-langy-conversation-facts.ts";
 import { useLangyConversationNavigation } from "../../behavior/panel/use-langy-conversation-navigation.ts";
@@ -457,6 +458,7 @@ function LangyPanel({
     leaveReconnect: () => failure.setReconnectCodex(false),
     closeHistory: () => setHistoryOpen(false),
   });
+  const opening = useLangyChatOpening({ conversations: list.items, onOpen: navigation.select });
   useLangyKickoffSend({
     projectId,
     isBusy,
@@ -643,7 +645,7 @@ function LangyPanel({
             {/* A render crash draws inside the panel frame, never white-screening the host. */}
             <IsolatedErrorBoundary scope="Langy hit a snag" resetKeys={[activeConversationId]}>
               <PanelHeader
-                conversationTitle={facts.title}
+                conversationTitle={facts.title ?? opening?.title ?? null}
                 workspaceChip={
                   <LangyWorkspaceChipSlot
                     projectId={projectId}
@@ -721,7 +723,8 @@ function LangyPanel({
                         },
                         empty: {
                           panelWidth: placement.panelWidthPx,
-                          suggestions: emptySuggestions,
+                          suggestions: opening?.suggestions ?? emptySuggestions,
+                          opening,
                           // A picked suggestion is the member's question, asked from the composer.
                           onPick: sendFromComposer,
                         },

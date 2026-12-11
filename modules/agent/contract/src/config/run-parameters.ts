@@ -7,6 +7,8 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { objectParamValueSchema } from "../connected-agent.protocol.ts";
+
 /** The limits match the scenario's own declarations; the run reads both the same way. */
 export const MAX_AGENT_RUN_PARAMETERS = 20;
 const MAX_NAME_LENGTH = 64;
@@ -36,7 +38,8 @@ const agentRunParameterDefinitionSchemaDefinition = z
         message: `Parameter names cannot be ${[...RESERVED_NAMES].join(", ")}`,
       }),
     description: z.string().max(MAX_DESCRIPTION_LENGTH).optional(),
-    defaultValue: runParameterValueSchema.optional(),
+    // A scalar, or a JSON object or list kept from a stored config (ADR-230).
+    defaultValue: z.union([runParameterValueSchema, objectParamValueSchema]).optional(),
     type: z.enum(["string", "number", "boolean"]).optional(),
     options: z
       .array(runParameterValueSchema)
@@ -70,7 +73,11 @@ const agentRunParametersSchemaDefinition = z
       }
       names.add(definition.name);
       const { defaultValue, options } = definition;
-      if (defaultValue !== undefined && options && !options.includes(defaultValue)) {
+      if (
+        defaultValue !== undefined &&
+        options &&
+        !options.some((option) => option === defaultValue)
+      ) {
         context.addIssue({
           code: "custom",
           path: [index, "defaultValue"],
