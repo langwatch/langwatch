@@ -149,11 +149,11 @@ A run over the profile's memory cap fails with code 241, counted as
   series at 0 when its query telemetry starts, so the first hit shows as an
   increase. A first hit landing before the first scrape shows no `increase()`,
   because the scraper never saw the 0.
-- **The daily count.** Failed widget runs over 24 hours by `templateId` and
-  `widgetId`, from the "LangWatchQL failed" lines (logger
-  `langwatch:analytics:lwql`, `caller="dashboard_widget"`, `outcome` not
-  `aborted`), sent to the alert's contact point and shown on the LangWatchQL
-  Grafana board.
+- **The daily count (planned, not built yet).** A daily count of failed widget
+  runs over 24 hours by `templateId` and `widgetId`, from the "LangWatchQL
+  failed" lines (logger `langwatch:analytics:lwql`, `caller="dashboard_widget"`,
+  `outcome` not `aborted`), to be sent to the alert's contact point and shown on
+  the LangWatchQL Grafana board (see "Not done yet" below).
 - **Finding the widget.** `templateId` names the stock widget (empty for a
   custom one) and `widgetId` the card on the board. `queryHash` groups the runs
   of one statement. `projectId` finds the project, and the run's query_log
