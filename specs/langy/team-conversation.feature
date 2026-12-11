@@ -82,7 +82,8 @@ Feature: Team and private Langy conversations
       When a team member opens Langy
       Then the panel opens an empty team conversation, marked Team
 
-    @unit @integration
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1416)
+    @unit @integration @pending-signoff
     Scenario: A new browser session opens on the latest team conversation
       Given a team member last had a private conversation open in the project
       When they open Langy in the project in a new browser session
@@ -95,19 +96,22 @@ Feature: Team and private Langy conversations
       When they reload the page later the same day
       Then the panel keeps that conversation open
 
-    @unit
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1416)
+    @unit @pending-signoff
     Scenario: Coming back the next day in the same tab opens on the latest team conversation
       Given a team member picked a private conversation in this browser session yesterday
       When they open Langy in the project today, in the same tab
       Then the panel shows the project's most recent team conversation
 
-    @unit
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1416)
+    @unit @pending-signoff
     Scenario: Signing out lets Langy choose the opening conversation again
       Given a team member picked a conversation in this browser session
       When they sign out and sign back in on the same tab
       Then the panel shows the project's most recent team conversation
 
-    @unit
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1416)
+    @unit @pending-signoff
     Scenario: A reload right after moving project still lets Langy choose there
       Given a team member picked a conversation in project "A" today
       And they moved to project "B" before Langy chose a conversation there

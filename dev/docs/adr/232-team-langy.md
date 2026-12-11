@@ -138,14 +138,17 @@ Each decision carries one label, or none:
     as a team conversation where team is on offer. It awaits the product owner's ruling
     (langwatch/tasks#1419).
 
-    **Assumed interface defaults:** the panel ships six small choices no product owner has
-    ruled on. They await the product owner's sign-off (langwatch/tasks#1422).
+    **Assumed interface defaults:** the panel ships seven small choices no product owner has
+    ruled on. They await the product owner's sign-off under langwatch/tasks#1422, and the
+    tab-or-day opening rule under langwatch/tasks#1416.
     - A reload keeps the chat that was open.
     - Closed rows in Recent chats have no rename or delete.
     - Empty groups in Recent chats are hidden.
     - No Team marker or New chat menu shows before team access has answered.
     - A former member sees the closed team chats they started under a Team group.
     - A scheduled run in a team chat keeps its unattended key.
+    - Langy opens the latest team chat over a person's own pick once per tab session, per local
+      day, after sign-out, and on a reload after moving project (langwatch/tasks#1416).
 
 11. **Lite members get private Langy only.** Lite members, who hold no Langy permission today
     (`modules/authz/contract/src/roles.ts`), may chat privately with Langy and never read or join

@@ -251,6 +251,7 @@ describe("LangyPanelConversationService.getTeamAccess", () => {
 
   describe("given a project that can have no team", () => {
     /** @scenario "No one reads a team where team Langy cannot run" */
+    /** @scenario "Without the release flag, Langy works as today" */
     it("answers a team member no while team Langy is not released", async () => {
       const service = panel({ teamAccess: teamAccess({ released: false }) });
 

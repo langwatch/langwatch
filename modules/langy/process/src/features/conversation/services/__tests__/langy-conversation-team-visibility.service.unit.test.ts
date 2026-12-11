@@ -184,6 +184,55 @@ async function settled<T>(read: Promise<T>): Promise<PromiseSettledResult<T>> {
 
 const readBy = (userId: string, id = TEAM_CONVERSATION) => ({ id, projectId: PROJECT_ID, userId });
 
+/**
+ * A message to the team conversation sent through the turn service, with every turn step
+ * watched.
+ */
+function sendToTeamConversation({
+  conversations,
+  teamGate,
+  userId,
+}: {
+  conversations: LangyConversationService;
+  teamGate: LangyTeamReadGateService;
+  userId: string;
+}) {
+  const acceptTurn = vi.fn(async () => ({ turnId: "turn_1" }));
+  const claim = vi.fn();
+  const mint = vi.fn();
+  const dispatch = vi.fn();
+  const turns = LangyTurnService.create(
+    langyTurnDeps({
+      // Own members only: the fixture copies them, not a class's prototype methods.
+      conversations: {
+        ensureConversation: (input) => conversations.ensureConversation(input),
+        acceptTurn,
+      },
+      teamGate: { ask: (input) => teamGate.ask(input) },
+      admission: { claim },
+      sessionKeys: { mint },
+      worker: { dispatch },
+    }),
+  );
+  const send = () =>
+    turns.startConversationTurn({
+      projectId: PROJECT_ID,
+      idempotencyKey: "00000000-0000-4000-8000-000000000001",
+      session: { user: { id: userId } },
+      requestedConversationId: TEAM_CONVERSATION,
+      messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+      isRetry: false,
+      turnContext: {},
+    });
+  const expectNoTurnStarted = () => {
+    expect(claim).not.toHaveBeenCalled();
+    expect(acceptTurn).not.toHaveBeenCalled();
+    expect(mint).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  };
+  return { send, expectNoTurnStarted };
+}
+
 describe("given a team conversation in the project", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -303,54 +352,34 @@ describe("given a team conversation in the project", () => {
     /** @scenario "A member who is not on the team cannot write in a team conversation" */
     it("asks their membership and refuses as for a missing conversation, before any turn", async () => {
       const { conversations, teamGate, asked } = await setup();
-      const acceptTurn = vi.fn(async () => ({ turnId: "turn_1" }));
-      const claim = vi.fn();
-      const mint = vi.fn();
-      const dispatch = vi.fn();
-      const turns = LangyTurnService.create(
-        langyTurnDeps({
-          // Own members only: the fixture copies them, not a class's prototype methods.
-          conversations: {
-            ensureConversation: (input) => conversations.ensureConversation(input),
-            acceptTurn,
-          },
-          teamGate: { ask: (input) => teamGate.ask(input) },
-          admission: { claim },
-          sessionKeys: { mint },
-          worker: { dispatch },
-        }),
-      );
+      const { send, expectNoTurnStarted } = sendToTeamConversation({
+        conversations,
+        teamGate,
+        userId: OUTSIDER,
+      });
 
       // The not-found a read of a missing id gets: same code, nothing but the id it was asked.
-      await expect(
-        turns.startConversationTurn({
-          projectId: PROJECT_ID,
-          idempotencyKey: "00000000-0000-4000-8000-000000000001",
-          session: { user: { id: OUTSIDER } },
-          requestedConversationId: TEAM_CONVERSATION,
-          messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
-          isRetry: false,
-          turnContext: {},
-        }),
-      ).rejects.toMatchObject({ ...NOT_FOUND, meta: { conversationId: TEAM_CONVERSATION } });
+      await expect(send()).rejects.toMatchObject({
+        ...NOT_FOUND,
+        meta: { conversationId: TEAM_CONVERSATION },
+      });
       expect(asked).toEqual([OUTSIDER]);
-      expect(claim).not.toHaveBeenCalled();
-      expect(acceptTurn).not.toHaveBeenCalled();
-      expect(mint).not.toHaveBeenCalled();
-      expect(dispatch).not.toHaveBeenCalled();
+      expectNoTurnStarted();
     });
+  });
 
+  describe("when a team member who did not start it sends a message to it", () => {
     /** @scenario "A team member who did not start a team conversation cannot post in it yet" */
-    it("still refuses a team member who did not start it, until teammates can post", async () => {
-      const { conversations } = await setup();
+    it("refuses it as not owned, before any turn, until teammates can post", async () => {
+      const { conversations, teamGate } = await setup();
+      const { send, expectNoTurnStarted } = sendToTeamConversation({
+        conversations,
+        teamGate,
+        userId: TEAMMATE,
+      });
 
-      await expect(
-        conversations.ensureConversation({
-          projectId: PROJECT_ID,
-          userId: TEAMMATE,
-          conversationId: TEAM_CONVERSATION,
-        }),
-      ).rejects.toMatchObject({ code: "langy_conversation_not_owned" });
+      await expect(send()).rejects.toMatchObject({ code: "langy_conversation_not_owned" });
+      expectNoTurnStarted();
     });
   });
 
@@ -691,17 +720,17 @@ describe("given a team conversation and the starter's own private ones", () => {
 
   describe("when team Langy is not released for the organisation", () => {
     /** @scenario "Switching team Langy off hides team conversations and deletes none" */
-    it("refuses the starter's message to their team conversation, failing closed", async () => {
-      const { conversations, asked } = await setup({ released: false });
+    it("refuses the starter's message to their team conversation, failing closed, before any turn", async () => {
+      const { conversations, teamGate, asked } = await setup({ released: false });
+      const { send, expectNoTurnStarted } = sendToTeamConversation({
+        conversations,
+        teamGate,
+        userId: STARTER,
+      });
 
-      await expect(
-        conversations.ensureConversation({
-          projectId: PROJECT_ID,
-          userId: STARTER,
-          conversationId: TEAM_CONVERSATION,
-        }),
-      ).rejects.toMatchObject(NOT_FOUND);
+      await expect(send()).rejects.toMatchObject(NOT_FOUND);
       expect(asked).toEqual([]);
+      expectNoTurnStarted();
     });
 
     /** @scenario "Switching team Langy off hides team conversations and deletes none" */
