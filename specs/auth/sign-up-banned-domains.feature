@@ -18,6 +18,7 @@ Feature: Sign-up refuses domains a platform operator banned
     Given an operator banned "spam-one.example"
     When "sam@spam-one.example" signs up
     Then the sign-up is refused as a disposable address
+    And the policy names the reason "banned_domain", so the #new-signups card can call it banned
 
   @unit
   Scenario: A subdomain of a banned domain is refused and a look-alike is admitted

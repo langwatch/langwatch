@@ -21,6 +21,7 @@ import type { IdentityLedger } from "../../rules/identity-ledger.rules.ts";
 import { AccountIdentifiersService } from "../account-identifiers.service.ts";
 import { CryptoIdentifierIdentityService } from "../crypto-identifier-identity.service.ts";
 import { IdentityGuardsService } from "../identity-guards.service.ts";
+import type { IdentityRequestedAdoptionService } from "../identity-requested-adoption.service.ts";
 import { IdentityService } from "../identity.service.ts";
 import type { VerificationCeremonyService } from "../verification-ceremony.service.ts";
 
@@ -81,6 +82,8 @@ function harness({
     }),
     accountAddress: async () => accountAddress,
     hasMailDelivery: async () => mailDelivery,
+    isLatched: async () => true,
+    adoption: createApiFixture<Pick<IdentityRequestedAdoptionService, "adopt">>({}),
     now: () => T0 + 10,
   });
   return { service, heads, ledger, mail, mintEmailVerification };
@@ -214,6 +217,26 @@ describe("AccountIdentifiersService", () => {
           codeChallenge: CHALLENGE,
         }),
       ).rejects.toMatchObject({ code: "auth_rate_limited" });
+    });
+
+    /** @scenario "Asking for confirmation links past the hour's budget is refused and mails nothing" */
+    it("refuses asking for the own address's link with the rate-limited code and mails nothing", async () => {
+      const { service, mail, mintEmailVerification } = harness({
+        allowance: 0,
+        heads: holding(fact({ identifierId: "idf_own", state: "ATTACHED", verifiedAtMs: null })),
+      });
+
+      await expect(
+        service.sendOwnAddressConfirmation({
+          userId: USER,
+          email: "sam@acme.com",
+          codeChallenge: CHALLENGE,
+        }),
+      ).rejects.toMatchObject({ code: "auth_rate_limited" });
+      expect({ minted: mintEmailVerification.mock.calls.length, sent: mail.sent }).toEqual({
+        minted: 0,
+        sent: [],
+      });
     });
   });
 

@@ -92,6 +92,45 @@ export function expectAnswered({ runs, context }: { runs: readonly Run[]; contex
   }
 }
 
+/** The newest finished or refused query_log entry `comment` names, as one run's cost. */
+export async function readQueryLogRun({
+  harness,
+  comment,
+}: {
+  harness: LangWatchQLClickHouseHarness;
+  comment: string;
+}): Promise<Run> {
+  return vi.waitFor(
+    async () => {
+      await harness.applyAsAdmin(["SYSTEM FLUSH LOGS"]);
+      const [entry] = await selectRows<{
+        type: string;
+        memory_usage: string;
+        exception_code: string;
+        query_duration_ms: string;
+        read_rows: string;
+      }>(
+        harness.admin,
+        `SELECT type, memory_usage, exception_code, query_duration_ms, read_rows ` +
+          `FROM system.query_log ` +
+          `WHERE log_comment = '${comment}' AND type != 'QueryStart' ` +
+          `ORDER BY event_time_microseconds DESC LIMIT 1`,
+      );
+      if (!entry) {
+        throw new Error(`no query_log entry for ${comment}: its peak would be invented`);
+      }
+      return {
+        type: entry.type,
+        peakBytes: Number(entry.memory_usage),
+        exceptionCode: Number(entry.exception_code),
+        durationMs: Number(entry.query_duration_ms),
+        rowsRead: Number(entry.read_rows),
+      };
+    },
+    { timeout: 15_000, interval: 250 },
+  );
+}
+
 /** Runs queries as the service sends them and reads each one's cost from the query log. */
 export function createMeasurer({
   harness,
@@ -102,39 +141,6 @@ export function createMeasurer({
 }) {
   let runCount = 0;
   const measurements = new Map<string, Promise<Run[]>>();
-
-  /** The newest finished or refused query_log entry the run's comment names. */
-  async function queryLogEntry({ comment }: { comment: string }): Promise<Run> {
-    return vi.waitFor(
-      async () => {
-        await harness().applyAsAdmin(["SYSTEM FLUSH LOGS"]);
-        const [entry] = await selectRows<{
-          type: string;
-          memory_usage: string;
-          exception_code: string;
-          query_duration_ms: string;
-          read_rows: string;
-        }>(
-          harness().admin,
-          `SELECT type, memory_usage, exception_code, query_duration_ms, read_rows ` +
-            `FROM system.query_log ` +
-            `WHERE log_comment = '${comment}' AND type != 'QueryStart' ` +
-            `ORDER BY event_time_microseconds DESC LIMIT 1`,
-        );
-        if (!entry) {
-          throw new Error(`no query_log entry for ${comment}: its peak would be invented`);
-        }
-        return {
-          type: entry.type,
-          peakBytes: Number(entry.memory_usage),
-          exceptionCode: Number(entry.exception_code),
-          durationMs: Number(entry.query_duration_ms),
-          rowsRead: Number(entry.read_rows),
-        };
-      },
-      { timeout: 15_000, interval: 250 },
-    );
-  }
 
   /**
    * One run through the floored read and the shipped executor, as the service sends it. Each run
@@ -155,7 +161,10 @@ export function createMeasurer({
       // The query log carries the server's code; the executor's handled code is printed beside it.
       refusal = String((error as { code?: unknown } | null)?.code ?? error);
     }
-    const run = await queryLogEntry({ comment: lwqlLogComment({ projectIds }) });
+    const run = await readQueryLogRun({
+      harness: harness(),
+      comment: lwqlLogComment({ projectIds }),
+    });
     return refusal === undefined ? run : { ...run, refusal };
   }
 

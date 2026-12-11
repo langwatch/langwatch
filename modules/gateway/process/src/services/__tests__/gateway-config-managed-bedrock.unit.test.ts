@@ -129,6 +129,7 @@ function managedBedrockMaterialiser({ keysEpoch }: { keysEpoch: () => string }) 
         },
       }),
       getGatewayKeysEpoch: keysEpoch,
+      privateEndpointBindingsForOrganization: async () => [],
     }),
     assembly: GatewayConfigAssemblyService.create({ repository, platformProviders, projects }),
   });

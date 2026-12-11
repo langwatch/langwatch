@@ -31,6 +31,21 @@ describe("functionFitsScopes", () => {
       expect(functionFitsScopes({ name, scopes: ["ops:lease"] }), name).toBe(false);
     }
   });
+
+  /** @scenario "A write function is reached only by an org:support approval" */
+  it("lets only org:support reach a write function", () => {
+    expect(functionFitsScopes({ name: "digest.send_test", scopes: ["org:support"] })).toBe(true);
+    for (const scopes of [
+      ["org:metadata"],
+      ["org:content"],
+      ["ops:read"],
+      ["ops:lease"],
+    ] as const) {
+      expect(functionFitsScopes({ name: "digest.send_test", scopes: [...scopes] }), scopes[0]).toBe(
+        false,
+      );
+    }
+  });
 });
 
 describe("rangeOf", () => {
