@@ -1,11 +1,11 @@
 import {
-  LANGY_CONVERSATION_VISIBILITY,
-  type LangyConversationVisibility,
+  LANGY_WORKER_KEY_ROLE,
   type LangyCredentials,
   stripGithubCredentials,
 } from "@langwatch/langy-contract";
 
 import { langyPrCapReachedNote } from "../../../rules/langy-ci-follow-up.rules.ts";
+import type { AskTeam } from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyTurnAttemptService } from "./langy-turn-attempt.service.ts";
 import {
   type LangyTurnServiceDependencies,
@@ -21,10 +21,10 @@ type LangyTurnWorkerAccessArgs = {
   projectId: string;
   userId: string;
   session: StartConversationTurnInput["session"];
-  readOnly: boolean;
-  /** A team turn runs on the project's key, a private one on the person's (ADR-232 decision 8). */
-  visibility: LangyConversationVisibility;
+  /** Carries `langwatchKeyRole`, which decides the key minted here (ADR-232 decision 8). */
   credentials: LangyCredentials;
+  /** The turn's one team answer: the team key is minted on it, never on a second ask. */
+  team: AskTeam;
   worker: NonNullable<LangyTurnServiceDependencies["worker"]>;
   turnModel: string;
   conversation: { id: string };
@@ -36,7 +36,7 @@ type LangyTurnWorkerAccessArgs = {
 
 /**
  * The worker probe started ahead of the turn's reads, or skipped for a turn that may not borrow
- * a running worker's key: skipped means "mint its own", not "no worker".
+ * a running worker's key (a team, read-only or GitHub turn): skipped means "mint its own".
  */
 export type LangyEarlyWorkerProbe =
   | { kind: "skipped" }
@@ -62,7 +62,7 @@ export class LangyTurnWorkerAccessService {
     args: LangyTurnWorkerAccessArgs,
     disabledSkillIds: Promise<string[]>,
   ): LangyEarlyWorkerProbe {
-    const needsOwnKey = Boolean(args.credentials.githubToken) || args.readOnly || isTeamTurn(args);
+    const needsOwnKey = Boolean(args.credentials.githubToken) || !isPersonTurn(args);
     if (needsOwnKey) return { kind: "skipped" };
     return { kind: "started", alive: this.probe(args, disabledSkillIds) };
   }
@@ -94,19 +94,20 @@ export class LangyTurnWorkerAccessService {
     );
   }
 
+  /** Mints the key the turn's role names; any role but person or team gets the read-only key. */
   async ensure(
     args: LangyTurnWorkerAccessArgs,
     probeWorker: () => Promise<boolean>,
   ): Promise<void> {
-    // A read-only or team turn never borrows a running worker's key, which may be a person's.
-    if (!args.readOnly && !isTeamTurn(args) && (await probeWorker())) return;
-    // The read-only ceiling wins over team: the team key can write, so a read-only team turn
-    // (a CI follow-up, an unattended run) keeps the read-only key minted below.
-    if (isTeamTurn(args) && !args.readOnly) {
+    const role = args.credentials.langwatchKeyRole;
+    // Only a person's turn borrows a running worker's key: the worker keeps a person's key.
+    if (role === LANGY_WORKER_KEY_ROLE.PERSON && (await probeWorker())) return;
+    if (role === LANGY_WORKER_KEY_ROLE.TEAM) {
       // Rides in the handoff, so a redelivery never recovers a person's key for this turn.
       const minted = await this.deps.credentials.mintTeamTurnKey({
         projectId: args.projectId,
         userId: args.userId,
+        team: await args.team(),
       });
       args.credentials.langwatchApiKey = minted.token;
       delete args.credentials.langwatchApiKeyId;
@@ -117,7 +118,7 @@ export class LangyTurnWorkerAccessService {
       session: args.session,
       projectId: args.projectId,
       organizationId: args.credentials.organizationId,
-      ...(args.readOnly ? { ceiling: "unattended" as const } : {}),
+      ...(role === LANGY_WORKER_KEY_ROLE.PERSON ? {} : { ceiling: "unattended" as const }),
       holdKey: args.holdKey,
       heldKeyMinRemainingMs: args.unattended?.heldKeyMinRemainingMs,
       conversation: { id: args.conversation.id, turnId: args.turnId },
@@ -128,6 +129,6 @@ export class LangyTurnWorkerAccessService {
   }
 }
 
-function isTeamTurn(args: Pick<LangyTurnWorkerAccessArgs, "visibility">): boolean {
-  return args.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+function isPersonTurn(args: Pick<LangyTurnWorkerAccessArgs, "credentials">): boolean {
+  return args.credentials.langwatchKeyRole === LANGY_WORKER_KEY_ROLE.PERSON;
 }

@@ -35,6 +35,7 @@ import {
   type LatestControlRequestReading,
 } from "../../../rules/langy-local-control-request-state.rules.ts";
 import {
+  type AskTeam,
   LANGY_TEAM_READ,
   type LangyTeamReadAnswer,
   type LangyTeamReadGateService,
@@ -104,12 +105,13 @@ export class LangyConversationReadService {
     id,
     projectId,
     userId,
+    team = this.teamView.teamOnce({ projectId, userId }),
   }: {
     id: string;
     projectId: string;
     userId: string;
+    team?: AskTeam;
   }): Promise<ShownRow | null> {
-    const team = this.teamView.teamOnce({ projectId, userId });
     for (let attempt = 0; attempt <= DISPATCH_LAG_ATTEMPTS; attempt++) {
       const shown = await this.teamView.findShown({ id, projectId, userId, team });
       if (shown) {
@@ -156,12 +158,15 @@ export class LangyConversationReadService {
     id,
     projectId,
     userId,
+    team,
   }: {
     id: string;
     projectId: string;
     userId: string;
+    /** The turn's one team answer, when it already holds one (ADR-232); absent, asked here. */
+    team?: AskTeam;
   }): Promise<ConversationDetail> {
-    const detail = await this.findShownById({ id, projectId, userId });
+    const detail = await this.findShownById({ id, projectId, userId, team });
     if (detail?.access !== LANGY_CONVERSATION_ACCESS.OPEN) {
       throw new LangyConversationNotFoundError(id);
     }
@@ -177,12 +182,14 @@ export class LangyConversationReadService {
     id,
     projectId,
     userId,
+    team,
   }: {
     id: string;
     projectId: string;
     userId: string;
+    team?: AskTeam;
   }): Promise<ConversationDetail | null> {
-    const shown = await this.findVisibleToleratingDispatchLag({ id, projectId, userId });
+    const shown = await this.findVisibleToleratingDispatchLag({ id, projectId, userId, team });
     return shown ? toDetail({ ...shown, userId }) : null;
   }
 
@@ -361,13 +368,16 @@ export class LangyConversationReadService {
     id,
     projectId,
     userId,
+    team,
   }: {
     id: string;
     projectId: string;
     userId: string;
+    /** The turn's one team answer, when it already holds one (ADR-232); absent, asked here. */
+    team?: AskTeam;
   }): Promise<ConversationDetail | null> {
     try {
-      return await this.getById({ id, projectId, userId });
+      return await this.getById({ id, projectId, userId, team });
     } catch (error) {
       if (LangyConversationNotFoundError.is(error)) {
         return null;

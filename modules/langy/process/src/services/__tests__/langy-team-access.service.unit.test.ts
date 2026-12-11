@@ -222,7 +222,11 @@ describe("LangyTeamAccessService", () => {
         releaseTargets,
       });
 
-      await service.isTeamMember({ userId: "member-1", projectId: PROJECT_ID });
+      await service.isTeamReleasedFor({
+        userId: "member-1",
+        projectId: PROJECT_ID,
+        organizationId: ORGANIZATION_ID,
+      });
 
       expect(releaseTargets).toEqual([
         {
@@ -233,28 +237,18 @@ describe("LangyTeamAccessService", () => {
       ]);
     });
 
-    it("does not ask the release again when the caller has just asked it", async () => {
+    it("answers membership alone, leaving the release to the team gate", async () => {
       const releaseTargets: unknown[] = [];
       const service = harness({
         held: new Map([["member-1", roleHolding("member")]]),
+        released: false,
         releaseTargets,
       });
 
       await expect(
-        service.isTeamMember({ userId: "member-1", projectId: PROJECT_ID, releaseAsked: true }),
+        service.isTeamMember({ userId: "member-1", projectId: PROJECT_ID }),
       ).resolves.toBe(true);
       expect(releaseTargets).toEqual([]);
-    });
-
-    it("answers false while team Langy is not released", async () => {
-      const service = harness({
-        held: new Map([["member-1", roleHolding("member")]]),
-        released: false,
-      });
-
-      await expect(
-        service.isTeamMember({ userId: "member-1", projectId: PROJECT_ID }),
-      ).resolves.toBe(false);
     });
 
     /** @scenario "An aggregate project has no team Langy" */

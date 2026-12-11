@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   deriveLangyConversationScope,
+  langyConversationOwnershipOf,
   langyConversationScopeTypeOf,
 } from "../langy-conversation-scope.rules.ts";
 
@@ -99,5 +100,34 @@ describe("deriveLangyConversationScope", () => {
         }),
       ).toThrow(AggregateProjectIsReadOnlyError);
     });
+  });
+});
+
+describe("langyConversationOwnershipOf", () => {
+  const row = (over: { ownerUserId?: string; archived?: boolean; visibility?: string | null }) => ({
+    ownerUserId: "user-1",
+    archived: false,
+    visibility: "private",
+    ...over,
+  });
+
+  it("tells the reader's own conversation from another person's, team or private", () => {
+    expect(langyConversationOwnershipOf({ row: row({}), userId: "user-1" })).toBe("owned");
+    expect(langyConversationOwnershipOf({ row: row({}), userId: "user-2" })).toBe("other");
+    const team = row({ visibility: "team" });
+    expect(langyConversationOwnershipOf({ row: team, userId: "user-1" })).toBe("owned_team");
+    expect(langyConversationOwnershipOf({ row: team, userId: "user-2" })).toBe("other_team");
+  });
+
+  it("reads a missing visibility as private", () => {
+    expect(langyConversationOwnershipOf({ row: row({ visibility: null }), userId: "user-2" })).toBe(
+      "other",
+    );
+  });
+
+  it("answers archived before who held it, and missing for no row", () => {
+    const archivedTeam = row({ archived: true, visibility: "team" });
+    expect(langyConversationOwnershipOf({ row: archivedTeam, userId: "user-1" })).toBe("archived");
+    expect(langyConversationOwnershipOf({ row: null, userId: "user-1" })).toBe("missing");
   });
 });

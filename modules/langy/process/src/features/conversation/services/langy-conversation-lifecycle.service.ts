@@ -6,6 +6,7 @@ import {
   LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   LangyConversationNotOwnedError,
+  type LangyConversationVisibility,
 } from "@langwatch/langy-contract";
 import { nowInstant, Temporal } from "@langwatch/time";
 
@@ -21,6 +22,7 @@ import {
 } from "../../../rules/langy-conversation-shape.rules.ts";
 import { mintRunToken } from "../../../rules/langy-frame-auth.rules.ts";
 import {
+  type AskTeam,
   LANGY_TEAM_READ,
   type LangyTeamReadAnswer,
 } from "../../../services/langy-team-read-gate.service.ts";
@@ -60,18 +62,22 @@ export class LangyConversationLifecycleService {
   /**
    * Resolves conversation id for a chat turn without writing (created by first message_recorded).
    * adoptUnknownId: an unknown id is ADOPTED rather than minted, for scenario run stability.
+   * An existing conversation says whether it is team, so the turn can refuse if it then vanishes.
    */
   async ensureConversation({
     projectId,
     userId,
     conversationId,
     adoptUnknownId = false,
+    team = () => this.deps.askTeam({ projectId, userId }),
   }: {
     projectId: string;
     userId: string;
     conversationId?: string | null;
     adoptUnknownId?: boolean;
-  }): Promise<{ id: string; isNew: boolean }> {
+    /** The turn's one team answer (ADR-232); absent, the gate is asked here. */
+    team?: AskTeam;
+  }): Promise<{ id: string; isNew: boolean; visibility?: LangyConversationVisibility }> {
     if (!conversationId) {
       return { id: this.deps.runtime.generateId("conversation"), isNew: true };
     }
@@ -84,16 +90,19 @@ export class LangyConversationLifecycleService {
       userId,
     });
     if (ownership === "owned") {
-      return { id: conversationId, isNew: false };
+      const visibility = LANGY_CONVERSATION_VISIBILITY.PRIVATE;
+      return { id: conversationId, isNew: false, visibility };
     }
 
     if (ownership === "owned_team" || ownership === "other_team") {
       // Fails closed: anyone but a team member, its starter included once they leave or the
       // release is off, gets a missing conversation's answer, so the id confirms nothing.
-      if ((await this.deps.askTeam({ projectId, userId })) !== LANGY_TEAM_READ.MEMBER) {
+      if ((await team()) !== LANGY_TEAM_READ.MEMBER) {
         throw new LangyConversationNotFoundError(conversationId);
       }
-      if (ownership === "owned_team") return { id: conversationId, isNew: false };
+      if (ownership === "owned_team") {
+        return { id: conversationId, isNew: false, visibility: LANGY_CONVERSATION_VISIBILITY.TEAM };
+      }
     }
 
     // A teammate who did not start a team conversation cannot post in it yet: several members

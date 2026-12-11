@@ -32,7 +32,6 @@ import {
 import { LangyFeedbackPromptService } from "./langy-feedback-prompt.service.ts";
 import { LangyFinalPartsService } from "./langy-final-parts.service.ts";
 import { LangyMessageService } from "./langy-message.service.ts";
-import type { LangyTeamAccessService } from "./langy-team-access.service.ts";
 import type { LangyTeamReadGateService } from "./langy-team-read-gate.service.ts";
 import {
   LangyService,
@@ -55,7 +54,6 @@ abstract class LangyTrustedMessage {
 type LangyCredentialComposition = {
   sessionKeys: LangySessionKeyMintingService;
   teamKeys: Pick<ApiKeyApi, "mintRunKey">;
-  teamAccess: Pick<LangyTeamAccessService, "isTeamMember">;
   virtualKeys: LangyVirtualKeyService;
   github: LangyGithubService;
   runtime: LangyCredentialRuntimeService;

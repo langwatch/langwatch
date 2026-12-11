@@ -383,8 +383,9 @@ export class LangyModule implements LangyApiContract {
       // Stop ends the cards and commands the turn left on the developer's machine.
       localWork: runtime,
     });
+    const { teamAccess, ...composition } = built;
     const langy = adapter.build({
-      ...built,
+      ...composition,
       commands,
       events: conversationEvents,
     });
@@ -559,7 +560,7 @@ export class LangyModule implements LangyApiContract {
         presence: setup.dependencies.presence,
         uiActions: LangyUiActionPageService.create({ uiActions: setup.repositories.uiActions }),
         ...(built.teamGate ? { teamGate: built.teamGate } : {}),
-        teamAccess: built.teamAccess,
+        teamAccess,
       }),
       panelTurnStream: LangyPanelTurnStreamService.create({
         access,
@@ -621,21 +622,23 @@ export class LangyModule implements LangyApiContract {
       }),
       publicBaseUrl,
     });
-    // One team release and one membership check, shared by the turn path and the credentials.
-    const teamRelease = LangyAccessService.create({ featureFlags: dependencies.featureFlags });
+    // One team access: the gate asks it per read and turn, the panel lists members (ADR-232).
     const teamAccess = LangyTeamAccessService.create({
       authz: dependencies.authz,
       projects: dependencies.projects,
       organizations: dependencies.organizations,
-      teamRelease,
+      teamRelease: LangyAccessService.create({ featureFlags: dependencies.featureFlags }),
       users: dependencies.users,
+    });
+    const teamGate = LangyTeamReadGateService.create({
+      projects: dependencies.projects,
+      team: teamAccess,
     });
     return {
       turns: {
         models: LangyModelService.create({ modelProviders: dependencies.modelProviders }),
         projects: dependencies.projects,
-        teamRelease,
-        teamMembers: teamAccess,
+        teamGate,
         worker,
         attachments,
         tokenBuffer: repositories.tokenBuffer.open(),
@@ -657,7 +660,6 @@ export class LangyModule implements LangyApiContract {
       credentials: {
         sessionKeys,
         teamKeys: dependencies.apiKeys,
-        teamAccess,
         virtualKeys: LangyVirtualKeyGatewayService.create({
           secrets: dependencies.secrets,
           gateway: dependencies.gateway,
@@ -667,11 +669,7 @@ export class LangyModule implements LangyApiContract {
       },
       blockMetrics: LangyBlockMetricsOtelService.create(),
       feedbackPrompts: repositories.feedbackPrompts,
-      // Reads ask the release first and membership only where it is on (ADR-232).
-      teamGate: LangyTeamReadGateService.create({
-        projects: dependencies.projects,
-        team: teamAccess,
-      }),
+      teamGate,
       openRelay: LangyModule.#relayOpener({
         repositories,
         baseHost: publicBaseUrl ?? "",

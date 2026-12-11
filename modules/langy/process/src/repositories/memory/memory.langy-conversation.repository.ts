@@ -6,12 +6,15 @@ import {
   type LangyUsageCount,
 } from "@langwatch/langy-contract";
 
-import { langyConversationVisibilityOf } from "../../rules/langy-conversation-scope.rules.ts";
+import {
+  type LangyConversationOwnership,
+  langyConversationOwnershipOf,
+  langyConversationVisibilityOf,
+} from "../../rules/langy-conversation-scope.rules.ts";
 import type { LangyTurnFactRow, LangyTurnOutcomeRow } from "../../rules/langy-turn-facts.rules.ts";
 import {
   LangyConversationRepository,
   type LangyConversationListCursor,
-  type LangyConversationOwnership,
   type LangyConversationResumeState,
   type LangyConversationRow,
 } from "../langy-conversation-projection.repository.ts";
@@ -222,11 +225,14 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
     userId: string;
   }): Promise<LangyConversationOwnership> {
     const projection = this.find(params.projectId, params.id);
-    if (!projection) return "missing";
-    if (projection.state.ArchivedAt !== null) return "archived";
-    const isTeam = projection.state.Visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
-    if (projection.state.UserId === params.userId) return isTeam ? "owned_team" : "owned";
-    return isTeam ? "other_team" : "other";
+    const row = projection
+      ? {
+          ownerUserId: projection.state.UserId,
+          archived: projection.state.ArchivedAt !== null,
+          visibility: projection.state.Visibility,
+        }
+      : null;
+    return langyConversationOwnershipOf({ row, userId: params.userId });
   }
 
   async findAllForUser(params: {

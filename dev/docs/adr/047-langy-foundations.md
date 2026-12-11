@@ -4,6 +4,8 @@
 
 **Status:** Accepted
 
+**Amendment proposed:** [ADR-232](./232-team-langy.md), decision 13, would lift §B's project scope for private turns and personal schedules; team turns stay project-scoped.
+
 **Supersedes/extends:** builds on ADR-033 (Langy worker network isolation under
 gVisor). Does **not** change ADR-033's isolation model — it re-homes it.
 

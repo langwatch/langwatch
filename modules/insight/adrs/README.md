@@ -7,4 +7,4 @@
 | [003](./003-personal-insights.md)               | An insight belongs to one person, who alone reads it and acts on it              | Accepted; superseded by 006 once accepted |
 | [004](./004-daily-run.md)                       | A daily run is Langy reading one board for one person, read-only and untrusted   | Accepted, amended 2026-12-11              |
 | [005](./005-life-of-an-insight.md)              | Every insight names a next step, and lives from found to retired                 | Proposed                                  |
-| [006](./006-team-feed.md)                       | One team feed per scope, and a personal feed for private schedules               | Proposed                                  |
+| [006](./006-team-feed.md)                       | One team feed per scope, and a personal feed for personal schedules              | Proposed                                  |

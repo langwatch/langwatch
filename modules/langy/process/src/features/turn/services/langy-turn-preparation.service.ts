@@ -1,7 +1,6 @@
 import {
   type LangyAttachmentRef,
   LANGY_CONVERSATION_STATUS,
-  type LangyConversationVisibility,
   LangyAgentUnavailableError,
   LangyModelNotAllowedError,
   LangyTurnInProgressError,
@@ -24,6 +23,7 @@ import {
 } from "../../../rules/langy-conversation-title.rules.ts";
 import { mintRunToken } from "../../../rules/langy-frame-auth.rules.ts";
 import { langyDispatchIntentOf } from "../../../rules/langy-worker-runtime.rules.ts";
+import type { AskTeam } from "../../../services/langy-team-read-gate.service.ts";
 import { LangyEndedTurnService } from "./langy-ended-turn.service.ts";
 import type { LangyTurnAttemptService } from "./langy-turn-attempt.service.ts";
 import { LangyTurnOverrideService } from "./langy-turn-override.service.ts";
@@ -97,10 +97,8 @@ export class LangyTurnPreparationService {
     conversation: { id: string; isNew: boolean };
     /** What a new conversation records about its scope; absent, it records nothing new. */
     newConversationScope?: LangyNewConversationScope;
-    /**
-     * A team turn runs on the project's key, a private one on the person's (ADR-232 decision 8).
-     */
-    visibility: LangyConversationVisibility;
+    /** The turn's one team answer (ADR-232): every read and the team key's mint use it. */
+    team: AskTeam;
     turnId: string;
     attempt: LangyTurnAttemptService;
   }): Promise<{ conversationId: string; turnId: string }> {
@@ -141,12 +139,12 @@ export class LangyTurnPreparationService {
   }
 
   private readPreparation(args: PrepareArgs, mintedRunToken: string | null) {
-    const { conversation, projectId, userId, credentials } = args;
+    const { conversation, projectId, userId, credentials, team } = args;
 
     return Promise.allSettled([
       conversation.isNew
         ? Promise.resolve(null)
-        : this.deps.conversations.findByIdVisible({ id: conversation.id, projectId, userId }),
+        : this.deps.conversations.findByIdVisible({ id: conversation.id, projectId, userId, team }),
       conversation.isNew
         ? Promise.resolve(null)
         : this.deps.conversations.findPendingHandoff({
@@ -181,13 +179,13 @@ export class LangyTurnPreparationService {
   ): Promise<Awaited<ReturnType<LangyTurnPreparationService["readPreparation"]>>> {
     const [current, ...rest] = results;
     if (current.status !== "fulfilled") return results;
-    const { conversation, projectId, userId, turnId } = args;
+    const { conversation, projectId, userId, turnId, team } = args;
     const value = await this.endedTurns.settleHeldRead({
       conversationId: conversation.id,
       admittedTurnId: turnId,
       read: current.value,
       reread: () =>
-        this.deps.conversations.findByIdVisible({ id: conversation.id, projectId, userId }),
+        this.deps.conversations.findByIdVisible({ id: conversation.id, projectId, userId, team }),
     });
     return [{ status: "fulfilled", value }, ...rest];
   }

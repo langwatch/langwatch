@@ -234,6 +234,26 @@ export const LANGY_CONVERSATION_VISIBILITIES = [
 ] as const;
 
 /**
+ * Whose authority a turn's LangWatch key carries (ADR-232 decision 8). A worker keeps the key it
+ * started with, so the worker manager reuses a live worker only for a turn of the same role.
+ */
+export const LANGY_WORKER_KEY_ROLE = {
+  PERSON: "person",
+  /** The person's key under the unattended ceiling: a run's reply, unattended or CI turn. */
+  READ_ONLY: "read_only",
+  /** The project's team key, which no person owns. */
+  TEAM: "team",
+} as const;
+
+export type LangyWorkerKeyRole = (typeof LANGY_WORKER_KEY_ROLE)[keyof typeof LANGY_WORKER_KEY_ROLE];
+
+export const LANGY_WORKER_KEY_ROLES = [
+  LANGY_WORKER_KEY_ROLE.PERSON,
+  LANGY_WORKER_KEY_ROLE.READ_ONLY,
+  LANGY_WORKER_KEY_ROLE.TEAM,
+] as const;
+
+/**
  * Whether the reader may open a conversation they can see. A team conversation is closed, title
  * only, to its starter once they are no longer a team member (ADR-232, decision 7).
  */

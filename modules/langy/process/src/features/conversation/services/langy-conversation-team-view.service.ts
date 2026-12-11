@@ -15,6 +15,7 @@ import {
   type ConversationListItem,
 } from "../../../rules/langy-conversation-shape.rules.ts";
 import {
+  type AskTeam,
   LANGY_TEAM_READ,
   type LangyTeamReadAnswer,
   type LangyTeamReadGateService,
@@ -22,9 +23,6 @@ import {
 
 /** A conversation the reader can see, and whether they may open it. */
 export type ShownRow = { row: LangyConversationRow; access: LangyConversationAccess };
-
-/** One read's team answer, asked at most once and only if the read needs it. */
-export type AskTeam = () => Promise<LangyTeamReadAnswer>;
 
 type LangyConversationTeamViewOptions = {
   repository: Pick<LangyConversationRepository, "getVisibleById">;

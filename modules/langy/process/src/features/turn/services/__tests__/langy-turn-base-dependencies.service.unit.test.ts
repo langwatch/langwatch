@@ -14,6 +14,7 @@ import {
   projectsOfKind,
 } from "../../../../__tests__/support/langy-turn-deps.ts";
 import type { LangyWorkerProbeInput } from "../../../../channels/langy-worker.channel.ts";
+import { LangyTeamReadGateService } from "../../../../services/langy-team-read-gate.service.ts";
 import { LangyTurnService, type StartConversationTurnInput } from "../langy-turn.service.ts";
 
 function makeFixture(over: LangyTurnDepsOverrides = {}) {
@@ -154,13 +155,35 @@ describe("LangyTurnBaseDependenciesService on an aggregate project", () => {
   });
 });
 
+/**
+ * The real team gate over a fake membership answer, recording what it is asked. Handed to the
+ * turn as a plain `ask` member: the deps fixture copies own members, not a class's methods.
+ */
+function teamGateOf({ released = true, isMember = true } = {}) {
+  const releaseAsks: unknown[] = [];
+  const memberAsks: unknown[] = [];
+  const real = LangyTeamReadGateService.create({
+    projects: { getOrganizationId: async () => "organization-1" },
+    team: {
+      isTeamReleasedFor: async (asked) => {
+        releaseAsks.push(asked);
+        return released;
+      },
+      isTeamMember: async (asked) => {
+        memberAsks.push(asked);
+        return isMember;
+      },
+    },
+  });
+  const gate = { ask: (asked: Parameters<typeof real.ask>[0]) => real.ask(asked) };
+  return { gate, releaseAsks, memberAsks };
+}
+
 describe("LangyTurnBaseDependenciesService recording a new conversation's scope", () => {
   function newConversationFixture(over: LangyTurnDepsOverrides = {}) {
     const acceptTurn = vi.fn<
       (input: { conversationStart?: Record<string, unknown> }) => Promise<{ turnId: string }>
     >(async () => ({ turnId: "turn-1" }));
-    const isTeamReleased = vi.fn(async () => true);
-    const isTeamMember = vi.fn(async () => true);
     const fixture = makeFixture({
       conversations: {
         ensureConversation: vi.fn(async () => ({ id: "conversation-1", isNew: true })),
@@ -178,12 +201,10 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
         // A turn that records a team conversation runs on the team key (ADR-232 decision 8).
         mintTeamTurnKey: vi.fn(async () => ({ token: "team-key" })),
       },
-      teamRelease: { isTeamReleased },
-      teamMembers: { isTeamMember },
       ...over,
     });
 
-    return { ...fixture, acceptTurn, isTeamReleased, isTeamMember };
+    return { ...fixture, acceptTurn };
   }
 
   const conversationStartOf = (
@@ -193,7 +214,8 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
   describe("when team Langy is released and a team member asks for a team conversation", () => {
     /** @scenario "A team member's new team conversation is recorded as team" */
     it("starts the conversation as a team conversation of the LLM Ops project", async () => {
-      const fixture = newConversationFixture();
+      const team = teamGateOf();
+      const fixture = newConversationFixture({ teamGate: team.gate });
 
       await LangyTurnService.create(fixture.deps).startConversationTurn({
         ...input,
@@ -204,24 +226,23 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
         scopeType: "llm_ops_project",
         visibility: "team",
       });
-      expect(fixture.isTeamReleased).toHaveBeenCalledWith({
-        user: { id: "user-1" },
-        projectId: "project-1",
-        organizationId: "organization-1",
-      });
-      expect(fixture.isTeamMember).toHaveBeenCalledWith({
-        userId: "user-1",
-        projectId: "project-1",
-      });
+      expect(team.releaseAsks).toEqual([
+        { userId: "user-1", projectId: "project-1", organizationId: "organization-1" },
+      ]);
+      expect(team.memberAsks).toEqual([{ userId: "user-1", projectId: "project-1" }]);
     });
   });
 
   describe("when a panel-open warm left a worker running on the person's own key", () => {
-    /** @scenario "A team turn runs on a key held to its project" */
+    /**
+     * @scenario "A team turn runs on a key held to its project"
+     * The warm worker answers the probe, so only the team role keeps the turn off it.
+     */
     it("runs the first team turn on the team key, never the warm worker's", async () => {
       const mint = vi.fn(async () => ({ token: "session-key", apiKeyId: "key-1" }));
       const mintTeamTurnKey = vi.fn(async () => ({ token: "team-key" }));
       const fixture = newConversationFixture({
+        teamGate: teamGateOf().gate,
         credentials: {
           getOrProvision: vi.fn(async () =>
             workerCredentials({ organizationId: "organization-1" }),
@@ -240,12 +261,20 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
         visibility: "team",
       });
 
-      expect(mintTeamTurnKey).toHaveBeenCalledWith({ projectId: "project-1", userId: "user-1" });
+      expect(mintTeamTurnKey).toHaveBeenCalledWith({
+        projectId: "project-1",
+        userId: "user-1",
+        team: "member",
+      });
       expect(mint).not.toHaveBeenCalled();
       expect(fixture.probe).not.toHaveBeenCalled();
+      // The team role rides the dispatch, so the pool cannot reuse a person-key worker.
       expect(fixture.dispatch).toHaveBeenCalledWith(
         expect.objectContaining({
-          credentials: expect.objectContaining({ langwatchApiKey: "team-key" }),
+          credentials: expect.objectContaining({
+            langwatchApiKey: "team-key",
+            langwatchKeyRole: "team",
+          }),
         }),
       );
     });
@@ -253,6 +282,7 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
     it("still borrows the warm worker for a private conversation", async () => {
       const mintTeamTurnKey = vi.fn(async () => ({ token: "team-key" }));
       const fixture = newConversationFixture({
+        teamGate: teamGateOf().gate,
         credentials: {
           getOrProvision: vi.fn(async () =>
             workerCredentials({ organizationId: "organization-1" }),
@@ -271,16 +301,16 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
       });
 
       expect(mintTeamTurnKey).not.toHaveBeenCalled();
-      expect(fixture.probe).toHaveBeenCalled();
+      expect(fixture.probe).toHaveBeenCalledWith(
+        expect.objectContaining({ langwatchKeyRole: "person" }),
+      );
     });
   });
 
   describe("when the person asking for a team conversation is not on the team", () => {
     /** @scenario "A person who is not on the team asking for a team conversation gets a private one" */
     it("starts the conversation as private", async () => {
-      const fixture = newConversationFixture({
-        teamMembers: { isTeamMember: vi.fn(async () => false) },
-      });
+      const fixture = newConversationFixture({ teamGate: teamGateOf({ isMember: false }).gate });
 
       await LangyTurnService.create(fixture.deps).startConversationTurn({
         ...input,
@@ -299,6 +329,8 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
     it("starts the conversation as private, scoped to the personal project", async () => {
       const fixture = newConversationFixture({
         projects: projectsOfKind("application", { isPersonal: true }),
+        // A personal project has no team, so membership answers false there.
+        teamGate: teamGateOf({ isMember: false }).gate,
       });
 
       await LangyTurnService.create(fixture.deps).startConversationTurn({
@@ -316,11 +348,8 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
   describe("when team Langy is not released for the organisation", () => {
     /** @scenario "While team Langy is off, a new conversation is private and records nothing new" */
     it("starts the conversation exactly as before, with no scope and no visibility", async () => {
-      const isTeamMember = vi.fn(async () => true);
-      const fixture = newConversationFixture({
-        teamRelease: { isTeamReleased: vi.fn(async () => false) },
-        teamMembers: { isTeamMember },
-      });
+      const team = teamGateOf({ released: false });
+      const fixture = newConversationFixture({ teamGate: team.gate });
 
       await LangyTurnService.create(fixture.deps).startConversationTurn({
         ...input,
@@ -331,13 +360,13 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
       expect(conversationStart).toBeDefined();
       expect(conversationStart).not.toHaveProperty("scopeType");
       expect(conversationStart).not.toHaveProperty("visibility");
-      expect(isTeamMember).not.toHaveBeenCalled();
+      expect(team.memberAsks).toEqual([]);
     });
   });
 
-  describe("when no team release is composed", () => {
+  describe("when no team gate is composed", () => {
     it("starts the conversation exactly as before", async () => {
-      const fixture = newConversationFixture({ teamRelease: undefined });
+      const fixture = newConversationFixture();
 
       await LangyTurnService.create(fixture.deps).startConversationTurn({
         ...input,
@@ -348,17 +377,62 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
     });
   });
 
-  describe("when the turn continues a conversation that already exists", () => {
-    it("asks nothing about team Langy", async () => {
-      const isTeamReleased = vi.fn(async () => true);
-      const fixture = makeFixture({ teamRelease: { isTeamReleased } });
+  describe("when an authz outage fails the team gate", () => {
+    const outage = () => Promise.reject(new Error("authz is down"));
+
+    /** @scenario "An authz outage still starts a new private conversation" */
+    it.each([{ requested: undefined }, { requested: "team" as const }])(
+      "starts a new conversation as private when $requested is asked for",
+      async ({ requested }) => {
+        const fixture = newConversationFixture({ teamGate: { ask: vi.fn(outage) } });
+
+        await LangyTurnService.create(fixture.deps).startConversationTurn({
+          ...input,
+          ...(requested ? { visibility: requested } : {}),
+        });
+
+        // Recorded as while team Langy is off: the conversation folds to private.
+        const conversationStart = conversationStartOf(fixture.acceptTurn);
+        expect(conversationStart).toBeDefined();
+        expect(conversationStart).not.toHaveProperty("visibility");
+        expect(fixture.dispatch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            credentials: expect.objectContaining({ langwatchKeyRole: "person" }),
+          }),
+        );
+      },
+    );
+  });
+
+  describe("when the turn continues a private conversation that already exists", () => {
+    it("asks nothing about team Langy, however its reads use the answer", async () => {
+      const ask = vi.fn(async () => "member" as const);
+      const fixture = makeFixture({
+        teamGate: { ask },
+        conversations: {
+          ensureConversation: vi.fn(async () => ({
+            id: "conversation-1",
+            isNew: false,
+            visibility: "private" as const,
+          })),
+          // Each read consults the answer it was handed, as a read that misses its row would.
+          findByIdVisible: vi.fn(async ({ team }: { team?: () => Promise<string> }) => {
+            await team?.();
+            return conversationDetail({ status: "idle" });
+          }),
+          findPendingHandoff: vi.fn(async () => null),
+          findRunToken: vi.fn(async () => "run-token"),
+          acceptTurn: vi.fn(async () => ({ turnId: "turn-1" })),
+          finalizeTurn: vi.fn(async () => ({ messageId: "message-1" })),
+        },
+      });
 
       await LangyTurnService.create(fixture.deps).startConversationTurn({
         ...input,
         visibility: "team",
       });
 
-      expect(isTeamReleased).not.toHaveBeenCalled();
+      expect(ask).not.toHaveBeenCalled();
     });
   });
 
@@ -378,6 +452,146 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
 
       expect(refusal).toBeInstanceOf(AggregateProjectIsReadOnlyError);
       expect(ensureConversation).not.toHaveBeenCalled();
+    });
+  });
+});
+
+/**
+ * Spec: specs/langy/team-conversation.feature (ADR-232 decision 6). The release and membership are
+ * asked once per turn, and every check of that turn reads the one answer.
+ */
+describe("LangyTurnBaseDependenciesService continuing a team conversation", () => {
+  type TeamCheck = { team?: () => Promise<string> };
+
+  function teamTurnFixture({
+    readable = true,
+    gateFails = false,
+  }: {
+    readable?: boolean;
+    gateFails?: boolean;
+  } = {}) {
+    const ask = vi.fn(async () => {
+      if (gateFails) throw new Error("authz is down");
+      return "member" as const;
+    });
+    const acceptTurn = vi.fn(async () => ({ turnId: "turn-1" }));
+    const claim = vi.fn(async () => ({
+      kind: "claimed" as const,
+      claimToken: "claim-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+    }));
+    const mint = vi.fn(async () => ({ token: "session-key", apiKeyId: "key-1" }));
+    const mintTeamTurnKey = vi.fn(async () => ({ token: "team-key" }));
+    // Each check reads the answer it was handed, as the real reads do.
+    const ensureConversation = vi.fn(async ({ team }: TeamCheck) => {
+      await team?.();
+      return { id: "conversation-1", isNew: false, visibility: "team" as const };
+    });
+    const findByIdVisible = vi.fn(async ({ team }: TeamCheck) => {
+      await team?.();
+      return readable ? conversationDetail({ status: "idle", visibility: "team" }) : null;
+    });
+    const fixture = makeFixture({
+      teamGate: { ask },
+      conversations: {
+        ensureConversation,
+        findByIdVisible,
+        findPendingHandoff: vi.fn(async () => null),
+        findRunToken: vi.fn(async () => "run-token"),
+        acceptTurn,
+        finalizeTurn: vi.fn(async () => ({ messageId: "message-1" })),
+      },
+      credentials: {
+        getOrProvision: vi.fn(async () => workerCredentials({ organizationId: "organization-1" })),
+        findEgressAllowlist: vi.fn(async () => null),
+        resolveMirrorTier: vi.fn(async () => "content" as const),
+        findModelsAllowed: vi.fn(async () => null),
+        mintTeamTurnKey,
+      },
+      sessionKeys: { mint, revoke: vi.fn(async () => undefined) },
+      admission: {
+        claim,
+        commit: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        release: vi.fn(async () => undefined),
+      },
+    });
+
+    return {
+      ...fixture,
+      ask,
+      acceptTurn,
+      claim,
+      mint,
+      mintTeamTurnKey,
+      ensureConversation,
+      findByIdVisible,
+    };
+  }
+
+  describe("when a team member sends a message", () => {
+    /** @scenario "A turn asks team membership once" */
+    it("asks the team gate once and hands that one answer to every check and the key", async () => {
+      const fixture = teamTurnFixture();
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn({
+        ...input,
+        requestedConversationId: "conversation-1",
+      });
+
+      expect(fixture.ask).toHaveBeenCalledTimes(1);
+      const handed = [
+        ...fixture.ensureConversation.mock.calls.map(([call]) => call.team),
+        ...fixture.findByIdVisible.mock.calls.map(([call]) => call.team),
+      ];
+      expect(fixture.findByIdVisible.mock.calls.length).toBeGreaterThan(1);
+      expect(new Set(handed).size).toBe(1);
+      expect(fixture.mintTeamTurnKey).toHaveBeenCalledWith({
+        projectId: "project-1",
+        userId: "user-1",
+        team: "member",
+      });
+    });
+  });
+
+  describe("when the team conversation can no longer be read once the turn has it", () => {
+    /** @scenario "A team turn whose conversation can no longer be read is refused" */
+    it("refuses as not found, and nothing lands in it, not even as a private turn", async () => {
+      const fixture = teamTurnFixture({ readable: false });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn({
+          ...input,
+          requestedConversationId: "conversation-1",
+        }),
+      ).rejects.toMatchObject({ code: "langy_conversation_not_found" });
+
+      expect(fixture.claim).not.toHaveBeenCalled();
+      expect(fixture.acceptTurn).not.toHaveBeenCalled();
+      expect(fixture.mint).not.toHaveBeenCalled();
+      expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when an authz outage fails the team gate", () => {
+    /** @scenario "An authz outage refuses a turn in an existing team conversation" */
+    it("refuses the turn, and nothing lands in the team conversation", async () => {
+      const fixture = teamTurnFixture({ gateFails: true });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn({
+          ...input,
+          requestedConversationId: "conversation-1",
+        }),
+      ).rejects.toThrow("authz is down");
+
+      expect(fixture.claim).not.toHaveBeenCalled();
+      expect(fixture.acceptTurn).not.toHaveBeenCalled();
+      expect(fixture.mint).not.toHaveBeenCalled();
+      expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.dispatch).not.toHaveBeenCalled();
     });
   });
 });

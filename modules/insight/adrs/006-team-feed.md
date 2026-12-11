@@ -1,4 +1,4 @@
-# ADR-006: One team feed per scope, and a personal feed for private schedules
+# ADR-006: One team feed per scope, and a personal feed for personal schedules
 
 **Date:** 2026-12-11
 
@@ -16,7 +16,7 @@ scope (an LLM Ops, gateway or governance project) has one Langy, its schedules b
 project, and each schedule posts into one team conversation
 ([ADR-004](./004-daily-run.md), amended 2026-12-11). A finding from such a run is for the team,
 not for the person who happened to turn the schedule on. Personal and coding-agent projects keep
-private schedules, whose findings are still one person's.
+personal schedules, whose findings are still one person's.
 
 ADR-005 (Proposed) describes the life of an insight, from found to retired, for a person's inbox.
 Its rules about what an insight is hold for a team feed too; who reads it changes.
@@ -29,9 +29,9 @@ Its rules about what an insight is hold for a team feed too; who reads it change
    (`modules/authz/contract/src/roles.ts`) but never see team conversations (ADR-232, decision
    11): they read a card whose conversation they cannot open. Whether they should is open
    (question 2).
-2. **The personal feed stays, for private schedules.** A private schedule (in a personal or
-   coding-agent project, or on a dashboard above Project scope) files into its person's personal
-   feed, and ADR-003's rules hold there: only the owner reads and acts, and another person's
+2. **The personal feed stays, for personal schedules.** A personal schedule (in a personal or
+   coding-agent project, on a dashboard above Project scope, or on an Only me dashboard) files
+   into its person's personal feed, and ADR-003's rules hold there: only the owner reads and acts, and another person's
    insight answers as an unknown one. An insight saved by hand from a chat stays its saver's.
 3. **Existing insights stay personal** (assumed). Nothing is moved: an insight filed before team
    schedules keeps its owner, and only its owner reads it.
@@ -45,9 +45,16 @@ Its rules about what an insight is hold for a team feed too; who reads it change
 6. **Only team members press.** A project member who is not a team member of the scope
    (ADR-232, decision 6) sees the card with its buttons and Comment disabled, and a "Read-only
    access" tooltip. That tooltip is the only explaining copy.
-7. **A schedule on a dashboard follows the dashboard's scope** (ADR-232, decision 4; ADR-004,
-   amendment 2026-12-11). A Project board's schedule files to the team feed; a board at a higher
-   scope gets a personal schedule that files to its person's personal feed.
+7. **A schedule on a dashboard follows the dashboard's scope** (ADR-232, decisions 4 and 15;
+   ADR-004, amendment 2026-12-11). A Project board's schedule files to the team feed; a board at
+   a higher scope gets a personal schedule that files to its person's personal feed. An Only me
+   board's schedule is its author's personal schedule and never files to the team feed
+   (proposed, ADR-232 decision 15).
+8. **A run that finds nothing says so** (assumed). It posts that nothing was filed into its
+   schedule's conversation and leaves the feed unchanged.
+9. **A press whose conversation is gone starts a new one** (assumed). When a project schedule's
+   team conversation was archived, a press on one of its insights gives the schedule a new team
+   conversation, and the press is posted there.
 
 ### How ADR-005 reads with a team feed
 

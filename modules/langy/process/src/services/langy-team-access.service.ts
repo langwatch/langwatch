@@ -34,7 +34,7 @@ type LangyTeamAccessServiceOptions = {
 /**
  * Who is on a scope's team: the people holding every permission of its team key, decided live on
  * every call and never stored (ADR-232 decision 6). An aggregate project is refused as read-only;
- * a personal project, an unknown one, or one where team Langy is not released has no team.
+ * a personal project or an unknown one has no team. The member list also needs the release.
  */
 export class LangyTeamAccessService {
   static create(options: LangyTeamAccessServiceOptions): LangyTeamAccessService {
@@ -43,17 +43,15 @@ export class LangyTeamAccessService {
 
   private constructor(private readonly deps: LangyTeamAccessServiceOptions) {}
 
+  /** Membership alone: the release is the gate's question (`LangyTeamReadGateService`). */
   async isTeamMember({
     userId,
     projectId,
-    releaseAsked,
   }: {
     userId: string;
     projectId: string;
-    /** The caller just found team Langy released for this person here, so it is not asked again. */
-    releaseAsked?: true;
   }): Promise<boolean> {
-    const scope = await this.findTeamScope({ projectId, userId, releaseAsked });
+    const scope = await this.findTeamScope({ projectId });
     if (!scope) return false;
 
     return this.holdsTeamKey({ userId, scope });
@@ -91,12 +89,17 @@ export class LangyTeamAccessService {
     projectId: string;
     userId: string;
   }): Promise<LangyTeamAccessDto> {
-    const scope = await this.findTeamScope({ projectId, userId }).catch((error: unknown) => {
+    const scope = await this.findTeamScope({ projectId }).catch((error: unknown) => {
       if (AggregateProjectIsReadOnlyError.is(error)) return null;
       throw error;
     });
+    if (!scope) return { canTeam: false, members: [] };
+    const { organizationId } = scope;
+    if (!(await this.isTeamReleasedFor({ userId, projectId, organizationId }))) {
+      return { canTeam: false, members: [] };
+    }
     // Nobody outside the team learns who is in it.
-    if (!scope || !(await this.holdsTeamKey({ userId, scope }))) {
+    if (!(await this.holdsTeamKey({ userId, scope }))) {
       return { canTeam: false, members: [] };
     }
 
@@ -168,12 +171,8 @@ export class LangyTeamAccessService {
   /** The project's authz scope when it can have a team, else null; an aggregate throws. */
   private async findTeamScope({
     projectId,
-    userId,
-    releaseAsked,
   }: {
     projectId: string;
-    userId: string;
-    releaseAsked?: true;
   }): Promise<ProjectAuthzScope | null> {
     const project = await this.deps.projects.findIdentity(projectId);
     if (!project) return null;
@@ -184,16 +183,7 @@ export class LangyTeamAccessService {
       if (AuthzScopeNotFoundError.is(error)) return null;
       throw error;
     });
-    if (scope?.type !== "project") return null;
-    if (releaseAsked) return scope;
-
-    const released = await this.isTeamReleasedFor({
-      userId,
-      projectId,
-      organizationId: scope.organizationId,
-    });
-
-    return released ? scope : null;
+    return scope?.type === "project" ? scope : null;
   }
 
   private async holdsTeamKey({

@@ -55,7 +55,14 @@ function conversationState(
   };
 }
 
-async function setup({ released = true }: { released?: boolean } = {}) {
+async function setup({
+  released = true,
+  membershipFails = false,
+}: {
+  released?: boolean;
+  /** Asking membership throws, as an authz outage would. */
+  membershipFails?: boolean;
+} = {}) {
   const repositories = MemoryLangyRepositories.create();
   const store = async (state: Partial<LangyConversationStateData> & { ConversationId: string }) =>
     repositories.conversationState.store(
@@ -92,6 +99,7 @@ async function setup({ released = true }: { released?: boolean } = {}) {
       },
       isTeamMember: async ({ userId }) => {
         asked.push(userId);
+        if (membershipFails) throw new Error("authz is down");
         return team.has(userId);
       },
     },
@@ -248,6 +256,49 @@ describe("given a team conversation in the project", () => {
     });
   });
 
+  describe("when its starter, still on the team, sends another message to it", () => {
+    /** @scenario "The starter of a team conversation writes in it while still on the team" */
+    it("takes the message in the team conversation", async () => {
+      const { conversations, asked } = await setup();
+
+      await expect(
+        conversations.ensureConversation({
+          projectId: PROJECT_ID,
+          userId: STARTER,
+          conversationId: TEAM_CONVERSATION,
+        }),
+      ).resolves.toEqual({ id: TEAM_CONVERSATION, isNew: false, visibility: "team" });
+      expect(asked).toEqual([STARTER]);
+    });
+  });
+
+  describe("when asking a person's membership fails", () => {
+    /** @scenario "A membership check that fails refuses instead of answering" */
+    it("refuses their read, list and write rather than answering", async () => {
+      const { conversations } = await setup({ membershipFails: true });
+      const outage = { message: "authz is down" };
+
+      expect(await settled(conversations.getById(readBy(TEAMMATE)))).toMatchObject({
+        status: "rejected",
+        reason: outage,
+      });
+      await expect(
+        conversations.getPage({ projectId: PROJECT_ID, userId: TEAMMATE }),
+      ).rejects.toMatchObject(outage);
+      await expect(
+        conversations.ensureConversation({
+          projectId: PROJECT_ID,
+          userId: STARTER,
+          conversationId: TEAM_CONVERSATION,
+        }),
+      ).rejects.toMatchObject(outage);
+      // A private conversation never asks membership, so it still reads.
+      await expect(conversations.getById(readBy(STARTER, STARTER_PRIVATE))).resolves.toMatchObject({
+        access: "open",
+      });
+    });
+  });
+
   describe("when its starter is no longer a team member", () => {
     /** @scenario "A closed team conversation is read without its messages" */
     it("lists it as closed with its title only and refuses its messages", async () => {
@@ -307,7 +358,7 @@ describe("given a team conversation in the project", () => {
           userId: STARTER,
           conversationId: STARTER_PRIVATE,
         }),
-      ).resolves.toEqual({ id: STARTER_PRIVATE, isNew: false });
+      ).resolves.toEqual({ id: STARTER_PRIVATE, isNew: false, visibility: "private" });
     });
   });
 

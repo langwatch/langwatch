@@ -39,8 +39,7 @@ export function langyTurnDeps(over: LangyTurnDepsOverrides = {}): LangyTurnServi
     promptProjectId: over.promptProjectId,
     models: createApiFixture(over.models, "models"),
     projects: createApiFixture(over.projects ?? projectsOfKind("application"), "projects"),
-    teamRelease: optional(over.teamRelease, "teamRelease"),
-    teamMembers: optional(over.teamMembers, "teamMembers"),
+    teamGate: optional(over.teamGate, "teamGate"),
     worker: nullable(over.worker, "worker"),
     tokenBuffer: over.tokenBuffer
       ? createApiFixture(over.tokenBuffer, "tokenBuffer")

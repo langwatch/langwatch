@@ -32,6 +32,7 @@ import { langyTurnHandoffSchema } from "../../../../repositories/langy-live-turn
 import { LangyMemoryStore } from "../../../../repositories/memory/langy-memory.store.ts";
 import { MemoryLangyPullRequestRepository } from "../../../../repositories/memory/memory.langy-pull-request.repository.ts";
 import { LangyGuidedKickoffService } from "../../../../services/langy-guided-kickoff.service.ts";
+import { LANGY_TEAM_READ } from "../../../../services/langy-team-read-gate.service.ts";
 import type { LangyConversationService } from "../../../conversation/services/langy-conversation.service.ts";
 import { LangyGithubPrPermitService } from "../../../github/services/langy-github-pr-permit.service.ts";
 import { LangyGithubPrQuotaService } from "../../../github/services/langy-github-pr-quota.service.ts";
@@ -150,15 +151,18 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
     origin?: "interactive" | "run";
   }) {
     const dispatch = vi.fn<LangyWorker["dispatch"]>(async () => "accepted");
-    const probe = vi.fn(async () => true);
+    const probe = vi.fn<(input: LangyWorkerProbeInput) => Promise<boolean>>(async () => true);
     const mint = vi.fn(async () => ({ token: "person-key", apiKeyId: "person-key-id" }));
-    const mintTeamTurnKey = vi.fn(async () => {
-      if (!isTeamMember) throw new LangyCredentialResolutionError("not on the team");
+    // As the credential service does: the team key is minted only on a member's answer.
+    const mintTeamTurnKey = vi.fn(async ({ team }: { team: string }) => {
+      if (team !== "member") throw new LangyCredentialResolutionError("not on the team");
       return { token: "team-key" };
     });
+    const answer = isTeamMember ? LANGY_TEAM_READ.MEMBER : LANGY_TEAM_READ.NOT_MEMBER;
     const { deps } = makeFixture({
+      teamGate: { ask: vi.fn(async () => answer) },
       conversations: {
-        ensureConversation: vi.fn(async () => ({ id: "conversation-1", isNew: false })),
+        ensureConversation: vi.fn(async () => ({ id: "conversation-1", isNew: false, visibility })),
         findByIdVisible: vi.fn(async () =>
           conversationDetail({ status: LANGY_CONVERSATION_STATUS.IDLE, visibility, origin }),
         ),
@@ -179,7 +183,11 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
     });
     const dispatchedKey = () => {
       const dispatched = dispatch.mock.calls[0]?.[0];
-      return dispatched?.credentials as { langwatchApiKey?: string; langwatchApiKeyId?: string };
+      return dispatched?.credentials as {
+        langwatchApiKey?: string;
+        langwatchApiKeyId?: string;
+        langwatchKeyRole?: string;
+      };
     };
 
     return { deps, dispatch, probe, mint, mintTeamTurnKey, dispatchedKey };
@@ -195,27 +203,63 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
       expect(fixture.mintTeamTurnKey).toHaveBeenCalledWith({
         projectId: "project-1",
         userId: "user-1",
+        team: "member",
       });
       expect(fixture.mint).not.toHaveBeenCalled();
       expect(fixture.probe).not.toHaveBeenCalled();
-      expect(fixture.dispatchedKey().langwatchApiKey).toBe("team-key");
+      expect(fixture.dispatchedKey()).toMatchObject({
+        langwatchApiKey: "team-key",
+        langwatchKeyRole: "team",
+      });
       expect(fixture.dispatchedKey()).not.toHaveProperty("langwatchApiKeyId");
     });
   });
 
   describe("when a read-only turn runs in a team conversation", () => {
-    it("keeps the read-only key and never mints the write-capable team key", async () => {
-      const fixture = keyFixture({ visibility: "team", origin: "run" });
+    /** The three ways a turn keeps the unattended ceiling (ADR-232 decision 8). */
+    const readOnlyTurns: {
+      trigger: string;
+      origin?: "run";
+      turn?: Partial<StartConversationTurnInput>;
+    }[] = [
+      { trigger: "a run's reply", origin: "run" },
+      {
+        trigger: "an unattended run",
+        turn: { unattended: { title: "Daily insights", countTurn: async () => undefined } },
+      },
+      {
+        trigger: "a CI follow-up",
+        turn: {
+          ciFollowUp: {
+            repositoryFullName: "acme/shop",
+            prNumber: 12,
+            headSha: "abc123",
+            countTurn: async () => undefined,
+          },
+        },
+      },
+    ];
 
-      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+    /** @scenario "A read-only team turn keeps the read-only key" */
+    it.each(readOnlyTurns)(
+      "keeps the read-only key for $trigger and never mints the write-capable team key",
+      async ({ origin, turn }) => {
+        const fixture = keyFixture({ visibility: "team", ...(origin ? { origin } : {}) });
 
-      expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
-      expect(fixture.mint).toHaveBeenCalledWith(expect.objectContaining({ ceiling: "unattended" }));
-      expect(fixture.dispatchedKey()).toMatchObject({
-        langwatchApiKey: "person-key",
-        langwatchApiKeyId: "person-key-id",
-      });
-    });
+        await LangyTurnService.create(fixture.deps).startConversationTurn({ ...input, ...turn });
+
+        expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+        expect(fixture.probe).not.toHaveBeenCalled();
+        expect(fixture.mint).toHaveBeenCalledWith(
+          expect.objectContaining({ ceiling: "unattended" }),
+        );
+        expect(fixture.dispatchedKey()).toMatchObject({
+          langwatchApiKey: "person-key",
+          langwatchApiKeyId: "person-key-id",
+          langwatchKeyRole: "read_only",
+        });
+      },
+    );
   });
 
   describe("when someone off the team sends a message in a team conversation", () => {
@@ -239,12 +283,19 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
       await LangyTurnService.create(fixture.deps).startConversationTurn(input);
 
       expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.probe).toHaveBeenCalledWith(
+        expect.objectContaining({ langwatchKeyRole: "person" }),
+      );
       expect(fixture.mint).toHaveBeenCalledWith(
         expect.objectContaining({ session: input.session, projectId: "project-1" }),
+      );
+      expect(fixture.mint).not.toHaveBeenCalledWith(
+        expect.objectContaining({ ceiling: "unattended" }),
       );
       expect(fixture.dispatchedKey()).toMatchObject({
         langwatchApiKey: "person-key",
         langwatchApiKeyId: "person-key-id",
+        langwatchKeyRole: "person",
       });
     });
   });
