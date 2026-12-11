@@ -414,11 +414,11 @@ export const commandFor = (job: SuiteJob): string[] =>
     : ["--filter", job.pkg.name, "run", job.script];
 
 /**
- * Default per-script limit: slowest weighted script is 324s, so 900s is about
- * 2.8x headroom (browser suites run slower under load) and still half the
- * job's 45 minutes.
+ * Default per-script limit: the slowest weighted script (analytics-process
+ * test:integration) is 625s, so 1800s is about 2.9x headroom and still
+ * two thirds of the job's 45 minutes.
  */
-export const DEFAULT_SUITE_TIMEOUT_SECONDS = 900;
+export const DEFAULT_SUITE_TIMEOUT_SECONDS = 1800;
 
 /** Reads PACKAGE_SUITES_TIMEOUT_SECONDS; unset or empty gives the default. */
 export const parseSuiteTimeoutSeconds = (value: string | undefined): number => {
