@@ -450,6 +450,9 @@ export class DataPrivacyModule implements DataPrivacyApi {
   countPiiRedactionOutcomes: DataPrivacyApi["countPiiRedactionOutcomes"] = (input) =>
     this.#outcomes.findOutcomes(input);
 
+  findPiiRedactionUsage: DataPrivacyApi["findPiiRedactionUsage"] = (input) =>
+    this.#outcomes.findUsage(input);
+
   redactLog(
     input: DataPrivacyLogRecord,
     piiRedactionLevel: DataPrivacyPiiRedactionLevel,

@@ -291,75 +291,60 @@ Feature: The scenarios table
     And the model overrides block is open on that judge
     And the turn limits stay behind their chip
 
-  # --- Parameters and fixtures (decision 2026-12-02: scenario params as fixtures) ---
+  # --- Parameters (decision 2026-12-10: scenario fixtures are dropped) ---
+  # A value is a scalar or any JSON object or list. An untyped row reads text that starts with
+  # "{" or "[" as JSON; a row typed "string" keeps all text as text.
 
   @integration
-  Scenario: The parameters are rows, with one fixture per entity type
-    Given a stored scenario with the parameter "plan" set to "pro", a "users" fixture list and a "project" fixture
-    When its editor is opened
-    Then "plan" reads as a row with its name and its value
-    And "users" reads as a fixture row marked "list" with its JSON
-    And "project" reads as a fixture row marked "single"
+  Scenario: A plain row holding an object saves the object and reopens the same
+    Given a scenario being edited
+    When the plain row "account" is given { "this": 12 } and the scenario is saved
+    Then the save sends "account" as the object {"this": 12}
+    And reopening the scenario shows {"this":12} on one line in that row
 
   @integration
-  Scenario: "+ Fixture" lists the fixture types the connectors of the project declare
-    Given two connectors of the project that both declare "users", and one that also declares "project"
-    When "+ Fixture" is chosen in the parameters block
-    Then the menu offers "users" once per connector, each with its connector's name, "project" alone, and "Other name"
-    And choosing "users" adds a fixture row that starts as a list of one empty entity
-    And choosing "project" adds a fixture row that starts as one empty entity
+  Scenario: A plain row holding a list saves the list
+    Given a scenario being edited
+    When the plain row "seats" is given [1,2] and the scenario is saved
+    Then the save sends "seats" as the list [1, 2]
 
   @integration
-  Scenario: A fixture's JSON is checked against its type's schema before save
-    Given a connector that declares "users" with a role of "ADMIN" or "MEMBER"
-    And a stored scenario whose "users" fixture is valid
-    When the role of the first user is changed to "OWNER"
-    Then the fixture row says users[0].role must be one of "ADMIN", "MEMBER"
+  Scenario: A plain row whose JSON does not parse blocks the save, while quoted text saves as text
+    Given a scenario being edited
+    When the plain row "account" is given { broken
+    Then that row says "Not valid JSON"
     And saving sends nothing
-    And JSON that does not parse is named under its row as well
+    When the row is given "{ broken" in quotes instead and the scenario is saved
+    Then the save sends "account" as the text { broken
+
+  @integration
+  Scenario: A row typed as text keeps JSON-looking text as text
+    Given a stored scenario whose "note" parameter is typed "string"
+    When the row is given { "this": 12 } and the scenario is saved
+    Then the save sends "note" as the text { "this": 12 }
+
+  @integration
+  Scenario: A stored list of objects opens as a plain row and saves back unchanged
+    Given a stored scenario whose "users" parameter defaults to a list of two user objects
+    When its editor is opened
+    Then "users" reads as a plain row showing the list as one line of JSON, the field grown to fit it
+    And no fixture card, "+ Fixture" button or field chips show
+    When it is saved without touching the parameters
+    Then the save sends "users" unchanged
 
   @integration
   Scenario: The parameters open as one JSON object and back
-    Given a stored scenario with the parameter "plan" and a "users" fixture
+    Given a stored scenario with the parameter "plan" and a "users" list of objects
     When "View as JSON" is chosen
     Then one JSON object holds "plan" and "users"
     And while the JSON does not parse the view cannot go back to rows
     And once it parses, the rows read what the JSON holds
 
-  @integration
-  Scenario: Fields a fixture leaves unset show greyed, as from a default or made by setup
-    Given a connector whose "users" schema has an email, a role defaulting to "MEMBER", a required name and a nickname
-    And a stored scenario whose only user sets the email
-    When its editor is opened
-    Then the email reads as set by the scenario
-    And the role reads greyed as "role: MEMBER (default)"
-    And the nickname reads greyed as "nickname (made by setup)"
-    And the name is marked missing
-
-  @integration
-  Scenario: Clicking a greyed field adds it to the fixture's JSON
-    Given a fixture whose user leaves the role to its default "MEMBER"
-    When the greyed role is clicked
-    Then the fixture's JSON sets the role of that user to "MEMBER"
-    And the role reads as set by the scenario
-
-  @regression
-  Scenario: Saving a scenario keeps the fixtures it already holds
-    Given a stored scenario with the parameter "plan" and a "users" fixture set through the API
-    When it is saved from the editor without touching the parameters
-    Then the save sends the "users" fixture unchanged beside "plan"
-
   @unit
   Scenario: The parameter rows turn into declarations and back
-    Given declarations of a typed scalar, a fixture and a secret
+    Given declarations of a typed scalar, an object, a list and a secret
     When they are read as rows and turned back into declarations
-    Then the scalar keeps its type and description, the fixture its value, and the secret stays
-
-  @unit
-  Scenario: Each field of a fixture is sorted by where its value comes from
-    Given a fixture type with a set field, a defaulted field, a required field and an optional one
-    When the sources of a user's fields are read
-    Then they read "scenario", "default", "missing" and "setup"
+    Then the scalar keeps its type and description, the object and the list their values, and the secret stays
 
   @integration
   Scenario: Clicking the Run button does not open the row

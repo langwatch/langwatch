@@ -285,6 +285,8 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // The docs deploy's redirect store and its job (specs/ci/docs-deploy.feature).
   "tools/docsdeploy",
   "tools/chartheap",
+  // Evaluator Lambda images start in their memory (specs/setup/langevals-lambda-memory.feature).
+  "tools/lambdaboot",
   "tools/charts3region",
   // The chart dependency build from the subchart cache (specs/ci/helm-subchart-cache.feature).
   "tools/chartdeps",

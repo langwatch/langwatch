@@ -1,3 +1,11 @@
+import {
+  mappingStateSchema,
+  SERVER_ONLY_THREAD_SOURCES,
+  SERVER_ONLY_TRACE_SOURCES,
+  THREAD_MAPPINGS,
+  TRACE_EXPANSIONS,
+  TRACE_MAPPINGS,
+} from "@langwatch/dataset-contract";
 import type { Named } from "@langwatch/module";
 /** Wire shapes for `/api/monitors`, distinct from domain schemas. */
 import { z } from "zod";
@@ -17,10 +25,33 @@ export interface MonitorRestIdParamsSchema extends Named<
 export const monitorRestIdParamsSchema: MonitorRestIdParamsSchema =
   monitorRestIdParamsSchemaDefinition;
 
+const TRACE_SOURCES = [...Object.keys(TRACE_MAPPINGS), ...SERVER_ONLY_TRACE_SOURCES].join(", ");
+const THREAD_SOURCES = [...Object.keys(THREAD_MAPPINGS), ...SERVER_ONLY_THREAD_SOURCES].join(", ");
+const EXPANSIONS = Object.keys(TRACE_EXPANSIONS).join(", ");
+
+/** Each mapped field in the shape the evaluation runtime reads, refused by field name otherwise. */
+function refuseFieldsTheRuntimeCannotRead(
+  mapping: Record<string, unknown>,
+  ctx: z.RefinementCtx,
+): void {
+  const fieldSchema = mappingStateSchema.shape.mapping.valueType;
+  for (const [field, entry] of Object.entries(mapping)) {
+    if (fieldSchema.validate(entry)) continue;
+    ctx.addIssue({
+      code: "custom",
+      path: [field],
+      message:
+        `Mapping "${field}" is not one the evaluator can read: send { "source": "<source>" }, ` +
+        `optionally with "key" and "subkey". Trace sources: ${TRACE_SOURCES}. ` +
+        `Thread sources, with "type": "thread": ${THREAD_SOURCES}.`,
+    });
+  }
+}
+
 /**
- * Nullable and optional as on main; a legacy `{}` reads as an empty mapping and
- * a mapping sent without `expansions` has none. Checked here, at the door, so a
- * malformed mapping is refused with the field named, not deep in the service.
+ * Nullable and optional as on main; a legacy `{}` reads as an empty mapping and an
+ * absent `expansions` is none. Checked at the door against the runtime's shape, so a
+ * mapping no run could use is refused by field instead of failing every run.
  */
 const monitorRestMappingsSchemaDefinition = z.preprocess(
   (value) => {
@@ -32,8 +63,14 @@ const monitorRestMappingsSchemaDefinition = z.preprocess(
   },
   z
     .object({
-      mapping: monitorMappingStateSchema.shape.mapping,
-      expansions: monitorMappingStateSchema.shape.expansions,
+      mapping: monitorMappingStateSchema.shape.mapping.superRefine(
+        refuseFieldsTheRuntimeCannotRead,
+      ),
+      expansions: monitorMappingStateSchema.shape.expansions.superRefine((expansions, ctx) => {
+        const runtimeExpansions = mappingStateSchema.shape.expansions;
+        if (runtimeExpansions.validate(expansions)) return;
+        ctx.addIssue({ code: "custom", message: `Expansions must be among: ${EXPANSIONS}.` });
+      }),
     })
     .nullable()
     .optional(),

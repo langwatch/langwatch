@@ -1,8 +1,9 @@
 import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
-import type {
-  QueueSimulationRunInput,
-  ResolvedScenarioRunParametersForScenario,
-  ScenarioApi,
+import {
+  type QueueSimulationRunInput,
+  type ResolvedScenarioRunParametersForScenario,
+  type ScenarioApi,
+  ScenarioBatchStoppedError,
 } from "@langwatch/scenario-contract";
 import type {
   CompleteSuiteRunItemCommandData,
@@ -45,6 +46,8 @@ function harness(
     pastRunCap?: boolean;
     /** Refuses with the run cap every run from this position on (0-based, in dispatch order). */
     runCapAt?: number;
+    /** Stop all landed before the fan-out: the scenario owner refuses every run. */
+    batchStopped?: boolean;
   } = {},
 ) {
   const started: StartSuiteRunCommandData[] = [];
@@ -67,6 +70,12 @@ function harness(
       },
       queueSimulationRun: async (input) => {
         const position = dispatched++;
+        if (options.batchStopped) {
+          throw new ScenarioBatchStoppedError({
+            batchRunId: input.batchRunId,
+            scenarioRunId: input.scenarioRunId,
+          });
+        }
         if (options.refuseAt?.includes(position)) throw new Error("queue unavailable");
         if (options.runCapAt !== undefined && position >= options.runCapAt) {
           throw new LimitExceededError("scenarioRuns", 100, 100);
@@ -367,6 +376,18 @@ describe("SuiteExecutionService", () => {
       await expect(service.execute(input({ repeatCount: 3 }))).resolves.toBeDefined();
       expect(queued).toHaveLength(2);
       expect(closed).toEqual([]);
+    });
+  });
+
+  describe("given Stop all lands before an uncapped suite run queues its runs", () => {
+    /** @scenario "An uncapped suite run stopped before it queues still finishes" */
+    it("closes every refused run as cancelled, so the batch reaches its total", async () => {
+      const { service, started, queued, closed } = harness({ batchStopped: true });
+
+      await expect(service.execute(input({ repeatCount: 2 }))).resolves.toBeDefined();
+      expect(queued).toEqual([]);
+      expect(closed).toHaveLength(started[0]?.total ?? -1);
+      expect(closed.every((item) => item.status === "CANCELLED" && item.notQueued)).toBe(true);
     });
   });
 });

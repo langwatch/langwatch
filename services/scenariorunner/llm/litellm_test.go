@@ -79,3 +79,24 @@ func TestInferenceReportsTheProvidersOwnMessage(t *testing.T) {
 	_, err := c.Inference(context.Background(), scenario.InferenceParams{Messages: []scenario.Message{scenario.UserMsg("hi")}})
 	require.EqualError(t, err, "Incorrect API key provided.")
 }
+
+func TestInferenceSendsThePrivateEndpointsHeaders(t *testing.T) {
+	var headers http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers = r.Header.Clone()
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hello"}}]}`))
+	}))
+	defer srv.Close()
+	c := New(Options{
+		Params:        map[string]string{"model": "openai/gpt-5"},
+		NLPServiceURL: srv.URL,
+		PrivateEndpointsHeaders: map[string]string{
+			"X-LangWatch-Private-Endpoints": "signed-envelope", "X-LangWatch-Project-Id": "project_1",
+		},
+	})
+
+	_, err := c.Inference(context.Background(), scenario.InferenceParams{Messages: []scenario.Message{scenario.UserMsg("hi")}})
+	require.NoError(t, err)
+	assert.Equal(t, "signed-envelope", headers.Get("X-LangWatch-Private-Endpoints"))
+	assert.Equal(t, "project_1", headers.Get("X-LangWatch-Project-Id"))
+}

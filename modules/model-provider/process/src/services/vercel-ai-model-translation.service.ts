@@ -1,4 +1,4 @@
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ModelProviderApi, PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import { generateText } from "ai";
 
 import { translationPrompt } from "../rules/translation-prompt.rules.ts";
@@ -16,6 +16,8 @@ export abstract class ModelTranslation {
       ModelProviderApi,
       "resolveModelForFeature" | "findAlternateModel" | "getExecutionProviders"
     >;
+    /** The project's signed private endpoint headers, sent to nlpgo with the call. */
+    privateEndpointsHeaders?: PrivateEndpointsHeaders;
   }): Promise<string>;
 }
 
@@ -43,6 +45,7 @@ export class VercelAiModelTranslationService extends ModelTranslation {
       ModelProviderApi,
       "resolveModelForFeature" | "findAlternateModel" | "getExecutionProviders" | "prepareExecution"
     >;
+    privateEndpointsHeaders?: PrivateEndpointsHeaders;
   }): Promise<string> {
     const model = await ModelProviderExecutionHandleService.getVercelAIModel({
       ...this.options,
@@ -50,6 +53,9 @@ export class VercelAiModelTranslationService extends ModelTranslation {
       projectId: input.projectId,
       model: input.model,
       featureKey: "translate.text",
+      ...(input.privateEndpointsHeaders
+        ? { privateEndpointsHeaders: input.privateEndpointsHeaders }
+        : {}),
     });
     const result = await generateText({ model, ...translationPrompt({ text: input.text }) });
     return result.text;

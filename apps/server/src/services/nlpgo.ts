@@ -15,6 +15,22 @@ import { supervise, type SupervisedHandle } from "./spawn.ts";
  * `nlpgo`.
  */
 
+/** Only the app may hold these: the engine verifies bindings and must never sign them. */
+const APP_ONLY_ENV = ["LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY"] as const;
+
+/** The shell's and .env's variables the engine inherits, .env winning, minus APP_ONLY_ENV. */
+export function nlpgoInheritedEnv({
+  processEnv,
+  envFromFile,
+}: {
+  processEnv: Record<string, string | undefined>;
+  envFromFile: Record<string, string>;
+}): Record<string, string | undefined> {
+  const env = { ...processEnv, ...envFromFile };
+  for (const name of APP_ONLY_ENV) delete env[name];
+  return env;
+}
+
 /** Health: /healthz (chi-routed liveness in services/nlpgo/adapters/httpapi). */
 export async function startNlpgo(
   ctx: RuntimeContext,
@@ -39,8 +55,7 @@ export async function startNlpgo(
       env: {
         // Defaults first so the user's shell and .env override them.
         ...nlpgoOfflineEnv({ appRootDir: appRoot() }),
-        ...process.env,
-        ...envFromFile,
+        ...nlpgoInheritedEnv({ processEnv: process.env, envFromFile }),
         SERVER_ADDR: `:${ctx.ports.nlp}`,
         // Engine pointer back to the langwatch app for evaluator +
         // agent-workflow callbacks. /api/* routes terminate inside the
