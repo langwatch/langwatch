@@ -220,6 +220,8 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" opens a model call whose request lists the tools it may call
     Then each tool definition's description and schema read the placeholder
     And each definition's name and the request's messages stay visible
+    And the same holds for OpenTelemetry's "gen_ai.tool.definitions" attribute, flat or unflattened
+    And a viewer who can see tool calls reads every definition as captured
 
   # Failing closed: a line that prints a tool turn is hidden even when a user pasted it as code.
   # Quotes in prose and reprs are inconsistent, so only a quote-free pair on one line counts as closed.
@@ -297,6 +299,22 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" searches traces without asking for spans and a result's root span is a tool call
     Then that result's input and output read "[REDACTED] (visible to Admins)"
+
+  @unit
+  Scenario: A session whose latest trace is rooted at a tool call hides its previews
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads the Sessions lens and a session's latest trace has a tool call at its root
+    Then that session row's input and output previews are hidden and visible to "Admins"
+    And a session whose latest trace is rooted elsewhere keeps its previews
+    And a viewer who can see tool calls reads the previews as captured
+
+  @unit
+  Scenario: Tool input and result keys are hidden on a span of any type
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a span not typed as a tool call whose content carries "tool_input", "tool_output", "tool_parameters" or "function_args" keys
+    Then each of those values reads "[REDACTED] (visible to Admins)"
+    And the span's other content is still visible to "dave"
+    And a viewer who can see tool calls reads those values as captured
 
   @unit
   Scenario: Facet values of tool-call content are withheld

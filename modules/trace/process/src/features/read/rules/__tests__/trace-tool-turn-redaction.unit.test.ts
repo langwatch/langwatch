@@ -240,6 +240,34 @@ describe("given tool definitions in a request", () => {
     expect(hidden).toContain("lookup");
     expect(hidden).toContain("hi there");
   });
+
+  /** @scenario "Tool definitions keep only each definition's name" */
+  it.each([
+    ["flat, as the drawer and span detail read attributes", "gen_ai.tool.definitions"],
+    ["unflattened, as the REST read carries span params", "gen_ai"],
+  ])("keeps only each name in OpenTelemetry's tool definitions, %s", (_shape, key) => {
+    const definitions = JSON.stringify([
+      { name: "lookup", description: SECRET, parameters: { type: "object" } },
+    ]);
+    const value = key === "gen_ai" ? { gen_ai: { tool: { definitions } } } : { [key]: definitions };
+    const hidden = JSON.stringify(hide(value));
+
+    expect(hidden).not.toContain(SECRET);
+    expect(hidden).toContain("lookup");
+  });
+});
+
+describe("given tool content under flat keys on a span of any type", () => {
+  /** @scenario "Tool input and result keys are hidden on a span of any type" */
+  it.each([
+    ["CrewAI's tool_input", [{ tool_input: { name: SECRET } }]],
+    ["a flat tool_output key", { tool_output: SECRET }],
+    ["a flattened tool_input attribute", { "crewai.task.tool_input": SECRET }],
+    ["Gemini CLI's function_args", { function_args: { query: SECRET } }],
+    ["a tool_parameters attribute", { tool_parameters: `{"command":"${SECRET}"}` }],
+  ])("hides the value of %s", (_shape, value) => {
+    expect(JSON.stringify(hide(value))).not.toContain(SECRET);
+  });
 });
 
 describe("given text that leads into a printed tool turn", () => {

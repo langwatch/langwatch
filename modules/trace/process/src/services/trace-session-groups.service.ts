@@ -242,6 +242,7 @@ export class SessionGroupsService {
       warningCount: row.warningCount,
       totalSpans: row.totalSpans,
       lastTraceId: normalizeEmptyToNull(row.lastTraceId),
+      rootSpanType: normalizeEmptyToNull(row.rootSpanType),
       input: row.input,
       output: row.output,
       codingAgent: null,

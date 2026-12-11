@@ -59,6 +59,7 @@ function pageRow(overrides: Partial<PageRow> = {}): PageRow {
     warningCount: 0,
     totalSpans: 12,
     lastTraceId: "trace-latest",
+    rootSpanType: "llm",
     input: "fix the flaky test",
     output: "done, pushed",
     inputRedacted: false,

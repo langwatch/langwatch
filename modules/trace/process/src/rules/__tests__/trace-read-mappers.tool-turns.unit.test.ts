@@ -351,3 +351,95 @@ describe("given a viewer who can see input, output and tool calls", () => {
     });
   });
 });
+
+const GEN_AI_TOOL_DEFINITIONS = JSON.stringify([
+  {
+    type: "function",
+    name: "lookup_account",
+    description: "Reads ACCT-4471's balance",
+    parameters: { type: "object", properties: { account: { type: "string" } } },
+  },
+]);
+
+describe("given a model call span carrying the OpenTelemetry tool definitions attribute", () => {
+  /** @scenario "Tool definitions keep only each definition's name" */
+  it("keeps each definition's name and hides its description and schema", () => {
+    const out = redactV2Content(
+      {
+        input: null,
+        output: null,
+        attributes: { "gen_ai.tool.definitions": GEN_AI_TOOL_DEFINITIONS },
+      },
+      toolsOnlyRestricted,
+      contentPrivacy,
+    );
+
+    expect(JSON.parse(out.attributes!["gen_ai.tool.definitions"] as string)).toEqual([
+      {
+        type: "function",
+        name: "lookup_account",
+        description: PLACEHOLDER,
+        parameters: PLACEHOLDER,
+      },
+    ]);
+  });
+
+  /** @scenario "Tool definitions keep only each definition's name" */
+  it("reads every definition as captured for a viewer who can see tool calls", () => {
+    const out = redactV2Content(
+      {
+        input: null,
+        output: null,
+        attributes: { "gen_ai.tool.definitions": GEN_AI_TOOL_DEFINITIONS },
+      },
+      allVisible,
+      contentPrivacy,
+    );
+
+    expect(out.attributes).toEqual({ "gen_ai.tool.definitions": GEN_AI_TOOL_DEFINITIONS });
+  });
+});
+
+const FLAT_TOOL_CONTENT = {
+  tool_input: '{"account":"ACCT-4471"}',
+  tool_output: "balance 912.40",
+  tool_result: JSON.stringify({ balance: "912.40" }),
+  "crewai.task.tool_input": "ACCT-4471",
+  "agent.step": "lookup",
+};
+
+describe("given a span not typed as a tool call whose content carries flat tool keys", () => {
+  /** @scenario "Tool input and result keys are hidden on a span of any type" */
+  it("hides each tool input, output and result, keeping the span's other content", () => {
+    const out = redactV2Content(
+      {
+        type: "agent",
+        input: JSON.stringify({ tool_input: { account: "ACCT-4471" }, goal: "check balance" }),
+        output: null,
+        attributes: FLAT_TOOL_CONTENT,
+      },
+      toolsOnlyRestricted,
+      contentPrivacy,
+    );
+
+    expect(JSON.parse(out.input!)).toEqual({ tool_input: PLACEHOLDER, goal: "check balance" });
+    expect(out.attributes).toEqual({
+      tool_input: PLACEHOLDER,
+      tool_output: PLACEHOLDER,
+      tool_result: PLACEHOLDER,
+      "crewai.task.tool_input": PLACEHOLDER,
+      "agent.step": "lookup",
+    });
+  });
+
+  /** @scenario "Tool input and result keys are hidden on a span of any type" */
+  it("reads every tool key as captured for a viewer who can see tool calls", () => {
+    const out = redactV2Content(
+      { type: "agent", input: null, output: null, attributes: FLAT_TOOL_CONTENT },
+      allVisible,
+      contentPrivacy,
+    );
+
+    expect(out.attributes).toEqual(FLAT_TOOL_CONTENT);
+  });
+});

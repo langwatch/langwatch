@@ -33,6 +33,24 @@ const TOOL_TURN_KEY =
 /** Keys holding a request's tool definitions: `tools`, legacy `functions`, Gemini declarations. */
 const TOOL_DEFINITION_KEY = /^(tools|functions|function_?declarations|functionDeclarations)$/i;
 
+/**
+ * OpenTelemetry's `gen_ai.tool.definitions`, flat or with `tool` as its parent once unflattened:
+ * matched by its path, since a bare `definitions` key is also JSON Schema's.
+ */
+const TOOL_DEFINITIONS_ATTRIBUTE = /(^|\.)tool\.definitions$/;
+const TOOL_PARENT_KEY = /(^|\.)tool$/;
+
+/**
+ * Keys whose whole value is a tool's arguments or output (CrewAI's `tool_input`, Gemini CLI's
+ * `function_args`): hidden whole, so an argument named `name` or `id` is not kept as identity.
+ */
+const TOOL_ARGUMENT_KEY = /^(tool|function)_?(inputs?|outputs?|args|arguments|parameters)$/i;
+
+/** A key, flat or flattened (`crewai.task.tool_input`), naming a tool's arguments or output. */
+function isToolArgumentKey(key: string): boolean {
+  return key.split(".").some((segment) => TOOL_ARGUMENT_KEY.test(segment));
+}
+
 /** A key whose value carries tool calls, results or definitions. */
 function isToolContentKey(key: string): boolean {
   return TOOL_TURN_KEY.test(key) || TOOL_DEFINITION_KEY.test(key);
@@ -202,6 +220,27 @@ function isFlatToolIdentity(key: string, prefixes: readonly string[]): boolean {
     .every((segment) => /^\d+$/.test(segment) || segment === "function");
 }
 
+/** Tool definitions, serialised or not, with all but each definition's identity hidden. */
+function keepDefinitionNames(value: unknown, placeholder: string): unknown {
+  if (typeof value !== "string") return keepIdentityOnly(value, placeholder);
+  const parsed = parseSerialised(value);
+
+  return typeof parsed === "object" && parsed !== null
+    ? JSON.stringify(keepIdentityOnly(parsed, placeholder))
+    : placeholder;
+}
+
+/** A field's value with its tool arguments, outputs or definitions hidden; undefined if none. */
+function hideToolPayloadField(key: string, item: unknown, placeholder: string): unknown {
+  if (isToolArgumentKey(key)) return placeholder;
+  if (TOOL_DEFINITIONS_ATTRIBUTE.test(key)) return keepDefinitionNames(item, placeholder);
+  if (TOOL_PARENT_KEY.test(key) && isRecord(item) && item.definitions != null) {
+    return { ...item, definitions: keepDefinitionNames(item.definitions, placeholder) };
+  }
+
+  return undefined;
+}
+
 /** One message or content part with its tool arguments and results replaced. */
 function hideToolFields(record: JsonRecord, placeholder: string): JsonRecord {
   if (isToolTurnRecord(record)) return hideToolTurnWhole(record, placeholder);
@@ -210,6 +249,8 @@ function hideToolFields(record: JsonRecord, placeholder: string): JsonRecord {
   return Object.fromEntries(
     Object.entries(record).map(([key, item]) => {
       if (item == null) return [key, item];
+      const payload = hideToolPayloadField(key, item, placeholder);
+      if (payload !== undefined) return [key, payload];
       if (isFlatToolIdentity(key, prefixes) && isPrimitive(item)) return [key, item];
       if (isToolContentKey(key)) return [key, keepIdentityOnly(item, placeholder)];
 

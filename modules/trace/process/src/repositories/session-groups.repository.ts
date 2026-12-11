@@ -88,6 +88,8 @@ export interface SessionGroupRow {
    * session the rollup found no trace for, which the group itself rules out.
    */
   lastTraceId: string;
+  /** Latest trace's root span type, read with its previews; null when unknown. */
+  rootSpanType: string | null;
   /** Latest trace's computed previews, read separately for the page only. */
   input: string | null;
   output: string | null;
