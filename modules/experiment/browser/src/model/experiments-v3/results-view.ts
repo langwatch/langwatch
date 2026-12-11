@@ -65,12 +65,14 @@ export const gradedKeys = ({
 }: {
   evaluators: EvaluatorConfig[];
   targets: TargetConfig[];
-}): { evaluatorIds: string[]; evaluatorTargetIds: string[] } => ({
-  evaluatorIds: gradingEvaluators({ evaluators }).map((evaluator) => evaluator.id),
-  evaluatorTargetIds: targets
-    .filter((target) => isGradedEvaluatorTarget({ target }))
-    .map((target) => target.id),
-});
+}): string[] => [
+  ...gradingEvaluators({ evaluators }).map((evaluator) => evaluator.id),
+  ...targets.filter((target) => isGradedEvaluatorTarget({ target })).map((target) => target.id),
+];
+
+/** Targets with a pass or fail read: comparison judges are not graded, so they are left out. */
+export const gradableTargets = ({ targets }: { targets: TargetConfig[] }): TargetConfig[] =>
+  targets.filter((target) => !(target.type === "evaluator" && toComparisonConfig(target)));
 
 /** One raw result: an evaluator target's own result is its output, others sit per evaluator. */
 const rawResultOf = ({
@@ -103,6 +105,15 @@ const resultKeysOf = ({
   return evaluatorId === undefined ? keys : keys.filter((key) => key === evaluatorId);
 };
 
+/** The ids one target's rows are graded on, for menus scoped to that target. */
+export const gradedKeysOfTarget = ({
+  target,
+  evaluators,
+}: {
+  target: TargetConfig;
+  evaluators: EvaluatorConfig[];
+}): string[] => resultKeysOf({ target, evaluators });
+
 const targetsInScope = ({
   targets,
   targetId,
@@ -110,7 +121,7 @@ const targetsInScope = ({
   targets: TargetConfig[];
   targetId?: string;
 }): TargetConfig[] =>
-  targetId === undefined ? targets : targets.filter((target) => target.id === targetId);
+  gradableTargets({ targets }).filter((target) => targetId === undefined || target.id === targetId);
 
 type CellStatus = ReturnType<typeof parseEvaluationResult>["status"];
 
@@ -127,67 +138,12 @@ const verdictFromStatuses = ({
   return settled && statuses.includes("passed") ? "passed" : "neither";
 };
 
-const verdictForTarget = ({
-  target,
-  rowIndex,
-  evaluators,
-  results,
-  evaluatorId,
-}: {
-  target: TargetConfig;
-  rowIndex: number;
-  evaluators: EvaluatorConfig[];
-  results: EvaluationResults;
-  evaluatorId?: string;
-}): RowVerdict =>
-  verdictFromStatuses({
-    targetErrored: evaluatorId === undefined && Boolean(results.errors[target.id]?.[rowIndex]),
-    statuses: resultKeysOf({ target, evaluators, evaluatorId }).map(
-      (key) => parseEvaluationResult(rawResultOf({ target, key, rowIndex, results })).status,
-    ),
-  });
-
-/**
- * One row's verdict: failed when any evaluator failed or errored or a target errored, passed
- * when something passed and nothing failed or is still open, otherwise neither.
- */
-export const rowVerdict = ({
-  rowIndex,
-  targets,
-  evaluators,
-  results,
-  targetId,
-  evaluatorId,
-}: ResultsContext & { rowIndex: number } & Scope): RowVerdict => {
-  const verdicts = targetsInScope({ targets, targetId }).map((target) =>
-    verdictForTarget({ target, rowIndex, evaluators, results, evaluatorId }),
-  );
-  if (verdicts.includes("failed")) return "failed";
-  return verdicts.includes("passed") ? "passed" : "neither";
-};
-
 const rangeOf = (count: number): number[] => Array.from({ length: count }, (_, i) => i);
-
-/** How many of the dataset's real rows are failed and passed in this scope. */
-export const countRowsByVerdict = ({
-  rowCount,
-  ...context
-}: ResultsContext & { rowCount: number } & Scope): {
-  all: number;
-  failed: number;
-  passed: number;
-} => {
-  const counts = { all: rowCount, failed: 0, passed: 0 };
-  for (const rowIndex of rangeOf(rowCount)) {
-    const verdict = rowVerdict({ ...context, rowIndex });
-    if (verdict === "failed") counts.failed += 1;
-    if (verdict === "passed") counts.passed += 1;
-  }
-  return counts;
-};
 
 export type ResultsSummary = {
   counts: { all: number; failed: number; passed: number };
+  /** Counts for the Show group: the view's target only, whatever evaluator is picked. */
+  showCounts: { all: number; failed: number; passed: number };
   failedByTarget: Record<string, number>;
   failedByEvaluator: Record<string, number>;
   /** Evaluators with at least one numeric score, so a score sort means something. */
@@ -212,14 +168,14 @@ const readTargetRow = ({
   rowIndex: number;
   evaluators: EvaluatorConfig[];
   results: EvaluationResults;
-  scored: Set<string>;
+  scored?: Set<string>;
 }): TargetRowRead => {
   const statusByKey = new Map<string, CellStatus>();
   const failedKeys: string[] = [];
   for (const key of resultKeysOf({ target, evaluators })) {
     const parsed = parseEvaluationResult(rawResultOf({ target, key, rowIndex, results }));
     statusByKey.set(key, parsed.status);
-    if (parsed.score !== undefined) scored.add(key);
+    if (parsed.score !== undefined) scored?.add(key);
     if (parsed.status === "failed" || parsed.status === "error") failedKeys.push(key);
   }
   const targetErrored = Boolean(results.errors[target.id]?.[rowIndex]);
@@ -236,19 +192,46 @@ const verdictInScope = ({ read, evaluatorId }: { read: TargetRowRead; evaluatorI
   });
 };
 
+/** The verdict over several targets: failed on any, else passed on any. */
+const combineVerdicts = (verdicts: RowVerdict[]): RowVerdict => {
+  if (verdicts.includes("failed")) return "failed";
+  return verdicts.includes("passed") ? "passed" : "neither";
+};
+
+/**
+ * One row's verdict: failed when any evaluator failed or errored or a target errored, passed
+ * when something passed and nothing failed or is still open, otherwise neither.
+ */
+export const rowVerdict = ({
+  rowIndex,
+  targets,
+  evaluators,
+  results,
+  targetId,
+  evaluatorId,
+}: ResultsContext & { rowIndex: number } & Scope): RowVerdict =>
+  combineVerdicts(
+    targetsInScope({ targets, targetId }).map((target) =>
+      verdictInScope({
+        read: readTargetRow({ target, rowIndex, evaluators, results }),
+        evaluatorId,
+      }),
+    ),
+  );
+
 const bump = ({ tally, key }: { tally: Record<string, number>; key: string }) => {
   if (key in tally) tally[key] += 1;
 };
 
 const tallyVerdict = ({
   counts,
-  scoped,
+  verdict,
 }: {
   counts: { failed: number; passed: number };
-  scoped: RowVerdict[];
+  verdict: RowVerdict;
 }) => {
-  if (scoped.includes("failed")) counts.failed += 1;
-  else if (scoped.includes("passed")) counts.passed += 1;
+  if (verdict === "failed") counts.failed += 1;
+  else if (verdict === "passed") counts.passed += 1;
 };
 
 /**
@@ -264,17 +247,18 @@ export const summariseResults = ({
   evaluatorId,
 }: ResultsContext & { rowCount: number } & Scope): ResultsSummary => {
   const counts = { all: rowCount, failed: 0, passed: 0 };
-  const failedByTarget: Record<string, number> = Object.fromEntries(targets.map((t) => [t.id, 0]));
+  const showCounts = { all: rowCount, failed: 0, passed: 0 };
+  const graded = gradableTargets({ targets });
+  const failedByTarget: Record<string, number> = Object.fromEntries(graded.map((t) => [t.id, 0]));
   const failedByEvaluator: Record<string, number> = Object.fromEntries(
-    Object.values(gradedKeys({ evaluators, targets }))
-      .flat()
-      .map((id) => [id, 0]),
+    gradedKeys({ evaluators, targets }).map((id) => [id, 0]),
   );
   const scoredEvaluatorIds = new Set<string>();
   for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
     const scoped: RowVerdict[] = [];
+    const scopedShow: RowVerdict[] = [];
     const failedEvaluators = new Set<string>();
-    for (const target of targets) {
+    for (const target of graded) {
       const read = readTargetRow({
         target,
         rowIndex,
@@ -285,12 +269,14 @@ export const summariseResults = ({
       if (read.whole === "failed") bump({ tally: failedByTarget, key: target.id });
       if (targetId !== undefined && target.id !== targetId) continue;
       scoped.push(verdictInScope({ read, evaluatorId }));
+      scopedShow.push(read.whole);
       read.failedKeys.forEach((key) => failedEvaluators.add(key));
     }
-    tallyVerdict({ counts, scoped });
+    tallyVerdict({ counts, verdict: combineVerdicts(scoped) });
+    tallyVerdict({ counts: showCounts, verdict: combineVerdicts(scopedShow) });
     failedEvaluators.forEach((key) => bump({ tally: failedByEvaluator, key }));
   }
-  return { counts, failedByTarget, failedByEvaluator, scoredEvaluatorIds };
+  return { counts, showCounts, failedByTarget, failedByEvaluator, scoredEvaluatorIds };
 };
 
 /** Every failed row in the whole dataset, whatever is shown. */
@@ -394,11 +380,10 @@ export const normaliseResultsView = ({
   targets: TargetConfig[];
   evaluators: EvaluatorConfig[];
 }): ResultsView => {
-  const targetGone = view.targetId !== undefined && !targets.some((t) => t.id === view.targetId);
-  const knownKeys = new Set([
-    ...gradingEvaluators({ evaluators }).map((evaluator) => evaluator.id),
-    ...targets.filter((t) => t.type === "evaluator").map((t) => t.id),
-  ]);
+  const targetGone =
+    view.targetId !== undefined &&
+    !gradableTargets({ targets }).some((t) => t.id === view.targetId);
+  const knownKeys = new Set(gradedKeys({ evaluators, targets }));
   const evaluatorGone = view.evaluatorId !== undefined && !knownKeys.has(view.evaluatorId);
   const sortGone = view.sort.type === "score" && !knownKeys.has(view.sort.evaluatorId);
   if (!targetGone && !evaluatorGone && !sortGone) return view;

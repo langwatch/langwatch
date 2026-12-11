@@ -12,7 +12,9 @@ import {
 import { useTargetNames } from "../../../behavior/experiments-v3/use-target-name.ts";
 import {
   DEFAULT_RESULTS_VIEW,
+  gradableTargets,
   gradedKeys,
+  gradedKeysOfTarget,
   type ResultsStatusFilter,
   type ResultsSort,
 } from "../../../model/experiments-v3/results-view.ts";
@@ -25,6 +27,25 @@ const STATUS_LABEL: Record<ResultsStatusFilter, string> = {
 
 const sameSort = (a: ResultsSort, b: ResultsSort): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
+
+/** Resolves an evaluator's or an evaluator target's display name from its id. */
+const useGraderNames = ({
+  evaluators,
+  targets,
+}: Pick<ResultsViewApi, "evaluators" | "targets">): ((id: string) => string) => {
+  const evaluatorNames = useEvaluatorNames(evaluators);
+  const targetNames = useTargetNames(targets);
+  return (id) =>
+    evaluatorNames.get(id) ?? targetNames[targets.findIndex((target) => target.id === id)] ?? id;
+};
+
+/** The ids a menu can filter or sort on: all of them, or only those graded on one target. */
+const gradersFor = ({ api, targetId }: { api: ResultsViewApi; targetId?: string }): string[] => {
+  const target = api.targets.find((candidate) => candidate.id === targetId);
+  return target
+    ? gradedKeysOfTarget({ target, evaluators: api.evaluators })
+    : gradedKeys({ evaluators: api.evaluators, targets: api.targets });
+};
 
 /** Reports a menu's open state so counts are only worked out while it shows. */
 export function ResultsCountsWhileOpen({ open }: { open: boolean }) {
@@ -115,8 +136,24 @@ export function ResultsViewControl() {
   return api ? <ResultsViewMenu api={api} /> : null;
 }
 
+function ClearViewButton({ onClear }: { onClear: () => void }) {
+  return (
+    <Tooltip content="Clear filter and sort">
+      <IconButton
+        size="2xs"
+        variant="ghost"
+        aria-label="Clear filter and sort"
+        data-testid="results-view-clear"
+        onClick={onClear}
+      >
+        <X size={12} />
+      </IconButton>
+    </Tooltip>
+  );
+}
+
 function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
-  const evaluatorNames = useEvaluatorNames(api.evaluators);
+  const evaluatorName = useGraderNames(api);
   const targetNames = useTargetNames(api.targets);
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -128,26 +165,25 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
     view.evaluatorId === undefined
       ? `Rerun failed${onTarget} (${counts.failed})`
       : `Rerun failed rows${onTarget}, all evaluators (${counts.failed})`;
-  const evaluatorName = (id: string) =>
-    evaluatorNames.get(id) ??
-    targetNames[api.targets.findIndex((target) => target.id === id)] ??
-    id;
-  const graders = gradedIds({ evaluators: api.evaluators, targets: api.targets });
+  const graders = gradersFor({ api, targetId: view.targetId });
   const scoredGraders = graders.filter((id) => api.scoredEvaluatorIds.has(id));
 
   if (!hasResults) {
     return (
-      <Tooltip content="Run the workbench to filter and sort its results">
-        <Button
-          aria-label="Filter and sort results"
-          size="xs"
-          variant="ghost"
-          disabled
-          data-testid="results-view-trigger"
-        >
-          <ListFilter size={12} />
-        </Button>
-      </Tooltip>
+      <HStack gap={0.5}>
+        <Tooltip content="Run the workbench to filter and sort its results">
+          <Button
+            aria-label="Filter and sort results"
+            size="xs"
+            variant="ghost"
+            disabled
+            data-testid="results-view-trigger"
+          >
+            <ListFilter size={12} />
+          </Button>
+        </Tooltip>
+        {isActive && <ClearViewButton onClear={clearView} />}
+      </HStack>
     );
   }
 
@@ -196,7 +232,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               <MenuLine
                 key={status}
                 value={`status-${status}`}
-                label={`${STATUS_LABEL[status]} (${counts[status]})`}
+                label={`${STATUS_LABEL[status]} (${api.showCounts[status]})`}
                 testId={`results-view-status-${status}`}
                 checked={view.status === status && view.evaluatorId === undefined}
                 onSelect={() => setView({ ...view, status, evaluatorId: undefined })}
@@ -212,11 +248,11 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
                 checked={view.targetId === undefined}
                 onSelect={() => setView({ ...view, targetId: undefined })}
               />
-              {api.targets.map((target, i) => (
+              {gradableTargets({ targets: api.targets }).map((target) => (
                 <MenuLine
                   key={target.id}
                   value={`target-${target.id}`}
-                  label={targetNames[i] ?? target.id}
+                  label={evaluatorName(target.id)}
                   testId={`results-view-target-${target.id}`}
                   checked={view.targetId === target.id}
                   onSelect={() => setView({ ...view, targetId: target.id })}
@@ -271,19 +307,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
           )}
         </Menu.Content>
       </Menu.Root>
-      {isActive && (
-        <Tooltip content="Clear filter and sort">
-          <IconButton
-            size="2xs"
-            variant="ghost"
-            aria-label="Clear filter and sort"
-            data-testid="results-view-clear"
-            onClick={clearView}
-          >
-            <X size={12} />
-          </IconButton>
-        </Tooltip>
-      )}
+      {isActive && <ClearViewButton onClear={clearView} />}
     </HStack>
   );
 }
@@ -308,14 +332,6 @@ export function ResultsViewEmpty({ columnCount }: { columnCount: number }) {
   );
 }
 
-const gradedIds = ({
-  evaluators,
-  targets,
-}: {
-  evaluators: ResultsViewApi["evaluators"];
-  targets: ResultsViewApi["targets"];
-}): string[] => Object.values(gradedKeys({ evaluators, targets })).flat();
-
 /** The target header menu's shortcuts: show, sort by and rerun this target's failures. */
 export function TargetResultsMenuItems({ targetId }: { targetId: string }) {
   const api = useResultsViewContext();
@@ -323,15 +339,9 @@ export function TargetResultsMenuItems({ targetId }: { targetId: string }) {
 }
 
 function TargetResultsItems({ api, targetId }: { api: ResultsViewApi; targetId: string }) {
-  const evaluatorNames = useEvaluatorNames(api.evaluators);
-
+  const nameOf = useGraderNames(api);
   const failed = api.failedByTarget[targetId] ?? 0;
-  const targetNames = useTargetNames(api.targets);
-  const nameOf = (id: string) =>
-    evaluatorNames.get(id) ?? targetNames[api.targets.findIndex((t) => t.id === id)] ?? id;
-  const graders = gradedIds({ evaluators: api.evaluators, targets: api.targets }).filter((id) =>
-    api.scoredEvaluatorIds.has(id),
-  );
+  const graders = gradersFor({ api, targetId }).filter((id) => api.scoredEvaluatorIds.has(id));
   if (failed === 0 && graders.length === 0) return null;
   return (
     <>

@@ -48,6 +48,10 @@ export type ResultsViewApi = {
   evaluators: EvaluatorConfig[];
   /** Dataset indices to render, in display order. */
   visibleRows: number[];
+  /** The shown rows that exist in the dataset, without the empty trailing one. */
+  selectableRows: number[];
+  /** Rows by verdict within the view's target only, for the Show group. */
+  showCounts: { all: number; failed: number; passed: number };
   /** Rows by verdict within the view's target and evaluator scope. */
   counts: { all: number; failed: number; passed: number };
   /** Failed rows per target, over the whole dataset. */
@@ -68,6 +72,7 @@ export type ResultsViewApi = {
 
 const EMPTY_SUMMARY: ResultsSummary = {
   counts: { all: 0, failed: 0, passed: 0 },
+  showCounts: { all: 0, failed: 0, passed: 0 },
   failedByTarget: {},
   failedByEvaluator: {},
   scoredEvaluatorIds: new Set(),
@@ -204,7 +209,7 @@ export const useResultsView = ({
     targetId: view.targetId,
     evaluatorId: view.evaluatorId,
   });
-  const { counts, failedByTarget, failedByEvaluator, scoredEvaluatorIds } = summary;
+  const { counts, showCounts, failedByTarget, failedByEvaluator, scoredEvaluatorIds } = summary;
 
   const rerunFailed = useCallback(
     ({ targetId, evaluatorId }: { targetId?: string; evaluatorId?: string }) => {
@@ -226,9 +231,13 @@ export const useResultsView = ({
     [execute, targets, evaluators, settledResults, rowCount],
   );
 
+  const selectableRows = useMemo(
+    () => visibleRows.filter((row) => row < rowCount),
+    [visibleRows, rowCount],
+  );
   const selectVisibleRows = useCallback(() => {
-    selectOnlyRows({ rowIndices: visibleRows.filter((row) => row < rowCount) });
-  }, [visibleRows, rowCount]);
+    selectOnlyRows({ rowIndices: selectableRows });
+  }, [selectableRows]);
 
   return useMemo(
     () => ({
@@ -242,6 +251,8 @@ export const useResultsView = ({
       targets,
       evaluators,
       visibleRows,
+      selectableRows,
+      showCounts,
       keyboardRowOrder: isActive ? visibleRows : undefined,
       counts,
       failedByTarget,
@@ -263,6 +274,8 @@ export const useResultsView = ({
       targets,
       evaluators,
       visibleRows,
+      selectableRows,
+      showCounts,
       counts,
       failedByTarget,
       failedByEvaluator,

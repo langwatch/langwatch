@@ -4,9 +4,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  countRowsByVerdict,
   DEFAULT_RESULTS_VIEW,
   failedRowIndices,
+  gradedKeys,
+  gradedKeysOfTarget,
   normaliseResultsView,
   rowVerdict,
   summariseResults,
@@ -178,7 +179,7 @@ describe("given workbench run results", () => {
         }),
       ).toEqual([0, 1]);
       expect(visibleRowIndices({ ...args, view: viewOf({ status: "failed" }) })).toEqual([0]);
-      expect(countRowsByVerdict(args).all).toBe(2);
+      expect(summariseResults(args).counts.all).toBe(2);
     });
   });
 
@@ -279,9 +280,12 @@ describe("given workbench run results", () => {
         { evaluatorId: "e2" },
         { targetId: "b", evaluatorId: "e1" },
       ]) {
-        expect(summariseResults({ ...args, ...scope }).counts).toEqual(
-          countRowsByVerdict({ ...args, ...scope }),
-        );
+        const verdicts = [0, 1, 2].map((rowIndex) => rowVerdict({ ...args, ...scope, rowIndex }));
+        expect(summariseResults({ ...args, ...scope }).counts).toEqual({
+          all: 3,
+          failed: verdicts.filter((v) => v === "failed").length,
+          passed: verdicts.filter((v) => v === "passed").length,
+        });
       }
       const summary = summariseResults(args);
       expect(summary.failedByTarget).toEqual({
@@ -326,6 +330,63 @@ describe("given workbench run results", () => {
         rowCount,
       });
       expect(summary.counts.failed + summary.counts.passed).toBe(rowCount);
+    });
+  });
+
+  describe("when a comparison judge is one of the targets", () => {
+    const judge: TargetConfig = {
+      ...target("judge", "evaluator"),
+      comparison: { variants: ["a", "b"], hasGoldenAnswer: false, includeMetrics: [] },
+    } as TargetConfig;
+    const withJudge = [target("a"), judge];
+    const results = resultsOf({
+      errors: { judge: ["boom"] },
+      evaluatorResults: { a: { e1: [passed()], e2: [passed()] } },
+    });
+
+    /** @scenario "A comparison judge is never counted as a failed target" */
+    it("leaves the judge out of verdicts, counts, target tallies and graded keys", () => {
+      const args = { targets: withJudge, evaluators, results, rowCount: 1 };
+      expect(rowVerdict({ ...args, rowIndex: 0 })).toBe("passed");
+      expect(failedRowIndices(args)).toEqual([]);
+      const summary = summariseResults(args);
+      expect(Object.keys(summary.failedByTarget)).toEqual(["a"]);
+      expect(gradedKeys({ evaluators, targets: withJudge })).toEqual(["e1", "e2"]);
+      expect(
+        normaliseResultsView({
+          view: viewOf({ targetId: "judge" }),
+          targets: withJudge,
+          evaluators,
+        }),
+      ).toEqual(DEFAULT_RESULTS_VIEW);
+    });
+  });
+
+  describe("when the Show counts are read with an evaluator picked", () => {
+    const results = resultsOf({
+      evaluatorResults: {
+        a: { e1: [failed(), passed(), passed()], e2: [passed(), failed(), failed()] },
+      },
+    });
+
+    /** @scenario "The Show counts ignore the picked evaluator" */
+    it("counts failed rows over every evaluator while the view counts one", () => {
+      const summary = summariseResults({
+        targets,
+        evaluators,
+        results,
+        rowCount: 3,
+        evaluatorId: "e1",
+      });
+      expect(summary.counts.failed).toBe(1);
+      expect(summary.showCounts.failed).toBe(3);
+    });
+
+    /** @scenario "A target's menus offer only the results graded on it" */
+    it("lists an evaluator target's own id only under that target", () => {
+      const grader = target("g", "evaluator");
+      expect(gradedKeysOfTarget({ target: target("a"), evaluators })).toEqual(["e1", "e2"]);
+      expect(gradedKeysOfTarget({ target: grader, evaluators })).toEqual(["e1", "e2", "g"]);
     });
   });
 });

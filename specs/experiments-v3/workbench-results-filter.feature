@@ -277,3 +277,25 @@ Feature: Workbench results filter, sort and rerun failed
     Given a run whose evaluators only pass or fail
     When I open the results filter
     Then no score sort is listed
+
+  @unit
+  Scenario: A comparison judge is never counted as a failed target
+    Given a comparison judge target whose run errored
+    Then the row is not failed and the judge is not offered as a target or evaluator
+
+  @unit
+  Scenario: The Show counts ignore the picked evaluator
+    Given a view narrowed to one evaluator
+    Then the Show group counts failed rows over every evaluator
+
+  @unit
+  Scenario: A target's menus offer only the results graded on it
+    Given a prompt target and an evaluator target
+    Then a prompt target lists the evaluators only and an evaluator target adds its own id
+
+  @integration
+  Scenario: The view can still be cleared after the results are cleared
+    Given a failed filter is on
+    When the results are cleared
+    Then the trigger is disabled and a clear button is still shown
+

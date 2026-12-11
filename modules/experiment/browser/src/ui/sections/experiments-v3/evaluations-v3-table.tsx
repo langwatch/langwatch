@@ -100,8 +100,7 @@ const selectableRowCount = ({
 }: {
   resultsView: ResultsViewApi;
   rowCount: number;
-}): number =>
-  resultsView.isActive ? resultsView.visibleRows.filter((row) => row < rowCount).length : rowCount;
+}): number => (resultsView.isActive ? resultsView.selectableRows.length : rowCount);
 
 /** The element's rendered height, kept current as it resizes. */
 const useMeasuredHeight = ({

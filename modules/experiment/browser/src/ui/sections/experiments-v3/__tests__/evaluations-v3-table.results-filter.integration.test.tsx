@@ -657,6 +657,28 @@ describe("Workbench results filter", () => {
     });
   });
 
+  describe("given a view on while the results are cleared", () => {
+    beforeEach(() => seed(resultsWith()));
+
+    /** @scenario "The view can still be cleared after the results are cleared" */
+    it("keeps a clear button beside the disabled trigger", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      const base = useEvaluationsV3Store.getState().results;
+
+      act(() =>
+        useEvaluationsV3Store.setState({
+          results: { ...base, targetOutputs: {}, errors: {}, evaluatorResults: {} },
+        }),
+      );
+
+      expect(screen.getByTestId("results-view-trigger")).toBeDisabled();
+      await user.click(screen.getByTestId("results-view-clear"));
+      expect(screen.queryByTestId("results-view-clear")).toBeNull();
+    });
+  });
+
   describe("given a run with no failures", () => {
     beforeEach(() => seed(resultsWith({ failedOnA: [] })));
 
