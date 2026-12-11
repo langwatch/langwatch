@@ -11,16 +11,16 @@ description: Give every scenario the world it assumes, write criteria a judge ca
 
 A scenario is a situation and criteria, and it also assumes a world: the records that must exist for the situation to make sense. Anna's scenario assumes a customer named Anna on the gold tier, with one delivered order of 49.90. Without that customer in the agent's own system, the agent cannot find the order, and the verdict says more about the data than about the agent.
 
-Write the world down next to the scenario, as fixtures: the entities and only the fields the scenario cares about.
+Write the world down next to the scenario, as test data: the records and only the fields the scenario cares about.
 
 ```json
 {
-  "customers": [{ "name": "Anna", "loyaltyTier": "gold" }],
-  "orders": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+  "customer": { "name": "Anna", "loyaltyTier": "gold" },
+  "order": { "status": "delivered", "total": 49.9 }
 }
 ```
 
-A different world is a different scenario. Anna with an order still in transit is a second scenario with its own fixtures and its own criteria, not a switch on the first. [Test data](/agent-testing/best-practices/test-data) covers how setup turns these fixtures into records.
+A different world is a different scenario. Anna with an order still in transit is a second scenario with its own test data and its own criteria, not a switch on the first. [Test data](/agent-testing/best-practices/test-data) covers how setup turns this data into records.
 
 ## Write criteria a judge can verify
 

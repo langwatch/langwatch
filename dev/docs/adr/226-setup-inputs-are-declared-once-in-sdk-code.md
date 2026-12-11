@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-07
 
-**Status:** Proposed
+**Status:** Proposed. Superseded in part by [ADR-230](./230-scenario-fixtures-are-dropped.md): fixture entities, `$ref` links and schema-default filling are dropped.
 
 **User flow:**
 

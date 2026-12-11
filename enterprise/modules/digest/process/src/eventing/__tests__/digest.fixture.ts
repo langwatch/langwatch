@@ -61,6 +61,7 @@ import { MemoryDigestSendRepository } from "../../repositories/memory/memory.dig
 import { MemoryDigestRepositories } from "../../repositories/memory/memory.digest.repositories.ts";
 import { emptyProjectWeek, isoWeekOf } from "../../rules/digest-week.rules.ts";
 import { DigestCommandsService } from "../../services/digest-commands.service.ts";
+import { DigestMemberTestsService } from "../../services/digest-member-tests.service.ts";
 import { DigestSendService, WEEKLY_DIGEST_FLAG } from "../../services/digest-send.service.ts";
 import { DigestSourceService } from "../../services/digest-source.service.ts";
 import { DigestTestSendService } from "../../services/digest-test-send.service.ts";
@@ -409,6 +410,12 @@ export function installDigest(
     now,
   });
   const tests = DigestTestSendService.create({ sends, users, organizations });
+  const memberTests = DigestMemberTestsService.create({
+    limits: repositories.callCounter,
+    users,
+    organizations,
+    sends,
+  });
 
   const fold = eventing.register(
     buildDigestPipeline({
@@ -565,6 +572,9 @@ export function installDigest(
     /** An operator's tests of another person's week, found by address, once ops admitted them. */
     sendTestFor: (input: Parameters<DigestTestSendService["sendTestFor"]>[0]) =>
       tests.sendTestFor(input),
+    /** A staff session's tests of one member's week, mailed to that member alone. */
+    sendMemberTests: (input: Parameters<DigestMemberTestsService["send"]>[0]) =>
+      memberTests.send(input),
     /** One organization's plan, as the outbox retries it after a failure. */
     planOrganization: (input: { organizationId: string; isoWeek?: string }) =>
       sends.planOrganization({ isoWeek: SENT_WEEK, ...input }),

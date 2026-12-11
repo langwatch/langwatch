@@ -7,7 +7,8 @@ import {
 } from "@langwatch/eventing";
 import {
   SIGN_UP_SCREENED_EVENT_TYPE,
-  type SignUpModelNoAnswerReason,
+  SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+  SIGN_UP_SCREENING_SWITCHED_OFF_EVENT_TYPE,
   type SignUpScreenedEventData,
 } from "@langwatch/organization-contract";
 import {
@@ -58,11 +59,14 @@ export type SignUpAttemptKeeper = Readonly<{
   eraseForUser: (input: { userId: string }) => Promise<void>;
 }>;
 
-/** What the pipeline asks of #new-signups: one card per screened fact, and the flood digest. */
-type SignUpScreeningAnnouncer = Readonly<{
-  announce: (input: {
+/** What the pipeline asks of #new-signups (ADR-228): each fact on its person's card, the digest. */
+type SignUpScreeningCards = Readonly<{
+  recordScreened: (input: { fact: SignUpScreenedEventData }) => Promise<void>;
+  recordReview: (input: {
+    kind: "accepted" | "switched_off";
     screeningId: string;
-    modelReason?: SignUpModelNoAnswerReason;
+    userId: string;
+    occurredAt: number;
   }) => Promise<void>;
   digest: () => Promise<void>;
 }>;
@@ -79,7 +83,7 @@ type SignUpScreeningTracer = Readonly<{
 
 type SignUpScreeningPipelineDependencies = Readonly<{
   attempts: SignUpAttemptKeeper;
-  announcements: SignUpScreeningAnnouncer;
+  cards: SignUpScreeningCards;
   reviews: SignUpReviewKeeper;
   traces: SignUpScreeningTracer;
   retention: Pick<ProcessStore, "deleteDispatchedBefore">;
@@ -90,7 +94,7 @@ export const SIGN_UP_CARD_DELAY_MS = 15_000;
 
 function signUpScreeningCommands({
   attempts,
-  announcements,
+  cards,
   reviews,
   traces,
   retention,
@@ -115,8 +119,21 @@ function signUpScreeningCommands({
         delay: SIGN_UP_CARD_DELAY_MS,
         handler: async (event) => {
           if (event.type !== SIGN_UP_SCREENED_EVENT_TYPE) return;
-          const { screeningId, modelReason } = event.data;
-          await announcements.announce({ screeningId, ...(modelReason ? { modelReason } : {}) });
+          await cards.recordScreened({ fact: event.data });
+        },
+      })
+      // ADR-228: Accept and Switch off redraw the person's card.
+      .withEventSubscriber("signUpReviewCard", {
+        events: [SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE, SIGN_UP_SCREENING_SWITCHED_OFF_EVENT_TYPE],
+        handler: async (event) => {
+          if (event.type === SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE) {
+            const { screeningId, userId, occurredAt } = event.data;
+            await cards.recordReview({ kind: "accepted", screeningId, userId, occurredAt });
+          }
+          if (event.type === SIGN_UP_SCREENING_SWITCHED_OFF_EVENT_TYPE) {
+            const { screeningId, userId, occurredAt } = event.data;
+            await cards.recordReview({ kind: "switched_off", screeningId, userId, occurredAt });
+          }
         },
       })
       // The outcome joins the gateway call's trace in the screening project, never the sign-up.
@@ -132,9 +149,7 @@ function signUpScreeningCommands({
           .state(signUpRefusalDigestStateSchema, SIGN_UP_REFUSAL_DIGEST_INITIAL_STATE)
           .schedule({ everyMs: SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS })
           .onWake(signUpRefusalDigestWake)
-          .intent(SIGN_UP_REFUSAL_DIGEST_INTENT, signUpRefusalDigestSchema, () =>
-            announcements.digest(),
-          )
+          .intent(SIGN_UP_REFUSAL_DIGEST_INTENT, signUpRefusalDigestSchema, () => cards.digest())
           .outbox({ leaseDurationMs: 5 * 60 * 1000, maxAttempts: 5 }),
       )
       .withProcessManager(SIGN_UP_ATTEMPT_SWEEP_PROCESS_NAME, (pm) =>

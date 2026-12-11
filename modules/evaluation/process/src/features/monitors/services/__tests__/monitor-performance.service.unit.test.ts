@@ -36,6 +36,10 @@ class InMemoryMonitorPerformanceRepository extends MonitorPerformanceRepository 
     return [];
   }
 
+  async findTypeVersionRows() {
+    return { rows: [], unreadServers: 0 };
+  }
+
   async findTypeProjectRows(): Promise<EvaluatorProjectUsageRow[]> {
     return [];
   }
