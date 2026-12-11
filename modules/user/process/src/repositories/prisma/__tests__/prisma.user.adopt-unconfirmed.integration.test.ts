@@ -86,6 +86,18 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     });
   }
 
+  /** The test client, but the database answers `SELECT now()` with a clock the app never had. */
+  function readingDatabaseClockAs(now: Date): PrismaConnection["client"] {
+    const client = connection.client;
+    return new Proxy(client, {
+      get: (target, property) => {
+        if (property === "$queryRaw") return async () => [{ now }];
+        const value = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }
+
   /** The test client, but every transaction it opens refuses an outbox append. */
   function refusingFactAppends(): PrismaConnection["client"] {
     const client = connection.client;
@@ -213,6 +225,25 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
           payload: { tenantId: userId, userId, occurredAt: expect.any(Number) },
         },
       ]);
+    });
+
+    /** @scenario "Confirming an unfinished account's address records user's email verified fact" */
+    it("dates the email verified intent by the database clock, not the app clock", async () => {
+      const databaseClockMs = Date.UTC(2001, 0, 1);
+      const users = PrismaUserRepository.create({
+        prisma: readingDatabaseClockAs(new Date(databaseClockMs)),
+      });
+      const userId = await seedAccount({
+        label: "db-clock",
+        emailVerified: false,
+        signedIn: false,
+      });
+
+      await users.adoptUnconfirmed({ id: userId });
+
+      const [intent] = await emailVerifiedIntents(userId);
+      if (!intent) throw new Error("expected one email verified intent");
+      expect((intent.payload as { occurredAt: number }).occurredAt).toBe(databaseClockMs);
     });
   });
 
