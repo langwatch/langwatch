@@ -158,7 +158,7 @@ Feature: Canonical user lifecycle
     When a registration succeeds through the register route
     Then exactly one "lw.user.registered" fact is committed with the account, after its created fact
     And the fact names the credential row it opened, its creation time and the address
-    And the fact is keyed by the user alone, so a redelivery records nothing new
+    And the fact is keyed by the user alone, so a redelivery within the outbox retention records nothing new
 
   @unit
   Scenario: A refused registration records no registered fact
@@ -230,7 +230,7 @@ Feature: Canonical user lifecycle
 
   # Unlike a reset or a sign-on, it restates nothing: whatever confirmed the address recorded the fact.
   @unit
-  Scenario: A refused adoption records no email verified fact
+  Scenario: A refused sign-up-link adoption records no email verified fact
     Given an account that was signed into, or whose address is already confirmed
     When an address proof tries to adopt it
     Then no "lw.user.email_verified" intent is committed

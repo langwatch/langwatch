@@ -122,7 +122,7 @@ export interface UserRepository {
    */
   markEmailConfirmed(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
   /** Appends one email verified fact in its own transaction; throws when it cannot. */
-  appendEmailVerifiedFact(input: { id: string; occurredAt: Instant }): Promise<void>;
+  appendEmailVerifiedFact(input: { id: string }): Promise<void>;
   /** Drops every link, passkey and two-step enrolment but the credential, only while
    *  unconfirmed; confirms nothing. */
   adoptByPasswordReset(input: { id: string; email: string }): Promise<ProofAdoption>;

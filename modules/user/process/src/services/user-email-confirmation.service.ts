@@ -1,5 +1,4 @@
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
 import {
   adoptByFederatedSignInInputSchema,
   markEmailConfirmedInputSchema,
@@ -89,12 +88,12 @@ export class UserEmailConfirmationService {
     outcome,
     id,
   }: {
-    outcome: string;
+    outcome: EmailConfirmationOutcome | ProofAdoption["outcome"];
     id: string;
   }): Promise<void> {
     if (outcome !== "already_confirmed") return;
     try {
-      await this.repository.appendEmailVerifiedFact({ id, occurredAt: nowInstant() });
+      await this.repository.appendEmailVerifiedFact({ id });
     } catch (err) {
       logger.warn({ err, userId: id }, "email verified restate not recorded");
     }

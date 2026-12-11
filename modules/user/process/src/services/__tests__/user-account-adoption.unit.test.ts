@@ -101,7 +101,7 @@ describe("given an account awaiting confirmation", () => {
       await expect(users.findPasskeyNudgeStatus(id)).resolves.toMatchObject({ hasPasskey: true });
     });
 
-    /** @scenario "A refused adoption records no email verified fact" */
+    /** @scenario "A refused sign-up-link adoption records no email verified fact" */
     it("records no email verified fact", async () => {
       const { id, service, processStore } = await unfinishedAccount({ signedIn: true });
 
@@ -121,7 +121,7 @@ describe("given an account awaiting confirmation", () => {
       );
     });
 
-    /** @scenario "A refused adoption records no email verified fact" */
+    /** @scenario "A refused sign-up-link adoption records no email verified fact" */
     it("records the email verified fact only for the first adoption", async () => {
       const { id, service, processStore } = await unfinishedAccount();
       await service.adoptUnconfirmedAccount({ email: EMAIL });

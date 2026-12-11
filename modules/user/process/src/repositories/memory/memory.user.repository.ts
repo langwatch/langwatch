@@ -385,12 +385,8 @@ export class MemoryUserRepository implements UserRepository {
     if (row.emailVerified) return "already_confirmed";
     if (row.lastLoginAt) return "signed_in";
 
-    const occurredAt = nowInstant().epochMilliseconds;
     // The fact goes first: a refused append leaves the account as a rolled-back transaction would.
-    await this.#database.appendFacts({
-      userId: input.id,
-      intents: [emailVerifiedIntent({ userId: input.id, occurredAt })],
-    });
+    await this.appendEmailVerifiedFact({ id: input.id });
     for (const account of this.#database.accountsOf(input.id)) {
       this.#database.deleteAccount(account.id);
     }
@@ -412,7 +408,7 @@ export class MemoryUserRepository implements UserRepository {
     if (row.emailVerified) return "already_confirmed";
     const confirmedAt = nowInstant();
     // The fact goes first, so a refused append leaves the row as a rolled-back transaction would.
-    await this.appendEmailVerifiedFact({ id, occurredAt: confirmedAt });
+    await this.appendEmailVerifiedFact({ id });
     this.#database.writeUser({
       ...row,
       emailVerified: true,
@@ -423,16 +419,10 @@ export class MemoryUserRepository implements UserRepository {
     return "confirmed";
   }
 
-  async appendEmailVerifiedFact({
-    id,
-    occurredAt,
-  }: {
-    id: string;
-    occurredAt: Instant;
-  }): Promise<void> {
+  async appendEmailVerifiedFact({ id }: { id: string }): Promise<void> {
     await this.#database.appendFacts({
       userId: id,
-      intents: [emailVerifiedIntent({ userId: id, occurredAt: occurredAt.epochMilliseconds })],
+      intents: [emailVerifiedIntent({ userId: id, occurredAt: nowInstant().epochMilliseconds })],
     });
   }
 

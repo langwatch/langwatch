@@ -235,7 +235,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       await expect(standing(used)).resolves.toEqual(before.used);
     });
 
-    /** @scenario "A refused adoption records no email verified fact" */
+    /** @scenario "A refused sign-up-link adoption records no email verified fact" */
     it("commits no email verified intent", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });
       const confirmed = await seedAccount({

@@ -5,7 +5,7 @@ import {
   skipTenantCheck,
 } from "@langwatch/prisma-client";
 import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
-import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
+import { fromDate, toDate, type Instant } from "@langwatch/time";
 import {
   EmailAlreadyRegisteredError,
   UserNotFoundError,
@@ -629,12 +629,10 @@ export class PrismaUserRepository
         },
         select: { updatedAt: true },
       });
-      const occurredAt = updatedAt.getTime();
-      await this.#facts.append({
-        userId: input.id,
+      await this.#appendEmailVerified({
         transaction,
-        now: occurredAt,
-        intents: [emailVerifiedIntent({ userId: input.id, occurredAt })],
+        id: input.id,
+        occurredAt: fromDate(updatedAt),
       });
 
       return "adopted";
@@ -659,7 +657,7 @@ export class PrismaUserRepository
         data: { emailVerified: true, signupConfirmationPending: false },
       });
       if (count === 1) {
-        await this.#appendEmailVerified({ transaction, id, occurredAt: nowInstant() });
+        await this.#appendEmailVerified({ transaction, id, occurredAt: await this.readClock() });
         return "confirmed";
       }
       const row = await transaction.user.findFirst({
@@ -671,15 +669,9 @@ export class PrismaUserRepository
     });
   }
 
-  async appendEmailVerifiedFact({
-    id,
-    occurredAt,
-  }: {
-    id: string;
-    occurredAt: Instant;
-  }): Promise<void> {
+  async appendEmailVerifiedFact({ id }: { id: string }): Promise<void> {
     await this.transaction(async (transaction) => {
-      await this.#appendEmailVerified({ transaction, id, occurredAt });
+      await this.#appendEmailVerified({ transaction, id, occurredAt: await this.readClock() });
     });
   }
 
