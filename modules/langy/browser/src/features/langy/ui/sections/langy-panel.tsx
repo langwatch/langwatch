@@ -10,6 +10,7 @@ import { Profiler, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import {
   attachedContextToChip,
   selectConversationOpenIn,
+  selectDraftVisibility,
   useLangyStore,
 } from "../../../../behavior/langy.store.ts";
 import { useGlobalLangyShortcut } from "../../../../behavior/use-global-langy-shortcut.ts";
@@ -29,6 +30,7 @@ import {
 } from "../../../guided-onboarding/model/guided-conversation.ts";
 import { useLangyConversationList } from "../../behavior/data/use-langy-conversation-list.ts";
 import { useLangyMessages } from "../../behavior/data/use-langy-messages.ts";
+import { useLangyTeamAccess } from "../../behavior/data/use-langy-team-access.ts";
 import {
   useFollowConversationModel,
   useLangyComposerModel,
@@ -83,6 +85,7 @@ import {
   holdQueueForStop,
   useLangyQueuedFollowUp,
 } from "../../behavior/panel/use-langy-queued-follow-up.ts";
+import { useLangyTeamPanel } from "../../behavior/panel/use-langy-team-panel.ts";
 import {
   useLangyGithubRedrive,
   useLangyOutlivedTurnError,
@@ -95,6 +98,7 @@ import { useLangyStickToBottom } from "../../behavior/use-langy-stick-to-bottom.
 import { useLangyWarmWorker } from "../../behavior/use-langy-warm-worker.ts";
 import { LangyExternalLinkDialog } from "../elements/langy-external-link-dialog.tsx";
 import { LangyMakeDefaultDialog } from "../elements/langy-make-default-dialog.tsx";
+import { LangyTeamMarker } from "../elements/langy-team-marker.tsx";
 import { Composer } from "./composer.tsx";
 import { LangyDevDrawer } from "./langy-dev-drawer.tsx";
 import { LangyLauncher } from "./langy-launcher.tsx";
@@ -254,6 +258,8 @@ function LangyPanel({
     actionHandlersRef,
   });
   const model = useLangyComposerModel({ projectId });
+  const { canTeam } = useLangyTeamAccess();
+  const draftVisibility = useLangyStore((s) => selectDraftVisibility(s, { canTeam }));
   const makeDefault = useLangyMakeDefault({ resolvedDefault: model.resolvedDefault });
   const uploadImage = useLangyImageUpload();
   const engine = useLangyChatEngine({ transport });
@@ -333,6 +339,11 @@ function LangyPanel({
     isUnconfirmed: historyError.isUnconfirmed,
     historyError: historyError.presentation,
   });
+  const team = useLangyTeamPanel({
+    conversations: list.items,
+    isListSettled: list.isFetched && !list.isPlaceholderData,
+    activeConversationId,
+  });
   const facts = useLangyConversationFacts({
     conversations: list.items,
     activeConversationId,
@@ -367,6 +378,7 @@ function LangyPanel({
     pendingConversationId,
     modelOverride: model.modelOverride,
     chips: allContextChips,
+    visibility: draftVisibility,
   });
 
   const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef: refs.lastSentTextRef });
@@ -615,12 +627,18 @@ function LangyPanel({
             <IsolatedErrorBoundary scope="Langy hit a snag" resetKeys={[activeConversationId]}>
               <LangyPanelHeader
                 conversationTitle={facts.title ?? opening?.title ?? null}
+                teamMarker={
+                  team.showTeamMarker ? (
+                    <LangyTeamMarker members={team.members} currentUserId={team.currentUserId} />
+                  ) : null
+                }
                 workspaceChip={
                   <LangyWorkspaceChipSlot
                     projectId={projectId}
                     conversationId={activeConversationId}
                   />
                 }
+                canTeam={canTeam}
                 onNewChat={navigation.newChat}
                 onClose={() => {
                   failure.setReconnectCodex(false);

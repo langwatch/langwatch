@@ -1,6 +1,7 @@
 import {
   type LangyAttachmentRef,
   LANGY_CONVERSATION_STATUS,
+  LANGY_CONVERSATION_VISIBILITY,
   LangyAgentUnavailableError,
   LangyModelNotAllowedError,
   LangyTurnInProgressError,
@@ -105,7 +106,8 @@ export class LangyTurnPreparationService {
       projectId: args.projectId,
       organizationId: args.credentials.organizationId,
     });
-    const needsOwnKey = Boolean(args.credentials.githubToken) || args.readOnly;
+    const startsTeam = args.newConversationScope?.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+    const needsOwnKey = Boolean(args.credentials.githubToken) || args.readOnly || startsTeam;
     const earlyWorkerProbe = needsOwnKey ? null : this.probeWorker(args, disabledSkillsPromise);
     const read = await this.readPreparation(args, mintedRunToken);
     const results = await this.settleEndedTurnFold(args, read);
@@ -116,7 +118,10 @@ export class LangyTurnPreparationService {
     const runToken = this.requireRunnableTurn(args, results);
     const capReachedNote = await this.checkPrCap(args);
     const lateProbe = () => earlyWorkerProbe ?? this.probeWorker(args, disabledSkills);
-    await this.ensureWorkerAccess(args, lateProbe);
+    const teamTurn = this.isTeamTurn(args, results);
+    // An existing team conversation is known only now: its early probe goes unread.
+    if (teamTurn) void earlyWorkerProbe?.catch(() => false);
+    await this.ensureWorkerAccess(args, lateProbe, teamTurn);
     const prepared = this.buildPreparedTurn(args, results, capReachedNote);
     await this.stashPreparedTurn({ args, prepared, runToken, imageRefs });
     await this.acceptPreparedTurn(args, prepared, mintedRunToken);
@@ -257,7 +262,38 @@ export class LangyTurnPreparationService {
     );
   }
 
-  private async ensureWorkerAccess(args: PrepareArgs, probeWorker: () => Promise<boolean>) {
+  /**
+   * A team turn runs on its project's key (ADR-232 decision 8): a new conversation started as
+   * team, or one already recorded as team. A read-only turn keeps its unattended ceiling instead.
+   */
+  private isTeamTurn(
+    args: PrepareArgs,
+    [currentResult]: Awaited<ReturnType<LangyTurnPreparationService["readPreparation"]>>,
+  ): boolean {
+    if (args.readOnly) return false;
+    if (args.conversation.isNew) {
+      return args.newConversationScope?.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+    }
+    return (
+      currentResult.status === "fulfilled" &&
+      currentResult.value?.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM
+    );
+  }
+
+  private async ensureWorkerAccess(
+    args: PrepareArgs,
+    probeWorker: () => Promise<boolean>,
+    teamTurn: boolean,
+  ) {
+    // Never the person's key a panel-open warm left on the worker: the team key, minted per turn.
+    if (teamTurn) {
+      const minted = await this.deps.credentials.mintTeamKey({
+        projectId: args.projectId,
+        userId: args.userId,
+      });
+      args.credentials.langwatchApiKey = minted.token;
+      return;
+    }
     // A read-only turn never borrows a running worker's key, which may hold writes.
     if (!args.readOnly && (await probeWorker())) return;
 

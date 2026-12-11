@@ -15,64 +15,40 @@ import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
 /**
  * Langy's conversation history, as a FULL VIEW inside the panel.
  */
-import { nowInstant, startOfDay, readableDate } from "@langwatch/time";
+import { readableDate } from "@langwatch/time";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowLeft, Check, MoreHorizontal, Pencil, Search, Trash2, X } from "lucide-react";
-import type React from "react";
 import {
-  Fragment,
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+  ArrowLeft,
+  Check,
+  Clock,
+  Lock,
+  MoreHorizontal,
+  Pencil,
+  Search,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
+import type React from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { formatLangyConversationDate } from "../../../transcript/model/langy-conversation-date.ts";
 import { useLangyConversationListQuery } from "../../behavior/data/use-langy-conversation-list-query.ts";
-
-/** A conversation whose title subscriber hasn't landed yet still needs a name. */
-const UNTITLED = "Untitled chat";
+import { useLangyTeamAccess } from "../../behavior/data/use-langy-team-access.ts";
+import {
+  type RecentChat,
+  type RecentChatDay,
+  type RecentChatGroup,
+  type RecentChatRow,
+  recentChatRows,
+  recentChatsFrom,
+  recentChatsSplit,
+} from "../../model/langy-recent-groups.ts";
 
 /** Below this, a search field is more chrome than help. */
 const SEARCH_FROM = 7;
 const VIRTUALIZE_FROM = 50;
 const CHAT_ROW_ESTIMATE = 60;
-
-/** The day buckets the list groups under, newest first. */
-type ChatGroup = "Today" | "Yesterday" | "This week" | "Older";
-
-const DAY_MS = 24 * 60 * 60 * 1_000;
-
-/**
- * The day bucket a conversation's last activity falls in. Same start-of-day arithmetic
- * as `formatLangyConversationDate`, coarser buckets: rows sort newest-first, so equal
- * buckets are always contiguous and each one can carry a single header.
- */
-function chatGroupFor(timestampMs: number, nowMs = nowInstant().epochMilliseconds): ChatGroup {
-  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return "Older";
-  const startOfToday = startOfDay(nowMs).getTime();
-  const startOfDate = startOfDay(timestampMs).getTime();
-  const dayDifference = Math.round((startOfToday - startOfDate) / DAY_MS);
-  if (dayDifference <= 0) return "Today";
-  if (dayDifference === 1) return "Yesterday";
-  if (dayDifference < 7) return "This week";
-  return "Older";
-}
-
-interface ChatItem {
-  value: string;
-  title: string;
-  /** True when the title is a stand-in, so the row can say so quietly. */
-  untitled: boolean;
-  searchText: string;
-  lastActivityAtMs: number;
-  dateLabel: string;
-  group: ChatGroup;
-  messageCount: number;
-}
+const HEADING_ROW_ESTIMATE = 28;
 
 /**
  * A render-stable wrapper for a handler prop: the returned function's identity never
@@ -86,25 +62,6 @@ function useStableHandler<A extends unknown[], R>(handler: (...args: A) => R): (
   return useCallback((...args: A) => ref.current(...args), []);
 }
 
-/** One row per conversation: its title (or the untitled label), date group and count. */
-function chatItemsFrom(conversations: LangyConversationListItemDto[]): ChatItem[] {
-  return conversations.map((conversation) => {
-    const raw = conversation.title?.trim() ?? "";
-    const untitled = raw.length === 0;
-    const title = untitled ? UNTITLED : raw;
-    return {
-      value: conversation.id,
-      title,
-      untitled,
-      searchText: title.toLowerCase(),
-      lastActivityAtMs: conversation.lastActivityAtMs,
-      dateLabel: formatLangyConversationDate(conversation.lastActivityAtMs),
-      group: chatGroupFor(conversation.lastActivityAtMs),
-      messageCount: conversation.messageCount,
-    };
-  });
-}
-
 /**
  * The one row being renamed, its draft and its save. Every handler is render-stable, so the
  * memoized rows re-render only when their own edit state changes.
@@ -113,7 +70,7 @@ function useChatRename(onRename: (id: string, title: string) => Promise<void>) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
-  const start = useCallback((item: ChatItem) => {
+  const start = useCallback((item: RecentChat) => {
     setEditingId(item.value);
     setDraftTitle(item.untitled ? "" : item.title);
   }, []);
@@ -260,18 +217,23 @@ export function RecentChatsView({
     history.isFetched || history.items.length > 0 ? history.items : seededConversations;
   const isLoading = history.isLoading || (!history.isFetched && seededIsLoading);
   const hasError = seededHasError || history.isError;
+  const teamAccess = useLangyTeamAccess();
 
-  const allItems = useMemo(() => chatItemsFrom(conversations), [conversations]);
+  const allChats = recentChatsFrom(conversations);
+  const split = recentChatsSplit({
+    canTeam: teamAccess.canTeam,
+    isSettled: teamAccess.isSettled,
+    chats: allChats,
+  });
 
   // Rebuilt per keystroke from the CURRENT items — the list arrives async, so a
   // one-shot snapshot would freeze it empty. The server also filters, but
   // filtering locally too keeps the list responsive inside the debounce window.
-  const items = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q ? allItems.filter((item) => item.searchText.includes(q)) : allItems;
-  }, [allItems, query]);
+  const q = query.trim().toLowerCase();
+  const chats = q ? allChats.filter((chat) => chat.searchText.includes(q)) : allChats;
+  const rows = recentChatRows({ chats, split });
 
-  const searchable = allItems.length >= SEARCH_FROM || history.hasNextPage || query.length > 0;
+  const searchable = allChats.length >= SEARCH_FROM || history.hasNextPage || query.length > 0;
 
   // Every row handler below is render-stable (useCallback on setState only, or
   // useStableHandler around the panel's own inline closures), so the memoized
@@ -328,32 +290,41 @@ export function RecentChatsView({
           fresh account (calm, expected) or a search with no hits; each gets
           its own words. A FAILED list is owned by the panel, which surfaces
           its own dismissable error card above this view. */}
-      {!isLoading && !hasError && items.length === 0 ? (
-        <NoChats pad={pad} searching={query.trim().length > 0} />
+      {!isLoading && !hasError && chats.length === 0 ? (
+        <NoChats pad={pad} searching={q.length > 0} />
       ) : null}
 
       <ChatRows
-        items={items}
+        rows={rows}
+        virtualize={chats.length > VIRTUALIZE_FROM}
         paddingX={pad}
-        renderItem={(item, showDate) => (
-          <ChatRow
-            key={item.value}
-            item={item}
-            showDate={showDate}
-            isActive={item.value === activeConversationId}
-            onSelect={selectChat}
-            onDelete={deleteChat}
-            onStartRename={rename.start}
-            editing={rename.editingId === item.value}
-            // Only the row being renamed sees the draft; a constant for the
-            // rest, so typing a title re-renders one row, not the page.
-            draftTitle={rename.editingId === item.value ? rename.draftTitle : ""}
-            saving={rename.savingId === item.value}
-            onDraftTitleChange={rename.setDraftTitle}
-            onSaveRename={rename.save}
-            onCancelRename={rename.cancel}
-          />
-        )}
+        renderRow={(row, index) => {
+          if (row.kind === "group") {
+            return <GroupHeading group={row.group} first={index === 0} />;
+          }
+          if (row.kind === "day") {
+            return <DayHeading day={row.day} first={index === 0} afterGroup={row.afterGroup} />;
+          }
+          const chat = row.chat;
+          return (
+            <ChatRow
+              item={chat}
+              showDate={row.showDate}
+              isActive={chat.value === activeConversationId}
+              onSelect={selectChat}
+              onDelete={deleteChat}
+              onStartRename={rename.start}
+              editing={rename.editingId === chat.value}
+              // Only the row being renamed sees the draft; a constant for the
+              // rest, so typing a title re-renders one row, not the page.
+              draftTitle={rename.editingId === chat.value ? rename.draftTitle : ""}
+              saving={rename.savingId === chat.value}
+              onDraftTitleChange={rename.setDraftTitle}
+              onSaveRename={rename.save}
+              onCancelRename={rename.cancel}
+            />
+          );
+        }}
       />
 
       <OlderChats pad={pad} history={history} />
@@ -361,29 +332,86 @@ export function RecentChatsView({
   );
 }
 
+const GROUP_LABEL: Record<RecentChatGroup, string> = { team: "Team", private: "Private" };
+
 /**
- * The scrolling body of the list.
+ * Team or Private, as icon plus word so it never rests on colour. A real heading, unlike
+ * the day labels: a row's own name carries its date but not its group.
+ */
+function GroupHeading({ group, first }: { group: RecentChatGroup; first: boolean }) {
+  const Icon = group === "team" ? Users : Lock;
+  return (
+    <HStack
+      as="li"
+      role="presentation"
+      gap={1.5}
+      color="fg"
+      paddingX={2}
+      paddingTop={first ? 1 : 5}
+      paddingBottom={0.5}
+    >
+      <Icon size={12} aria-hidden="true" />
+      <Text as="h3" textStyle="xs" fontWeight="600">
+        {GROUP_LABEL[group]}
+      </Text>
+    </HStack>
+  );
+}
+
+function DayHeading({
+  day,
+  first,
+  afterGroup,
+}: {
+  day: RecentChatDay;
+  first: boolean;
+  afterGroup: boolean;
+}) {
+  return (
+    // Presentation only: every row already carries its date in its own
+    // accessible name, so screen readers keep an uninterrupted list of items.
+    <Text
+      aria-hidden="true"
+      textStyle="2xs"
+      fontWeight="600"
+      color="fg.subtle"
+      textTransform="uppercase"
+      letterSpacing="0.06em"
+      paddingX={2}
+      paddingTop={afterGroup ? 1.5 : first ? 1 : 4}
+      paddingBottom={1.5}
+    >
+      {day}
+    </Text>
+  );
+}
+
+/**
+ * The scrolling body of the list. Headings are rows like any other, so the virtualised
+ * path past VIRTUALIZE_FROM chats keeps its group and day headings.
  */
 function ChatRows({
-  items,
+  rows,
+  virtualize,
   paddingX,
-  renderItem,
+  renderRow,
 }: {
-  items: ChatItem[];
+  rows: RecentChatRow[];
+  virtualize: boolean;
   paddingX: string;
-  renderItem: (item: ChatItem, showDate: boolean) => React.ReactNode;
+  renderRow: (row: RecentChatRow, index: number) => React.ReactNode;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
-    count: items.length,
+    count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => CHAT_ROW_ESTIMATE,
-    getItemKey: (index) => items[index]?.value ?? index,
+    estimateSize: (index) =>
+      rows[index]?.kind === "chat" ? CHAT_ROW_ESTIMATE : HEADING_ROW_ESTIMATE,
+    getItemKey: (index) => rows[index]?.key ?? index,
     overscan: 8,
-    enabled: items.length > VIRTUALIZE_FROM,
+    enabled: virtualize,
   });
   const virtualItems = virtualizer.getVirtualItems();
-  const isVirtual = items.length > VIRTUALIZE_FROM;
 
   return (
     <Box
@@ -397,11 +425,11 @@ function ChatRows({
       paddingX={paddingX}
       paddingBottom={2}
     >
-      {isVirtual ? (
+      {virtualize ? (
         <Box height={`${virtualizer.getTotalSize()}px`} position="relative">
           {virtualItems.map((virtualItem) => {
-            const item = items[virtualItem.index];
-            if (!item) return null;
+            const row = rows[virtualItem.index];
+            if (!row) return null;
             return (
               <Box
                 key={virtualItem.key}
@@ -413,39 +441,13 @@ function ChatRows({
                 width="full"
                 transform={`translateY(${virtualItem.start}px)`}
               >
-                {renderItem(item, true)}
+                {renderRow(row, virtualItem.index)}
               </Box>
             );
           })}
         </Box>
       ) : (
-        items.map((item, index) => {
-          const startsGroup = item.group !== items[index - 1]?.group;
-          const headerHidesDate = item.group === "Today" || item.group === "Yesterday";
-          return (
-            <Fragment key={item.value}>
-              {startsGroup ? (
-                // The header is presentation: every row already carries its
-                // date in its own accessible name, so screen readers keep an
-                // uninterrupted list of items.
-                <Text
-                  aria-hidden="true"
-                  textStyle="2xs"
-                  fontWeight="600"
-                  color="fg.subtle"
-                  textTransform="uppercase"
-                  letterSpacing="0.06em"
-                  paddingX={2}
-                  paddingTop={index === 0 ? 1 : 4}
-                  paddingBottom={1.5}
-                >
-                  {item.group}
-                </Text>
-              ) : null}
-              {renderItem(item, !headerHidesDate)}
-            </Fragment>
-          );
-        })
+        rows.map((row, index) => <Fragment key={row.key}>{renderRow(row, index)}</Fragment>)
       )}
     </Box>
   );
@@ -505,17 +507,63 @@ function RenameRow({
   );
 }
 
+/** A screen reader hears what the icons show: schedule, closed. */
+function chatRowLabel(item: RecentChat): string {
+  return [
+    item.title,
+    item.isSchedule ? "schedule" : null,
+    item.isClosed ? "closed" : null,
+    item.dateLabel,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function ChatRowMeta({ item, showDate }: { item: RecentChat; showDate: boolean }) {
+  if (!item.isClosed && !showDate && item.messageCount === 0) return null;
+  return (
+    <HStack gap={1.5} color="fg.subtle" minWidth={0}>
+      {item.isClosed ? (
+        <Text textStyle="2xs" whiteSpace="nowrap">
+          Closed
+        </Text>
+      ) : null}
+      {showDate ? (
+        <chakra.time
+          dateTime={
+            item.lastActivityAtMs > 0
+              ? readableDate(item.lastActivityAtMs).toISOString()
+              : undefined
+          }
+          textStyle="2xs"
+          whiteSpace="nowrap"
+        >
+          {item.isClosed ? "· " : ""}
+          {item.dateLabel}
+        </chakra.time>
+      ) : null}
+      {item.messageCount > 0 ? (
+        <Text textStyle="2xs" truncate>
+          {showDate || item.isClosed ? "· " : ""}
+          {item.messageCount.toLocaleString()} messages
+        </Text>
+      ) : null}
+    </HStack>
+  );
+}
+
 function ChatRowTitleButton({
   item,
   isActive,
   showDate,
   onSelect,
 }: {
-  item: ChatItem;
+  item: RecentChat;
   isActive: boolean;
   showDate: boolean;
   onSelect: (id: string) => void;
 }) {
+  const RowIcon = item.isClosed ? Lock : item.isSchedule ? Clock : null;
   return (
     <chakra.button
       type="button"
@@ -523,7 +571,7 @@ function ChatRowTitleButton({
       // Named EXPLICITLY: the label is what a screen reader announces and
       // what a test can find the row by. It always carries the date, even
       // when the visible row leaves it to the group header above.
-      aria-label={`${item.title}, ${item.dateLabel}`}
+      aria-label={chatRowLabel(item)}
       data-testid="langy-recent-chat"
       flex={1}
       minWidth={0}
@@ -542,48 +590,34 @@ function ChatRowTitleButton({
       }}
     >
       <VStack align="stretch" gap={0.5} minWidth={0}>
-        {/* Plain truncated text, deliberately NOT AnimatedConversationTitle:
-            the letter-by-letter reveal builds two components per character,
-            and a page of thirty titles paid ~1,500 component mounts for an
-            animation that only means something where a title visibly
-            changes — the panel header. */}
-        <Box
-          as="span"
-          display="block"
-          textStyle="bodySm"
-          fontWeight={isActive ? "600" : undefined}
-          color={item.untitled ? "fg.muted" : "fg"}
-          fontStyle={item.untitled ? "italic" : undefined}
-          whiteSpace="nowrap"
-          overflow="hidden"
-          textOverflow="ellipsis"
-          title={item.title}
-        >
-          {item.title}
-        </Box>
-        {showDate || item.messageCount > 0 ? (
-          <HStack gap={1.5} color="fg.subtle" minWidth={0}>
-            {showDate ? (
-              <chakra.time
-                dateTime={
-                  item.lastActivityAtMs > 0
-                    ? readableDate(item.lastActivityAtMs).toISOString()
-                    : undefined
-                }
-                textStyle="2xs"
-                whiteSpace="nowrap"
-              >
-                {item.dateLabel}
-              </chakra.time>
-            ) : null}
-            {item.messageCount > 0 ? (
-              <Text textStyle="2xs" truncate>
-                {showDate ? "· " : ""}
-                {item.messageCount.toLocaleString()} messages
-              </Text>
-            ) : null}
-          </HStack>
-        ) : null}
+        <HStack gap={1.5} minWidth={0}>
+          {RowIcon ? (
+            <Box as="span" color="fg.subtle" display="grid" placeItems="center" flexShrink={0}>
+              <RowIcon size={12} aria-hidden="true" />
+            </Box>
+          ) : null}
+          {/* Plain truncated text, deliberately NOT AnimatedConversationTitle:
+              the letter-by-letter reveal builds two components per character,
+              and a page of thirty titles paid ~1,500 component mounts for an
+              animation that only means something where a title visibly
+              changes — the panel header. */}
+          <Box
+            as="span"
+            display="block"
+            minWidth={0}
+            textStyle="bodySm"
+            fontWeight={isActive ? "600" : undefined}
+            color={item.untitled || item.isClosed ? "fg.muted" : "fg"}
+            fontStyle={item.untitled ? "italic" : undefined}
+            whiteSpace="nowrap"
+            overflow="hidden"
+            textOverflow="ellipsis"
+            title={item.title}
+          >
+            {item.title}
+          </Box>
+        </HStack>
+        <ChatRowMeta item={item} showDate={showDate} />
       </VStack>
     </chakra.button>
   );
@@ -594,8 +628,8 @@ function ChatRowMenu({
   onStartRename,
   onDelete,
 }: {
-  item: ChatItem;
-  onStartRename: (item: ChatItem) => void;
+  item: RecentChat;
+  onStartRename: (item: RecentChat) => void;
   onDelete: (id: string) => void;
 }) {
   return (
@@ -648,13 +682,13 @@ const ChatRow = memo(function ChatRow({
   onSaveRename,
   onCancelRename,
 }: {
-  item: ChatItem;
+  item: RecentChat;
   /** False when a group header above the row already names the day. */
   showDate: boolean;
   isActive: boolean;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
-  onStartRename: (item: ChatItem) => void;
+  onStartRename: (item: RecentChat) => void;
   editing: boolean;
   draftTitle: string;
   saving: boolean;
@@ -694,7 +728,10 @@ const ChatRow = memo(function ChatRow({
           onSelect={onSelect}
         />
       )}
-      <ChatRowMenu item={item} onStartRename={onStartRename} onDelete={onDelete} />
+      {/* A closed team chat is no longer the reader's to rename or delete. */}
+      {item.isClosed ? null : (
+        <ChatRowMenu item={item} onStartRename={onStartRename} onDelete={onDelete} />
+      )}
     </HStack>
   );
 });

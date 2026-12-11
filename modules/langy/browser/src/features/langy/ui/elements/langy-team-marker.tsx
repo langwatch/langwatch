@@ -1,0 +1,130 @@
+import { UserAvatar } from "@langwatch/design-system/avatar";
+import { LangyMark } from "@langwatch/design-system/langy-mark";
+import { Popover } from "@langwatch/design-system/popover";
+import { Button, Circle, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import type { LangyTeamMemberDto } from "@langwatch/langy-contract";
+import { Users } from "lucide-react";
+import type { ReactNode } from "react";
+
+/** Faces the header has room for; the rest fold into "+N". */
+const MAX_FACES = 3;
+const UNNAMED = "Team member";
+
+/**
+ * The header's Team marker: a "Team" chip and the team's faces, opening a list of who is in
+ * this chat. The word and the icon say team, never colour alone.
+ * Spec: specs/langy/team-conversation.feature (The Team marker lists who is in the conversation)
+ */
+export function LangyTeamMarker({
+  members,
+  currentUserId,
+}: {
+  members: LangyTeamMemberDto[];
+  currentUserId: string | null;
+}) {
+  const faces = members.slice(0, MAX_FACES);
+  const overflow = members.length - faces.length;
+  return (
+    <Popover.Root positioning={{ placement: "bottom-start" }}>
+      <Popover.Trigger asChild>
+        <Button
+          variant="ghost"
+          size="xs"
+          height="auto"
+          minWidth="auto"
+          paddingY="2px"
+          paddingLeft="2px"
+          paddingRight="1"
+          gap="6px"
+          borderRadius="full"
+          flexShrink={0}
+          aria-label="Team: see who is in this chat"
+        >
+          <HStack
+            gap="1"
+            height="5"
+            paddingX="7px"
+            borderRadius="full"
+            background="bg.muted"
+            color="fg"
+            textStyle="xs"
+            fontWeight="medium"
+          >
+            <Users size={12} aria-hidden />
+            Team
+          </HStack>
+          {faces.length > 0 ? (
+            <HStack gap="0" aria-hidden>
+              {faces.map((member, index) => (
+                <UserAvatar
+                  key={member.userId}
+                  name={member.name ?? UNNAMED}
+                  src={member.image}
+                  colorFromName
+                  size="2xs"
+                  boxSize="5"
+                  fontSize="2xs"
+                  borderWidth="2px"
+                  borderColor="bg.card"
+                  marginLeft={index === 0 ? "0" : "-6px"}
+                  zIndex={faces.length - index}
+                />
+              ))}
+              {overflow > 0 ? (
+                <Text textStyle="xs" color="fg.muted" fontWeight="medium" marginLeft="1">
+                  +{overflow}
+                </Text>
+              ) : null}
+            </HStack>
+          ) : null}
+        </Button>
+      </Popover.Trigger>
+      <Popover.Content width="300px" maxWidth="calc(100vw - 32px)" padding="1.5">
+        <Popover.Title
+          textStyle="sm"
+          fontWeight="semibold"
+          color="fg"
+          paddingX="2"
+          paddingTop="1.5"
+          paddingBottom="1"
+        >
+          In this chat
+        </Popover.Title>
+        <VStack as="ul" aria-label="In this chat" gap="0" align="stretch" listStyleType="none">
+          {members.map((member) => (
+            <PersonRow key={member.userId}>
+              <UserAvatar
+                name={member.name ?? UNNAMED}
+                src={member.image}
+                colorFromName
+                size="2xs"
+                boxSize="6"
+                fontSize="2xs"
+              />
+              <Text textStyle="sm" fontWeight="medium" color="fg" truncate>
+                {member.name ?? UNNAMED}
+                {member.userId === currentUserId ? " (you)" : ""}
+              </Text>
+            </PersonRow>
+          ))}
+          <PersonRow>
+            <Circle size="6" background="bg.card" borderWidth="1px" borderColor="border">
+              <LangyMark size={14} />
+            </Circle>
+            <Text textStyle="sm" fontWeight="medium" color="fg">
+              Langy
+            </Text>
+          </PersonRow>
+        </VStack>
+      </Popover.Content>
+    </Popover.Root>
+  );
+}
+
+function PersonRow({ children }: { children: ReactNode }) {
+  return (
+    <HStack as="li" gap="9px" paddingX="2" paddingY="1.5" borderRadius="md" minWidth={0}>
+      {children}
+    </HStack>
+  );
+}

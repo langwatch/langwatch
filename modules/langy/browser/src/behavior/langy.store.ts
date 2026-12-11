@@ -223,6 +223,16 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
    */
   adoptConversation: (id: string) => void;
   /**
+   * The panel arrived in this scope and nothing has chosen a conversation since, so the
+   * opening rule may pick one (ADR-232, decision 10). Never persisted: a reload keeps your place.
+   */
+  awaitingOpeningChoice: boolean;
+  /**
+   * The opening rule's one decision: open `conversationId`, or stay on the new chat. A no-op once
+   * anything else has chosen, so a pick, an ask or a send is never overridden.
+   */
+  resolveOpening: (conversationId: string | null) => void;
+  /**
    * Conversations THIS tab created whose read-side projection has not yet been seen.
    */
   unconfirmedConversations: Record<string, true>;
@@ -474,6 +484,8 @@ const emptyConversationState = () => ({
   chatStart: null as LangyChatOpening | null,
   // A pick of team or private belongs to the one new chat it was made for.
   draftVisibility: null as LangyConversationVisibility | null,
+  // Whatever opened this conversation chose it, so the opening rule stands down.
+  awaitingOpeningChoice: false as boolean,
   // A conversation change also drops the id a panel-open warm minted: the
   // pending id belongs to the fresh chat the warm was fired for, and the warm
   // hook re-warms (and re-mints) for whatever the panel points at next.
@@ -846,6 +858,8 @@ function resetScope(state: LangyState, scope: Partial<LangyScope>): Partial<Lang
     activeConversationScope: unchanged ? current : merged,
     activeConversationId: unchanged ? state.activeConversationId : null,
     historyLoadConversationId: unchanged ? state.activeConversationId : null,
+    // Arriving somewhere new lets the opening rule choose; a reload into the same scope does not.
+    awaitingOpeningChoice: !unchanged,
     conversationEpoch: unchanged ? state.conversationEpoch : state.conversationEpoch + 1,
   };
 }
@@ -984,7 +998,18 @@ export const useLangyStore = defineSlice<LangyState>({
         activeConversationId: id,
         pendingConversationId: null,
         askOrigin: boundAskOrigin({ origin: state.askOrigin, conversationId: id }),
+        awaitingOpeningChoice: false,
       })),
+    awaitingOpeningChoice: false,
+    resolveOpening: (conversationId) => {
+      const state = get();
+      if (!state.awaitingOpeningChoice) return;
+      if (conversationId && !state.activeConversationId) {
+        state.selectConversation(conversationId);
+        return;
+      }
+      set({ awaitingOpeningChoice: false });
+    },
     startNewConversation: () =>
       set((state) => ({
         activeConversationId: null,

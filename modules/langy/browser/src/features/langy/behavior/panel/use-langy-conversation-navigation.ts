@@ -1,4 +1,5 @@
 import { showErrorToast } from "@langwatch/browser-host/errors";
+import type { LangyConversationVisibility } from "@langwatch/langy-contract";
 import { useEffect, useEffectEvent } from "react";
 
 import { useLangyStore } from "../../../../behavior/langy.store.ts";
@@ -36,6 +37,7 @@ export function useLangyConversationNavigation({
   const activeConversationId = useLangyStore((s) => s.activeConversationId);
   const selectConversation = useLangyStore((s) => s.selectConversation);
   const startNewConversation = useLangyStore((s) => s.startNewConversation);
+  const setDraftVisibility = useLangyStore((s) => s.setDraftVisibility);
   const pendingPrompt = useLangyStore((s) => s.pendingPrompt);
   const consumePendingPrompt = useLangyStore((s) => s.consumePendingPrompt);
   // `fork` is deliberately not offered: the panel has no way to branch a conversation.
@@ -46,10 +48,16 @@ export function useLangyConversationNavigation({
     resetRecovery();
   };
 
-  const newChat = () => {
+  /**
+   * `visibility` is the person's pick in the New chat menu. Without one the new chat takes the
+   * default, as every programmatic start does (deleting the open chat, a queued question).
+   */
+  const newChat = ({ visibility }: { visibility?: LangyConversationVisibility } = {}) => {
     leaveReconnect();
     resetChatEngine({ clearMessages: true });
     startNewConversation();
+    // After the reset, which clears any earlier pick: this one belongs to the chat just started.
+    if (visibility) setDraftVisibility(visibility);
     // Starting a chat means you want the chat, not the filing cabinet.
     closeHistory();
   };

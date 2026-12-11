@@ -16,7 +16,6 @@ import {
   PanelRight,
   PictureInPicture2,
   Square,
-  SquarePen,
   Waves,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -27,6 +26,7 @@ import {
   useLangyStore,
 } from "../../../../../behavior/langy.store.ts";
 import { useLangyDevMode } from "../../../../../behavior/use-langy-dev-mode.ts";
+import { LangyNewChatMenu, type LangyNewChatHandler } from "../../elements/langy-new-chat-menu.tsx";
 import { AnimatedConversationTitle } from "../animated-conversation-title.tsx";
 import { LangyNotificationsMenuGroup } from "../langy-notifications-menu-group.tsx";
 
@@ -36,7 +36,9 @@ import { LangyNotificationsMenuGroup } from "../langy-notifications-menu-group.t
  */
 export function LangyPanelHeader({
   conversationTitle,
+  teamMarker,
   workspaceChip,
+  canTeam,
   onNewChat,
   onClose,
   historyOpen,
@@ -47,9 +49,13 @@ export function LangyPanelHeader({
 }: {
   /** The conversation's GENERATED title, or null while it has none yet. */
   conversationTitle: string | null;
+  /** The Team marker beside the title, present only while the open chat is a team one. */
+  teamMarker?: ReactNode;
   /** The shared folder chip (ADR-129), which renders nothing while none is. */
   workspaceChip?: ReactNode;
-  onNewChat: () => void;
+  /** Team conversations are on offer, so New chat asks which kind to start. */
+  canTeam: boolean;
+  onNewChat: LangyNewChatHandler;
   onClose: () => void;
   /** The recents list has taken over the panel body. */
   historyOpen: boolean;
@@ -76,7 +82,9 @@ export function LangyPanelHeader({
         flexShrink={0}
       >
         <Box
-          flex={1}
+          // With a marker the title gives up only the room it does not need, so the marker sits
+          // right after it as in the team mock; the spacer below then pushes the rail right.
+          flex={teamMarker ? "0 1 auto" : 1}
           minWidth={0}
           textStyle="sm"
           fontWeight="600"
@@ -90,20 +98,17 @@ export function LangyPanelHeader({
           {conversationTitle ? <AnimatedConversationTitle title={conversationTitle} /> : "Langy"}
         </Box>
 
+        {teamMarker ? (
+          <>
+            {teamMarker}
+            <Box flex={1} />
+          </>
+        ) : null}
+
         {workspaceChip}
 
         <HStack gap={0.5} flexShrink={0}>
-          <Tooltip content="New chat" positioning={{ placement: "bottom" }}>
-            <IconButton
-              size="xs"
-              variant="ghost"
-              aria-label="New chat"
-              color="fg.muted"
-              onClick={onNewChat}
-            >
-              <SquarePen size={15} />
-            </IconButton>
-          </Tooltip>
+          <LangyNewChatMenu canTeam={canTeam} onNewChat={onNewChat} />
 
           {/* History is a PLACE, not a menu: this swaps the panel body to the
               full-height recents list and back (see RecentChatsView). It stays

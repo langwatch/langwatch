@@ -49,20 +49,20 @@ Feature: Team and private Langy conversations
 
   Rule: Langy opens on a team conversation
 
-    @integration @unimplemented
+    @integration
     Scenario: Opening Langy in a project shows the latest team conversation
       Given the project has team conversations
       When a team member opens Langy from a page of the project
       Then the panel shows the project's most recent team conversation
       And its header says Team and shows the faces of the team members
 
-    @integration @unimplemented
+    @integration
     Scenario: The Team marker lists who is in the conversation
       Given a team member has a team conversation open
       When they choose the Team marker
       Then they see every team member of the project
 
-    @integration @unimplemented
+    @integration
     Scenario: A project with no team conversation yet opens on a new one
       Given the project has no team conversation
       When a team member opens Langy
@@ -70,7 +70,7 @@ Feature: Team and private Langy conversations
 
   Rule: New chat offers team first, then private
 
-    @integration @unimplemented
+    @integration
     Scenario: New chat asks what kind of conversation to start
       Given a team member has Langy open in the project
       When they choose New chat
@@ -92,7 +92,7 @@ Feature: Team and private Langy conversations
 
   Rule: Recent chats has a Team group and a Private group
 
-    @integration @unimplemented
+    @integration
     Scenario: Recent chats lists team and private conversations apart
       Given a team member has team conversations and private conversations
       When they open Recent chats
@@ -375,7 +375,7 @@ Feature: Team and private Langy conversations
       When they open Langy
       Then the panel opens a private conversation with no Team marker
 
-    @integration @unimplemented
+    @integration
     Scenario: New chat in a personal project starts a private conversation straight away
       Given a person has Langy open in their personal project
       When they choose New chat

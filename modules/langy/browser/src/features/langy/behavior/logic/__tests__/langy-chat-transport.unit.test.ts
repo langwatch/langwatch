@@ -233,6 +233,27 @@ describe("createLangyChatTransport", () => {
     });
   });
 
+  describe("when the new chat carries the kind it asks to be", () => {
+    /** Spec: specs/langy/team-conversation.feature */
+    it("asks for it on the create that starts the conversation", async () => {
+      const { transport } = makeTransport({ conversationId: null, visibility: "team" });
+      await transport.sendMessages(options());
+
+      const [path, input] = mutation.mock.calls[0]!;
+      expect(path).toBe("langy.createConversation");
+      expect(input).toMatchObject({ visibility: "team" });
+    });
+
+    it("never sends it on a turn that continues a conversation", async () => {
+      const { transport } = makeTransport({ conversationId: "conv-9", visibility: "team" });
+      await transport.sendMessages(options());
+
+      const [path, input] = mutation.mock.calls[0]!;
+      expect(path).toBe("langy.continueConversation");
+      expect(input).not.toHaveProperty("visibility");
+    });
+  });
+
   describe("when per-send context (model override + composer chips)", () => {
     /** @scenario "The captured context rides along with the turn I send" */
     it("threads only the present fields onto the turn input", async () => {

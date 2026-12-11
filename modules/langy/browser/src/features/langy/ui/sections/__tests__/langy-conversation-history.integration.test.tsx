@@ -31,6 +31,7 @@ interface ApiConversation {
   id: string;
   title: string | null;
   lastActivityAtMs: number;
+  visibility?: "team" | "private";
 }
 /**
  * A history message. `text` is a fixture convenience for the single text part;
@@ -57,6 +58,11 @@ interface Scenario {
   /** Keep the stop mutation unanswered, to look at the control while it is in flight. */
   holdStop: boolean;
 }
+
+/** What `langy.teamAccess` answers: no team unless a test offers one. */
+const teamAccessRef = {
+  current: { canTeam: false, members: [] as { userId: string; name: string; image: null }[] },
+};
 
 const scenarioRef: { current: Scenario } = {
   current: {
@@ -211,6 +217,9 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
           isLoading: false,
           isError: false,
         }),
+      },
+      teamAccess: {
+        useQuery: () => ({ data: teamAccessRef.current, isSuccess: true, isError: false }),
       },
       messages: {
         useQuery: (
@@ -500,6 +509,7 @@ async function deleteRecentOption(option: HTMLElement): Promise<void> {
 beforeEach(() => {
   useLangyDeletedConversationsStore.setState({ ids: new Set<string>() });
   projectRef.current = { id: "project-demo", slug: "demo" };
+  teamAccessRef.current = { canTeam: false, members: [] };
   chatRef.messages = [];
   chatRef.status = "ready";
   chatRef.sendMessage.mockReset();
@@ -529,6 +539,8 @@ beforeEach(() => {
     activeConversationId: null,
     activeConversationScope: null,
     historyLoadConversationId: null,
+    // Each test arrives in the project afresh, so the opening rule gets its one say.
+    awaitingOpeningChoice: true,
     // The turn phase is on the same singleton: a test that leaves a turn active
     // would hand the next one a composer stuck on Stop.
     turnPhase: "idle",
@@ -566,16 +578,46 @@ describe("LangyPanel conversation history", () => {
         });
       });
 
-      it("starts fresh instead of implicitly opening the newest conversation", async () => {
-        installScenario({ conversations, messagesById });
-        renderPanel();
-        await waitFor(() => {
-          expect(chatRef.setMessages).toHaveBeenCalled();
-          const lastCall =
-            chatRef.setMessages.mock.calls[chatRef.setMessages.mock.calls.length - 1];
-          expect(lastCall?.[0]).toEqual([]);
+      // ADR-232 decision 10 replaced "always start fresh": only a person without team Langy
+      // still lands on a new chat; a team member lands on the latest team conversation.
+      describe("and team conversations are not on offer", () => {
+        it("starts fresh instead of implicitly opening the newest conversation", async () => {
+          installScenario({ conversations, messagesById });
+          renderPanel();
+          await waitFor(() => {
+            expect(chatRef.setMessages).toHaveBeenCalled();
+            const lastCall =
+              chatRef.setMessages.mock.calls[chatRef.setMessages.mock.calls.length - 1];
+            expect(lastCall?.[0]).toEqual([]);
+          });
+          expect(useLangyStore.getState().activeConversationId).toBeNull();
         });
-        expect(useLangyStore.getState().activeConversationId).toBeNull();
+      });
+
+      describe("and team conversations are on offer", () => {
+        it("opens the newest team conversation, never a newer private one", async () => {
+          teamAccessRef.current = {
+            canTeam: true,
+            members: [{ userId: "user-1", name: "Ana", image: null }],
+          };
+          installScenario({
+            conversations: [
+              {
+                ...makeConv("conv-team", "Team chat", "2026-05-05T10:00:00.000Z"),
+                visibility: "team",
+              },
+              {
+                ...makeConv("conv-mine", "My chat", "2026-05-10T10:00:00.000Z"),
+                visibility: "private",
+              },
+            ],
+            messagesById: { "conv-team": [{ id: "m3", role: "user", text: "hello team" }] },
+          });
+          renderPanel();
+          await waitFor(() => {
+            expect(useLangyStore.getState().activeConversationId).toBe("conv-team");
+          });
+        });
       });
 
       it("renders the recent list ordered by last activity (newest first)", async () => {

@@ -202,7 +202,7 @@ export class LangyCredentialService {
    * (ADR-232 decision 8). Asked only by a team member, checked here so no caller can widen a
    * person's access by calling a turn a team turn.
    */
-  private async mintTeamKey({
+  async mintTeamKey({
     projectId,
     userId,
   }: {

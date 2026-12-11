@@ -1,5 +1,9 @@
 import { generate } from "@langwatch/ksuid";
-import type { LangyResourceContext, LangySkillContext } from "@langwatch/langy-contract";
+import type {
+  LangyConversationVisibility,
+  LangyResourceContext,
+  LangySkillContext,
+} from "@langwatch/langy-contract";
 import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
 
 import type { LangyStreamWireEntry, LangyTrpcClient } from "../../../../behavior/langy-api.ts";
@@ -43,6 +47,8 @@ export interface LangyTurnRequestContext {
   modelOverride?: string;
   pageContext?: LangyResourceContext[];
   skills?: LangySkillContext[];
+  /** What a new conversation asks to be; a continued one keeps what it was started as. */
+  visibility?: LangyConversationVisibility;
 }
 
 /**
@@ -216,6 +222,7 @@ async function startTurn({
   return client.langy.createConversation.mutate({
     ...turnInput,
     messages: lastUserMessage ? [lastUserMessage] : [],
+    ...(ctx.visibility ? { visibility: ctx.visibility } : {}),
     // Adopt the warmed conversation when the panel holds one, so the
     // first turn reuses the worker the panel open already booted.
     ...(ctx.pendingConversationId ? { conversationId: ctx.pendingConversationId } : {}),

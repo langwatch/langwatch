@@ -77,6 +77,8 @@ describe("Langy conversation restoration", () => {
 
         const state = useLangyStore.getState();
         expect(state.activeConversationId).toBe("conv-1");
+        // A reload keeps your place: the team opening rule (ADR-232 d10) gets no say.
+        expect(state.awaitingOpeningChoice).toBe(false);
         // The pointer alone would show the right title over an empty thread —
         // the engine hydrates off historyLoadConversationId.
         expect(state.historyLoadConversationId).toBe("conv-1");
@@ -94,6 +96,8 @@ describe("Langy conversation restoration", () => {
         const state = useLangyStore.getState();
         expect(state.activeConversationId).toBeNull();
         expect(state.historyLoadConversationId).toBeNull();
+        // Arriving in another project opens as any arrival does: the latest team chat, if any.
+        expect(state.awaitingOpeningChoice).toBe(true);
       });
     });
   });
@@ -105,9 +109,13 @@ describe("Langy conversation restoration", () => {
       useLangyStore.getState().selectConversation("conv-1");
       useLangyStore.getState().startNewConversation();
 
+      // A reload: the scope is announced afresh in the new page load.
+      useLangyStore.setState({ scopeAnnounced: false });
       useLangyStore.getState().resetForProject("project-a");
 
       expect(useLangyStore.getState().activeConversationId).toBeNull();
+      // The new chat is the place kept, so the team opening rule does not replace it.
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false);
     });
   });
 
@@ -125,6 +133,7 @@ describe("Langy conversation restoration", () => {
       useLangyStore.getState().resetForScope({ ...scope, userId: "user-2" });
 
       expect(useLangyStore.getState().activeConversationId).toBeNull();
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
     });
   });
 
@@ -138,6 +147,7 @@ describe("Langy conversation restoration", () => {
       useLangyStore.getState().resetForScope({ ...scope, organizationId: "org-2" });
 
       expect(useLangyStore.getState().activeConversationId).toBeNull();
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
     });
   });
 
