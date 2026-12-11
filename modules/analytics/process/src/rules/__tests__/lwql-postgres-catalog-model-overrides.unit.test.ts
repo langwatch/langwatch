@@ -235,6 +235,14 @@ describe("given the derived Postgres catalog's overrides", () => {
       }
     });
 
+    it("drops a team conversation from every Langy view, shared flag or not (ADR-232)", () => {
+      for (const baseRelation of LANGY_MODELS) {
+        expect(byModel.get(baseRelation)!.postgres!.rowFilter).toContain(
+          `"visibility" IS DISTINCT FROM 'team'`,
+        );
+      }
+    });
+
     /** @scenario "Per-user visibility is enforced at the approved view" */
     it("renders the rowFilter into the approved view's WHERE clause", () => {
       const statements = postgresViews.approvedViewStatements({

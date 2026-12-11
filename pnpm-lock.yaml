@@ -11463,6 +11463,9 @@ importers:
       '@langwatch/onboarding-contract':
         specifier: workspace:*
         version: link:../../onboarding/contract
+      '@langwatch/organization-contract':
+        specifier: workspace:*
+        version: link:../../organization/contract
       '@langwatch/presence-contract':
         specifier: workspace:*
         version: link:../../presence/contract

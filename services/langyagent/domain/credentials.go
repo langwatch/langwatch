@@ -79,6 +79,10 @@ type Credentials struct {
 	// still hiding (or still offering) the wrong set. Threaded to the
 	// pi adapter, which denies the model access to these skills.
 	DisabledSkillIds []string `json:"disabledSkillIds,omitempty"`
+	// LangwatchKeyRole says whose authority LangwatchAPIKey carries: "person",
+	// "read_only" or "team" (ADR-232 decision 8). Never a secret. Folded into the
+	// worker signature, so a turn never runs on a worker booted with another role's key.
+	LangwatchKeyRole string `json:"langwatchKeyRole,omitempty"`
 }
 
 // MirrorTier is the fidelity of the ADR-061 mirror copy, resolved per
@@ -171,6 +175,18 @@ type CredentialSignature struct {
 	// booted with, never the key. The control plane replaces a project's revoked
 	// key; folding the hash in recycles a worker still holding the dead one.
 	LLMVirtualKeyHash string
+	// LangwatchKeyRole is the role of the LangWatch key the worker booted with
+	// (Credentials.LangwatchKeyRole). The key lives in the worker's env from spawn,
+	// so a team or read-only turn must never reuse a worker holding a person's key.
+	LangwatchKeyRole string
+}
+
+// WithLangwatchKeyRole binds the signature to the role of the worker's LangWatch
+// key. Unlike the virtual key hash, an empty role is compared as is: a probe that
+// names no role misses rather than matching a worker of any role.
+func (s CredentialSignature) WithLangwatchKeyRole(role string) CredentialSignature {
+	s.LangwatchKeyRole = role
+	return s
 }
 
 // WithLLMVirtualKeyHash binds the signature to one gateway virtual key. The

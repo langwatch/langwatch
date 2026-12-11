@@ -10,6 +10,43 @@ Feature: Team and private Langy conversations
     Given team Langy is released for the organisation
     And an LLM Ops project with two team members and one member who is not on the team
 
+  Rule: A conversation records its scope and whether it is team or private
+
+    @unit
+    Scenario: A new conversation records the kind of project it belongs to
+      When a conversation is started in an LLM Ops project, a governance project or a personal project
+      Then each records its project's kind as its scope
+
+    @unit
+    Scenario: A team member's new team conversation is recorded as team
+      When a team member starts a new team conversation
+      Then it is recorded as a team conversation of the LLM Ops project
+
+    @unit
+    Scenario: A person who is not on the team asking for a team conversation gets a private one
+      When the member who is not on the team asks to start a team conversation
+      Then it is recorded as a private conversation
+
+    @unit
+    Scenario: A personal project's conversation is private even when team is asked for
+      Given a person in their personal project
+      When they ask to start a team conversation
+      Then it is recorded as a private conversation of their personal project
+
+    @unit
+    Scenario: While team Langy is off, a new conversation is private and records nothing new
+      Given team Langy is not released for the organisation
+      When a team member asks to start a team conversation
+      Then the conversation starts exactly as it did before team Langy
+      And it reads as private
+
+    @unit
+    Scenario: A conversation started before team Langy is private
+      Given a conversation whose start recorded no scope and no visibility
+      When its history is read
+      Then it is private
+      And its scope is decided by its project
+
   Rule: Langy opens on a team conversation
 
     @integration @unimplemented
@@ -71,12 +108,14 @@ Feature: Team and private Langy conversations
 
   Rule: Several people talk with Langy in one team conversation
 
+    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
     @integration @unimplemented
     Scenario: Every message shows who wrote it
       Given a team member asked Langy a question in a team conversation
       When the other team member opens the conversation
       Then they see the question with its author and Langy's answer
 
+    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
     @integration @unimplemented
     Scenario: A reply from a second member is answered for everyone
       Given two team members have the same team conversation open
@@ -84,6 +123,7 @@ Feature: Team and private Langy conversations
       Then both see the message with its author
       And both see Langy's answer as it streams
 
+    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
     @integration @unimplemented
     Scenario: A message sent while Langy is busy waits its turn
       Given Langy is answering a team member in a team conversation
@@ -112,39 +152,91 @@ Feature: Team and private Langy conversations
 
   Rule: A team member holds every permission the team key holds, asked live
 
-    @unit @unimplemented
+    @unit
     Scenario: A person with every permission of the team key is a team member
       Given a person whose role holds every permission the project's team key holds
       When their membership of the project's team is asked
       Then they are a team member
 
-    @unit @unimplemented
+    @unit
     Scenario: A custom role that lacks one permission of the team key is not a team member
       Given a person whose custom role holds every permission of the team key but one
       When their membership of the project's team is asked
       Then they are not a team member
       And they can still start private conversations
 
-    @unit @unimplemented
+    @unit
     Scenario: Membership is asked again on every read
       Given a team member who could read a team conversation
       When an administrator removes one of their permissions
       Then their next read of that conversation's messages is refused
 
-    @unit @unimplemented
+    @unit
     Scenario: A member who is not on the team cannot read a team conversation
       Given a team conversation in the project
       When the member who is not on the team asks for it by id
       Then the answer is the one a conversation that does not exist gets
 
-    @unit @unimplemented
+    @unit
     Scenario: A member who is not on the team cannot write in a team conversation
       Given a team conversation in the project
       When the member who is not on the team sends a message to it
       Then the answer is the one a conversation that does not exist gets
       And no turn starts
 
-    @integration @unimplemented
+    @unit
+    Scenario: The starter of a team conversation writes in it while still on the team
+      Given a team member who started a team conversation
+      When they send another message to it
+      Then the message is taken in that team conversation
+
+    @unit
+    Scenario: A membership check that fails refuses instead of answering
+      Given a team conversation in the project
+      When asking a person's membership fails
+      Then reading and writing in team conversations is refused for them
+
+    @unit
+    Scenario: An authz outage still lists a person's private conversations
+      Given a person with a private conversation and a team conversation in the project
+      When asking their membership fails while they list their conversations
+      Then their private conversation is listed
+      And no team conversation is listed
+
+    @unit
+    Scenario: An authz outage still starts a new private conversation
+      Given asking membership fails
+      When a person starts a new conversation, team or private asked for
+      Then the conversation starts, and it is private
+
+    @unit
+    Scenario: An authz outage refuses a turn in an existing team conversation
+      Given asking membership fails
+      When a team member sends a message in a team conversation
+      Then the message is refused and nothing lands in the team conversation
+
+    @unit
+    Scenario: A turn asks team membership once
+      When a team member sends a message in a team conversation
+      Then membership is asked once for the whole turn
+      And every check in that turn uses that one answer
+
+    @unit
+    Scenario: A team turn whose conversation can no longer be read is refused
+      Given a team member sends a message in a team conversation
+      When the conversation can no longer be read before or after the turn takes it
+      Then the message is refused
+      And nothing lands in the team conversation, not even as a private turn
+
+    @unit
+    Scenario: A resent message never lands in a conversation its turn did not decide for
+      Given a message whose first send stopped before it was accepted
+      When it is sent again from another conversation, or from none
+      Then it is refused when it is sent from another conversation that exists
+      And it is refused when its first send's conversation exists, archived or not
+      And a team conversation is never written without the sender's membership asked for it
+
+    @unit
     Scenario: Live updates of a team conversation reach team members only
       Given a team member and the member who is not on the team both have Langy open
       When Langy answers in a team conversation
@@ -160,7 +252,7 @@ Feature: Team and private Langy conversations
 
     # Proposed in ADR-232, decision 3 (a team conversation is never shared): waits for the product
     # owner's sign-off.
-    @integration @unimplemented @pending-signoff
+    @unit @unimplemented @pending-signoff
     Scenario: Sharing a team conversation is refused
       Given a team conversation in the project
       When a team member asks to mark it shared
@@ -194,7 +286,7 @@ Feature: Team and private Langy conversations
       When they start a private conversation and ask about the project
       Then Langy answers with their own access
 
-    @unit @unimplemented
+    @unit
     Scenario: A closed team conversation is read without its messages
       Given a former team member who wrote in a team conversation
       When they list their conversations
@@ -203,12 +295,31 @@ Feature: Team and private Langy conversations
 
   Rule: Team turns run on the project's key, private turns on the person's
 
-    @unit @unimplemented
+    @unit
     Scenario: A team turn runs on a key held to its project
       When a team member sends a message in a team conversation
       Then the turn runs on a key that may read and write in the project
       And the key reaches no other project
       And no person owns the key
+
+    @unit
+    Scenario: A team turn never runs on a worker started with a person's key
+      Given Langy's worker for a team conversation was started with a team member's own key
+      When a team member sends a message in that team conversation
+      Then the turn runs on a worker started with the project's team key
+
+    @unit
+    Scenario: A read-only turn never runs on a worker started with a writing key
+      Given Langy's worker for a conversation was started by a turn that may write
+      When a read-only turn such as a CI follow-up runs in that conversation
+      Then the turn runs on a worker started with the read-only key
+
+    @unit
+    Scenario: A read-only team turn keeps the read-only key
+      When a read-only turn runs in a team conversation
+      And it is a run's reply, an unattended run or a CI follow-up
+      Then the turn runs on the read-only key
+      And the team key, which can write, is never minted for it
 
     @unit @unimplemented
     Scenario: A team turn cannot reach another project
@@ -456,7 +567,7 @@ Feature: Team and private Langy conversations
       When they open Recent chats
       Then the conversations keep their date headings with no Team or Private group
 
-    @unit @unimplemented
+    @unit
     Scenario: An aggregate project has no team Langy
       Given an aggregate project
       When a team conversation is asked for in it
