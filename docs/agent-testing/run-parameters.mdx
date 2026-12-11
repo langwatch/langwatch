@@ -243,7 +243,7 @@ class Code:
             json={
                 "message": message,
                 "plan": params.plan,
-                "seed_fixtures": params.seed_fixtures,  # a real bool
+                "seed_test_data": params.seed_test_data,  # a real bool
             },
             timeout=30,
         )
@@ -306,7 +306,7 @@ curl -X POST "https://app.langwatch.ai/api/v1/test-suites/suite_abc123/run" \
     "parameters": {
       "plan": "enterprise",
       "region": "eu-central",
-      "seed_fixtures": true
+      "seed_test_data": true
     }
   }'
 ```
