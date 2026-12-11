@@ -254,6 +254,32 @@ describe("given a project whose studio engine needs a function", () => {
       ).toEqual({ ...desired, UNMANAGED: "keep-me" });
     });
 
+    it("drops a verify key the deployment no longer names, so old envelopes stop verifying", async () => {
+      const keyed = deployed({
+        Environment: {
+          Variables: {
+            ...desired,
+            LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY: "retired-key",
+            UNMANAGED: "keep-me",
+          },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: keyed },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: keyed },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({ ...desired, UNMANAGED: "keep-me" });
+    });
+
     it("drops the engine hop's shared secret a function carries out of band", async () => {
       const carrying = deployed({
         Environment: {

@@ -64,6 +64,7 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
+        slackApiBase: "https://slack.com/api",
         signUp: {
           mode: "open",
           allowedDomains: [],
@@ -75,6 +76,7 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
           companySeriesWindowHours: 48,
           companySeriesMinMatches: 2,
           runnerGate: true,
+          slackChannelId: undefined,
           restrictEmailAliases: false,
         },
         publicBaseUrl: undefined,

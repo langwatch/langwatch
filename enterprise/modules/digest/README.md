@@ -6,13 +6,13 @@ Weekly digest emails, on for each organization the release flag `release_weekly_
 
 ## At a glance
 
-|                |                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| Classification | enterprise (`modules/catalogue.json`)                                                            |
-| Subjects       | digest                                                                                           |
-| Halves         | [contract](contract) · [process](process/README.md)                                              |
-| Api token      | `DigestApi` = `moduleApi<DigestApi>()("digest")`, `contract/src/digest.api.ts:65` (9 operations) |
-| Installed by   | api, worker, tasks (process)                                                                     |
+|                |                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| Classification | enterprise (`modules/catalogue.json`)                                                             |
+| Subjects       | digest                                                                                            |
+| Halves         | [contract](contract) · [process](process/README.md)                                               |
+| Api token      | `DigestApi` = `moduleApi<DigestApi>()("digest")`, `contract/src/digest.api.ts:74` (10 operations) |
+| Installed by   | api, worker, tasks (process)                                                                      |
 
 ## What digest owns
 
@@ -25,7 +25,7 @@ Weekly digest emails, on for each organization the release flag `release_weekly_
 | Postgres table  | `DigestUserWeek`                                                                                    | `process/src/repositories/prisma/prisma.digest-user-week.repository.ts:24`    |
 | Stores required |                                                                                                     | `process/src/channels/http/http.digest.channels.ts:10`                        |
 | Stores required | prisma, redis                                                                                       | `process/src/repositories/live/live.digest.repositories.ts:11`                |
-| Secrets         | `unsubscribe` (NEXTAUTH_SECRET)                                                                     | `process/src/app/digest.app.ts:80`                                            |
+| Secrets         | `unsubscribe` (NEXTAUTH_SECRET)                                                                     | `process/src/app/digest.app.ts:81`                                            |
 | Config          | `publicBaseUrl` (BASE_HOST), `opsApiKey` (LANGWATCH_OPS_API_KEY), `ownerEmail` (DIGEST_OWNER_EMAIL) | `contract/src/digest.config.ts:12`                                            |
 
 Anything else digest needs belongs to another module and is reached through its `*Api`.
@@ -45,6 +45,6 @@ Anything else digest needs belongs to another module and is reached through its 
 
 ## Who depends on digest
 
-No module names digest as a peer.
+[staff-access](../../../modules/staff-access/README.md) (as a peer).
 
 <!-- readme:generated:end -->

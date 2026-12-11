@@ -1,0 +1,93 @@
+Feature: An online evaluation run records its result columns
+
+  Each run records, beside its verdict, why it ran (Origin: online, backfill or audit), the kind
+  of evaluator that judged it (Engine: llm_judge, decision, agent, code, query or specialised),
+  what the judge read (JudgedOn: text, audio or image), the reason code on a fail (Reason), the
+  conversation the trace belongs to (ConversationId) and what it cost in US dollars (CostUsd).
+  A project records them while release_online_evaluations_foundations is on. They are stored on
+  evaluation_runs and queryable on the LangWatchQL evaluations view. Trace views leave out audit
+  runs. A run that did not record a column reads it as null.
+
+  @unit
+  Scenario: A judged online run records its origin, engine, what it read, conversation and cost
+    Given a project with release_online_evaluations_foundations on
+    And a monitor on the LLM judge "langevals/llm_boolean"
+    And a trace in the conversation "thread-1"
+    When an evaluation runs and the judge charges 0.002 USD
+    Then the reported result records origin "online", engine "llm_judge" and judged on "text"
+    And it records conversation "thread-1" and a cost of 0.002 US dollars
+
+  @unit
+  Scenario: Each evaluator type records its engine
+    Given an evaluator type
+    Then an LLM judge records "llm_judge", a code evaluator "code" and a built-in check "specialised"
+    And a workflow or an SDK-reported evaluator records no engine
+
+  @unit
+  Scenario: A cost in another currency records no US dollar cost
+    Given a judge that charges 0.002 EUR
+    When the run's result columns are recorded
+    Then the run records no US dollar cost
+
+  @unit
+  Scenario: A run that never reached its evaluator records no judged on
+    Given a project with release_online_evaluations_foundations on
+    When a run is skipped, or the evaluator call fails
+    Then the reported result records origin "online" and the engine
+    And it records nothing for judged on and cost
+
+  @unit
+  Scenario: An evaluator that answers skipped records a skipped run with its result columns
+    Given a project with release_online_evaluations_foundations on
+    And a monitor on the built-in check "lingua/language_detection"
+    When the evaluator answers skipped because the text is too short
+    Then a reported result with status "skipped" is emitted with the evaluator's details
+    And it records origin "online" and engine "specialised"
+    And it records nothing for judged on and cost
+
+  @unit
+  Scenario: A trace the pipeline cannot evaluate records no run
+    Given a trace that has no thread_id and a thread-based monitor
+    When the pipeline scores the trace
+    Then the skip is marked as not evaluatable and the evaluator is not called
+    And no evaluation result event is emitted
+
+  @unit
+  Scenario: A project with the flag off records no result columns
+    Given a project with release_online_evaluations_foundations off
+    When an evaluation runs
+    Then the reported result carries none of the result columns
+
+  @unit
+  Scenario: A flag that cannot be read records no result columns and the run still reports
+    Given the feature flag read fails for the project
+    When an evaluation runs
+    Then the run reports its verdict
+    And it carries none of the result columns
+
+  @unit
+  Scenario: The run fold keeps the result columns of the terminal event
+    Given a reported or completed evaluation event carrying result columns
+    When the run is folded
+    Then the run state holds each result column
+    And an event written before the columns existed folds them as null
+
+  @integration
+  Scenario: The result columns are stored on the run and read back
+    Given a reported evaluation event with every result column set
+    When the run is folded and written to ClickHouse
+    Then the stored run reads back with each result column
+    And a run reported without them reads back with each as null
+
+  @integration
+  Scenario: Trace views leave out audit runs
+    Given a trace with an online run, an audit run and a run with no origin
+    When the trace list reads the trace's evaluation summaries
+    Then it shows the online run and the run with no origin
+    And it does not show the audit run
+
+  @unit
+  Scenario: The LangWatchQL evaluations view exposes the result columns
+    Given the LangWatchQL evaluations view
+    Then it exposes Origin, Engine, JudgedOn, Reason, ConversationId and CostUsd
+    And Reason needs output content access and CostUsd needs cost:view, as on every other view

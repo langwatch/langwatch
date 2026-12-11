@@ -426,6 +426,29 @@ describe("redactSecretsInText, beyond the known-vendor list", () => {
       expect(text).toBe("Authorization: Basic [SECRET]");
     });
   });
+
+  describe("given a typed password holding symbols that also mark templates", () => {
+    /** @scenario "A typed password keeps its symbols and is redacted whole" */
+    it("redacts a password that starts with $ and holds a lone >", () => {
+      const result = redact("Login for me \n\nPassword: $hjkvbn=Tr7>Plmqa3%@wxyz");
+      expect(result).toEqual({ text: "Login for me \n\nPassword: [SECRET]", redactedCount: 1 });
+    });
+
+    it("redacts a password holding a lone < or ]", () => {
+      expect(redact("pwd: Lp4<Rt7#Zk1Xq9mWv2").text).toBe("pwd: [SECRET]");
+      expect(redact("passphrase=Rt7]Zk1#Xq9mWv2Lp4").text).toBe("passphrase=[SECRET]");
+    });
+
+    it("keeps the brackets that close the code around the password", () => {
+      expect(redact("login(password=h9Kd2Lm4Nq7Pr1Ts5Vw8Xz3)").text).toBe(
+        "login(password=[SECRET])",
+      );
+      expect(redact("password=h9Kd2Lm4Nq7Pr1Ts5Vw8Xz3!(old)").text).toBe("password=[SECRET](old)");
+      expect(redact("<td>password=h9Kd2Lm4Nq7Pr1Ts5Vw8Xz3</td>").text).toBe(
+        "<td>password=[SECRET]</td>",
+      );
+    });
+  });
 });
 
 /**
@@ -468,6 +491,12 @@ describe("redactSecretsInText, given text that only looks like secrets", () => {
       "a hugging face style model id",
       "Qwen/Qwen3-VL-235B-A22B-Instruct-FP8-dottxt and Meta-Llama-4-Maverick-17B-128E-Instruct-FP8",
     ],
+    ["a password read from a call", "password = getPasswordFromVault()"],
+    ["a password placeholder in angle brackets", "password: <your-password-goes-here>"],
+    ["a braced env reference", "api_key: ${OPENAI_API_KEY_PRODUCTION}"],
+    ["a command substitution", "token=$(cat /run/secrets/api_token)"],
+    ["a command substitution with arguments", "password=$(getPasswordFromVault --project prod)"],
+    ["a template variable", "password: {{database_password_value}}"],
     ["semver bumps", "bumped langwatch from 1.2.1 to 2.6.0 and web to 3.9.0"],
     [
       "a subresource integrity hash",
@@ -667,6 +696,7 @@ describe("redactSecretsInText, given a payload the size of the scan budget", () 
       ["a long hyphen run", "a-".repeat(50_000)],
       ["a keyword followed by filler", `api_key: ${"a".repeat(100_000)}`],
       ["repeated keywords", "password=".repeat(20_000)],
+      ["a keyword followed by unclosed brackets", `password: ${"<(".repeat(50_000)}`],
       ["repeated open quotes", `${'api_key:"'.repeat(20_000)}x`],
       // Lowercase prose is the worst case for the connection-URL rule, whose
       // scheme is a run of letters. With the scheme leading the match every

@@ -197,7 +197,7 @@ function readsWith(tenancy: {
       input,
       organizationId: ACME.id,
       at: Temporal.Instant.fromEpochMilliseconds(NOW_MS),
-      call: { requestId: "staffreq_1", eventId: "staffevent_1" },
+      call: { requestId: "staffreq_1", approverUserId: "user_olivia", eventId: "staffevent_1" },
     });
 }
 

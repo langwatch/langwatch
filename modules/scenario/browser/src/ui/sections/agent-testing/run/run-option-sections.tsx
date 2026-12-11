@@ -1,16 +1,17 @@
 /**
  * The blocks the chips add beyond the note and the parameters: the simulation models,
- * and the repeat count.
+ * the repeat count, and the most runs in flight at once.
  * @see specs/features/agent-testing/run-dialog.feature
  */
 
 import { Box, Grid, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
-import { MAX_REPEAT_COUNT } from "@langwatch/suite-contract";
+import { MAX_PARALLEL_RUNS, MAX_REPEAT_COUNT } from "@langwatch/suite-contract";
 
 import {
   type JudgeTraceWaitInput,
   judgeTraceWaitErrorsOf,
 } from "../../../../model/judge-trace-wait.ts";
+import { MAX_PARALLEL_HELP, maxParallelError } from "../../../../model/max-parallel.ts";
 import {
   DIALOG_FIELD_STYLE,
   FieldLabel,
@@ -112,6 +113,59 @@ export function RepeatCountSection({
           onChange={(event) => onChange(Number(event.target.value))}
         />
         <Text color="fg.muted">times per scenario and target (max {MAX_REPEAT_COUNT})</Text>
+      </HStack>
+    </VStack>
+  );
+}
+
+/** The most runs in flight at once; empty runs every scenario at once. */
+export function RunMaxParallelSection({
+  maxParallel,
+  onChange,
+  onRemove,
+}: {
+  maxParallel: string;
+  onChange: (maxParallel: string) => void;
+  onRemove: () => void;
+}) {
+  const error = maxParallelError(maxParallel);
+  return (
+    <VStack align="stretch" gap={0} data-testid="run-dialog-max-parallel">
+      <FieldLabel>
+        Max parallel runs
+        <RemoveBlockButton label="Remove max parallel runs" onClick={onRemove} />
+      </FieldLabel>
+      <HStack
+        gap={2}
+        borderWidth="1px"
+        borderColor={error ? "red.fg" : "border"}
+        borderRadius="lg"
+        paddingX={3}
+        paddingY={2.5}
+        textStyle="bodySm"
+      >
+        <Input
+          {...DIALOG_FIELD_STYLE}
+          type="number"
+          width="72px"
+          paddingX={2}
+          textStyle="caption"
+          aria-label="Max parallel runs"
+          aria-describedby="run-dialog-max-parallel-help"
+          placeholder="No limit"
+          aria-invalid={error ? true : undefined}
+          min={1}
+          max={MAX_PARALLEL_RUNS}
+          value={maxParallel}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <Text
+          id="run-dialog-max-parallel-help"
+          color={error ? "red.fg" : "fg.muted"}
+          whiteSpace={error ? undefined : "nowrap"}
+        >
+          {error ?? MAX_PARALLEL_HELP}
+        </Text>
       </HStack>
     </VStack>
   );
