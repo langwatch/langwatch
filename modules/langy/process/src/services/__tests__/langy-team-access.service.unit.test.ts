@@ -14,6 +14,7 @@ import { LANGY_TEAM_KEY_PERMISSIONS } from "@langwatch/langy-contract";
 import { GroupNotFoundError, type OrganizationApi } from "@langwatch/organization-contract";
 import { AggregateProjectIsReadOnlyError, type ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 import { LangyTeamAccessService } from "../langy-team-access.service.ts";
@@ -72,6 +73,7 @@ function harness({
   released = true,
   grantedDirectly = [...held.keys()],
   groups = new Map(),
+  releaseTargets = [],
 }: {
   /** What each person holds at the project right now; read again on every ask. */
   held: Map<string, AuthzPermission[]>;
@@ -82,6 +84,8 @@ function harness({
   grantedDirectly?: string[];
   /** Each group granted a role, with its people; a group missing here was deleted. */
   groups?: Map<string, string[]>;
+  /** Every target the release flag was asked under, in order. */
+  releaseTargets?: unknown[];
 }) {
   const authz = createApiFixture<AuthzApi>({
     getScope: async () => ({
@@ -125,9 +129,17 @@ function harness({
       kind,
     }),
   });
-  const teamRelease = { isTeamReleased: async () => released };
+  const teamRelease = {
+    isTeamReleased: async (target: unknown) => {
+      releaseTargets.push(target);
+      return released;
+    },
+  };
+  const users = createApiFixture<Pick<UserApi, "findById">>({
+    findById: async ({ id }) => ({ id, email: `${id}@shop.test` }) as UserProfile,
+  });
 
-  return LangyTeamAccessService.create({ authz, projects, organizations, teamRelease });
+  return LangyTeamAccessService.create({ authz, projects, organizations, teamRelease, users });
 }
 
 describe("LangyTeamAccessService", () => {
@@ -196,6 +208,24 @@ describe("LangyTeamAccessService", () => {
       await expect(
         service.isTeamMember({ userId: "member-1", projectId: PROJECT_ID }),
       ).resolves.toBe(false);
+    });
+
+    it("asks the release by the person's id and email, under the project's organisation", async () => {
+      const releaseTargets: unknown[] = [];
+      const service = harness({
+        held: new Map([["member-1", roleHolding("member")]]),
+        releaseTargets,
+      });
+
+      await service.isTeamMember({ userId: "member-1", projectId: PROJECT_ID });
+
+      expect(releaseTargets).toEqual([
+        {
+          user: { id: "member-1", email: "member-1@shop.test" },
+          projectId: PROJECT_ID,
+          organizationId: ORGANIZATION_ID,
+        },
+      ]);
     });
 
     it("answers false while team Langy is not released", async () => {

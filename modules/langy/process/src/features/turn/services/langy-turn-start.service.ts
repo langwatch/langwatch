@@ -8,6 +8,7 @@ import {
   LangySessionKeyScopeError,
   LangyTurnInProgressError,
   extractLangyTextFromParts,
+  type LangyConversationVisibility,
 } from "@langwatch/langy-contract";
 import { trace } from "@opentelemetry/api";
 
@@ -56,19 +57,25 @@ export class LangyTurnStartService {
   ): Promise<{ conversationId: string; turnId: string }> {
     const runtime = this.requireRuntime();
     const request = this.prepareRequest(input);
-    const { speculativeConversation, credentials, resolvedModel, readOnly, newConversationScope } =
-      await LangyTurnBaseDependenciesService.create().resolve({
-        deps: this.deps,
-        projectId: input.projectId,
-        userId: request.userId,
-        session: input.session,
-        requestedConversationId: input.requestedConversationId,
-        ...(input.adoptConversationId ? { adoptConversationId: true } : {}),
-        ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
-        ...(input.unattended ? { unattended: true } : {}),
-        ...(input.ciFollowUp ? { ciFollowUpRepository: input.ciFollowUp.repositoryFullName } : {}),
-        ...(input.visibility ? { visibility: input.visibility } : {}),
-      });
+    const {
+      speculativeConversation,
+      credentials,
+      resolvedModel,
+      readOnly,
+      newConversationScope,
+      visibility,
+    } = await LangyTurnBaseDependenciesService.create().resolve({
+      deps: this.deps,
+      projectId: input.projectId,
+      userId: request.userId,
+      session: input.session,
+      requestedConversationId: input.requestedConversationId,
+      ...(input.adoptConversationId ? { adoptConversationId: true } : {}),
+      ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
+      ...(input.unattended ? { unattended: true } : {}),
+      ...(input.ciFollowUp ? { ciFollowUpRepository: input.ciFollowUp.repositoryFullName } : {}),
+      ...(input.visibility ? { visibility: input.visibility } : {}),
+    });
     const turnModel = this.requireTurnModel(input.modelOverride, resolvedModel);
     const admission = await this.claimAdmission({
       projectId: input.projectId,
@@ -96,6 +103,7 @@ export class LangyTurnStartService {
       claimed,
       readOnly,
       newConversationScope,
+      visibility,
     });
   }
 
@@ -259,6 +267,7 @@ export class LangyTurnStartService {
     claimed,
     readOnly,
     newConversationScope,
+    visibility,
   }: {
     input: StartConversationTurnInput;
     request: ReturnType<LangyTurnStartService["prepareRequest"]>;
@@ -268,6 +277,7 @@ export class LangyTurnStartService {
     claimed: ClaimedTurn;
     readOnly: boolean;
     newConversationScope: LangyNewConversationScope | undefined;
+    visibility: LangyConversationVisibility;
   }): Promise<{ conversationId: string; turnId: string }> {
     const attempt = LangyTurnAttemptService.create(
       {
@@ -315,6 +325,7 @@ export class LangyTurnStartService {
         turnModel,
         conversation: claimed.conversation,
         ...(newConversationScope ? { newConversationScope } : {}),
+        visibility,
         turnId: claimed.turnId,
         attempt,
       });

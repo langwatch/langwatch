@@ -50,8 +50,9 @@ export class LangyTurnBaseDependenciesService {
       conversationId: input.requestedConversationId,
       ...(input.adoptConversationId ? { adoptUnknownId: true } : {}),
     });
+    const current = await this.readCurrent(input, conversation);
     // Known before any credential is asked for, so a read-only turn never mints a GitHub token.
-    const readOnly = await this.isReadOnly(input, conversation);
+    const readOnly = this.isReadOnly(input, { conversation, current });
     const results = await this.read({ ...input, readOnly });
     const resolved = this.requireResolved(input.projectId, results);
     const newConversationScope = await this.newConversationScope({
@@ -60,8 +61,27 @@ export class LangyTurnBaseDependenciesService {
       conversation,
       organizationId: resolved.credentials.organizationId,
     });
+    // Decides the turn's key: a team turn runs on the project's, a private one on the person's.
+    const visibility = conversation.isNew
+      ? (newConversationScope?.visibility ?? LANGY_CONVERSATION_VISIBILITY.PRIVATE)
+      : (current?.visibility ?? LANGY_CONVERSATION_VISIBILITY.PRIVATE);
 
-    return this.enrich(input, { ...resolved, conversation, readOnly, newConversationScope });
+    return this.enrich(input, {
+      ...resolved,
+      conversation,
+      readOnly,
+      newConversationScope,
+      visibility,
+    });
+  }
+
+  /** The continued conversation as its writer sees it; null for a new one or one gone from view. */
+  private readCurrent(
+    { deps, projectId, userId }: Parameters<LangyTurnBaseDependenciesService["resolve"]>[0],
+    conversation: { id: string; isNew: boolean },
+  ) {
+    if (conversation.isNew) return Promise.resolve(null);
+    return deps.conversations.findByIdVisible({ id: conversation.id, projectId, userId });
   }
 
   /**
@@ -104,23 +124,21 @@ export class LangyTurnBaseDependenciesService {
    * conversation, whose history holds trace text nobody vetted. A conversation that can no
    * longer be read is treated as a run's.
    */
-  private async isReadOnly(
+  private isReadOnly(
     {
-      deps,
-      projectId,
-      userId,
       unattended,
       ciFollowUpRepository,
     }: Parameters<LangyTurnBaseDependenciesService["resolve"]>[0],
-    conversation: { id: string; isNew: boolean },
-  ): Promise<boolean> {
+    {
+      conversation,
+      current,
+    }: {
+      conversation: { id: string; isNew: boolean };
+      current: { origin: string } | null;
+    },
+  ): boolean {
     if (unattended || ciFollowUpRepository) return true;
     if (conversation.isNew) return false;
-    const current = await deps.conversations.findByIdVisible({
-      id: conversation.id,
-      projectId,
-      userId,
-    });
     return current === null || current.origin === LANGY_CONVERSATION_ORIGIN.RUN;
   }
 
@@ -199,6 +217,7 @@ export class LangyTurnBaseDependenciesService {
       conversation: { id: string; isNew: boolean };
       readOnly: boolean;
       newConversationScope: LangyNewConversationScope | undefined;
+      visibility: LangyConversationVisibility;
     },
   ) {
     const credentials = resolved.credentials;
@@ -230,6 +249,7 @@ export class LangyTurnBaseDependenciesService {
       resolvedModel: resolved.model?.modelId ?? null,
       readOnly: resolved.readOnly,
       newConversationScope: resolved.newConversationScope,
+      visibility: resolved.visibility,
     };
   }
 }

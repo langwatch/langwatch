@@ -197,7 +197,7 @@ export class LangyConversationReadService {
   }
 
   /** The release flag, then membership only where team Langy is released (ADR-232). */
-  private askTeam({
+  askTeam({
     projectId,
     userId,
   }: {
@@ -245,28 +245,6 @@ export class LangyConversationReadService {
   }): Promise<ConversationDetail | null> {
     const shown = await this.findVisibleToleratingDispatchLag({ id, projectId, userId });
     return shown ? toDetail({ ...shown, userId }) : null;
-  }
-
-  /**
-   * Whether the reader sees this conversation only as closed, read once without waiting out the
-   * dispatch window: a write path asks it of a conversation it already found.
-   */
-  async isClosedFor({
-    id,
-    projectId,
-    userId,
-  }: {
-    id: string;
-    projectId: string;
-    userId: string;
-  }): Promise<boolean> {
-    const shown = await this.findShown({
-      id,
-      projectId,
-      userId,
-      team: this.teamOnce({ projectId, userId }),
-    });
-    return shown?.access === LANGY_CONVERSATION_ACCESS.CLOSED;
   }
 
   /** Throws `LangyConversationNotFoundError` unless the reader may open the conversation. */

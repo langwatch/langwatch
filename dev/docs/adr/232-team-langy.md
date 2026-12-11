@@ -92,8 +92,9 @@
     conversations included) and a Private group. A personal project shows no Team group and no
     chooser.
 11. **Lite members get private Langy only.** Lite members, who hold no Langy permission today
-    (`modules/authz/contract/src/roles.ts`), may chat privately with Langy and never see team
-    conversations. Viewers stay as they are (assumed).
+    (`modules/authz/contract/src/roles.ts`), may chat privately with Langy and never read or join
+    team conversations. One they wrote in before becoming a lite member shows as closed, by title
+    only (decision 7). Viewers stay as they are (assumed).
 12. **Proposed: remove shared chats completely, no migration** (requested by a product owner,
     2026-12-11; awaiting final sign-off). The product owner reports that nobody uses today's
     shared chats, so they are not turned into team chats: the flag and the sharing it grants are removed, and a conversation that was
@@ -119,7 +120,8 @@ decision can widen a case once it is understood.
 One Langy per scope gives the team one memory of the project. It also means a team member reads
 what Langy learnt from conversations they did not take part in, which is the point of a team
 chat. Keeping private Langy apart, and looking up team chats live rather than copying them,
-stops a person who lost access from reading team content through their private chats.
+stops private Langy fetching team content for a person once their access ends. Answers already
+given in a private chat are open question 5.
 
 Removing shared chats without a migration is the simplest end state: one sharing model, no
 conversion rules, no chats that change audience under their owners. If the sign-off does not

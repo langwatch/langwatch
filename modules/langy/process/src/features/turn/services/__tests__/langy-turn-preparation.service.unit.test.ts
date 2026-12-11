@@ -1,6 +1,8 @@
 import {
   LANGY_CONVERSATION_STATUS,
   LangyAgentUnavailableError,
+  LangyCredentialResolutionError,
+  type LangyConversationVisibility,
   LangyModelNotAllowedError,
   LangyTurnInProgressError,
   langyWorkerCredentialsSchema,
@@ -129,6 +131,103 @@ describe("LangyTurnService.startConversationTurn", () => {
       expect(fixture.findByIdVisible).not.toHaveBeenCalled();
       expect(fixture.findPendingHandoff).not.toHaveBeenCalled();
       expect(fixture.dispatch).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+/**
+ * Spec: specs/langy/team-conversation.feature (ADR-232 decision 8)
+ */
+describe("LangyTurnService.startConversationTurn turn keys", () => {
+  function keyFixture({
+    visibility,
+    isTeamMember = true,
+  }: {
+    visibility: LangyConversationVisibility;
+    isTeamMember?: boolean;
+  }) {
+    const dispatch = vi.fn<LangyWorker["dispatch"]>(async () => "accepted");
+    const probe = vi.fn(async () => true);
+    const mint = vi.fn(async () => ({ token: "person-key", apiKeyId: "person-key-id" }));
+    const mintTeamTurnKey = vi.fn(async () => {
+      if (!isTeamMember) throw new LangyCredentialResolutionError("not on the team");
+      return { token: "team-key" };
+    });
+    const { deps } = makeFixture({
+      conversations: {
+        ensureConversation: vi.fn(async () => ({ id: "conversation-1", isNew: false })),
+        findByIdVisible: vi.fn(async () =>
+          conversationDetail({ status: LANGY_CONVERSATION_STATUS.IDLE, visibility }),
+        ),
+        findPendingHandoff: vi.fn(async () => null),
+        findRunToken: vi.fn(async () => "run-token"),
+        acceptTurn: vi.fn(async () => ({ turnId: "turn-1" })),
+        finalizeTurn: vi.fn(async () => ({ messageId: "message-1" })),
+      },
+      credentials: {
+        getOrProvision: vi.fn(async () => workerCredentials({ organizationId: "organization-1" })),
+        findEgressAllowlist: vi.fn(async () => null),
+        resolveMirrorTier: vi.fn(async () => "content" as const),
+        findModelsAllowed: vi.fn(async () => null),
+        mintTeamTurnKey,
+      },
+      worker: { probe, dispatch, cancel: vi.fn(async () => undefined), warm: vi.fn() },
+      sessionKeys: { mint, revoke: vi.fn(async () => undefined) },
+    });
+    const dispatchedKey = () => {
+      const dispatched = dispatch.mock.calls[0]?.[0];
+      return dispatched?.credentials as { langwatchApiKey?: string; langwatchApiKeyId?: string };
+    };
+
+    return { deps, dispatch, probe, mint, mintTeamTurnKey, dispatchedKey };
+  }
+
+  describe("when a team member sends a message in a team conversation", () => {
+    /** @scenario "A team turn runs on a key held to its project" */
+    it("runs on the project's team key, never borrowing a running worker's key", async () => {
+      const fixture = keyFixture({ visibility: "team" });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+
+      expect(fixture.mintTeamTurnKey).toHaveBeenCalledWith({
+        projectId: "project-1",
+        userId: "user-1",
+      });
+      expect(fixture.mint).not.toHaveBeenCalled();
+      expect(fixture.probe).not.toHaveBeenCalled();
+      expect(fixture.dispatchedKey().langwatchApiKey).toBe("team-key");
+      expect(fixture.dispatchedKey()).not.toHaveProperty("langwatchApiKeyId");
+    });
+  });
+
+  describe("when someone off the team sends a message in a team conversation", () => {
+    it("refuses the turn before anything is dispatched", async () => {
+      const fixture = keyFixture({ visibility: "team", isTeamMember: false });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(input),
+      ).rejects.toBeInstanceOf(LangyCredentialResolutionError);
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+      expect(fixture.mint).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a team member sends a message in a private conversation", () => {
+    /** @scenario "A private turn runs on the person's own access" */
+    it("runs on the person's own session key and never asks for the team key", async () => {
+      const fixture = keyFixture({ visibility: "private" });
+      fixture.probe.mockResolvedValue(false);
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+
+      expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.mint).toHaveBeenCalledWith(
+        expect.objectContaining({ session: input.session, projectId: "project-1" }),
+      );
+      expect(fixture.dispatchedKey()).toMatchObject({
+        langwatchApiKey: "person-key",
+        langwatchApiKeyId: "person-key-id",
+      });
     });
   });
 });

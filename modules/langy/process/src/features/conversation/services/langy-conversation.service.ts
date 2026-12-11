@@ -118,7 +118,7 @@ export class LangyConversationService {
       runtime,
       getById: (input) => this.getById(input),
       findByIdVisible: (input) => this.findByIdVisible(input),
-      isClosedFor: (input) => this.reads.isClosedFor(input),
+      askTeam: (input) => this.reads.askTeam(input),
     });
   }
 

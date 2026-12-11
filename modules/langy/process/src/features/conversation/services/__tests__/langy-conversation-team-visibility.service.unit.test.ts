@@ -84,14 +84,12 @@ async function setup({ released = true }: { released?: boolean } = {}) {
   const asked: string[] = [];
   const releaseAsks: string[] = [];
   const teamGate = LangyTeamReadGateService.create({
-    release: {
-      isTeamReleased: async ({ user, organizationId }) => {
-        releaseAsks.push(`${user.id}@${organizationId}`);
+    projects: { getOrganizationId: async () => "organization_1" },
+    team: {
+      isTeamReleasedFor: async ({ userId, organizationId }) => {
+        releaseAsks.push(`${userId}@${organizationId}`);
         return released;
       },
-    },
-    projects: { getOrganizationId: async () => "organization_1" },
-    members: {
       isTeamMember: async ({ userId }) => {
         asked.push(userId);
         return team.has(userId);
@@ -220,13 +218,30 @@ describe("given a team conversation in the project", () => {
 
   describe("when the member who is not on the team sends a message to it", () => {
     /** @scenario "A member who is not on the team cannot write in a team conversation" */
-    it("refuses the message before any turn is admitted", async () => {
+    it("asks their membership and refuses as for a missing conversation, before any turn", async () => {
+      const { conversations, asked } = await setup();
+      const send = (conversationId: string) =>
+        conversations.ensureConversation({
+          projectId: PROJECT_ID,
+          userId: OUTSIDER,
+          conversationId,
+        });
+
+      // The not-found a read of a missing id gets: same code, nothing but the id it was asked.
+      await expect(send(TEAM_CONVERSATION)).rejects.toMatchObject({
+        ...NOT_FOUND,
+        meta: { conversationId: TEAM_CONVERSATION },
+      });
+      expect(asked).toEqual([OUTSIDER]);
+    });
+
+    it("still refuses a team member who did not start it, until teammates can post", async () => {
       const { conversations } = await setup();
 
       await expect(
         conversations.ensureConversation({
           projectId: PROJECT_ID,
-          userId: OUTSIDER,
+          userId: TEAMMATE,
           conversationId: TEAM_CONVERSATION,
         }),
       ).rejects.toMatchObject({ code: "langy_conversation_not_owned" });
@@ -359,6 +374,19 @@ describe("given a team conversation and the starter's own private ones", () => {
     });
   });
 
+  describe("when the starter archives one conversation", () => {
+    it("refuses the team conversation and archives a private one", async () => {
+      const { conversations, commands } = await setup();
+
+      await expect(conversations.deleteById(readBy(STARTER))).resolves.toBe(false);
+      await expect(conversations.deleteById(readBy(STARTER, STARTER_PRIVATE))).resolves.toBe(true);
+
+      expect(commands.archiveConversation.mock.calls.map(([call]) => call.conversationId)).toEqual([
+        STARTER_PRIVATE,
+      ]);
+    });
+  });
+
   describe("when a team member forks the team conversation", () => {
     it("refuses it and copies nothing", async () => {
       const { conversations, commands } = await setup();
@@ -384,6 +412,19 @@ describe("given a team conversation and the starter's own private ones", () => {
   });
 
   describe("when team Langy is not released for the organisation", () => {
+    it("refuses the starter's message to their team conversation, failing closed", async () => {
+      const { conversations, asked } = await setup({ released: false });
+
+      await expect(
+        conversations.ensureConversation({
+          projectId: PROJECT_ID,
+          userId: STARTER,
+          conversationId: TEAM_CONVERSATION,
+        }),
+      ).rejects.toMatchObject(NOT_FOUND);
+      expect(asked).toEqual([]);
+    });
+
     it("never asks membership and reads every team row as absent", async () => {
       const { conversations, messages, asked, releaseAsks } = await setup({ released: false });
 

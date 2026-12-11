@@ -1,6 +1,5 @@
 import { AggregateProjectIsReadOnlyError, type ProjectApi } from "@langwatch/project-contract";
 
-import type { LangyAccessService } from "./langy-access.service.ts";
 import type { LangyTeamAccessService } from "./langy-team-access.service.ts";
 
 /** What one read learns about the reader and the project's team (ADR-232). */
@@ -14,13 +13,12 @@ export const LANGY_TEAM_READ = {
 export type LangyTeamReadAnswer = (typeof LANGY_TEAM_READ)[keyof typeof LANGY_TEAM_READ];
 
 type LangyTeamReadGateOptions = {
-  release: Pick<LangyAccessService, "isTeamReleased">;
   projects: Pick<ProjectApi, "getOrganizationId">;
-  members: Pick<LangyTeamAccessService, "isTeamMember">;
+  team: Pick<LangyTeamAccessService, "isTeamReleasedFor" | "isTeamMember">;
 };
 
 /**
- * The live team question every read path asks: the release flag under the project's
+ * The live team question every read and write path asks: the release flag under the project's
  * organisation first, and membership only where team Langy is released (ADR-232 decision 6).
  */
 export class LangyTeamReadGateService {
@@ -38,15 +36,11 @@ export class LangyTeamReadGateService {
     userId: string;
   }): Promise<LangyTeamReadAnswer> {
     const organizationId = await this.deps.projects.getOrganizationId(projectId);
-    const released = await this.deps.release.isTeamReleased({
-      user: { id: userId },
-      projectId,
-      organizationId,
-    });
+    const released = await this.deps.team.isTeamReleasedFor({ userId, projectId, organizationId });
     if (!released) return LANGY_TEAM_READ.NO_TEAM;
 
     try {
-      const isMember = await this.deps.members.isTeamMember({ userId, projectId });
+      const isMember = await this.deps.team.isTeamMember({ userId, projectId });
       return isMember ? LANGY_TEAM_READ.MEMBER : LANGY_TEAM_READ.NOT_MEMBER;
     } catch (error) {
       if (AggregateProjectIsReadOnlyError.is(error)) return LANGY_TEAM_READ.NO_TEAM;

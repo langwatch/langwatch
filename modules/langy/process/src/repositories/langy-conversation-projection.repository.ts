@@ -42,6 +42,18 @@ export interface LangyConversationResumeState {
   runToken: string | null;
 }
 
+/**
+ * Who holds a conversation. A team one says so, since only its team may write in it, asked live
+ * by the caller (ADR-232); archived and missing say nothing about who held it.
+ */
+export type LangyConversationOwnership =
+  | "owned"
+  | "other"
+  | "owned_team"
+  | "other_team"
+  | "archived"
+  | "missing";
+
 /** Stable keyset cursor for the recent-conversations ordering. */
 export interface LangyConversationListCursor {
   lastActivityAtMs: number | null;
@@ -94,7 +106,7 @@ export abstract class LangyConversationRepository {
     id: string;
     projectId: string;
     userId: string;
-  }): Promise<"owned" | "other" | "archived" | "missing">;
+  }): Promise<LangyConversationOwnership>;
 
   /** Own and shared conversations, and with `includeTeam` the team ones, newest first. */
   abstract findAllForUser(params: {

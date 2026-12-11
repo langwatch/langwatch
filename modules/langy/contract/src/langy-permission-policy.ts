@@ -370,7 +370,17 @@ export function classifyForLangy(permission: string): LangyPermissionVerdict {
  * permissions inside Langy's policy, so a Member or an Admin is on the team and a Viewer is not.
  */
 export const LANGY_TEAM_KEY_PERMISSIONS: readonly AuthzPermission[] = Object.freeze(
-  langyCandidatePermissions().filter((permission) =>
-    builtinRolePermissions("member").has(permission),
+  nonEmptyTeamKey(
+    langyCandidatePermissions().filter((permission) =>
+      builtinRolePermissions("member").has(permission),
+    ),
   ),
 );
+
+/** Membership holds every permission of the set: an empty one would put everyone on every team. */
+function nonEmptyTeamKey(permissions: AuthzPermission[]): AuthzPermission[] {
+  if (permissions.length === 0) {
+    throw new Error("Langy's team key holds no permission; refusing to treat everyone as a member");
+  }
+  return permissions;
+}

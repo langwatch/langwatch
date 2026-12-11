@@ -7,6 +7,7 @@ import {
   isAggregateProjectKind,
   type ProjectApi,
 } from "@langwatch/project-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
 import type { LangyAccessService } from "./langy-access.service.ts";
 
@@ -26,6 +27,8 @@ type LangyTeamAccessServiceOptions = {
   /** Who is in a group the organization grants a role to: authz knows the grant, not the people. */
   organizations: Pick<OrganizationApi, "getGroupWithScopeNames">;
   teamRelease: Pick<LangyAccessService, "isTeamReleased">;
+  /** The person's email, so the release is targeted as the turn path targets it. */
+  users: Pick<UserApi, "findById">;
 };
 
 /**
@@ -51,6 +54,27 @@ export class LangyTeamAccessService {
     if (!scope) return false;
 
     return this.holdsTeamKey({ userId, scope });
+  }
+
+  /**
+   * Whether team Langy is released for this person under the project's organisation, targeted by
+   * id and email as the turn path's session targets it, so every path answers alike.
+   */
+  async isTeamReleasedFor({
+    userId,
+    projectId,
+    organizationId,
+  }: {
+    userId: string;
+    projectId: string;
+    organizationId: string;
+  }): Promise<boolean> {
+    const profile = await this.deps.users.findById({ id: userId });
+    return this.deps.teamRelease.isTeamReleased({
+      user: { id: userId, email: profile?.email ?? null },
+      projectId,
+      organizationId,
+    });
   }
 
   /** The project's team, for the Team marker's faces; empty unless `userId` is on it. */
@@ -142,8 +166,8 @@ export class LangyTeamAccessService {
     });
     if (scope?.type !== "project") return null;
 
-    const released = await this.deps.teamRelease.isTeamReleased({
-      user: { id: userId },
+    const released = await this.isTeamReleasedFor({
+      userId,
       projectId,
       organizationId: scope.organizationId,
     });

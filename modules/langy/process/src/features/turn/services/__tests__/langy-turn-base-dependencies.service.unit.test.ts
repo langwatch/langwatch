@@ -170,6 +170,14 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
         acceptTurn,
         finalizeTurn: vi.fn(async () => ({ messageId: "message-1" })),
       },
+      credentials: {
+        getOrProvision: vi.fn(async () => workerCredentials({ organizationId: "organization-1" })),
+        findEgressAllowlist: vi.fn(async () => null),
+        resolveMirrorTier: vi.fn(async () => "content" as const),
+        findModelsAllowed: vi.fn(async () => null),
+        // A turn that records a team conversation runs on the team key (ADR-232 decision 8).
+        mintTeamTurnKey: vi.fn(async () => ({ token: "team-key" })),
+      },
       teamRelease: { isTeamReleased },
       teamMembers: { isTeamMember },
       ...over,
