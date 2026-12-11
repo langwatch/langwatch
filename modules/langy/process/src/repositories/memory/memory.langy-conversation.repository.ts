@@ -11,6 +11,7 @@ import type { LangyTurnFactRow, LangyTurnOutcomeRow } from "../../rules/langy-tu
 import {
   LangyConversationRepository,
   type LangyConversationListCursor,
+  type LangyConversationOwnership,
   type LangyConversationResumeState,
   type LangyConversationRow,
 } from "../langy-conversation-projection.repository.ts";
@@ -219,11 +220,13 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
     id: string;
     projectId: string;
     userId: string;
-  }): Promise<"owned" | "other" | "archived" | "missing"> {
+  }): Promise<LangyConversationOwnership> {
     const projection = this.find(params.projectId, params.id);
     if (!projection) return "missing";
     if (projection.state.ArchivedAt !== null) return "archived";
-    return projection.state.UserId === params.userId ? "owned" : "other";
+    const isTeam = projection.state.Visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+    if (projection.state.UserId === params.userId) return isTeam ? "owned_team" : "owned";
+    return isTeam ? "other_team" : "other";
   }
 
   async findAllForUser(params: {

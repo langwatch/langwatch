@@ -626,6 +626,7 @@ export class LangyModule implements LangyApiContract {
       projects: dependencies.projects,
       organizations: dependencies.organizations,
       teamRelease,
+      users: dependencies.users,
     });
     return {
       turns: {
@@ -666,9 +667,8 @@ export class LangyModule implements LangyApiContract {
       feedbackPrompts: repositories.feedbackPrompts,
       // Reads ask the release first and membership only where it is on (ADR-232).
       teamGate: LangyTeamReadGateService.create({
-        release: teamRelease,
         projects: dependencies.projects,
-        members: teamAccess,
+        team: teamAccess,
       }),
       openRelay: LangyModule.#relayOpener({
         repositories,

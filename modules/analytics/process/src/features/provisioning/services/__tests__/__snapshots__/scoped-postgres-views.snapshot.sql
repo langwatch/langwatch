@@ -2378,6 +2378,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
@@ -2402,6 +2403,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
@@ -2447,7 +2449,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."LangyConversationProjection" AS "m"
-WHERE ("m"."isShared" = true)
+WHERE ("m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team')
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
@@ -2482,7 +2484,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."LangyConversationProjection" AS "m"
-WHERE ("m"."isShared" = true)
+WHERE ("m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team')
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_langy_conversation_projections" TO "lwql_scoped_reader";
@@ -2523,6 +2525,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
@@ -2554,6 +2557,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
@@ -2588,6 +2592,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
@@ -2612,6 +2617,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
@@ -2646,6 +2652,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
@@ -2670,6 +2677,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN

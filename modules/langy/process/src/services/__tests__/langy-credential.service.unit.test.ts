@@ -10,7 +10,6 @@ import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   LANGY_TEAM_KEY_PERMISSIONS,
   LangyCredentialResolutionError,
-  type LangyConversationVisibility,
   type LangyServerConfig,
 } from "@langwatch/langy-contract";
 import type { SecretApi } from "@langwatch/secret-contract";
@@ -90,26 +89,21 @@ function keysFor({ isTeamMember }: { isTeamMember: boolean }) {
     },
   });
   const session = { user: { id: "user_1" } };
-  const provision = (visibility?: LangyConversationVisibility) =>
-    service.getOrProvision({
-      projectId: "project_1",
-      session,
-      ...(visibility ? { visibility } : {}),
-    });
+  const provision = () => service.getOrProvision({ projectId: "project_1", session });
+  const mintTeamKey = () =>
+    service.mintTeamTurnKey({ projectId: "project_1", userId: session.user.id });
 
-  return { provision, session, mintRunKey, mint, isMember };
+  return { provision, mintTeamKey, session, mintRunKey, mint, isMember };
 }
 
 describe("LangyCredentialService", () => {
-  describe("when a team member's turn runs in a team conversation", () => {
-    /** @scenario "A team turn runs on a key held to its project" */
-    it("runs on a key nobody owns, held to the project, that reads and writes there", async () => {
-      const { provision, mintRunKey, mint } = keysFor({ isTeamMember: true });
+  describe("when a team member's team turn asks for its key", () => {
+    it("mints a key nobody owns, held to the project, that reads and writes there", async () => {
+      const { mintTeamKey, mintRunKey, mint, isMember } = keysFor({ isTeamMember: true });
 
-      const credentials = await provision("team");
+      await expect(mintTeamKey()).resolves.toEqual({ token: "team-key" });
 
-      expect(credentials.langwatchApiKey).toBe("team-key");
-      expect(credentials).not.toHaveProperty("langwatchApiKeyId");
+      expect(isMember).toHaveBeenCalledWith({ userId: "user_1", projectId: "project_1" });
       expect(mintRunKey).toHaveBeenCalledWith({
         userId: null,
         projectId: "project_1",
@@ -123,16 +117,14 @@ describe("LangyCredentialService", () => {
     });
   });
 
-  describe("when a turn runs in a private conversation", () => {
-    /** @scenario "A private turn runs on the person's own access" */
-    it("runs on the person's own session key and never asks for the team key", async () => {
+  describe("when a private turn's credentials mint their own key", () => {
+    it("mints the person's own session key and never asks for the team key", async () => {
       const { provision, session, mintRunKey, mint, isMember } = keysFor({ isTeamMember: true });
 
-      await expect(provision("private")).resolves.toMatchObject({
+      await expect(provision()).resolves.toMatchObject({
         langwatchApiKey: "person-key",
         langwatchApiKeyId: "person-key-id",
       });
-      await expect(provision()).resolves.toMatchObject({ langwatchApiKey: "person-key" });
       expect(mint).toHaveBeenCalledWith({
         session,
         projectId: "project_1",
@@ -146,11 +138,11 @@ describe("LangyCredentialService", () => {
   describe("when a person who is not on the team asks for a team turn", () => {
     /** @scenario "A custom role that lacks one permission of the team key is not a team member" */
     it("refuses the team key, and still provisions their private turn", async () => {
-      const { provision, mintRunKey } = keysFor({ isTeamMember: false });
+      const { provision, mintTeamKey, mintRunKey } = keysFor({ isTeamMember: false });
 
-      await expect(provision("team")).rejects.toBeInstanceOf(LangyCredentialResolutionError);
+      await expect(mintTeamKey()).rejects.toBeInstanceOf(LangyCredentialResolutionError);
       expect(mintRunKey).not.toHaveBeenCalled();
-      await expect(provision("private")).resolves.toMatchObject({ langwatchApiKey: "person-key" });
+      await expect(provision()).resolves.toMatchObject({ langwatchApiKey: "person-key" });
     });
   });
 

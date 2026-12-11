@@ -1953,6 +1953,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
@@ -1976,6 +1977,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 END
 $lwql$;
@@ -2013,7 +2015,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."LangyConversationProjection" AS "m"
-WHERE ("m"."isShared" = true);
+WHERE ("m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team');
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "public"."lwql_langy_conversation_projections";
@@ -2047,7 +2049,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."LangyConversationProjection" AS "m"
-WHERE ("m"."isShared" = true);
+WHERE ("m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team');
 END
 $lwql$;
 
@@ -2080,6 +2082,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
@@ -2110,6 +2113,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 END
 $lwql$;
@@ -2136,6 +2140,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
@@ -2159,6 +2164,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 END
 $lwql$;
@@ -2185,6 +2191,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
@@ -2208,6 +2215,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 END
 $lwql$;

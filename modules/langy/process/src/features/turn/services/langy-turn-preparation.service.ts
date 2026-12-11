@@ -1,6 +1,8 @@
 import {
   type LangyAttachmentRef,
   LANGY_CONVERSATION_STATUS,
+  LANGY_CONVERSATION_VISIBILITY,
+  type LangyConversationVisibility,
   LangyAgentUnavailableError,
   LangyModelNotAllowedError,
   LangyTurnInProgressError,
@@ -42,6 +44,10 @@ const LANGY_TURN_SHARED = LangyTurnSharedService.create();
 const logger = createLogger("langwatch:langy:turn-start");
 
 type PrepareArgs = Parameters<LangyTurnPreparationService["prepareAndDispatch"]>[0];
+
+function isTeamTurn(args: Pick<PrepareArgs, "visibility">): boolean {
+  return args.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+}
 
 export class LangyTurnPreparationService {
   private readonly override: LangyTurnOverrideService;
@@ -89,6 +95,10 @@ export class LangyTurnPreparationService {
     conversation: { id: string; isNew: boolean };
     /** What a new conversation records about its scope; absent, it records nothing new. */
     newConversationScope?: LangyNewConversationScope;
+    /**
+     * A team turn runs on the project's key, a private one on the person's (ADR-232 decision 8).
+     */
+    visibility: LangyConversationVisibility;
     turnId: string;
     attempt: LangyTurnAttemptService;
   }): Promise<{ conversationId: string; turnId: string }> {
@@ -105,7 +115,7 @@ export class LangyTurnPreparationService {
       projectId: args.projectId,
       organizationId: args.credentials.organizationId,
     });
-    const needsOwnKey = Boolean(args.credentials.githubToken) || args.readOnly;
+    const needsOwnKey = Boolean(args.credentials.githubToken) || args.readOnly || isTeamTurn(args);
     const earlyWorkerProbe = needsOwnKey ? null : this.probeWorker(args, disabledSkillsPromise);
     const read = await this.readPreparation(args, mintedRunToken);
     const results = await this.settleEndedTurnFold(args, read);
@@ -258,8 +268,18 @@ export class LangyTurnPreparationService {
   }
 
   private async ensureWorkerAccess(args: PrepareArgs, probeWorker: () => Promise<boolean>) {
-    // A read-only turn never borrows a running worker's key, which may hold writes.
-    if (!args.readOnly && (await probeWorker())) return;
+    // A read-only or team turn never borrows a running worker's key, which may be a person's.
+    if (!args.readOnly && !isTeamTurn(args) && (await probeWorker())) return;
+    if (isTeamTurn(args)) {
+      // Rides in the handoff, so a redelivery never recovers a person's key for this turn.
+      const minted = await this.deps.credentials.mintTeamTurnKey({
+        projectId: args.projectId,
+        userId: args.userId,
+      });
+      args.credentials.langwatchApiKey = minted.token;
+      delete args.credentials.langwatchApiKeyId;
+      return;
+    }
 
     const minted = await this.deps.sessionKeys.mint({
       session: args.session,

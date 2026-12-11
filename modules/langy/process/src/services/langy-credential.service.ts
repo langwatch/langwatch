@@ -3,7 +3,6 @@ import {
   LANGY_TEAM_KEY_PERMISSIONS,
   LangyCredentialResolutionError,
   langyEgressAllowlistSchema,
-  type LangyConversationVisibility,
   type LangyCredentialSession,
   type LangyMirrorTier,
   type LangyWorkerCredentials,
@@ -86,7 +85,6 @@ export class LangyCredentialService {
     mintSessionKey = true,
     mintGithubToken = true,
     repositoryFullName,
-    visibility = "private",
   }: {
     projectId: string;
     session: LangyCredentialSession;
@@ -94,11 +92,6 @@ export class LangyCredentialService {
     /** False for an unattended turn, which may read LangWatch and reach nothing else. */
     mintGithubToken?: boolean;
     repositoryFullName?: string;
-    /**
-     * A team turn runs on the scope's key, a private one on the person's (ADR-232 decision 8).
-     * Absent means `private`: today's callers keep the person's own access.
-     */
-    visibility?: LangyConversationVisibility;
   }): Promise<LangyWorkerCredentials> {
     const project = await this.deps.repository.getProject(projectId);
 
@@ -113,12 +106,7 @@ export class LangyCredentialService {
     }
 
     const sessionKey = mintSessionKey
-      ? await this.mintTurnKey({
-          projectId,
-          organizationId: project.organizationId,
-          session,
-          visibility,
-        })
+      ? await this.mintSessionKey({ projectId, organizationId: project.organizationId, session })
       : null;
 
     const llmVirtualKey = await this.deps.virtualKeys.provision({
@@ -181,28 +169,12 @@ export class LangyCredentialService {
     }
   }
 
-  private mintTurnKey({
-    projectId,
-    organizationId,
-    session,
-    visibility,
-  }: {
-    projectId: string;
-    organizationId: string;
-    session: LangyCredentialSession;
-    visibility: LangyConversationVisibility;
-  }): Promise<{ token: string; apiKeyId?: string }> {
-    if (visibility === "team") return this.mintTeamKey({ projectId, userId: session.user.id });
-
-    return this.mintSessionKey({ projectId, organizationId, session });
-  }
-
   /**
    * A team turn's key: no person owns it, and it reads and writes in its project and nowhere else
-   * (ADR-232 decision 8). Asked only by a team member, checked here so no caller can widen a
-   * person's access by calling a turn a team turn.
+   * (ADR-232 decision 8). Membership is asked live here, so no caller can widen a person's access
+   * by calling a turn a team turn. It expires on its own, so it carries no id to revoke.
    */
-  private async mintTeamKey({
+  async mintTeamTurnKey({
     projectId,
     userId,
   }: {
@@ -228,7 +200,7 @@ export class LangyCredentialService {
       this.deps.errors?.report(error, {
         projectId,
         userId,
-        context: "mintRunKey:LangyCredentialService.getOrProvision",
+        context: "mintRunKey:LangyCredentialService.mintTeamTurnKey",
       });
 
       throw new LangyCredentialResolutionError(

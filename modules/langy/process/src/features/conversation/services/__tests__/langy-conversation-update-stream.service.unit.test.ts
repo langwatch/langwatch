@@ -33,9 +33,9 @@ function setup({ released = true }: { released?: boolean } = {}) {
   const asked: string[] = [];
   const service = LangyConversationUpdateStreamService.create({
     teamGate: LangyTeamReadGateService.create({
-      release: { isTeamReleased: async () => released },
       projects: { getOrganizationId: async () => "organization_1" },
-      members: {
+      team: {
+        isTeamReleasedFor: async () => released,
         isTeamMember: async ({ userId }) => {
           asked.push(userId);
           return team.has(userId);

@@ -12,6 +12,7 @@ import type { LangyTurnFactRow, LangyTurnOutcomeRow } from "../../rules/langy-tu
 import { LangyConversationRepository } from "../langy-conversation-projection.repository.ts";
 import type {
   LangyConversationListCursor,
+  LangyConversationOwnership,
   LangyConversationResumeState,
   LangyConversationRow,
 } from "../langy-conversation-projection.repository.ts";
@@ -291,7 +292,7 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     id: string;
     projectId: string;
     userId: string;
-  }): Promise<"owned" | "other" | "archived" | "missing"> {
+  }): Promise<LangyConversationOwnership> {
     const row = await this.prisma.langyConversationProjection.findUnique({
       // The compound key identifies the row to Prisma, while the explicit
       // tenant predicate is what the tenancy middleware can verify before the
@@ -301,7 +302,7 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
         projectId,
         projectId_ConversationId: { projectId, ConversationId },
       },
-      select: { UserId: true, ArchivedAt: true },
+      select: { UserId: true, ArchivedAt: true, Visibility: true },
     });
     if (!row) return "missing";
     // Archived is its own answer, not "missing": most callers treat the two
@@ -309,7 +310,9 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     // ADOPTION must refuse an archived collision rather than silently append
     // to a closed aggregate — see `ensureConversation`.
     if (row.ArchivedAt !== null) return "archived";
-    return row.UserId === userId ? "owned" : "other";
+    const isTeam = row.Visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+    if (row.UserId === userId) return isTeam ? "owned_team" : "owned";
+    return isTeam ? "other_team" : "other";
   }
 
   async findAllForUser({

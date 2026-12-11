@@ -187,7 +187,7 @@ Feature: Team and private Langy conversations
       Then the team member sees the answer live
       And the member who is not on the team receives nothing about it
 
-    @integration @unimplemented
+    @integration
     Scenario: Analytics queries never return a team conversation
       Given team conversations and a shared conversation in the project
       When a member queries Langy conversations in analytics

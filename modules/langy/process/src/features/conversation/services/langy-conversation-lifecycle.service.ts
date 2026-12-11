@@ -20,6 +20,10 @@ import {
   type ConversationDetail,
 } from "../../../rules/langy-conversation-shape.rules.ts";
 import { mintRunToken } from "../../../rules/langy-frame-auth.rules.ts";
+import {
+  LANGY_TEAM_READ,
+  type LangyTeamReadAnswer,
+} from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyConversationRuntime } from "./langy-conversation.service.ts";
 
 /**
@@ -42,8 +46,8 @@ type LangyConversationLifecycleOptions = {
     projectId: string;
     userId: string;
   }) => Promise<ConversationDetail | null>;
-  /** Whether the reader sees the conversation only as closed, asking membership live. */
-  isClosedFor: (input: { id: string; projectId: string; userId: string }) => Promise<boolean>;
+  /** The release, then live membership: only a team member writes in a team conversation. */
+  askTeam: (input: { projectId: string; userId: string }) => Promise<LangyTeamReadAnswer>;
 };
 
 export class LangyConversationLifecycleService {
@@ -80,14 +84,19 @@ export class LangyConversationLifecycleService {
       userId,
     });
     if (ownership === "owned") {
-      // A team conversation its starter left takes nothing new from them (ADR-232 decision 7).
-      if (await this.deps.isClosedFor({ id: conversationId, projectId, userId })) {
-        throw new LangyConversationNotFoundError(conversationId);
-      }
       return { id: conversationId, isNew: false };
     }
 
-    if (ownership === "other") {
+    if (ownership === "owned_team" || ownership === "other_team") {
+      // Fails closed: anyone but a team member, its starter included once they leave or the
+      // release is off, gets a missing conversation's answer, so the id confirms nothing.
+      if ((await this.deps.askTeam({ projectId, userId })) !== LANGY_TEAM_READ.MEMBER) {
+        throw new LangyConversationNotFoundError(conversationId);
+      }
+      if (ownership === "owned_team") return { id: conversationId, isNew: false };
+    }
+
+    if (ownership === "other" || ownership === "other_team") {
       throw new LangyConversationNotOwnedError(conversationId);
     }
 
@@ -266,8 +275,8 @@ export class LangyConversationLifecycleService {
     userId: string;
   }): Promise<boolean> {
     const conv = await this.deps.findByIdVisible({ id, projectId, userId });
-    // Only the owner may archive — a shared conversation is visible, not deletable.
-    if (!conv?.isOwn) {
+    // Only the owner may archive a private conversation; a team one belongs to the team.
+    if (!conv?.isOwn || conv.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM) {
       return false;
     }
 
