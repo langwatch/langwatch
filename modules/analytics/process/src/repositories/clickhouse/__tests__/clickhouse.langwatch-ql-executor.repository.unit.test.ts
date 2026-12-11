@@ -14,9 +14,11 @@ import { ClickHouseLogLevel } from "@clickhouse/client";
 import { canonicalErrorFor } from "@langwatch/api/rest";
 import { describe, expect, it, vi } from "vitest";
 
+import { withTenantCapability } from "../../../rules/langwatch-ql-tenant-capability.rules.ts";
 import {
   ClickHouseLangWatchQLExecutorRepository,
   LWQL_MULTIPART_FIELD_BYTES,
+  LWQL_MULTIPART_STATEMENT_BYTES,
 } from "../clickhouse.langwatch-ql-executor.repository.ts";
 
 const { queryMock, clientOptions } = vi.hoisted(() => ({
@@ -979,6 +981,36 @@ describe("given a statement binding values", () => {
   const read = (padding: string) =>
     `SELECT has({keys:Array(String)}, '${padding}') AS hit FROM analytics.traces`;
 
+  /** A bound read whose statement, as the executor sends it, is exactly `bytes` long. */
+  const readOfBytes = ({ bytes }: { bytes: number }) => {
+    const { sql: unpadded } = withTenantCapability({
+      sql: read(""),
+      setting: "custom_api_key_hash",
+      capability: TENANT_A_CAPABILITY,
+      projectIds: PROJECT_IDS,
+    });
+    return read("x".repeat(bytes - Buffer.byteLength(unpadded, "utf8")));
+  };
+
+  /** What the driver is handed for `sql` binding `parameters`. */
+  async function sentFor({
+    sql,
+    parameters = BOUND,
+  }: {
+    sql: string;
+    parameters?: Readonly<Record<string, unknown>>;
+  }): Promise<{ query: string; use_multipart_params?: boolean }> {
+    queryMock.mockReset();
+    queryMock.mockResolvedValueOnce({ json: async () => ({ data: [], meta: [] }) });
+    await executor.execute({
+      sql,
+      parameters,
+      projectIds: PROJECT_IDS,
+      tenantCapability: TENANT_A_CAPABILITY,
+    });
+    return queryMock.mock.lastCall?.[0];
+  }
+
   /** @scenario "A large bound statement still runs" */
   it("sends bound values in the body when the statement fits the field", async () => {
     queryMock.mockReset();
@@ -1015,5 +1047,30 @@ describe("given a statement binding values", () => {
       use_multipart_params: false,
     });
     expect(result.rows).toEqual([{ hit: 0 }]);
+  });
+
+  /** @scenario "A large bound statement still runs" */
+  it("keeps values in the body for a statement of the field less its FORMAT margin", async () => {
+    const sent = await sentFor({ sql: readOfBytes({ bytes: LWQL_MULTIPART_STATEMENT_BYTES }) });
+
+    expect(Buffer.byteLength(sent.query, "utf8")).toBe(LWQL_MULTIPART_STATEMENT_BYTES);
+    expect(sent.use_multipart_params).toBe(true);
+  });
+
+  /** @scenario "A large bound statement still runs" */
+  it("sends bound values on the URL for a statement one byte over that", async () => {
+    const sent = await sentFor({ sql: readOfBytes({ bytes: LWQL_MULTIPART_STATEMENT_BYTES + 1 }) });
+
+    expect(Buffer.byteLength(sent.query, "utf8")).toBe(LWQL_MULTIPART_STATEMENT_BYTES + 1);
+    expect(sent.use_multipart_params).toBe(false);
+  });
+
+  /** @scenario "A large bound statement still runs" */
+  it("keeps a bound value over the field in the body, as the URL caps it the same", async () => {
+    const oversized = { keys: ["k".repeat(LWQL_MULTIPART_FIELD_BYTES + 1)] };
+
+    const sent = await sentFor({ sql: read("x"), parameters: oversized });
+
+    expect(sent.use_multipart_params).toBe(true);
   });
 });

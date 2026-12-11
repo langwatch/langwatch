@@ -101,7 +101,7 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
     Given the gateway hides some keys and budgets, and other members' GROUP buckets, from the reader
     Then each filter reads its value from {lwql_hidden_keys:Array(String)}, {lwql_hidden_budgets:Array(String)} or {lwql_reader_user:String}
     And no hidden id or user id is written into the statement
-    And the main run, each pass and the completeness read bind them, in the request body rather than its URL
+    And the main run, each pass and the completeness read bind them, in the request body rather than its URL, while the statement fits a multipart field (see "A large bound statement still runs")
     And a statement declaring or assigning one of those names, by SET param_…, an alias or a WITH name, is refused as lwql_reserved_parameter_supplied
     And a placeholder is found in the parsed statement, so aliases spelt like comment marks around it hide nothing
     And a double-quoted alias or WITH name spelt with escapes, such as "lwql\x5fhidden_keys", is refused the same way
@@ -113,13 +113,16 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
     Then the request is refused as validation_error, saying which characters a name may hold
     And nothing is sent to the database
 
-  @unit
+  @unit @integration
   Scenario: A large bound statement still runs
     Given bound values travel in a multipart body, where ClickHouse holds each field to 128 KiB
-    When a statement binding values fits that field
+    And the statement's field also carries the FORMAT clause the driver appends to it
+    When a statement binding values fits that field with room for the FORMAT clause
     Then its values are sent in the body, never in the URL
-    When a statement binding values is larger than that field as sent
-    Then it still runs, sent as before: the statement in the plain body and its values on the URL
+    When a statement binding values is larger than that
+    Then it still runs, the statement in the plain body and its values on the URL
+    When a single bound value is larger than a field
+    Then it stays in the body, since ClickHouse caps each URL field at the same 128 KiB
 
   @unit @integration
   Scenario: A GROUP budget's per-member rows show only the reader's own
@@ -131,6 +134,7 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
     Then she reads her own bucket and not ben's
     When dora, who holds virtualKeys:viewOtherPersonal at the organization, reads them
     Then she reads every member's bucket
+    And a bucket whose id names no member is read only by her, never by a member or a key without the permission
 
   @unit @integration
   Scenario: A pass over gateway spend reads only what the run may see

@@ -112,6 +112,19 @@ function authzByGrant() {
   });
 }
 
+/** Answers by grant, but fails the moment anything asks for virtualKeys:viewOtherPersonal. */
+function authzFailingOnViewOtherPersonal() {
+  const byGrant = authzByGrant();
+  return createApiFixture<AuthzApi>({
+    hasPermission: async (input) => {
+      if (input.permission === "virtualKeys:viewOtherPersonal") {
+        throw new Error("virtualKeys:viewOtherPersonal was asked");
+      }
+      return byGrant.hasPermission(input);
+    },
+  });
+}
+
 /** Every caller is a MEMBER on team_1; only the owner is in the group. */
 function organizationsOf({ store }: { store: MemoryGatewayStore }) {
   const at = Temporal.Instant.from("2026-01-01T00:00:00Z");
@@ -159,10 +172,12 @@ async function applicableBudgetsAs({
   caller,
   budgets,
   input,
+  authz = authzByGrant(),
 }: {
   caller: Caller;
   budgets: readonly GatewayBudget[];
   input: VirtualKeyApiApplicableBudgetsInput;
+  authz?: AuthzApi;
 }) {
   const store = MemoryGatewayStore.create({
     teams: [{ id: TEAM_ID, organizationId: ORG_ID, name: "Platform", slug: "platform" }],
@@ -180,7 +195,7 @@ async function applicableBudgetsAs({
   const app = await memoryGatewayApp({
     channels: MemoryGatewayChannels.create(),
     repositories,
-    authz: authzByGrant(),
+    authz,
     projects: createApiFixture<ProjectApi>({
       listIdsByOrganization: async () => [TENANT_PROJECT_ID],
       listNamesByIds: async () => [],
@@ -285,6 +300,49 @@ describe("virtualKeys.applicableBudgets", () => {
       const answered = await applicableBudgetsAs({ ...existing, caller: "usr_auditor" });
 
       expect(answered).toEqual(everyBudget);
+    });
+  });
+
+  describe("given a draft whose applicable budgets no one person owns", () => {
+    const shared = [ORGANIZATION_BUDGET, TEAM_BUDGET, GROUP_BUDGET];
+    const draftFor = ({
+      principalUserId,
+    }: {
+      principalUserId: string | null;
+    }): VirtualKeyApiApplicableBudgetsInput => ({
+      organizationId: ORG_ID,
+      scopes: [{ scopeType: "TEAM", scopeId: TEAM_ID }],
+      principalUserId,
+    });
+
+    /** @scenario "A key's applicable budgets that no one person owns are read with no permission asked" */
+    it("returns every budget, GROUP spend in full, to the member the draft is for", async () => {
+      const answered = await applicableBudgetsAs({
+        caller: OWNER,
+        budgets: shared,
+        input: draftFor({ principalUserId: OWNER }),
+        authz: authzFailingOnViewOtherPersonal(),
+      });
+
+      expect(answered).toEqual({
+        ids: ["bdg_group", "bdg_org", "bdg_team"],
+        spentById: { bdg_group: "2.5", bdg_org: "1.25", bdg_team: "0" },
+      });
+    });
+
+    /** @scenario "A key's applicable budgets that no one person owns are read with no permission asked" */
+    it("returns the organization's and the team's budgets for a draft with no member", async () => {
+      const answered = await applicableBudgetsAs({
+        caller: "usr_team_manager",
+        budgets: shared,
+        input: draftFor({ principalUserId: null }),
+        authz: authzFailingOnViewOtherPersonal(),
+      });
+
+      expect(answered).toEqual({
+        ids: ["bdg_org", "bdg_team"],
+        spentById: { bdg_org: "1.25", bdg_team: "0" },
+      });
     });
   });
 });

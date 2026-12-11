@@ -163,7 +163,7 @@ describe("getHiddenPersonalUsage, what analytics leaves out of gateway spend", (
       expect(await hiddenFromReader(reader)).toEqual(HIDDEN_FROM_NO_ONE);
     });
 
-    /** @scenario "A run with no person behind it reads only shared-key gateway spend" */
+    /** @scenario "An API key acting for no user that holds virtualKeys:viewOtherPersonal reads all gateway spend" */
     it("hides nothing from an API key acting for no user that holds the permission", async () => {
       const reader = { kind: "apiKey", apiKeyId: "ak_service_granted", userId: null } as const;
 

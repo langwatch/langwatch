@@ -20,7 +20,7 @@ import type {
 } from "@langwatch/gateway-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
@@ -28,7 +28,12 @@ import {
 } from "../../app/__tests__/analytics.fixture.ts";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
-import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
+import {
+  ClickHouseLangWatchQLExecutorRepository,
+  LWQL_MULTIPART_FIELD_BYTES,
+  LWQL_MULTIPART_STATEMENT_BYTES,
+} from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
+import { withTenantCapability } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import {
   authzGranting,
@@ -60,12 +65,16 @@ const REQUESTS = [
  */
 const KEYLESS_MEMBER_CHARGE = { id: "req-erin", key: "vk-shared", budgetId: "bdg-group" };
 
+/** A GROUP charge whose bucket, `grp-1`, has no colon and so names no member: '' when parsed. */
+const MEMBERLESS_BUCKET_CHARGE = { id: "req-memberless", key: "vk-shared", budgetId: "bdg-group" };
+
 /** Each request's spend; bdg-org is charged by the first three, so its total is their sum. */
 const SPEND_NANO_USD: Readonly<Record<string, number>> = {
   "req-shared": 1_000_000_000,
   "req-ana": 2_000_000_000,
   "req-ben": 4_000_000_000,
   "req-erin": 8_000_000_000,
+  "req-memberless": 16_000_000_000,
 };
 
 /** A GROUP budget keeps one bucket per member: `<groupId>:<userId>`, then the provider if any. */
@@ -73,6 +82,7 @@ const GROUP_BUCKET_OF: Readonly<Record<string, string>> = {
   "req-ana": "grp-1:usr-ana",
   "req-ben": "grp-1:usr-ben|provider:openai",
   "req-erin": "grp-1:usr-erin",
+  "req-memberless": "grp-1",
 };
 
 /**
@@ -308,6 +318,7 @@ describe("given a project's gateway spend through a shared key and two members' 
         budgets.map((budgetId) => ({ id, key, budgetId })),
       ),
       KEYLESS_MEMBER_CHARGE,
+      MEMBERLESS_BUCKET_CHARGE,
     ];
     await harness.admin.insert({
       table: `${facts}.gateway_budget_ledger_events`,
@@ -487,7 +498,7 @@ describe("given a project's gateway spend through a shared key and two members' 
 
     /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
     it("reads every member's GROUP bucket", async () => {
-      const buckets = ["grp-1:usr-ana", "grp-1:usr-ben|provider:openai", "grp-1:usr-erin"];
+      const buckets = ["grp-1", "grp-1:usr-ana", "grp-1:usr-ben|provider:openai", "grp-1:usr-erin"];
 
       expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.ledger })).toEqual(buckets);
       expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.totals })).toEqual(buckets);
@@ -548,6 +559,7 @@ describe("given a project's gateway spend through a shared key and two members' 
         "bdg-org",
       ]);
       expect(await readWith({ protections, sql: GROUP_BUCKETS.totals })).toEqual([
+        "grp-1",
         "grp-1:usr-ana",
         "grp-1:usr-ben|provider:openai",
         "grp-1:usr-erin",
@@ -567,6 +579,78 @@ describe("given a project's gateway spend through a shared key and two members' 
           reader: { kind: "apiKey", apiKeyId: GRANTED_KEY_ID, userId: null },
         },
       ]);
+    });
+  });
+
+  describe("given a GROUP bucket whose ScopeId names no member", () => {
+    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
+    it("is read by no API key acting for no user without the permission", async () => {
+      const protections = await keyProtections({ apiKeyId: UNOWNED_KEY_ID });
+
+      expect(await readWith({ protections, sql: GROUP_BUCKETS.ledger })).toEqual([]);
+      expect(await readWith({ protections, sql: GROUP_BUCKETS.totals })).toEqual([]);
+    });
+
+    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
+    it("is read by no member without the permission", async () => {
+      for (const userId of ["usr-carl", "usr-ana"]) {
+        expect(await readAs({ userId, sql: GROUP_BUCKETS.ledger })).not.toContain("grp-1");
+        expect(await readAs({ userId, sql: GROUP_BUCKETS.totals })).not.toContain("grp-1");
+      }
+    });
+
+    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
+    it("is read by dora, who holds virtualKeys:viewOtherPersonal at the organization", async () => {
+      expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.ledger })).toContain("grp-1");
+      expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.totals })).toContain("grp-1");
+    });
+  });
+
+  describe("when a statement binding values is about the size of a multipart field", () => {
+    const BOUND = { keys: ["vk-ana", "vk-ben"] };
+    const read = (padding: string) =>
+      `SELECT GatewayRequestId AS id FROM ${harness.names.database}.gateway_request_spend ` +
+      `WHERE NOT has({keys:Array(String)}, VirtualKeyId) AND GatewayRequestId != '${padding}' ` +
+      "ORDER BY id";
+
+    /** The capability and projects the service runs carl's read with. */
+    async function carlsRun() {
+      const execute = vi.spyOn(executor, "execute");
+      await readAs({ userId: "usr-carl", sql: READ.requests });
+      const [request] = execute.mock.calls[0] ?? [];
+      execute.mockRestore();
+      if (!request) throw new Error("the service ran no statement");
+      return { tenantCapability: request.tenantCapability, projectIds: request.projectIds };
+    }
+
+    /** The rows of a bound read whose statement, as the executor sends it, is `bytes` long. */
+    async function readOfBytes({ bytes }: { bytes: number }): Promise<string[]> {
+      const run = await carlsRun();
+      const sentBytes = (sql: string) =>
+        Buffer.byteLength(
+          withTenantCapability({
+            sql,
+            setting: harness.names.tenantSetting,
+            capability: run.tenantCapability,
+            projectIds: run.projectIds,
+          }).sql,
+          "utf8",
+        );
+      const sql = read("x".repeat(bytes - sentBytes(read(""))));
+      expect(sentBytes(sql)).toBe(bytes);
+
+      const result = await executor.execute({ sql, parameters: BOUND, ...run });
+      return result.rows.map(rowText);
+    }
+
+    /** @scenario "A large bound statement still runs" */
+    it("runs one exactly the field less its FORMAT margin, its values in the body", async () => {
+      expect(await readOfBytes({ bytes: LWQL_MULTIPART_STATEMENT_BYTES })).toEqual(["req-shared"]);
+    });
+
+    /** @scenario "A large bound statement still runs" */
+    it("runs one the FORMAT suffix would push past the field, its values on the URL", async () => {
+      expect(await readOfBytes({ bytes: LWQL_MULTIPART_FIELD_BYTES - 6 })).toEqual(["req-shared"]);
     });
   });
 

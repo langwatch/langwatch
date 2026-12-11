@@ -170,6 +170,15 @@ Feature: Gateway budget decision service
     And the key's owner, and a holder of virtualKeys:viewOtherPersonal at the organization, get every budget with its spend
 
   @integration
+  Scenario: A key's applicable budgets that no one person owns are read with no permission asked
+    Given a draft key whose applicable budgets are the organization's, a team's and a GROUP budget, none on a member or a personal key
+    When the member the draft is for asks for its applicable budgets
+    Then they get every budget, the GROUP budget with its spend
+    When a manager asks for a draft with no member behind it
+    Then they get the organization's and the team's budgets
+    And virtualKeys:viewOtherPersonal is never asked, so a check that would fail changes nothing
+
+  @integration
   Scenario: A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys
     Given a member, that member's personal key, and a shared key
     When the member, an organization admin and another member each create a budget scoped to the member or to the personal key, or capping each end user of the personal key

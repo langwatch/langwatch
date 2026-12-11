@@ -138,6 +138,20 @@ const refusalSchema = z.object({
 
 const refusalOf = (body: unknown) => refusalSchema.parse(body);
 
+/** A 422's offending fields and each reason's field and message, as the caller reads them. */
+const validationRefusalSchema = z.object({
+  code: z.literal("validation_error"),
+  meta: z.object({
+    fields: z.array(z.string()),
+    reasons: z.array(
+      z.object({
+        code: z.string(),
+        meta: z.object({ field: z.string(), message: z.string() }),
+      }),
+    ),
+  }),
+});
+
 const violationCodes = (body: unknown) =>
   (refusalOf(body).meta?.violations ?? []).map((violation) => violation.code);
 
@@ -222,8 +236,14 @@ describe("given the query door over the real service", () => {
       });
 
       expect(status).toBe(422);
-      expect(refusalOf(body).code).toBe("validation_error");
-      expect(JSON.stringify(body)).toContain(LWQL_PARAMETER_NAME_REFUSAL);
+      const refusal = validationRefusalSchema.parse(body);
+      expect(refusal.meta.fields).toEqual(["parameters"]);
+      expect(refusal.meta.reasons).toEqual([
+        {
+          code: "schema_failure",
+          meta: { field: "parameters", message: LWQL_PARAMETER_NAME_REFUSAL },
+        },
+      ]);
       expect(executor.requests).toEqual([]);
     });
   });

@@ -412,7 +412,6 @@ export class LangWatchQLService {
     const projectIds = projects.map((project) => project.id);
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
-    const { personalUsage } = this.deps;
     const route = await this.admittedRoute({ tenantIds: projectIds });
     const { database, capabilityDomain } = route;
     const validation = this.validate({
@@ -440,6 +439,7 @@ export class LangWatchQLService {
       tenantIds: projectIds,
       kind: "query",
     });
+    const { personalUsage } = this.deps;
     const usage = await personalUsage.filtersFor({ database, validation, projectIds, protections });
     const tenantCapability = lwqlCapability.tenantCapabilitySet({
       secrets: projects.map((project) => project.lwqlKey),

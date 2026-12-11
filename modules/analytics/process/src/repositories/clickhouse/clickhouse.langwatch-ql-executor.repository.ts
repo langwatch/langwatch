@@ -63,6 +63,13 @@ export const LWQL_REQUEST_TIMEOUT_MS =
 /** ClickHouse's default `http_max_field_value_size`: multipart carries the statement as a field. */
 export const LWQL_MULTIPART_FIELD_BYTES = 128 * 1024;
 
+/** Room in that field for the ` \nFORMAT JSON` the driver appends to the statement. */
+const LWQL_MULTIPART_FORMAT_MARGIN_BYTES = 64;
+
+/** The largest statement, in UTF-8 bytes, whose bound values travel in the multipart body. */
+export const LWQL_MULTIPART_STATEMENT_BYTES =
+  LWQL_MULTIPART_FIELD_BYTES - LWQL_MULTIPART_FORMAT_MARGIN_BYTES;
+
 /**
  * Sockets this process may hold open against the LangWatchQL endpoint at once.
  */
@@ -315,7 +322,8 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
     // A caller's guard name is refused above; the check's own values still win as a backstop.
     const bound = parameters || keyMapGuard ? { ...parameters, ...checkParameters } : undefined;
     // Multipart moves the statement into a capped field; a larger one keeps its values on the URL.
-    const inBody = Buffer.byteLength(statement, "utf8") <= LWQL_MULTIPART_FIELD_BYTES;
+    // A value over the cap fails on the URL too, which caps each field the same, so it stays here.
+    const inBody = Buffer.byteLength(statement, "utf8") <= LWQL_MULTIPART_STATEMENT_BYTES;
     const startedAt = nowInstant().epochMilliseconds;
 
     try {
