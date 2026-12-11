@@ -402,7 +402,7 @@ describe("given cached runs and what the list says", () => {
     ).toBe(true);
   });
 
-  it("are stale when a run was added, or the newest run differs", () => {
+  it("are stale when runs are missing or the list has a newer run", () => {
     expect(runsAreFresh({ runs, runsSummary: { count: 3 } })).toBe(false);
     expect(
       runsAreFresh({
@@ -410,6 +410,26 @@ describe("given cached runs and what the list says", () => {
         runsSummary: { count: 2, latestRun: { timestamps: { createdAt: 9 } } },
       }),
     ).toBe(false);
+  });
+
+  /** @scenario An open panel waits for fresh runs before asking for items */
+  it("are fresh when they are newer than the list", () => {
+    expect(runsAreFresh({ runs, runsSummary: { count: 1 } })).toBe(true);
+    expect(
+      runsAreFresh({
+        runs,
+        runsSummary: { count: 2, latestRun: { timestamps: { createdAt: 1 } } },
+      }),
+    ).toBe(true);
+    const finished = [
+      runs[0]!,
+      run({ id: "b", createdAt: 2, updatedAt: 9, finishedAt: 9, evaluations: {} }),
+    ];
+    const listedRunning = {
+      count: 2,
+      latestRun: { timestamps: { createdAt: 2, updatedAt: 5, finishedAt: null } },
+    };
+    expect(runsAreFresh({ runs: finished, runsSummary: listedRunning })).toBe(true);
   });
 
   /** @scenario A finished run replaces the partial numbers of a running one */

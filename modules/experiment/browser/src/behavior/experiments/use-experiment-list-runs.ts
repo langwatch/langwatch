@@ -84,12 +84,15 @@ export function useExperimentRunItems({
   projectId,
   experimentId,
   runId,
+  stamp,
 }: {
   projectId: string;
   experimentId: string;
   runId: string | undefined;
+  /** Changes whenever the run is touched, finished or stopped; the items are then read again. */
+  stamp?: string;
 }) {
-  return experimentApi.experiments.getExperimentBatchEvaluationRun.useQuery(
+  const query = experimentApi.experiments.getExperimentBatchEvaluationRun.useQuery(
     { projectId, experimentId, runId: runId ?? "" },
     {
       enabled: !!runId,
@@ -99,6 +102,14 @@ export function useExperimentRunItems({
       retry: false,
     },
   );
+  const seen = useRef(stamp);
+  const { refetch } = query;
+  useEffect(() => {
+    if (seen.current === stamp) return;
+    seen.current = stamp;
+    if (runId) void refetch();
+  }, [stamp, runId, refetch]);
+  return query;
 }
 
 /**

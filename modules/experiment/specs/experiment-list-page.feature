@@ -246,7 +246,8 @@ Feature: The experiments list shows each experiment's result and opens it inline
   @integration
   Scenario: An open panel waits for fresh runs before asking for items
     Given an opened row whose cached runs are behind the list
-    Then no run with items is asked for until the runs match the list
+    Then no run with items is asked for until the runs are at least as new as the list
+    And runs that are newer than the list, such as a run that finished since, count as fresh
 
   @integration
   Scenario: A closed row whose runs fell behind goes back through the slots
@@ -298,6 +299,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given experiments that are running, finished, stopped and never run
     When I pick Running and then Stopped in the Status menu
     Then only those experiments are shown, and Reset brings every row back
+    And the state is the one the list reports, so a row whose run changed since may differ
 
   @integration
   Scenario: Paging a search happens here and starts over with each new search

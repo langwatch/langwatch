@@ -25,6 +25,12 @@ export const LIST_COLUMN_COUNT = 8;
 
 const NO_TARGETS: TargetResult[] = [];
 
+/** Changes whenever the run is touched, finished or stopped. */
+function stampOf(timestamps: ExperimentRun["timestamps"] | undefined): string | undefined {
+  if (!timestamps) return undefined;
+  return [timestamps.updatedAt, timestamps.finishedAt, timestamps.stoppedAt].join(":");
+}
+
 type RunsQueryState = {
   isLoading: boolean;
   isError: boolean;
@@ -87,6 +93,7 @@ export function ExperimentRowDetails({
     projectId,
     experimentId,
     runId: fresh && metric ? runs.at(-1)?.runId : undefined,
+    stamp: stampOf(runs.at(-1)?.timestamps),
   });
   const run = items.data;
   const targets = useMemo(() => (run ? targetResultsOf(run) : NO_TARGETS), [run]);

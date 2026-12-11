@@ -5,7 +5,7 @@
 import { defineSlice } from "@langwatch/browser-host/global-store";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { WORKFLOW_HOST_SLICE, type WorkflowHostSlice } from "@langwatch/workflow-contract";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -532,6 +532,8 @@ describe("given the experiments list", () => {
 
   describe("when the latest run is running or stopped", () => {
     it("says Running for a recent unfinished run", () => {
+      // The runs call fails, so the row reads from the list alone.
+      server.runsError = true;
       server.list.data = {
         experiments: [
           listRow({
@@ -545,6 +547,8 @@ describe("given the experiments list", () => {
     });
 
     it("says Stopped for a stopped run", () => {
+      // The runs call fails, so the row reads from the list alone.
+      server.runsError = true;
       server.list.data = {
         experiments: [
           listRow({
@@ -918,6 +922,27 @@ describe("given an opened row whose cached runs the list has moved past", () => 
     expect(server.itemCalls.length).toBeGreaterThan(0);
     expect(server.itemCalls.every((call) => !call.enabled)).toBe(true);
   });
+
+  /** @scenario An open panel waits for fresh runs before asking for items */
+  it("asks for items once the runs are newer than the list", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    server.list.data = {
+      experiments: [
+        listRow({
+          runsSummary: {
+            count: 1,
+            primaryMetric: { name: "correct", averageScore: 0.7, averagePassed: 0.7 },
+            latestRun: { timestamps: { createdAt: 1000, updatedAt: 1000, finishedAt: null } },
+          },
+        }),
+      ],
+      totalHits: 1,
+    };
+    server.runs = { e1: [runOf("r1", 1000, 0.7), runOf("r2", 2000, 0.8)] };
+    renderWithDesignSystem(<ExperimentsPage />);
+    await user.click(screen.getByTestId("experiment-row-e1"));
+    await waitFor(() => expect(server.itemCalls.some((call) => call.enabled)).toBe(true));
+  });
 });
 
 describe("given a run that started on 25 September", () => {
@@ -1001,6 +1026,8 @@ describe("given a closed row whose evaluators report categories only", () => {
 describe("given a run that was never finished", () => {
   /** @scenario An unfinished run left alone reads Stopped */
   it("reads Stopped, not Finished, once untouched for over five minutes", () => {
+    // The runs call fails, so the row reads from the list alone.
+    server.runsError = true;
     server.list.data = {
       experiments: [
         listRow({

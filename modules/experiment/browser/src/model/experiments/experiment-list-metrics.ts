@@ -163,8 +163,9 @@ export function listStampOf(runsSummary: ListedRuns): string {
 }
 
 /**
- * Whether the cached runs are the ones the list describes: same count, same newest run, and that
- * run in the same state (finished or stopped when the list says so, not touched earlier than it).
+ * Whether the cached runs are at least as new as what the list describes: no fewer runs, a newest
+ * run that started no earlier, and, for the same run, one touched no earlier and already finished
+ * or stopped when the list says so. Runs newer than the list count as fresh.
  */
 export function runsAreFresh({
   runs,
@@ -174,15 +175,15 @@ export function runsAreFresh({
   runs: ExperimentRun[];
   runsSummary: ListedRuns;
 }): boolean {
-  if (runs.length === 0 || runs.length !== runsSummary.count) return false;
+  if (runs.length === 0 || runs.length < runsSummary.count) return false;
   const newest = runs.at(-1)!.timestamps;
   const listed = runsSummary.latestRun?.timestamps;
   if (!listed) return true;
-  const same = (cached: number | null | undefined, now: number | null | undefined) =>
-    now === undefined || (cached ?? null) === now;
-  if (listed.createdAt != null && newest.createdAt !== listed.createdAt) return false;
-  if (!same(newest.finishedAt, listed.finishedAt)) return false;
-  if (!same(newest.stoppedAt, listed.stoppedAt)) return false;
+  if (listed.createdAt != null && newest.createdAt !== listed.createdAt) {
+    return newest.createdAt > listed.createdAt;
+  }
+  if (listed.finishedAt != null && newest.finishedAt == null) return false;
+  if (listed.stoppedAt != null && newest.stoppedAt == null) return false;
   return listed.updatedAt == null || (newest.updatedAt ?? 0) >= listed.updatedAt;
 }
 

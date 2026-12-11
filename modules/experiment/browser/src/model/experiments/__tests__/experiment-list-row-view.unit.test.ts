@@ -63,6 +63,23 @@ const view = (overrides: Partial<Parameters<typeof rowViewOf>[0]> = {}) =>
     ...overrides,
   });
 
+describe("given a list that says running and runs that finished since", () => {
+  /** @scenario A finished run replaces the partial numbers of a running one */
+  it("reads Finished with the headline from the runs", () => {
+    const listed = row({
+      runsSummary: {
+        count: 3,
+        primaryMetric: { name: "correct", averageScore: 0.1, averagePassed: 0.1 },
+        latestRun: { timestamps: { createdAt: 3000, updatedAt: 3000, finishedAt: null } },
+      },
+    });
+    const result = view({ experiment: listed });
+    expect(result.fresh).toBe(true);
+    expect(result.status).toBe("completed");
+    expect(result.headline?.value).toBe(80);
+  });
+});
+
 describe("given a list row", () => {
   describe("when its runs have come and match the list", () => {
     it("completes the row: change, history, cost, targets and items", () => {
