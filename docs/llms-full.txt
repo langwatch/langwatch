@@ -2066,9 +2066,9 @@ Linked traces are the agent's own execution traces, which the judge fetches from
 
 For example, a support agent replies "your order ships Tuesday". The reply alone cannot show whether the agent looked the order up or made the date up. The trace shows the `lookup_order` tool call and its result, and the judge scores the criterion "the agent looks up the order before answering" from that span.
 
-## One trace per conversation turn
+## Trace context on every turn
 
-Each turn of a simulation runs as one LangWatch trace, grouped under the run's thread. The platform passes that turn's W3C trace context on every call, and the spans the agent produces during the turn land in the same trace, in the same project.
+The platform passes the run's W3C trace context on every call, and the spans the agent produces during a turn land in that run's trace, in the same project.
 
 A [connected agent](/agent-testing/connect-your-agent) adopts the context inside the SDK, before it calls the decorated function, so your code adds no step. An HTTP agent receives the context as a `traceparent` header and its server adopts it, which is no change at all when the server runs OpenTelemetry HTTP auto-instrumentation and one middleware otherwise. The snippets are in [Other ways to connect](/agent-testing/other-ways-to-connect#4-adopt-the-trace-context).
 
@@ -2088,29 +2088,37 @@ The agent must report its traces to the same LangWatch project that runs the sce
 
 ## What the judge sees
 
-Before its verdict, the judge fetches the run's one pinned trace and reads:
+Which trace the judge reads depends on how the run executes.
+
+- **Platform runs on HTTP and connected agents.** The judge reads the run's one pinned trace, through the LangWatch worker.
+- **Code-path SDK runs in your own process.** The judge reads the spans your process records locally, and reads your agent's remote traces only when `fetch_remote_traces` (Python) or `fetchRemoteTraces` (TypeScript) is on. See [Linked traces in code-first scenarios](#linked-traces-in-code-first-scenarios).
+- **Other platform targets.** Code, workflow, prompt, voice and connector runs have no trace for the judge to read.
+
+From its trace, the judge reads:
 
 - the span tree, with timing,
 - each tool call, with its input and its output,
 - the agent's inner model calls, retrievals and writes.
 
-The fetch filters out infrastructure spans from the call plumbing itself. The judge cites spans in its reasoning, and the run detail links each turn to its trace, so you can open exactly what the judge read.
+The fetch filters out infrastructure spans from the call plumbing itself. The judge cites spans in its reasoning, and the run detail links the run to its trace, so you can open what the judge read.
 
 ## Privacy for the judge and evaluators
 
-**Judge.** On platform runs against HTTP and connected agents, the judge reads its run's trace as the project's Admins see it. Content restricted to Admins or all members reaches the judge. Content restricted to no one, to other roles or groups, and custom attribute rules stays hidden. If the run's trace cannot be pinned, the judge reads no trace.
+**Judge.** On platform runs against HTTP and connected agents, the judge reads its run's trace as the project's Admins see it. Content restricted to Admins or all members reaches the judge. Content restricted to no one, to other roles or groups, and custom attribute rules stays hidden. If system or tool content is hidden from the judge, its whole view of the conversation is hidden too, input and output included. If the run's trace cannot be pinned, the judge reads no trace.
 
 The judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. A verdict can quote Admin-only content, and anyone who can open that run's results can read it.
 
 **Evaluators.** The evaluators attached to the test suite or run plan grade the run after it ends. They read the run's traces as the person or credential that reported the run sees them. A trace the reporter did not name, or a run with no single reporter, is read as the public sees it.
 
-If system or tool content is hidden from the reader, the whole conversation is treated as hidden. If the privacy settings cannot load, grading retries, then records a failed result with the reason for each evaluator that reads the trace.
+Evaluator results can record the content they read, so restricted content an evaluator sees may appear in its result. If system or tool content is hidden from the reader, the whole conversation is treated as hidden. If the privacy settings cannot load, grading retries, then records a failed result with the reason for each evaluator that reads the trace.
 
 **Redaction and Dropped content.** PII redaction, secrets redaction and Dropped content apply when each span is stored, scenario traces included. The judge and evaluators see the markers, for example `[EMAIL_ADDRESS]`, and never see dropped content.
 
-The conversation stored on the scenario run itself, shown in the run's detail, is not redacted by these settings. Use test data without real personal data.
+The conversation stored on the scenario run itself is not redacted by these settings. See the [Boundaries](/platform/data-privacy#boundaries) list, and use test data without real personal data.
 
-**Other targets.** Code, workflow, prompt, voice and connector targets, and SDK runs in your own process, read as the public through the run's key. A Code-path judge uses the spans from your own process unless remote trace fetching is turned on.
+**Other targets.** Code, workflow, prompt, voice and connector targets read as the public through the run's key.
+
+SDK runs in your own process read as the public through your key, unless a privacy rule names that key. In that case the key reads that rule's restricted content, as Admins do.
 
 See [Data privacy](/platform/data-privacy) for how to restrict content.
 
@@ -2580,21 +2588,19 @@ A scenario is one situation and its criteria. A [test suite](/agent-testing/test
 
 ## Choose your path
 
-Every path uses the same simulated user, the same judge and the same results pages. They differ in where the scenario, the test data and the run live, and [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team) compares them in a table.
+Every path uses the same simulated user, the same judge and the same results pages. They differ in where the scenario, the test data and the run live, and [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team) compares them in a table, with the SDK versions each path needs.
 
 <CardGroup cols={3}>
   <Card title="Code" icon="code" href="/cookbooks/scenario-testing-in-code">
-    Scenarios, test data and runs live in your test files, run by pytest or vitest and in CI. See [Write scenarios in code](/agent-testing/scenarios-in-code).
+    Scenarios, test data and runs live in your test files, run by pytest or vitest and in CI.
   </Card>
   <Card title="Hybrid" icon="code-merge" href="/cookbooks/scenario-testing-hybrid">
     Scenarios live in the platform. Setup and teardown hooks run in your own process, next to your database, private network and secrets.
   </Card>
   <Card title="App" icon="globe" href="/cookbooks/scenario-testing-in-the-app">
-    Write, run and read scenarios in the LangWatch interface, with setup and teardown blocks on a Scenario Connector. See [Test from the platform](/agent-testing/test-from-the-platform).
+    Write, run and read scenarios in the LangWatch interface, with setup and teardown blocks on a Scenario Connector.
   </Card>
 </CardGroup>
-
-The Code path needs the Scenario SDK release after `langwatch-scenario` 1.7.1 or `@langwatch/scenario` 1.8.2, and the Hybrid path the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python). See [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team).
 
 New to writing scenarios in code? [Test AI agents with simulated users in pytest or vitest](/agent-testing/simulated-users) builds a first test step by step.
 
@@ -72227,7 +72233,7 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
-**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging (where the judge reads as an Admin would) and grading. See [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators). A public share link shows captured content only.
+**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. On platform runs against HTTP and connected agents the judge reads restricted content as an Admin would, so it can see content that other readers cannot. See [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators). A public share link shows captured content only.
 
 **Dropped** and both redactions apply to new traces only. A trace stored before the rule keeps its content. **Restricted** applies to stored traces too, because it is checked at read time.
 
@@ -72303,7 +72309,7 @@ Anyone with `project:view` can open the page for a project. A rule is listed onl
 ## Boundaries
 
 - The policy governs traces. Content already copied elsewhere, for example into a dataset row or an exported file, is not covered.
-- The conversation stored on a scenario run, shown in the run's detail, is not covered by the policy.
+- The conversation stored on a scenario run, shown in the run's detail, is not redacted or restricted by the policy.
 - On a self-hosted deployment, `LANGWATCH_DATA_PRIVACY_ENFORCEMENT=off` turns off ingestion-time dropping. If the drop fails for a span, LangWatch stores the span intact; read-time restrictions still apply to it.
 
 **Also check:** [Data Retention](/platform/data-retention) for how long traces are kept, and [Access Control (RBAC)](/platform/rbac) for the roles named in the audience.
