@@ -34,13 +34,14 @@ vi.mock("@langwatch/browser-host/drawer", () => ({
 }));
 
 const transportRef = vi.hoisted(() => ({ current: null as ChatTransport<UIMessage> | null }));
+const chatSend = vi.hoisted(() => ({ sendMessage: vi.fn() }));
 
 vi.mock("@ai-sdk/react", () => ({
   useChat: (options: { transport: ChatTransport<UIMessage> }) => {
     transportRef.current = options.transport;
     return {
       messages: [],
-      sendMessage: vi.fn(),
+      sendMessage: chatSend.sendMessage,
       stop: vi.fn(),
       status: "ready",
       setMessages: vi.fn(),
@@ -92,6 +93,10 @@ const teamAccess = vi.hoisted(() => {
     isSuccess: true,
     isError: false,
   };
+  const TEAM_NO_CHAT: Read = {
+    ...TEAM,
+    data: { ...TEAM.data!, latestTeamConversationId: null },
+  };
   const FAILED: Read = { data: undefined, isSuccess: false, isError: true };
   const listeners = new Set<() => void>();
   let query: Read = NO_TEAM;
@@ -110,6 +115,7 @@ const teamAccess = vi.hoisted(() => {
     unanswered: () => set(UNANSWERED),
     answerNoTeam: () => set(NO_TEAM),
     answerTeam: () => set(TEAM),
+    answerTeamWithNoChat: () => set(TEAM_NO_CHAT),
     fail: () => set(FAILED),
   };
 });
@@ -365,6 +371,7 @@ beforeEach(() => {
   teamAccess.answerNoTeam();
   listRef.items = PERSONAL_CHATS;
   transportRef.current = null;
+  chatSend.sendMessage.mockReset();
   detailReads.armed = 0;
   mutation.mockReset();
   mutation.mockResolvedValue({ conversationId: "conv-new", turnId: "turn-1" });
@@ -545,5 +552,53 @@ describe("given a team member whose team read fails", () => {
 
     expect(listOrder()).toEqual(["day:Today", "chat:Refund triage", "chat:Explain trace filters"]);
     expectNoGroupHeadings();
+  });
+});
+
+describe("given team Langy is not released for the organisation", () => {
+  beforeEach(() => {
+    // While the flag is off the server answers that team is not on offer, team members included.
+    teamAccess.answerNoTeam();
+    listRef.items = [listedChat({ id: "c1", title: "Explain trace filters" })];
+  });
+
+  /** @scenario "Without the release flag, Langy works as today" */
+  it("opens a plain panel: no Team marker, no chooser on New chat, no Team group in Recent chats", async () => {
+    const user = userEvent.setup();
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+
+    expect(useLangyStore.getState().activeConversationId).toBeNull();
+    expect(teamMarker()).toBeNull();
+    expect(await newChatButton()).not.toHaveAttribute("aria-haspopup");
+    await user.click(await newChatButton());
+    expect(screen.queryByRole("menuitem")).toBeNull();
+    await openRecentChats(user);
+    expect(listOrder()).toEqual(["day:Today", "chat:Explain trace filters"]);
+    expectNoGroupHeadings();
+  });
+});
+
+describe("given team is on offer in the project", () => {
+  beforeEach(() => {
+    flags.released = true;
+    // No team conversation yet, so the panel opens on a new chat for the question to start.
+    teamAccess.answerTeamWithNoChat();
+    listRef.items = [];
+  });
+
+  /** @scenario "A question asked from a page starts a team conversation where team is on offer" */
+  it("sends the page question as a new chat whose first send asks for a team conversation", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+
+    act(() => useLangyStore.getState().askLangy("why did this trace fail?", "trace-page"));
+
+    await waitFor(() => expect(chatSend.sendMessage).toHaveBeenCalled());
+    expect(chatSend.sendMessage.mock.calls[0]?.[0]).toMatchObject({
+      parts: [{ text: "why did this trace fail?" }],
+    });
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "team" });
   });
 });

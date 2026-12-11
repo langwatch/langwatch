@@ -124,9 +124,10 @@ Each decision carries one label, or none:
    the same conversation; messages queue while Langy is busy. Typing @ suggests team members only,
    and the person mentioned is notified.
 
-   **Interim.** Until phase 4 delivers multi-author posting, only the member who started a team
-   conversation posts in it; teammates read it. For decision 7, "wrote in" means "started" until
-   then.
+   **Assumed interim:** until phase 4 delivers multi-author posting, only the member who started
+   a team conversation posts in it; teammates read it. For decision 7, "wrote in" means "started"
+   until then. It waits for the product owner's sign-off (langwatch/tasks#1420).
+
 10. **The panel opens on team.** In a scope that has team conversations, Langy opens on the
     scope's latest team conversation, marked Team with its members' faces. New chat offers a team
     conversation first and a private one second. Recent chats lists a Team group (schedule
@@ -419,6 +420,8 @@ team chats; this record would then be amended.
   decision: they state behaviour that waits for the product owner's sign-off. At sign-off the tag
   is removed (the scenarios then bind like any other); if the decision is rejected, the scenarios
   are deleted.
+  The tags are independent: `@pending-signoff` marks any scenario that states an Assumed or
+  Proposed decision, bound or not; `@unimplemented` marks only behaviour the code does not have.
 - The team-feed feature file sits in the feature-parity exemption lists (`check-feature-parity.ts`
   and `tools/featureparity/lists.go`) until its first scenario binds; none of its rules is
   delivered before then. The team-conversation file already binds scenarios.

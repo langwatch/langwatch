@@ -9,8 +9,8 @@ const TeamIcon = LANGY_VISIBILITY_LOOK[LANGY_CONVERSATION_VISIBILITY.TEAM].icon;
 
 /**
  * Stands in for the composer under a team chat a teammate started: only its starter posts
- * until several members can (ADR-232 d9, Interim). Spec: specs/langy/team-conversation.feature
- * (A team member reads a team conversation someone else started but cannot post in it yet)
+ * until several members can (ADR-232 d9, Assumed interim; langwatch/tasks#1420). Spec:
+ * team-conversation.feature, "A team member reads a team conversation someone else started…"
  */
 export function LangyReadOnlyTeamChat({
   floating,

@@ -93,6 +93,7 @@ async function setup({
 
   /** Who holds the team key right now: an administrator edits it mid-test. */
   const team = new Set([STARTER, TEAMMATE]);
+  let isReleased = released;
   const asked: string[] = [];
   const releaseAsks: string[] = [];
   const teamGate = LangyTeamReadGateService.create({
@@ -100,7 +101,7 @@ async function setup({
     team: {
       isTeamReleasedFor: async ({ userId, organizationId }) => {
         releaseAsks.push(`${userId}@${organizationId}`);
-        return released;
+        return isReleased;
       },
       isTeamMember: async ({ userId }) => {
         asked.push(userId);
@@ -132,6 +133,9 @@ async function setup({
     messages,
     store,
     team,
+    setReleased: (next: boolean) => {
+      isReleased = next;
+    },
     teamGate,
     asked,
     releaseAsks,
@@ -661,6 +665,7 @@ describe("given a team conversation and the starter's own private ones", () => {
   });
 
   describe("when team Langy is not released for the organisation", () => {
+    /** @scenario "Switching team Langy off hides team conversations and deletes none" */
     it("refuses the starter's message to their team conversation, failing closed", async () => {
       const { conversations, asked } = await setup({ released: false });
 
@@ -674,6 +679,7 @@ describe("given a team conversation and the starter's own private ones", () => {
       expect(asked).toEqual([]);
     });
 
+    /** @scenario "Switching team Langy off hides team conversations and deletes none" */
     it("never asks membership and reads every team row as absent", async () => {
       const { conversations, messages, asked, releaseAsks } = await setup({ released: false });
 
@@ -700,6 +706,35 @@ describe("given a team conversation and the starter's own private ones", () => {
         `${STARTER}@organization_1`,
         `${STARTER}@organization_1`,
       ]);
+    });
+
+    /** @scenario "Switching team Langy off hides team conversations and deletes none" */
+    /** @scenario "Switching team Langy back on shows team conversations again" */
+    it("hides the team row on read only: switching back on lists and reads it again", async () => {
+      const { conversations, messages, setReleased, commands } = await setup({ released: true });
+      const listed = async (userId: string) =>
+        (await conversations.getPage({ projectId: PROJECT_ID, userId })).items;
+
+      setReleased(false);
+      expect((await listed(STARTER)).map(({ id }) => id)).toEqual([STARTER_PRIVATE]);
+      setReleased(true);
+
+      expect(await listed(TEAMMATE)).toContainEqual(
+        expect.objectContaining({ id: TEAM_CONVERSATION, messageCount: 4, access: "open" }),
+      );
+      expect(await conversations.getById(readBy(TEAMMATE))).toMatchObject({
+        title: "Release checklist",
+      });
+      expect(
+        await settled(
+          messages.getAllByConversation({
+            conversationId: TEAM_CONVERSATION,
+            projectId: PROJECT_ID,
+            userId: TEAMMATE,
+          }),
+        ),
+      ).toMatchObject({ status: "fulfilled" });
+      expect(commands.archiveConversation).not.toHaveBeenCalled();
     });
   });
 });

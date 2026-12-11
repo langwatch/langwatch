@@ -103,7 +103,7 @@ export class LangyConversationLifecycleService {
 
     if (ownership === "owned_team" || ownership === "other_team") {
       // Fails closed: anyone but a team member, its starter included once they leave or the
-      // release is off, is refused as not found. Follow-up tracked privately as #2054.
+      // release is off, is refused as not found.
       if ((await team()) !== LANGY_TEAM_READ.MEMBER) {
         throw new LangyConversationNotFoundError(conversationId);
       }
