@@ -61,7 +61,8 @@ export type LangyConversationListCursorDto = z.infer<typeof langyConversationLis
 /** Detail read for an opened conversation. Adds lifecycle status. */
 const langyConversationDetailSchemaDefinition = z.object({
   ...langyConversationListItemSchema.shape,
-  status: langyConversationStatusSchema.default("active"),
+  /** Absent for a `closed` conversation: its status is the team's, not the reader's (ADR-232). */
+  status: langyConversationStatusSchema.optional(),
 });
 export interface LangyConversationDetailSchema extends Named<
   typeof langyConversationDetailSchemaDefinition

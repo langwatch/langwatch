@@ -33,7 +33,7 @@ Feature: Langy persists across in-project navigation
   @unit
   Scenario: A full page reload restores the panel exactly as I left it
     Given the Langy panel is open in the floating layout on a conversation
-    When I reload the window
+    When I reload the window in the same browser session, on the same day
     Then the panel is restored open
     And it is restored in the floating layout
     And the conversation I had open is restored, with its messages
@@ -70,7 +70,7 @@ Feature: Langy persists across in-project navigation
   @unit
   Scenario: Starting a new chat is what I come back to
     Given I had a conversation open and then started a new chat
-    When I reload the window
+    When I reload the window in the same browser session, on the same day
     Then I am on the new, empty conversation — not the one before it
     And not on the project's latest team conversation either
 

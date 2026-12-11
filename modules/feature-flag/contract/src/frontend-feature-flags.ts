@@ -24,6 +24,8 @@ export const FRONTEND_FEATURE_FLAGS = [
   // default; the section flag being off still hides both.
   "release_ui_governance_billed_cost_enabled",
   "release_langy_enabled",
+  // Team Langy (ADR-232): off, the panel never waits on its team-access read before a first send.
+  "release_langy_team_enabled",
   // Gates the Optimize this prompt menu item alongside the UI-action channel
   // it hands off to; the server-side dispatch checks the same flag.
   "release_langy_ui_actions",

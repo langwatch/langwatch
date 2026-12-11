@@ -11,10 +11,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import {
-  LANGY_CONVERSATION_VISIBILITY,
-  type LangyConversationListItemDto,
-} from "@langwatch/langy-contract";
+import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
 /**
  * Langy's conversation history, as a FULL VIEW inside the panel.
  */
@@ -29,7 +26,6 @@ import {
   Pencil,
   Search,
   Trash2,
-  Users,
   X,
 } from "lucide-react";
 import type React from "react";
@@ -45,7 +41,7 @@ import {
 } from "react";
 
 import { useLangyConversationListQuery } from "../../behavior/data/use-langy-conversation-list-query.ts";
-import { useLangyTeamAccess } from "../../behavior/data/use-langy-team-access.ts";
+import type { LangyTeamPanel } from "../../behavior/panel/use-langy-team-panel.ts";
 import {
   type RecentChat,
   type RecentChatDay,
@@ -55,6 +51,7 @@ import {
   recentChatsFrom,
   recentChatsSplit,
 } from "../../model/langy-recent-groups.ts";
+import { LANGY_VISIBILITY_LOOK } from "../elements/langy-visibility-look.ts";
 
 /** Below this, a search field is more chrome than help. */
 const SEARCH_FROM = 7;
@@ -195,6 +192,7 @@ export function RecentChatsView({
   conversations: seededConversations,
   isLoading: seededIsLoading,
   hasError: seededHasError,
+  team,
   activeConversationId,
   onSelect,
   onDelete,
@@ -205,6 +203,8 @@ export function RecentChatsView({
   conversations: LangyConversationListItemDto[];
   isLoading: boolean;
   hasError: boolean;
+  /** The panel's team state (`useLangyTeamPanel`), which decides the Team and Private groups. */
+  team: Pick<LangyTeamPanel, "canTeam" | "isSettled">;
   /** Marked as current, so you can see where you already are. */
   activeConversationId: string | null;
   onSelect: (id: string) => void;
@@ -229,7 +229,6 @@ export function RecentChatsView({
     history.isFetched || history.items.length > 0 ? history.items : seededConversations;
   const isLoading = history.isLoading || (!history.isFetched && seededIsLoading);
   const hasError = seededHasError || history.isError;
-  const teamAccess = useLangyTeamAccess();
 
   // Memoised on the list itself, so a rename keystroke keeps every row's `item` and only the
   // row being renamed re-renders. Day labels are relative to when the list last changed.
@@ -238,8 +237,8 @@ export function RecentChatsView({
     [conversations],
   );
   const split = recentChatsSplit({
-    canTeam: teamAccess.canTeam,
-    isSettled: teamAccess.isSettled,
+    canTeam: team.canTeam,
+    isSettled: team.isSettled,
     chats: allChats,
   });
 
@@ -352,17 +351,12 @@ export function RecentChatsView({
   );
 }
 
-const GROUP_LABEL: Record<RecentChatGroup, string> = {
-  [LANGY_CONVERSATION_VISIBILITY.TEAM]: "Team",
-  [LANGY_CONVERSATION_VISIBILITY.PRIVATE]: "Private",
-};
-
 /**
  * Team or Private, as icon plus word so it never rests on colour. A real heading, unlike
  * the day labels: a row's own name carries its date but not its group.
  */
 function GroupHeading({ group, first }: { group: RecentChatGroup; first: boolean }) {
-  const Icon = group === LANGY_CONVERSATION_VISIBILITY.TEAM ? Users : Lock;
+  const { icon: Icon, label } = LANGY_VISIBILITY_LOOK[group];
   return (
     <HStack
       as="li"
@@ -375,7 +369,7 @@ function GroupHeading({ group, first }: { group: RecentChatGroup; first: boolean
     >
       <Icon size={12} aria-hidden="true" />
       <Text as="h3" textStyle="xs" fontWeight="600">
-        {GROUP_LABEL[group]}
+        {label}
       </Text>
     </HStack>
   );

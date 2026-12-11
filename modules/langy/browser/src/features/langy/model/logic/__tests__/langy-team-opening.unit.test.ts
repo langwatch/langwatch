@@ -1,12 +1,14 @@
 /**
  * Which team conversation Langy opens on, and whether the open conversation is team or private.
- * Decision: dev/docs/adr/232-team-langy.md (decision 10).
+ * Decision: dev/docs/adr/232-team-langy.md (decision 10); the day rule is the feature file's.
  * @see specs/langy/team-conversation.feature
  */
 import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  isLangyOpeningFromEarlierDay,
+  isLangyOpeningSettled,
   langyTeamMarkerOf,
   latestOpenTeamConversation,
   openConversationVisibility,
@@ -158,5 +160,35 @@ describe("langyTeamMarkerOf", () => {
       langyTeamMarkerOf({ isClosed: false, isSettled: true, visibility: "private" }),
     ).toBeNull();
     expect(langyTeamMarkerOf({ isClosed: false, isSettled: true, visibility: null })).toBeNull();
+  });
+});
+
+describe("isLangyOpeningSettled", () => {
+  it("holds for a marker set today", () => {
+    expect(isLangyOpeningSettled({ settledOn: "2026-12-11", today: "2026-12-11" })).toBe(true);
+  });
+
+  /** @scenario Coming back the next day in the same tab opens on the latest team conversation */
+  it("lapses for a marker set on an earlier day", () => {
+    expect(isLangyOpeningSettled({ settledOn: "2026-12-10", today: "2026-12-11" })).toBe(false);
+  });
+
+  it("does not hold when the session never settled it", () => {
+    expect(isLangyOpeningSettled({ settledOn: null, today: "2026-12-11" })).toBe(false);
+  });
+});
+
+describe("isLangyOpeningFromEarlierDay", () => {
+  it("is true only for a marker from an earlier day", () => {
+    expect(isLangyOpeningFromEarlierDay({ settledOn: "2026-12-10", today: "2026-12-11" })).toBe(
+      true,
+    );
+    expect(isLangyOpeningFromEarlierDay({ settledOn: "2026-12-11", today: "2026-12-11" })).toBe(
+      false,
+    );
+  });
+
+  it("is false when the session never settled it, so a forgetful tab is not re-armed on open", () => {
+    expect(isLangyOpeningFromEarlierDay({ settledOn: null, today: "2026-12-11" })).toBe(false);
   });
 });

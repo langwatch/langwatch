@@ -6,8 +6,10 @@ import {
   LANGY_CONVERSATION_VISIBILITY,
   type LangyConversationVisibility,
 } from "@langwatch/langy-contract";
-import { Lock, type LucideIcon, SquarePen, Users } from "lucide-react";
+import { type LucideIcon, SquarePen } from "lucide-react";
 import { useState } from "react";
+
+import { LANGY_VISIBILITY_LOOK } from "./langy-visibility-look.ts";
 
 /** What New chat starts; without a visibility the new chat takes the default. */
 export type LangyNewChatHandler = (options?: { visibility?: LangyConversationVisibility }) => void;
@@ -20,13 +22,13 @@ const KINDS: {
 }[] = [
   {
     visibility: LANGY_CONVERSATION_VISIBILITY.TEAM,
-    icon: Users,
+    icon: LANGY_VISIBILITY_LOOK[LANGY_CONVERSATION_VISIBILITY.TEAM].icon,
     label: "New team conversation",
     description: "Shared between the team and Langy.",
   },
   {
     visibility: LANGY_CONVERSATION_VISIBILITY.PRIVATE,
-    icon: Lock,
+    icon: LANGY_VISIBILITY_LOOK[LANGY_CONVERSATION_VISIBILITY.PRIVATE].icon,
     label: "Private conversation",
     description: "Just you and Langy.",
   },

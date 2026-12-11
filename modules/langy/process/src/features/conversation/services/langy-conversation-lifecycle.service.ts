@@ -52,6 +52,13 @@ type LangyConversationLifecycleOptions = {
   askTeam: (input: { projectId: string; userId: string }) => Promise<LangyTeamReadAnswer>;
 };
 
+/** Where a send lands: an existing conversation says its visibility; a new one has none yet. */
+export type LangyEnsuredConversation = {
+  id: string;
+  isNew: boolean;
+  visibility?: LangyConversationVisibility;
+};
+
 export class LangyConversationLifecycleService {
   static create(deps: LangyConversationLifecycleOptions): LangyConversationLifecycleService {
     return new LangyConversationLifecycleService(deps);
@@ -77,7 +84,7 @@ export class LangyConversationLifecycleService {
     adoptUnknownId?: boolean;
     /** The turn's one team answer (ADR-232); absent, the gate is asked here. */
     team?: AskTeam;
-  }): Promise<{ id: string; isNew: boolean; visibility?: LangyConversationVisibility }> {
+  }): Promise<LangyEnsuredConversation> {
     if (!conversationId) {
       return { id: this.deps.runtime.generateId("conversation"), isNew: true };
     }
@@ -96,7 +103,8 @@ export class LangyConversationLifecycleService {
 
     if (ownership === "owned_team" || ownership === "other_team") {
       // Fails closed: anyone but a team member, its starter included once they leave or the
-      // release is off, gets a missing conversation's answer, so the id confirms nothing.
+      // release is off, is refused as not found. A missing id mints a fresh one instead, so a
+      // non-member holding a team id can tell it exists; ids are unguessable.
       if ((await team()) !== LANGY_TEAM_READ.MEMBER) {
         throw new LangyConversationNotFoundError(conversationId);
       }

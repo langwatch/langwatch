@@ -456,7 +456,7 @@ function LangyPanel({
   const send = useLangyPanelSend({
     projectId,
     isBusy,
-    isTeamLoading: team.isTeamLoading,
+    holdsFirstMessage: team.holdsFirstMessage,
     latestAssistantMessageId: latestAssistant(engine.messages)?.id,
     lastSentTextRef: refs.lastSentTextRef,
     resetRecovery: failure.recovery.reset,
@@ -466,7 +466,7 @@ function LangyPanel({
   const queue = useLangyQueuedFollowUp({
     projectId,
     isBusy,
-    isTeamLoading: team.isTeamLoading,
+    holdsFirstMessage: team.holdsFirstMessage,
     failed: !!failure.turnError,
     recovering: failure.recovery.isRecovering || failure.recovery.willAutoRecover,
     send,
@@ -483,7 +483,7 @@ function LangyPanel({
   const navigation = useLangyConversationNavigation({
     projectId,
     isBusy,
-    isTeamLoading: team.isTeamLoading,
+    holdsFirstMessage: team.holdsFirstMessage,
     modelQueriesSettled: model.modelQueriesSettled,
     langyNeedsModel: model.langyNeedsModel,
     send,
@@ -696,6 +696,7 @@ function LangyPanel({
                   conversations={list.items}
                   isLoading={list.isLoading}
                   hasError={list.isError}
+                  team={team}
                   activeConversationId={activeConversationId}
                   onSelect={navigation.select}
                   onDelete={(id) => void navigation.remove(id)}

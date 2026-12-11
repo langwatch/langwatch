@@ -1,3 +1,5 @@
+import { useFeatureFlag } from "@langwatch/feature-flag-client";
+import { FrontendFlags, NOT_TARGETED } from "@langwatch/feature-flag-contract";
 import type { LangyTeamMemberDto } from "@langwatch/langy-contract";
 
 import { api } from "../../../../behavior/langy-api.ts";
@@ -9,10 +11,14 @@ export interface LangyTeamAccess {
   canTeam: boolean;
   /** The team's faces; empty unless `canTeam`. */
   members: LangyTeamMemberDto[];
-  /** The server has answered; before it does the panel draws no Team chrome at all. */
+  /** The server has answered, or failed to; before either the panel draws no Team chrome. */
   isSettled: boolean;
-  /** The read is on its way, so a new chat's first send waits to start as the right kind. */
+  /** The server has answered: only an answer may settle which conversation Langy opens on. */
+  isAnswered: boolean;
+  /** The read is on its way. */
   isLoading: boolean;
+  /** `release_langy_team_enabled` is on here; false while that flag is still loading. */
+  isReleased: boolean;
 }
 
 const NO_MEMBERS: LangyTeamMemberDto[] = [];
@@ -23,18 +29,24 @@ const NO_MEMBERS: LangyTeamMemberDto[] = [];
  * and an unanswered or failed read is no team, so team chrome never shows by mistake.
  */
 export function useLangyTeamAccess(): LangyTeamAccess {
-  const { project } = useOrganizationTeamProject();
+  const { project, organization } = useOrganizationTeamProject();
   // The panel stays mounted while closed; opening it arms the read, as the recents list does.
   const isOpen = useLangyStore((s) => s.isOpen);
   const query = api.langy.teamAccess.useQuery(
     { projectId: project?.id ?? "" },
     { enabled: !!project?.id && isOpen, staleTime: 60_000 },
   );
+  const release = useFeatureFlag(FrontendFlags.release_langy_team_enabled, {
+    projectId: project?.id ?? NOT_TARGETED,
+    organizationId: organization?.id ?? NOT_TARGETED,
+  });
 
   return {
     canTeam: query.data?.canTeam ?? false,
     members: query.data?.members ?? NO_MEMBERS,
     isSettled: query.isSuccess || query.isError,
+    isAnswered: query.isSuccess,
     isLoading: query.isLoading,
+    isReleased: release.enabled,
   };
 }

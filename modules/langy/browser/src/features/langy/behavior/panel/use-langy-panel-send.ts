@@ -140,22 +140,21 @@ function sendRouteOf({
   given,
   projectId,
   isBusy,
-  isTeamLoading,
+  holdsFirstMessage,
 }: Pick<LangySendOptions, "askedFrom"> & {
   text: string;
   given: LangySendOptions["images"];
   projectId: string | undefined;
   isBusy: boolean;
-  isTeamLoading: boolean;
+  holdsFirstMessage: boolean;
 }): "ignore" | "queue" | "feedback" | "send" {
   if (!text.trim() || !projectId) return "ignore";
   if (!given && composerImagesHoldSend({ askedFrom })) return "ignore";
   const ownWords = askedFrom === "composer" && !given;
   const command = text.trim().toLowerCase() === "/feedback";
-  const { turnPhase, activeConversationId } = useLangyStore.getState();
+  const { turnPhase } = useLangyStore.getState();
   const turnRunning = isBusy || (ownWords && turnPhase !== "idle");
-  // A new chat starts as team or private, so its first words wait until team access answers.
-  const waitsForTeam = isTeamLoading && !command && activeConversationId === null;
+  const waitsForTeam = holdsFirstMessage && !command;
   if (!turnRunning && !waitsForTeam) return command ? "feedback" : "send";
   return ownWords && !command ? "queue" : "ignore";
 }
@@ -167,7 +166,7 @@ function sendRouteOf({
 export function useLangyPanelSend({
   projectId,
   isBusy,
-  isTeamLoading,
+  holdsFirstMessage,
   latestAssistantMessageId,
   lastSentTextRef,
   resetRecovery,
@@ -176,8 +175,8 @@ export function useLangyPanelSend({
 }: {
   projectId: string | undefined;
   isBusy: boolean;
-  /** Team access is on its way: the person's words for a new chat wait in the queue. */
-  isTeamLoading: boolean;
+  /** `LangyTeamPanel.holdsFirstMessage`: the person's words for a new chat wait in the queue. */
+  holdsFirstMessage: boolean;
   latestAssistantMessageId: string | undefined;
   lastSentTextRef: RefObject<string | null>;
   resetRecovery: () => void;
@@ -191,7 +190,7 @@ export function useLangyPanelSend({
     text: string,
     { keepOnFailure = true, askedFrom, images: given, keepDraft }: LangySendOptions = {},
   ) => {
-    const route = sendRouteOf({ text, askedFrom, given, projectId, isBusy, isTeamLoading });
+    const route = sendRouteOf({ text, askedFrom, given, projectId, isBusy, holdsFirstMessage });
     if (route === "ignore") return;
     if (route === "queue") return queueWhileBusy({ text });
     if (!keepDraft) setDraft("");

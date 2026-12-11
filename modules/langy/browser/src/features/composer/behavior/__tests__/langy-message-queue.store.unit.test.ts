@@ -67,3 +67,27 @@ describe("useLangyMessageQueue", () => {
     expect(useLangyMessageQueue.getState().messages.map((message) => message.id)).toEqual(["a"]);
   });
 });
+
+describe("given a new chat's first message waits for team access in one project", () => {
+  /** @scenario A first message waiting for team access never goes to another project */
+  it("drops it, and its hold, when the panel moves to another project", () => {
+    useLangyStore.getState().resetForProject("project-a");
+    const queue = useLangyMessageQueue.getState();
+    queue.enqueue(queued("a", null));
+    queue.hold(null);
+
+    useLangyStore.getState().resetForProject("project-b");
+
+    expect(useLangyMessageQueue.getState().messages).toEqual([]);
+    expect(useLangyMessageQueue.getState().held).toEqual({});
+  });
+
+  it("keeps it while the panel stays in the same project", () => {
+    useLangyStore.getState().resetForProject("project-a");
+    useLangyMessageQueue.getState().enqueue(queued("a", null));
+
+    useLangyStore.getState().resetForProject("project-a");
+
+    expect(useLangyMessageQueue.getState().messages.map((message) => message.id)).toEqual(["a"]);
+  });
+});

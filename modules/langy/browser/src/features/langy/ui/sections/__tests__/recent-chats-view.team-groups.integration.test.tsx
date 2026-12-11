@@ -22,23 +22,12 @@ import {
 import { RecentChatsView } from "../recent-chats-view.tsx";
 
 const listRef = vi.hoisted(() => ({ items: [] as LangyConversationListItemDto[] }));
-const teamAccessRef = vi.hoisted(() => ({ current: { canTeam: true, isSettled: true } }));
 
-// The network boundary: the list read answers with this test's conversations, already fetched,
-// and the team-access read with this test's answer (or none yet).
+// The network boundary: the list read answers with this test's conversations, already fetched.
+// Team state comes from the panel as a prop, as `useLangyTeamPanel` owns it.
 vi.mock("../../../../../behavior/langy-api.ts", () => ({
   api: {
     langy: {
-      teamAccess: {
-        useQuery: () =>
-          teamAccessRef.current.isSettled
-            ? {
-                data: { canTeam: teamAccessRef.current.canTeam, members: [] },
-                isSuccess: true,
-                isError: false,
-              }
-            : { data: undefined, isSuccess: false, isError: false },
-      },
       list: {
         useInfiniteQuery: () => ({
           data: { pages: [{ items: listRef.items, nextCursor: null }] },
@@ -128,7 +117,6 @@ function renderRecentChats(
   teamAccess: { canTeam: boolean; isSettled: boolean } = TEAM_MEMBER,
 ) {
   listRef.items = conversations;
-  teamAccessRef.current = teamAccess;
   return render(
     <DesignSystemProvider forcedTheme="light">
       <LangyHostProvider value={new FakeLangyHost()}>
@@ -136,6 +124,7 @@ function renderRecentChats(
           conversations={conversations}
           isLoading={false}
           hasError={false}
+          team={teamAccess}
           activeConversationId={null}
           onSelect={onSelect}
           onDelete={vi.fn()}

@@ -231,6 +231,7 @@ export function toDetail({
   if (access === LANGY_CONVERSATION_ACCESS.CLOSED) {
     return {
       ...item,
+      // Never leaves the server: the detail DTO carries no status for a closed conversation.
       status: LANGY_CONVERSATION_STATUS.ACTIVE,
       currentTurnId: null,
       lastError: null,
@@ -247,4 +248,54 @@ export function toDetail({
     lastModel: row.lastModel,
     eventCursor: row.eventCursor ?? null,
   };
+}
+
+/** The time a listed row is ordered and paged by; null sorts after every time. */
+export function deriveLangyListOrderAt(row: LangyConversationRow): number | null {
+  return row.cursorActivityAtMs === undefined ? row.lastActivityAtMs : row.cursorActivityAtMs;
+}
+
+/**
+ * A former member's list: their own rows by activity and their closed team rows by creation time,
+ * each already in order, merged without reordering either. On a tie their own row comes first, so
+ * a cursor resumes each half where it stopped (ADR-232 decision 7).
+ */
+export function mergeLangyListRows({
+  open,
+  closed,
+  take,
+}: {
+  open: LangyConversationRow[];
+  closed: LangyConversationRow[];
+  take: number;
+}): LangyConversationRow[] {
+  const merged: LangyConversationRow[] = [];
+  let openAt = 0;
+  let closedAt = 0;
+  while (merged.length < take) {
+    const nextOpen = open[openAt];
+    const nextClosed = closed[closedAt];
+    if (nextClosed && (!nextOpen || closedComesFirst({ open: nextOpen, closed: nextClosed }))) {
+      merged.push(nextClosed);
+      closedAt++;
+    } else if (nextOpen) {
+      merged.push(nextOpen);
+      openAt++;
+    } else {
+      break;
+    }
+  }
+  return merged;
+}
+
+function closedComesFirst({
+  open,
+  closed,
+}: {
+  open: LangyConversationRow;
+  closed: LangyConversationRow;
+}): boolean {
+  const openKey = deriveLangyListOrderAt(open);
+  const closedKey = deriveLangyListOrderAt(closed);
+  return openKey === null || (closedKey !== null && closedKey > openKey);
 }

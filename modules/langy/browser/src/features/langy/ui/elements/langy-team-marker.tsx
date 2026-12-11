@@ -2,9 +2,10 @@ import { UserAvatar } from "@langwatch/design-system/avatar";
 import { LangyMark } from "@langwatch/design-system/langy-mark";
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, Circle, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import type { LangyTeamMemberDto } from "@langwatch/langy-contract";
-import { Users } from "lucide-react";
+import { LANGY_CONVERSATION_VISIBILITY, type LangyTeamMemberDto } from "@langwatch/langy-contract";
 import type { ReactNode } from "react";
+
+import { LANGY_VISIBILITY_LOOK } from "./langy-visibility-look.ts";
 
 /** Faces the header has room for; the rest fold into "+N". */
 const MAX_FACES = 3;
@@ -114,6 +115,7 @@ export function LangyTeamMarker({
  * since the reader is no longer on the team.
  */
 export function LangyTeamChip() {
+  const { icon: Icon, label } = LANGY_VISIBILITY_LOOK[LANGY_CONVERSATION_VISIBILITY.TEAM];
   return (
     <HStack
       gap="1"
@@ -126,8 +128,8 @@ export function LangyTeamChip() {
       fontWeight="medium"
       flexShrink={0}
     >
-      <Users size={12} aria-hidden />
-      Team
+      <Icon size={12} aria-hidden />
+      {label}
     </HStack>
   );
 }

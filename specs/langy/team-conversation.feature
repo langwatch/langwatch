@@ -77,8 +77,26 @@ Feature: Team and private Langy conversations
     @unit @integration
     Scenario: A reload in the same browser session keeps the chosen conversation
       Given a team member picked a conversation in this browser session
-      When they reload the page
+      When they reload the page later the same day
       Then the panel keeps that conversation open
+
+    @unit
+    Scenario: Coming back the next day in the same tab opens on the latest team conversation
+      Given a team member picked a private conversation in this browser session yesterday
+      When they open Langy in the project today, in the same tab
+      Then the panel shows the project's most recent team conversation
+
+    @unit
+    Scenario: Signing out lets Langy choose the opening conversation again
+      Given a team member picked a conversation in this browser session
+      When they sign out and sign back in on the same tab
+      Then the panel shows the project's most recent team conversation
+
+    @integration
+    Scenario: A failed team access read leaves the opening to the next try
+      Given Langy could not learn whether team is on offer in the project
+      When a later try learns that it is
+      Then the panel shows the project's most recent team conversation
 
     @integration
     Scenario: Langy waits for this project's conversation list before choosing
@@ -98,7 +116,32 @@ Feature: Team and private Langy conversations
       Given a team member has a new chat open
       When they send a message before Langy knows whether team is on offer
       Then the message waits in the queue
+      And Langy does not swap the new chat for the latest team conversation
       And it starts the new conversation once the answer arrives
+
+    @integration
+    Scenario: A question asked from a page before Langy knows whether team is on offer waits for the answer
+      When a team member asks Langy a question from a page before Langy knows whether team is on offer
+      Then the question waits
+      And it starts the new conversation once the answer arrives
+
+    @integration
+    Scenario: A message in a conversation already open never waits for team access
+      Given a team member has a conversation open
+      When they send a message in it, or ask a follow-up from the page it started on, before Langy knows whether team is on offer
+      Then it is sent at once
+
+    @integration
+    Scenario: While team Langy is off, a first message never waits for team access
+      Given team Langy is not released for the organisation
+      When a person sends the first message of a new chat while Langy is still asking about team access
+      Then it is sent at once
+
+    @unit
+    Scenario: A first message waiting for team access never goes to another project
+      Given a team member's first message in project "A" waits for team access
+      When they switch to project "B" before the answer arrives
+      Then the message is not sent in project "B"
 
   Rule: New chat offers team first, then private
 

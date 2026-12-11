@@ -24,6 +24,7 @@ import type {
 import {
   foldWaitTurns,
   lastWorkspaceConnection,
+  deriveLangyListOrderAt,
   recordWaitsOf,
   toDetail,
   type ConversationDetail,
@@ -36,10 +37,10 @@ import {
 } from "../../../rules/langy-local-control-request-state.rules.ts";
 import {
   type AskTeam,
-  LANGY_TEAM_READ,
   type LangyTeamReadAnswer,
   type LangyTeamReadGateService,
 } from "../../../services/langy-team-read-gate.service.ts";
+import { LangyConversationListRowsService } from "./langy-conversation-list-rows.service.ts";
 import {
   LangyConversationTeamViewService,
   type ShownRow,
@@ -88,8 +89,10 @@ export class LangyConversationReadService {
   }
 
   private readonly teamView: LangyConversationTeamViewService;
+  private readonly listRows: LangyConversationListRowsService;
 
   private constructor(private readonly deps: LangyConversationReadOptions) {
+    this.listRows = LangyConversationListRowsService.create({ repository: deps.repository });
     this.teamView = LangyConversationTeamViewService.create({
       repository: deps.repository,
       teamGate: deps.teamGate,
@@ -397,12 +400,7 @@ export class LangyConversationReadService {
     limit?: number;
   }): Promise<ConversationListItem[]> {
     const team = await this.teamView.listTeam({ projectId, userId });
-    const rows = await this.deps.repository.findAllForUser({
-      projectId,
-      userId,
-      ...(team === LANGY_TEAM_READ.MEMBER ? { includeTeam: true } : {}),
-      limit,
-    });
+    const rows = await this.listRows.find({ projectId, userId, team, take: limit });
 
     return this.teamView.listItemsOf({ rows, userId, team });
   }
@@ -427,26 +425,22 @@ export class LangyConversationReadService {
   }): Promise<ConversationListPage> {
     const normalizedQuery = query?.trim() || undefined;
     const team = await this.teamView.listTeam({ projectId, userId });
-    const rows = await this.deps.repository.findAllForUser({
+    const rows = await this.listRows.find({
       projectId,
       userId,
-      ...(team === LANGY_TEAM_READ.MEMBER ? { includeTeam: true } : {}),
-      limit: limit + 1,
+      team,
+      take: limit + 1,
       ...(cursor ? { cursor } : {}),
       ...(normalizedQuery ? { query: normalizedQuery } : {}),
     });
     const hasMore = rows.length > limit;
     const pageRows = hasMore ? rows.slice(0, limit) : rows;
     const last = pageRows.at(-1);
-    const rawCursorActivity =
-      last?.cursorActivityAtMs === undefined
-        ? (last?.lastActivityAtMs ?? null)
-        : last.cursorActivityAtMs;
 
     return {
-      // The cursor follows the rows read, so a row left out never cuts the next page short.
       items: this.teamView.listItemsOf({ rows: pageRows, userId, team }),
-      nextCursor: hasMore && last ? { lastActivityAtMs: rawCursorActivity, id: last.id } : null,
+      nextCursor:
+        hasMore && last ? { lastActivityAtMs: deriveLangyListOrderAt(last), id: last.id } : null,
     };
   }
 }

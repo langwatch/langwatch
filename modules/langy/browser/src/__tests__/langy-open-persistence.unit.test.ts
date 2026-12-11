@@ -1,7 +1,12 @@
-import { clearReaderUiStorage, setUiStorageReader } from "@langwatch/browser-host/storage";
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  clearReaderUiStorage,
+  clearSessionUiStorage,
+  setUiStorageReader,
+} from "@langwatch/browser-host/storage";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { isLangyOpeningSettledToday } from "../behavior/langy-opening-session.ts";
 import { useLangyStore } from "../behavior/langy.store.ts";
 
 /**
@@ -63,6 +68,7 @@ describe("Langy open-state persistence", () => {
 describe("Langy conversation restoration", () => {
   describe("given a conversation was open in this project", () => {
     describe("when the panel enters that same project", () => {
+      /** @scenario A full page reload restores the panel exactly as I left it */
       it("restores it and arms the history load so the thread hydrates", () => {
         useLangyStore.getState().resetForProject("project-a");
         useLangyStore.getState().selectConversation("conv-1");
@@ -77,7 +83,7 @@ describe("Langy conversation restoration", () => {
 
         const state = useLangyStore.getState();
         expect(state.activeConversationId).toBe("conv-1");
-        // A reload keeps your place: the team opening rule (ADR-232 d10) gets no say.
+        // A reload keeps your place: the team opening rule gets no say (team-conversation.feature).
         expect(state.awaitingOpeningChoice).toBe(false);
         // The pointer alone would show the right title over an empty thread —
         // the engine hydrates off historyLoadConversationId.
@@ -247,6 +253,77 @@ describe("Langy opening across browser sessions", () => {
 
       expect(useLangyStore.getState().activeConversationId).toBe("conv-team");
       expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false);
+    });
+  });
+
+  describe("given they sign out of this tab", () => {
+    /** @scenario Signing out lets Langy choose the opening conversation again */
+    it("forgets the settled opening, so the next load lets the rule choose", () => {
+      expect(isLangyOpeningSettledToday()).toBe(true);
+
+      clearSessionUiStorage();
+
+      expect(isLangyOpeningSettledToday()).toBe(false);
+      reloadPage();
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
+    });
+  });
+
+  describe("given they picked a conversation yesterday and the tab stayed open", () => {
+    // Noon UTC, a day apart: a different local calendar day in every time zone.
+    const YESTERDAY = Date.UTC(2026, 11, 10, 12);
+    const TODAY = Date.UTC(2026, 11, 11, 12);
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(YESTERDAY);
+      useLangyStore.setState({ awaitingOpeningChoice: true });
+      useLangyStore.getState().selectConversation("conv-private");
+      useLangyStore.getState().closePanel();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** @scenario Coming back the next day in the same tab opens on the latest team conversation */
+    it("lets the opening rule choose on the first open today", () => {
+      vi.setSystemTime(TODAY);
+
+      useLangyStore.getState().openPanel();
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
+      useLangyStore.getState().resolveOpening("conv-team");
+
+      expect(useLangyStore.getState().activeConversationId).toBe("conv-team");
+    });
+
+    /** @scenario Coming back the next day in the same tab opens on the latest team conversation */
+    it("lets the opening rule choose when the tab reloads today", () => {
+      vi.setSystemTime(TODAY);
+
+      reloadPage();
+
+      expect(useLangyStore.getState().activeConversationId).toBe("conv-private");
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
+    });
+
+    it("keeps the conversation when the panel opens again the same day", () => {
+      useLangyStore.getState().openPanel();
+
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false);
+      expect(useLangyStore.getState().activeConversationId).toBe("conv-private");
+    });
+
+    it("settles again for today once the rule has chosen", () => {
+      vi.setSystemTime(TODAY);
+      useLangyStore.getState().togglePanel();
+      useLangyStore.getState().resolveOpening("conv-team");
+
+      useLangyStore.getState().togglePanel();
+      useLangyStore.getState().togglePanel();
+
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false);
+      expect(useLangyStore.getState().activeConversationId).toBe("conv-team");
     });
   });
 });

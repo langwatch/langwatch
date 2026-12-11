@@ -97,6 +97,21 @@ describe("given the memory tier's database rows", () => {
     });
   });
 
+  describe("when a fold stores an archived conversation", () => {
+    it("still answers that the conversation is held, as archived rather than missing", async () => {
+      const repositories = MemoryLangyRepositories.create();
+      await storeConversation(repositories, "conv_archived", { ArchivedAt: 2_000 });
+
+      expect(
+        await repositories.conversations.findOwnership({
+          id: "conv_archived",
+          projectId: "proj_1",
+          userId: "user_1",
+        }),
+      ).toBe("archived");
+    });
+  });
+
   describe("when a send is admitted", () => {
     it("records the receipt and refuses a second turn on the conversation", async () => {
       const repositories = MemoryLangyRepositories.create();

@@ -43,8 +43,9 @@ import {
 } from "../model/langy-panel-resize.ts";
 import type { LangyProgressSample } from "../model/values/langy-turn.ts";
 import {
-  isLangyOpeningSettledThisSession,
-  markLangyOpeningSettledThisSession,
+  isLangyOpeningSettledBeforeToday,
+  isLangyOpeningSettledToday,
+  markLangyOpeningSettledToday,
 } from "./langy-opening-session.ts";
 
 export type {
@@ -227,9 +228,9 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
    */
   adoptConversation: (id: string) => void;
   /**
-   * The panel arrived in this scope, or this is the first load of a browser session, and nothing
-   * has chosen a conversation since, so the opening rule may pick one (ADR-232, decision 10).
-   * Never persisted: a reload within the session keeps your place.
+   * The panel arrived in this scope, or this is the first load or open of a browser session or
+   * day, and nothing has chosen a conversation since, so the opening rule may pick one.
+   * Never persisted. Spec: specs/langy/team-conversation.feature
    */
   awaitingOpeningChoice: boolean;
   /**
@@ -863,8 +864,8 @@ function resetScope(state: LangyState, scope: Partial<LangyScope>): Partial<Lang
     activeConversationScope: unchanged ? current : merged,
     activeConversationId: unchanged ? state.activeConversationId : null,
     historyLoadConversationId: unchanged ? state.activeConversationId : null,
-    // Arriving somewhere new lets the opening rule choose, as does a new browser session (armed
-    // on hydrate); a reload within the session into the same scope does not.
+    // Arriving somewhere new lets the opening rule choose, as does a new browser session or day
+    // (armed on hydrate and on open); a reload the same day into the same scope does not.
     awaitingOpeningChoice: !unchanged || state.awaitingOpeningChoice,
     conversationEpoch: unchanged ? state.conversationEpoch : state.conversationEpoch + 1,
   };
@@ -889,6 +890,17 @@ function openFromLink({
   set({ isOpen: true, savedOpenBeforeLink, draft: text });
 }
 
+/** Opening a closed panel on a new day lets the opening rule choose again, as a new session. */
+function openedPanel(state: LangyState): Partial<LangyState> {
+  const opened = { isOpen: true, savedOpenBeforeLink: null };
+  if (state.isOpen || !isLangyOpeningSettledBeforeToday()) return opened;
+  return { ...opened, awaitingOpeningChoice: true };
+}
+
+function toggledPanel(state: LangyState): Partial<LangyState> {
+  return state.isOpen ? { isOpen: false, savedOpenBeforeLink: null } : openedPanel(state);
+}
+
 function resolveOpening({
   state,
   set,
@@ -911,10 +923,10 @@ export const useLangyStore = defineSlice<LangyState>({
   name: LANGY_STORE_SLICE,
   create: (set, get) => ({
     isOpen: false,
-    openPanel: () => set({ isOpen: true, savedOpenBeforeLink: null }),
+    openPanel: () => set(openedPanel),
     closePanel: () => set({ isOpen: false, savedOpenBeforeLink: null }),
 
-    togglePanel: () => set((state) => ({ isOpen: !state.isOpen, savedOpenBeforeLink: null })),
+    togglePanel: () => set(toggledPanel),
 
     savedOpenBeforeLink: null,
     openFromLink: (prompt) => openFromLink({ state: get(), set, prompt }),
@@ -1238,11 +1250,11 @@ export const useLangyStore = defineSlice<LangyState>({
   // open state, its layout, developer mode and WHICH CONVERSATION was open.
   persist: {
     // Stored widths are cleaned here, once, so renders can trust them. The first load of a
-    // browser session lets the opening rule choose; a reload within it keeps your place.
+    // browser session or day lets the opening rule choose; a reload the same day keeps your place.
     revive: (saved) => ({
       ...saved,
       panelWidths: parseStoredPanelWidths(saved.panelWidths),
-      awaitingOpeningChoice: !isLangyOpeningSettledThisSession(),
+      awaitingOpeningChoice: !isLangyOpeningSettledToday(),
     }),
     partialize: (state) => ({
       isOpen: state.savedOpenBeforeLink ?? state.isOpen,
@@ -1319,9 +1331,9 @@ export function attachedContextToChip(item: LangyAttachedContext): LangyContextC
 // own restore, so the next reader's restored `isOpen` is what gets saved.
 onUiStorageReaderChange(() => useLangyStore.setState({ savedOpenBeforeLink: null }));
 
-// Whatever settles the opening (the rule, a pick, an ask, a send) settles it for the session.
+// Whatever settles the opening (the rule, a pick, an ask, a send) settles it for today.
 useLangyStore.subscribe((state, previous) => {
   if (previous.awaitingOpeningChoice && !state.awaitingOpeningChoice) {
-    markLangyOpeningSettledThisSession();
+    markLangyOpeningSettledToday();
   }
 });

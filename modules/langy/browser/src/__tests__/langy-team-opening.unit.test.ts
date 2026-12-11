@@ -4,8 +4,7 @@ import { useLangyStore } from "../behavior/langy.store.ts";
 
 /**
  * The opening rule gets one say per arrival in a scope, and never over a choice already made.
- * Decision: dev/docs/adr/232-team-langy.md (decision 10).
- * Spec: specs/langy/team-conversation.feature
+ * Spec: specs/langy/team-conversation.feature (Rule: Langy opens on a team conversation)
  */
 
 const langy = () => useLangyStore.getState();

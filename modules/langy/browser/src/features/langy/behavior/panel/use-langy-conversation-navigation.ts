@@ -10,7 +10,7 @@ import type { LangyPanelSend } from "./use-langy-panel-send.ts";
 function useQueuedPromptAsk({
   projectId,
   isBusy,
-  isTeamLoading,
+  holdsFirstMessage,
   modelQueriesSettled,
   langyNeedsModel,
   send,
@@ -18,7 +18,7 @@ function useQueuedPromptAsk({
 }: {
   projectId: string | undefined;
   isBusy: boolean;
-  isTeamLoading: boolean;
+  holdsFirstMessage: boolean;
   modelQueriesSettled: boolean;
   langyNeedsModel: boolean;
   send: LangyPanelSend;
@@ -37,10 +37,10 @@ function useQueuedPromptAsk({
   useEffect(() => {
     const waitingOnModel = !modelQueriesSettled || langyNeedsModel;
     if (!pendingPrompt || !projectId || isBusy) return;
-    // A fresh ask starts a new chat, which must know whether it is team or private first.
-    if (waitingOnModel || isTeamLoading) return;
+    // A fresh ask opened a new chat, which must know whether it is team or private first.
+    if (waitingOnModel || holdsFirstMessage) return;
     askQueuedPrompt(pendingPrompt);
-  }, [pendingPrompt, projectId, isBusy, isTeamLoading, modelQueriesSettled, langyNeedsModel]);
+  }, [pendingPrompt, projectId, isBusy, holdsFirstMessage, modelQueriesSettled, langyNeedsModel]);
 }
 
 /**
@@ -51,7 +51,7 @@ function useQueuedPromptAsk({
 export function useLangyConversationNavigation({
   projectId,
   isBusy,
-  isTeamLoading,
+  holdsFirstMessage,
   modelQueriesSettled,
   langyNeedsModel,
   send,
@@ -62,8 +62,8 @@ export function useLangyConversationNavigation({
 }: {
   projectId: string | undefined;
   isBusy: boolean;
-  /** Team access is loading: a queued question waits so its new chat starts as the right kind. */
-  isTeamLoading: boolean;
+  /** `LangyTeamPanel.holdsFirstMessage`: a fresh ask's new chat waits for team access. */
+  holdsFirstMessage: boolean;
   /** Both model queries have answered, so whether a model resolves is known. */
   modelQueriesSettled: boolean;
   /** No model resolves: the question waits behind the setup card (sending is refused). */
@@ -103,7 +103,7 @@ export function useLangyConversationNavigation({
   useQueuedPromptAsk({
     projectId,
     isBusy,
-    isTeamLoading,
+    holdsFirstMessage,
     modelQueriesSettled,
     langyNeedsModel,
     send,

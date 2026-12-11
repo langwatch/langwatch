@@ -34,6 +34,7 @@ import type { z } from "zod";
 import type { LangyRateLimitRepository } from "../../../repositories/langy-rate-limit.repository.ts";
 import {
   isPart,
+  noLangyTeamAccess,
   toDetailDto,
   toListItemDto,
 } from "../../../rules/langy-panel-conversation-dto.rules.ts";
@@ -218,7 +219,7 @@ export class LangyPanelConversationService {
   ): Promise<LangyTeamAccessDto> {
     await this.members.access.assertPanelAccess(input);
     const { teamAccess } = this.members;
-    if (!teamAccess) return { canTeam: false, members: [] };
+    if (!teamAccess) return noLangyTeamAccess();
     return teamAccess.resolvePanelAccess({
       projectId: input.projectId,
       userId: input.caller.userId,

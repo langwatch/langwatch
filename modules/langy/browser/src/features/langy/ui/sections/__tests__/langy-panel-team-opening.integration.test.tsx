@@ -1,12 +1,14 @@
 /**
- * Team Langy opens on the latest team conversation, wears the Team marker and lists who is in it.
+ * Team Langy opens on the latest team conversation, wears the Team marker and lists who is in it;
+ * a new chat's first message waits for team access only while team Langy is released.
  * @vitest-environment jsdom
  * Spec: specs/langy/team-conversation.feature (Rule: Langy opens on a team conversation)
  */
+import { clearReaderUiStorage, setUiStorageReader } from "@langwatch/browser-host/storage";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const PROJECT_ID = "project-demo";
@@ -23,10 +25,13 @@ if (typeof window !== "undefined" && !window.ResizeObserver) {
   });
 }
 
+/** The chat engine's send: one spy for the file, so a test can see what started a turn. */
+const chat = vi.hoisted(() => ({ sendMessage: vi.fn(() => Promise.resolve()) }));
+
 vi.mock("@ai-sdk/react", () => ({
   useChat: () => ({
     messages: [],
-    sendMessage: vi.fn(),
+    sendMessage: chat.sendMessage,
     stop: vi.fn(),
     status: "ready",
     setMessages: vi.fn(),
@@ -49,8 +54,12 @@ vi.mock("../../elements/langy-model-pill.tsx", () => ({
   LangyModelPill: () => <div data-testid="model-pill" />,
 }));
 
+// Only team Langy's own release flag is read from the fixture; every other flag is off.
 vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+  useFeatureFlag: (token: { name: string }) => ({
+    enabled: token.name === "release_langy_team_enabled" && fixture.current.teamReleased === true,
+    isLoading: false,
+  }),
 }));
 
 interface ListRow {
@@ -89,10 +98,13 @@ const TEAM = [
 
 interface Reads {
   conversations: ListRow[];
-  teamAccess: { canTeam: boolean; members: typeof TEAM } | "unanswered";
-  /** This project's list has answered, or another project's rows still stand in for it. */
-  list: "settled" | "placeholder";
+  /** Not asked yet, on its way, failed, or the server's answer. */
+  teamAccess: { canTeam: boolean; members: typeof TEAM } | "unanswered" | "loading" | "failed";
+  /** Answered for this project, another project's rows standing in, or not fetched yet. */
+  list: "settled" | "placeholder" | "unfetched";
   placeholderConversations?: ListRow[];
+  /** `release_langy_team_enabled`; off unless a test turns it on. */
+  teamReleased?: boolean;
 }
 
 /**
@@ -135,17 +147,11 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
         useInfiniteQuery: () => {
           const { conversations, list, placeholderConversations = [] } = useReads();
           const isPlaceholder = list === "placeholder";
+          const items = isPlaceholder ? placeholderConversations : conversations;
           return {
             ...idleQuery(),
-            data: {
-              pages: [
-                {
-                  items: isPlaceholder ? placeholderConversations : conversations,
-                  nextCursor: null,
-                },
-              ],
-            },
-            isFetched: !isPlaceholder,
+            data: { pages: [{ items: list === "unfetched" ? [] : items, nextCursor: null }] },
+            isFetched: list === "settled",
             isPlaceholderData: isPlaceholder,
             fetchNextPage: () => Promise.resolve(),
             hasNextPage: false,
@@ -156,9 +162,16 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
       teamAccess: {
         useQuery: () => {
           const { teamAccess } = useReads();
-          return teamAccess === "unanswered"
-            ? { data: undefined, isSuccess: false, isError: false }
-            : { data: teamAccess, isSuccess: true, isError: false };
+          if (teamAccess === "unanswered") {
+            return { data: undefined, isSuccess: false, isError: false, isLoading: false };
+          }
+          if (teamAccess === "loading") {
+            return { data: undefined, isSuccess: false, isError: false, isLoading: true };
+          }
+          if (teamAccess === "failed") {
+            return { data: undefined, isSuccess: false, isError: true, isLoading: false };
+          }
+          return { data: teamAccess, isSuccess: true, isError: false, isLoading: false };
         },
       },
       modelsAllowed: {
@@ -183,6 +196,7 @@ import {
   LangyHostProvider,
   type LangyRouteReading,
 } from "../../../../../model/langy-host.ts";
+import { useLangyMessageQueue } from "../../../../composer/behavior/langy-message-queue.store.ts";
 import { LangyProvider } from "../../../../tools/ui/sections/langy-page-context.tsx";
 import { LangySidecar } from "../langy-panel.tsx";
 
@@ -238,8 +252,46 @@ function renderPanel() {
   return render(<LangySidecar />, { wrapper: Wrapper });
 }
 
+/** The layout announces the full scope after the panel announced the project, as on a load. */
+function LayoutAnnouncingScope({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    useLangyStore
+      .getState()
+      .resetForScope({ userId: "user-1", organizationId: "org-1", projectId: PROJECT_ID });
+  }, []);
+  return children;
+}
+
 const teamMarker = () => screen.queryByRole("button", { name: /^Team/ });
 const openChat = () => useLangyStore.getState().activeConversationId;
+const awaitingOpeningChoice = () => useLangyStore.getState().awaitingOpeningChoice;
+const sentTexts = () =>
+  chat.sendMessage.mock.calls.map(
+    (call: unknown[]) => (call[0] as { parts: { text: string }[] }).parts[0]?.text,
+  );
+const queuedTexts = () => useLangyMessageQueue.getState().messages.map(({ text }) => text);
+
+/** Types into the composer and presses Enter, as the person sends. */
+async function sendFromComposer(text: string) {
+  const user = userEvent.setup();
+  await user.type(await screen.findByRole("textbox"), `${text}{Enter}`);
+}
+
+/** A page load in this browser session: the reader's saved state is read back, unannounced. */
+function reloadPage() {
+  setUiStorageReader(undefined);
+  setUiStorageReader("reader-1");
+  useLangyStore.setState({ scopeAnnounced: false });
+}
+
+/** A team member picks `conversationId` in the project, which settles the opening for today. */
+function pickInThisSession(conversationId: string) {
+  window.sessionStorage.clear();
+  setUiStorageReader("reader-1");
+  arriveInProject();
+  useLangyStore.getState().resetForProject(PROJECT_ID);
+  useLangyStore.getState().selectConversation(conversationId);
+}
 
 /** A person arriving in the project with nothing chosen yet, as on a first open. */
 function arriveInProject() {
@@ -253,12 +305,18 @@ function arriveInProject() {
     draftVisibility: null,
     unconfirmedConversations: {},
     draft: "",
+    turnPhase: "idle",
+    pendingPrompt: null,
+    pendingPromptContinues: false,
+    askOrigin: null,
   });
 }
 
 beforeEach(() => {
   fixture.current = { conversations: [], teamAccess: "unanswered", list: "settled" };
   arriveInProject();
+  useLangyMessageQueue.setState({ messages: [], held: {} });
+  chat.sendMessage.mockClear();
 });
 
 afterEach(() => {
@@ -335,52 +393,88 @@ describe("given a team member opens Langy in a project", () => {
     });
   });
 
-  describe("when they reload with a chat already open", () => {
+  describe("when they picked a private chat in this session", () => {
     beforeEach(() => {
       fixture.current = {
         list: "settled",
         teamAccess: { canTeam: true, members: TEAM },
         conversations: [row("team-latest", "team", 3_000), row("private-1", "private", 2_000)],
       };
-      // What a reload rehydrates: the chat and the scope it belongs to, with the scope not yet
-      // announced in this page load.
-      useLangyStore.setState({
-        activeConversationId: "private-1",
-        activeConversationScope: { userId: null, organizationId: null, projectId: PROJECT_ID },
-        scopeAnnounced: false,
-        awaitingOpeningChoice: false,
+      pickInThisSession("private-1");
+    });
+
+    afterEach(() => {
+      clearReaderUiStorage();
+      window.sessionStorage.clear();
+    });
+
+    describe("and reload the page", () => {
+      /** @scenario A reload in the same browser session keeps the chosen conversation */
+      it("keeps the chat they had open, without the Team marker", async () => {
+        reloadPage();
+        renderPanel();
+
+        await screen.findByRole("button", { name: "New chat" });
+        expect(openChat()).toBe("private-1");
+        expect(awaitingOpeningChoice()).toBe(false);
+        expect(teamMarker()).toBeNull();
       });
     });
 
-    /** @scenario A reload in the same browser session keeps the chosen conversation */
-    it("keeps the chat they had open, without the Team marker", async () => {
-      renderPanel();
+    describe("and come back in a new browser session", () => {
+      /** @scenario A new browser session opens on the latest team conversation */
+      it("opens the latest team conversation over the one restored from last time", async () => {
+        window.sessionStorage.clear();
+        reloadPage();
+        expect(openChat()).toBe("private-1");
 
-      await screen.findByRole("button", { name: "New chat" });
-      expect(openChat()).toBe("private-1");
-      expect(teamMarker()).toBeNull();
+        renderPanel();
+
+        await waitFor(() => expect(openChat()).toBe("team-latest"));
+      });
     });
   });
 
-  describe("when they come back in a new browser session with a private chat restored", () => {
+  describe("when a later scope announcement wipes the choice the rule just made", () => {
     beforeEach(() => {
       fixture.current = {
         list: "settled",
         teamAccess: { canTeam: true, members: TEAM },
-        conversations: [row("team-latest", "team", 3_000), row("private-1", "private", 2_000)],
+        conversations: [row("team-latest", "team", 3_000)],
       };
-      // A new session's first load: last time's chat comes back and the rule is armed again.
-      useLangyStore.setState({
-        activeConversationId: "private-1",
-        activeConversationScope: { userId: null, organizationId: null, projectId: PROJECT_ID },
-        scopeAnnounced: false,
-        awaitingOpeningChoice: true,
-      });
     });
 
-    /** @scenario A new browser session opens on the latest team conversation */
-    it("opens the latest team conversation over the one restored from last time", async () => {
+    it("chooses again, though every read it decides on looks unchanged", async () => {
+      render(
+        <LayoutAnnouncingScope>
+          <LangySidecar />
+        </LayoutAnnouncingScope>,
+        { wrapper: Wrapper },
+      );
+
+      await waitFor(() => expect(openChat()).toBe("team-latest"));
+      expect(useLangyStore.getState().activeConversationScope?.userId).toBe("user-1");
+    });
+  });
+
+  describe("when this project's list has not been fetched yet", () => {
+    beforeEach(() => {
+      fixture.current = {
+        list: "unfetched",
+        teamAccess: { canTeam: true, members: TEAM },
+        conversations: [row("team-latest", "team", 3_000)],
+      };
+    });
+
+    /** @scenario Langy waits for this project's conversation list before choosing */
+    it("opens nothing until the list arrives, then its latest team chat", async () => {
       renderPanel();
+
+      await screen.findByRole("button", { name: "New chat" });
+      expect(openChat()).toBeNull();
+      expect(awaitingOpeningChoice()).toBe(true);
+
+      act(() => fixture.update({ list: "settled" }));
 
       await waitFor(() => expect(openChat()).toBe("team-latest"));
     });
@@ -432,6 +526,163 @@ describe("given a team member opens Langy in a project", () => {
       expect(useLangyStore.getState().draft).toBe("why do refunds");
     });
   });
+
+  describe("when a message of another conversation is queued as Langy learns about team", () => {
+    beforeEach(() => {
+      fixture.current = {
+        list: "settled",
+        teamAccess: "unanswered",
+        conversations: [row("team-latest", "team", 3_000)],
+      };
+    });
+
+    it("still opens the latest team conversation: only the new chat's words hold it", async () => {
+      renderPanel();
+      await screen.findByRole("button", { name: "New chat" });
+      act(() =>
+        useLangyMessageQueue
+          .getState()
+          .enqueue({ id: "queued-1", conversationId: "conv-x", text: "elsewhere", images: [] }),
+      );
+
+      act(() => fixture.update({ teamAccess: { canTeam: true, members: TEAM } }));
+
+      await waitFor(() => expect(openChat()).toBe("team-latest"));
+    });
+  });
+
+  describe("when the team access read fails", () => {
+    beforeEach(() => {
+      fixture.current = {
+        list: "settled",
+        teamAccess: "failed",
+        teamReleased: true,
+        conversations: [row("team-latest", "team", 3_000)],
+      };
+    });
+
+    /** @scenario A failed team access read leaves the opening to the next try */
+    it("leaves the opening rule armed, then opens the latest team chat once a retry answers", async () => {
+      renderPanel();
+
+      await screen.findByRole("button", { name: "New chat" });
+      expect(teamMarker()).toBeNull();
+      expect(openChat()).toBeNull();
+      expect(awaitingOpeningChoice()).toBe(true);
+
+      act(() => fixture.update({ teamAccess: { canTeam: true, members: TEAM } }));
+
+      await waitFor(() => expect(openChat()).toBe("team-latest"));
+    });
+  });
+});
+
+describe("given team Langy is released and team access is still on its way", () => {
+  beforeEach(() => {
+    fixture.current = {
+      list: "settled",
+      teamAccess: "loading",
+      teamReleased: true,
+      conversations: [row("team-latest", "team", 3_000), row("private-1", "private", 2_000)],
+    };
+  });
+
+  describe("when a team member sends the first message of a new chat", () => {
+    /** @scenario A message sent before Langy knows whether team is on offer waits for the answer */
+    it("holds it in the queue and starts no turn", async () => {
+      renderPanel();
+
+      await sendFromComposer("why do refunds escalate?");
+
+      expect(sentTexts()).toEqual([]);
+      expect(queuedTexts()).toEqual(["why do refunds escalate?"]);
+    });
+
+    /** @scenario A message sent before Langy knows whether team is on offer waits for the answer */
+    it("keeps the new chat once the answer arrives, and sends the message there", async () => {
+      renderPanel();
+      await sendFromComposer("why do refunds escalate?");
+
+      act(() => fixture.update({ teamAccess: { canTeam: true, members: TEAM } }));
+
+      await waitFor(() => expect(sentTexts()).toEqual(["why do refunds escalate?"]));
+      expect(openChat()).toBeNull();
+      expect(awaitingOpeningChoice()).toBe(false);
+      expect(queuedTexts()).toEqual([]);
+    });
+  });
+
+  describe("when they ask Langy a question from a page", () => {
+    /** @scenario A question asked from a page before Langy knows whether team is on offer waits for the answer */
+    it("waits, then starts the new conversation once the answer arrives", async () => {
+      renderPanel();
+      await screen.findByRole("button", { name: "New chat" });
+
+      act(() => useLangyStore.getState().askLangy("why did this trace fail?", "trace-page"));
+
+      expect(sentTexts()).toEqual([]);
+      expect(useLangyStore.getState().pendingPrompt).toBe("why did this trace fail?");
+
+      act(() => fixture.update({ teamAccess: { canTeam: true, members: TEAM } }));
+
+      await waitFor(() => expect(sentTexts()).toEqual(["why did this trace fail?"]));
+      expect(openChat()).toBeNull();
+    });
+  });
+
+  describe("when a conversation is already open", () => {
+    async function renderOn(conversationId: string) {
+      renderPanel();
+      await screen.findByRole("button", { name: "New chat" });
+      act(() => useLangyStore.getState().selectConversation(conversationId));
+    }
+
+    /** @scenario A message in a conversation already open never waits for team access */
+    it("sends a message typed in it at once", async () => {
+      await renderOn("private-1");
+
+      await sendFromComposer("and last week?");
+
+      expect(sentTexts()).toEqual(["and last week?"]);
+      expect(queuedTexts()).toEqual([]);
+    });
+
+    /** @scenario A message in a conversation already open never waits for team access */
+    it("sends a follow-up asked from the page it started on at once", async () => {
+      await renderOn("private-1");
+      act(() =>
+        useLangyStore.setState({
+          askOrigin: { from: "trace-page", conversationId: "private-1", at: Date.now() },
+        }),
+      );
+
+      act(() => useLangyStore.getState().askLangy("and the one before?", "trace-page"));
+
+      await waitFor(() => expect(sentTexts()).toEqual(["and the one before?"]));
+      expect(openChat()).toBe("private-1");
+    });
+  });
+});
+
+describe("given team Langy is not released and team access is still on its way", () => {
+  beforeEach(() => {
+    fixture.current = {
+      list: "settled",
+      teamAccess: "loading",
+      teamReleased: false,
+      conversations: [row("private-1", "private", 2_000)],
+    };
+  });
+
+  /** @scenario While team Langy is off, a first message never waits for team access */
+  it("sends the first message of a new chat at once", async () => {
+    renderPanel();
+
+    await sendFromComposer("why do refunds escalate?");
+
+    expect(sentTexts()).toEqual(["why do refunds escalate?"]);
+    expect(queuedTexts()).toEqual([]);
+  });
 });
 
 describe("given team conversations are not on offer", () => {
@@ -449,6 +700,14 @@ describe("given team conversations are not on offer", () => {
     await waitFor(() => expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false));
     expect(openChat()).toBeNull();
     expect(teamMarker()).toBeNull();
+  });
+
+  it("decides at once, without waiting for this project's list", async () => {
+    fixture.current = { ...fixture.current, list: "placeholder", placeholderConversations: [] };
+    renderPanel();
+
+    await waitFor(() => expect(awaitingOpeningChoice()).toBe(false));
+    expect(openChat()).toBeNull();
   });
 });
 

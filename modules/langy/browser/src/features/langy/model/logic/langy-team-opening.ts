@@ -11,6 +11,36 @@ type OpeningCandidate = Pick<
 >;
 
 /**
+ * Whether the opening is settled `today`: only a marker set on the same local calendar day
+ * counts, so a tab left open overnight opens on the latest team conversation again.
+ * Spec: specs/langy/team-conversation.feature (the next-day and browser-session scenarios)
+ */
+export function isLangyOpeningSettled({
+  settledOn,
+  today,
+}: {
+  /** The local day (`YYYY-MM-DD`) the session last settled the opening; null when never. */
+  settledOn: string | null;
+  today: string;
+}): boolean {
+  return settledOn === today;
+}
+
+/**
+ * The session settled the opening on an earlier day, so the first open today chooses again.
+ * A session that never settled it (or a tab that refuses to remember) is not "earlier".
+ */
+export function isLangyOpeningFromEarlierDay({
+  settledOn,
+  today,
+}: {
+  settledOn: string | null;
+  today: string;
+}): boolean {
+  return settledOn !== null && settledOn !== today;
+}
+
+/**
  * The team conversation Langy opens on: the most recently active one the reader can still read
  * (ADR-232, decision 10). Null when the list holds none.
  * Spec: specs/langy/team-conversation.feature

@@ -38,26 +38,26 @@ const chart: LangyDraftImage = {
 interface Turn {
   isBusy: boolean;
   failed: boolean;
-  /** Team access is still on its way. */
-  isTeamLoading: boolean;
+  /** The panel's one hold rule: a new chat's first message waits for team access. */
+  holdsFirstMessage: boolean;
 }
 
 function renderPanel({
   sendFails = false,
   projectId = "proj_1",
-  initialProps = { isBusy: true, failed: false, isTeamLoading: false },
+  initialProps = { isBusy: true, failed: false, holdsFirstMessage: false },
 }: { sendFails?: boolean; projectId?: string; initialProps?: Turn } = {}) {
   const sendMessage = sendFails
     ? vi.fn().mockRejectedValue(new Error("network down"))
     : vi.fn().mockResolvedValue(undefined);
   const hook = renderHook(
-    ({ isBusy, failed, isTeamLoading }: Turn) => {
+    ({ isBusy, failed, holdsFirstMessage }: Turn) => {
       const lastSentTextRef = { current: null as string | null };
       const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef });
       const send = useLangyPanelSend({
         projectId,
         isBusy,
-        isTeamLoading,
+        holdsFirstMessage,
         latestAssistantMessageId: void 0,
         lastSentTextRef,
         resetRecovery: vi.fn(),
@@ -67,7 +67,7 @@ function renderPanel({
       const queue = useLangyQueuedFollowUp({
         projectId,
         isBusy,
-        isTeamLoading,
+        holdsFirstMessage,
         failed,
         recovering: false,
         send,
@@ -86,7 +86,7 @@ function renderPanel({
   /** The running turn ends; `failed` says it ended in an error. */
   const endTurn = async ({ failed = false }: { failed?: boolean } = {}) => {
     useLangyStore.setState({ turnPhase: "idle" });
-    await act(async () => hook.rerender({ isBusy: false, failed, isTeamLoading: false }));
+    await act(async () => hook.rerender({ isBusy: false, failed, holdsFirstMessage: false }));
   };
   return { hook, sendMessage, endTurn };
 }
@@ -361,55 +361,6 @@ describe("given a message is queued during a new chat's first turn", () => {
         expect.objectContaining({ conversationId: null, text: "make it red" }),
       ]);
       expect(useLangyMessageQueue.getState().held).toEqual({ "": true });
-    });
-  });
-});
-
-describe("given a new chat while Langy is still asking whether team is on offer", () => {
-  const QUESTION = "why do refunds escalate?";
-  const waiting = { isBusy: false, failed: false, isTeamLoading: true };
-
-  beforeEach(() => {
-    useLangyStore.setState({
-      turnPhase: "idle",
-      activeConversationId: null,
-      historyLoadConversationId: null,
-    });
-  });
-
-  describe("when I send the first message", () => {
-    /** @scenario A message sent before Langy knows whether team is on offer waits for the answer */
-    it("holds it in the queue and starts no turn", async () => {
-      const { hook, sendMessage } = renderPanel({ initialProps: waiting });
-
-      await act(() => hook.result.current.send(QUESTION, { askedFrom: "composer" }));
-
-      expect(sendMessage).not.toHaveBeenCalled();
-      expect(useLangyMessageQueue.getState().messages).toEqual([
-        expect.objectContaining({ conversationId: null, text: QUESTION }),
-      ]);
-    });
-
-    /** @scenario A message sent before Langy knows whether team is on offer waits for the answer */
-    it("sends it once team access answers", async () => {
-      const { hook, sendMessage } = renderPanel({ initialProps: waiting });
-      await act(() => hook.result.current.send(QUESTION, { askedFrom: "composer" }));
-
-      await act(async () => hook.rerender({ ...waiting, isTeamLoading: false }));
-
-      expect(sentTexts(sendMessage)).toEqual([QUESTION]);
-      expect(useLangyMessageQueue.getState().messages).toEqual([]);
-    });
-  });
-
-  describe("when I send in a conversation that is already open", () => {
-    it("sends at once, since that conversation is already team or private", async () => {
-      useLangyStore.setState({ activeConversationId: "conv-1" });
-      const { hook, sendMessage } = renderPanel({ initialProps: waiting });
-
-      await act(() => hook.result.current.send(QUESTION, { askedFrom: "composer" }));
-
-      expect(sentTexts(sendMessage)).toEqual([QUESTION]);
     });
   });
 });
