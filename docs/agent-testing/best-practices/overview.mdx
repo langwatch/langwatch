@@ -20,7 +20,7 @@ The practices are the same on every path. What changes is where the scenario, th
 
 | You want | Path | Scenario lives in | Test data is made by | What you need | Start with |
 |---|---|---|---|---|---|
-| Tests in your repository, run by pytest or vitest | Code | Your test files | A pytest fixture, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and a Scenario SDK release that is not out yet (Python and TypeScript) | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
+| Tests in your repository, run by pytest or vitest | Code | Your test files | The pytest test itself, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and a Scenario SDK release that is not out yet (Python and TypeScript) | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
 | Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK: Python 2.2.0 or later, or the TypeScript release after 3.1.0 | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 

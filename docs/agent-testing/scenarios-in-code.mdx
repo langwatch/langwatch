@@ -271,23 +271,25 @@ Also check: [Evaluators on Scenarios](https://langwatch.ai/scenario/advanced/eva
 
 ## 6. Set Up and Clean Up Test Data
 
-When a scenario needs data to exist first, such as a customer with an order to refund, create it in a pytest fixture or in vitest `beforeEach` and `afterEach`, delete it in reverse order when the test ends, and pass it to `scenario.run` as `state`, so the judge and the simulated user see the real ids.
+When a scenario needs data to exist first, such as a customer with an order to refund, create it in the pytest test itself or in vitest `beforeEach` and `afterEach`, delete it in reverse order when the test ends, and pass it to `scenario.run` as `state`, so the judge and the simulated user see the real ids.
 
-Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
+Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. In Python, this holds only for setup written in pytest's own setup functions, described below. [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
 
 `state` and the reporting need a Scenario SDK release that is not out yet, for `langwatch-scenario` and `@langwatch/scenario`, with vitest 4.1 or later. Until it ships, they do not run on a published version.
 
 ### How pytest and vitest report setup and teardown
 
-The SDK never runs setup or teardown itself: your fixture or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
+The SDK never runs setup or teardown itself: your test code or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
+
+The Python SDK reports setup and teardown only from pytest's own setup functions: see the pytest documentation on setup functions. Data created inline in the test body is part of the test, and is not reported as setup.
 
 Unlike a setup hook or a Scenario Connector, pytest and vitest do not report what teardown returns. What your teardown returns stays in your test process, for your own assertions.
 
 | | pytest | vitest |
 |---|---|---|
 | Marks a scenario test | `@pytest.mark.scenario(name=..., set_id=..., id=...)` | `it(name, { meta: { scenario: { name, setId, id } } }, ...)`, with the config wrapped in `withScenario` |
-| Counts as setup and teardown | Function-scoped fixtures defined in your project. Fixtures from pytest or an installed plugin, and wider-scoped fixtures, are left out. | `beforeEach` and `afterEach` |
-| When setup fails | The test body never runs, and LangWatch shows the run as **Not scored** | `beforeEach` fails or times out, the body never runs, and the run shows as **Not scored** |
+| Counts as setup and teardown | pytest setup functions that are function-scoped and defined in your project. Ones from pytest or an installed plugin, and wider-scoped ones, are left out. | `beforeEach` and `afterEach` |
+| When setup fails | A setup function fails, the test body never runs, and LangWatch shows the run as **Not scored** | `beforeEach` fails or times out, the body never runs, and the run shows as **Not scored** |
 | When teardown fails | It shows as failed, and the verdict stays | It shows as failed, and the verdict stays |
 
 More that holds for both:
