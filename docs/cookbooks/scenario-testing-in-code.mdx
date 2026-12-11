@@ -6,11 +6,11 @@ description: Create Anna's customer and order in pytest setup or vitest hooks, r
 ---
 
 <Note>
-  `state=` and the setup and teardown reporting need the Scenario SDK release after `langwatch-scenario` 2.0.0 (Python) and after `@langwatch/scenario` 2.0.0 (TypeScript). Until that release ships, these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. Once it ships, upgrade with:
+  `state=` and the setup and teardown reporting need a Scenario SDK release that is not out yet, for `langwatch-scenario` (Python) and `@langwatch/scenario` (TypeScript). Until it ships, these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. Once it ships, install the latest version with:
 
   ```bash
-  uv add "langwatch-scenario>2.0.0"                          # Python
-  npm install "@langwatch/scenario@>2.0.0" "vitest@>=4.1"    # TypeScript
+  uv add langwatch-scenario                            # Python
+  npm install @langwatch/scenario "vitest@>=4.1"       # TypeScript
   ```
 </Note>
 
@@ -162,16 +162,20 @@ async def test_agent_quotes_the_refund(refund_case):
 Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set:
 
 ```bash
-uv run --with pytest --with pytest-asyncio --with "langwatch-scenario>2.0.0" pytest
+uv run --with pytest --with pytest-asyncio --with langwatch-scenario pytest
 ```
+
+This installs the latest published Scenario SDK, so it runs only once the release with `state=` is out.
 
 ## How do I create the data in vitest
 
 On a first run, install the packages the test uses:
 
 ```bash
-npm install --save-dev "@langwatch/scenario@>2.0.0" "vitest@>=4.1" @ai-sdk/openai ai
+npm install --save-dev @langwatch/scenario "vitest@>=4.1" @ai-sdk/openai ai
 ```
+
+This installs the latest published Scenario SDK, so the reporting works only once the release that carries it is out.
 
 Wrap your vitest config with `withScenario`. It installs the Scenario runner, which reports `beforeEach` as setup and `afterEach` as teardown for every test marked with `meta.scenario`.
 

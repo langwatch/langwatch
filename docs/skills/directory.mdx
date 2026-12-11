@@ -5737,7 +5737,9 @@ Each hypothesis becomes real artifacts. Pick the right tool per case:
 
 Turn real failing traces into scenario tests that reproduce the failure. Run them more than once before you trust them: a scenario that fails on every run reproduces the problem, one that fails on some runs shows an unstable behaviour, which is also worth fixing, but measured by its pass rate. Read what happened with `langwatch trace get <traceId> -f json`, then follow the `scenarios` skill (`langwatch scenario-docs getting-started`) to write them. The trace tells you what the conversation did; the scenario reproduces it with test data of your own.
 
-A scenario is a simulation, so its inputs are test data and never the customer's. Invent every identifier it needs, the names, emails, order, ticket and account ids, and keep only the shape of the original: its length, language, format and the property that triggers the failure. A `[REDACTED]` value is the same case with nothing to recover, so invent a stand-in rather than asking anyone for the original. The real conversation stays in the trace, linked from the test or the scenario description, and raw customer content never reaches a scenario, a test, its test data or a PR.
+A scenario is a simulation, so its inputs are test data and never the customer's. Invent every identifier it needs, the names, emails, order, ticket and account ids, and keep only the shape of the original: its length, language, format and the property that triggers the failure.
+
+A `[REDACTED]` value is the same case with no original to recover, so invent a stand-in rather than asking anyone for the original. The real conversation stays in the trace, linked from the test or the scenario description, and raw customer content never reaches a scenario, a test, its test data or a PR.
 
 Write the invented identifier into the situation instead of leaving a role unnamed. A situation that says "a colleague" leaves the simulated user to make an address up, and it makes up a different one every run, so the run stops being reproducible. Naming the colleague and the address the customer would have typed pins it for every run.
 

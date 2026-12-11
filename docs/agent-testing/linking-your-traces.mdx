@@ -35,7 +35,7 @@ The agent must report its traces to the same LangWatch project that runs the sce
 
 Which trace the judge reads depends on how the run executes.
 
-- **Platform runs on HTTP and connected agents.** The judge reads the run's one pinned trace, through the LangWatch worker.
+- **Platform runs on HTTP and connected agents.** The judge reads the run's trace from LangWatch.
 - **Code-path SDK runs in your own process.** The judge reads the spans your process records locally, and reads your agent's remote traces only when `fetch_remote_traces` (Python) or `fetchRemoteTraces` (TypeScript) is on. See [Linked traces in code-first scenarios](#linked-traces-in-code-first-scenarios).
 - **Other platform targets.** Code, workflow, prompt, voice and connector runs give the judge no trace. Code agents and workflows still receive the trace context, so your own systems can link to it.
 
@@ -51,13 +51,15 @@ The fetch filters out infrastructure spans from the call plumbing itself. The ju
 
 **Judge.** On platform runs against HTTP and connected agents, the judge reads its run's trace as the project's Admins see it. It sees content restricted to Admins or to all members. Content whose audience is no one, other roles or groups, or a custom attribute rule stays hidden. If system or tool content is hidden, the judge's whole view of the conversation is hidden, input and output included.
 
-If the run's trace cannot be pinned, the judge reads no trace. The judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. A verdict can quote Admin-only content, and anyone who can open that run's results can read it.
+If the judge cannot get the run's trace, it reads no trace. On these runs the judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. A verdict can quote Admin-only content, and anyone who can open that run's results can read it.
 
 **Evaluators.** The evaluators attached to the test suite or run plan grade the run after it ends. They read the run's traces as the person or credential that reported the run sees them. A trace the reporter did not name, or a run with no single reporter, is read as the public sees it.
 
-Evaluator results can record the content they read, so restricted content an evaluator sees may appear in its result. If system or tool content is hidden from the reader, the whole conversation is treated as hidden. If the privacy settings cannot load, grading retries, then records a failed result with the reason for each evaluator that reads the trace.
+Evaluator results can record the content they read, so restricted content an evaluator sees may appear in its result. If system or tool content is hidden from the reader, the whole conversation is treated as hidden. If the privacy settings cannot load, grading retries, then records a failed result with the reason for every evaluator attached to the run.
 
-**Redaction and Dropped content.** PII redaction, secrets redaction and Dropped content apply when each span is stored, scenario traces included. The judge and evaluators see the markers, for example `[EMAIL_ADDRESS]`, in place of redacted values. Dropped content is removed before it is stored. If the drop fails for a span, LangWatch stores the span intact; read-time restrictions still apply to it.
+**Redaction and Dropped content.** PII redaction, secrets redaction and Dropped content apply when LangWatch stores each span, scenario traces included. When the judge or an evaluator reads a trace from LangWatch, it sees the markers, for example `[EMAIL_ADDRESS]`, in place of redacted values. Dropped content is removed before it is stored. If the drop fails for a span, LangWatch stores the span intact; read-time restrictions still apply to it.
+
+On an SDK run in your own process, the judge also reads the spans your process records, inside your process, before any reach LangWatch. They are not redacted, dropped or restricted, and the judge sends them as they are to its model provider. Use test data without real personal data.
 
 For the conversation stored on the scenario run itself, see [Boundaries](/platform/data-privacy#boundaries), and use test data without real personal data.
 
@@ -67,14 +69,15 @@ For the conversation stored on the scenario run itself, see [Boundaries](/platfo
 |---|---|---|
 | Platform run against an HTTP or connected agent | The project's Admins | The public, through the run's key |
 | Platform run against a code, workflow, prompt or connector agent | No trace | The public, through the run's key |
-| Voice run | No trace | The member who started the call |
-| SDK run in your own process | The LangWatch API key the SDK is configured with, when trace fetching is on | Your key |
+| Platform voice test, with a simulated caller | No trace | The public, through the run's key |
+| A call a member makes in the browser (**Call it myself**) | No judge | The member who finishes the call |
+| SDK run in your own process | Its local spans as recorded, unredacted; fetched traces as the SDK's LangWatch API key reads them, when trace fetching is on | Your key; a CLI access token reads as its person |
 
-**Run keys.** A platform run, voice runs aside, reports with its own key, which LangWatch manages. A privacy rule cannot name a key LangWatch manages, so a run key always reads as the public. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
+**Run keys.** A platform run, except a call a member makes in the browser, reports with its own key, which LangWatch manages. A privacy rule cannot name a key LangWatch manages, so a run key always reads as the public. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
 
-A voice run reports as the member who started the call, so its evaluators read the traces as that member sees them, restricted content that member may read included.
+A call a member makes in the browser with **Call it myself** reports as the member who finishes the call, so its evaluators read the traces as that member sees them, restricted content that member may read included. No judge scores it. A platform voice test, with a simulated caller, reports with its run key like any other platform run.
 
-**Your own keys.** An SDK run reads as the public through your key, unless that key is a live service key your organization created and a privacy rule names it. A named key reads the content that rule restricts, and only that rule's. A rule cannot name a personal key or a key LangWatch manages.
+**Your own keys.** An SDK run that reports with an API key reads as the public through that key, unless it is a live service key your organisation created and a privacy rule names it. A named key reads the content that rule restricts, and only that rule's. A rule cannot name a personal key or a key LangWatch manages. An SDK run that reports with a CLI access token reads as the person the token belongs to.
 
 See [Data privacy](/platform/data-privacy) for how to restrict content.
 
