@@ -71,7 +71,10 @@ export interface CioPersonTraits extends CioOrganizationUsageTraits {
   utm_campaign: string;
   how_heard: string;
   createdAt: number;
-  /** Whether the person's address is confirmed. */
+  /**
+   * True once the person has confirmed an address (set on first confirmation;
+   * a later email change does not reset it here).
+   */
   email_verified?: boolean;
   integration_method: string;
   /**

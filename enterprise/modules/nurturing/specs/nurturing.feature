@@ -300,7 +300,7 @@ Feature: Nurturing sends the signals its owners record
 
   @unit
   Scenario: A confirmed address tells Customer.io email_verified once
-    Given user records "lw.user.email_verified" when an email-and-password account confirms its address
+    Given user records "lw.user.email_verified" when an unconfirmed account's address is confirmed
     When the fact is delivered, once or many times
     Then Customer.io is told email_verified true for the person once
     And nothing is sent to PostHog

@@ -5200,6 +5200,7 @@
     "process usageReport evolve",
     "process userLifecycleFacts dispatch pruneFacts",
     "process userLifecycleFacts dispatch recordCreated",
+    "process userLifecycleFacts dispatch recordEmailVerified",
     "process userLifecycleFacts dispatch recordErased",
     "process userLifecycleFacts dispatch recordRegistered",
     "process userLifecycleFacts evolve",

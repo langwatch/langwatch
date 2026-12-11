@@ -11,7 +11,10 @@ export const USER_REACTIVATED_EVENT_TYPE = "lw.user.reactivated" as const;
 export const USER_REGISTERED_EVENT_TYPE = "lw.user.registered" as const;
 /** Every account, however it was minted: a sign-up, a directory or SCIM mint, a seed. */
 export const USER_CREATED_EVENT_TYPE = "lw.user.created" as const;
-/** An account's address confirmed after it was minted unconfirmed; nurturing tells Customer.io. */
+/**
+ * An account's address confirmed after it was minted unconfirmed; recorded once per
+ * user, on the account's first confirmation.
+ */
 export const USER_EMAIL_VERIFIED_EVENT_TYPE = "lw.user.email_verified" as const;
 /** An account erased on request; the row and its sign-in methods are gone. */
 export const USER_ERASED_EVENT_TYPE = "lw.user.erased" as const;
