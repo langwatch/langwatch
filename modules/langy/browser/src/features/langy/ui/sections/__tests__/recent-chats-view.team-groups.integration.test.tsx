@@ -4,21 +4,15 @@
  * @vitest-environment jsdom
  * Spec: specs/langy/team-conversation.feature
  */
-import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
 import { nowEpochMs, startOfDay } from "@langwatch/time";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import {
-  LangyHostApi,
-  LangyHostProvider,
-  type LangyHostOrganization,
-  type LangyHostProject,
-  type LangyHostTeam,
-  type LangyRouteReading,
-} from "../../../../../model/langy-host.ts";
+import { LangyHostProvider } from "../../../../../model/langy-host.ts";
+import { langyHostFixture } from "../../../__tests__/support/langy-host-fixture.ts";
 import { RecentChatsView } from "../recent-chats-view.tsx";
 
 const listRef = vi.hoisted(() => ({ items: [] as LangyConversationListItemDto[] }));
@@ -46,46 +40,6 @@ vi.mock("../../../../../behavior/langy-api.ts", () => ({
     },
   },
 }));
-
-class FakeLangyHost extends LangyHostApi {
-  project(): LangyHostProject | undefined {
-    return { id: "project-support", slug: "support", name: "support" };
-  }
-  organization(): LangyHostOrganization | undefined {
-    return { id: "org-1" };
-  }
-  team(): LangyHostTeam | undefined {
-    return { id: "team-1" };
-  }
-  organizationRole() {
-    return "MEMBER";
-  }
-  currentUser() {
-    return { id: "user-1", email: "member@example.com" };
-  }
-  hasOrganizationPermission() {
-    return false;
-  }
-  hasPermission() {
-    return true;
-  }
-  isLoading() {
-    return false;
-  }
-  isDemoProject() {
-    return false;
-  }
-  route(): LangyRouteReading {
-    return { params: {}, query: {}, pathname: "/" };
-  }
-  setQuery() {}
-  navigate() {}
-  planManagementUrl() {
-    return undefined;
-  }
-  succeeded() {}
-  failed() {}
-}
 
 // Same calendar day as now even just after midnight, so the Today heading never flakes.
 const TODAY_MS = startOfDay(nowEpochMs()).getTime() + 60_000;
@@ -117,22 +71,20 @@ function renderRecentChats(
   teamAccess: { canTeam: boolean; isSettled: boolean } = TEAM_MEMBER,
 ) {
   listRef.items = conversations;
-  return render(
-    <DesignSystemProvider forcedTheme="light">
-      <LangyHostProvider value={new FakeLangyHost()}>
-        <RecentChatsView
-          conversations={conversations}
-          isLoading={false}
-          hasError={false}
-          team={teamAccess}
-          activeConversationId={null}
-          onSelect={onSelect}
-          onDelete={vi.fn()}
-          onRename={() => Promise.resolve()}
-          onBack={vi.fn()}
-        />
-      </LangyHostProvider>
-    </DesignSystemProvider>,
+  return renderWithDesignSystem(
+    <LangyHostProvider value={langyHostFixture()}>
+      <RecentChatsView
+        conversations={conversations}
+        isLoading={false}
+        hasError={false}
+        team={teamAccess}
+        activeConversationId={null}
+        onSelect={onSelect}
+        onDelete={vi.fn()}
+        onRename={() => Promise.resolve()}
+        onBack={vi.fn()}
+      />
+    </LangyHostProvider>,
   );
 }
 

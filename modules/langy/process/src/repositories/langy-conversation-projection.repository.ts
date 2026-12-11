@@ -132,6 +132,15 @@ export abstract class LangyConversationRepository {
   }): Promise<LangyConversationRow[]>;
 
   /**
+   * The project's unarchived team conversations, most recently active first. The caller asked
+   * membership live (ADR-232): the read itself checks no reader.
+   */
+  abstract findRecentTeamConversationIds(params: {
+    projectId: string;
+    limit: number;
+  }): Promise<string[]>;
+
+  /**
    * The user's own unarchived conversations, shared ones included; team ones belong to the
    * team.
    */

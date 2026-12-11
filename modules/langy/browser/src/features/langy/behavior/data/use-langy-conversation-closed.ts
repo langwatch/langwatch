@@ -2,35 +2,49 @@ import {
   LANGY_CONVERSATION_ACCESS,
   LANGY_CONVERSATION_VISIBILITY,
   type LangyConversationListItemDto,
+  type LangyConversationVisibility,
 } from "@langwatch/langy-contract";
 
 import { api } from "../../../../behavior/langy-api.ts";
+import { selectConversationReadable, useLangyStore } from "../../../../behavior/langy.store.ts";
 import { useOrganizationTeamProject } from "../../../../behavior/use-organization-team-project.ts";
+
+/** Whether the open chat is closed to the reader, or undecided while its detail read is out. */
+export type LangyConversationClosure = "open" | "closed" | "undecided";
+
+export interface LangyConversationClosed {
+  closure: LangyConversationClosure;
+  /** What the detail read says the chat is; null until it answers or when it is not asked. */
+  detailVisibility: LangyConversationVisibility | null;
+}
 
 /**
  * Lost team access closes a team chat (ADR-232): the detail read decides, the list row until then.
- * Only team chats close, so it reads a listed team row, or an unlisted one while team is on offer;
- * with team Langy off nothing new is asked. Spec: specs/langy/team-conversation.feature
+ * A listed team row, or any chat the list does not hold, is read; an unlisted one is undecided
+ * until that read answers or fails. Spec: specs/langy/team-conversation.feature
  */
 export function useLangyConversationClosed({
   conversationId,
   conversations,
-  canTeam,
 }: {
   conversationId: string | null;
   conversations: readonly Pick<LangyConversationListItemDto, "id" | "access" | "visibility">[];
-  /** The server's `teamAccess` answer: team conversations are on offer to this person here. */
-  canTeam: boolean;
-}): boolean {
+}): LangyConversationClosed {
   const { project } = useOrganizationTeamProject();
+  // A chat this tab just started may not be readable yet; it is the reader's own and open.
+  const isReadable = useLangyStore((s) => selectConversationReadable(s, conversationId));
   const listed = conversationId ? conversations.find(({ id }) => id === conversationId) : undefined;
-  const mayBeTeam = listed ? listed.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM : canTeam;
+  const mayBeClosed = listed ? listed.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM : true;
+  const asks = !!project?.id && isReadable && mayBeClosed;
   const detail = api.langy.detail.useQuery(
     { projectId: project?.id ?? "", conversationId: conversationId ?? "" },
-    { enabled: !!project?.id && !!conversationId && mayBeTeam },
+    { enabled: asks },
   );
-  if (!conversationId) return false;
+  const detailVisibility = detail.data?.visibility ?? null;
+  if (!conversationId) return { closure: "open", detailVisibility: null };
 
   const access = detail.data?.access ?? listed?.access;
-  return access === LANGY_CONVERSATION_ACCESS.CLOSED;
+  if (access === LANGY_CONVERSATION_ACCESS.CLOSED) return { closure: "closed", detailVisibility };
+  if (asks && !listed && detail.isLoading) return { closure: "undecided", detailVisibility };
+  return { closure: "open", detailVisibility };
 }

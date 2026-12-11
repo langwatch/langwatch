@@ -19,6 +19,11 @@ export interface LangyTeamAccess {
   isLoading: boolean;
   /** `release_langy_team_enabled` is on here; false while that flag is still loading. */
   isReleased: boolean;
+  /**
+   * The project's most recent team conversation the reader can read, as the server found it;
+   * null when there is none, undefined when the server did not say (an older server).
+   */
+  latestTeamConversationId: string | null | undefined;
 }
 
 const NO_MEMBERS: LangyTeamMemberDto[] = [];
@@ -48,5 +53,6 @@ export function useLangyTeamAccess(): LangyTeamAccess {
     isAnswered: query.isSuccess,
     isLoading: query.isLoading,
     isReleased: release.enabled,
+    latestTeamConversationId: query.data?.latestTeamConversationId,
   };
 }

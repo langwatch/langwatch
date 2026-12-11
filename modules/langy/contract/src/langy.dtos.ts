@@ -160,6 +160,10 @@ export type LangyTeamMemberDto = z.infer<typeof langyTeamMemberDtoSchema>;
 const langyTeamAccessDtoSchemaDefinition = z.object({
   canTeam: z.boolean(),
   members: z.array(langyTeamMemberDtoSchema),
+  /** True when the cap on people decided cut someone, so `members` may miss a teammate. */
+  membersTruncated: z.boolean().default(false),
+  /** The team's most recently active conversation, for the panel to open on; null with no team. */
+  latestTeamConversationId: z.string().nullable().default(null),
 });
 export interface LangyTeamAccessDtoSchema extends Named<
   typeof langyTeamAccessDtoSchemaDefinition

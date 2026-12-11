@@ -309,8 +309,18 @@ export function LangyTimeTravelVeil({ floating, atMs }: { floating: boolean; atM
   );
 }
 
-/** The composer, inert while the past is on screen. */
-export function LangyComposerSlot({ inert, children }: { inert: boolean; children: ReactNode }) {
+/** The composer, inert while the past is on screen and absent while the open chat is held. */
+export function LangyComposerSlot({
+  inert,
+  held = false,
+  children,
+}: {
+  inert: boolean;
+  /** The open chat may yet be closed: no composer until that is known. */
+  held?: boolean;
+  children: ReactNode;
+}) {
+  if (held) return null;
   return (
     <Box
       pointerEvents={inert ? "none" : undefined}

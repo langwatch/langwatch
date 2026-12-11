@@ -397,6 +397,22 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     return rows.map((row) => ({ ...toRow(row), cursorActivityAtMs: row.CreatedAt }));
   }
 
+  async findRecentTeamConversationIds({
+    projectId,
+    limit,
+  }: {
+    projectId: string;
+    limit: number;
+  }): Promise<string[]> {
+    const rows = await this.prisma.langyConversationProjection.findMany({
+      where: { projectId, ArchivedAt: null, Visibility: LANGY_CONVERSATION_VISIBILITY.TEAM },
+      orderBy: [{ LastActivityAt: { sort: "desc", nulls: "last" } }, { ConversationId: "desc" }],
+      take: limit,
+      select: { ConversationId: true },
+    });
+    return rows.map((row) => row.ConversationId);
+  }
+
   async findActiveOwnedIds({
     projectId,
     userId,

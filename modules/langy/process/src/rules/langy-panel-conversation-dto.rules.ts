@@ -34,7 +34,7 @@ export function toDetailDto(detail: LangyConversationDetail): LangyConversationD
 
 /** The panel's answer for anyone who cannot start a team conversation, whatever the reason. */
 export function noLangyTeamAccess(): LangyTeamAccessDto {
-  return { canTeam: false, members: [] };
+  return { canTeam: false, members: [], membersTruncated: false, latestTeamConversationId: null };
 }
 
 export function isPart(part: unknown): part is Record<string, unknown> {

@@ -56,9 +56,13 @@ vi.mock("../../elements/langy-model-pill.tsx", () => ({
 }));
 
 /** What `langy.teamAccess` answers; each test says whether team is on offer. */
-const teamAccessRef = {
-  current: { canTeam: false, members: [] as { userId: string; name: string; image: null }[] },
+const NO_TEAM = {
+  canTeam: false,
+  members: [] as { userId: string; name: string; image: null }[],
+  membersTruncated: false,
+  latestTeamConversationId: null as string | null,
 };
+const teamAccessRef = { current: NO_TEAM };
 
 const mutation = vi.fn();
 
@@ -123,57 +127,14 @@ vi.mock("@langwatch/feature-flag-client", () => ({
 }));
 
 import { useLangyStore } from "../../../../../behavior/langy.store.ts";
-import {
-  LangyHostApi,
-  LangyHostProvider,
-  type LangyRouteReading,
-} from "../../../../../model/langy-host.ts";
+import { LangyHostProvider } from "../../../../../model/langy-host.ts";
 import { LangyProvider } from "../../../../tools/ui/sections/langy-page-context.tsx";
+import { langyHostFixture } from "../../../__tests__/support/langy-host-fixture.ts";
 import { LangySidecar } from "../langy-panel.tsx";
-
-class FakeLangyHost extends LangyHostApi {
-  project() {
-    return { id: "project-demo", slug: "demo", name: "demo" };
-  }
-  organization() {
-    return { id: "org-1" };
-  }
-  team() {
-    return { id: "team-1", isPersonal: false, members: [{ userId: "user-1" }] };
-  }
-  organizationRole() {
-    return "MEMBER";
-  }
-  currentUser() {
-    return { id: "user-1", email: "staff@langwatch.ai" };
-  }
-  hasOrganizationPermission() {
-    return false;
-  }
-  hasPermission() {
-    return true;
-  }
-  isLoading() {
-    return false;
-  }
-  isDemoProject() {
-    return false;
-  }
-  route(): LangyRouteReading {
-    return { params: {}, query: {}, pathname: "/demo/traces" };
-  }
-  setQuery() {}
-  navigate() {}
-  planManagementUrl() {
-    return undefined;
-  }
-  succeeded() {}
-  failed() {}
-}
 
 const Wrapper = ({ children }: { children: ReactNode }) => (
   <DesignSystemProvider forcedTheme="light">
-    <LangyHostProvider value={new FakeLangyHost()}>
+    <LangyHostProvider value={langyHostFixture()}>
       <LangyProvider>{children}</LangyProvider>
     </LangyHostProvider>
   </DesignSystemProvider>
@@ -213,7 +174,7 @@ const PRIVATE_ITEM = /Private conversation/;
 const TEAM_MARKER = { name: /^Team/ };
 
 beforeEach(() => {
-  teamAccessRef.current = { canTeam: false, members: [] };
+  teamAccessRef.current = NO_TEAM;
   transportRef.current = null;
   mutation.mockReset();
   mutation.mockResolvedValue({ conversationId: "conv-new", turnId: "turn-1" });
@@ -235,6 +196,7 @@ afterEach(() => {
 describe("given team conversations are on offer in the project", () => {
   beforeEach(() => {
     teamAccessRef.current = {
+      ...NO_TEAM,
       canTeam: true,
       members: [{ userId: "user-1", name: "Ana", image: null }],
     };

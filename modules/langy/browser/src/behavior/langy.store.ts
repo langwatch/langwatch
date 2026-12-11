@@ -893,7 +893,8 @@ function openFromLink({
 /** Opening a closed panel on a new day lets the opening rule choose again, as a new session. */
 function openedPanel(state: LangyState): Partial<LangyState> {
   const opened = { isOpen: true, savedOpenBeforeLink: null };
-  if (state.isOpen || !isLangyOpeningSettledBeforeToday()) return opened;
+  const projectId = state.activeConversationScope?.projectId ?? null;
+  if (state.isOpen || !isLangyOpeningSettledBeforeToday({ projectId })) return opened;
   return { ...opened, awaitingOpeningChoice: true };
 }
 
@@ -1250,11 +1251,13 @@ export const useLangyStore = defineSlice<LangyState>({
   // open state, its layout, developer mode and WHICH CONVERSATION was open.
   persist: {
     // Stored widths are cleaned here, once, so renders can trust them. The first load of a
-    // browser session or day lets the opening rule choose; a reload the same day keeps your place.
+    // browser session or day in a project lets the opening rule choose; a reload keeps your place.
     revive: (saved) => ({
       ...saved,
       panelWidths: parseStoredPanelWidths(saved.panelWidths),
-      awaitingOpeningChoice: !isLangyOpeningSettledToday(),
+      awaitingOpeningChoice: !isLangyOpeningSettledToday({
+        projectId: saved.activeConversationScope?.projectId ?? null,
+      }),
     }),
     partialize: (state) => ({
       isOpen: state.savedOpenBeforeLink ?? state.isOpen,
@@ -1331,9 +1334,9 @@ export function attachedContextToChip(item: LangyAttachedContext): LangyContextC
 // own restore, so the next reader's restored `isOpen` is what gets saved.
 onUiStorageReaderChange(() => useLangyStore.setState({ savedOpenBeforeLink: null }));
 
-// Whatever settles the opening (the rule, a pick, an ask, a send) settles it for today.
+// Whatever settles the opening (the rule, a pick, an ask, a send) settles the project for today.
 useLangyStore.subscribe((state, previous) => {
   if (previous.awaitingOpeningChoice && !state.awaitingOpeningChoice) {
-    markLangyOpeningSettledToday();
+    markLangyOpeningSettledToday({ projectId: state.activeConversationScope?.projectId ?? null });
   }
 });

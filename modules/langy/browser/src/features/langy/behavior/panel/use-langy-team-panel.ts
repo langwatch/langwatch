@@ -32,10 +32,60 @@ export interface LangyTeamPanel {
   draftVisibility: LangyConversationVisibility;
   /** The open chat is a team chat the reader lost access to: title only, no messages. */
   isClosed: boolean;
+  /** The open chat is not listed and its detail read is out: closed or not is not known yet. */
+  isUndecided: boolean;
   marker: LangyTeamMarkerKind;
   members: LangyTeamMemberDto[];
   /** Who is reading, so the members list can say "(you)". */
   currentUserId: string | null;
+}
+
+/**
+ * The conversation Langy opens on: the server's answer covers the whole project, and the loaded
+ * list rows stand in only for an older server that names none.
+ */
+function latestTeamConversationId({
+  canTeam,
+  serverLatest,
+  conversations,
+}: {
+  canTeam: boolean;
+  serverLatest: string | null | undefined;
+  conversations: LangyConversationListItemDto[];
+}): string | null {
+  if (!canTeam) return null;
+  if (serverLatest !== undefined) return serverLatest;
+  return latestOpenTeamConversation(conversations)?.id ?? null;
+}
+
+/** What the panel holds while the open chat's closure is undecided. */
+export interface LangyConversationHold {
+  /** The composer and the messages read wait: closed or not is not known yet. */
+  holdsConversation: boolean;
+  /** The conversation whose messages may be read; null while closed or held. */
+  messagesConversationId: string | null;
+}
+
+/**
+ * An unplaced chat waits for its detail read, so a closed one never flashes its composer; one
+ * already on screen (this tab started it) carries on. A closed chat's messages are refused, so
+ * they are never asked for (ADR-232 d7). Spec: specs/langy/team-conversation.feature
+ */
+export function langyConversationHold({
+  team,
+  activeConversationId,
+  engineMessageCount,
+}: {
+  team: Pick<LangyTeamPanel, "isClosed" | "isUndecided">;
+  activeConversationId: string | null;
+  engineMessageCount: number;
+}): LangyConversationHold {
+  const holdsConversation = team.isUndecided && engineMessageCount === 0;
+  const readsMessages = !team.isClosed && !holdsConversation;
+  return {
+    holdsConversation,
+    messagesConversationId: readsMessages ? activeConversationId : null,
+  };
 }
 
 /** Words typed or queued in the new chat count as a choice: the opening rule leaves them be. */
@@ -62,7 +112,8 @@ export function useLangyTeamPanel({
   isListSettled: boolean;
   activeConversationId: string | null;
 }): LangyTeamPanel {
-  const { canTeam, members, isSettled, isAnswered, isLoading, isReleased } = useLangyTeamAccess();
+  const access = useLangyTeamAccess();
+  const { canTeam, members, isSettled, isAnswered, isLoading, isReleased } = access;
   const currentUserId = useOptionalLangyHost()?.currentUser()?.id ?? null;
   const isOpen = useLangyStore((s) => s.isOpen);
   const awaitingOpeningChoice = useLangyStore((s) => s.awaitingOpeningChoice);
@@ -72,18 +123,20 @@ export function useLangyTeamPanel({
     (s) => !!activeConversationId && s.unconfirmedConversations[activeConversationId] === true,
   );
   const hasWordsWaiting = useHasWordsWaiting();
-  const isClosed = useLangyConversationClosed({
+  const { closure, detailVisibility } = useLangyConversationClosed({
     conversationId: activeConversationId,
     conversations,
-    canTeam,
   });
+  const isClosed = closure === "closed";
 
   const scopeEpoch = useLangyStore((s) => s.conversationEpoch);
 
-  const latestTeamId = canTeam ? (latestOpenTeamConversation(conversations)?.id ?? null) : null;
+  const serverLatest = access.latestTeamConversationId;
+  const knowsLatest = serverLatest !== undefined || isListSettled;
+  const latestTeamId = latestTeamConversationId({ canTeam, serverLatest, conversations });
   const pick = hasWordsWaiting ? null : latestTeamId;
   // Only an answer decides: a failed read leaves the rule armed for the retry that succeeds.
-  const canDecide = awaitingOpeningChoice && isOpen && isAnswered && (!canTeam || isListSettled);
+  const canDecide = awaitingOpeningChoice && isOpen && isAnswered && (!canTeam || knowsLatest);
   // The epoch re-arms the decision when a later scope announcement (the layout's, after this
   // panel's) wipes a choice already made with cached reads: every other input looks unchanged.
   useEffect(() => {
@@ -93,6 +146,7 @@ export function useLangyTeamPanel({
   const visibility = openConversationVisibility({
     activeConversationId,
     conversations,
+    detailVisibility,
     isStartedHere,
     draftVisibility,
   });
@@ -102,6 +156,7 @@ export function useLangyTeamPanel({
     holdsFirstMessage: isReleased && isLoading && activeConversationId === null,
     draftVisibility,
     isClosed,
+    isUndecided: closure === "undecided",
     marker: langyTeamMarkerOf({ isClosed, isSettled, visibility }),
     members,
     currentUserId,

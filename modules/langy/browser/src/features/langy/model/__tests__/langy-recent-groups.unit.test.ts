@@ -65,6 +65,19 @@ describe("recentChatRows", () => {
     expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
   });
 
+  it("keys each day heading apart even when the same day's run comes back", () => {
+    const rows = recentChatRows({
+      chats: [
+        chat("a", "private", "Today"),
+        chat("b", "private", "Older"),
+        chat("c", "private", "Today"),
+      ],
+      split: false,
+    });
+
+    expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
+  });
+
   it("keeps the Private heading when a split list holds only private chats", () => {
     expect(
       shape(recentChatRows({ chats: [chat("p1", "private", "Yesterday")], split: true })),

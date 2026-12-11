@@ -218,6 +218,12 @@ export class LangyConversationService {
     return this.reads.getPage(input);
   }
 
+  findRecentTeamConversationIds(
+    input: Parameters<LangyConversationReadService["findRecentTeamConversationIds"]>[0],
+  ): ReturnType<LangyConversationReadService["findRecentTeamConversationIds"]> {
+    return this.reads.findRecentTeamConversationIds(input);
+  }
+
   ensureConversation(
     input: Parameters<LangyConversationLifecycleService["ensureConversation"]>[0],
   ): ReturnType<LangyConversationLifecycleService["ensureConversation"]> {

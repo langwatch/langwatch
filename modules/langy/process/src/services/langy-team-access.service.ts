@@ -23,6 +23,9 @@ const DECISIONS_AT_ONCE = 10;
 
 type ProjectAuthzScope = Extract<Awaited<ReturnType<AuthzApi["getScope"]>>, { type: "project" }>;
 
+/** The team half of the panel's answer; the panel adds the conversation to open on. */
+export type LangyTeamRoster = Omit<LangyTeamAccessDto, "latestTeamConversationId">;
+
 type LangyTeamAccessServiceOptions = {
   authz: Pick<AuthzApi, "getScope" | "effectivePermissions" | "listOrganizationBindings">;
   projects: Pick<ProjectApi, "findIdentity">;
@@ -90,7 +93,7 @@ export class LangyTeamAccessService {
   }: {
     projectId: string;
     userId: string;
-  }): Promise<LangyTeamAccessDto> {
+  }): Promise<LangyTeamRoster> {
     const scope = await this.findTeamScope({ projectId }).catch((error: unknown) => {
       if (AggregateProjectIsReadOnlyError.is(error)) return null;
       throw error;
@@ -103,14 +106,17 @@ export class LangyTeamAccessService {
     // Nobody outside the team learns who is in it.
     if (!(await this.holdsTeamKey({ userId, scope }))) return noLangyTeamAccess();
 
-    return { canTeam: true, members: await this.listTeamMembers({ scope }) };
+    return { canTeam: true, ...(await this.listTeamMembers({ scope, callerId: userId })) };
   }
 
+  /** The key holders among the first candidates decided; the caller, who holds it, always. */
   private async listTeamMembers({
     scope,
+    callerId,
   }: {
     scope: ProjectAuthzScope;
-  }): Promise<LangyTeamMemberDto[]> {
+    callerId: string;
+  }): Promise<Pick<LangyTeamRoster, "members" | "membersTruncated">> {
     const candidates = await this.findCandidates({ organizationId: scope.organizationId });
     const decided = candidates.slice(0, TEAM_MEMBERS_DECIDED_LIMIT);
     const members: LangyTeamMemberDto[] = [];
@@ -121,8 +127,25 @@ export class LangyTeamAccessService {
       );
       members.push(...batch.filter((_, index) => holds[index]));
     }
+    if (!members.some((member) => member.userId === callerId)) {
+      members.push(await this.callerFace({ callerId, candidates }));
+    }
 
-    return members;
+    return { members, membersTruncated: candidates.length > TEAM_MEMBERS_DECIDED_LIMIT };
+  }
+
+  /** The caller's face from the candidates, or from their profile when no binding names them. */
+  private async callerFace({
+    callerId,
+    candidates,
+  }: {
+    callerId: string;
+    candidates: LangyTeamMemberDto[];
+  }): Promise<LangyTeamMemberDto> {
+    const listed = candidates.find((candidate) => candidate.userId === callerId);
+    if (listed) return listed;
+    const profile = await this.deps.users.findById({ id: callerId });
+    return { userId: callerId, name: profile?.name ?? null, image: profile?.image ?? null };
   }
 
   /** Everyone the organization grants a role to, directly or through a group, once each. */

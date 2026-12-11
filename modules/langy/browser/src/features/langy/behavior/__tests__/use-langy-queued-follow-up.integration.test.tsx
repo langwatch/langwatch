@@ -364,3 +364,39 @@ describe("given a message is queued during a new chat's first turn", () => {
     });
   });
 });
+
+describe("given a new chat's held first message waits for team access", () => {
+  beforeEach(() => {
+    useLangyStore.setState({
+      turnPhase: "idle",
+      activeConversationId: null,
+      historyLoadConversationId: null,
+    });
+    useLangyMessageQueue.setState({
+      messages: [{ id: "q1", conversationId: null, text: "see this chart", images: [chart] }],
+      held: { "": true },
+    });
+  });
+
+  /** @scenario Send now waits while Langy does not know whether team is on offer */
+  it("refuses Send now and keeps the message, images included, until the hold ends", async () => {
+    const { hook, sendMessage } = renderPanel({
+      initialProps: { isBusy: false, failed: false, holdsFirstMessage: true },
+    });
+    expect(hook.result.current.queue.canSendNow).toBe(false);
+
+    await act(async () => hook.result.current.queue.sendNow());
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(useLangyMessageQueue.getState().messages).toEqual([
+      expect.objectContaining({ text: "see this chart", images: [chart] }),
+    ]);
+
+    await act(async () =>
+      hook.rerender({ isBusy: false, failed: false, holdsFirstMessage: false }),
+    );
+    expect(hook.result.current.queue.canSendNow).toBe(true);
+    await act(async () => hook.result.current.queue.sendNow());
+    expect(sentTexts(sendMessage)).toEqual(["see this chart"]);
+  });
+});

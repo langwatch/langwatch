@@ -121,7 +121,7 @@ function dayRows({
     if (chat.day !== chats[index - 1]?.day) {
       rows.push({
         kind: "day",
-        key: `${keyPrefix}day:${chat.day}`,
+        key: `${keyPrefix}day:${chat.day}:${chat.value}`,
         day: chat.day,
         afterGroup: afterGroup && index === 0,
       });

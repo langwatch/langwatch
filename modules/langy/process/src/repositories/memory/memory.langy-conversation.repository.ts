@@ -307,6 +307,17 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
       .map((projection) => ({ ...toRow(projection), cursorActivityAtMs: projection.createdAt }));
   }
 
+  async findRecentTeamConversationIds(params: {
+    projectId: string;
+    limit: number;
+  }): Promise<string[]> {
+    return this.titledInProject(params)
+      .filter((projection) => isTeam(projection))
+      .toSorted(byRecentActivity)
+      .slice(0, params.limit)
+      .map((projection) => projection.state.ConversationId);
+  }
+
   async findActiveOwnedIds(params: { projectId: string; userId: string }): Promise<string[]> {
     return this.inProject(params.projectId)
       .filter(

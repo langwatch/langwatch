@@ -59,6 +59,7 @@ export type LangyPanelConversationMembers = Readonly<{
   langy: Pick<
     LangyService,
     | "getPage"
+    | "findRecentTeamConversationIds"
     | "getEventsAfter"
     | "findByIdVisible"
     | "findShownById"
@@ -220,10 +221,15 @@ export class LangyPanelConversationService {
     await this.members.access.assertPanelAccess(input);
     const { teamAccess } = this.members;
     if (!teamAccess) return noLangyTeamAccess();
-    return teamAccess.resolvePanelAccess({
-      projectId: input.projectId,
-      userId: input.caller.userId,
+    const reader = { projectId: input.projectId, userId: input.caller.userId };
+    const roster = await teamAccess.resolvePanelAccess(reader);
+    if (!roster.canTeam) return noLangyTeamAccess();
+    // The opening rule's pick: the latest team conversation, however far down the list it sits.
+    const [latest] = await this.members.langy.findRecentTeamConversationIds({
+      ...reader,
+      limit: 1,
     });
+    return { ...roster, latestTeamConversationId: latest ?? null };
   }
 
   /** A shared conversation is visible but not the caller's to archive: `success: false`. */

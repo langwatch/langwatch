@@ -59,23 +59,27 @@ export function latestOpenTeamConversation<T extends OpeningCandidate>(
 
 /**
  * Whether the open conversation is team or private, or null when the panel cannot know yet.
- * A new chat is what the draft will become; a chat this tab just started and the list has not
- * caught up with is still what its draft was; any other chat is what the list says it is.
+ * A new chat is what the draft will become; any other chat is what the list, then its detail
+ * read, says it is; a chat this tab just started that neither knows yet is what its draft was.
  */
 export function openConversationVisibility({
   activeConversationId,
   conversations,
+  detailVisibility,
   isStartedHere,
   draftVisibility,
 }: {
   activeConversationId: string | null;
   conversations: readonly Pick<LangyConversationListItemDto, "id" | "visibility">[];
+  /** The open chat's detail read, for a chat the list does not hold; null until it answers. */
+  detailVisibility: LangyConversationVisibility | null;
   isStartedHere: boolean;
   draftVisibility: LangyConversationVisibility;
 }): LangyConversationVisibility | null {
   if (!activeConversationId) return draftVisibility;
   const listed = conversations.find(({ id }) => id === activeConversationId);
   if (listed) return listed.visibility;
+  if (detailVisibility) return detailVisibility;
   return isStartedHere ? draftVisibility : null;
 }
 

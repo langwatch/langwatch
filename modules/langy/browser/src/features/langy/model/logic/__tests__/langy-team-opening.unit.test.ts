@@ -90,6 +90,7 @@ describe("openConversationVisibility", () => {
       openConversationVisibility({
         activeConversationId: null,
         conversations,
+        detailVisibility: null,
         isStartedHere: false,
         draftVisibility: "team",
       }),
@@ -101,6 +102,7 @@ describe("openConversationVisibility", () => {
       openConversationVisibility({
         activeConversationId: "private-1",
         conversations,
+        detailVisibility: null,
         isStartedHere: true,
         draftVisibility: "team",
       }),
@@ -109,6 +111,7 @@ describe("openConversationVisibility", () => {
       openConversationVisibility({
         activeConversationId: "team-1",
         conversations,
+        detailVisibility: null,
         isStartedHere: false,
         draftVisibility: "private",
       }),
@@ -120,8 +123,33 @@ describe("openConversationVisibility", () => {
       openConversationVisibility({
         activeConversationId: "just-started",
         conversations,
+        detailVisibility: null,
         isStartedHere: true,
         draftVisibility: "private",
+      }),
+    ).toBe("private");
+  });
+
+  it("is what the detail read says for a chat the list lacks, ahead of the draft", () => {
+    expect(
+      openConversationVisibility({
+        activeConversationId: "restored-team",
+        conversations,
+        detailVisibility: "team",
+        isStartedHere: true,
+        draftVisibility: "private",
+      }),
+    ).toBe("team");
+  });
+
+  it("is what the list says for a listed chat, whatever the detail read held", () => {
+    expect(
+      openConversationVisibility({
+        activeConversationId: "private-1",
+        conversations,
+        detailVisibility: "team",
+        isStartedHere: false,
+        draftVisibility: "team",
       }),
     ).toBe("private");
   });
@@ -131,6 +159,7 @@ describe("openConversationVisibility", () => {
       openConversationVisibility({
         activeConversationId: "elsewhere",
         conversations,
+        detailVisibility: null,
         isStartedHere: false,
         draftVisibility: "team",
       }),

@@ -28,6 +28,8 @@ const refusingStore = {
   },
 };
 
+const IN_A = { projectId: "project-a" };
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -38,22 +40,33 @@ describe("the opening marker", () => {
     it("holds for the rest of the day it was set", () => {
       vi.stubGlobal("sessionStorage", rememberingStore());
 
-      markLangyOpeningSettledToday();
+      markLangyOpeningSettledToday(IN_A);
 
-      expect(isLangyOpeningSettledToday()).toBe(true);
-      expect(isLangyOpeningSettledBeforeToday()).toBe(false);
+      expect(isLangyOpeningSettledToday(IN_A)).toBe(true);
+      expect(isLangyOpeningSettledBeforeToday(IN_A)).toBe(false);
     });
 
     it("reads as from an earlier day once the day has turned", () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.stubGlobal("sessionStorage", rememberingStore());
       vi.setSystemTime(Date.UTC(2026, 11, 10, 12));
-      markLangyOpeningSettledToday();
+      markLangyOpeningSettledToday(IN_A);
 
       vi.setSystemTime(Date.UTC(2026, 11, 11, 12));
 
-      expect(isLangyOpeningSettledToday()).toBe(false);
-      expect(isLangyOpeningSettledBeforeToday()).toBe(true);
+      expect(isLangyOpeningSettledToday(IN_A)).toBe(false);
+      expect(isLangyOpeningSettledBeforeToday(IN_A)).toBe(true);
+    });
+  });
+
+  describe("given the opening was settled in one project", () => {
+    it("leaves another project unsettled, and a tab with no project yet", () => {
+      vi.stubGlobal("sessionStorage", rememberingStore());
+
+      markLangyOpeningSettledToday(IN_A);
+
+      expect(isLangyOpeningSettledToday({ projectId: "project-b" })).toBe(false);
+      expect(isLangyOpeningSettledToday({ projectId: null })).toBe(false);
     });
   });
 
@@ -61,14 +74,14 @@ describe("the opening marker", () => {
     it("reads as never settled, so the rule chooses on each load but is not re-armed on open", () => {
       vi.stubGlobal("sessionStorage", refusingStore);
 
-      expect(isLangyOpeningSettledToday()).toBe(false);
-      expect(isLangyOpeningSettledBeforeToday()).toBe(false);
+      expect(isLangyOpeningSettledToday(IN_A)).toBe(false);
+      expect(isLangyOpeningSettledBeforeToday(IN_A)).toBe(false);
     });
 
     it("swallows the refused write", () => {
       vi.stubGlobal("sessionStorage", refusingStore);
 
-      expect(() => markLangyOpeningSettledToday()).not.toThrow();
+      expect(() => markLangyOpeningSettledToday(IN_A)).not.toThrow();
     });
   });
 });

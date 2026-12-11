@@ -65,17 +65,28 @@ const listRef = vi.hoisted(() => ({ items: [] as LangyConversationListItemDto[] 
 
 /** The `langy.teamAccess` read as a tiny store, so a test can let the answer arrive mid-render. */
 const teamAccess = vi.hoisted(() => {
-  type Read = {
-    data:
-      | { canTeam: boolean; members: { userId: string; name: string; image: null }[] }
-      | undefined;
-    isSuccess: boolean;
-    isError: boolean;
+  type Answer = {
+    canTeam: boolean;
+    members: { userId: string; name: string; image: null }[];
+    membersTruncated: boolean;
+    latestTeamConversationId: string | null;
   };
+  type Read = { data: Answer | undefined; isSuccess: boolean; isError: boolean };
   const UNANSWERED: Read = { data: undefined, isSuccess: false, isError: false };
-  const NO_TEAM: Read = { data: { canTeam: false, members: [] }, isSuccess: true, isError: false };
+  const NO_TEAM_ANSWER: Answer = {
+    canTeam: false,
+    members: [],
+    membersTruncated: false,
+    latestTeamConversationId: null,
+  };
+  const NO_TEAM: Read = { data: NO_TEAM_ANSWER, isSuccess: true, isError: false };
   const TEAM: Read = {
-    data: { canTeam: true, members: [{ userId: "user-1", name: "Ana Lima", image: null }] },
+    data: {
+      canTeam: true,
+      members: [{ userId: "user-1", name: "Ana Lima", image: null }],
+      membersTruncated: false,
+      latestTeamConversationId: "t1",
+    },
     isSuccess: true,
     isError: false,
   };

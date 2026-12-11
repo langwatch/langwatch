@@ -37,6 +37,7 @@ import {
 } from "../../../rules/langy-local-control-request-state.rules.ts";
 import {
   type AskTeam,
+  LANGY_TEAM_READ,
   type LangyTeamReadAnswer,
   type LangyTeamReadGateService,
 } from "../../../services/langy-team-read-gate.service.ts";
@@ -403,6 +404,21 @@ export class LangyConversationReadService {
     const rows = await this.listRows.find({ projectId, userId, team, take: limit });
 
     return this.teamView.listItemsOf({ rows, userId, team });
+  }
+
+  /** The project's most recently active team conversations, for a reader on the team only. */
+  async findRecentTeamConversationIds({
+    projectId,
+    userId,
+    limit,
+  }: {
+    projectId: string;
+    userId: string;
+    limit: number;
+  }): Promise<string[]> {
+    const team = await this.teamView.askTeam({ projectId, userId });
+    if (team !== LANGY_TEAM_READ.MEMBER) return [];
+    return this.deps.repository.findRecentTeamConversationIds({ projectId, limit });
   }
 
   /**

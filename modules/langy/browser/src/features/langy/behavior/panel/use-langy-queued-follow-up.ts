@@ -100,14 +100,17 @@ export function useLangyQueuedFollowUp({
   useQueueFollowsAdoptedConversation(conversationId);
   useQueueHeldOnFailure({ conversationId, failed });
 
-  const sendQueued = () => sendFollowUp({ projectId, conversationId, send });
+  // Taking the queue and then refusing would lose it: while the first message waits, nothing goes.
+  const sendQueued = () => {
+    if (holdsFirstMessage) return;
+    sendFollowUp({ projectId, conversationId, send });
+  };
 
   // The hold is read from the store, not this render: a failure holds it in the same commit.
   const idle = !isBusy && turnPhase === "idle";
   useEffect(() => {
     if (!waiting || !idle) return;
     if (failed || recovering || !projectId) return;
-    if (holdsFirstMessage) return;
     if (isQueueHeld({ held: useLangyMessageQueue.getState().held, conversationId })) return;
     sendQueued();
   });
@@ -116,6 +119,8 @@ export function useLangyQueuedFollowUp({
     /** The queue waits for the person: the last turn failed or was stopped. */
     paused: waiting && idle && (held || failed) && !recovering,
     sendNow: sendQueued,
+    /** Send now waits while a new chat's first message waits for team access. */
+    canSendNow: !holdsFirstMessage,
   };
 }
 

@@ -256,14 +256,39 @@ describe("Langy opening across browser sessions", () => {
     });
   });
 
+  describe("given they move to another project and reload before Langy chose there", () => {
+    /** @scenario A reload right after moving project still lets Langy choose there */
+    it("keeps the new project's opening armed, though the last one was settled today", () => {
+      useLangyStore.getState().resetForProject("project-b");
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
+
+      setUiStorageReader(undefined);
+      setUiStorageReader("reader-1");
+      useLangyStore.setState({ scopeAnnounced: false });
+      useLangyStore.getState().resetForProject("project-b");
+
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
+    });
+
+    it("still keeps the first project's choice on a reload there", () => {
+      useLangyStore.getState().resetForProject("project-b");
+      useLangyStore.getState().resetForProject("project-a");
+      useLangyStore.getState().selectConversation("conv-private");
+
+      reloadPage();
+
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false);
+    });
+  });
+
   describe("given they sign out of this tab", () => {
     /** @scenario Signing out lets Langy choose the opening conversation again */
     it("forgets the settled opening, so the next load lets the rule choose", () => {
-      expect(isLangyOpeningSettledToday()).toBe(true);
+      expect(isLangyOpeningSettledToday({ projectId: "project-a" })).toBe(true);
 
       clearSessionUiStorage();
 
-      expect(isLangyOpeningSettledToday()).toBe(false);
+      expect(isLangyOpeningSettledToday({ projectId: "project-a" })).toBe(false);
       reloadPage();
       expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
     });

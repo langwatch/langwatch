@@ -57,6 +57,18 @@ Feature: Team and private Langy conversations
       And its header says Team and shows the faces of the team members
 
     @integration
+    Scenario: Langy opens on the latest team conversation even when it is not among the recent chats shown
+      Given the project's most recent team conversation is older than every chat the recent list has loaded
+      When a team member opens Langy in the project
+      Then the panel shows that team conversation
+
+    @integration
+    Scenario: A restored team conversation the recent list does not hold keeps its Team marker
+      Given a team member had a team conversation open that the recent list has not loaded
+      When they reload the page
+      Then the panel shows that conversation with the Team marker
+
+    @integration
     Scenario: The Team marker lists the project's team members
       Given a team member has a team conversation open
       When they choose the Team marker
@@ -92,6 +104,13 @@ Feature: Team and private Langy conversations
       When they sign out and sign back in on the same tab
       Then the panel shows the project's most recent team conversation
 
+    @unit
+    Scenario: A reload right after moving project still lets Langy choose there
+      Given a team member picked a conversation in project "A" today
+      And they moved to project "B" before Langy chose a conversation there
+      When they reload the page
+      Then Langy still opens on the latest team conversation of project "B"
+
     @integration
     Scenario: A failed team access read leaves the opening to the next try
       Given Langy could not learn whether team is on offer in the project
@@ -101,8 +120,9 @@ Feature: Team and private Langy conversations
       But a chat the team member already started or picked stays open
 
     @integration
-    Scenario: Langy waits for this project's conversation list before choosing
-      Given the conversation list still shows another project's conversations
+    Scenario: Without the server naming it, Langy finds the latest team chat in this project's list
+      Given the server does not name the project's latest team conversation, as an older server
+      And the conversation list still shows another project's conversations
       When a team member opens Langy
       Then nothing opens until this project's list arrives
       And then the project's most recent team conversation opens
@@ -144,6 +164,13 @@ Feature: Team and private Langy conversations
       Given a team member's first message in project "A" waits for team access
       When they switch to project "B" before the answer arrives
       Then the message is not sent in project "B"
+
+    @integration
+    Scenario: Send now waits while Langy does not know whether team is on offer
+      Given a team member's first message of a new chat is held for Send now
+      And Langy is still asking whether team is on offer
+      Then Send now cannot be pressed
+      And the message stays queued
 
   Rule: New chat offers team first, then private
 
@@ -348,6 +375,18 @@ Feature: Team and private Langy conversations
       And they open Langy on that conversation
       Then it shows as closed, with none of its messages
       And it offers to start a private conversation
+
+    @integration
+    Scenario: A closed team conversation the recent list does not hold still shows as closed
+      Given a former team member had a team conversation open that the recent list has not loaded
+      When they open Langy on that conversation
+      Then it shows as closed, and its messages are never asked for
+
+    @integration
+    Scenario: Langy shows no messages or composer until it knows a restored conversation is open
+      Given a person had a conversation open that the recent list has not loaded
+      When Langy is still asking whether that conversation is closed to them
+      Then neither its messages nor the composer show yet
 
     @integration @unimplemented
     Scenario: Recent chats shows closed team conversations and keeps private ones

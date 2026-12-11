@@ -272,7 +272,12 @@ describe("LangyTeamAccessService", () => {
         ["custom-1", ALL_BUT_ONE],
         ["lite-1", roleHolding("lite-member")],
       ]);
-    const NO_TEAM = { canTeam: false, members: [] };
+    const NO_TEAM = {
+      canTeam: false,
+      members: [],
+      membersTruncated: false,
+      latestTeamConversationId: null,
+    };
 
     it("answers team, listing only the people holding every permission of the key", async () => {
       await expect(
@@ -283,6 +288,21 @@ describe("LangyTeamAccessService", () => {
           { userId: "member-1", name: "member-1", image: "https://faces.test/member-1.png" },
           { userId: "admin-1", name: "admin-1", image: "https://faces.test/admin-1.png" },
         ],
+        membersTruncated: false,
+      });
+    });
+
+    it("keeps the caller in the list when the cap leaves them undecided, and says it cut", async () => {
+      const others = Array.from({ length: 500 }, (_, index) => `viewer-${index}`);
+      const held = new Map<string, AuthzPermission[]>([
+        ...others.map((userId): [string, AuthzPermission[]] => [userId, roleHolding("viewer")]),
+        ["member-1", roleHolding("member")],
+      ]);
+
+      await expect(harness({ held }).resolvePanelAccess(ASKED_BY_MEMBER)).resolves.toEqual({
+        canTeam: true,
+        members: [face("member-1")],
+        membersTruncated: true,
       });
     });
 
@@ -301,6 +321,7 @@ describe("LangyTeamAccessService", () => {
       await expect(service.resolvePanelAccess(ASKED_BY_MEMBER)).resolves.toEqual({
         canTeam: true,
         members: [face("member-1"), face("grouped-1")],
+        membersTruncated: false,
       });
     });
 

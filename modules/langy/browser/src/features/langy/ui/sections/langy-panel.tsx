@@ -87,6 +87,7 @@ import {
 } from "../../behavior/panel/use-langy-queued-follow-up.ts";
 import {
   type LangyTeamPanel,
+  langyConversationHold,
   useLangyTeamPanel,
 } from "../../behavior/panel/use-langy-team-panel.ts";
 import {
@@ -324,8 +325,12 @@ function LangyPanel({
     activeConversationId,
   });
   const { isClosed } = team;
-  // A closed conversation's messages are refused, so they are never asked for (ADR-232 d7).
-  const history = useLangyMessages(isClosed ? null : activeConversationId);
+  const { holdsConversation, messagesConversationId } = langyConversationHold({
+    team,
+    activeConversationId,
+    engineMessageCount: engine.messages.length,
+  });
+  const history = useLangyMessages(messagesConversationId);
   useFollowConversationModel({
     activeConversationId,
     conversationLastModel: history.lastModel,
@@ -390,7 +395,7 @@ function LangyPanel({
     hasPendingPrompt: !!pendingPrompt || hasQueuedFirstMessage,
     isBusy,
     turnActive,
-    isLoadingHistory: history.isLoading,
+    isLoadingHistory: history.isLoading || holdsConversation,
     isUnconfirmed: historyError.isUnconfirmed,
     historyError: historyError.presentation,
   });
@@ -607,7 +612,12 @@ function LangyPanel({
       queuedPrompt={live ? pendingPrompt : null}
       workingLine={null}
       queuedMessages={
-        <LangyQueuedMessages live={live} paused={queue.paused} onSendNow={queue.sendNow} />
+        <LangyQueuedMessages
+          live={live}
+          paused={queue.paused}
+          canSendNow={queue.canSendNow}
+          onSendNow={queue.sendNow}
+        />
       }
     />
   );
@@ -799,7 +809,7 @@ function LangyPanel({
                     <LangyTimeTravelVeil floating={floating} atMs={view.timeTravel.atMs} />
                   )}
                   {/* The composer reads the turn phase straight from the store (ADR-078). */}
-                  <LangyComposerSlot inert={!live}>
+                  <LangyComposerSlot inert={!live} held={holdsConversation}>
                     <Composer
                       model={model.modelOverride}
                       modelOptions={model.modelOptions}

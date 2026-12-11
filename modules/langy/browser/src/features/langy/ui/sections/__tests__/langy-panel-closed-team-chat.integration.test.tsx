@@ -83,8 +83,8 @@ const row = (
   lastActivityAtMs: 1_000,
 });
 
-/** What the detail read answers for a conversation: its access, or a failed read. */
-type DetailAnswer = Access | "error";
+/** What the detail read answers for a conversation: its access, a failed read, or nothing yet. */
+type DetailAnswer = Access | "error" | "pending";
 
 /**
  * What the list and the detail read answer, and every conversation the detail and messages reads
@@ -93,11 +93,21 @@ type DetailAnswer = Access | "error";
 const fixture: {
   current: {
     conversations: ListRow[];
+    /** Conversations the list has not loaded, which only the detail read knows. */
+    unlisted: ListRow[];
     detailAccess: Record<string, DetailAnswer>;
     detailAskedFor: string[];
     messagesAskedFor: string[];
   };
-} = { current: { conversations: [], detailAccess: {}, detailAskedFor: [], messagesAskedFor: [] } };
+} = {
+  current: {
+    conversations: [],
+    unlisted: [],
+    detailAccess: {},
+    detailAskedFor: [],
+    messagesAskedFor: [],
+  },
+};
 
 vi.mock("../../../../../behavior/langy-api.ts", async () => {
   const { createTrpcUtils, idleQuery, modelProviderRouter, withFallback } =
@@ -126,14 +136,25 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
           if (access === "error") {
             return { ...idleQuery(), isError: true, error: new Error("down") };
           }
-          const listed = fixture.current.conversations.find(({ id }) => id === conversationId);
-          return access && listed
-            ? { ...idleQuery(), data: { ...listed, access, status: "idle" }, isSuccess: true }
+          if (access === "pending") return { ...idleQuery(), isLoading: true, isFetched: false };
+          const known = [...fixture.current.conversations, ...fixture.current.unlisted].find(
+            ({ id }) => id === conversationId,
+          );
+          return access && known
+            ? { ...idleQuery(), data: { ...known, access, status: "idle" }, isSuccess: true }
             : idleQuery();
         },
       },
       teamAccess: {
-        useQuery: () => ({ data: { canTeam: false, members: [] }, isSuccess: true }),
+        useQuery: () => ({
+          data: {
+            canTeam: false,
+            members: [],
+            membersTruncated: false,
+            latestTeamConversationId: null,
+          },
+          isSuccess: true,
+        }),
       },
       modelsAllowed: {
         useQuery: () => ({ data: { modelsAllowed: null }, isLoading: false, isError: false }),
@@ -240,6 +261,7 @@ const startPrivate = () => screen.findByRole("button", { name: "Start a private 
 beforeEach(() => {
   fixture.current = {
     conversations: [],
+    unlisted: [],
     detailAccess: {},
     detailAskedFor: [],
     messagesAskedFor: [],
@@ -381,16 +403,59 @@ describe("given team conversations are not on offer, as with team Langy off", ()
     });
   });
 
-  describe("when Langy opens on a conversation the list does not hold", () => {
+  describe("when Langy opens on a private conversation the list does not hold", () => {
     beforeEach(() => {
+      fixture.current.unlisted = [row("not-listed", "private", "open")];
+      fixture.current.detailAccess = { "not-listed": "open" };
       openOn("not-listed");
     });
 
-    it("never reads its detail", async () => {
+    it("reads its detail, then shows it with its composer and messages", async () => {
       renderPanel();
 
       expect(await screen.findByRole("textbox")).toBeInTheDocument();
-      expect(fixture.current.detailAskedFor).toEqual([]);
+      expect(fixture.current.detailAskedFor).toContain("not-listed");
+      expect(fixture.current.messagesAskedFor).toContain("not-listed");
+    });
+  });
+});
+
+describe("given a former team member reopens a team conversation the list has not loaded", () => {
+  beforeEach(() => {
+    fixture.current.conversations = [row("private-1", "private", "open")];
+    fixture.current.unlisted = [row(CLOSED_ID, "team", "closed", "Why refunds escalate")];
+    openOn(CLOSED_ID);
+  });
+
+  describe("when its detail read answers closed", () => {
+    beforeEach(() => {
+      fixture.current.detailAccess = { [CLOSED_ID]: "closed" };
+    });
+
+    /** @scenario A closed team conversation the recent list does not hold still shows as closed */
+    it("shows it as closed and never asks for its messages", async () => {
+      renderPanel();
+
+      expect(await startPrivate()).toBeInTheDocument();
+      expect(closedNotice()).toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(fixture.current.messagesAskedFor).not.toContain(CLOSED_ID);
+    });
+  });
+
+  describe("when its detail read has not answered yet", () => {
+    beforeEach(() => {
+      fixture.current.detailAccess = { [CLOSED_ID]: "pending" };
+    });
+
+    /** @scenario Langy shows no messages or composer until it knows a restored conversation is open */
+    it("shows neither its messages nor the composer yet", async () => {
+      renderPanel();
+
+      await waitFor(() => expect(fixture.current.detailAskedFor).toContain(CLOSED_ID));
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(closedNotice()).toBeNull();
+      expect(fixture.current.messagesAskedFor).not.toContain(CLOSED_ID);
     });
   });
 });

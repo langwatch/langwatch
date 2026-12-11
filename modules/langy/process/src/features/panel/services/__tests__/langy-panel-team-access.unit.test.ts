@@ -19,8 +19,12 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
+import { memoryWithConversations } from "../../../../__tests__/support/langy-stored-conversations.ts";
+import type { LangyConversationCommands } from "../../../../eventing/langy-conversation.commands.ts";
 import { LangyTeamAccessService } from "../../../../services/langy-team-access.service.ts";
+import { LangyTeamReadGateService } from "../../../../services/langy-team-read-gate.service.ts";
 import type { LangyService } from "../../../../services/langy.service.ts";
+import { LangyConversationService } from "../../../conversation/services/langy-conversation.service.ts";
 import { LangyPanelAccessService } from "../langy-panel-access.service.ts";
 import {
   LangyPanelConversationService,
@@ -131,17 +135,77 @@ function panel({
   });
 }
 
-const NO_TEAM = { canTeam: false, members: [] };
+const NO_TEAM = {
+  canTeam: false,
+  members: [],
+  membersTruncated: false,
+  latestTeamConversationId: null,
+};
+
+/**
+ * The panel over the real conversation reads on the memory tier, holding the project's team
+ * conversations: the newest by activity is not the newest started, and the most active is archived.
+ */
+async function panelWithConversations({ team }: { team: LangyTeamAccessService }) {
+  const repositories = await memoryWithConversations({
+    projectId: PROJECT_ID,
+    conversations: [
+      { ConversationId: "conv_team_old", UserId: TEAMMATE, Visibility: "team", LastActivityAt: 10 },
+      {
+        ConversationId: "conv_team_latest",
+        UserId: TEAMMATE,
+        Visibility: "team",
+        LastActivityAt: 50,
+        CreatedAt: 500,
+      },
+      {
+        ConversationId: "conv_team_archived",
+        UserId: TEAMMATE,
+        Visibility: "team",
+        LastActivityAt: 99,
+        ArchivedAt: 100,
+      },
+      { ConversationId: "conv_private", UserId: MEMBER.userId, LastActivityAt: 200 },
+    ],
+  });
+  const conversations = LangyConversationService.create({
+    repository: repositories.conversations,
+    commands: createApiFixture<LangyConversationCommands>(),
+    teamGate: LangyTeamReadGateService.create({
+      projects: { getOrganizationId: async () => ORGANIZATION_ID },
+      team,
+    }),
+  });
+  return panel({
+    teamAccess: team,
+    langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
+      findRecentTeamConversationIds: (input) => conversations.findRecentTeamConversationIds(input),
+    }),
+  });
+}
 
 describe("LangyPanelConversationService.getTeamAccess", () => {
   describe("given team Langy is released for the project", () => {
     /** @scenario "A team member reads their project's team" */
     it("answers a team member yes, with every member's face", async () => {
-      const service = panel({ teamAccess: teamAccess() });
+      const service = await panelWithConversations({ team: teamAccess() });
 
       await expect(
         service.getTeamAccess({ caller: MEMBER, projectId: PROJECT_ID }),
-      ).resolves.toEqual({ canTeam: true, members: [face(MEMBER.userId), face(TEAMMATE)] });
+      ).resolves.toEqual({
+        canTeam: true,
+        members: [face(MEMBER.userId), face(TEAMMATE)],
+        membersTruncated: false,
+        latestTeamConversationId: "conv_team_latest",
+      });
+    });
+
+    it("names no conversation to a person off the team", async () => {
+      const service = await panelWithConversations({ team: teamAccess() });
+
+      await expect(
+        service.getTeamAccess({ caller: VIEWER, projectId: PROJECT_ID }),
+      ).resolves.toEqual(NO_TEAM);
     });
 
     /** @scenario "A person off the team reads no team" */
