@@ -61,8 +61,8 @@ describe("assertStorableInputSchema", () => {
     });
   });
 
-  describe("given two properties sharing one entity and a default holding a value link", () => {
-    /** @scenario "Register accepts shared entities and value links" */
+  describe("given two properties sharing one definition and a default shaped like a link", () => {
+    /** @scenario "Register accepts shared definitions and a default shaped like a link" */
     it("accepts it", () => {
       const schema = {
         type: "object",
@@ -81,7 +81,7 @@ describe("assertStorableInputSchema", () => {
     });
   });
 
-  describe("given a property named default whose own default holds value links", () => {
+  describe("given a property named default whose own default holds objects shaped like links", () => {
     it("accepts it, since a default's contents are values, not schemas", () => {
       const schema = {
         type: "object",

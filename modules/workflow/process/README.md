@@ -858,7 +858,7 @@ interface Input {
   sourceProjectId: string;
   newAgentId?: string;
 }
-// Output: agentCopyCreatedSchema, ../../agent/contract/src/agent.queries.ts:221
+// Output: agentCopyCreatedSchema, ../../agent/contract/src/agent.queries.ts:215
 interface Output {
   id: string;
   projectId: string;
@@ -920,9 +920,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                         | Environment variable                      | Declared at                              |
 | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:526`            |
-| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:527`            |
-| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:528`            |
+| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:530`            |
+| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:531`            |
+| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:532`            |
 | config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:127` |
 | config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:129` |
 | config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:130` |
@@ -933,5 +933,6 @@ Run by the tasks process, before serve.
 | config | `blockLocalHttpCalls`        | `BLOCK_LOCAL_HTTP_CALLS`                  | `../contract/src/workflow.config.ts:139` |
 | config | `allowedProxyHosts`          | `ALLOWED_PROXY_HOSTS`                     | `../contract/src/workflow.config.ts:140` |
 | config | `deploymentEnvironment`      | `ENVIRONMENT`                             | `../contract/src/workflow.config.ts:141` |
+| config | `privateEndpointsVerifyKey`  | `LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY`  | `../contract/src/workflow.config.ts:146` |
 
 <!-- readme:generated:end -->

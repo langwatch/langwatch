@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { MAX_PLAN_NAME_LENGTH } from "./plan-name.ts";
 import { suiteScopeSchema } from "./suite.scope.ts";
-import { MAX_REPEAT_COUNT, suiteTargetSchema } from "./suite.ts";
+import { MAX_REPEAT_COUNT, maxParallelSchema, suiteTargetSchema } from "./suite.ts";
 
 /** What a query string may say for yes and for no. Compared case-folded. */
 const QUERY_BOOLEAN_TRUE = ["true", "1", "yes"];
@@ -129,6 +129,12 @@ const suiteResponseSchemaDefinition = z.object({
   scope: wireScopeSchema.nullable().optional(),
   targets: z.array(suiteTargetSchema),
   repeatCount: z.number(),
+  maxParallel: maxParallelSchema
+    .nullable()
+    .optional()
+    .describe(
+      "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+    ),
   labels: z.array(z.string()),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -308,7 +314,7 @@ const runSuiteInputSchemaDefinition = z.object({
   parameters: runParameterValuesSchema
     .optional()
     .describe(
-      "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name.",
+      "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name.",
     ),
   note: runNoteSchema.describe(
     "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
@@ -452,6 +458,12 @@ const runPlanWireSchemaDefinition = z.object({
     .optional()
     .describe(
       "Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings.",
+    ),
+  maxParallel: maxParallelSchema
+    .nullable()
+    .optional()
+    .describe(
+      "The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.",
     ),
   labels: z.array(z.string()).describe("The labels the plan carries."),
   evaluators: evaluatorAttachmentsWireSchema

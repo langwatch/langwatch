@@ -126,6 +126,10 @@ export abstract class ScenarioExecutionService {
     projectId: string;
     scenarioRunId: string;
     hooks: ScenarioRunHooks;
+    /** The run's identity, so a suite run capping runs in flight can match the fact to its item. */
+    scenarioId?: string;
+    batchRunId?: string;
+    scenarioSetId?: string;
   }): Promise<void>;
   /** Records a red team run's held or broke report on the run's metadata. */
   abstract recordRedTeamReport(input: {
