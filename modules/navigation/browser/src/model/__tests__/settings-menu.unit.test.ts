@@ -102,6 +102,37 @@ describe("given the hosted product", () => {
   });
 });
 
+describe("given the private endpoints page", () => {
+  describe("when the menu is built", () => {
+    it("offers it to an organization manager on Cloud under Organization", () => {
+      const organization = settingsMenu({
+        ...EVERYTHING_CLOSED,
+        isSaaS: true,
+        hasOrganizationPermission: (p) => p === "organization:manage",
+      }).find((group) => group.id === "settings-organization");
+      expect(organization?.items.map((item) => item.href)).toContain("/settings/private-endpoints");
+    });
+
+    it("hides it without organization:manage, and from a lite member", () => {
+      expect(hrefsIn({ isSaaS: true })).not.toContain("/settings/private-endpoints");
+      expect(
+        hrefsIn({
+          isSaaS: true,
+          isLiteMember: true,
+          hasOrganizationPermission: (p) => p === "organization:manage",
+        }),
+      ).not.toContain("/settings/private-endpoints");
+    });
+
+    /** @scenario "The private endpoints settings page is offered on Cloud only" */
+    it("hides it on a self-hosted deployment, where staff register no endpoints", () => {
+      expect(
+        hrefsIn({ isSaaS: false, hasOrganizationPermission: (p) => p === "organization:manage" }),
+      ).not.toContain("/settings/private-endpoints");
+    });
+  });
+});
+
 describe("given a lite member", () => {
   describe("when the menu is built", () => {
     /**

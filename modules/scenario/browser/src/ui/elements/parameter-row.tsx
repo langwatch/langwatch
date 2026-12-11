@@ -9,11 +9,11 @@ const SECRET_VALUE_MASK = "••••••••";
 export { SECRET_VALUE_MASK };
 
 /** Where a run's value came from, as far as the run records it. */
-export type ParameterSource = "value" | "fixture" | "secret";
+export type ParameterSource = "value" | "json" | "secret";
 
 const SOURCE_LABEL: Record<ParameterSource, string> = {
   value: "Value",
-  fixture: "Fixture",
+  json: "JSON",
   secret: "Secret",
 };
 

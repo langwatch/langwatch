@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./judge-trace-child-messages": {
+      "types": "./dist/features/execution/judge-trace-child-messages.d.ts",
+      "default": "./src/features/execution/judge-trace-child-messages.ts"
     }
   },
   "scripts": {

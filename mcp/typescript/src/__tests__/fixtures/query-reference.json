@@ -1113,6 +1113,59 @@
               "unit": null,
               "gates": [],
               "available": true
+            },
+            {
+              "name": "Origin",
+              "type": "LowCardinality(Nullable(String))",
+              "description": "Why the run happened: online (as traces arrive), backfill (over past traces) or audit (a stronger model re-judging a sample). Null when the run did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Engine",
+              "type": "LowCardinality(Nullable(String))",
+              "description": "Kind of evaluator that judged the run: llm_judge, decision, agent, code, query or specialised. Null when the run did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "JudgedOn",
+              "type": "LowCardinality(Nullable(String))",
+              "description": "What the judge read: text, audio or image. Null when the run never reached its evaluator or did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Reason",
+              "type": "Nullable(String)",
+              "description": "Reason code the judge gave for a fail. Null when it gave none.",
+              "unit": null,
+              "gates": [
+                "output"
+              ],
+              "available": true
+            },
+            {
+              "name": "ConversationId",
+              "type": "Nullable(String)",
+              "description": "Conversation (thread) the evaluated trace belongs to. Null when it has none or the run did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "CostUsd",
+              "type": "Nullable(Float64)",
+              "description": "What the run cost, in US dollars. Null when it cost nothing billable or the run did not record it.",
+              "unit": "USD",
+              "gates": [
+                "costs",
+                "cost:view"
+              ],
+              "available": true
             }
           ],
           "exampleSql": "SELECT EvaluationId, TraceId, EvaluatorId\nFROM evaluations\nWHERE ScheduledAt >= subtractDays(now(), 7)\nORDER BY ScheduledAt DESC\nLIMIT 100"
@@ -17595,6 +17648,14 @@
               "type": "Nullable(Int32)",
               "description": "TraceWaitTimeoutMs",
               "unit": "ms",
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "MaxParallel",
+              "type": "Nullable(Int32)",
+              "description": "MaxParallel",
+              "unit": null,
               "gates": [],
               "available": true
             },

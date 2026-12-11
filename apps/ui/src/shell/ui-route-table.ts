@@ -413,6 +413,10 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             page: "pages/settings/model-providers",
           },
           {
+            path: "/settings/private-endpoints",
+            page: "pages/settings/private-endpoints",
+          },
+          {
             path: "/settings/plans",
             page: "pages/settings/plans",
           },
@@ -648,6 +652,14 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             page: "pages/dashboards/curated/[templateId]",
           },
           { path: "/dashboards/:dashboardId", page: "pages/dashboards/[dashboardId]" },
+          // A board at an area's address draws that area's chrome (ADR-003, Revisions R4); the
+          // screen is the Dashboards area's, so the board itself never changes with the address.
+          {
+            path: `${CODING_AGENTS_PATH}/dashboards/:dashboardId`,
+            page: "pages/dashboards/[dashboardId]",
+          },
+          { path: "/gateway/dashboards/:dashboardId", page: "pages/dashboards/[dashboardId]" },
+          { path: "/governance/dashboards/:dashboardId", page: "pages/dashboards/[dashboardId]" },
           ...uiLegacyRedirectRoutes,
         ],
       },
