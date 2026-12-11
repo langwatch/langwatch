@@ -53,24 +53,37 @@ const REQUESTS = [
   { id: "req-ben", key: "vk-ben", budgets: ["bdg-org", "bdg-ben", "bdg-group"] },
 ];
 
-/** Each request's spend; bdg-org is charged by all three, so its total is their sum. */
+/**
+ * A charge of the GROUP budget for erin, a member holding no key, through the shared key: no
+ * hidden list names her, so only the reader allow-list keeps her bucket out. It has no request
+ * row, so the request spend and the shared budget's total stay as the three requests make them.
+ */
+const KEYLESS_MEMBER_CHARGE = { id: "req-erin", key: "vk-shared", budgetId: "bdg-group" };
+
+/** Each request's spend; bdg-org is charged by the first three, so its total is their sum. */
 const SPEND_NANO_USD: Readonly<Record<string, number>> = {
   "req-shared": 1_000_000_000,
   "req-ana": 2_000_000_000,
   "req-ben": 4_000_000_000,
+  "req-erin": 8_000_000_000,
 };
 
 /** A GROUP budget keeps one bucket per member: `<groupId>:<userId>`, then the provider if any. */
 const GROUP_BUCKET_OF: Readonly<Record<string, string>> = {
-  "vk-ana": "grp-1:usr-ana",
-  "vk-ben": "grp-1:usr-ben|provider:openai",
+  "req-ana": "grp-1:usr-ana",
+  "req-ben": "grp-1:usr-ben|provider:openai",
+  "req-erin": "grp-1:usr-erin",
 };
 
-/** The ledger's scope for a charge of `budgetId` through `key`. */
-function scopeOf({ budgetId, key }: { budgetId: string; key: string }) {
-  if (budgetId === "bdg-org") return { Scope: "ORGANIZATION", ScopeId: "org-gateway" };
-  if (budgetId === "bdg-group") return { Scope: "GROUP", ScopeId: GROUP_BUCKET_OF[key] ?? key };
-  return { Scope: "VIRTUAL_KEY", ScopeId: key };
+/**
+ * The ledger's scope for a charge of `budgetId` by request `id`, with Scope spelt as the gateway's
+ * ledger writer stores it (`scopeToClickHouse`): lowercase, never the enum's name.
+ */
+function scopeOf({ budgetId, id }: { budgetId: string; id: string }) {
+  if (budgetId === "bdg-org") return { Scope: "org", ScopeId: "org-gateway" };
+  if (budgetId === "bdg-group") return { Scope: "group", ScopeId: GROUP_BUCKET_OF[id] ?? id };
+  const key = REQUESTS.find((request) => request.id === id)?.key ?? id;
+  return { Scope: "virtual_key", ScopeId: key };
 }
 
 /**
@@ -78,20 +91,20 @@ function scopeOf({ budgetId, key }: { budgetId: string; key: string }) {
  * budget, carl holds none, and dora holds virtualKeys:viewOtherPersonal at the organization.
  */
 const HIDDEN_FROM: Readonly<Record<string, GatewayHiddenPersonalUsage>> = {
-  "usr-ana": { virtualKeyIds: ["vk-ben"], budgetIds: ["bdg-ben"], principalUserIds: ["usr-ben"] },
+  "usr-ana": { seesOthers: false, virtualKeyIds: ["vk-ben"], budgetIds: ["bdg-ben"] },
   "usr-carl": {
+    seesOthers: false,
     virtualKeyIds: ["vk-ana", "vk-ben"],
     budgetIds: ["bdg-ana", "bdg-ben"],
-    principalUserIds: ["usr-ana", "usr-ben"],
   },
-  "usr-dora": { virtualKeyIds: [], budgetIds: [], principalUserIds: [] },
+  "usr-dora": { seesOthers: true, virtualKeyIds: [], budgetIds: [] },
 };
 
 /** What the gateway leaves out for a reader naming no person: every personal key and budget. */
 const HIDDEN_FROM_NO_ONE: GatewayHiddenPersonalUsage = {
+  seesOthers: false,
   virtualKeyIds: ["vk-ana", "vk-ben"],
   budgetIds: ["bdg-ana", "bdg-ben"],
-  principalUserIds: ["usr-ana", "usr-ben"],
 };
 
 /** An API key acting for no user, holding no virtualKeys:viewOtherPersonal. */
@@ -276,16 +289,19 @@ describe("given a project's gateway spend through a shared key and two members' 
         EventTimestamp: 1,
       })),
     });
-    const charges = REQUESTS.flatMap(({ id, key, budgets }) =>
-      budgets.map((budgetId) => ({ id, key, budgetId })),
-    );
+    const charges = [
+      ...REQUESTS.flatMap(({ id, key, budgets }) =>
+        budgets.map((budgetId) => ({ id, key, budgetId })),
+      ),
+      KEYLESS_MEMBER_CHARGE,
+    ];
     await harness.admin.insert({
       table: `${facts}.gateway_budget_ledger_events`,
       format: "JSONEachRow",
       values: charges.map(({ id, key, budgetId }) => ({
         TenantId: tenantA.tenantId,
         BudgetId: budgetId,
-        ...scopeOf({ budgetId, key }),
+        ...scopeOf({ budgetId, id }),
         Window: "MONTH",
         VirtualKeyId: key,
         GatewayRequestId: id,
@@ -303,9 +319,9 @@ describe("given a project's gateway spend through a shared key and two members' 
     await harness.admin.insert({
       table: `${facts}.gateway_budget_scope_totals`,
       format: "JSONEachRow",
-      values: charges.map(({ key, budgetId }) => ({
+      values: charges.map(({ id, budgetId }) => ({
         TenantId: tenantA.tenantId,
-        ...scopeOf({ budgetId, key }),
+        ...scopeOf({ budgetId, id }),
         Window: "MONTH",
         PeriodStart: "2026-06-01 00:00:00.000",
         BudgetId: budgetId,
@@ -344,6 +360,15 @@ describe("given a project's gateway spend through a shared key and two members' 
     it("reads none of the GROUP budget's member buckets, his holding none", async () => {
       expect(await readAs({ userId: "usr-carl", sql: GROUP_BUCKETS.ledger })).toEqual([]);
       expect(await readAs({ userId: "usr-carl", sql: GROUP_BUCKETS.totals })).toEqual([]);
+    });
+
+    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
+    it("reads none of erin's GROUP bucket, though she holds no key the gateway names", async () => {
+      const ledger = await readAs({ userId: "usr-carl", sql: READ.ledger });
+      const buckets = await readAs({ userId: "usr-carl", sql: GROUP_BUCKETS.totals });
+
+      expect(ledger).not.toContain("bdg-group/vk-shared");
+      expect(buckets).not.toContain("grp-1:usr-erin");
     });
 
     /** @scenario "A shared budget's total sums every key charged to it" */
@@ -429,6 +454,7 @@ describe("given a project's gateway spend through a shared key and two members' 
         "bdg-ben/vk-ben",
         "bdg-group/vk-ana",
         "bdg-group/vk-ben",
+        "bdg-group/vk-shared",
         "bdg-org/vk-ana",
         "bdg-org/vk-ben",
         "bdg-org/vk-shared",
@@ -447,7 +473,7 @@ describe("given a project's gateway spend through a shared key and two members' 
 
     /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
     it("reads every member's GROUP bucket", async () => {
-      const buckets = ["grp-1:usr-ana", "grp-1:usr-ben|provider:openai"];
+      const buckets = ["grp-1:usr-ana", "grp-1:usr-ben|provider:openai", "grp-1:usr-erin"];
 
       expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.ledger })).toEqual(buckets);
       expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.totals })).toEqual(buckets);
@@ -462,6 +488,7 @@ describe("given a project's gateway spend through a shared key and two members' 
       expect(await readWith({ protections, sql: READ.requests })).toEqual(["req-shared"]);
       expect(await readWith({ protections, sql: READ.ledger })).toEqual(["bdg-org/vk-shared"]);
       expect(await readWith({ protections, sql: READ.totals })).toEqual(["bdg-org"]);
+      expect(await readWith({ protections, sql: GROUP_BUCKETS.totals })).toEqual([]);
     });
 
     /** @scenario "A run with no person behind it reads only shared-key gateway spend" */

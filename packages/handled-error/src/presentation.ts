@@ -658,9 +658,9 @@ const presentations = {
       "FINAL and SAMPLE can't be used on this read or on a subquery. The datasets already keep one row per item, so remove them and run it again.",
   },
   lwql_view_shadowed: {
-    title: "A WITH name repeats a view's name",
+    title: "A WITH name repeats a view's or a column's name",
     describe: () =>
-      "This read keeps each project to its own dates, and finds the views it reads by name. Rename the WITH so it does not reuse a view's name, then run it again.",
+      "This read finds the views it reads by name and filters their rows on named columns. Rename the WITH so it does not reuse a view's name or a filtered column's name, then run it again.",
   },
   lwql_too_many_members: {
     title: "This aggregate reads too many projects",

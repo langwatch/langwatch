@@ -122,10 +122,11 @@ def sync_detailed(
     """Reset budget period
 
      Moves the budget's period boundary to now; recorded spend is never mutated. Requires
-    gatewayBudgets:update at the organization. A budget scoped to one member (principal), or to or
-    capping each end user (attributed_user) of a member's personal virtual key, answers
+    gatewayBudgets:update at the organization. A budget that belongs to one member answers
     budget_not_found, as for one that does not exist, unless the key acts for that member or holds
-    virtualKeys:viewOtherPersonal at the organization.
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):
@@ -170,10 +171,11 @@ def sync(
     """Reset budget period
 
      Moves the budget's period boundary to now; recorded spend is never mutated. Requires
-    gatewayBudgets:update at the organization. A budget scoped to one member (principal), or to or
-    capping each end user (attributed_user) of a member's personal virtual key, answers
+    gatewayBudgets:update at the organization. A budget that belongs to one member answers
     budget_not_found, as for one that does not exist, unless the key acts for that member or holds
-    virtualKeys:viewOtherPersonal at the organization.
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):
@@ -212,10 +214,11 @@ async def asyncio_detailed(
     """Reset budget period
 
      Moves the budget's period boundary to now; recorded spend is never mutated. Requires
-    gatewayBudgets:update at the organization. A budget scoped to one member (principal), or to or
-    capping each end user (attributed_user) of a member's personal virtual key, answers
+    gatewayBudgets:update at the organization. A budget that belongs to one member answers
     budget_not_found, as for one that does not exist, unless the key acts for that member or holds
-    virtualKeys:viewOtherPersonal at the organization.
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):
@@ -258,10 +261,11 @@ async def asyncio(
     """Reset budget period
 
      Moves the budget's period boundary to now; recorded spend is never mutated. Requires
-    gatewayBudgets:update at the organization. A budget scoped to one member (principal), or to or
-    capping each end user (attributed_user) of a member's personal virtual key, answers
+    gatewayBudgets:update at the organization. A budget that belongs to one member answers
     budget_not_found, as for one that does not exist, unless the key acts for that member or holds
-    virtualKeys:viewOtherPersonal at the organization.
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):

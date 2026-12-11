@@ -4,7 +4,6 @@
  * @see specs/lwql/gateway-personal-usage.feature
  */
 import {
-  LangWatchQLReservedParameterSuppliedError,
   LangWatchQLUnavailableError,
   type LangWatchQLProtections,
 } from "@langwatch/analytics-contract";
@@ -17,7 +16,7 @@ import { strictestLangWatchQLProtections } from "../../rules/langwatch-ql-query-
 import { LangWatchQLPersonalUsageService } from "../langwatch-ql-personal-usage.service.ts";
 import { EVERY_CATALOGUE_PERMISSION } from "./lwql-catalogue-access.fixture.ts";
 
-const SPEND = { tables: ["analytics.gateway_request_spend"], parameters: [] };
+const SPEND = { tables: ["analytics.gateway_request_spend"] };
 const ORGANIZATION_OF: Readonly<Record<string, string>> = {
   "project-a": "org-1",
   "project-b": "org-2",
@@ -25,26 +24,30 @@ const ORGANIZATION_OF: Readonly<Record<string, string>> = {
 
 type GatewayAsk = Parameters<GatewayApi["getHiddenPersonalUsage"]>[0];
 
-/** The service over a gateway that hides `vk-<organization>` and records each ask. */
+/**
+ * The service over a gateway that hides `vk-<organization>` and records each ask; in each of
+ * `seesOthersIn` the reader sees others, so nothing is hidden there.
+ */
 function serviceOver({
   gatewayOutage,
   projectsOutage,
   bound = true,
+  seesOthersIn = [],
 }: {
   gatewayOutage?: Error;
   projectsOutage?: Error;
   bound?: boolean;
+  seesOthersIn?: readonly string[];
 } = {}) {
   const asked: GatewayAsk[] = [];
   const gateway = createApiFixture<GatewayApi>({
     getHiddenPersonalUsage: async (input) => {
       asked.push(input);
       if (gatewayOutage) throw gatewayOutage;
-      return {
-        virtualKeyIds: [`vk-${input.organizationId}`],
-        budgetIds: [],
-        principalUserIds: [`usr-of-${input.organizationId}`],
-      };
+      if (seesOthersIn.includes(input.organizationId)) {
+        return { seesOthers: true, virtualKeyIds: [], budgetIds: [] };
+      }
+      return { seesOthers: false, virtualKeyIds: [`vk-${input.organizationId}`], budgetIds: [] };
     },
   });
   const projects = createApiFixture<ProjectApi>({
@@ -64,7 +67,12 @@ function serviceOver({
 
 type Reader = NonNullable<LangWatchQLProtections["reader"]>;
 
-type Validation = { tables: string[]; parameters: { name: string; type: string }[] };
+type Validation = { tables: string[] };
+
+const TOTALS = { tables: ["analytics.gateway_budget_totals"] };
+const MEMBERS_OUT =
+  "NOT (Scope = 'group' AND splitByChar(':', splitByChar('|', ScopeId)[1])[2] != " +
+  "{lwql_reader_user:String})";
 
 /** The filters the run gets, asked for `projectIds` as `reader`; `"no one"` names none. */
 function filtersFor({
@@ -72,18 +80,15 @@ function filtersFor({
   projectIds = ["project-a"],
   reader = { kind: "member", userId: "usr-ana" },
   validation = SPEND,
-  parameters,
 }: {
   service: LangWatchQLPersonalUsageService;
   projectIds?: string[];
   reader?: Reader | "no one";
   validation?: Validation;
-  parameters?: Record<string, unknown>;
 }) {
   return service.filtersFor({
     database: "analytics",
     validation,
-    parameters,
     projectIds,
     protections: {
       catalogue: EVERY_CATALOGUE_PERMISSION,
@@ -100,7 +105,7 @@ describe("LangWatchQLPersonalUsageService", () => {
 
       const filters = await filtersFor({
         service,
-        validation: { tables: ["analytics.traces"], parameters: [] },
+        validation: { tables: ["analytics.traces"] },
       });
 
       expect(filters.rowFilters.size).toBe(0);
@@ -148,63 +153,65 @@ describe("LangWatchQLPersonalUsageService", () => {
       const filters = await filtersFor({ service, projectIds: ["project-a", "project-b"] });
 
       expect(asked.map(({ organizationId }) => organizationId)).toEqual(["org-1", "org-2"]);
-      expect(filters.rowFilters.get("analytics.gateway_request_spend")).toBe(
+      expect(filters.rowFilters.get("analytics.gateway_request_spend")?.sql).toBe(
         "NOT has({lwql_hidden_keys:Array(String)}, VirtualKeyId)",
       );
       expect(filters.parameters).toEqual({
         lwql_hidden_keys: ["vk-org-1", "vk-org-2"],
-        lwql_hidden_principals: ["usr-of-org-1", "usr-of-org-2"],
+        lwql_reader_user: "usr-ana",
       });
     });
 
     /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
-    it("binds the members each organization hides for the ledger and the totals", async () => {
+    it("keeps the ledger and the totals to the reader's own GROUP buckets", async () => {
       const { service } = serviceOver();
+
+      const filters = await filtersFor({ service, validation: TOTALS });
+
+      expect(filters.rowFilters.get("analytics.gateway_budget_totals")?.sql).toContain(MEMBERS_OUT);
+      expect(filters.parameters).toEqual({
+        lwql_hidden_keys: ["vk-org-1"],
+        lwql_reader_user: "usr-ana",
+      });
+    });
+
+    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
+    it("leaves other members' GROUP buckets out when any organization does", async () => {
+      const { service } = serviceOver({ seesOthersIn: ["org-2"] });
 
       const filters = await filtersFor({
         service,
-        validation: { tables: ["analytics.gateway_budget_totals"], parameters: [] },
+        projectIds: ["project-a", "project-b"],
+        validation: TOTALS,
       });
 
-      expect(filters.rowFilters.get("analytics.gateway_budget_totals")).toContain(
-        "has({lwql_hidden_principals:Array(String)}",
-      );
-      expect(filters.parameters).toEqual({
-        lwql_hidden_keys: ["vk-org-1"],
-        lwql_hidden_principals: ["usr-of-org-1"],
-      });
+      expect(filters.rowFilters.get("analytics.gateway_budget_totals")?.sql).toBe(MEMBERS_OUT);
     });
-  });
 
-  describe("given a caller claiming a hidden list's name", () => {
-    /** @scenario "The hidden lists are bound as parameters the caller cannot claim" */
+    /** @scenario "A reader who sees every key's spend gets no filter" */
+    it("filters no GROUP bucket when the reader sees others in every organization", async () => {
+      const { service } = serviceOver({ seesOthersIn: ["org-1", "org-2"] });
+
+      const filters = await filtersFor({
+        service,
+        projectIds: ["project-a", "project-b"],
+        validation: TOTALS,
+      });
+
+      expect(filters.rowFilters.size).toBe(0);
+      expect(filters.parameters).toEqual({});
+    });
+
+    /** @scenario "A run with no person behind it reads only shared-key gateway spend" */
     it.each([
-      [
-        "declares it",
-        {
-          validation: {
-            ...SPEND,
-            parameters: [{ name: "lwql_hidden_keys", type: "Array(String)" }],
-          },
-        },
-      ],
-      ["supplies it", { parameters: { lwql_hidden_budgets: ["bdg-mine"] } }],
-      [
-        "declares it on a read of no gateway spend",
-        {
-          validation: {
-            tables: ["analytics.traces"],
-            parameters: [{ name: "lwql_hidden_principals", type: "Array(String)" }],
-          },
-        },
-      ],
-    ])("refuses the run when the statement %s, before asking", async (_case, claim) => {
-      const { service, asked } = serviceOver();
+      ["names no reader", "no one"],
+      ["is an API key acting for no user", { kind: "apiKey", apiKeyId: "key-1", userId: null }],
+    ] as const)("binds an empty reader when the run %s", async (_case, reader) => {
+      const { service } = serviceOver();
 
-      await expect(filtersFor({ service, ...claim })).rejects.toBeInstanceOf(
-        LangWatchQLReservedParameterSuppliedError,
-      );
-      expect(asked).toEqual([]);
+      const filters = await filtersFor({ service, reader, validation: TOTALS });
+
+      expect(filters.parameters).toMatchObject({ lwql_reader_user: "" });
     });
   });
 

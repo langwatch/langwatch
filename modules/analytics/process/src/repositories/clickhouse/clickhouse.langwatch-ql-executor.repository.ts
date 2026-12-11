@@ -319,9 +319,15 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
         // the driver adds only the `FORMAT` it reads the response in.
         query: statement,
         format: "JSON",
-        query_params: bound
-          ? { ...bindLangWatchQLInstantParameters({ sql: statement, parameters: bound }) }
-          : undefined,
+        // In the body: ClickHouse logs a request's URL at trace, and a hidden-key list can be long.
+        ...(bound
+          ? {
+              query_params: {
+                ...bindLangWatchQLInstantParameters({ sql: statement, parameters: bound }),
+              },
+              use_multipart_params: true,
+            }
+          : {}),
       });
       const response = await resultSet.json<Record<string, unknown>>();
       const rows = response.data;

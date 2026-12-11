@@ -67000,7 +67000,7 @@
             }
           }
         },
-        "description": "Returns the non-archived budgets in the caller's organization across all seven scope types, with live spent_usd from the spend ledger. Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at the organization for a key that names no project. A budget scoped to one member (principal), or to or capping each end user (attributed_user) of a member's personal virtual key, is left out unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization.",
+        "description": "Returns the non-archived budgets in the caller's organization across all seven scope types, with live spent_usd from the spend ledger. Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at the organization for a key that names no project. A budget that belongs to one member is left out unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is that member (principal), the member's personal virtual key (virtual_key), or the end users of that key (attributed_user).",
         "summary": "List budgets",
         "security": [
           {
@@ -68465,7 +68465,7 @@
             }
           }
         },
-        "description": "Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at the organization for a key that names no project. A budget scoped to one member (principal), or to or capping each end user (attributed_user) of a member's personal virtual key, answers budget_not_found, as for one that does not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization.",
+        "description": "Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at the organization for a key that names no project. A budget that belongs to one member answers budget_not_found, as for one that does not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is that member (principal), the member's personal virtual key (virtual_key), or the end users of that key (attributed_user).",
         "summary": "Get budget",
         "security": [
           {
@@ -69030,7 +69030,7 @@
             }
           }
         },
-        "description": "Partial update. Scope, window and cycle_anchor_at are immutable after create. Answers with the budget's live spend, the same figure `GET /budgets` reports. Requires gatewayBudgets:update at the organization. A budget scoped to one member (principal), or to or capping each end user (attributed_user) of a member's personal virtual key, answers budget_not_found, as for one that does not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization.",
+        "description": "Partial update. Scope, window and cycle_anchor_at are immutable after create. Answers with the budget's live spend, the same figure `GET /budgets` reports. Requires gatewayBudgets:update at the organization. A budget that belongs to one member answers budget_not_found, as for one that does not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is that member (principal), the member's personal virtual key (virtual_key), or the end users of that key (attributed_user).",
         "summary": "Update budget",
         "requestBody": {
           "required": false,
@@ -69667,7 +69667,7 @@
             }
           }
         },
-        "description": "Soft-delete: the row is marked archived and no longer counted by the budget engine. Requires gatewayBudgets:delete at the organization. A budget scoped to one member (principal), or to or capping each end user (attributed_user) of a member's personal virtual key, answers budget_not_found, as for one that does not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization.",
+        "description": "Soft-delete: the row is marked archived and no longer counted by the budget engine. Requires gatewayBudgets:delete at the organization. A budget that belongs to one member answers budget_not_found, as for one that does not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is that member (principal), the member's personal virtual key (virtual_key), or the end users of that key (attributed_user).",
         "summary": "Archive budget",
         "security": [
           {
@@ -70234,7 +70234,7 @@
             }
           }
         },
-        "description": "Moves the budget's period boundary to now; recorded spend is never mutated. Requires gatewayBudgets:update at the organization. A budget scoped to one member (principal), or to or capping each end user (attributed_user) of a member's personal virtual key, answers budget_not_found, as for one that does not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization.",
+        "description": "Moves the budget's period boundary to now; recorded spend is never mutated. Requires gatewayBudgets:update at the organization. A budget that belongs to one member answers budget_not_found, as for one that does not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is that member (principal), the member's personal virtual key (virtual_key), or the end users of that key (attributed_user).",
         "summary": "Reset budget period",
         "requestBody": {
           "required": false,

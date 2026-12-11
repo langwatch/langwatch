@@ -219,6 +219,38 @@ describe("given a reserved list name", () => {
     expect(refusal).toMatchObject({ code: "lwql_reserved_parameter_supplied" });
   });
 
+  /** @scenario "The hidden lists are bound as parameters the caller cannot claim" */
+  it.each([
+    ["SET", "SET param_lwql_hidden_keys = 'vk-mine'; SELECT 1 AS n", "lwql_hidden_keys"],
+    ["an alias", "WITH 'usr-ana' AS lwql_reader_user SELECT 1 AS n", "lwql_reader_user"],
+    [
+      "a declared placeholder",
+      "SELECT count() AS n FROM analytics.trace_metrics " +
+        "WHERE has({lwql_hidden_budgets:Array(String)}, TraceId) LIMIT 1",
+      "lwql_hidden_budgets",
+    ],
+  ])("refuses a statement claiming a run-bound name by %s", async (_shape, sql, name) => {
+    const refusal = await refusalOf({ sql });
+
+    expect(refusal).toMatchObject({
+      code: "lwql_reserved_parameter_supplied",
+      meta: { parameters: [name] },
+    });
+  });
+
+  /** @scenario "The hidden lists are bound as parameters the caller cannot claim" */
+  it("refuses a caller supplying a run-bound name, however it is cased", async () => {
+    const refusal = await refusalOf({
+      sql: READS_NOTHING,
+      parameters: { LWQL_HIDDEN_KEYS: ["vk-mine"] },
+    });
+
+    expect(refusal).toMatchObject({
+      code: "lwql_reserved_parameter_supplied",
+      meta: { parameters: ["lwql_hidden_keys"] },
+    });
+  });
+
   /** @scenario "AC205b Params: a query cannot assign or alias a reserved name" */
   it("allows declaring the typed placeholder and reading it", async () => {
     const { result } = await run({ sql: READS_SOURCES, sources: ["application"] });

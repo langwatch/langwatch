@@ -36,6 +36,13 @@ const WINDOWED_SQL =
 const KEYS_OUT = "NOT has({lwql_hidden_keys:Array(String)}, VirtualKeyId)";
 const HIDDEN_KEYS = ["vk-ana", "vk-ben"];
 
+/** The completeness read: a count over the filtered view, inside its own window parameters. */
+const COMPLETENESS_READ = new RegExp(
+  "^SELECT .*count\\(\\) AS n.* FROM \\(SELECT \\* FROM (analytics\\.)?gateway_request_spend " +
+    "WHERE NOT has\\(\\{lwql_hidden_keys:Array\\(String\\)\\}, VirtualKeyId\\)\\) AS \\w+ " +
+    "WHERE .*\\{completeness_window_start:DateTime\\}.*\\{completeness_window_end:DateTime\\}",
+);
+
 /** Answers every statement with one row, and keeps each request it was sent. */
 class RecordingExecutor extends LangWatchQLExecutorRepository {
   readonly requests: LangWatchQLExecutionRequest[] = [];
@@ -56,7 +63,7 @@ function serviceOver({ outage }: { outage?: Error } = {}) {
   const gateway = createApiFixture<GatewayApi>({
     getHiddenPersonalUsage: async () => {
       if (outage) throw outage;
-      return { virtualKeyIds: HIDDEN_KEYS, budgetIds: [], principalUserIds: [] };
+      return { seesOthers: false, virtualKeyIds: HIDDEN_KEYS, budgetIds: [] };
     },
   });
   const projects = createApiFixture<ProjectApi>({
@@ -88,11 +95,17 @@ describe("LangWatchQLService reading gateway spend for a reader with keys hidden
       });
 
       expect(executor.requests).toHaveLength(2);
-      for (const request of executor.requests) {
-        expect(request.sql).toContain(KEYS_OUT);
-        expect(request.sql).not.toContain("vk-ana");
-        expect(request.parameters).toMatchObject({ lwql_hidden_keys: HIDDEN_KEYS });
-      }
+      const [main, completeness] = executor.requests;
+      expect(main?.sql).toContain(KEYS_OUT);
+      expect(main?.parameters).toMatchObject({ lwql_hidden_keys: HIDDEN_KEYS });
+      expect(completeness?.sql).toMatch(COMPLETENESS_READ);
+      expect(completeness?.parameters).toEqual({
+        completeness_window_start: "2026-02-01 00:00:00",
+        completeness_window_end: "2026-02-04 00:00:00",
+        lwql_hidden_keys: HIDDEN_KEYS,
+        lwql_reader_user: "usr-carl",
+      });
+      for (const request of executor.requests) expect(request.sql).not.toContain("vk-ana");
     });
   });
 

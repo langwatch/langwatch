@@ -130,13 +130,15 @@ async function platformAs({
   caller,
   scope = OWNERS_SCOPE,
   others = [],
+  store = MemoryGatewayStore.create(),
 }: {
   caller: CallerId;
   scope?: BudgetScope;
   /** More budgets beside the seeded one, each under its own id. */
   others?: readonly GatewayBudget[];
+  /** The store the app writes to, for a scenario that reads it back past every door. */
+  store?: MemoryGatewayStore;
 }) {
-  const store = MemoryGatewayStore.create();
   store.budgets.set(BUDGET_ID, budgetOf(scope));
   for (const other of others) store.budgets.set(other.id, other);
   const { repositories } = new MemoryGatewayRepositories(store);
@@ -350,11 +352,9 @@ describe("GET /budgets, beside personal budgets of one member", () => {
 
     const pages = await pagesListedBy({ caller: "ak_viewer", limit, others: budgets });
 
-    const full = pages.slice(0, -1);
-    expect(full).toHaveLength(shared.length / limit);
-    for (const page of full) expect(page).toHaveLength(limit);
-    expect(pages.at(-1)).toEqual([]);
     expect(pages.flat()).toEqual(shared);
+    for (const page of pages.slice(0, -1)) expect(page).toHaveLength(limit);
+    expect(pages.at(-1)?.length).toBeLessThanOrEqual(limit);
   });
 });
 
@@ -522,11 +522,10 @@ describe("POST /budgets, on one member or on a personal key", () => {
 
   /** @scenario "A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys" */
   it("refuses a key in another organization as an unknown key, and writes no budget", async () => {
-    // A shared seeded budget, so the viewer's list shows it: one row afterwards means none written.
-    const send = await platformAs({
-      caller: "ak_viewer",
-      scope: { scopeType: "ORGANIZATION", scopeId: ORG_ID },
-    });
+    // Read from the store past every door: a list would hide a stray personal budget.
+    const store = MemoryGatewayStore.create();
+    const send = await platformAs({ caller: "ak_viewer", store });
+    const before = [...store.budgets.keys()];
     const create = (virtualKeyId: string) =>
       send({
         method: "POST",
@@ -536,12 +535,10 @@ describe("POST /budgets, on one member or on a personal key", () => {
 
     const refused = await create("vk_foreign");
     const unknown = await create("vk_unknown");
-    const listed = await send({ method: "GET", path: "/budgets" });
 
     expect(refused).toMatchObject({ status: 404, body: { code: "virtual_key_not_found" } });
     expect(refused).toEqual(unknown);
-    expect(listed).toMatchObject({ status: 200, body: { data: [{ id: BUDGET_ID }] } });
-    expect((listed.body as { data: unknown[] }).data).toHaveLength(1);
+    expect([...store.budgets.keys()]).toEqual(before);
   });
 
   /** @scenario "A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys" */

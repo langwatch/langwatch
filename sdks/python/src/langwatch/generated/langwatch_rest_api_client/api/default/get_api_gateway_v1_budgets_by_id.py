@@ -102,10 +102,11 @@ def sync_detailed(
     """Get budget
 
      Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at
-    the organization for a key that names no project. A budget scoped to one member (principal), or to
-    or capping each end user (attributed_user) of a member's personal virtual key, answers
+    the organization for a key that names no project. A budget that belongs to one member answers
     budget_not_found, as for one that does not exist, unless the key acts for that member or holds
-    virtualKeys:viewOtherPersonal at the organization.
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):
@@ -144,10 +145,11 @@ def sync(
     """Get budget
 
      Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at
-    the organization for a key that names no project. A budget scoped to one member (principal), or to
-    or capping each end user (attributed_user) of a member's personal virtual key, answers
+    the organization for a key that names no project. A budget that belongs to one member answers
     budget_not_found, as for one that does not exist, unless the key acts for that member or holds
-    virtualKeys:viewOtherPersonal at the organization.
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):
@@ -180,10 +182,11 @@ async def asyncio_detailed(
     """Get budget
 
      Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at
-    the organization for a key that names no project. A budget scoped to one member (principal), or to
-    or capping each end user (attributed_user) of a member's personal virtual key, answers
+    the organization for a key that names no project. A budget that belongs to one member answers
     budget_not_found, as for one that does not exist, unless the key acts for that member or holds
-    virtualKeys:viewOtherPersonal at the organization.
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):
@@ -220,10 +223,11 @@ async def asyncio(
     """Get budget
 
      Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at
-    the organization for a key that names no project. A budget scoped to one member (principal), or to
-    or capping each end user (attributed_user) of a member's personal virtual key, answers
+    the organization for a key that names no project. A budget that belongs to one member answers
     budget_not_found, as for one that does not exist, unless the key acts for that member or holds
-    virtualKeys:viewOtherPersonal at the organization.
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):

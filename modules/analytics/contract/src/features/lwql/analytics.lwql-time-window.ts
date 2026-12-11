@@ -61,6 +61,25 @@ export const LWQL_LIST_PARAMETERS = [LWQL_SOURCES_PARAMETER, LWQL_PROJECTS_PARAM
 
 export type LangWatchQLListParameter = (typeof LWQL_LIST_PARAMETERS)[number];
 
+/** The keys a run's reader may not see the gateway spend of (`Array(String)`). */
+export const LWQL_HIDDEN_KEYS_PARAMETER = "lwql_hidden_keys";
+
+/** The budgets a run's reader may not see the gateway spend of (`Array(String)`). */
+export const LWQL_HIDDEN_BUDGETS_PARAMETER = "lwql_hidden_budgets";
+
+/** The user a run reads gateway spend as (`String`), '' for no one. */
+export const LWQL_READER_USER_PARAMETER = "lwql_reader_user";
+
+/**
+ * Names the run binds itself, never the caller: a statement may not declare, supply or assign
+ * them, since reading one would hand the caller who else's spend is hidden.
+ */
+export const LWQL_RUN_BOUND_PARAMETERS = [
+  LWQL_HIDDEN_KEYS_PARAMETER,
+  LWQL_HIDDEN_BUDGETS_PARAMETER,
+  LWQL_READER_USER_PARAMETER,
+] as const;
+
 /**
  * The viewer's IANA time zone (`String`), set by the surface from `timeZone`, so a statement can
  * bucket and label by the reader's clock. "UTC" when the surface sends none.

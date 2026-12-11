@@ -9,6 +9,7 @@ import {
   VirtualKeyNotFoundError,
   type ArchiveGatewayBudgetInput,
   type CreateGatewayBudgetInput,
+  type GatewayApplicableBudget,
   type GatewayBudgetDetail,
   type GatewayBudgetHealth,
   type GatewayBudgetListWithHealth,
@@ -22,7 +23,6 @@ import {
   type UpdateGatewayBudgetInput,
 } from "@langwatch/gateway-contract";
 
-import type { GatewayUserDirectoryChannel } from "../../../channels/gateway-user-directory.channel.ts";
 import {
   RECENT_LEDGER_READ_LIMIT,
   type BudgetDetail,
@@ -39,12 +39,11 @@ import {
   withoutOwner,
   type ScopeReading,
 } from "../../../rules/gateway-budget-visibility.rules.ts";
-import {
-  hangsOnItsCreator,
-  scopeNamesKey,
-  type VirtualKeyOwnership,
-} from "../../../rules/gateway-personal-key.rules.ts";
-import type { GatewayScopePermissions } from "../../virtual-key/services/virtual-key-authorization.service.ts";
+import { scopeNamesKey } from "../../../rules/gateway-personal-key.rules.ts";
+import type {
+  GatewayPersonalKeyReaderService,
+  KnownAccounts,
+} from "./gateway-personal-key-reader.service.ts";
 
 type LedgerRow = BudgetDetail["recentLedger"][number];
 
@@ -87,12 +86,16 @@ type PageRead = GatewayBudgetPageInput & { reader: GatewayBudgetReader };
 /** What a listed budget is opened by: its scope, typed as loosely as the lists carry it. */
 type ListedBudget = Readonly<{ scopeType: string; scopeId: string }>;
 
-/** Each creator asked about so far during one read, and whether their account exists. */
-type KnownAccounts = Map<string, boolean>;
+/** The budgets a key or a draft would be held to, and the member its GROUP buckets are for. */
+type ApplicableRead = Readonly<{
+  organizationId: string;
+  reader: GatewayBudgetReader;
+  principalUserId: string | null;
+  budgets: readonly GatewayApplicableBudget[];
+}>;
 
 type Dependencies = Readonly<{
-  permissions: Pick<GatewayScopePermissions, "sessionHolds" | "apiKeyHolds">;
-  users: GatewayUserDirectoryChannel;
+  readers: Pick<GatewayPersonalKeyReaderService, "seesOthers" | "goneCreators">;
   budgets: Pick<
     GatewayBudgetRepository,
     "getScopeOwnership" | "findScopeKeyOwnership" | "findScopeKeyOwnerships"
@@ -167,9 +170,9 @@ export class GatewayBudgetVisibilityService {
   }
 
   /**
-   * A budget scoped to one member, or to or capping each end user of a key marked personal, opens
-   * only for that person and holders of `virtualKeys:viewOtherPersonal` at the organization; anyone
-   * else is told it does not exist. An unmarked key's budget stays shared once its creator is gone.
+   * A budget on one member, their personal key or that key's end users opens only for them and
+   * holders of `virtualKeys:viewOtherPersonal` at the organization; anyone else is told it does
+   * not exist. An unmarked key's budget stays shared once its creator is gone.
    */
   private async assertOpens({
     id,
@@ -182,7 +185,7 @@ export class GatewayBudgetVisibilityService {
   }): Promise<void> {
     const scope = await this.dependencies.budgets.getScopeOwnership({ id, organizationId });
     if (!PERSONAL_SCOPE_TYPES.has(scope.scopeType)) return;
-    if (await this.seesOthers({ organizationId, reader })) return;
+    if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return;
     refuseUnlessOpens({ scope, reader });
   }
 
@@ -203,7 +206,7 @@ export class GatewayBudgetVisibilityService {
     const toCreate = scopeToCreate({ scope });
     if (toCreate.kind === "shared") return;
     const { target } = toCreate;
-    if (await this.seesOthers({ organizationId, reader })) return;
+    if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return;
     const scopeKeyOwner = scopeNamesKey(target)
       ? await this.dependencies.budgets.findScopeKeyOwnership({
           virtualKeyId: target.scopeId,
@@ -227,10 +230,42 @@ export class GatewayBudgetVisibilityService {
     reader: GatewayBudgetReader;
     budgets: readonly Budget[];
   }): Promise<Budget[]> {
+    const anyPersonal = budgets.some(({ scopeType }) => PERSONAL_SCOPE_TYPES.has(scopeType));
+    if (!anyPersonal) return [...budgets];
+    if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return [...budgets];
+    return this.openWithoutPermission({ organizationId, reader, budgets });
+  }
+
+  /**
+   * The budgets a key or a draft is held to, opened as {@link openBudgets} does. A GROUP budget
+   * stays, as every budget list shows it, but its spend is its member's own bucket, so it reads
+   * "0" unless that member is the reader or the reader sees others.
+   */
+  async openApplicableBudgets({
+    organizationId,
+    reader,
+    principalUserId,
+    budgets,
+  }: ApplicableRead): Promise<GatewayApplicableBudget[]> {
+    if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return [...budgets];
+    const opened = await this.openWithoutPermission({ organizationId, reader, budgets });
+    if (principalUserId === null || isReader({ userId: principalUserId, reader })) return opened;
+    return opened.map((budget) =>
+      budget.scopeType === "GROUP" ? { ...budget, spentUsd: "0" } : budget,
+    );
+  }
+
+  /** For a reader without `virtualKeys:viewOtherPersonal`: the shared budgets and their own. */
+  private async openWithoutPermission<Budget extends ListedBudget>({
+    organizationId,
+    reader,
+    budgets,
+  }: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+    budgets: readonly Budget[];
+  }): Promise<Budget[]> {
     const personal = budgets.filter(({ scopeType }) => PERSONAL_SCOPE_TYPES.has(scopeType));
-    if (personal.length === 0 || (await this.seesOthers({ organizationId, reader }))) {
-      return [...budgets];
-    }
     const keyIds = personal.filter((budget) => scopeNamesKey(budget)).map(({ scopeId }) => scopeId);
     const owners = await this.dependencies.budgets.findScopeKeyOwnerships({
       virtualKeyIds: keyIds,
@@ -276,7 +311,7 @@ export class GatewayBudgetVisibilityService {
     reader: GatewayBudgetReader;
   }): Promise<GatewayBudgetDetail> {
     const scope = await this.dependencies.budgets.getScopeOwnership({ id, organizationId });
-    const seesOthers = await this.seesOthers({ organizationId, reader });
+    const seesOthers = await this.dependencies.readers.seesOthers({ organizationId, reader });
     if (!seesOthers) refuseUnlessOpens({ scope, reader });
     const detail = await this.dependencies.store.findDetailById({ id, organizationId });
     if (!detail) throw new GatewayBudgetNotFoundError();
@@ -335,7 +370,7 @@ export class GatewayBudgetVisibilityService {
     rows: LedgerRow[];
     accounts: KnownAccounts;
   }): Promise<LedgerRow[]> {
-    const gone = await this.goneCreators({
+    const gone = await this.dependencies.readers.goneCreators({
       owners: rows.map(({ keyOwner }) => keyOwner),
       accounts,
     });
@@ -344,63 +379,6 @@ export class GatewayBudgetVisibilityService {
         !isPersonalRow({ owner: keyOwner, gone }) ||
         isReader({ userId: keyOwner?.principalUserId, reader }),
     );
-  }
-
-  /** Whether the reader is the system or holds `virtualKeys:viewOtherPersonal` at the org. */
-  seesOthers({
-    organizationId,
-    reader,
-  }: {
-    organizationId: string;
-    reader: GatewayBudgetReader;
-  }): Promise<boolean> {
-    const permission = "virtualKeys:viewOtherPersonal";
-    const scope = { type: "org", id: organizationId } as const;
-    switch (reader.kind) {
-      case "member":
-        return this.dependencies.permissions.sessionHolds({
-          userId: reader.userId,
-          permission,
-          scope,
-        });
-      case "apiKey":
-        return this.dependencies.permissions.apiKeyHolds({
-          apiKeyId: reader.apiKeyId,
-          userId: reader.userId,
-          organizationId,
-          permission,
-          scope,
-        });
-      case "projectKey":
-        return Promise.resolve(false);
-      case "system":
-        return Promise.resolve(true);
-    }
-  }
-
-  /**
-   * The creators whose accounts are gone, each asked once per read. A failed lookup throws, so an
-   * outage fails the read rather than counting an account as gone.
-   */
-  async goneCreators({
-    owners,
-    accounts,
-  }: {
-    owners: readonly (VirtualKeyOwnership | null)[];
-    accounts: KnownAccounts;
-  }): Promise<ReadonlySet<string>> {
-    const creators = new Set(
-      owners.flatMap((owner) => (owner && hangsOnItsCreator(owner) ? [owner.createdById] : [])),
-    );
-    const unasked = [...creators].filter((userId) => !accounts.has(userId));
-    const answers = await Promise.all(
-      unasked.map(async (userId) => ({
-        userId,
-        exists: await this.dependencies.users.accountExists({ userId }),
-      })),
-    );
-    for (const { userId, exists } of answers) accounts.set(userId, exists);
-    return new Set([...creators].filter((userId) => accounts.get(userId) === false));
   }
 }
 

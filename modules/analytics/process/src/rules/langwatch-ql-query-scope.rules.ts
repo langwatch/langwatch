@@ -122,7 +122,7 @@ function assertNoShadowedView({
 }: {
   withNames: ReadonlySet<string>;
   views: readonly LangWatchQLViewDefinition[];
-  windows: ReadonlyMap<string, string> | undefined;
+  windows: ReadonlyMap<string, RowNarrowing> | undefined;
 }): void {
   if (windows === undefined) return;
   const shadowed = views
@@ -256,8 +256,14 @@ const EVALUATION_VIEWS: readonly string[] = [
   "trace_evaluation_checks",
 ];
 
+/** A predicate every reference to a view must hold, and each column it reads by name. */
+export type RowNarrowing = Readonly<{ sql: string; columns: readonly string[] }>;
+
 /** Admits no row: a view the windows cannot be applied to reads nothing on an aggregate. */
-const NO_ROWS = "0";
+const NO_ROWS: RowNarrowing = { sql: "0", columns: [] };
+
+/** The trace view's time column, which a dated member's trace lookup reads. */
+const TRACE_TIME_COLUMN = "OccurredAt";
 
 /**
  * The predicate keeping each view's rows to the members inside their windows, keyed like a
@@ -274,7 +280,7 @@ function buildWindowPredicates({
   database: string;
   memberWindows: readonly LangWatchQLMemberWindow[];
   timeWindow: LangWatchQLTimeWindow | undefined;
-}): ReadonlyMap<string, string> {
+}): ReadonlyMap<string, RowNarrowing> {
   const whole = memberWindows.filter((window) => window.from <= 0);
   const wholeClause =
     whole.length === 0
@@ -290,19 +296,20 @@ function buildWindowPredicates({
     timeWindow,
   };
 
-  const predicates = new Map<string, string>();
+  const predicates = new Map<string, RowNarrowing>();
   for (const view of views) {
     const key = qualified(view.name);
-    const picks = [
-      ...(wholeClause === undefined ? [] : [wholeClause]),
-      ...datedPicks({ view, key, reach }),
-    ];
+    const dated = datedPicks({ view, key, reach });
+    const picks = [...(wholeClause === undefined ? [] : [wholeClause]), ...dated.picks];
     const tenanted = view.columns.some((column) => column.name === TENANT_COLUMN);
     predicates.set(
       key,
       !tenanted || picks.length === 0
         ? NO_ROWS
-        : windowPredicate({ view, database, picks, memberWindows }),
+        : {
+            sql: windowPredicate({ view, database, picks, memberWindows }),
+            columns: [TENANT_COLUMN, ...dated.columns, ...(view.postgres?.entityKeyColumns ?? [])],
+          },
     );
   }
   return predicates;
@@ -369,11 +376,16 @@ function traceInside({
     `(ifNull(${TRACE_ID_COLUMN}, '') = '' OR (${TENANT_COLUMN}, ${TRACE_ID_COLUMN}) IN ` +
     `(SELECT ${TENANT_COLUMN}, ${TRACE_ID_COLUMN} FROM ${database}.${TRACE_VIEW} ` +
     `WHERE ${TENANT_COLUMN} = ${clickHouseLiteral(window.projectId)} ` +
-    `AND OccurredAt >= ${startOf(window)}` +
-    (timeWindow ? ` AND OccurredAt >= ${traceLookupStart(timeWindow)}` : "") +
+    `AND ${TRACE_TIME_COLUMN} >= ${startOf(window)}` +
+    (timeWindow ? ` AND ${TRACE_TIME_COLUMN} >= ${traceLookupStart(timeWindow)}` : "") +
     "))"
   );
 }
+
+/** Each dated member's clause on one view, and the columns those clauses read. */
+type DatedPicks = Readonly<{ picks: readonly string[]; columns: readonly string[] }>;
+
+const NO_DATED_PICKS: DatedPicks = { picks: [], columns: [] };
 
 /**
  * Each dated member's clause on one view: from its start on the view's time column, and on an
@@ -387,14 +399,15 @@ function datedPicks({
   view: LangWatchQLViewDefinition;
   key: string;
   reach: WindowReach;
-}): string[] {
+}): DatedPicks {
   const columns = new Set(view.columns.map((column) => column.name));
   const timeColumn = view.timeColumn;
-  if (timeColumn === undefined || !columns.has(timeColumn)) return [];
+  if (timeColumn === undefined || !columns.has(timeColumn)) return NO_DATED_PICKS;
   const isEvaluationView = reach.evaluationViews.has(key);
   const canTimeByTrace = columns.has(TRACE_ID_COLUMN) && reach.canReachTraceView;
-  if (isEvaluationView && !canTimeByTrace) return [];
-  return reach.dated.map(
+  if (isEvaluationView && !canTimeByTrace) return NO_DATED_PICKS;
+  if (reach.dated.length === 0) return NO_DATED_PICKS;
+  const picks = reach.dated.map(
     (window) =>
       `(${TENANT_COLUMN} = ${clickHouseLiteral(window.projectId)} AND ` +
       `${timeColumn} >= ${startOf(window)}` +
@@ -407,6 +420,8 @@ function datedPicks({
         : "") +
       ")",
   );
+  const traceColumns = isEvaluationView ? [TRACE_ID_COLUMN, TRACE_TIME_COLUMN] : [];
+  return { picks, columns: [timeColumn, ...traceColumns] };
 }
 
 /**
@@ -440,7 +455,7 @@ export function scopeLangWatchQL({
    */
   projectIds?: readonly string[];
   /** A predicate per view, keyed like a reference, every reference to it must hold. */
-  rowFilters?: ReadonlyMap<string, string>;
+  rowFilters?: ReadonlyMap<string, RowNarrowing>;
 }): string {
   // The service drops these too; dropping them here means no caller widens the key set.
   const memberWindows =
@@ -471,8 +486,8 @@ export function scopeLangWatchQL({
   assertNoShadowedView({ withNames, views, windows: windows ?? rowFilters });
   const references = findViewReferences({ statements: parsed.statements, database, withNames });
   const rewrites = references.flatMap((reference) => {
-    const narrowing = referenceNarrowing({ qualified: reference.qualified, windows, rowFilters });
-    return narrowing.kind === "none" ? [] : [{ reference, predicate: narrowing.sql }];
+    const held = referenceNarrowing({ qualified: reference.qualified, windows, rowFilters });
+    return held.kind === "none" ? [] : [{ reference, narrowing: held.narrowing }];
   });
   assertNoTableModifiers({
     statements: parsed.statements,
@@ -485,11 +500,8 @@ export function scopeLangWatchQL({
   return withNarrowedReferences({ sql, rewrites });
 }
 
-const QUOTED_TEXT = /'(?:[^'\\]|\\.)*'/g;
-const WORD = /[a-z_][a-z0-9_]*/g;
-
 /**
- * Refuses a `WITH` expression named like a word a narrowing predicate reads: ClickHouse carries
+ * Refuses a `WITH` expression named like a column a narrowing predicate reads: ClickHouse carries
  * such a name into every subquery, where it would stand in for the column the predicate checks.
  * @throws {LangWatchQLShadowedViewError} naming the expressions refused.
  */
@@ -498,14 +510,12 @@ function assertNoShadowedColumn({
   rewrites,
 }: {
   statements: readonly SqlAstNode[];
-  rewrites: readonly { predicate: string }[];
+  rewrites: readonly { narrowing: RowNarrowing }[];
 }): void {
-  if (rewrites.length === 0) return;
-  const words = new Set(
-    rewrites.flatMap(({ predicate }) =>
-      [...predicate.replace(QUOTED_TEXT, "").toLowerCase().matchAll(WORD)].map(([word]) => word),
-    ),
+  const columns = new Set(
+    rewrites.flatMap(({ narrowing }) => narrowing.columns.map((column) => column.toLowerCase())),
   );
+  if (columns.size === 0) return;
   const shadowing = collectNodes(statements, "SelectQuery", [])
     .flatMap(({ with: items }): unknown[] => (Array.isArray(items) ? items : []))
     .flatMap((item) => {
@@ -513,12 +523,14 @@ function assertNoShadowedColumn({
       const { type, alias } = item as SqlAstNode;
       return type !== "WithElement" && typeof alias === "string" ? [alias.toLowerCase()] : [];
     })
-    .filter((alias) => words.has(alias));
-  if (shadowing.length > 0) throw new LangWatchQLShadowedViewError({ names: shadowing });
+    .filter((alias) => columns.has(alias));
+  if (shadowing.length > 0) {
+    throw new LangWatchQLShadowedViewError({ names: shadowing, shadows: "column" });
+  }
 }
 
-/** Whether references to a view are narrowed, and by which predicate. */
-type ReferenceNarrowing = { kind: "none" } | { kind: "predicate"; sql: string };
+/** Whether references to a view are narrowed, and by what. */
+type ReferenceNarrowing = { kind: "none" } | { kind: "narrowed"; narrowing: RowNarrowing };
 
 /**
  * What every reference to the view `qualified` must hold: its member window (none built for it
@@ -530,17 +542,23 @@ function referenceNarrowing({
   rowFilters,
 }: {
   qualified: string;
-  windows: ReadonlyMap<string, string> | undefined;
-  rowFilters: ReadonlyMap<string, string>;
+  windows: ReadonlyMap<string, RowNarrowing> | undefined;
+  rowFilters: ReadonlyMap<string, RowNarrowing>;
 }): ReferenceNarrowing {
   const window = windows === undefined ? undefined : (windows.get(qualified) ?? NO_ROWS);
-  const predicates = [window, rowFilters.get(qualified)].filter(
-    (predicate) => predicate !== undefined,
+  const narrowings = [window, rowFilters.get(qualified)].filter(
+    (narrowing): narrowing is RowNarrowing => narrowing !== undefined,
   );
-  const [only, ...more] = predicates;
+  const [only, ...more] = narrowings;
   if (only === undefined) return { kind: "none" };
-  if (more.length === 0) return { kind: "predicate", sql: only };
-  return { kind: "predicate", sql: predicates.map((each) => `(${each})`).join(" AND ") };
+  if (more.length === 0) return { kind: "narrowed", narrowing: only };
+  return {
+    kind: "narrowed",
+    narrowing: {
+      sql: narrowings.map(({ sql }) => `(${sql})`).join(" AND "),
+      columns: narrowings.flatMap(({ columns }) => columns),
+    },
+  };
 }
 
 /** `sql` with each rewritten reference read through a subquery keeping its predicate's rows. */
@@ -549,10 +567,13 @@ function withNarrowedReferences({
   rewrites,
 }: {
   sql: string;
-  rewrites: readonly { reference: ViewReference; predicate: string }[];
+  rewrites: readonly { reference: ViewReference; narrowing: RowNarrowing }[];
 }): string {
   let scoped = sql;
-  for (const { reference, predicate } of rewrites) {
+  for (const {
+    reference,
+    narrowing: { sql: predicate },
+  } of rewrites) {
     const written = sql.slice(reference.start, reference.end);
     const alias = reference.impliedAlias === undefined ? "" : ` AS ${reference.impliedAlias}`;
     scoped =

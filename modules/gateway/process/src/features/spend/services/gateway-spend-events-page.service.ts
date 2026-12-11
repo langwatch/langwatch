@@ -1,7 +1,7 @@
 /**
  * The Billing events screen's page of a project's spend events, kept to what its reader may see:
- * rows through another member's personal key, and their names, are left out
- * (gateway-budget-service.feature).
+ * rows through another member's personal key, and their names, are left out. A project whose
+ * organization is not found is refused, never listed unfiltered (gateway-budget-service.feature).
  */
 import type {
   GatewayBudgetReader,
@@ -21,7 +21,7 @@ type Dependencies = Readonly<{
     organizationId: string;
     virtualKeyIds: readonly string[];
   }) => Promise<readonly { id: string; name: string }[]>;
-  hiddenUsage: Pick<GatewayHiddenPersonalUsageService, "getHiddenUsage">;
+  hiddenUsage: Pick<GatewayHiddenPersonalUsageService, "getHiddenKeys">;
 }>;
 
 /** A page of spend events, read for `reader`. */
@@ -37,6 +37,7 @@ export class GatewaySpendEventsPageService {
   /**
    * A page of the project's events with each key's display name, less the keys the reader's
    * organization hides from them; read with the exclusion, so the page still fills to its limit.
+   * @throws {Error} when the project's organization is not found, so nothing is read unfiltered.
    */
   async listPage({ reader, ...input }: SpendEventsPageRead): Promise<GatewaySpendEventPage> {
     const { events, organizationOf, keyNames, hiddenUsage } = this.dependencies;
@@ -46,9 +47,10 @@ export class GatewaySpendEventsPageService {
     }
 
     const organizationId = await organizationOf(input.projectId);
-    const hidden = organizationId
-      ? (await hiddenUsage.getHiddenUsage({ organizationId, reader })).virtualKeyIds
-      : [];
+    if (!organizationId) {
+      throw new Error("the project's organization was not found; its spend events are not read");
+    }
+    const hidden = await hiddenUsage.getHiddenKeys({ organizationId, reader });
     const { rows, nextCursor } = await events.getSpendEventsPage({
       tenantId: input.projectId,
       fromMs: input.fromMs,
@@ -61,9 +63,7 @@ export class GatewaySpendEventsPageService {
 
     const keyIds = [...new Set(rows.map((row) => row.virtualKeyId))].filter((id) => id.length > 0);
     const names =
-      keyIds.length > 0 && organizationId
-        ? await keyNames({ organizationId, virtualKeyIds: keyIds })
-        : [];
+      keyIds.length > 0 ? await keyNames({ organizationId, virtualKeyIds: keyIds }) : [];
 
     // The wire still carries a Date on this row, so the ledger's instant becomes one here.
     return {

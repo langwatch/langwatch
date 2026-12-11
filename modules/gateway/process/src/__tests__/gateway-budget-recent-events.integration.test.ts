@@ -4,7 +4,7 @@
  * again when another member's rows crowd out the shared ones.
  * @see modules/gateway/specs/gateway-budget-service.feature
  */
-import { nowInstant } from "@langwatch/time";
+import { nowInstant, toDate } from "@langwatch/time";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -60,20 +60,46 @@ function debit({
   };
 }
 
+/** A debit as the ledger stores it: the columns the recent-events read selects and filters on. */
+function ledgerRecord(row: BudgetDebitRow): Record<string, unknown> {
+  return {
+    TenantId: row.tenantId,
+    BudgetId: row.budgetId,
+    Scope: "org",
+    ScopeId: row.scopeId,
+    Window: "MONTH",
+    VirtualKeyId: row.virtualKeyId,
+    GatewayRequestId: row.gatewayRequestId,
+    AmountNanoUSD: row.amountNanoUsd,
+    AmountUSD: (row.amountNanoUsd / 1e9).toFixed(6),
+    Model: row.model,
+    DurationMS: row.durationMs ?? 0,
+    Status: row.status.toLowerCase(),
+    OccurredAt: toDate(row.occurredAt),
+    EventTimestamp: nowInstant().epochMilliseconds,
+  };
+}
+
 describe.skipIf(!chUrl)("a budget's recent ledger rows, read without some keys (real CH)", () => {
   beforeAll(async () => {
     chRepo = new GatewayBudgetClickHouseRepository(
       gatewayClickHouseOver(createTestClickHouseClient(chUrl!)),
     );
-    // The shared rows are older than every hidden one, so the newest 200 are all hidden.
-    for (let index = 0; index < SHARED_ROWS; index++) {
-      await chRepo.insertDebit([
-        debit({ virtualKeyId: SHARED_KEY, index, secondsAgo: 3_600 + index }),
-      ]);
-    }
-    for (let index = 0; index < HIDDEN_ROWS; index++) {
-      await chRepo.insertDebit([debit({ virtualKeyId: HIDDEN_KEY, index, secondsAgo: index })]);
-    }
+    // The shared rows are older than every hidden one, so the newest 200 are all hidden. One
+    // insert: insertDebit takes one request's rows, and these are 204 requests.
+    const shared = Array.from({ length: SHARED_ROWS }, (_, index) =>
+      debit({ virtualKeyId: SHARED_KEY, index, secondsAgo: 3_600 + index }),
+    );
+    const hidden = Array.from({ length: HIDDEN_ROWS }, (_, index) =>
+      debit({ virtualKeyId: HIDDEN_KEY, index, secondsAgo: index }),
+    );
+    const client = createTestClickHouseClient(chUrl!);
+    await client.insert({
+      table: "gateway_budget_ledger_events",
+      values: [...shared, ...hidden].map(ledgerRecord),
+      format: "JSONEachRow",
+    });
+    await client.close();
   }, 300_000);
 
   afterAll(async () => {

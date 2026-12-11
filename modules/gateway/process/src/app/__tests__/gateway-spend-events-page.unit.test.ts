@@ -178,16 +178,28 @@ describe("GatewayModule.listSpendEventsPage", () => {
   });
 
   describe("when the project resolves to no organization", () => {
-    /** @scenario Unknown project tenants do not resolve virtual-key names */
+    /** @scenario "A project that resolves to no organization is refused rather than listed unfiltered" */
     /** @scenario "A compatibility transport resolves a project's organization" */
-    it("keeps virtual-key names empty", async () => {
+    it("refuses the page and reads no spend row or key name", async () => {
       findOrganizationId.mockResolvedValue(undefined);
-      const { app, nameReads } = await gatewayAppStub();
+      const { app, pageReads, nameReads } = await gatewayAppStub();
 
-      const result = await app.listSpendEventsPage(BASE_INPUT);
-
-      expect(result?.virtualKeyNames).toEqual({});
+      await expect(app.listSpendEventsPage(BASE_INPUT)).rejects.toThrow(
+        "the project's organization was not found",
+      );
+      expect(pageReads).not.toHaveBeenCalled();
       expect(nameReads).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The spend event list leaves out another member's personal-key events" */
+    it("refuses a member's page the same way, rather than leaving no key out", async () => {
+      findOrganizationId.mockResolvedValue(undefined);
+      const { app, pageReads } = await gatewayAppStub();
+
+      await expect(
+        app.listSpendEventsPage({ ...BASE_INPUT, reader: { kind: "member", userId: "usr_1" } }),
+      ).rejects.toThrow("the project's organization was not found");
+      expect(pageReads).not.toHaveBeenCalled();
     });
   });
 });

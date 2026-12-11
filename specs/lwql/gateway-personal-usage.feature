@@ -12,8 +12,9 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
   key, or an unmarked key whose creator's account is gone. The run's rewrite then leaves those
   keys out of the request spend and the ledger, and those budgets out of the ledger and the
   totals, the same way member windows narrow an aggregate. A GROUP budget's ledger rows and totals
-  are kept per member, so the rows of every member other than the reader are left out too. The
-  hidden ids are bound as array parameters, never written into the statement, so a large
+  are kept per member, so the rows of every member other than the reader are left out too: the
+  filter keeps only the reader's own buckets rather than naming the members to leave out. The
+  hidden ids and the reader are bound as parameters, never written into the statement, so a large
   organization's lists do not grow the statement. A reader holding
   virtualKeys:viewOtherPersonal at the organization gets no filter. A run with no person behind
   it, such as a project credential's, reads only shared keys' spend. If the gateway cannot
@@ -43,7 +44,7 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
     When dora, who holds virtualKeys:viewOtherPersonal at the organization, reads each of the three datasets
     Then she reads every request, ledger row and budget total
 
-  @integration
+  @unit @integration
   Scenario: A run with no person behind it reads only shared-key gateway spend
     When an API key acting for no user, without virtualKeys:viewOtherPersonal, reads each of the three datasets
     Then it reads the shared key's requests, its ledger rows and the shared budget's totals
@@ -91,17 +92,19 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
 
   @unit
   Scenario: The hidden lists are bound as parameters the caller cannot claim
-    Given the gateway hides some keys, budgets and members from the reader
-    Then each filter reads its list from {lwql_hidden_keys:Array(String)}, {lwql_hidden_budgets:Array(String)} or {lwql_hidden_principals:Array(String)}
-    And no hidden id is written into the statement
-    And the main run, each pass and the completeness read bind those lists
-    And a statement declaring one of those names, or a request supplying one, is refused as lwql_reserved_parameter_supplied
+    Given the gateway hides some keys and budgets, and other members' GROUP buckets, from the reader
+    Then each filter reads its value from {lwql_hidden_keys:Array(String)}, {lwql_hidden_budgets:Array(String)} or {lwql_reader_user:String}
+    And no hidden id or user id is written into the statement
+    And the main run, each pass and the completeness read bind them, in the request body rather than its URL
+    And a statement declaring or assigning one of those names, by SET param_…, an alias or a WITH name, is refused as lwql_reserved_parameter_supplied
+    And so is a request supplying one
 
   @unit @integration
   Scenario: A GROUP budget's per-member rows show only the reader's own
     Given a GROUP budget charged by ana's and ben's requests, each kept in its own member bucket
+    And charged for erin, a member holding no key, in her own bucket
     When carl reads gateway_budget_ledger or gateway_budget_totals
-    Then he reads neither member's bucket
+    Then he reads no member's bucket, erin's included, though no hidden list names her
     When ana reads them
     Then she reads her own bucket and not ben's
     When dora, who holds virtualKeys:viewOtherPersonal at the organization, reads them
@@ -137,5 +140,6 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
   Scenario: A WITH expression named like a column a filter reads is refused
     Given a run whose gateway spend datasets are filtered
     When the statement names a WITH expression like a column a filter reads, such as VirtualKeyId or ScopeId
-    Then it is refused as lwql_view_shadowed, since that name would stand in for the column in every subquery
-    And a WITH expression with another name, or on a read no filter narrows, is kept
+    Then it is refused as lwql_view_shadowed, saying the name repeats a column the read's row filter checks, since it would stand in for that column in every subquery
+    And a WITH expression named like any other word, such as a function a filter calls, is kept
+    And so is one named like a column only another dataset's filter reads, or one on a read no filter narrows

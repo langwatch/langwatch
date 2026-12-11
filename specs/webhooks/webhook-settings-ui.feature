@@ -140,10 +140,10 @@ Feature: Webhook settings and the billing events ledger
       Then the response maps virtual key ids to their names
 
     @unit
-    Scenario: Unknown project tenants do not resolve virtual-key names
+    Scenario: A project that resolves to no organization is refused rather than listed unfiltered
       Given the project resolves to no organization
-      Then the response carries no virtual key names
-      And no name resolution is attempted
+      Then the list is refused, since whose keys to leave out cannot be read
+      And no spend row is read and no name resolution is attempted
 
     @unit
     Scenario: The ledger requires the gateway usage view scope

@@ -1,21 +1,34 @@
 /**
- * The gateway spend views and the filters keeping them to the keys, budgets and members a reader
- * may see, keyed as `scopeLangWatchQL` keys a view reference. The hidden ids travel as bound
- * parameters, never in the statement (specs/lwql/gateway-personal-usage.feature).
+ * The gateway spend views and the filters keeping them to the keys, budgets and GROUP buckets a
+ * reader may see, keyed as `scopeLangWatchQL` keys a view reference. The hidden ids and the reader
+ * travel as bound parameters, never in the statement (specs/lwql/gateway-personal-usage.feature).
  */
-import { qualifyTableName } from "./langwatch-ql-policy.rules.ts";
+import {
+  LWQL_HIDDEN_BUDGETS_PARAMETER,
+  LWQL_HIDDEN_KEYS_PARAMETER,
+  LWQL_READER_USER_PARAMETER,
+} from "@langwatch/analytics-contract";
 
-/** The keys, budgets and members whose rows a reader does not see. */
+import { qualifyTableName } from "./langwatch-ql-policy.rules.ts";
+import type { RowNarrowing } from "./langwatch-ql-query-scope.rules.ts";
+
+/** What a run's reader may not see of gateway spend, across its projects' organizations. */
 export type HiddenPersonalUsage = Readonly<{
   virtualKeyIds: readonly string[];
   budgetIds: readonly string[];
-  principalUserIds: readonly string[];
+  /** Whether every GROUP bucket but the reader's own is left out: unless the reader sees others. */
+  hidesOtherMembers: boolean;
+  /** The user whose GROUP buckets stay; '' for a run with no single person behind it. */
+  readerUserId: string;
 }>;
 
-/** What a run reading gateway spend adds: a predicate per view, and the lists they bind. */
+/** A value the filters bind: a hidden list, or the reader. */
+type BoundValue = string | readonly string[];
+
+/** What a run reading gateway spend adds: a predicate per view, and the values they bind. */
 export type PersonalUsageScope = Readonly<{
-  rowFilters: ReadonlyMap<string, string>;
-  parameters: Readonly<Record<string, readonly string[]>>;
+  rowFilters: ReadonlyMap<string, RowNarrowing>;
+  parameters: Readonly<Record<string, BoundValue>>;
 }>;
 
 /** The scope of a run that reads no gateway spend, or whose reader sees all of it. */
@@ -24,48 +37,58 @@ export const NO_PERSONAL_USAGE_SCOPE: PersonalUsageScope = {
   parameters: {},
 };
 
-/** The parameters the hidden lists bind to; a caller may neither declare nor supply them. */
-export const LWQL_HIDDEN_KEYS_PARAMETER = "lwql_hidden_keys";
-export const LWQL_HIDDEN_BUDGETS_PARAMETER = "lwql_hidden_budgets";
-export const LWQL_HIDDEN_PRINCIPALS_PARAMETER = "lwql_hidden_principals";
-export const LWQL_HIDDEN_USAGE_PARAMETERS = [
-  LWQL_HIDDEN_KEYS_PARAMETER,
-  LWQL_HIDDEN_BUDGETS_PARAMETER,
-  LWQL_HIDDEN_PRINCIPALS_PARAMETER,
-] as const;
-
-/** A GROUP bucket's member: its ScopeId is `<groupId>:<userId>`, then `|provider:<key>` if any. */
+/**
+ * A GROUP bucket's member: its ScopeId is `<groupId>:<userId>`, then `|provider:<key>` if any, as
+ * `groupBucketScopeId` and `bucketScopeIdFor` build it in the gateway contract's
+ * gateway.budget-bucket-scope.ts. A change to that format changes this parser with it.
+ */
 const GROUP_MEMBER = "splitByChar(':', splitByChar('|', ScopeId)[1])[2]";
 
-type HiddenList = keyof HiddenPersonalUsage;
+/** The ledger's Scope for a GROUP bucket, as the gateway's ledger writer stores it. */
+const GROUP_SCOPE = "group";
 
-/** One way a view names whose row it is: the list it is checked against, and the predicate. */
-type Exclusion = Readonly<{ list: HiddenList; parameter: string; predicate: string }>;
+/** One way a view names whose row it is: when it applies, what it binds, and the predicate. */
+type Exclusion = Readonly<{
+  appliesTo: (hidden: HiddenPersonalUsage) => boolean;
+  bind: (hidden: HiddenPersonalUsage) => Readonly<Record<string, BoundValue>>;
+  narrowing: RowNarrowing;
+}>;
 
 const array = (parameter: string) => `{${parameter}:Array(String)}`;
 
 const KEYS: Exclusion = {
-  list: "virtualKeyIds",
-  parameter: LWQL_HIDDEN_KEYS_PARAMETER,
-  predicate: `NOT has(${array(LWQL_HIDDEN_KEYS_PARAMETER)}, VirtualKeyId)`,
+  appliesTo: ({ virtualKeyIds }) => virtualKeyIds.length > 0,
+  bind: ({ virtualKeyIds }) => ({ [LWQL_HIDDEN_KEYS_PARAMETER]: [...virtualKeyIds] }),
+  narrowing: {
+    sql: `NOT has(${array(LWQL_HIDDEN_KEYS_PARAMETER)}, VirtualKeyId)`,
+    columns: ["VirtualKeyId"],
+  },
 };
 const BUDGETS: Exclusion = {
-  list: "budgetIds",
-  parameter: LWQL_HIDDEN_BUDGETS_PARAMETER,
-  predicate: `NOT has(${array(LWQL_HIDDEN_BUDGETS_PARAMETER)}, BudgetId)`,
+  appliesTo: ({ budgetIds }) => budgetIds.length > 0,
+  bind: ({ budgetIds }) => ({ [LWQL_HIDDEN_BUDGETS_PARAMETER]: [...budgetIds] }),
+  narrowing: {
+    sql: `NOT has(${array(LWQL_HIDDEN_BUDGETS_PARAMETER)}, BudgetId)`,
+    columns: ["BudgetId"],
+  },
 };
-const HIDDEN_PRINCIPALS = array(LWQL_HIDDEN_PRINCIPALS_PARAMETER);
-const GROUP_MEMBERS: Exclusion = {
-  list: "principalUserIds",
-  parameter: LWQL_HIDDEN_PRINCIPALS_PARAMETER,
-  predicate: `NOT (Scope = 'GROUP' AND has(${HIDDEN_PRINCIPALS}, ${GROUP_MEMBER}))`,
+/** An allow-list: a member no list names, one holding no key among them, is still left out. */
+const OTHER_MEMBERS: Exclusion = {
+  appliesTo: ({ hidesOtherMembers }) => hidesOtherMembers,
+  bind: ({ readerUserId }) => ({ [LWQL_READER_USER_PARAMETER]: readerUserId }),
+  narrowing: {
+    sql:
+      `NOT (Scope = '${GROUP_SCOPE}' AND ` +
+      `${GROUP_MEMBER} != {${LWQL_READER_USER_PARAMETER}:String})`,
+    columns: ["Scope", "ScopeId"],
+  },
 };
 
 /** What each gateway spend view leaves out; request spend has no budget, totals no key. */
 const PERSONAL_USAGE_EXCLUSIONS: Readonly<Record<string, readonly Exclusion[]>> = {
   gateway_request_spend: [KEYS],
-  gateway_budget_ledger: [KEYS, BUDGETS, GROUP_MEMBERS],
-  gateway_budget_totals: [BUDGETS, GROUP_MEMBERS],
+  gateway_budget_ledger: [KEYS, BUDGETS, OTHER_MEMBERS],
+  gateway_budget_totals: [BUDGETS, OTHER_MEMBERS],
 };
 
 /** Each gateway spend view, qualified in `database`, with what it leaves out. */
@@ -88,8 +111,8 @@ export function readsPersonalUsage({
 }
 
 /**
- * The filter per gateway spend view and the lists it binds; a view with nothing to leave out gets
- * no filter, and an empty list binds nothing.
+ * The filter per gateway spend view and the values it binds; a view with nothing to leave out
+ * gets no filter, and an exclusion that does not apply binds nothing.
  */
 export function personalUsageScope({
   database,
@@ -98,38 +121,16 @@ export function personalUsageScope({
   database: string;
   hidden: HiddenPersonalUsage;
 }): PersonalUsageScope {
-  const rowFilters = new Map<string, string>();
-  const parameters: Record<string, readonly string[]> = {};
+  const rowFilters = new Map<string, RowNarrowing>();
+  const parameters: Record<string, BoundValue> = {};
   for (const { qualified, exclusions } of personalUsageViews({ database })) {
-    const applied = exclusions.filter(({ list }) => hidden[list].length > 0);
-    for (const { list, parameter } of applied) parameters[parameter] = [...hidden[list]];
-    if (applied.length > 0) {
-      rowFilters.set(qualified, applied.map(({ predicate }) => predicate).join(" AND "));
-    }
+    const applied = exclusions.filter(({ appliesTo }) => appliesTo(hidden));
+    for (const { bind } of applied) Object.assign(parameters, bind(hidden));
+    if (applied.length === 0) continue;
+    rowFilters.set(qualified, {
+      sql: applied.map(({ narrowing }) => narrowing.sql).join(" AND "),
+      columns: applied.flatMap(({ narrowing }) => narrowing.columns),
+    });
   }
   return { rowFilters, parameters };
-}
-
-/** Whether a caller claims one of the hidden lists' parameter names. */
-export type CallerHiddenUsageParameterCheck =
-  | { readonly kind: "clean" }
-  | { readonly kind: "claims"; readonly name: string };
-
-/**
- * The hidden-list parameter a caller's statement declares or its request supplies: the run binds
- * those names itself, and a declared one would hand the caller the list.
- */
-export function checkCallerHiddenUsageParameter({
-  declared,
-  supplied,
-}: {
-  declared: readonly { name: string }[];
-  supplied?: Readonly<Record<string, unknown>> | undefined;
-}): CallerHiddenUsageParameterCheck {
-  const names = [...declared.map(({ name }) => name), ...Object.keys(supplied ?? {})];
-  const claimed = new Set(names.map((name) => name.toLowerCase()));
-  for (const name of LWQL_HIDDEN_USAGE_PARAMETERS) {
-    if (claimed.has(name)) return { kind: "claims", name };
-  }
-  return { kind: "clean" };
 }

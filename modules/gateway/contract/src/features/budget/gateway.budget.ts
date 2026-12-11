@@ -301,14 +301,14 @@ export type GatewayBudgetReader =
   | { kind: "system" };
 
 /**
- * The keys, budgets and members whose spend a reader does not see: another person's, or no one's.
- * `principalUserIds` names the members whose per-member GROUP buckets are hidden. Every list is
- * empty for a reader who sees other members' personal keys.
+ * What of an organization's spend a reader does not see: others' or no one's keys and budgets.
+ * When `seesOthers` is false, every per-member GROUP bucket but the reader's own is hidden too,
+ * key or no key; when true, both lists are empty.
  */
 export type GatewayHiddenPersonalUsage = Readonly<{
+  seesOthers: boolean;
   virtualKeyIds: readonly string[];
   budgetIds: readonly string[];
-  principalUserIds: readonly string[];
 }>;
 
 /** A budget write, opened for `reader` before it runs. */

@@ -62,6 +62,12 @@ const CUSTOM_GRANTS: Partial<Record<Caller, "ORGANIZATION" | "TEAM">> = {
   usr_team_lead: "TEAM",
 };
 
+/** API keys acting for no user, and what each holds at the organization. */
+const API_KEY_GRANTS: Readonly<Record<string, readonly string[]>> = {
+  ak_service: [],
+  ak_service_granted: ["virtualKeys:viewOtherPersonal"],
+};
+
 /** Every key the ledger names, and who made or holds it. */
 const KEYS = {
   vk_shared: { principalUserId: null, createdById: "usr_admin" },
@@ -200,6 +206,10 @@ function authzByRole({ asked }: { asked: string[] }) {
       }).includes(permission);
       return fromRole || fromCustom;
     },
+    hasApiKeyPermission: async ({ apiKeyId, permission, scope }) => {
+      asked.push(permission);
+      return scope.type === "org" && (API_KEY_GRANTS[apiKeyId] ?? []).includes(permission);
+    },
   });
 }
 
@@ -329,6 +339,8 @@ export async function gatewayFor({
     },
     asked,
     lookedUp: () => sorted(channels.users.asked),
+    /** How many times the user directory was called. */
+    lookups: () => channels.users.lookups.length,
   };
 }
 
@@ -342,9 +354,9 @@ async function hiddenUsageFor({
 }) {
   const hidden = await app.getHiddenPersonalUsage({ organizationId: ORG_ID, reader });
   return {
+    seesOthers: hidden.seesOthers,
     virtualKeyIds: sorted(hidden.virtualKeyIds),
     budgetIds: sorted(hidden.budgetIds),
-    principalUserIds: sorted(hidden.principalUserIds),
   };
 }
 

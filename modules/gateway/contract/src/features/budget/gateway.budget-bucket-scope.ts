@@ -15,9 +15,9 @@ export function bucketScopeIdFor(budget: ProviderFilteredBudget, baseScopeId: st
 }
 
 /**
- * Per-member bucket key for a GROUP budget. Group ids are nanoids and
- * user ids are cuids, neither contains a colon, so the pair round-trips
- * unambiguously through the ledger's ScopeId column.
+ * Per-member bucket key for a GROUP budget. Group ids are nanoids and user ids are cuids, neither
+ * contains a colon, so the pair round-trips unambiguously through the ledger's ScopeId column.
+ * Analytics parses it back (GROUP_MEMBER in langwatch-ql-personal-usage.rules.ts): change both.
  */
 export function groupBucketScopeId(groupId: string, principalUserId: string): string {
   return `${groupId}:${principalUserId}`;

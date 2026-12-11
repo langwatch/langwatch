@@ -236,6 +236,7 @@ import {
 } from "../features/budget/services/gateway-end-user-caps.service.ts";
 import { GatewayHiddenPersonalUsageService } from "../features/budget/services/gateway-hidden-personal-usage.service.ts";
 import { GatewayPersonalBudgetService } from "../features/budget/services/gateway-personal-budget.service.ts";
+import { GatewayPersonalKeyReaderService } from "../features/budget/services/gateway-personal-key-reader.service.ts";
 import { GatewayRealtimeSessionErasureSweepService } from "../features/realtime-session/services/gateway-realtime-session-erasure-sweep.service.ts";
 import {
   GatewayRealtimeSessionReconciliationService,
@@ -935,14 +936,14 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     traces: peers.traces,
   });
 
+  const readers = GatewayPersonalKeyReaderService.create({ permissions, users: options.users });
   const budgetVisibility = GatewayBudgetVisibilityService.create({
-    permissions,
-    users: options.users,
+    readers,
     budgets: repositories.budgets,
     store: budgetDecisions,
   });
   const hiddenUsage = GatewayHiddenPersonalUsageService.create({
-    visibility: budgetVisibility,
+    readers,
     budgets: repositories.budgets,
   });
 
@@ -2713,7 +2714,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         id: selection.virtualKeyId,
         userId,
       });
-      return this.listApplicableBudgets({
+      const budgets = await this.listApplicableBudgets({
         target: {
           organizationId,
           virtualKeyId: vk.id,
@@ -2724,6 +2725,13 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           traceProjectId: vk.traceProjectId,
           principalUserId: vk.principalUserId,
         },
+      });
+      // Seeing a key is not seeing its owner's own budgets or GROUP spend.
+      return this.#dependencies.budgetVisibility.openApplicableBudgets({
+        organizationId,
+        reader: { kind: "member", userId },
+        principalUserId: vk.principalUserId,
+        budgets,
       });
     }
 
@@ -2748,10 +2756,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         principalUserId: selection.principalUserId ?? null,
       },
     });
-    // A draft for another member must not name that member's own budgets to the caller.
-    return this.#dependencies.budgetVisibility.openBudgets({
+    // A draft for another member must not name that member's own budgets or GROUP spend.
+    return this.#dependencies.budgetVisibility.openApplicableBudgets({
       organizationId,
       reader: { kind: "member", userId },
+      principalUserId: selection.principalUserId ?? null,
       budgets,
     });
   }

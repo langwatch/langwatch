@@ -256,18 +256,23 @@ async function liveBudgetAnswer({
   };
 }
 
+/** Which budgets belong to one member, for the two rules below. */
+const PERSONAL_BUDGET_MEANING =
+  " A budget belongs to one member when its scope is that member (principal), the member's " +
+  "personal virtual key (virtual_key), or the end users of that key (attributed_user).";
+
 /** Appended to each `/budgets/:id` route's description: the rule its reads and writes apply. */
 const PERSONAL_BUDGET_RULE =
-  " A budget scoped to one member (principal), or to or capping each end user (attributed_user) " +
-  "of a member's personal virtual key, answers " +
-  "budget_not_found, as for one that does not exist, unless the key acts for that member or " +
-  "holds virtualKeys:viewOtherPersonal at the organization.";
+  " A budget that belongs to one member answers budget_not_found, as for one that does not " +
+  "exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the " +
+  "organization." +
+  PERSONAL_BUDGET_MEANING;
 
 /** Appended to `GET /budgets`' description: the budgets a read by id would refuse. */
 const PERSONAL_BUDGET_LIST_RULE =
-  " A budget scoped to one member (principal), or to or capping each end user (attributed_user) " +
-  "of a member's personal virtual key, is left out unless the key acts for that member or holds " +
-  "virtualKeys:viewOtherPersonal at the organization.";
+  " A budget that belongs to one member is left out unless the key acts for that member or " +
+  "holds virtualKeys:viewOtherPersonal at the organization." +
+  PERSONAL_BUDGET_MEANING;
 
 /** A key caller as a budget reader: an API key acts for its user, a project key for no one. */
 function budgetReaderOf(caller: GatewayKeyCaller): GatewayBudgetReader {

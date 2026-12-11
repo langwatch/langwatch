@@ -777,8 +777,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewayBudgetListWithHealth>;
   /**
    * What analytics leaves out of the organization's spend for `reader`: others' personal keys,
-   * budgets `reader` could not open or on such keys, and other members holding a key (GROUP
-   * buckets). None for the permission there or the system; a failed lookup throws.
+   * budgets `reader` could not open or on such keys, and whether other members' GROUP buckets are
+   * left out. Nothing for the permission there or the system; a failed lookup throws.
    */
   getHiddenPersonalUsage(input: {
     organizationId: string;
@@ -1177,9 +1177,9 @@ export interface GatewayApi extends GatewayInternalProtocol {
   ): Promise<GatewayConfirmedSpendPage>;
 
   /**
-   * One page of a project's spend-event ledger, newest first, with key names resolved, less the
-   * keys `getHiddenPersonalUsage` hides from `reader`. With no ClickHouse spend source the page is
-   * empty and `clickHouseDisabled`, so a door renders disabled rather than zero.
+   * A page of a project's spend events, newest first, with key names, less the keys hidden from
+   * `reader`; refused when the project's organization is not found. With no ClickHouse spend
+   * source it is empty and `clickHouseDisabled`, so a door renders disabled rather than zero.
    */
   listSpendEventsPage(
     input: GatewaySpendEventsPageQuery & { reader: GatewayBudgetReader },

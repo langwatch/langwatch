@@ -38,7 +38,7 @@ import {
   readableMemberWindows,
   scopeLangWatchQL,
 } from "../rules/langwatch-ql-query-scope.rules.ts";
-import { assertNoReservedNameAssigned } from "../rules/langwatch-ql-reserved-names.rules.ts";
+import { assertNoReservedNameClaimed } from "../rules/langwatch-ql-reserved-names.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
 import { resolveRunSources } from "../rules/langwatch-ql-run-params.rules.ts";
 import { getBucketTimeZone, withRunNotes } from "../rules/langwatch-ql-run-result.rules.ts";
@@ -210,7 +210,7 @@ export class LangWatchQLService {
      */
     readonly database?: string;
   }): ValidatedLangWatchQL {
-    assertNoReservedNameAssigned(sql);
+    assertNoReservedNameClaimed({ sql, parameters });
     const validation = this.policyValidation.validate({
       projectId,
       database,
@@ -359,7 +359,6 @@ export class LangWatchQLService {
     const { rowFilters, parameters: hiddenLists } = await this.deps.personalUsage.filtersFor({
       database,
       validation,
-      parameters,
       projectIds: [project.id],
       protections,
     });
@@ -437,7 +436,6 @@ export class LangWatchQLService {
     const usage = await this.deps.personalUsage.filtersFor({
       database,
       validation,
-      parameters,
       projectIds,
       protections,
     });

@@ -1,11 +1,10 @@
 /**
  * Keeps the gateway spend views to what their reader may see: each run reading one leaves out the
- * keys and budgets the gateway names as someone else's, asked of its `*Api` at run time. A failed
- * lookup refuses the run, so spend is never read unfiltered.
+ * keys and budgets the gateway names as someone else's, and other members' GROUP buckets, asked
+ * of its `*Api` at run time. A failed lookup refuses the run, so spend is never read unfiltered.
  * @see specs/lwql/gateway-personal-usage.feature
  */
 import {
-  LangWatchQLReservedParameterSuppliedError,
   LangWatchQLUnavailableError,
   type LangWatchQLProtections,
 } from "@langwatch/analytics-contract";
@@ -14,7 +13,6 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
-  checkCallerHiddenUsageParameter,
   NO_PERSONAL_USAGE_SCOPE,
   personalUsageScope,
   readsPersonalUsage,
@@ -31,12 +29,10 @@ type Dependencies = Readonly<{
   projects: Pick<ProjectApi, "findOrganizationIds"> | null;
 }>;
 
-/** The run a filter is asked for: where its views live, what it reads and binds, and for whom. */
+/** The run a filter is asked for: where its views live, what it reads, and for whom. */
 type PersonalUsageRun = Readonly<{
   database: string;
-  validation: Pick<AcceptedLangWatchQL, "tables" | "parameters">;
-  /** The caller's own parameter values. */
-  parameters?: Readonly<Record<string, unknown>> | undefined;
+  validation: Pick<AcceptedLangWatchQL, "tables">;
   projectIds: readonly string[];
   protections: LangWatchQLProtections;
 }>;
@@ -50,23 +46,17 @@ export class LangWatchQLPersonalUsageService {
   private constructor(private readonly dependencies: Dependencies) {}
 
   /**
-   * The filter for each gateway spend view the run reads, and the hidden lists it binds; none when
-   * it reads none or its reader sees every key in each organization its projects belong to.
-   * @throws {LangWatchQLReservedParameterSuppliedError} when the caller claims a hidden list.
+   * The filter for each gateway spend view the run reads, and the values it binds; none when it
+   * reads none or its reader sees every member's spend in each organization of its projects. The
+   * caller may not claim those names: validation refuses them first.
    * @throws {LangWatchQLUnavailableError} when the gateway cannot answer.
    */
   async filtersFor({
     database,
     validation,
-    parameters,
     projectIds,
     protections,
   }: PersonalUsageRun): Promise<PersonalUsageScope> {
-    const check = checkCallerHiddenUsageParameter({
-      declared: validation.parameters,
-      supplied: parameters,
-    });
-    if (check.kind === "claims") throw new LangWatchQLReservedParameterSuppliedError([check.name]);
     if (!readsPersonalUsage({ database, tables: validation.tables })) {
       return NO_PERSONAL_USAGE_SCOPE;
     }
@@ -74,7 +64,10 @@ export class LangWatchQLPersonalUsageService {
     return personalUsageScope({ database, hidden });
   }
 
-  /** What each organization of `projectIds` hides from `reader`, as one list. */
+  /**
+   * What each organization of `projectIds` hides from `reader`, as one answer: other members'
+   * GROUP buckets are left out everywhere if any organization leaves them out.
+   */
   private async hiddenFrom({
     projectIds,
     reader,
@@ -101,7 +94,8 @@ export class LangWatchQLPersonalUsageService {
     return {
       virtualKeyIds: answers.flatMap(({ virtualKeyIds }) => virtualKeyIds),
       budgetIds: answers.flatMap(({ budgetIds }) => budgetIds),
-      principalUserIds: answers.flatMap(({ principalUserIds }) => principalUserIds),
+      hidesOtherMembers: answers.some(({ seesOthers }) => !seesOthers),
+      readerUserId: personOf(reader),
     };
   }
 }
@@ -114,6 +108,11 @@ function refusal({ error }: { error: unknown }): LangWatchQLUnavailableError {
     retryable: true,
     reasons: [error instanceof Error ? error : new Error(String(error))],
   });
+}
+
+/** The user `reader` acts for, or '' for no one: the only GROUP bucket owner it may see. */
+function personOf(reader: GatewayBudgetReader): string {
+  return reader.kind === "member" || reader.kind === "apiKey" ? (reader.userId ?? "") : "";
 }
 
 /** The gateway's reader for a run's: absent reads as a project key, which is no one. */

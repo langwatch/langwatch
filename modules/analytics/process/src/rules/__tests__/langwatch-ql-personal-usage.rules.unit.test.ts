@@ -1,6 +1,6 @@
 /**
- * The filters keeping each gateway spend dataset to the keys and budgets its reader may see, and
- * the rewrite applying them to every reference, alone or beside a member window.
+ * The filters keeping each gateway spend dataset to the keys, budgets and GROUP buckets its reader
+ * may see, and the rewrite applying them to every reference, alone or beside a member window.
  * @see specs/lwql/gateway-personal-usage.feature
  */
 import {
@@ -9,11 +9,7 @@ import {
 } from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
 
-import {
-  checkCallerHiddenUsageParameter,
-  personalUsageScope,
-  readsPersonalUsage,
-} from "../langwatch-ql-personal-usage.rules.ts";
+import { personalUsageScope, readsPersonalUsage } from "../langwatch-ql-personal-usage.rules.ts";
 import { scopeLangWatchQL } from "../langwatch-ql-query-scope.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../lwql-view-catalog.rules.ts";
 
@@ -21,14 +17,21 @@ const DATABASE = "analytics";
 const HIDDEN = {
   virtualKeyIds: ["vk-ben", "vk-o'neil"],
   budgetIds: ["bdg-ben"],
-  principalUserIds: ["usr-ben"],
+  hidesOtherMembers: true,
+  readerUserId: "usr-ana",
 };
-const NOTHING_HIDDEN = { virtualKeyIds: [], budgetIds: [], principalUserIds: [] };
+const NOTHING_HIDDEN = {
+  virtualKeyIds: [],
+  budgetIds: [],
+  hidesOtherMembers: false,
+  readerUserId: "usr-ana",
+};
 const KEYS_OUT = "NOT has({lwql_hidden_keys:Array(String)}, VirtualKeyId)";
 const BUDGETS_OUT = "NOT has({lwql_hidden_budgets:Array(String)}, BudgetId)";
+/** The ledger writes a GROUP bucket's Scope lowercase, as the gateway's writer maps it. */
 const MEMBERS_OUT =
-  "NOT (Scope = 'GROUP' AND has({lwql_hidden_principals:Array(String)}, " +
-  "splitByChar(':', splitByChar('|', ScopeId)[1])[2]))";
+  "NOT (Scope = 'group' AND splitByChar(':', splitByChar('|', ScopeId)[1])[2] != " +
+  "{lwql_reader_user:String})";
 
 const DATASETS = ["gateway_request_spend", "gateway_budget_ledger", "gateway_budget_totals"];
 
@@ -42,6 +45,10 @@ const { rowFilters: filters, parameters } = personalUsageScope({
   database: DATABASE,
   hidden: HIDDEN,
 });
+
+/** Each view's filter as the SQL it adds. */
+const filterSql = (rowFilters: typeof filters) =>
+  Object.fromEntries([...rowFilters].map(([view, { sql }]) => [view, sql]));
 
 /** `sql` kept to {@link HIDDEN}'s filters and, when `windowed`, to {@link ONLY_A}. */
 function scoped({ sql, windowed = false }: { sql: string; windowed?: boolean }): string {
@@ -57,7 +64,7 @@ function scoped({ sql, windowed = false }: { sql: string; windowed?: boolean }):
 describe("personalUsageScope", () => {
   /** @scenario "Each gateway spend dataset leaves out the hidden keys or budgets it names" */
   it("leaves hidden keys out of the request spend, both out of the ledger, budgets out of totals", () => {
-    expect(Object.fromEntries(filters)).toEqual({
+    expect(filterSql(filters)).toEqual({
       "analytics.gateway_request_spend": KEYS_OUT,
       "analytics.gateway_budget_ledger": `${KEYS_OUT} AND ${BUDGETS_OUT} AND ${MEMBERS_OUT}`,
       "analytics.gateway_budget_totals": `${BUDGETS_OUT} AND ${MEMBERS_OUT}`,
@@ -65,16 +72,29 @@ describe("personalUsageScope", () => {
   });
 
   /** @scenario "The hidden lists are bound as parameters the caller cannot claim" */
-  it("binds each hidden list as a parameter and writes no hidden id into a filter", () => {
+  it("binds each hidden list and the reader as parameters, and writes no id into a filter", () => {
     expect(parameters).toEqual({
       lwql_hidden_keys: ["vk-ben", "vk-o'neil"],
       lwql_hidden_budgets: ["bdg-ben"],
-      lwql_hidden_principals: ["usr-ben"],
+      lwql_reader_user: "usr-ana",
     });
-    const ids = Object.values(HIDDEN).flat();
-    for (const filter of filters.values()) {
-      for (const id of ids) expect(filter).not.toContain(id);
+    const ids = [...HIDDEN.virtualKeyIds, ...HIDDEN.budgetIds, HIDDEN.readerUserId];
+    for (const { sql } of filters.values()) {
+      for (const id of ids) expect(sql).not.toContain(id);
     }
+  });
+
+  /** @scenario "Each gateway spend dataset leaves out the hidden keys or budgets it names" */
+  it("names the columns each filter reads, and no other word", () => {
+    const columns = Object.fromEntries(
+      [...filters].map(([view, { columns: read }]) => [view, read]),
+    );
+
+    expect(columns).toEqual({
+      "analytics.gateway_request_spend": ["VirtualKeyId"],
+      "analytics.gateway_budget_ledger": ["VirtualKeyId", "BudgetId", "Scope", "ScopeId"],
+      "analytics.gateway_budget_totals": ["BudgetId", "Scope", "ScopeId"],
+    });
   });
 
   /** @scenario "The hidden lists are bound as parameters the caller cannot claim" */
@@ -86,7 +106,7 @@ describe("personalUsageScope", () => {
       hidden: { ...NOTHING_HIDDEN, virtualKeyIds: many },
     });
 
-    expect(large.rowFilters.get("analytics.gateway_request_spend")).toBe(KEYS_OUT);
+    expect(large.rowFilters.get("analytics.gateway_request_spend")?.sql).toBe(KEYS_OUT);
     expect(large.parameters.lwql_hidden_keys).toHaveLength(20_000);
   });
 
@@ -128,38 +148,27 @@ describe("personalUsageScope", () => {
   });
 
   /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
-  it("filters only the ledger's and totals' GROUP rows when only members are hidden", () => {
+  it("keeps only the reader's GROUP buckets in the ledger and totals, no key hidden", () => {
     const membersOnly = personalUsageScope({
       database: DATABASE,
-      hidden: { ...NOTHING_HIDDEN, principalUserIds: ["usr-ana"] },
+      hidden: { ...NOTHING_HIDDEN, hidesOtherMembers: true },
     });
 
-    expect(Object.fromEntries(membersOnly.rowFilters)).toEqual({
+    expect(filterSql(membersOnly.rowFilters)).toEqual({
       "analytics.gateway_budget_ledger": MEMBERS_OUT,
       "analytics.gateway_budget_totals": MEMBERS_OUT,
     });
-    expect(membersOnly.parameters).toEqual({ lwql_hidden_principals: ["usr-ana"] });
-  });
-});
-
-describe("checkCallerHiddenUsageParameter", () => {
-  /** @scenario "The hidden lists are bound as parameters the caller cannot claim" */
-  it.each([
-    ["declares", { declared: [{ name: "lwql_hidden_keys" }] }, "lwql_hidden_keys"],
-    ["supplies", { declared: [], supplied: { LWQL_HIDDEN_BUDGETS: [] } }, "lwql_hidden_budgets"],
-    ["declares", { declared: [{ name: "lwql_hidden_principals" }] }, "lwql_hidden_principals"],
-  ])("names the hidden list a caller %s", (_how, claim, name) => {
-    expect(checkCallerHiddenUsageParameter(claim)).toEqual({ kind: "claims", name });
+    expect(membersOnly.parameters).toEqual({ lwql_reader_user: "usr-ana" });
   });
 
-  /** @scenario "The hidden lists are bound as parameters the caller cannot claim" */
-  it("names none for a caller's own parameters", () => {
-    const check = checkCallerHiddenUsageParameter({
-      declared: [{ name: "model" }],
-      supplied: { model: "gpt" },
+  /** @scenario "A run with no person behind it reads only shared-key gateway spend" */
+  it("binds an empty reader for a run with no person, so every GROUP bucket is out", () => {
+    const noOne = personalUsageScope({
+      database: DATABASE,
+      hidden: { ...NOTHING_HIDDEN, hidesOtherMembers: true, readerUserId: "" },
     });
 
-    expect(check).toEqual({ kind: "clean" });
+    expect(noOne.parameters).toEqual({ lwql_reader_user: "" });
   });
 });
 
@@ -228,20 +237,36 @@ describe("scopeLangWatchQL with gateway spend filters", () => {
 
   /** @scenario "A WITH expression named like a column a filter reads is refused" */
   it.each(["VirtualKeyId", "budgetid", "Scope", "ScopeId"])(
-    "refuses a WITH expression named %s on a filtered read",
+    "refuses a WITH expression named %s on a filtered read, saying it repeats a column",
     (column) => {
       const sql = `WITH 'vk-shared' AS ${column} SELECT count() FROM gateway_budget_ledger`;
 
       expect(() => scoped({ sql })).toThrow(LangWatchQLShadowedViewError);
+      expect(() => scoped({ sql })).toThrow(/column this read's row filter checks/);
     },
   );
 
   /** @scenario "A WITH expression named like a column a filter reads is refused" */
-  it("keeps a WITH expression with another name, and one on an unfiltered read", () => {
-    const named = "WITH 'x' AS label SELECT count() FROM gateway_request_spend";
+  it.each(["label", "array", "has", "splitByChar"])(
+    "keeps a WITH expression named %s, which no filter reads as a column",
+    (name) => {
+      const sql = `WITH 1 AS ${name} SELECT count() FROM gateway_budget_ledger`;
+
+      expect(scoped({ sql })).toContain(MEMBERS_OUT);
+    },
+  );
+
+  /** @scenario "A WITH expression named like a column a filter reads is refused" */
+  it("keeps a WITH expression named like a column only another dataset's filter reads", () => {
+    const sql = "WITH 'x' AS BudgetId SELECT count() FROM gateway_request_spend";
+
+    expect(scoped({ sql })).toContain(KEYS_OUT);
+  });
+
+  /** @scenario "A WITH expression named like a column a filter reads is refused" */
+  it("keeps one on an unfiltered read", () => {
     const unfiltered = "WITH 'x' AS VirtualKeyId SELECT count() FROM traces";
 
-    expect(scoped({ sql: named })).toContain(KEYS_OUT);
     expect(scoped({ sql: unfiltered })).toBe(unfiltered);
   });
 });

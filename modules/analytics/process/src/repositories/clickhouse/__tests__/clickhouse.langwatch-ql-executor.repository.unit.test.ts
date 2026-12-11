@@ -368,6 +368,23 @@ describe("given date-time parameters bound as ISO instants", () => {
       });
     });
 
+    /** @scenario "The hidden lists are bound as parameters the caller cannot claim" */
+    it("sends the bound values in the request body, never in its URL", async () => {
+      queryMock.mockResolvedValueOnce({ json: async () => ({ data: [], meta: [] }) });
+
+      await executor.execute({
+        sql: "SELECT count() FROM analytics.traces WHERE NOT has({keys:Array(String)}, TraceId)",
+        parameters: { keys: ["vk-1", "vk-2"] },
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+      });
+
+      expect(queryMock.mock.lastCall?.[0]).toMatchObject({
+        query_params: { keys: ["vk-1", "vk-2"] },
+        use_multipart_params: true,
+      });
+    });
+
     it("leaves a name declared as both DateTime and DateTime64 as bound", async () => {
       queryMock.mockResolvedValueOnce({ json: async () => ({ data: [], meta: [] }) });
 
