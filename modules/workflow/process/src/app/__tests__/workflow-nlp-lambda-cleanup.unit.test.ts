@@ -82,6 +82,7 @@ async function appWith(fleetSecret?: string): Promise<WorkflowModule> {
     blockLocalHttpCalls: false,
     allowedProxyHosts: [],
     deploymentEnvironment: "local",
+    privateEndpointsVerifyKey: void 0,
   };
   const secrets = new ScopedSecrets(async (handle, build) =>
     build(handle === WorkflowModule.secrets.nlpLambdaFleet ? fleetSecret : undefined),

@@ -232,6 +232,7 @@ export class VoiceSessionService {
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
       ...(input.scenarioId === undefined ? {} : { scenarioId: input.scenarioId }),
+      reporter: { type: "user", id: input.userId },
     });
   }
 

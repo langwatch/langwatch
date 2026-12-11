@@ -11,7 +11,7 @@ import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-c
 import { createTenantId } from "@langwatch/eventing";
 import type { ProjectWithTeam } from "@langwatch/project-contract";
 import { nanoid } from "nanoid";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { confirmSpendCommandDataSchema } from "../../../eventing/gateway-spend-commands.process.ts";
 import { ConfirmSpendCommand } from "../../../eventing/gateway-spend.intent.ts";
@@ -228,9 +228,11 @@ describe.skipIf(!enabled)(
         }),
       });
       const shared = await gatewayClickHouseOver(client)("");
+      const signals: unknown[] = [];
       const unreachable: typeof shared = {
         ...shared,
-        query: async () => {
+        query: async (query) => {
+          signals.push(query.signal);
           throw new Error("private server unreachable");
         },
       };
@@ -242,6 +244,7 @@ describe.skipIf(!enabled)(
       const read = await repository.findDays({ fromMs: day, toMs: day + 24 * 60 * 60 * 1000 });
 
       expect(read.unreadServers).toBe(1);
+      expect(signals).toEqual([expect.any(AbortSignal)]);
       expect(read.days.filter((row) => row.organizationId === ORGANIZATION)).toEqual([
         {
           day,
@@ -252,6 +255,102 @@ describe.skipIf(!enabled)(
           freeCharacters: 2_000,
           priceNanoUsd: 5_000_000,
           costNanoUsd: 2 * 93_534,
+        },
+      ]);
+    });
+
+    /** @scenario "pii.usage_by_org reads the model's ledger per organization and day" */
+    it("counts each request by its newest version only, and nothing outside the model's requests", async () => {
+      const organizationId = `org-pii-versions-${run}`;
+      const day = Date.UTC(2026, 10, 22);
+      const row = (fields: {
+        requestId: string;
+        status: string;
+        version: number;
+        requestType?: string;
+        occurredAt?: number;
+        characters?: number;
+      }) => ({
+        TenantId: PROJECT,
+        GatewayRequestId: fields.requestId,
+        OrganizationId: organizationId,
+        VirtualKeyId: "",
+        Model: "pii-redaction-model",
+        RequestType: fields.requestType ?? "pii_redaction",
+        Status: fields.status,
+        CostNanoUSD: 50_000,
+        Metadata: JSON.stringify({
+          pii_redaction: { cost_usd: 0.000001, characters: fields.characters ?? 100, texts: 1 },
+        }),
+        OccurredAt: new Date(fields.occurredAt ?? day + 1000)
+          .toISOString()
+          .replace("T", " ")
+          .replace("Z", ""),
+        EventTimestamp: fields.version,
+      });
+      const rows = [
+        // Admitted, then confirmed: counted once.
+        row({ requestId: `versions_a${run}`, status: "admitted", version: 1 }),
+        row({ requestId: `versions_a${run}`, status: "confirmed", version: 2 }),
+        // Confirmed, then superseded by a failure: not counted.
+        row({ requestId: `versions_b${run}`, status: "confirmed", version: 1, characters: 7_000 }),
+        row({ requestId: `versions_b${run}`, status: "failed", version: 2 }),
+        // Another request type and another day: never read.
+        row({
+          requestId: `versions_c${run}`,
+          status: "confirmed",
+          version: 1,
+          requestType: "chat",
+        }),
+        row({
+          requestId: `versions_d${run}`,
+          status: "confirmed",
+          version: 1,
+          occurredAt: day + 24 * 60 * 60 * 1000 + 1000,
+        }),
+      ];
+      // Separate synchronous inserts with merges stopped: findDays reads the versions uncollapsed.
+      await client.command({ query: "SYSTEM STOP MERGES gateway_spend" });
+      onTestFinished(() =>
+        client.command({ query: "SYSTEM START MERGES gateway_spend" }).then(() => {}),
+      );
+      for (const values of rows) {
+        await client.insert({
+          table: "gateway_spend",
+          format: "JSONEachRow",
+          values: [values],
+          clickhouse_settings: { async_insert: 0, optimize_on_insert: 0 },
+        });
+      }
+      const stored = await client.query({
+        query: `SELECT GatewayRequestId, count() AS versions FROM gateway_spend
+          WHERE TenantId = {tenantId:String} AND GatewayRequestId IN ({ids:Array(String)})
+          GROUP BY GatewayRequestId ORDER BY GatewayRequestId`,
+        query_params: { tenantId: PROJECT, ids: [`versions_a${run}`, `versions_b${run}`] },
+        format: "JSONEachRow",
+      });
+      expect(await stored.json()).toEqual([
+        { GatewayRequestId: `versions_a${run}`, versions: 2 },
+        { GatewayRequestId: `versions_b${run}`, versions: 2 },
+      ]);
+      const shared = await gatewayClickHouseOver(client)("");
+      const repository = ClickHouseGatewayPiiRedactionLedgerRepository.create(async () => [
+        { target: "shared", client: shared },
+      ]);
+
+      const read = await repository.findDays({ fromMs: day, toMs: day + 24 * 60 * 60 * 1000 });
+
+      expect(read.unreadServers).toBe(0);
+      expect(read.days.filter((entry) => entry.organizationId === organizationId)).toEqual([
+        {
+          day,
+          organizationId,
+          batches: 1,
+          texts: 1,
+          characters: 100,
+          freeCharacters: 0,
+          priceNanoUsd: 50_000,
+          costNanoUsd: 1_000,
         },
       ]);
     });

@@ -5,6 +5,7 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   type BrowserTranscriptTurn,
   type CallRecord,
+  type RunReporter,
   type VoiceSessionFinishResult,
   type VoiceSessionMintResult,
   type VoiceSessionTokenPayload,
@@ -56,6 +57,8 @@ export type VoiceCallFinishInput = {
   /** Set for a "Call it myself" run: the scenario the call is scored under
    *  (AC23). Absent for a drawer call, which is not written as a run (#8020). */
   scenarioId?: string;
+  /** The member who made the call; absent, grading reads the run as the public. */
+  reporter?: RunReporter;
 };
 
 export type VoiceCallPlaybackInput = {
@@ -124,6 +127,8 @@ export interface VoiceSessionInfrastructure {
     record: CallRecord;
     scenario: { scenarioId: string; scenarioSetId: string };
     turnTraceIds: readonly string[];
+    /** Who made the call: grading reads the run's traces as they see them. */
+    reporter?: RunReporter;
   }): Promise<void>;
   /** Asks the Free run cap before a fresh "Call it myself" run is written, and counts it.
    *  Throws `LimitExceededError` (`scenarioRuns`) past the cap. */
@@ -450,6 +455,7 @@ async function finishVoiceSession(
     record,
     turnTraceIds,
     scenario: scenarioContext,
+    ...(input.reporter ? { reporter: input.reporter } : {}),
   });
 
   return {

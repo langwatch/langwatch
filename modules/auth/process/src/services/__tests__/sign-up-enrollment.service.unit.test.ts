@@ -52,7 +52,12 @@ function enrollment({
     checkSignUp: async ({ email }) => {
       asked.policyFor.push(email);
       if (signUpRefused === "inbox_taken") {
-        return { allowed: false, reason: signUpRefused, holderEmail: "sam@mailbox.example" };
+        return {
+          allowed: false,
+          reason: signUpRefused,
+          holderEmail: "sam@mailbox.example",
+          holderUserId: "user_holder",
+        };
       }
       if (signUpRefused === "disposable_email") {
         return { allowed: false, reason: signUpRefused };

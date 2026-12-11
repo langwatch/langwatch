@@ -82,15 +82,6 @@ export abstract class BetterAuthAnnouncements {
   /** An error that was caught and swallowed, reported where operators look. */
   abstract reportError(error: unknown): void;
 
-  /** The signup notification the team watches. */
-  abstract announceSignup(input: {
-    userId: string;
-    userName: string;
-    userEmail: string;
-    organizationId: string;
-    organizationName: string;
-  }): void;
-
   /** Nurturing, when a new user joins an organization through its domain. Ids only. */
   abstract ssoAutoAddNurturing(input: {
     userId: string;

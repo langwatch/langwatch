@@ -247,8 +247,8 @@ describe("toWebhookBody()", () => {
     expect(toWebhookBody(message)).toEqual({ text: message.text, blocks: message.blocks });
   });
 
-  /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
-  it("posts a coloured notice as one attachment whose bar carries the colour", () => {
+  /** @scenario "Words are printed once" */
+  it("posts a coloured notice as one attachment with no top-level text beside its bar", () => {
     const message = composeMessage({
       noticeId: "example",
       layout: { ...layout, colour: "amber" },
@@ -257,7 +257,7 @@ describe("toWebhookBody()", () => {
 
     expect(message.colour).toBe(NOTICE_COLOURS.amber);
     expect(toWebhookBody(message)).toEqual({
-      text: message.text,
+      text: "",
       attachments: [{ color: "#ECB22E", blocks: message.blocks, fallback: message.text }],
     });
   });
