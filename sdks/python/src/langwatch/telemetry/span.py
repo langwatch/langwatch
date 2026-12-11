@@ -290,10 +290,15 @@ class LangWatchSpan:
         except Exception as e:
             warn(f"Failed to record error on span: {str(e)}")
 
-    def add_event(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
-        """Add an event to this span."""
+    def add_event(
+        self,
+        name: str,
+        attributes: Optional[Dict[str, Any]] = None,
+        timestamp: Optional[int] = None,
+    ) -> None:
+        """Add an event to this span, at `timestamp` (nanoseconds since the epoch) when given."""
         try:
-            self._span.add_event(name, attributes)
+            self._span.add_event(name, attributes, timestamp)
         except Exception as e:
             warn(f"Failed to add event to span: {str(e)}")
 

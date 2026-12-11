@@ -79,7 +79,7 @@ class LangWatchSpanInternal implements LangWatchSpan {
   }
 
   /**
-   * Records a manual evaluation on this span by emitting the `langwatch.evaluation.custom` span
+   * Records a manual evaluation on this span by emitting the `gen_ai.evaluation.result` span
    * event. See {@link AddEvaluationParams} for available parameters.
    */
   addEvaluation(params: AddEvaluationParams): this {

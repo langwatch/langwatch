@@ -124,10 +124,12 @@ type TransportInput struct {
 	NLPServiceURL     string
 	NLPInternalSecret string
 	ProjectAPIKey     string
+	// PrivateEndpointsHeaders ride the direct post only; the relay sets its own.
+	PrivateEndpointsHeaders map[string]string
 }
 
 // newExecuteSyncTransport relays when the parent named a relay, else posts to
-// the engine directly with the internal secret.
+// the engine directly with the internal secret and the bindings.
 func newExecuteSyncTransport(in TransportInput) executeSyncTransport {
 	if in.Route != nil && in.Route.Mode == "relay" && in.Route.RelayBaseURL != "" {
 		return executeSyncTransport{
@@ -149,6 +151,12 @@ func newExecuteSyncTransport(in TransportInput) executeSyncTransport {
 	}
 	return executeSyncTransport{
 		endpoint: trimTrailingSlash(base) + executeSyncEnginePath,
-		headers:  func(context.Context) map[string]string { return secretHeaders(in.NLPInternalSecret) },
+		headers: func(context.Context) map[string]string {
+			h := secretHeaders(in.NLPInternalSecret)
+			for k, v := range in.PrivateEndpointsHeaders {
+				h[k] = v
+			}
+			return h
+		},
 	}
 }

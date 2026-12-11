@@ -1642,6 +1642,26 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
+  readonly PrivateModelEndpoint: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly name: "String";
+    readonly region: "String";
+    readonly addresses: "String[]";
+    readonly port: "Int";
+    readonly createdById: "String?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly PrivateModelEndpointBinding: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly endpointId: "String";
+    readonly hostname: "String";
+    readonly createdById: "String?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly Workflow: {
     readonly id: "String";
     readonly projectId: "String";
@@ -1900,6 +1920,7 @@ export interface LwqlPrismaRows {
     readonly judgeModel: "String?";
     readonly traceQuietPeriodMs: "Int?";
     readonly traceWaitTimeoutMs: "Int?";
+    readonly maxParallel: "Int?";
     readonly kind: "String";
     readonly scope: "Json?";
     readonly fields: "Json?";
@@ -3348,6 +3369,28 @@ export interface LwqlPrismaRows {
     readonly underReview: "Boolean";
     readonly settledAt: "DateTime?";
     readonly createdAt: "DateTime";
+  };
+  readonly SignUpCard: {
+    readonly cardKey: "String";
+    readonly inbox: "String";
+    readonly email: "String";
+    readonly details: "Json";
+    readonly state: "Json?";
+    readonly verdict: "String?";
+    readonly announcement: "String?";
+    readonly userIds: "String[]";
+    readonly postedLineKeys: "String[]";
+    readonly scrubbedLineKeys: "String[]";
+    readonly scrubs: "Int";
+    readonly pendingLineKey: "String?";
+    readonly slackChannel: "String?";
+    readonly slackTs: "String?";
+    readonly erasedAt: "DateTime?";
+    readonly announcedAt: "DateTime?";
+    readonly unsent: "Json?";
+    readonly erasedPost: "Json?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
   };
   readonly PlusAddressDomain: {
     readonly id: "String";

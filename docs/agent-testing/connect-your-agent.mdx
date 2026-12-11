@@ -210,7 +210,7 @@ Give every property a default, or the run must supply a value for it. Keep the s
 
 valibot and arktype work the same way, and so does any other Standard Schema object that has a JSON Schema converter. `parameters` also takes a definition map for a project with no schema library (`{ model: { options: ["gpt-6-sol", "gpt-6-luna"], default: "gpt-6-luna" } }`), or a plain JSON Schema object.
 
-Declare a parameter for a value the tests must vary: a model, a plan, a tenant, a fixture id. `Literal` and `Enum` in Python, and `z.enum` in TypeScript, become a closed list that the run dialog offers as choices and the platform refuses a value outside of.
+Declare a parameter for a value the tests must vary: a model, a plan, a tenant, a customer id. `Literal` and `Enum` in Python, and `z.enum` in TypeScript, become a closed list that the run dialog offers as choices and the platform refuses a value outside of.
 
 ### Session, when the agent mints its own conversation id
 
@@ -629,7 +629,7 @@ The last user message then carries content parts instead of plain text. It holds
 
 ## Run parameters
 
-A run parameter is a value a run supplies, so one scenario covers several conditions: a model, a plan, a tenant, a fixture. The agent declares the parameters it accepts, and the platform offers them in the run dialog, in `--param` and in the API.
+A run parameter is a value a run supplies, so one scenario covers several conditions: a model, a plan, a tenant, a customer record. The agent declares the parameters it accepts, and the platform offers them in the run dialog, in `--param` and in the API.
 
 <Tabs>
   <Tab title="Python">
@@ -790,7 +790,7 @@ An agent that reads the whole `messages` list on every turn needs neither of the
 
 If a scenario needs data that exists before the conversation starts, such as a customer with an order to refund, declare a setup hook that creates it and a teardown hook that deletes it. Both run in this same process, and the agent receives what setup returned as `state` on every turn.
 
-The hooks' `run` argument carries `run.fixtures` (`langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python); an older SDK gives setup no fixtures): the scenario's fixture parameters, such as `customers` and `orders`, keyed by name, while plain values stay in `params`. See [Test data](/agent-testing/best-practices/test-data) for the ways to create it, and [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for how hooks work.
+The hooks read the scenario's test data as ordinary parameters: an object or list value, such as a `customer` record, arrives in `params` as JSON, next to the plain values. See [Test data](/agent-testing/best-practices/test-data) for the ways to create it, and [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for how hooks work.
 
 ## Environments and personal agents
 
