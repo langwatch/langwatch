@@ -2791,7 +2791,7 @@ Run by the tasks process, before serve.
 | Kind   | Leaf                                 | Environment variable                    | Declared at                        |
 | ------ | ------------------------------------ | --------------------------------------- | ---------------------------------- |
 | secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:885`           |
-| secret | `slackBugReportsBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/ops.app.ts:886`           |
+| secret | `slackBugReportsBotToken`            | ≈ `opsSecrets.slackBugReportsBotToken`  | `src/app/ops.app.ts:886`           |
 | secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:888`           |
 | secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:889`           |
 | secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:890`           |

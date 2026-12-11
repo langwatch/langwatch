@@ -3,6 +3,12 @@ Feature: OpenTelemetry evaluation results become evaluations
   `gen_ai.evaluation.result`. A team that already sends it from any OpenTelemetry SDK sees its
   results as evaluations on the trace, with no LangWatch attribute and no LangWatch SDK.
 
+  It is the one shape LangWatch reads evaluations in. What the convention has no attribute for
+  (a pass or fail, a cost, a status, a stable id) rides on `langwatch.evaluation.*` attributes
+  beside it, and our SDKs send it as a span event on the span they evaluated. The event our
+  older SDKs send, `langwatch.evaluation.custom`, is rewritten into this shape before it is read,
+  so both are read by one parser and an older sender stores what it always stored (ADR-231).
+
   Evaluation peer-subscribes to log's and trace's facts and reports each result on its own
   reportEvaluation command. It never reads their tables, and the log record or the span event
   stays stored as it was (ARCHITECTURE.md section 9).
@@ -81,6 +87,84 @@ Feature: OpenTelemetry evaluation results become evaluations
         | value          |
         | an empty text  |
         | not a number   |
+
+  Rule: The langwatch.evaluation extension carries what the convention lacks
+
+    @unit
+    Scenario: Every extension attribute is read
+      Given a result with a pass, an evaluation id, an evaluator id, a guardrail flag, a cost id and a cost of 0.002 USD
+      When evaluation reports it
+      Then the evaluation carries the pass, both ids and the guardrail flag
+      And it records a cost of 0.002 US dollars
+
+    @unit
+    Scenario: A cost with no currency is in US dollars and any other currency records none
+      Given a result whose cost is 0.002 with no currency, or 0.002 EUR
+      When evaluation reports it
+      Then the first records 0.002 US dollars and the second no cost
+
+    @unit
+    Scenario: A named status wins over the error type
+      Given a result with status "processed", an `error.type` and an older-convention `error.message`
+      When evaluation reports it
+      Then the evaluation is processed with its verdict and keeps the error message
+
+    @unit
+    Scenario: A skipped result has no verdict
+      Given a result with status "skipped" and a stray score, label and pass
+      When evaluation reports it
+      Then the evaluation is skipped with no score, label or pass
+
+    @unit
+    Scenario: An error message and stack trace are the evaluation's error
+      Given a result with `error.type`, `exception.message` and `exception.stacktrace`
+      When evaluation reports it
+      Then the evaluation is errored with the message as its error and the stack trace as its error details
+
+    @unit
+    Scenario Outline: An extension value that is not of its kind is ignored
+      Given a result whose <attribute> is <value>
+      When evaluation reports it
+      Then the evaluation reads that attribute as absent
+
+      Examples:
+        | attribute                        | value      |
+        | langwatch.evaluation.passed      | "yes"      |
+        | langwatch.evaluation.status      | "finished" |
+        | langwatch.evaluation.cost.amount | "-1"       |
+
+    @unit
+    Scenario: An evaluation id the sender gives is the evaluation's id on every delivery
+      Given a result with `langwatch.evaluation.id` "eval_sdk_1"
+      When evaluation hears it twice, as a log record or as a span event
+      Then both reports carry the evaluation id "eval_sdk_1"
+
+  Rule: The older SDK event is an alias of the standard event
+
+    @unit
+    Scenario: The older SDK event is rewritten into the standard event's attributes
+      Given a span with a `langwatch.evaluation.custom` event
+      When evaluation hears the span
+      Then its payload is read as the attributes of a `gen_ai.evaluation.result` event
+
+    @regression
+    Scenario: An older SDK event stores what it stored before the alias
+      Given `langwatch.evaluation.custom` payloads with and without ids, errors, statuses and verdicts
+      When evaluation reports them through the alias
+      Then each report is the one the older parser gave, with the same evaluation id
+
+    @unit
+    Scenario: An older SDK event whose payload does not parse is no evaluation
+      Given a `langwatch.evaluation.custom` event whose payload is not JSON or names nothing
+      When evaluation hears the span
+      Then it reports nothing for that event
+
+    @integration
+    Scenario: The standard event and the older event store the same evaluation
+      Given a span with a `gen_ai.evaluation.result` event carrying the extension attributes
+      And another span with the same result as a `langwatch.evaluation.custom` event
+      When both are sent to the OTLP traces endpoint
+      Then both traces have the same stored evaluation
 
   Rule: Redelivery never duplicates and different results never merge
 

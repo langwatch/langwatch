@@ -37,7 +37,10 @@ afterEach(async () => {
   await digest.close();
 });
 
-const arm = () => digest.repositories.audience.setArmed({ armed: true });
+/** Switches `release_weekly_digest_enabled` on for every organization. */
+const release = () => {
+  digest.world.releasedTo = () => true;
+};
 
 const sendIn = ({ userId, organizationId }: { userId: string; organizationId: string }) =>
   digest.carryOut({ userId, organizationId, isoWeek: SENT_WEEK });
@@ -73,7 +76,7 @@ async function memberInBothOrganizations({
 }) {
   digest.world.otherMembers = [{ userId: MEMBER, role: "MEMBER", disabledAt: null }];
   digest.world.organizations = [ORGANIZATION, OTHER_ORGANIZATION];
-  await arm();
+  release();
   await digest.seedProjectWeek({
     organizationId: ORGANIZATION,
     projectId: PROJECT,
@@ -178,7 +181,7 @@ describe("a member of two organizations", () => {
 describe("when the organization has no name", () => {
   /** @scenario "An organization without a name is sent its rows under a plain heading" */
   it("sends the admin their rows, plan first, with no name in the subject", async () => {
-    await arm();
+    release();
     digest.world.usage = { currentMonthMessagesCount: 900, maxMonthlyUsageLimit: 1_000 };
     digest.world.unnamedOrganizations.add(ORGANIZATION);
     await digest.seedProjectWeek({
@@ -199,7 +202,7 @@ describe("when the organization has no name", () => {
 describe("when a member's profile is deactivated", () => {
   /** @scenario "A deactivated person is sent nothing" */
   it("mails them nothing and records no send", async () => {
-    await arm();
+    release();
     digest.world.usage = { currentMonthMessagesCount: 900, maxMonthlyUsageLimit: 1_000 };
     digest.world.deactivated.add(ADMIN);
 
@@ -220,7 +223,7 @@ describe("when one organization cannot be read", () => {
   beforeEach(async () => {
     // The failing one is listed first, so the ones after it show it does not stall them.
     digest.world.organizations = [OTHER_ORGANIZATION, ORGANIZATION];
-    await arm();
+    release();
     digest.world.failingOrganizations.add(OTHER_ORGANIZATION);
   });
 
@@ -255,7 +258,7 @@ describe("when the plan covers several organizations", () => {
   /** @scenario "Each organization is planned as its own intent, a page of ids at a time" */
   it("asks one plan per organization, however the ids are paged", async () => {
     digest.world.organizations = [ORGANIZATION, OTHER_ORGANIZATION, "org-3"];
-    await arm();
+    release();
 
     await digest.plan();
 
@@ -264,10 +267,41 @@ describe("when the plan covers several organizations", () => {
   });
 });
 
+describe("when the digest is released to one organization only", () => {
+  /** @scenario "Released to one organization, only its members are sent to" */
+  it("plans and mails only that organization's members", async () => {
+    await memberInBothOrganizations({ traces: { first: 1_200, second: 5_000 } });
+    digest.world.releasedTo = (organizationId) => organizationId === OTHER_ORGANIZATION;
+
+    await digest.plan();
+    const planned = (await asked(1)) as { userId: string; organizationId: string }[];
+    for (const send of planned) await digest.carryOut(send);
+    await sendIn({ userId: MEMBER, organizationId: ORGANIZATION });
+
+    expect(digest.world.requestedPlans).toBe(1);
+    expect(digest.mail.map((mail) => mail.idempotencyKey)).toEqual([
+      `digest:${MEMBER}:${OTHER_ORGANIZATION}:${SENT_WEEK}`,
+    ]);
+  });
+
+  /** @scenario "An organization released after the week is planned starts the next week" */
+  it("asks nothing more that week for an organization released after the plan", async () => {
+    await memberInBothOrganizations({ traces: { first: 1_200, second: 5_000 } });
+    digest.world.releasedTo = () => false;
+    await digest.plan();
+
+    digest.world.releasedTo = () => true;
+    await digest.plan({ at: NEXT_WAKE_AT });
+
+    expect(digest.world.requestedPlans).toBe(0);
+    expect(digest.mail).toEqual([]);
+  });
+});
+
 describe("when a plan cannot ask for one organization or one member", () => {
   beforeEach(async () => {
     digest.world.organizations = [OTHER_ORGANIZATION, ORGANIZATION];
-    await arm();
+    release();
   });
 
   /** @scenario "A plan keeps walking past a failure, then fails once so it retries" */

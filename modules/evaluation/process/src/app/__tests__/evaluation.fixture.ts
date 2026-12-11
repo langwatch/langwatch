@@ -19,6 +19,8 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -209,6 +211,8 @@ export function createEvaluationTestApp(
       judges: InstantEvalJudgeApi;
       authz: AuthzApi;
       projects: ProjectApi;
+      organizations: OrganizationApi;
+      notifications: NotificationService;
       privacy: DataPrivacyApi;
     }>;
     clustering?: LangevalsClusteringService;
@@ -238,6 +242,8 @@ export function createEvaluationTestApp(
           authorizeInternal: async ({ projectId }) => ownProof({ projectId }),
         }),
       projects: input.dependencies?.projects ?? createApiFixture<ProjectApi>(),
+      organizations: input.dependencies?.organizations ?? createApiFixture<OrganizationApi>(),
+      notifications: input.dependencies?.notifications ?? createApiFixture<NotificationService>(),
       privacy:
         input.dependencies?.privacy ??
         createApiFixture<DataPrivacyApi>({

@@ -1,4 +1,4 @@
-import type { HandledError } from "@langwatch/handled-error";
+import { isTransientRefusal, type HandledError } from "@langwatch/handled-error";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -22,6 +22,7 @@ import {
   ModelProviderTestRateLimitedError,
   ModelRestrictedForExecutionError,
   ModelRestrictedForFeatureError,
+  PrivateModelEndpointsUnavailableError,
   ProviderEndpointRefusedError,
 } from "../model-provider.errors.ts";
 
@@ -294,5 +295,15 @@ describe("ModelProviderInvalidError", () => {
     expect(new ProviderEndpointRefusedError({ provider: "openai" }).meta).toEqual({
       provider: "openai",
     });
+  });
+});
+
+describe("PrivateModelEndpointsUnavailableError", () => {
+  /** @scenario "Without a signing key the app refuses a model call for an organization with bindings" */
+  it("keeps its code through the 5xx mask, so a REST caller reads why it was refused", () => {
+    const error = new PrivateModelEndpointsUnavailableError();
+
+    expect(error.httpStatus).toBe(503);
+    expect(isTransientRefusal(error)).toBe(true);
   });
 });

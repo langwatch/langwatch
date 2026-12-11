@@ -49,6 +49,9 @@ func (e *Engine) ExecuteStream(ctx context.Context, req ExecuteRequest, opts Exe
 		// to LangWatch endpoints. Mirrors the Execute() path.
 		req.TraceID = traceID
 	}
+	if req.Type == "stop_evaluation_execution" {
+		return e.stopEvaluationStream(ctx, req, traceID), nil
+	}
 	plan, err := planner.New(req.Workflow, planOptionsFor(req)...)
 	if err != nil {
 		return nil, err

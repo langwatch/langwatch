@@ -57,6 +57,9 @@ import {
   type UpdateTriggerCommand,
   type WebhookDeliveryRow,
   type AutomationUsageCount,
+  type AutomationEvaluationAlertFire,
+  type AutomationEvaluationAlertFireQuery,
+  type AutomationTriggerSentRetention,
 } from "@langwatch/automation-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
@@ -148,6 +151,7 @@ import { AutomationEvaluationSubscriberService } from "../services/automation-ev
 import { AutomationEvaluationTriggerFilterService } from "../services/automation-evaluation-trigger-filter.service.ts";
 import { AutomationNotificationDeliveryUnavailableService } from "../services/automation-notification-delivery-unavailable.service.ts";
 import { AutomationNotificationDeliveryService } from "../services/automation-notification-delivery.service.ts";
+import { AutomationOpsReadsService } from "../services/automation-ops-reads.service.ts";
 import { AutomationProviderRegistryService } from "../services/automation-provider-registry.service.ts";
 import { AutomationPublicApiService } from "../services/automation-public-api.service.ts";
 import {
@@ -395,6 +399,8 @@ interface AutomationAppCollaborators {
   reportSchedules: ReportScheduleService;
   settlement: AutomationSettlement | undefined;
   traceErasure: AutomationTraceErasureService;
+  /** Staff investigation reads over sent alerts (ADR-202). */
+  opsReads: AutomationOpsReadsService;
 }
 
 /** The stored row as the operator table renders it: no project id, plus the automation's name. */
@@ -826,6 +832,12 @@ export class AutomationModule implements AutomationApi {
       reportSchedules,
       settlement: undefined,
       traceErasure: AutomationTraceErasureService.create({ sends: repositories.triggers }),
+      opsReads: AutomationOpsReadsService.create({
+        census: repositories.triggerSentCensus,
+        processStore: repositories.processStore,
+        evaluationFilters: AutomationEvaluationTriggerFilterService.create(dependencies.traces),
+        now: () => infrastructure.clock.now(),
+      }),
     });
   }
 
@@ -851,6 +863,7 @@ export class AutomationModule implements AutomationApi {
   #triggerSentRetention: TriggerSentRetentionRepository | undefined;
   #reportInstances: Pick<ProcessStore, "findByRef"> | undefined;
   readonly #traceErasure: AutomationTraceErasureService;
+  readonly #opsReads: AutomationOpsReadsService;
 
   private constructor(collaborators: AutomationAppCollaborators) {
     this.#automation = collaborators.automation;
@@ -868,6 +881,7 @@ export class AutomationModule implements AutomationApi {
     this.#reportSchedules = collaborators.reportSchedules;
     this.#settlement = collaborators.settlement;
     this.#traceErasure = collaborators.traceErasure;
+    this.#opsReads = collaborators.opsReads;
   }
 
   /** automation_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
@@ -1461,6 +1475,16 @@ export class AutomationModule implements AutomationApi {
     since?: number;
   }): Promise<AutomationUsageCount> {
     return this.#automation.countUsage(input);
+  }
+
+  getTriggerSentRetention(): Promise<AutomationTriggerSentRetention> {
+    return this.#opsReads.getTriggerSentRetention();
+  }
+
+  findEvaluationAlertFires(
+    input: AutomationEvaluationAlertFireQuery,
+  ): Promise<AutomationEvaluationAlertFire[]> {
+    return this.#opsReads.findEvaluationAlertFires(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {
