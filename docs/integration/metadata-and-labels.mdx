@@ -26,6 +26,14 @@ The reference below covers every integration method. For SDK-specific details, s
   `langwatch.thread.id` attribute is also supported.
 </Note>
 
+### Mark the end of a conversation
+
+Set the reserved span attribute `langwatch.conversation.ended` to `true` (a boolean, or the string `"true"`) on the span that closes the conversation. LangWatch keeps it on the span like any other attribute. The name is reserved so online evaluations can tell a finished conversation from one still going.
+
+```typescript
+span.setAttribute("langwatch.conversation.ended", true);
+```
+
 ## SDK Examples
 
 For detailed SDK-specific tutorials, see:
