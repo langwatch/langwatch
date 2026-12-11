@@ -1,7 +1,6 @@
 /**
- * New chat in the panel: where team conversations are on offer it asks team or private, team
- * first and the default, and the first send of the new chat asks for the kind picked. Anywhere
- * else New chat starts a private chat at once.
+ * New chat asks team or private where team is on offer (team first, the default) and the first
+ * send asks for the kind picked; anywhere else it starts a private chat at once.
  * @vitest-environment jsdom
  * Spec: specs/langy/team-conversation.feature
  */

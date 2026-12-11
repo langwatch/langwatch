@@ -6,6 +6,40 @@ import { useLangyStore } from "../../../../behavior/langy.store.ts";
 import { useLangyConversationCommands } from "../data/use-langy-conversation-commands.ts";
 import type { LangyPanelSend } from "./use-langy-panel-send.ts";
 
+/** Sends the command bar's queued "Ask Langy" question once the panel can take it. */
+function useQueuedPromptAsk({
+  projectId,
+  isBusy,
+  modelQueriesSettled,
+  langyNeedsModel,
+  send,
+  resetChatEngine,
+}: {
+  projectId: string | undefined;
+  isBusy: boolean;
+  modelQueriesSettled: boolean;
+  langyNeedsModel: boolean;
+  send: LangyPanelSend;
+  resetChatEngine: (options: { clearMessages: boolean }) => void;
+}) {
+  const pendingPrompt = useLangyStore((s) => s.pendingPrompt);
+  const consumePendingPrompt = useLangyStore((s) => s.consumePendingPrompt);
+
+  const askQueuedPrompt = useEffectEvent((prompt: string) => {
+    // A follow-up from where the open conversation started goes on in it, messages kept.
+    const continues = useLangyStore.getState().pendingPromptContinues;
+    consumePendingPrompt();
+    if (!continues) resetChatEngine({ clearMessages: true });
+    void send(prompt);
+  });
+  useEffect(() => {
+    const waitingOnModel = !modelQueriesSettled || langyNeedsModel;
+    if (!pendingPrompt || !projectId || isBusy) return;
+    if (waitingOnModel) return;
+    askQueuedPrompt(pendingPrompt);
+  }, [pendingPrompt, projectId, isBusy, modelQueriesSettled, langyNeedsModel]);
+}
+
 /**
  * Walking between conversations: New chat, switching, deleting and renaming. Leaving the current
  * conversation resets the CHAT ENGINE and the recovery chain too, not just the store — and a
@@ -38,8 +72,6 @@ export function useLangyConversationNavigation({
   const selectConversation = useLangyStore((s) => s.selectConversation);
   const startNewConversation = useLangyStore((s) => s.startNewConversation);
   const setDraftVisibility = useLangyStore((s) => s.setDraftVisibility);
-  const pendingPrompt = useLangyStore((s) => s.pendingPrompt);
-  const consumePendingPrompt = useLangyStore((s) => s.consumePendingPrompt);
   // `fork` is deliberately not offered: the panel has no way to branch a conversation.
   const { remove: removeConversation, rename: renameConversation } = useLangyConversationCommands();
 
@@ -62,19 +94,14 @@ export function useLangyConversationNavigation({
     closeHistory();
   };
 
-  const askQueuedPrompt = useEffectEvent((prompt: string) => {
-    // A follow-up from where the open conversation started goes on in it, messages kept.
-    const continues = useLangyStore.getState().pendingPromptContinues;
-    consumePendingPrompt();
-    if (!continues) resetChatEngine({ clearMessages: true });
-    void send(prompt);
+  useQueuedPromptAsk({
+    projectId,
+    isBusy,
+    modelQueriesSettled,
+    langyNeedsModel,
+    send,
+    resetChatEngine,
   });
-  useEffect(() => {
-    const waitingOnModel = !modelQueriesSettled || langyNeedsModel;
-    if (!pendingPrompt || !projectId || isBusy) return;
-    if (waitingOnModel) return;
-    askQueuedPrompt(pendingPrompt);
-  }, [pendingPrompt, projectId, isBusy, modelQueriesSettled, langyNeedsModel]);
 
   // Messages are replaced by the selected history, so they are not blanked
   // here; picking one IS leaving the list.

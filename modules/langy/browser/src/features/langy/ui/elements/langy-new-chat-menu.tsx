@@ -33,9 +33,8 @@ const KINDS: {
 ];
 
 /**
- * The header's New chat control. Where team conversations are on offer it asks which kind to
- * start, team first and highlighted as the default (ADR-232, decision 10); anywhere else it
- * starts a chat at once, as it always has.
+ * The header's New chat: where team is on offer it asks which kind to start, team first and the
+ * default (ADR-232, decision 10); anywhere else it starts a chat at once, as it always has.
  * Spec: specs/langy/team-conversation.feature
  */
 export function LangyNewChatMenu({

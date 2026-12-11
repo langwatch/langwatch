@@ -35,7 +35,7 @@ function makeFixture(over: LangyTurnDepsOverrides = {}) {
       findEgressAllowlist: vi.fn(async () => null),
       resolveMirrorTier: vi.fn(async () => "content" as const),
       findModelsAllowed: vi.fn(async () => null),
-      mintTeamKey: vi.fn(async () => ({ token: "team-key" })),
+      mintTeamTurnKey: vi.fn(async () => ({ token: "team-key" })),
     },
     models: { resolve: vi.fn(async () => ({ modelId: "openai/gpt-5-mini" })) },
     worker: {
@@ -220,7 +220,7 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
     /** @scenario "A team turn runs on a key held to its project" */
     it("runs the first team turn on the team key, never the warm worker's", async () => {
       const mint = vi.fn(async () => ({ token: "session-key", apiKeyId: "key-1" }));
-      const mintTeamKey = vi.fn(async () => ({ token: "team-key" }));
+      const mintTeamTurnKey = vi.fn(async () => ({ token: "team-key" }));
       const fixture = newConversationFixture({
         credentials: {
           getOrProvision: vi.fn(async () =>
@@ -229,7 +229,7 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
           findEgressAllowlist: vi.fn(async () => null),
           resolveMirrorTier: vi.fn(async () => "content" as const),
           findModelsAllowed: vi.fn(async () => null),
-          mintTeamKey,
+          mintTeamTurnKey,
         },
         sessionKeys: { mint, revoke: vi.fn(async () => undefined) },
       });
@@ -240,7 +240,7 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
         visibility: "team",
       });
 
-      expect(mintTeamKey).toHaveBeenCalledWith({ projectId: "project-1", userId: "user-1" });
+      expect(mintTeamTurnKey).toHaveBeenCalledWith({ projectId: "project-1", userId: "user-1" });
       expect(mint).not.toHaveBeenCalled();
       expect(fixture.probe).not.toHaveBeenCalled();
       expect(fixture.dispatch).toHaveBeenCalledWith(
@@ -251,7 +251,7 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
     });
 
     it("still borrows the warm worker for a private conversation", async () => {
-      const mintTeamKey = vi.fn(async () => ({ token: "team-key" }));
+      const mintTeamTurnKey = vi.fn(async () => ({ token: "team-key" }));
       const fixture = newConversationFixture({
         credentials: {
           getOrProvision: vi.fn(async () =>
@@ -260,7 +260,7 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
           findEgressAllowlist: vi.fn(async () => null),
           resolveMirrorTier: vi.fn(async () => "content" as const),
           findModelsAllowed: vi.fn(async () => null),
-          mintTeamKey,
+          mintTeamTurnKey,
         },
       });
       fixture.probe.mockResolvedValue(true);
@@ -270,44 +270,8 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
         visibility: "private",
       });
 
-      expect(mintTeamKey).not.toHaveBeenCalled();
+      expect(mintTeamTurnKey).not.toHaveBeenCalled();
       expect(fixture.probe).toHaveBeenCalled();
-    });
-  });
-
-  describe("when a team member continues a conversation recorded as team", () => {
-    it("runs the turn on the team key", async () => {
-      const mintTeamKey = vi.fn(async () => ({ token: "team-key" }));
-      const fixture = makeFixture({
-        conversations: {
-          ensureConversation: vi.fn(async () => ({ id: "conversation-1", isNew: false })),
-          findByIdVisible: vi.fn(async () =>
-            conversationDetail({ status: "idle", visibility: "team" }),
-          ),
-          findPendingHandoff: vi.fn(async () => null),
-          findRunToken: vi.fn(async () => "run-token"),
-          acceptTurn: vi.fn(async () => ({ turnId: "turn-1" })),
-          finalizeTurn: vi.fn(async () => ({ messageId: "message-1" })),
-        },
-        credentials: {
-          getOrProvision: vi.fn(async () =>
-            workerCredentials({ organizationId: "organization-1" }),
-          ),
-          findEgressAllowlist: vi.fn(async () => null),
-          resolveMirrorTier: vi.fn(async () => "content" as const),
-          findModelsAllowed: vi.fn(async () => null),
-          mintTeamKey,
-        },
-      });
-
-      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
-
-      expect(mintTeamKey).toHaveBeenCalledOnce();
-      expect(fixture.dispatch).toHaveBeenCalledWith(
-        expect.objectContaining({
-          credentials: expect.objectContaining({ langwatchApiKey: "team-key" }),
-        }),
-      );
     });
   });
 

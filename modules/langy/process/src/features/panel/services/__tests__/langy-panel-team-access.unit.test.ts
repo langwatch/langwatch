@@ -15,6 +15,7 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 import { LangyTeamAccessService } from "../../../../services/langy-team-access.service.ts";
@@ -104,6 +105,9 @@ function teamAccess({
     }),
     organizations: createApiFixture<Pick<OrganizationApi, "getGroupWithScopeNames">>(),
     teamRelease: { isTeamReleased: async () => released },
+    users: createApiFixture<Pick<UserApi, "findById">>({
+      findById: async ({ id }) => ({ id, email: `${id}@shop.test` }) as UserProfile,
+    }),
   });
 }
 

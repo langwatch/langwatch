@@ -883,6 +883,23 @@ function openFromLink({
   set({ isOpen: true, savedOpenBeforeLink, draft: text });
 }
 
+function resolveOpening({
+  state,
+  set,
+  conversationId,
+}: {
+  state: LangyState;
+  set: (patch: Partial<LangyState>) => void;
+  conversationId: string | null;
+}): void {
+  if (!state.awaitingOpeningChoice) return;
+  if (conversationId && !state.activeConversationId) {
+    state.selectConversation(conversationId);
+    return;
+  }
+  set({ awaitingOpeningChoice: false });
+}
+
 export const useLangyStore = defineSlice<LangyState>({
   name: LANGY_STORE_SLICE,
   create: (set, get) => ({
@@ -1001,15 +1018,7 @@ export const useLangyStore = defineSlice<LangyState>({
         awaitingOpeningChoice: false,
       })),
     awaitingOpeningChoice: false,
-    resolveOpening: (conversationId) => {
-      const state = get();
-      if (!state.awaitingOpeningChoice) return;
-      if (conversationId && !state.activeConversationId) {
-        state.selectConversation(conversationId);
-        return;
-      }
-      set({ awaitingOpeningChoice: false });
-    },
+    resolveOpening: (conversationId) => resolveOpening({ state: get(), set, conversationId }),
     startNewConversation: () =>
       set((state) => ({
         activeConversationId: null,

@@ -4,6 +4,7 @@ import { LangyMarkGradientDefs } from "@langwatch/design-system/langy-mark";
 import { VStack } from "@langwatch/design-system/primitives";
 import { useFeatureFlag } from "@langwatch/feature-flag-client";
 import { FrontendFlags, NOT_TARGETED } from "@langwatch/feature-flag-contract";
+import type { LangyKickoffBrief } from "@langwatch/langy-contract";
 import { findGuidedKickoffParts } from "@langwatch/onboarding-contract";
 import { Profiler, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -105,6 +106,7 @@ import { LangyLauncher } from "./langy-launcher.tsx";
 import type { ProposalHandlers } from "./langy-proposal-card.tsx";
 import { LangySendProvider } from "./langy-send-context.tsx";
 import {
+  type LangyColumnState,
   LangyConversationBody,
   LangyConversationScroller,
   LangyTranscript,
@@ -184,6 +186,39 @@ export function LangySidecar({ proposalHandlersRef, actionHandlersRef }: LangySi
       />
     </>
   );
+}
+
+/**
+ * A guided conversation tells its pull request as a sentence before the proposal and as one
+ * card after the closing line; the progress receipt and the feedback ask stay out of the way.
+ */
+function guidedConversationOf(messages: Parameters<typeof isGuidedConversation>[0]) {
+  const conversation = isGuidedConversation(messages);
+  return {
+    conversation,
+    inProgress: conversation && guidedPathInProgress(messages),
+    pullRequest: conversation ? guidedPullRequestFromMessages(messages) : null,
+  };
+}
+
+/**
+ * Before the kickoff message exists: in progress while the tour runs, settled once it ended and
+ * the kickoff only waits to send.
+ */
+function guidedTourCardOf({
+  tourRunning,
+  pendingKickoff,
+  organizationId,
+}: {
+  tourRunning: boolean;
+  pendingKickoff: LangyKickoffBrief | null;
+  organizationId: string | undefined;
+}): LangyColumnState["tourCard"] {
+  if (!tourRunning && !pendingKickoff) return null;
+  return {
+    kickoff: findGuidedKickoffParts(pendingKickoff?.parts)[0] ?? null,
+    organizationId: organizationId ?? null,
+  };
 }
 
 /**
@@ -510,16 +545,7 @@ function LangyPanel({
     retryTurn: failure.retryTurn,
   });
 
-  // A guided conversation tells its pull request as a sentence before the proposal and as one
-  // card after the closing line; the progress receipt and the feedback ask stay out of the way.
-  const guided = useMemo(() => {
-    const conversation = isGuidedConversation(view.displayMessages);
-    return {
-      conversation,
-      inProgress: conversation && guidedPathInProgress(view.displayMessages),
-      pullRequest: conversation ? guidedPullRequestFromMessages(view.displayMessages) : null,
-    };
-  }, [view.displayMessages]);
+  const guided = useMemo(() => guidedConversationOf(view.displayMessages), [view.displayMessages]);
 
   const live = !view.timeTravel;
   const transcript = (
@@ -694,15 +720,11 @@ function LangyPanel({
                         onHistoryErrorAction: history.refetch,
                         restoringMessageCount: facts.restoringMessageCount,
                         pendingPrompt,
-                        // Before the kickoff message exists: in progress while the tour runs,
-                        // settled once it ended and the kickoff only waits to send.
-                        tourCard:
-                          guidedTourRunning || pendingKickoff
-                            ? {
-                                kickoff: findGuidedKickoffParts(pendingKickoff?.parts)[0] ?? null,
-                                organizationId: organizationId ?? null,
-                              }
-                            : null,
+                        tourCard: guidedTourCardOf({
+                          tourRunning: guidedTourRunning,
+                          pendingKickoff,
+                          organizationId,
+                        }),
                         tourRunning: guidedTourRunning,
                         onPutOffModelPrompt: () => {
                           useLangyStore.getState().consumePendingKickoff();

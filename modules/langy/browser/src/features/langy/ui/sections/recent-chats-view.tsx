@@ -358,6 +358,11 @@ function GroupHeading({ group, first }: { group: RecentChatGroup; first: boolean
   );
 }
 
+function dayHeadingPaddingTop({ first, afterGroup }: { first: boolean; afterGroup: boolean }) {
+  if (afterGroup) return 1.5;
+  return first ? 1 : 4;
+}
+
 function DayHeading({
   day,
   first,
@@ -378,7 +383,7 @@ function DayHeading({
       textTransform="uppercase"
       letterSpacing="0.06em"
       paddingX={2}
-      paddingTop={afterGroup ? 1.5 : first ? 1 : 4}
+      paddingTop={dayHeadingPaddingTop({ first, afterGroup })}
       paddingBottom={1.5}
     >
       {day}
@@ -552,6 +557,11 @@ function ChatRowMeta({ item, showDate }: { item: RecentChat; showDate: boolean }
   );
 }
 
+function chatRowIcon(item: RecentChat) {
+  if (item.isClosed) return Lock;
+  return item.isSchedule ? Clock : null;
+}
+
 function ChatRowTitleButton({
   item,
   isActive,
@@ -563,7 +573,7 @@ function ChatRowTitleButton({
   showDate: boolean;
   onSelect: (id: string) => void;
 }) {
-  const RowIcon = item.isClosed ? Lock : item.isSchedule ? Clock : null;
+  const RowIcon = chatRowIcon(item);
   return (
     <chakra.button
       type="button"

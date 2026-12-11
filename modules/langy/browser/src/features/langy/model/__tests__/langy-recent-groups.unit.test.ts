@@ -28,10 +28,13 @@ function chat(value: string, group: RecentChatGroup, day: RecentChatDay): Recent
   };
 }
 
-const shape = (rows: ReturnType<typeof recentChatRows>) =>
-  rows.map((row) =>
-    row.kind === "group" ? `group:${row.group}` : row.kind === "day" ? `day:${row.day}` : row.key,
-  );
+function rowShape(row: ReturnType<typeof recentChatRows>[number]): string {
+  if (row.kind === "group") return `group:${row.group}`;
+  if (row.kind === "day") return `day:${row.day}`;
+  return row.key;
+}
+
+const shape = (rows: ReturnType<typeof recentChatRows>) => rows.map(rowShape);
 
 describe("recentChatRows", () => {
   it("puts Team before Private and restarts the date headings in each group", () => {
