@@ -1,8 +1,12 @@
 # ADR-004: A daily run is Langy reading one board for one person
 
-**Status:** Accepted. Amended 2026-12-11 by a product owner decision: a schedule belongs to its
-project and may write in its own scope (see "Amendment 2026-12-11" below). Until the PR that
-builds it, the code follows the rules in Decision.
+**Status:** Decided. Amended 2026-12-11, Decided by the product owner: a project schedule belongs
+to its project and may write in its own scope, and a personal schedule runs with its person's
+full permissions (see "Amendment 2026-12-11" below; [ADR-232](../../../dev/docs/adr/232-team-langy.md)
+decisions 13 and 15). ADR-232 proposes narrowing project and personal schedule runs to reads
+(decisions 18 and 13), and an Only me board's schedule is Proposed (decision 15); each waits for
+the product owner's sign-off. The amendment is not built yet: the code follows the rules in
+Decision until it is.
 
 **Behavioural contract:** [The daily insights run](../specs/insight-daily-run.feature),
 [The daily insights run before a wider rollout](../specs/insight-daily-run-hardening.feature)
@@ -24,58 +28,79 @@ an insight is for.
 
 Team Langy ([ADR-232](../../../dev/docs/adr/232-team-langy.md)) gives each scope one Langy and
 one team feed ([ADR-006](./006-team-feed.md)). A product owner decided that its schedules may
-change things in their project, for example fix a broken graph a run notices. For project
-schedules this replaces the rules "One aggregate per person and board", "The run acts as the
-person", "Langy only reads", "The run's conversation is the person's own" and "The setting is the
-person's own". It also changes personal runs: a personal schedule's run no longer holds the
-read-only allowlist ("Langy only reads") but every permission its person holds. The rest of this
-record holds.
+change things in their project, for example fix a broken graph a run notices: "Schedules run at
+full project access in their own scope." For project schedules this replaces the rules "One
+aggregate per person and board", "The run acts as the person", "Langy only reads", "The run's
+conversation is the person's own" and "The setting is the person's own". ADR-232 decision 13
+(Decided) also changes personal runs: a personal schedule's run no longer holds the read-only
+allowlist ("Langy only reads") but every permission its person holds. The rest of this record
+holds.
 
-**This amendment depends on Proposed decisions of ADR-232:** 4 (a dashboard follows its data
-scope), 6 (team membership), 8 (the team key), 13 (a personal schedule's full permissions) and 15
-(a schedule on a dashboard, an Only me board included). If any of them changes at sign-off, this
+**Proposed narrowing (ADR-232, decisions 18 and 13; security review, waits for the product
+owner's sign-off).** Every schedule run would keep "Langy only reads": a project schedule's
+allowlist drawn from the team key (decision 18), a personal schedule's from its person (decision
+13's read-only limit). A change a project schedule's run finds would be offered as a button on
+its card and made in the team turn that a team member's press starts; a change a personal
+schedule's run finds would be made in a new conversation its person starts. Until the product
+owner signs them off, the rules above stand.
+
+**This amendment depends on decisions of ADR-232:** 4 (a dashboard follows its data scope), 6
+(team membership), 8 (the team key), 13 (a personal schedule's full permissions), 15 and 16 (a
+schedule on a dashboard, and a board moved to Only me) and 18 (the proposed narrowing). Of these,
+4, 13's part on personal schedules, 15 and 16 are Decided; 6 and 8 are ADR-232's design; 13's
+limits, the Only me part of 15, and 18 are Proposed. If any of them changes at sign-off, this
 amendment changes with it.
 
-**A project schedule belongs to its project.** It holds plain instructions and a time, and owns one team
-conversation, which every run continues (ADR-005, D1). No person owns it, so a person leaving
-the organisation does not turn it off.
+**A project schedule belongs to its project.** It holds plain instructions and a time, and owns
+one team conversation, which every run continues (ADR-005, D1). No person owns it, so a person
+leaving the organisation does not turn it off.
 
-**A project schedule's run has full project access, in its own scope only.** The scope is an
-LLM Ops project, a gateway project or a governance project. The run's turn uses the scope's team
-key (ADR-232, decision 8), which may read and write in that scope and nowhere else. Langy never
-reaches another project from a project schedule: cross-project access comes from Braids.
+**A project schedule's run has full project access, in its own scope only.** The scope is an LLM
+Ops project, a gateway project or a governance project. The run's turn uses the scope's team key
+(ADR-232, decision 8), which may read and write in that scope and nowhere else. Langy never
+reaches another project from a project schedule: cross-project access comes from Braids
+([ADR-201](../../../dev/docs/adr/201-braids-show-matching-spans-in-another-projects-traces.md)).
+The team key reads no Only me board and no member's private conversation (ADR-232, decision 8).
 
 **Only people with full access set one up.** A run can do whatever the scope's key can, so a
 person with less access than that cannot create, change or turn off a project schedule. This is
 the same check as team membership (ADR-232, decision 6).
 
-**Personal schedules use the person's own full permissions** (ADR-232, decision 13). A schedule
-in a personal or coding-agent project runs as its person with every permission they hold at the
-time of the run, and files into their personal feed.
+**Personal schedules use the person's own full permissions** (Decided, ADR-232 decision 13). A
+personal schedule (in a personal project, where coding agents live, or on a board above Project
+scope; an Only me board's schedule is Proposed, ADR-232 decision 15) runs as its person with
+every permission they hold at the time of the run, in every project they hold it in, and files
+into their personal feed. Decision 13 proposes limits with it, one of which is that the run only
+reads. Until the product owner signs them off, the run holds its person's full permissions.
 
-**A schedule on a dashboard follows the dashboard's scope**, as its chat does (ADR-232,
-decisions 1, 4 and 15). On a Project board, Daily insights creates a project schedule that names
-the board, and it runs as above. On a board at a higher scope, or one whose scope moves higher,
-the schedule is the person's own: it runs with their own full permissions and files into their
-personal feed. A project schedule whose board moves higher stops, and the person who turns Daily
-insights on again gets a personal schedule. On an Only me board, Daily insights is its author's
-personal schedule (proposed, ADR-232 decision 15): it files into the author's personal feed and
-never into the team feed.
+**A schedule on a dashboard follows the dashboard's scope**, as its chat does. The rules live in
+ADR-232, decisions 15 and 16: a Project board gets a project schedule that names the board; a
+board above Project scope gets a personal schedule (an Only me board's is Proposed); a project
+schedule whose board moves higher or to Only me stops, and a run under way when the board turns
+Only me files nothing.
 
-**The answer is still untrusted.** Trace text may still carry instructions, and a run now holds
-write permissions. For a project schedule, what bounds it is the key: it cannot act outside its
-scope. A personal schedule has no such bound: in a personal project, or on a board at a higher
-scope or visible only to its author, it acts with its person's full permissions, so a planted instruction in trace text could
-reach anything that person can write. Filing is still done by the insight module from
-the stamped card only, never from prose. Scenario tests check that a run does not follow
-instructions planted in trace text and that a project schedule cannot act outside its project.
+**The answer is still untrusted.** Trace text may still carry instructions, the customer's own
+end users write part of it, and a run now holds write permissions. For a project schedule, what
+bounds it is the key: it cannot act outside its scope, but inside it a planted instruction can
+reach any write the team key holds. A personal schedule under decision 13 has no such bound: it
+acts with its person's full permissions, so a planted instruction could reach anything that
+person can write, in any project. Even under decision 13's proposed read-only limit, its key
+holds trace ingest in every project it spans, and ingest cannot be held to the run's own trace
+("Langy only reads", below), so a steered run could add a trace to any of them. A planted
+instruction can also reach a later team turn through the scope's one saved session (ADR-232,
+decision 18). Decisions 18 and 13 propose the structural limit: runs that only read. Filing is still done by the insight module from the stamped card only,
+never from prose. Scenario tests check that a run does not follow instructions planted in trace
+text and that a project schedule cannot act outside its project; the first is a check on the
+model, not a gate.
 
 Open questions:
 
 1. What a scenario counts as a pass for a write inside the project.
-2. Should a personal schedule's key be limited to its board's scope? (Also ADR-232, question 3.)
+2. Should a personal schedule's key be limited to its board's scope? (ADR-232, question 3.)
 
 ## Decision
+
+For project schedules, the amendment above replaces some of these rules; it names which.
 
 **One aggregate per person and board.** `insight_daily_schedule`, in the pipeline
 `insight_daily_run`. Its id is derived from the project, the person and the board
@@ -567,7 +592,8 @@ contract; insight knows nothing of ops.
   run in flight per board is the only bound. Revisit once what is worth running is known.
 - The run events and a pass's request are per-run rows and age with the `traces`
   retention class. `configured` and `turned_off` are a person's setting and never expire.
-- The 2026-12-11 amendment needs a later PR to change code that still says a run only reads:
+- The 2026-12-11 amendment is not built yet. Building it changes code that still says a run only
+  reads:
   the header of `modules/langy/process/src/features/turn/services/langy-unattended-turn.service.ts`
   ("it only reads") and the doc comment on `LANGY_CONVERSATION_ORIGIN` in
   `modules/langy/contract/src/constants.ts` ("A run conversation only reads"), with the
