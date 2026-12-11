@@ -50,11 +50,28 @@ Feature: A simulation blocked by the project's own configuration says so
     And the record is logged at warn level
     And nothing is logged at error level
 
+  @unit @scenario-prefetch
+  Scenario: A project with no default model runs on the model the resolver finds
+    Given a project with no default model read for the scenario simulator and judge
+    And the model-provider resolver finds a usable model for each
+    When the run's models are resolved
+    Then the run proceeds and is not refused
+    And the simulator and the judge run on the model the resolver found
+
   @unit @scenario-child
   Scenario: A child the processor released is logged at info, not error
     Given a scenario child process the processor has released on purpose
     When the child closes because of the SIGTERM the release sent, or exits with a code after trapping it
     Then the close is logged at info level and not at error level
+
+  @unit @scenario-child
+  Scenario: A released child that crashes with an exit code after our kill is logged at info, a known gap
+    Given a scenario child process the processor has released on purpose
+    And the kill the processor sent was delivered
+    When the child exits with a non-zero code, because it crashed rather than trapped the signal
+    Then the close is logged at info level and not at error level
+    # Known gap, accepted: a numeric exit after a successful kill looks the
+    # same as a trapped SIGTERM, so this crash is not reported as an error.
 
   @unit @scenario-child
   Scenario: A released child that something else ended is still logged at error
