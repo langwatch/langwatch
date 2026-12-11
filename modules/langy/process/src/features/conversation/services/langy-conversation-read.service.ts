@@ -3,13 +3,10 @@ import {
   REHYDRATION_WINDOW_MS,
   type StateProjectionStore,
 } from "@langwatch/eventing";
-import { HandledError } from "@langwatch/handled-error";
 import {
   cursorHasReachedEvent,
   LANGY_CONVERSATION_ACCESS,
   LANGY_CONVERSATION_TURN_EVENT_TYPES,
-  LANGY_CONVERSATION_VISIBILITY,
-  type LangyConversationAccess,
   type LangyConversationTurnData,
   makeConversationTurnKey,
   type LangyConversationTurnWireEvent,
@@ -23,15 +20,12 @@ import { createLogger } from "@langwatch/observability";
 import type {
   LangyConversationListCursor,
   LangyConversationRepository,
-  LangyConversationRow,
 } from "../../../repositories/langy-conversation-projection.repository.ts";
-import { langyConversationAccessOf } from "../../../rules/langy-conversation-scope.rules.ts";
 import {
   foldWaitTurns,
   lastWorkspaceConnection,
   recordWaitsOf,
   toDetail,
-  toListItem,
   type ConversationDetail,
   type ConversationListItem,
   type ConversationListPage,
@@ -45,6 +39,10 @@ import {
   type LangyTeamReadAnswer,
   type LangyTeamReadGateService,
 } from "../../../services/langy-team-read-gate.service.ts";
+import {
+  LangyConversationTeamViewService,
+  type ShownRow,
+} from "./langy-conversation-team-view.service.ts";
 import type { LangyConversationEventsReader } from "./langy-conversation.service.ts";
 
 /**
@@ -83,18 +81,19 @@ type LangyConversationReadOptions = {
   teamGate: Pick<LangyTeamReadGateService, "ask"> | null;
 };
 
-/** A conversation the reader can see, and whether they may open it. */
-type ShownRow = { row: LangyConversationRow; access: LangyConversationAccess };
-
-/** One read's team answer, asked at most once and only if the read needs it. */
-type AskTeam = () => Promise<LangyTeamReadAnswer>;
-
 export class LangyConversationReadService {
   static create(deps: LangyConversationReadOptions): LangyConversationReadService {
     return new LangyConversationReadService(deps);
   }
 
-  private constructor(private readonly deps: LangyConversationReadOptions) {}
+  private readonly teamView: LangyConversationTeamViewService;
+
+  private constructor(private readonly deps: LangyConversationReadOptions) {
+    this.teamView = LangyConversationTeamViewService.create({
+      repository: deps.repository,
+      teamGate: deps.teamGate,
+    });
+  }
 
   /**
    * The visibility read, tolerant of the DISPATCH window: a just-admitted
@@ -110,9 +109,9 @@ export class LangyConversationReadService {
     projectId: string;
     userId: string;
   }): Promise<ShownRow | null> {
-    const team = this.teamOnce({ projectId, userId });
+    const team = this.teamView.teamOnce({ projectId, userId });
     for (let attempt = 0; attempt <= DISPATCH_LAG_ATTEMPTS; attempt++) {
-      const shown = await this.findShown({ id, projectId, userId, team });
+      const shown = await this.teamView.findShown({ id, projectId, userId, team });
       if (shown) {
         return shown;
       }
@@ -137,65 +136,6 @@ export class LangyConversationReadService {
     return null;
   }
 
-  /**
-   * One read of the row the reader can see. The team is asked only when it decides the answer:
-   * the row is a team one, or the reader's own and shared rows hold none with this id.
-   */
-  private async findShown({
-    id,
-    projectId,
-    userId,
-    team,
-  }: {
-    id: string;
-    projectId: string;
-    userId: string;
-    team: AskTeam;
-  }): Promise<ShownRow | null> {
-    const row =
-      (await this.findVisibleRow({ id, projectId, userId, includeTeam: false })) ??
-      ((await team()) === LANGY_TEAM_READ.MEMBER
-        ? await this.findVisibleRow({ id, projectId, userId, includeTeam: true })
-        : null);
-    if (!row) return null;
-    if (row.visibility !== LANGY_CONVERSATION_VISIBILITY.TEAM) {
-      return { row, access: LANGY_CONVERSATION_ACCESS.OPEN };
-    }
-
-    const answer = await team();
-    if (answer === LANGY_TEAM_READ.NO_TEAM) return null;
-    return {
-      row,
-      access: langyConversationAccessOf({
-        visibility: row.visibility,
-        isTeamMember: answer === LANGY_TEAM_READ.MEMBER,
-      }),
-    };
-  }
-
-  private findVisibleRow(input: {
-    id: string;
-    projectId: string;
-    userId: string;
-    includeTeam: boolean;
-  }): Promise<LangyConversationRow | null> {
-    const { includeTeam, ...visibleTo } = input;
-    return this.deps.repository
-      .getVisibleById({ ...visibleTo, ...(includeTeam ? { includeTeam } : {}) })
-      .catch((error: unknown) => {
-        if (HandledError.isHandled(error) && error.code === "langy_conversation_not_found") {
-          return null;
-        }
-        throw error;
-      });
-  }
-
-  /** A memoised live team ask, so one read never asks twice. */
-  private teamOnce({ projectId, userId }: { projectId: string; userId: string }): AskTeam {
-    let asked: Promise<LangyTeamReadAnswer> | null = null;
-    return () => (asked ??= this.askTeam({ projectId, userId }));
-  }
-
   /** The release flag, then membership only where team Langy is released (ADR-232). */
   askTeam({
     projectId,
@@ -204,8 +144,7 @@ export class LangyConversationReadService {
     projectId: string;
     userId: string;
   }): Promise<LangyTeamReadAnswer> {
-    if (!this.deps.teamGate) return Promise.resolve(LANGY_TEAM_READ.NO_TEAM);
-    return this.deps.teamGate.ask({ projectId, userId });
+    return this.teamView.askTeam({ projectId, userId });
   }
 
   /**
@@ -455,7 +394,7 @@ export class LangyConversationReadService {
       limit,
     });
 
-    return this.listItemsOf({ rows, userId, team });
+    return this.teamView.listItemsOf({ rows, userId, team });
   }
 
   /**
@@ -496,38 +435,8 @@ export class LangyConversationReadService {
 
     return {
       // The cursor follows the rows read, so a row left out never cuts the next page short.
-      items: this.listItemsOf({ rows: pageRows, userId, team }),
+      items: this.teamView.listItemsOf({ rows: pageRows, userId, team }),
       nextCursor: hasMore && last ? { lastActivityAtMs: rawCursorActivity, id: last.id } : null,
     };
-  }
-
-  /**
-   * Listed rows: the reader's own team conversation lists as closed once they leave the team, one
-   * they did not start was left out by the query, and none is listed where there is no team.
-   */
-  private listItemsOf({
-    rows,
-    userId,
-    team,
-  }: {
-    rows: LangyConversationRow[];
-    userId: string;
-    team: LangyTeamReadAnswer;
-  }): ConversationListItem[] {
-    return rows
-      .filter(
-        (row) =>
-          team !== LANGY_TEAM_READ.NO_TEAM || row.visibility !== LANGY_CONVERSATION_VISIBILITY.TEAM,
-      )
-      .map((row) =>
-        toListItem({
-          row,
-          userId,
-          access: langyConversationAccessOf({
-            visibility: row.visibility,
-            isTeamMember: team === LANGY_TEAM_READ.MEMBER,
-          }),
-        }),
-      );
   }
 }
