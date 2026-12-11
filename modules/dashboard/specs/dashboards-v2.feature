@@ -2746,7 +2746,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     # The gate never runs the statement; the replay is the card's own run
     # Evidence: the gate's kept and dropped findings, quoted
 
-  @unit
+  @integration
   Scenario: AC213 Diagnostics: a card shows what the server limited as one (i) line
     Given a card whose run answered SHARE_WINDOW_LIMITED, SHARE_WINDOW_MISSING or GRANULARITY_COARSENED
     Then the card shows one (i) line holding the messages of those diagnostics

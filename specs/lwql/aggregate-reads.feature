@@ -123,6 +123,21 @@ Feature: LangWatchQL on an aggregate project reads its members inside their gran
     And a run where every project has a window, or that is given no windows, carries no such entry
 
   @unit
+  Scenario: A window for a project the caller cannot read does not stand in for a readable project's
+    Given ana reads projects A and B
+    And the member windows name only a project C outside them
+    When the statement runs
+    Then diagnostics holds one SHARE_WINDOW_MISSING entry that names no project and counts none
+
+  @unit
+  Scenario: A read given an empty list of member windows says so and reads nothing
+    Given ana reads projects A and B
+    And the member windows are an empty list
+    When the statement runs
+    Then diagnostics holds one SHARE_WINDOW_MISSING entry that names no project and counts none
+    And the statement admits no row of any project
+
+  @unit
   Scenario: A view with no time column reads only members shared for their whole history
     Given project B is shared from a point in time
     When ana runs a statement reading a view with no time column

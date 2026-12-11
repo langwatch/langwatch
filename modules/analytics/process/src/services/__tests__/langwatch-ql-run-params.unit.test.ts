@@ -612,6 +612,32 @@ describe("given member windows that leave a project the run reads without one", 
       expect(missingNotes(result.diagnostics)).toEqual([]);
     }
   });
+
+  /** @scenario "A window for a project the caller cannot read does not stand in for a readable project's" */
+  it("adds SHARE_WINDOW_MISSING when the only window names a project outside the caller's", async () => {
+    const { result } = await run({
+      sql: READS_NOTHING,
+      projects: TWO,
+      memberWindows: [{ projectId: "project-c", from: 0 }],
+    });
+
+    const found = missingNotes(result.diagnostics);
+    expect(found).toHaveLength(1);
+    expect(JSON.stringify(found)).not.toMatch(/project-|\d/);
+  });
+
+  /** @scenario "A read given an empty list of member windows says so and reads nothing" */
+  it("adds SHARE_WINDOW_MISSING and admits no row of any project for an empty window list", async () => {
+    const { result, request } = await run({
+      sql: READS_NOTHING,
+      projects: TWO,
+      memberWindows: [],
+    });
+
+    expect(missingNotes(result.diagnostics)).toHaveLength(1);
+    expect(request?.sql).not.toBe(READS_NOTHING);
+    expect(request?.sql).not.toMatch(/project-[ab]/);
+  });
 });
 
 describe("given a statement that compares TenantId with a project it may not read", () => {

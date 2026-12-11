@@ -93,8 +93,8 @@ export function sharedRowsDiagnostics(collapsesSharedRows: boolean): LangWatchQL
       code: "SHARED_ROWS_UNDER_LOWEST_PROJECT",
       message:
         "Rows shared by several of these projects, such as organization or team settings, " +
-        "are counted once under the lowest project id, so a TenantId filter or GROUP BY " +
-        "finds them there only.",
+        "are counted once, under the lowest project whose share window admits them, so a " +
+        "TenantId filter or GROUP BY finds them there only.",
     },
   ];
 }
