@@ -18,6 +18,9 @@ const VERIFIED_AMR_PROVIDERS = new Set(["auth0", "okta"]);
 
 type SsoAccountKey = Readonly<{ providerId: string; providerAccountId: string; issuer: string }>;
 
+/** The address the provider asserted for the account it admitted, in this request. */
+type SsoAssertion = Readonly<{ providerId: string; providerAccountId: string; email: string }>;
+
 type PendingToken = Readonly<{
   providerId: string;
   providerAccountId: string;
@@ -44,13 +47,17 @@ export class SessionCallbackEvidenceChannel {
     accepted: AcceptedCallbackAccount[];
     pendingToken: PendingToken | null;
     ssoAccountKey: SsoAccountKey | null;
+    ssoAssertion: SsoAssertion | null;
   }>();
 
   private constructor() {}
 
   /** Opens the per-request slot; outside one, nothing is recorded or found. */
   runWithScope<T>(run: () => Promise<T>): Promise<T> {
-    return this.scope.run({ accepted: [], pendingToken: null, ssoAccountKey: null }, run);
+    return this.scope.run(
+      { accepted: [], pendingToken: null, ssoAccountKey: null, ssoAssertion: null },
+      run,
+    );
   }
 
   /** The account the SSO plugin's resolveUser seam admitted, before it mints a session. */
@@ -58,10 +65,13 @@ export class SessionCallbackEvidenceChannel {
     providerId,
     providerAccountId,
     issuer,
+    email,
   }: {
     providerId: string;
     providerAccountId: string;
     issuer: string;
+    /** The address the provider asserted in this sign-in, the only one it may confirm. */
+    email: string;
   }): void {
     const slot = this.scope.getStore();
     if (!slot || !providerId || !providerAccountId) return;
@@ -69,6 +79,26 @@ export class SessionCallbackEvidenceChannel {
       { providerId, providerAccountId, assertedFactors: [], verifiedTokenClaims: false },
     ];
     slot.ssoAccountKey = issuer ? { providerId, providerAccountId, issuer } : null;
+    slot.ssoAssertion = email ? { providerId, providerAccountId, email } : null;
+  }
+
+  /** The address the provider asserted for this request's admitted account: one, or none. */
+  findSsoAssertedEmails({
+    providerId,
+    providerAccountId,
+  }: {
+    providerId: string;
+    providerAccountId: string;
+  }): string[] {
+    const assertion = this.scope.getStore()?.ssoAssertion;
+    if (
+      !assertion ||
+      assertion.providerId !== providerId ||
+      assertion.providerAccountId !== providerAccountId
+    ) {
+      return [];
+    }
+    return [assertion.email];
   }
 
   /** The issuer the SSO plugin verified for this request's account: one entry, or none. */

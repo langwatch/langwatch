@@ -18,6 +18,8 @@ on:
       - "cmd/chartheap/**"
       - "tools/charts3region/**"
       - "cmd/charts3region/**"
+      - "tools/chartsigningkey/**"
+      - "cmd/chartsigningkey/**"
       - "tools/chartnumbers/**"
       - "cmd/chartnumbers/**"
       - "tools/chartdeps/**"
@@ -63,6 +65,8 @@ on:
       - "cmd/chartheap/**"
       - "tools/charts3region/**"
       - "cmd/charts3region/**"
+      - "tools/chartsigningkey/**"
+      - "cmd/chartsigningkey/**"
       - "tools/chartnumbers/**"
       - "cmd/chartnumbers/**"
       - "tools/chartdeps/**"
@@ -370,6 +374,13 @@ jobs:
         if: "!cancelled()"
         working-directory: .
         run: go run ./cmd/charts3region
+
+      # Only the app and the workers sign private endpoint bindings (ADR-203); any other
+      # container holding the signing key could forge them.
+      - name: "assert the private endpoints signing key reaches the app and workers only"
+        if: "!cancelled()"
+        working-directory: .
+        run: go run ./cmd/chartsigningkey
 
       # In local-filesystem mode the app and the workers mount one ReadWriteOnce
       # PVC, and a helm upgrade rolls both Deployments at once. The pre-upgrade

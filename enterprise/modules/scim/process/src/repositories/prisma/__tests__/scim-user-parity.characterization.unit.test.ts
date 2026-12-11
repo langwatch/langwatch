@@ -163,9 +163,11 @@ describe("SCIM user parity", () => {
         },
       }),
     ).resolves.toMatchObject({ id: "user-1", userName: "alice@acme.com" });
+    // acme.com is a verified domain here, so the directory confirms the address (ADR-220 d6).
     expect(users.create).toHaveBeenCalledWith({
       name: "Alice Smith",
       email: "alice@acme.com",
+      addressConfirmed: true,
       actor: { type: "system", id: "system:scim" },
     });
     expect(repo.addMembership).toHaveBeenCalledWith({

@@ -52,6 +52,7 @@ describe("ScenarioProcessorService.handleSucceeded, cut at the call limit", () =
       cancellations: new SilentCancellations(),
       childProcesses: createApiFixture<ScenarioChildBootstrap>(),
       metrics: new SilentMetrics(),
+      batchStops: { isStopped: async () => false },
     });
   });
 
