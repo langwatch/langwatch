@@ -3,6 +3,7 @@ export type CodeStepId =
   | "agent:move-http-credentials-to-secrets"
   | "agent:backfill-versions"
   | "analytics:fill-lwql-project-keys"
+  | "analytics:reprovision-lwql-shared-row-views"
   | "analytics:fill-id-indexes"
   | "annotation:record-trace-annotations"
   | "authz:engine"

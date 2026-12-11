@@ -20,6 +20,20 @@ import { analyticsRest } from "./transport/analytics.rest.ts";
 import { analyticsTrpcTransport } from "./transport/analytics.trpc.ts";
 import { queryRest } from "./transport/query.rest.ts";
 
+/**
+ * The fan-out collapse moved from the view into the read (ADR-157); only a full converge rewrites
+ * a view. Blocking, so every install runs the upgrade, whose `langwatchql` reconciler converges.
+ */
+export const REPROVISION_LWQL_VIEWS_STEP = defineMigrationStep({
+  id: "analytics:reprovision-lwql-shared-row-views",
+  kind: "data",
+  mode: "blocking",
+  description:
+    "Re-provisions LangWatchQL's views, so team- and organization-level rows are kept once per read, not once per view.",
+  // Writes nothing: the run's LangWatchQL reconciler replaces the views (CREATE OR REPLACE).
+  run: ({ dryRun }) => Promise.resolve({ dryRun, replacedBy: "langwatchql reconciler" }),
+});
+
 export const analyticsProcessModule: PublishedProcessModule<
   "analytics",
   AnalyticsApi,
@@ -59,6 +73,7 @@ export const analyticsProcessModule: PublishedProcessModule<
       // Level-triggered: a rerun reads the map again and inserts only what is still missing.
       run: ({ dryRun }) => app.fillLwqlProjectKeys({ dryRun }),
     }),
+    REPROVISION_LWQL_VIEWS_STEP,
   ])
   .withIdIndexes(ANALYTICS_ID_INDEXES, {
     after: ["evaluation:fill-second-id-indexes"],

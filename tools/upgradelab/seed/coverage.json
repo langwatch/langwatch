@@ -17,6 +17,11 @@
       "cells": ["C1", "C2", "C3", "C4"],
       "note": "projects; not in plan 3.4, confirm the input"
     },
+    "analytics:reprovision-lwql-shared-row-views": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "writes nothing; the run's LangWatchQL reconciler replaces the views, so nothing to seed"
+    },
     "annotation:record-trace-annotations": {
       "status": "pending",
       "seed": "unplanned",

@@ -185,6 +185,9 @@ row once.
   the kept copy is one a window admits.
 - **The run says so.** A multi-project read of such a view carries the
   `SHARED_ROWS_UNDER_LOWEST_PROJECT` diagnostic.
+- **The release re-provisions the views.** Its blocking step
+  `analytics:reprovision-lwql-shared-row-views` makes every install run the
+  upgrade, whose LangWatchQL reconciler replaces the old collapsing bodies.
 
 - **Project filters see the lowest project only.** In a multi-project read, a
   `TenantId` filter or grouping finds such a row under the lowest project id

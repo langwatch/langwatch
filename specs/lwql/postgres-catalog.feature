@@ -305,6 +305,22 @@ Feature: Every catalogued Postgres model is queryable through LangWatchQL
       And the view's columns match the derived catalog's order
       And the reader role can still select from it
 
+    # ADR-157: views no longer collapse shared rows; only a full converge replaces a view body.
+    @unit
+    Scenario: The release that keeps shared rows once per read re-provisions the views on upgrade
+      Given the image's code step list
+      When a worker starts on an installation whose ledger lacks analytics:reprovision-lwql-shared-row-views
+      Then the worker is behind on that blocking step and runs the upgrade
+      And the run ends with the LangWatchQL provisioning reconciler
+      And the step itself writes nothing, on every run
+
+    @integration
+    Scenario: An install upgraded from views that collapsed shared rows reads the new view bodies
+      Given an installation whose gateway_budgets view still ends in ORDER BY its key LIMIT 1 BY its key
+      When the upgrade's LangWatchQL provisioning runs, and runs a second time
+      Then gateway_budgets and every other PostgreSQL-backed view hold no LIMIT 1 BY
+      And the second run succeeds and leaves every view body as the first left it
+
   Rule: A read of a Postgres view takes no table modifier
 
     # The view's PostgreSQL engine table refuses FINAL with ILLEGAL_FINAL, and the
