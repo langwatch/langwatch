@@ -104,7 +104,7 @@ The hook arguments:
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run: text, numbers, booleans, and JSON objects and lists, with the same values the agent and the scenario read. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
 <Note>
-  JSON object and list values reach `params` from the SDK release after TypeScript 3.1.0 and Python 2.2.0. Earlier releases read test data from `run.fixtures`, which LangWatch no longer sends, and the TypeScript SDK up to 3.1.0 drops object values from `params`. Upgrade the SDK before you move a hook's test data into parameters.
+  **Upgrading from an older SDK:** a hook that reads `run.fixtures` gets nothing now. Read the test data from `params`, which carries JSON object and list values from the SDK release after TypeScript 3.1.0 and Python 2.2.0. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade the SDK first.
 </Note>
 
 Pass what a turn needs from setup through the state: setup returns the created records, and the agent reads their ids from `state`, as in the example.
