@@ -3,7 +3,7 @@
  * The daily TriggerSent prune as the automations pipeline registers it, over the memory twins.
  * Spec: modules/automation/specs/trigger-sent-retention.feature.
  */
-import { buildIntentAccessor, InMemoryProcessStore } from "@langwatch/eventing";
+import { buildIntentAccessor } from "@langwatch/eventing";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -14,6 +14,7 @@ import { TriggerSentRetentionRepository } from "../../repositories/trigger-sent-
 import { pruneTriggerSent } from "../trigger-sent-retention.intent.ts";
 import {
   TRIGGER_SENT_PRUNE_BATCH_SIZE,
+  TRIGGER_SENT_PRUNE_DEADLINE_MS,
   TRIGGER_SENT_PRUNE_INTENT,
   TRIGGER_SENT_PRUNE_INTERVAL_MS,
   TRIGGER_SENT_PRUNE_MAX_ROWS_PER_RUN,
@@ -81,59 +82,45 @@ function remaining(memory: MemoryAutomationStore): string[] {
   ].toSorted();
 }
 
-/** A delivered prune row of the given age in the process store, as an earlier run leaves it. */
-async function dispatchedPruneRow(store: InMemoryProcessStore, dispatchedAt: number) {
-  await store.appendIntents({
-    ref: GLOBAL_REF,
-    tenantId: "__global__",
-    sourceEventId: null,
-    messages: [
-      {
-        messageKey: `prune:${dispatchedAt}`,
-        intentType: TRIGGER_SENT_PRUNE_INTENT,
-        payload: { scheduledFor: dispatchedAt },
-        traceCarrier: {},
-      },
-    ],
-    now: dispatchedAt,
-  });
-  const [leased] = await store.leaseDueMessages({
-    now: dispatchedAt,
-    limit: 1,
-    leaseDurationMs: 1_000,
-    processNames: [TRIGGER_SENT_RETENTION_PROCESS_NAME],
-  });
-  await store.markDispatched({
-    identity: leased!,
-    leaseToken: leased!.leaseToken,
-    now: dispatchedAt,
-  });
-}
-
 /** A table with more expired rows than any run reaches: every batch comes back full. */
 class EndlessExpiredRows extends TriggerSentRetentionRepository {
   readonly limits: number[] = [];
 
+  constructor(private readonly onDelete: () => void = () => {}) {
+    super();
+  }
+
   async deleteExpiredBatch({ limit }: { limit: number }): Promise<number> {
+    this.onDelete();
     this.limits.push(limit);
     return limit;
+  }
+}
+
+/** A table holding a fixed number of expired rows, each delete taking what is left. */
+class FiniteExpiredRows extends TriggerSentRetentionRepository {
+  constructor(public left: number) {
+    super();
+  }
+
+  async deleteExpiredBatch({ limit }: { limit: number }): Promise<number> {
+    const deleted = Math.min(limit, this.left);
+    this.left -= deleted;
+    return deleted;
   }
 }
 
 /** Wakes the registered process manager and runs the intent it emits, as the outbox would. */
 async function wakeAndRun({
   memory,
-  processStore,
   triggerSentRetention = MemoryTriggerSentRetentionRepository.create(memory),
 }: {
   memory: MemoryAutomationStore;
-  processStore: InMemoryProcessStore;
   triggerSentRetention?: TriggerSentRetentionRepository;
 }) {
   const definition = automationProcessDefinition({
     name: TRIGGER_SENT_RETENTION_PROCESS_NAME,
     triggerSentRetention,
-    retention: processStore,
   });
   const wake = definition.config.onWake!(
     { lastPruneAt: null },
@@ -176,7 +163,6 @@ describe("the TriggerSent retention process manager", () => {
 
       const wake = await wakeAndRun({
         memory: MemoryAutomationStore.create(),
-        processStore: InMemoryProcessStore.createForTesting(),
       });
 
       expect(wake).toEqual({
@@ -194,11 +180,8 @@ describe("the TriggerSent retention process manager", () => {
 
   describe("given more expired rows than one run may delete", () => {
     /** @scenario "The trigger-sent prune deletes in bounded batches up to a cap per run" */
-    it("deletes up to the cap in batches, keeps the rest for the next run and prunes its outbox", async () => {
+    it("deletes up to the cap in batches and keeps the rest for the next run", async () => {
       const memory = seededStore();
-      const processStore = InMemoryProcessStore.createForTesting();
-      await dispatchedPruneRow(processStore, WAKE_AT - 8 * DAY_MS);
-      await dispatchedPruneRow(processStore, WAKE_AT - DAY_MS);
       const repository = MemoryTriggerSentRetentionRepository.create(memory);
       const limits: number[] = [];
       const counting = {
@@ -207,25 +190,19 @@ describe("the TriggerSent retention process manager", () => {
           return repository.deleteExpiredBatch(input);
         },
       };
-
-      await pruneTriggerSent({
+      const run = pruneTriggerSent({
         triggerSent: counting,
-        retention: processStore,
         batchSize: 2,
         maxRowsPerRun: 3,
-      })({ scheduledFor: WAKE_AT });
+        sleep: async () => {},
+      });
+
+      await run({ scheduledFor: WAKE_AT });
 
       expect(limits).toEqual([2, 1]);
       expect(remaining(memory)).toHaveLength(RETAINED.length + 2);
-      const kept = await processStore.findMessagesByRef({ ref: GLOBAL_REF });
-      expect(kept.map(({ messageKey }) => messageKey)).toEqual([`prune:${WAKE_AT - DAY_MS}`]);
 
-      await pruneTriggerSent({
-        triggerSent: counting,
-        retention: processStore,
-        batchSize: 2,
-        maxRowsPerRun: 3,
-      })({ scheduledFor: WAKE_AT });
+      await run({ scheduledFor: WAKE_AT });
 
       expect(remaining(memory)).toEqual(RETAINED);
     });
@@ -233,20 +210,48 @@ describe("the TriggerSent retention process manager", () => {
 
   describe("given a table with more expired rows than the registered cap", () => {
     /** @scenario "The trigger-sent prune deletes in bounded batches up to a cap per run" */
-    it("asks five thousand rows a statement and two hundred thousand in all", async () => {
+    it("asks five thousand rows a statement and one million in all", async () => {
       const table = new EndlessExpiredRows();
 
-      await wakeAndRun({
-        memory: MemoryAutomationStore.create(),
-        processStore: InMemoryProcessStore.createForTesting(),
-        triggerSentRetention: table,
+      await pruneTriggerSent({ triggerSent: table, sleep: async () => {} })({
+        scheduledFor: WAKE_AT,
       });
 
       expect(TRIGGER_SENT_PRUNE_BATCH_SIZE).toBe(5_000);
-      expect(TRIGGER_SENT_PRUNE_MAX_ROWS_PER_RUN).toBe(200_000);
-      expect(table.limits[0]).toBe(5_000);
+      expect(TRIGGER_SENT_PRUNE_MAX_ROWS_PER_RUN).toBe(1_000_000);
       expect(Math.max(...table.limits)).toBe(5_000);
-      expect(table.limits.reduce((sum, limit) => sum + limit, 0)).toBe(200_000);
+      expect(table.limits.reduce((sum, limit) => sum + limit, 0)).toBe(1_000_000);
+    });
+  });
+
+  describe("given a backlog of 1,600,000 expired rows", () => {
+    /** @scenario "A backlog of one and a half million expired rows drains within two daily runs" */
+    it("drains it within two daily runs at the registered batch size and cap", async () => {
+      const table = new FiniteExpiredRows(1_600_000);
+      const run = pruneTriggerSent({ triggerSent: table, sleep: async () => {} });
+
+      await run({ scheduledFor: WAKE_AT });
+      expect(table.left).toBe(600_000);
+
+      await run({ scheduledFor: WAKE_AT + DAY_MS });
+      expect(table.left).toBe(0);
+    });
+  });
+
+  describe("given every delete statement is slow", () => {
+    /** @scenario "The trigger-sent prune stops at its wall-clock budget" */
+    it("stops issuing deletes once the ten minute budget is spent", async () => {
+      let clock = 0;
+      const table = new EndlessExpiredRows(() => {
+        clock += 4 * 60 * 1000;
+      });
+
+      await pruneTriggerSent({ triggerSent: table, now: () => clock, sleep: async () => {} })({
+        scheduledFor: WAKE_AT,
+      });
+
+      expect(TRIGGER_SENT_PRUNE_DEADLINE_MS).toBe(10 * 60 * 1000);
+      expect(table.limits).toHaveLength(3);
     });
   });
 
@@ -279,7 +284,7 @@ describe("the TriggerSent retention process manager", () => {
         });
       }
 
-      await wakeAndRun({ memory, processStore: InMemoryProcessStore.createForTesting() });
+      await wakeAndRun({ memory });
 
       expect(remaining(memory)).toEqual([
         "claimed-open",
@@ -316,7 +321,7 @@ describe("the TriggerSent retention process manager", () => {
         });
       }
 
-      await wakeAndRun({ memory, processStore: InMemoryProcessStore.createForTesting() });
+      await wakeAndRun({ memory });
 
       expect(remaining(memory)).toEqual(["fire-quiet-latest", "quiet-latest"]);
     });
@@ -325,7 +330,7 @@ describe("the TriggerSent retention process manager", () => {
     it("prunes a report fire past retention and keeps a recent one", async () => {
       const memory = seededStore();
 
-      await wakeAndRun({ memory, processStore: InMemoryProcessStore.createForTesting() });
+      await wakeAndRun({ memory });
 
       expect(remaining(memory)).not.toContain("fire-report-old");
       expect(remaining(memory)).toContain("fire-report-recent");
@@ -335,7 +340,7 @@ describe("the TriggerSent retention process manager", () => {
     it("deletes the expired fires, claims and resolved incidents, never an open incident", async () => {
       const memory = seededStore();
 
-      await wakeAndRun({ memory, processStore: InMemoryProcessStore.createForTesting() });
+      await wakeAndRun({ memory });
 
       expect(remaining(memory)).toEqual(RETAINED);
     });

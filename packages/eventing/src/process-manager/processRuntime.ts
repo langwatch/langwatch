@@ -522,26 +522,38 @@ export class ProcessRuntime {
     if (registered.definition.config.schedule) this.armSchedule({ registered });
   }
 
-  /** Arms once per runtime: a resume restarts the outbox, not the schedule. */
+  /**
+   * Arms once per runtime: a resume restarts the outbox, not the schedule. A wake already armed
+   * within one interval is left alone, so a boot never supersedes or postpones it.
+   */
   private armSchedule({ registered }: { registered: RegisteredProcessManager }): void {
-    const processName = registered.definition.config.name;
+    const config = registered.definition.config;
+    const processName = config.name;
     if (this.armedSchedules.has(processName)) return;
     this.armedSchedules.add(processName);
     const instant = nowInstant();
     const now = instant.epochMilliseconds;
     const day = instant.toString({ fractionalSecondDigits: 3 }).slice(0, 10);
-    void registered.manager
-      .handleEvent({
-        envelope: {
-          eventId: `schedule-arm:${day}`,
-          eventType: SCHEDULE_ARM_EVENT_TYPE,
-          occurredAt: now,
-          tenantId: SCHEDULED_SINGLETON_PROJECT_ID,
-          projectId: SCHEDULED_SINGLETON_PROJECT_ID,
-          processKey: processName,
-          payload: {},
-        },
-        now,
+    const everyMs = config.schedule?.everyMs ?? 0;
+    void this.store
+      .findByRef({
+        ref: { processName, projectId: SCHEDULED_SINGLETON_PROJECT_ID, processKey: processName },
+      })
+      .then((existing) => {
+        const armed = existing?.nextWakeAt;
+        if (armed !== null && armed !== undefined && armed <= now + everyMs) return;
+        return registered.manager.handleEvent({
+          envelope: {
+            eventId: `schedule-arm:${day}`,
+            eventType: SCHEDULE_ARM_EVENT_TYPE,
+            occurredAt: now,
+            tenantId: SCHEDULED_SINGLETON_PROJECT_ID,
+            projectId: SCHEDULED_SINGLETON_PROJECT_ID,
+            processKey: processName,
+            payload: {},
+          },
+          now,
+        });
       })
       .catch((error: unknown) => {
         this.logger.error(
