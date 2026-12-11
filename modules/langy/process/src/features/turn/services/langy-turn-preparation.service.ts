@@ -1,11 +1,15 @@
 import {
   type LangyAttachmentRef,
   LANGY_CONVERSATION_STATUS,
+  LANGY_CONVERSATION_VISIBILITY,
   LangyAgentUnavailableError,
+  LangyConversationNotFoundError,
   LangyModelNotAllowedError,
   LangyTurnInProgressError,
+  type LangyConversationVisibility,
   type LangyCredentials,
   type LangyMessageRow,
+  type LangyWorkerKeyRole,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import { trace } from "@opentelemetry/api";
@@ -83,6 +87,8 @@ export class LangyTurnPreparationService {
     turnContext: object;
     /** Keeps the unattended ceiling: an allowlisted key, no GitHub token, no UI action. */
     readOnly: boolean;
+    /** The key the turn runs on, decided once per turn (ADR-232 decision 8). */
+    keyRole: LangyWorkerKeyRole;
     unattended?: Pick<
       NonNullable<StartConversationTurnInput["unattended"]>,
       "title" | "heldKeyMinRemainingMs"
@@ -94,7 +100,7 @@ export class LangyTurnPreparationService {
     handoffStore: LangyTurnServiceDependencies["handoffStore"];
     credentials: LangyCredentials;
     turnModel: string;
-    conversation: { id: string; isNew: boolean };
+    conversation: { id: string; isNew: boolean; visibility?: LangyConversationVisibility };
     /** What a new conversation records about its scope; absent, it records nothing new. */
     newConversationScope?: LangyNewConversationScope;
     /** The turn's one team answer (ADR-232): every read and the team key's mint use it. */
@@ -196,6 +202,7 @@ export class LangyTurnPreparationService {
       ReturnType<LangyTurnPreparationService["readPreparation"]>
     >,
   ): string {
+    this.refuseTeamConversationGone(args, currentResult);
     if (runTokenResult.status === "rejected" || !runTokenResult.value) {
       logger.error(
         {
@@ -242,6 +249,19 @@ export class LangyTurnPreparationService {
     }
 
     return runTokenResult.value;
+  }
+
+  /**
+   * Repeats, after the claim, the refusal the turn made before it: a team conversation that reads
+   * as gone, or cannot be read, takes nothing, not even as a private turn (ADR-232).
+   */
+  private refuseTeamConversationGone(
+    args: PrepareArgs,
+    current: Awaited<ReturnType<LangyTurnPreparationService["readPreparation"]>>[0],
+  ): void {
+    if (args.conversation.visibility !== LANGY_CONVERSATION_VISIBILITY.TEAM) return;
+    if (current.status === "rejected") throw current.reason;
+    if (!current.value) throw new LangyConversationNotFoundError(args.conversation.id);
   }
 
   private buildPreparedTurn(

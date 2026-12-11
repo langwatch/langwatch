@@ -275,7 +275,8 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
   });
 
   describe("when a team member sends a message in a private conversation", () => {
-    /** @scenario "A private turn runs on the person's own access" */
+    // Today's rule, ADR-047's one-project key. Not bound: no scenario states it, and decision 13
+    // ("A private turn runs on the person's own access") waits for sign-off.
     it("runs on the person's own session key and never asks for the team key", async () => {
       const fixture = keyFixture({ visibility: "private" });
       fixture.probe.mockResolvedValue(false);

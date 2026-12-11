@@ -226,7 +226,14 @@ Feature: Team and private Langy conversations
     Scenario: A membership check that fails refuses instead of answering
       Given a team conversation in the project
       When asking a person's membership fails
-      Then reading, listing and writing in team conversations is refused for them
+      Then reading and writing in team conversations is refused for them
+
+    @unit
+    Scenario: An authz outage still lists a person's private conversations
+      Given a person with a private conversation and a team conversation in the project
+      When asking their membership fails while they list their conversations
+      Then their private conversation is listed
+      And no team conversation is listed
 
     @unit
     Scenario: An authz outage still starts a new private conversation
@@ -249,9 +256,16 @@ Feature: Team and private Langy conversations
     @unit
     Scenario: A team turn whose conversation can no longer be read is refused
       Given a team member sends a message in a team conversation
-      When the conversation can no longer be read before the turn starts
+      When the conversation can no longer be read before or after the turn takes it
       Then the message is refused
       And nothing lands in the team conversation, not even as a private turn
+
+    @unit
+    Scenario: A resent message never lands in a conversation its turn did not decide for
+      Given a message whose first send stopped before it was accepted
+      When it is sent again from another conversation, or from none
+      Then it is refused if its first send's conversation exists
+      And a team conversation is never written without the sender's membership asked for it
 
     @unit
     Scenario: Live updates of a team conversation reach team members only
@@ -373,7 +387,7 @@ Feature: Team and private Langy conversations
 
     # Proposed in ADR-232, decision 13 (every private chat): waits for the product owner's
     # sign-off. Until then, a private turn outside a dashboard keeps ADR-047's one-project key.
-    @unit @pending-signoff
+    @unit @unimplemented @pending-signoff
     Scenario: A private turn runs on the person's own access
       When a team member sends a message in a private conversation
       Then the turn runs with every permission that person holds

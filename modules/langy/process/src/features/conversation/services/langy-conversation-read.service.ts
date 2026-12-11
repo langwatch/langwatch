@@ -396,7 +396,7 @@ export class LangyConversationReadService {
     userId: string;
     limit?: number;
   }): Promise<ConversationListItem[]> {
-    const team = await this.askTeam({ projectId, userId });
+    const team = await this.teamView.listTeam({ projectId, userId });
     const rows = await this.deps.repository.findAllForUser({
       projectId,
       userId,
@@ -426,7 +426,7 @@ export class LangyConversationReadService {
     query?: string;
   }): Promise<ConversationListPage> {
     const normalizedQuery = query?.trim() || undefined;
-    const team = await this.askTeam({ projectId, userId });
+    const team = await this.teamView.listTeam({ projectId, userId });
     const rows = await this.deps.repository.findAllForUser({
       projectId,
       userId,
