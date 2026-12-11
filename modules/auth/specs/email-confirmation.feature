@@ -52,6 +52,14 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then the account's address is confirmed
       And user's fact outbox holds exactly one email verified fact for the account
 
+    # The row may say confirmed while user never recorded the fact, so the reset still asks user.
+    @integration
+    Scenario: A password reset of an account already confirmed records the email verified fact
+      Given an account whose address is confirmed
+      When the person completes a password reset from the link mailed to that address
+      Then the reset succeeds
+      And user's fact outbox holds exactly one email verified fact for the account
+
     # EC-22. The password is already replaced when the adoption runs, so a failure cannot be undone:
     # the reset answers an error, nothing is confirmed, and the person asks for a new link.
     @integration
@@ -89,6 +97,22 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       And identity's projection marks the address confirmed before user is asked to confirm it
       When the person signs in through the connection for the first time
       Then the account's address is confirmed
+      And user's fact outbox holds exactly one email verified fact for the account
+
+    # Better Auth marks the row confirmed itself when a linked provider asserts the address.
+    @unit
+    Scenario: An SSO arrival at an account the sign-in library already confirmed records the email verified fact
+      Given an account on a domain the connection's organization has verified, linked to the connection
+      And the sign-in library marked its address confirmed before user was asked to confirm it
+      When the person arrives through the connection
+      Then the arrival is admitted
+      And user's fact outbox holds exactly one email verified fact for the account
+
+    @unit
+    Scenario: An SSO link to an account already confirmed records the email verified fact
+      Given an account on a domain the connection's organization has verified, its address confirmed
+      When the connection's sign-in resolves to that account and links it
+      Then the sign-in links it
       And user's fact outbox holds exactly one email verified fact for the account
 
     # EC-06

@@ -430,7 +430,23 @@ describe("an account whose address is already confirmed", () => {
         passkeys: 1,
         strangersSession: false,
       });
-      expect(account.asked).toEqual(["revokeAllBrowserSessions", "adoptByPasswordReset"]);
+      expect(account.asked).toEqual([
+        "revokeAllBrowserSessions",
+        "adoptByPasswordReset",
+        "markEmailConfirmed",
+      ]);
+    });
+
+    /** @scenario "A password reset of an account already confirmed records the email verified fact" */
+    it("succeeds and records exactly one email verified fact", async () => {
+      const account = await holder({ addressConfirmed: true });
+
+      const reset = await account.completeReset();
+
+      expect({
+        status: (reset as Response).status,
+        facts: await account.emailVerifiedFactKeys(),
+      }).toEqual({ status: 200, facts: [`${account.userId}:email_verified`] });
     });
   });
 });
