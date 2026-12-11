@@ -44,7 +44,7 @@ export function strictestLangWatchQLProtections(
   };
 }
 
-/** Whether `other` reads as `reader`. */
+/** Whether `other` reads as `reader`: the same kind, user and, for an API key, the same key. */
 function sameAs({
   other,
   reader,
@@ -52,7 +52,12 @@ function sameAs({
   other: LangWatchQLProtections;
   reader: LangWatchQLReader;
 }): boolean {
-  return JSON.stringify(other.reader) === JSON.stringify(reader);
+  const them = other.reader;
+  if (them === undefined || them.kind !== reader.kind || them.userId !== reader.userId) {
+    return false;
+  }
+  if (them.kind === "member") return true;
+  return reader.kind === "apiKey" && them.apiKeyId === reader.apiKeyId;
 }
 
 const TRACE_ID_COLUMN = "TraceId";
@@ -476,7 +481,40 @@ export function scopeLangWatchQL({
       ...postgresReferences({ references, views, database }),
     ],
   });
+  assertNoShadowedColumn({ statements: parsed.statements, rewrites });
   return withNarrowedReferences({ sql, rewrites });
+}
+
+const QUOTED_TEXT = /'(?:[^'\\]|\\.)*'/g;
+const WORD = /[a-z_][a-z0-9_]*/g;
+
+/**
+ * Refuses a `WITH` expression named like a word a narrowing predicate reads: ClickHouse carries
+ * such a name into every subquery, where it would stand in for the column the predicate checks.
+ * @throws {LangWatchQLShadowedViewError} naming the expressions refused.
+ */
+function assertNoShadowedColumn({
+  statements,
+  rewrites,
+}: {
+  statements: readonly SqlAstNode[];
+  rewrites: readonly { predicate: string }[];
+}): void {
+  if (rewrites.length === 0) return;
+  const words = new Set(
+    rewrites.flatMap(({ predicate }) =>
+      [...predicate.replace(QUOTED_TEXT, "").toLowerCase().matchAll(WORD)].map(([word]) => word),
+    ),
+  );
+  const shadowing = collectNodes(statements, "SelectQuery", [])
+    .flatMap(({ with: items }): unknown[] => (Array.isArray(items) ? items : []))
+    .flatMap((item) => {
+      if (typeof item !== "object" || item === null) return [];
+      const { type, alias } = item as SqlAstNode;
+      return type !== "WithElement" && typeof alias === "string" ? [alias.toLowerCase()] : [];
+    })
+    .filter((alias) => words.has(alias));
+  if (shadowing.length > 0) throw new LangWatchQLShadowedViewError({ names: shadowing });
 }
 
 /** Whether references to a view are narrowed, and by which predicate. */

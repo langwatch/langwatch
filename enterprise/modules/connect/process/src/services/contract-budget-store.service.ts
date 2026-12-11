@@ -71,6 +71,7 @@ export class ContractBudgetStoreService implements ContractBudgetStore {
       // The managed key that reaches it is created on the install's first call.
       allowUnreachable: true,
       actorUserId: operatorId,
+      reader: SYSTEM_READER,
     });
   }
 

@@ -62,8 +62,8 @@ const allOf = (...predicates: readonly string[]) =>
 
 /**
  * The key `keyColumn` names is someone's own: it has a principal, was minted for one, or has
- * neither and its creator's account is gone. A machine creator (`svc_<projectId>`) never is.
- * A view has no caller, so this holds for everyone (specs/lwql/postgres-catalog.feature).
+ * neither and its creator's account is gone. A machine creator never is: `svc_<projectId>`, or
+ * `system:<name>`, as gateway's rule reads it. A view has no caller, so this holds for everyone.
  */
 const isPersonalKey = (keyColumn: string) =>
   `EXISTS (\n` +
@@ -72,11 +72,18 @@ const isPersonalKey = (keyColumn: string) =>
   `    AND (\n` +
   `      "vk"."principalUserId" IS NOT NULL\n` +
   `      OR "vk"."mintedAsPersonal"\n` +
-  `      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (\n` +
+  `      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'\n` +
+  `        AND NOT EXISTS (\n` +
   `        SELECT 1 FROM {{schema}}."User" AS "u" WHERE "u"."id" = "vk"."createdById"\n` +
   `      ))\n` +
   `    )\n` +
   `)`;
+
+/** What each gateway view's note adds: its filter is the same for every reader, unlike spend's. */
+const EVERY_READER_NOTE =
+  " This holds for every reader, holders of virtualKeys:viewOtherPersonal included; the" +
+  " ClickHouse spend datasets gateway_request_spend, gateway_budget_ledger and" +
+  " gateway_budget_totals apply visibility per reader instead.";
 
 /** One member's budget. */
 const MEMBER_SCOPES = `('PRINCIPAL')`;
@@ -109,12 +116,14 @@ export const VISIBILITY_POSTGRES_OVERRIDES: Record<string, PostgresDatasetOverri
   GatewayBudget: {
     rowFilter: `NOT (${isPersonalBudget(`"m"`)})`,
     rowFilterNote:
-      " Budgets scoped to one member or to a personal key, or capping each end user of a personal key, are not queryable.",
+      " Budgets scoped to one member or to a personal key, or capping each end user of a personal key, are not queryable." +
+      EVERY_READER_NOTE,
   },
   GatewayBudgetBucketBoundary: {
     rowFilter: notOnBudgetWhere(`(${isPersonalBudget(`"b"`)})`),
     rowFilterNote:
-      " Boundaries of a budget that gateway_budgets leaves out are not queryable either.",
+      " Boundaries of a budget that gateway_budgets leaves out are not queryable either." +
+      EVERY_READER_NOTE,
   },
   GatewayBudgetLedger: {
     rowFilter: allOf(
@@ -122,11 +131,12 @@ export const VISIBILITY_POSTGRES_OVERRIDES: Record<string, PostgresDatasetOverri
       notOnBudgetWhere(`"b"."scopeType" IN ${MEMBER_SCOPES}`),
     ),
     rowFilterNote:
-      " Spend through a personal key, or against a budget scoped to one member, is not queryable.",
+      " Spend through a personal key, or against a budget scoped to one member, is not queryable." +
+      EVERY_READER_NOTE,
   },
   GatewayRealtimeSession: {
     rowFilter: `NOT ${isPersonalKey(`"m"."virtualKeyId"`)}`,
-    rowFilterNote: " Sessions through a personal key are not queryable.",
+    rowFilterNote: " Sessions through a personal key are not queryable." + EVERY_READER_NOTE,
   },
   GatewayChangeEvent: {
     rowFilter: allOf(
@@ -134,7 +144,8 @@ export const VISIBILITY_POSTGRES_OVERRIDES: Record<string, PostgresDatasetOverri
       notOnBudgetWhere(`(${isPersonalBudget(`"b"`)})`),
     ),
     rowFilterNote:
-      " Changes to a personal key, or to a budget that gateway_budgets leaves out, are not queryable.",
+      " Changes to a personal key, or to a budget that gateway_budgets leaves out, are not queryable." +
+      EVERY_READER_NOTE,
   },
   Dashboard: {
     rowFilter: allOf(BOARD_NOT_ONLY_ME, NOT_A_BOARD_COPY),

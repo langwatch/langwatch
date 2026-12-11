@@ -119,8 +119,6 @@ function mount(
       projectId: PROJECT_ID,
       requestedBy: { apiKeyId: null, userId: null },
     }),
-    assertBudgetOpensFor: async () => undefined,
-    assertBudgetScopeOpensFor: async () => undefined,
     ...overrides,
   });
   const door = ({ request }: { request: Request }) => {

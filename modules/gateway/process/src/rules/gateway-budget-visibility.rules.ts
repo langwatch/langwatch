@@ -1,5 +1,5 @@
 /**
- * Pure steps of opening budgets for one reader (gateway-budget-ledger-visibility.service.ts):
+ * Pure steps of opening budgets for one reader (gateway-budget-visibility.service.ts):
  * whose a key or budget is, joining the pages a list reads past hidden budgets, and trimming what
  * a ledger row shows.
  */

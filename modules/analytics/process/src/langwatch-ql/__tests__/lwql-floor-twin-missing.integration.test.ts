@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
@@ -99,6 +100,7 @@ describe("given a dated trace_metrics widget read through the shipped executor",
     if (!SPEND) throw new Error("no spend/main stock query");
     const executor = new RecordingExecutor(shipped);
     const service = LangWatchQLService.create({
+      personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
       runTelemetry: TEST_RUN_TELEMETRY,
       placement: ADMIT_EVERY_PLACEMENT,
       executor,

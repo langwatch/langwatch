@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIT_EVERY_PLACEMENT,
   EVERY_CATALOGUE_PERMISSION,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { LangWatchQLPostgresViewsService } from "../../features/provisioning/services/langwatch-ql-postgres-views.service.ts";
@@ -78,15 +79,16 @@ function personalUsageKeys({ tenant }: { tenant: string }) {
     minted: `${tenant}-vk-minted`,
     orphaned: `${tenant}-vk-orphaned`,
     machine: `${tenant}-vk-machine`,
+    system: `${tenant}-vk-system`,
   };
 }
 
-/** Personal, minted, orphaned and machine keys, budgets of every scope, and spend on them. */
+/** Personal, minted, orphaned, machine and system keys, budgets of every scope, and their spend. */
 function personalUsageSeed({ tenant }: { tenant: string }): string[] {
   const org = `${tenant}-org`;
   const user = `${tenant}-user`;
   const sharedBudgetId = `${tenant}-GatewayBudget-1`;
-  const { personal, minted, orphaned, machine } = personalUsageKeys({ tenant });
+  const { personal, minted, orphaned, machine, system } = personalUsageKeys({ tenant });
   const key = (id: string, principal: string, mintedAsPersonal: boolean, creator: string) =>
     `('${id}', '${org}', '${id}', 'hash-${id}', 'vk-${id}', ${principal}, ` +
     `${mintedAsPersonal}, '${creator}')`;
@@ -106,6 +108,7 @@ function personalUsageSeed({ tenant }: { tenant: string }): string[] {
         key(minted, "NULL", true, user),
         key(orphaned, "NULL", false, `${tenant}-erased-user`),
         key(machine, "NULL", false, `svc_${tenant}`),
+        key(system, "NULL", false, "system:connect-license"),
       ].join(", "),
     `INSERT INTO "GatewayBudget" ("id", "organizationId", "scopeType", "scopeId", "name", ` +
       `"window", "limitUsd", "resetsAt", "createdById") VALUES ` +
@@ -117,6 +120,7 @@ function personalUsageSeed({ tenant }: { tenant: string }): string[] {
         budget("personal-key", "VIRTUAL_KEY", personal),
         budget("orphaned-key", "VIRTUAL_KEY", orphaned),
         budget("machine-key", "VIRTUAL_KEY", machine),
+        budget("system-key", "VIRTUAL_KEY", system),
       ].join(", "),
     `INSERT INTO "GatewayBudgetLedger" ("id", "budgetId", "virtualKeyId", ` +
       `"gatewayRequestId", "amountUsd", "model") VALUES ` +
@@ -125,6 +129,7 @@ function personalUsageSeed({ tenant }: { tenant: string }): string[] {
         debit("minted", sharedBudgetId, minted),
         debit("orphaned", sharedBudgetId, orphaned),
         debit("machine", sharedBudgetId, machine),
+        debit("system", sharedBudgetId, system),
         debit("on-principal", `${tenant}-bdg-principal`, `${tenant}-vk`),
         debit("on-attributed", `${tenant}-bdg-attributed`, `${tenant}-vk`),
       ].join(", "),
@@ -1029,17 +1034,19 @@ describe("given the PostgreSQL-resident catalog mapped into ClickHouse through t
     }, 60_000);
 
     /** @scenario "A key with no owner whose creator's account is gone counts as personal, unless a machine created it" */
-    it("drops a key whose creator's account is gone and keeps a machine-created key", async () => {
+    it("drops a key whose creator's account is gone and keeps svc_ and system: keys", async () => {
       expect(await idsIn("gateway_budget_ledgers", "GatewayBudgetLedgerId")).toEqual([
         `${tenant()}-GatewayBudgetLedger-1`,
         `${tenant()}-led-machine`,
         `${tenant()}-led-on-attributed`,
+        `${tenant()}-led-system`,
       ]);
       expect(await idsIn("gateway_budgets", "GatewayBudgetId")).toEqual([
         sharedBudgetId(),
         `${tenant()}-bdg-attributed`,
         `${tenant()}-bdg-machine-key`,
         `${tenant()}-bdg-shared-key`,
+        `${tenant()}-bdg-system-key`,
       ]);
     }, 60_000);
   });
@@ -1324,6 +1331,7 @@ describe("given an organization with three projects, two of them readable siblin
 
     beforeAll(async () => {
       service = LangWatchQLService.create({
+        personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
         runTelemetry: TEST_RUN_TELEMETRY,
         placement: ADMIT_EVERY_PLACEMENT,
         executor: ClickHouseLangWatchQLExecutorRepository.create({

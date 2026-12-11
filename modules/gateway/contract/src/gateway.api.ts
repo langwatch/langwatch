@@ -18,7 +18,6 @@ import type {
   GatewayBudgetDetail,
   GatewayBudgetReader,
   GatewayHiddenPersonalUsage,
-  GatewayBudgetScope,
   GatewayBudgetWriteAs,
   GatewayBudgetListWithHealth,
   GatewayBudgetPageWithHealth,
@@ -777,9 +776,9 @@ export interface GatewayApi extends GatewayInternalProtocol {
     reader: GatewayBudgetReader;
   }): Promise<GatewayBudgetListWithHealth>;
   /**
-   * What analytics leaves out of the organization's spend for `reader`: each key personal to
-   * someone else (marked, or unmarked with its creator gone), and each budget `reader` could not
-   * open or on such a key. None for `virtualKeys:viewOtherPersonal` there; a failed lookup throws.
+   * What analytics leaves out of the organization's spend for `reader`: others' personal keys,
+   * budgets `reader` could not open or on such keys, and other members holding a key (GROUP
+   * buckets). None for the permission there or the system; a failed lookup throws.
    */
   getHiddenPersonalUsage(input: {
     organizationId: string;
@@ -792,34 +791,23 @@ export interface GatewayApi extends GatewayInternalProtocol {
     organizationId: string | null,
   ): Promise<Map<string, GatewayBudgetScopeTarget>>;
   /**
-   * The budget's detail as `actorUserId` may see it: opened as `assertBudgetOpensFor` does,
-   * with personal-key ledger rows under the same rule. Throws the handled 404 otherwise.
+   * The detail as `reader` may see it: a budget on one member, or on or over a personal key, opens
+   * only for that member, holders of `virtualKeys:viewOtherPersonal` at the organization and the
+   * system, else the handled 404. Personal-key ledger rows follow the same rule.
    */
   getBudgetDetail(input: {
     id: string;
     organizationId: string;
-    actorUserId: string;
+    reader: GatewayBudgetReader;
   }): Promise<GatewayBudgetDetail>;
   /**
-   * Throws the handled 404 for a budget scoped to one member or to a personal key, unless the
-   * reader is that member or holds `virtualKeys:viewOtherPersonal` at the organization.
+   * Refuses a budget on a member or a personal key `reader` could not open afterwards, as for an
+   * absent target: a key as `virtual_key_not_found`, a member as outside the organization.
    */
-  assertBudgetOpensFor(input: {
-    id: string;
-    organizationId: string;
-    reader: GatewayBudgetReader;
-  }): Promise<void>;
-  /**
-   * Refuses to create a budget on a member or a personal key the reader could not open afterwards
-   * (see `assertBudgetOpensFor`): a key as `virtual_key_not_found`, a member as outside the org.
-   */
-  assertBudgetScopeOpensFor(input: {
-    scope: GatewayBudgetScope;
-    organizationId: string;
-    reader: GatewayBudgetReader;
-  }): Promise<void>;
-  createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource>;
-  /** Each write first opens the budget for `reader`, as `assertBudgetOpensFor` does. */
+  createBudget(
+    input: GatewayBudgetWriteAs<CreateGatewayBudgetInput>,
+  ): Promise<GatewayBudgetResource>;
+  /** Each write first opens the budget for `reader`, as `getBudgetDetail` does. */
   updateBudget(
     input: GatewayBudgetWriteAs<UpdateGatewayBudgetInput>,
   ): Promise<GatewayBudgetResource>;
@@ -839,8 +827,15 @@ export interface GatewayApi extends GatewayInternalProtocol {
     scopeTypes?: readonly string[] | undefined;
     externalId?: string | undefined;
   }): Promise<GatewayBudgetPageWithHealth>;
-  /** One budget with live health; throws `budget_not_found` outside this organization. */
-  getBudgetWithHealth(input: { id: string; organizationId: string }): Promise<GatewayBudgetHealth>;
+  /**
+   * One budget with live health, opened for `reader` as `getBudgetDetail` does; throws
+   * `budget_not_found` outside this organization or when it does not open.
+   */
+  getBudgetWithHealth(input: {
+    id: string;
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayBudgetHealth>;
   /** Whether any active key could produce traffic against this budget's own scope target. */
   budgetScopeReach(input: {
     organizationId: string;
@@ -1182,11 +1177,13 @@ export interface GatewayApi extends GatewayInternalProtocol {
   ): Promise<GatewayConfirmedSpendPage>;
 
   /**
-   * One page of the spend-event ledger for a project, newest first, with
-   * virtual-key names resolved. With no ClickHouse spend source the page is
+   * One page of a project's spend-event ledger, newest first, with key names resolved, less the
+   * keys `getHiddenPersonalUsage` hides from `reader`. With no ClickHouse spend source the page is
    * empty and `clickHouseDisabled`, so a door renders disabled rather than zero.
    */
-  listSpendEventsPage(input: GatewaySpendEventsPageQuery): Promise<GatewaySpendEventPage>;
+  listSpendEventsPage(
+    input: GatewaySpendEventsPageQuery & { reader: GatewayBudgetReader },
+  ): Promise<GatewaySpendEventPage>;
   /**
    * Spend events across these tenants in these statuses, newest first by occurrence
    * then request id; an empty page where this deployment has no spend source.

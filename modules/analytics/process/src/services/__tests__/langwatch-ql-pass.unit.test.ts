@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import {
@@ -69,6 +70,7 @@ class RecordingExecutor extends LangWatchQLExecutorRepository {
 
 function serviceOver(executor: RecordingExecutor | null) {
   return LangWatchQLService.create({
+    personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
     executor,

@@ -1488,7 +1488,8 @@ WHERE (NOT EXISTS (
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1519,7 +1520,8 @@ WHERE (NOT EXISTS (
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1566,7 +1568,8 @@ WHERE ((NOT EXISTS (
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1606,7 +1609,8 @@ WHERE ((NOT EXISTS (
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1662,7 +1666,8 @@ WHERE (NOT ("m"."scopeType" IN ('PRINCIPAL') OR ("m"."scopeType" IN ('VIRTUAL_KE
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1704,7 +1709,8 @@ WHERE (NOT ("m"."scopeType" IN ('PRINCIPAL') OR ("m"."scopeType" IN ('VIRTUAL_KE
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1795,7 +1801,8 @@ WHERE ((NOT EXISTS (
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1808,7 +1815,8 @@ WHERE ((NOT EXISTS (
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1836,7 +1844,8 @@ WHERE ((NOT EXISTS (
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1849,7 +1858,8 @@ WHERE ((NOT EXISTS (
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1950,7 +1960,8 @@ WHERE (NOT EXISTS (
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )
@@ -1992,7 +2003,8 @@ WHERE (NOT EXISTS (
     AND (
       "vk"."principalUserId" IS NOT NULL
       OR "vk"."mintedAsPersonal"
-      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'
+        AND NOT EXISTS (
         SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
       ))
     )

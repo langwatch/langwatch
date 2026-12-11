@@ -1,8 +1,8 @@
 /**
  * @vitest-environment node
- * Which keys and budgets analytics leaves out of the gateway spend datasets for each reader, off
- * the real control plane: keys feed gateway_request_spend and gateway_budget_ledger, budgets feed
- * gateway_budget_totals and gateway_budget_ledger.
+ * Which keys, budgets and members analytics leaves out of the gateway spend datasets for each
+ * reader, off the real control plane: keys feed gateway_request_spend and gateway_budget_ledger,
+ * budgets and members (GROUP buckets) feed gateway_budget_totals and gateway_budget_ledger.
  * @see modules/gateway/specs/gateway-budget-service.feature
  */
 import type { GatewayBudget } from "@langwatch/gateway-contract";
@@ -44,6 +44,7 @@ describe("getHiddenPersonalUsage, what analytics leaves out of gateway spend", (
       expect(hidden).toEqual({
         virtualKeyIds: ["vk_orphaned", "vk_personal"],
         budgetIds: ["bdg_end_users", "bdg_member", "bdg_orphaned_key", "bdg_personal_key"],
+        principalUserIds: ["usr_owner"],
       });
     });
 
@@ -63,6 +64,7 @@ describe("getHiddenPersonalUsage, what analytics leaves out of gateway spend", (
       const { hidden } = await hiddenFrom("usr_team_lead");
 
       expect(hidden.virtualKeyIds).toEqual(["vk_orphaned", "vk_personal"]);
+      expect(hidden.principalUserIds).toEqual(["usr_owner"]);
     });
   });
 
@@ -71,7 +73,11 @@ describe("getHiddenPersonalUsage, what analytics leaves out of gateway spend", (
     it("leaves out only the key whose creator is gone and the budget on it", async () => {
       const { hidden } = await hiddenFrom("usr_owner");
 
-      expect(hidden).toEqual({ virtualKeyIds: ["vk_orphaned"], budgetIds: ["bdg_orphaned_key"] });
+      expect(hidden).toEqual({
+        virtualKeyIds: ["vk_orphaned"],
+        budgetIds: ["bdg_orphaned_key"],
+        principalUserIds: [],
+      });
     });
   });
 
@@ -81,9 +87,41 @@ describe("getHiddenPersonalUsage, what analytics leaves out of gateway spend", (
       for (const caller of ["usr_auditor", "usr_admin"] as const) {
         const { hidden, lookedUp } = await hiddenFrom(caller);
 
-        expect(hidden).toEqual({ virtualKeyIds: [], budgetIds: [] });
+        expect(hidden).toEqual({ virtualKeyIds: [], budgetIds: [], principalUserIds: [] });
         expect(lookedUp).toEqual([]);
       }
+    });
+  });
+
+  describe("given the system reader", () => {
+    /** @scenario "The system reader sees every key and budget and is asked no permission" */
+    it("leaves nothing out, asks no permission and looks up no creator's account", async () => {
+      const gateway = await gatewayFor({
+        caller: "usr_member",
+        budget: ON_ORGANIZATION,
+        others: BUDGETS,
+      });
+
+      const hidden = await gateway.hiddenUsage({ kind: "system" });
+
+      expect(hidden).toEqual({ virtualKeyIds: [], budgetIds: [], principalUserIds: [] });
+      expect(gateway.asked).toEqual([]);
+      expect(gateway.lookedUp()).toEqual([]);
+    });
+
+    /** @scenario "The system reader sees every key and budget and is asked no permission" */
+    it("opens every budget on one member or on a personal key, asking no permission", async () => {
+      const gateway = await gatewayFor({
+        caller: "usr_member",
+        budget: ON_ORGANIZATION,
+        others: BUDGETS,
+      });
+
+      for (const id of ["bdg_member", "bdg_personal_key", "bdg_end_users", "bdg_orphaned_key"]) {
+        const detail = await gateway.openAs({ kind: "system" }, id);
+        expect(detail.budget.id).toBe(id);
+      }
+      expect(gateway.asked).toEqual([]);
     });
   });
 

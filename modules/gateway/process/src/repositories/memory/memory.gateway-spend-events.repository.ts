@@ -154,14 +154,17 @@ export class MemoryGatewaySpendEventsRepository extends GatewaySpendEventsReposi
     filters?: SpendFilters;
     cursor?: SpendEventsPageCursor;
     limit?: number;
+    excludingVirtualKeyIds?: readonly string[];
   }): Promise<{ rows: SpendEventRow[]; nextCursor: SpendEventsPageCursor | null }> {
     const limit = input.limit ?? 50;
     const { cursor } = input;
+    const excluded = new Set(input.excludingVirtualKeyIds ?? []);
     const rows = this.#read([input.tenantId])
       .filter(
         (row) =>
           inWindow(row, input.fromMs, input.toMs) &&
           matchesFilters(row, input.filters ?? {}) &&
+          !excluded.has(row.virtualKeyId) &&
           (!cursor ||
             compareTuple(
               [row.occurredAt.epochMilliseconds, row.gatewayRequestId],

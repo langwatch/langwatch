@@ -1,18 +1,25 @@
 /**
- * Who may open or list a budget, and what of its detail they see (gateway-budget-service.feature).
- * The doors ask the budget permission; this rule depends on the stored budget and each row's key,
- * so the service asks the rest, for the detail screen, lists, writes, REST and analytics' spend.
+ * Who may open, list or write a budget, and what of its detail they see
+ * (gateway-budget-service.feature). The doors ask the budget permission; this rule depends on the
+ * stored budget and each row's key, so the service asks the rest before every read and write.
  */
 import {
   GatewayBudgetNotFoundError,
   GatewayScopeOrgMismatchError,
   VirtualKeyNotFoundError,
+  type ArchiveGatewayBudgetInput,
+  type CreateGatewayBudgetInput,
   type GatewayBudgetDetail,
+  type GatewayBudgetHealth,
+  type GatewayBudgetListWithHealth,
   type GatewayBudgetPageInput,
   type GatewayBudgetPageWithHealth,
   type GatewayBudgetReader,
+  type GatewayBudgetResource,
   type GatewayBudgetScope,
-  type GatewayHiddenPersonalUsage,
+  type GatewayBudgetWriteAs,
+  type ResetGatewayBudgetInput,
+  type UpdateGatewayBudgetInput,
 } from "@langwatch/gateway-contract";
 
 import type { GatewayUserDirectoryChannel } from "../../../channels/gateway-user-directory.channel.ts";
@@ -56,22 +63,29 @@ type PersonalTarget = Omit<BudgetScopeOwnership, "scopeKeyOwner">;
 /** Whether a new budget's scope could be one person's; a shared one needs no further check. */
 type ScopeToCreate = { kind: "personal"; target: PersonalTarget } | { kind: "shared" };
 
-/** The budget reads this service opens: a page, a detail, and its ledger read without some keys. */
-type BudgetReads = Readonly<{
+/** A budget by id in its organization. */
+type BudgetRef = { id: string; organizationId: string };
+
+/** The budget reads and writes this service opens for a reader before they run. */
+type BudgetStore = Readonly<{
+  listWithHealth(organizationId: string): Promise<GatewayBudgetListWithHealth>;
   listPageWithHealth(input: GatewayBudgetPageInput): Promise<GatewayBudgetPageWithHealth>;
-  findDetailById(input: { id: string; organizationId: string }): Promise<BudgetDetail | null>;
-  findRecentLedger(input: {
-    id: string;
-    organizationId: string;
-    excludingVirtualKeyIds: readonly string[];
-  }): Promise<LedgerRow[]>;
+  findDetailById(input: BudgetRef): Promise<BudgetDetail | null>;
+  findHealthById(input: BudgetRef): Promise<GatewayBudgetHealth | null>;
+  findRecentLedger(
+    input: BudgetRef & { excludingVirtualKeyIds: readonly string[] },
+  ): Promise<LedgerRow[]>;
+  create(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource>;
+  update(input: UpdateGatewayBudgetInput): Promise<GatewayBudgetResource>;
+  archive(input: ArchiveGatewayBudgetInput): Promise<GatewayBudgetResource>;
+  reset(input: ResetGatewayBudgetInput): Promise<GatewayBudgetResource>;
 }>;
 
 /** A cursor page of an organization's budgets, read for `reader`. */
 type PageRead = GatewayBudgetPageInput & { reader: GatewayBudgetReader };
 
-/** What a listed budget is opened by: its scope. */
-type ListedBudget = Pick<BudgetScopeOwnership, "scopeType" | "scopeId">;
+/** What a listed budget is opened by: its scope, typed as loosely as the lists carry it. */
+type ListedBudget = Readonly<{ scopeType: string; scopeId: string }>;
 
 /** Each creator asked about so far during one read, and whether their account exists. */
 type KnownAccounts = Map<string, boolean>;
@@ -81,28 +95,83 @@ type Dependencies = Readonly<{
   users: GatewayUserDirectoryChannel;
   budgets: Pick<
     GatewayBudgetRepository,
-    | "getScopeOwnership"
-    | "findScopeKeyOwnership"
-    | "findScopeKeyOwnerships"
-    | "findOrganizationKeyOwnerships"
-    | "findPersonalScopeBudgets"
+    "getScopeOwnership" | "findScopeKeyOwnership" | "findScopeKeyOwnerships"
   >;
-  details: BudgetReads;
+  store: BudgetStore;
 }>;
 
-export class GatewayBudgetLedgerVisibilityService {
-  static create(dependencies: Dependencies): GatewayBudgetLedgerVisibilityService {
-    return new GatewayBudgetLedgerVisibilityService(dependencies);
+export class GatewayBudgetVisibilityService {
+  static create(dependencies: Dependencies): GatewayBudgetVisibilityService {
+    return new GatewayBudgetVisibilityService(dependencies);
   }
 
   private constructor(private readonly dependencies: Dependencies) {}
+
+  /** The organization's budgets with live health, less those {@link openBudgets} leaves out. */
+  async openList({
+    organizationId,
+    reader,
+  }: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayBudgetListWithHealth> {
+    const list = await this.dependencies.store.listWithHealth(organizationId);
+    const budgets = await this.openBudgets({ organizationId, reader, budgets: list.budgets });
+    return { ...list, budgets };
+  }
+
+  /** The budget with live health, opened for `reader` as {@link assertOpens} does. */
+  async openHealth({
+    reader,
+    ...ref
+  }: BudgetRef & { reader: GatewayBudgetReader }): Promise<GatewayBudgetHealth> {
+    await this.assertOpens({ ...ref, reader });
+    const found = await this.dependencies.store.findHealthById(ref);
+    if (!found) throw new GatewayBudgetNotFoundError();
+    return found;
+  }
+
+  /** Creates the budget only on a scope {@link assertScopeOpens} admits for `reader`. */
+  async create({
+    reader,
+    ...input
+  }: GatewayBudgetWriteAs<CreateGatewayBudgetInput>): Promise<GatewayBudgetResource> {
+    const { scope, organizationId } = input;
+    await this.assertScopeOpens({ scope, organizationId, reader });
+    return this.dependencies.store.create(input);
+  }
+
+  /** Each write below first opens the budget for `reader`, as {@link assertOpens} does. */
+  async update({
+    reader,
+    ...input
+  }: GatewayBudgetWriteAs<UpdateGatewayBudgetInput>): Promise<GatewayBudgetResource> {
+    await this.assertOpens({ id: input.id, organizationId: input.organizationId, reader });
+    return this.dependencies.store.update(input);
+  }
+
+  async archive({
+    reader,
+    ...input
+  }: GatewayBudgetWriteAs<ArchiveGatewayBudgetInput>): Promise<GatewayBudgetResource> {
+    await this.assertOpens({ id: input.id, organizationId: input.organizationId, reader });
+    return this.dependencies.store.archive(input);
+  }
+
+  async reset({
+    reader,
+    ...input
+  }: GatewayBudgetWriteAs<ResetGatewayBudgetInput>): Promise<GatewayBudgetResource> {
+    await this.assertOpens({ id: input.id, organizationId: input.organizationId, reader });
+    return this.dependencies.store.reset(input);
+  }
 
   /**
    * A budget scoped to one member, or to or capping each end user of a key marked personal, opens
    * only for that person and holders of `virtualKeys:viewOtherPersonal` at the organization; anyone
    * else is told it does not exist. An unmarked key's budget stays shared once its creator is gone.
    */
-  async assertOpens({
+  private async assertOpens({
     id,
     organizationId,
     reader,
@@ -122,7 +191,7 @@ export class GatewayBudgetLedgerVisibilityService {
    * Another person's scope is refused as an absent target is: a key as not found, a member or an
    * end-user cap's anchor key as outside the organization, so no answer confirms the person or key.
    */
-  async assertScopeOpens({
+  private async assertScopeOpens({
     scope,
     organizationId,
     reader,
@@ -179,12 +248,12 @@ export class GatewayBudgetLedgerVisibilityService {
    */
   async openPage({ reader, ...input }: PageRead): Promise<GatewayBudgetPageWithHealth> {
     const { organizationId, limit } = input;
-    const first = await this.dependencies.details.listPageWithHealth(input);
+    const first = await this.dependencies.store.listPageWithHealth(input);
     const pages = [first];
     const shown = await this.openBudgets({ organizationId, reader, budgets: first.budgets });
     let cursor = cursorAfter({ page: first, limit });
     while (cursor && shown.length < limit) {
-      const page = await this.dependencies.details.listPageWithHealth({ ...input, cursor });
+      const page = await this.dependencies.store.listPageWithHealth({ ...input, cursor });
       pages.push(page);
       shown.push(...(await this.openBudgets({ organizationId, reader, budgets: page.budgets })));
       cursor = cursorAfter({ page, limit });
@@ -209,7 +278,7 @@ export class GatewayBudgetLedgerVisibilityService {
     const scope = await this.dependencies.budgets.getScopeOwnership({ id, organizationId });
     const seesOthers = await this.seesOthers({ organizationId, reader });
     if (!seesOthers) refuseUnlessOpens({ scope, reader });
-    const detail = await this.dependencies.details.findDetailById({ id, organizationId });
+    const detail = await this.dependencies.store.findDetailById({ id, organizationId });
     if (!detail) throw new GatewayBudgetNotFoundError();
     const rows = seesOthers
       ? detail.recentLedger
@@ -222,43 +291,6 @@ export class GatewayBudgetLedgerVisibilityService {
       unreachableByAnyKey: detail.unreachableByAnyKey,
       recentLedger: rows.slice(0, RECENT_LEDGER_SHOWN).map(withoutOwner),
     };
-  }
-
-  /**
-   * What analytics leaves out of the organization's spend for `reader`: each key whose ledger rows
-   * {@link openDetail} would hide, and each budget {@link assertOpens} would refuse or whose scope
-   * names such a key, archived ones included. A failed lookup throws, so spend is never unfiltered.
-   */
-  async getHiddenUsage({
-    organizationId,
-    reader,
-  }: {
-    organizationId: string;
-    reader: GatewayBudgetReader;
-  }): Promise<GatewayHiddenPersonalUsage> {
-    if (await this.seesOthers({ organizationId, reader })) {
-      return { virtualKeyIds: [], budgetIds: [] };
-    }
-    const { budgets } = this.dependencies;
-    const [owners, scoped] = await Promise.all([
-      budgets.findOrganizationKeyOwnerships({ organizationId }),
-      budgets.findPersonalScopeBudgets({ organizationId }),
-    ]);
-    const gone = await this.goneCreators({ owners: [...owners.values()], accounts: new Map() });
-    const virtualKeyIds = [...owners]
-      .filter(([, owner]) => isPersonalRow({ owner, gone }))
-      .filter(([, owner]) => !isReader({ userId: owner.principalUserId, reader }))
-      .map(([id]) => id);
-    const hiddenKeys = new Set(virtualKeyIds);
-    const budgetIds = scoped
-      .filter(({ scopeType, scopeId }) => {
-        const namesKey = scopeNamesKey({ scopeType });
-        if (namesKey && hiddenKeys.has(scopeId)) return true;
-        const scopeKeyOwner = namesKey ? (owners.get(scopeId) ?? null) : null;
-        return !opensFor({ scope: { scopeType, scopeId, scopeKeyOwner }, reader });
-      })
-      .map(({ id }) => id);
-    return { virtualKeyIds, budgetIds };
   }
 
   /**
@@ -283,7 +315,7 @@ export class GatewayBudgetLedgerVisibilityService {
     let shown = await this.shownRows({ reader, rows, accounts });
     for (let reads = 1; needsOlderRows({ shown, rows, reads }); reads += 1) {
       for (const keyId of keysLeftOut({ rows, shown })) hidden.add(keyId);
-      rows = await this.dependencies.details.findRecentLedger({
+      rows = await this.dependencies.store.findRecentLedger({
         id,
         organizationId,
         excludingVirtualKeyIds: [...hidden],
@@ -314,8 +346,8 @@ export class GatewayBudgetLedgerVisibilityService {
     );
   }
 
-  /** Whether the reader holds `virtualKeys:viewOtherPersonal` at the organization. */
-  private seesOthers({
+  /** Whether the reader is the system or holds `virtualKeys:viewOtherPersonal` at the org. */
+  seesOthers({
     organizationId,
     reader,
   }: {
@@ -350,7 +382,7 @@ export class GatewayBudgetLedgerVisibilityService {
    * The creators whose accounts are gone, each asked once per read. A failed lookup throws, so an
    * outage fails the read rather than counting an account as gone.
    */
-  private async goneCreators({
+  async goneCreators({
     owners,
     accounts,
   }: {

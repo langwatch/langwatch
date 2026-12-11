@@ -442,7 +442,6 @@ describe("the gateway platform family's idempotent creates", () => {
         actorUserId: "user_1",
       }),
       createBudget,
-      assertBudgetScopeOpensFor: async () => undefined,
       groupMemberCounts: async () => new Map<string, number>(),
       budgetScopeReach: async () => ({
         reachable: true,
@@ -577,7 +576,6 @@ describe("the gateway platform family's caller", () => {
         app: createApiFixture<GatewayApi>({
           getKeyCaller,
           createBudget,
-          assertBudgetScopeOpensFor: async () => undefined,
           groupMemberCounts: async () => new Map<string, number>(),
           budgetScopeReach: async () => ({
             reachable: true,
@@ -839,7 +837,6 @@ describe("the gateway budget routes behind the key door", () => {
           actor: null,
           actorUserId: "user_1",
         }),
-        assertBudgetOpensFor: async () => undefined,
         getBudgetWithHealth: async () => ({
           budget: budgetRow(),
           spendAvailable: true,
@@ -869,7 +866,6 @@ describe("the gateway budget routes behind the key door", () => {
       const app = createApiFixture<GatewayApi>({
         getKeyCaller,
         createBudget,
-        assertBudgetScopeOpensFor: async () => undefined,
         groupMemberCounts: async () => new Map<string, number>(),
         budgetScopeReach: async () => ({
           reachable: true,

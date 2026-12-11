@@ -12,6 +12,7 @@ import type {
   GatewayBudget,
   GatewayBudgetApiCreateInput,
   GatewayBudgetDebitRow,
+  GatewayBudgetReader,
 } from "@langwatch/gateway-contract";
 import { MemberNotFoundError, type OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -22,6 +23,7 @@ import { getTRPCErrorFromUnknown, getTRPCErrorShape, initTRPC } from "@trpc/serv
 
 import {
   memoryProjectWithTeam,
+  memorySpendStateSeed,
   memoryVirtualKeySeed,
 } from "../../../__tests__/support/gateway-memory-seeds.fixture.ts";
 import { MemoryGatewayChannels } from "../../../channels/memory/memory.gateway.channels.ts";
@@ -31,6 +33,7 @@ import {
   memoryGatewayDecimal,
 } from "../../../repositories/memory/memory.gateway.store.ts";
 import { gatewayBudgetTrpcTransport } from "../../gateway-budget.trpc.ts";
+import { gatewaySpendEventTrpcTransport } from "../../gateway-spend-event.trpc.ts";
 import { memoryGatewayApp } from "./gateway-memory-app.fixture.ts";
 
 type GatewayTrpcTestContext = { actor: { id: string } };
@@ -153,6 +156,14 @@ async function seededRepositories({
     });
   }
   for (const debit of debits) await repositories.budgetSpend.insertDebit([debit]);
+  // One settled request through each key, for the spend event list.
+  await repositories.spendEvents.upsertFromFold(
+    Object.keys(KEYS).map((virtualKeyId) => ({
+      tenantId: TENANT_PROJECT_ID,
+      gatewayRequestId: `req_event_${virtualKeyId}`,
+      state: memorySpendStateSeed({ organizationId: ORG_ID, virtualKeyId }),
+    })),
+  );
   return repositories;
 }
 
@@ -271,6 +282,12 @@ export async function gatewayFor({
     members: trpcTestMembers<GatewayTrpcTestContext>(),
   }).mount(gatewayBudgetTrpcTransport, () => app);
   const procedures = router.createCaller({ actor: { id: caller } });
+  const spendRouter = createTrpcRuntime<GatewayTrpcTestContext>({
+    root: trpc,
+    procedure: trpc.procedure,
+    members: trpcTestMembers<GatewayTrpcTestContext>(),
+  }).mount(gatewaySpendEventTrpcTransport, () => app);
+  const spendProcedures = spendRouter.createCaller({ actor: { id: caller } });
 
   return {
     list: async () =>
@@ -293,15 +310,41 @@ export async function gatewayFor({
         allowUnreachable: false,
       }),
     /** What analytics leaves out of the organization's spend for this caller, each list sorted. */
-    hiddenUsage: async () => {
-      const hidden = await app.getHiddenPersonalUsage({
-        organizationId: ORG_ID,
-        reader: { kind: "member", userId: caller },
+    hiddenUsage: (reader: GatewayBudgetReader = { kind: "member", userId: caller }) =>
+      hiddenUsageFor({ app, reader }),
+    /** A budget's detail as `reader` opens it, past the doors. */
+    openAs: (reader: GatewayBudgetReader, id = BUDGET_ID) =>
+      app.getBudgetDetail({ id, organizationId: ORG_ID, reader }),
+    /** The keys of the caller's Billing events page, and the keys it names, each sorted. */
+    spendEvents: async () => {
+      const page = await spendProcedures.list({
+        projectId: TENANT_PROJECT_ID,
+        fromMs: Date.parse("2026-07-01T00:00:00Z"),
+        toMs: Date.parse("2026-08-01T00:00:00Z"),
       });
-      return { virtualKeyIds: sorted(hidden.virtualKeyIds), budgetIds: sorted(hidden.budgetIds) };
+      return {
+        rowKeys: sorted(page.rows.map((row) => row.virtualKeyId)),
+        namedKeys: sorted(Object.keys(page.virtualKeyNames)),
+      };
     },
     asked,
     lookedUp: () => sorted(channels.users.asked),
+  };
+}
+
+/** What the gateway hides from `reader` in the organization's spend, each list sorted. */
+async function hiddenUsageFor({
+  app,
+  reader,
+}: {
+  app: Awaited<ReturnType<typeof seededGateway>>["app"];
+  reader: GatewayBudgetReader;
+}) {
+  const hidden = await app.getHiddenPersonalUsage({ organizationId: ORG_ID, reader });
+  return {
+    virtualKeyIds: sorted(hidden.virtualKeyIds),
+    budgetIds: sorted(hidden.budgetIds),
+    principalUserIds: sorted(hidden.principalUserIds),
   };
 }
 

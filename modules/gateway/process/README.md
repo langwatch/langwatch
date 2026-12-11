@@ -137,32 +137,18 @@ listBudgetScopeTargets(budgets: { scopeType: string; scopeId: string }[], organi
 
 #### `getBudgetDetail`
 
-The budget's detail as `actorUserId` may see it: opened as `assertBudgetOpensFor` does, with personal-key ledger rows under the same rule. Throws the handled 404 otherwise.
+The budget's detail as `reader` may see it, personal-key ledger rows under the same rule. A budget scoped to one member, or to or capping each end user of a personal key, opens only for that member, holders of `virtualKeys:viewOtherPersonal` at the organization and the system; anyone else gets the handled 404, as for a budget that does not exist.
 
 ```typescript
-getBudgetDetail(input: { id: string; organizationId: string; actorUserId: string; }): Promise<GatewayBudgetDetail>;
-```
-
-#### `assertBudgetOpensFor`
-
-Throws the handled 404 for a budget scoped to one member or to a personal key, unless the reader is that member or holds `virtualKeys:viewOtherPersonal` at the organization.
-
-```typescript
-assertBudgetOpensFor(input: { id: string; organizationId: string; reader: GatewayBudgetReader; }): Promise<void>;
-```
-
-#### `assertBudgetScopeOpensFor`
-
-Refuses to create a budget on a member or a personal key the reader could not open afterwards (see `assertBudgetOpensFor`): a key as `virtual_key_not_found`, a member as outside the org.
-
-```typescript
-assertBudgetScopeOpensFor(input: { scope: GatewayBudgetScope; organizationId: string; reader: GatewayBudgetReader; }): Promise<void>;
+getBudgetDetail(input: { id: string; organizationId: string; reader: GatewayBudgetReader; }): Promise<GatewayBudgetDetail>;
 ```
 
 #### `createBudget`
 
+Refuses a budget on a member or a personal key `reader` could not open afterwards, as for an absent target: a key as `virtual_key_not_found`, a member as outside the organization.
+
 ```typescript
-createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource>;
+createBudget(input: GatewayBudgetWriteAs<CreateGatewayBudgetInput>): Promise<GatewayBudgetResource>;
 ```
 
 #### `updateBudget`
@@ -193,10 +179,10 @@ listBudgetPageWithHealth(input: { organizationId: string; limit: number; cursor:
 
 #### `getBudgetWithHealth`
 
-One budget with live health; throws `budget_not_found` outside this organization.
+One budget with live health, opened for `reader` as `getBudgetDetail` does; throws `budget_not_found` outside this organization or when it does not open.
 
 ```typescript
-getBudgetWithHealth(input: { id: string; organizationId: string }): Promise<GatewayBudgetHealth>;
+getBudgetWithHealth(input: { id: string; organizationId: string; reader: GatewayBudgetReader; }): Promise<GatewayBudgetHealth>;
 ```
 
 #### `budgetScopeReach`
@@ -743,10 +729,10 @@ listConfirmedSpendByRequestType(input: GatewayConfirmedSpendQuery): Promise<Gate
 
 #### `listSpendEventsPage`
 
-One page of the spend-event ledger for a project, newest first, with virtual-key names resolved. With no ClickHouse spend source the page is empty and `clickHouseDisabled`, so a door renders disabled rather than zero.
+One page of the spend-event ledger for a project, newest first, with virtual-key names resolved, less the keys `getHiddenPersonalUsage` hides from `reader`. With no ClickHouse spend source the page is empty and `clickHouseDisabled`, so a door renders disabled rather than zero.
 
 ```typescript
-listSpendEventsPage(input: GatewaySpendEventsPageQuery): Promise<GatewaySpendEventPage>;
+listSpendEventsPage(input: GatewaySpendEventsPageQuery & { reader: GatewayBudgetReader }): Promise<GatewaySpendEventPage>;
 ```
 
 #### `listSpendEventsAcrossTenants`

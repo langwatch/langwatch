@@ -234,15 +234,17 @@ async function liveBudgetAnswer({
   app,
   id,
   organizationId,
+  reader,
   includeReach = true,
 }: {
   app: GatewayApi;
   id: string;
   organizationId: string;
+  reader: GatewayBudgetReader;
   /** Reset answers with the row it just moved, not a fresh reach read (main's shape). */
   includeReach?: boolean;
 }): Promise<{ budget: z.infer<typeof gatewayPlatformBudgetDtoSchema>; spend_available: boolean }> {
-  const found = await app.getBudgetWithHealth({ id, organizationId });
+  const found = await app.getBudgetWithHealth({ id, organizationId, reader });
   const memberCounts = await app.groupMemberCounts([found.budget]);
   return {
     spend_available: found.spendAvailable,
@@ -254,14 +256,14 @@ async function liveBudgetAnswer({
   };
 }
 
-/** Appended to each `/budgets/:id` route's description: the rule `assertBudgetOpensFor` applies. */
+/** Appended to each `/budgets/:id` route's description: the rule its reads and writes apply. */
 const PERSONAL_BUDGET_RULE =
   " A budget scoped to one member (principal), or to or capping each end user (attributed_user) " +
   "of a member's personal virtual key, answers " +
   "budget_not_found, as for one that does not exist, unless the key acts for that member or " +
   "holds virtualKeys:viewOtherPersonal at the organization.";
 
-/** Appended to `GET /budgets`' description: the budgets `assertBudgetOpensFor` would refuse. */
+/** Appended to `GET /budgets`' description: the budgets a read by id would refuse. */
 const PERSONAL_BUDGET_LIST_RULE =
   " A budget scoped to one member (principal), or to or capping each end user (attributed_user) " +
   "of a member's personal virtual key, is left out unless the key acts for that member or holds " +
@@ -718,8 +720,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .handle(async ({ app, input }, caller) => {
     const { organizationId } = await app.getKeyCaller({ caller });
     const reader = budgetReaderOf(caller);
-    await app.assertBudgetOpensFor({ id: input.id, organizationId, reader });
-    return liveBudgetAnswer({ app, id: input.id, organizationId });
+    return liveBudgetAnswer({ app, id: input.id, organizationId, reader });
   })
 
   .post("/budgets", "postApiGatewayV1Budgets")
@@ -741,8 +742,8 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .handle(async ({ app, input }, caller) => {
     const { organizationId, actorUserId } = await app.getKeyCaller({ caller });
     const scope = scopeFromWire(input.scope);
-    await app.assertBudgetScopeOpensFor({ scope, organizationId, reader: budgetReaderOf(caller) });
     const row = await app.createBudget({
+      reader: budgetReaderOf(caller),
       organizationId,
       scope,
       name: input.name,
@@ -789,10 +790,11 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId, actorUserId } = await app.getKeyCaller({ caller });
+    const reader = budgetReaderOf(caller);
     const row = await app.updateBudget({
       id: input.id,
       organizationId,
-      reader: budgetReaderOf(caller),
+      reader,
       name: input.name,
       description: input.description,
       limitUsd: input.limit_usd,
@@ -802,7 +804,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       metadata: input.metadata,
       actorUserId,
     });
-    const { budget } = await liveBudgetAnswer({ app, id: row.id, organizationId });
+    const { budget } = await liveBudgetAnswer({ app, id: row.id, organizationId, reader });
     return { budget };
   })
 
@@ -847,11 +849,12 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId, actorUserId } = await app.getKeyCaller({ caller });
+    const reader = budgetReaderOf(caller);
     const row = await app.resetBudget({
       id: input.id,
       organizationId,
       actorUserId,
-      reader: budgetReaderOf(caller),
+      reader,
       endUserId: input.end_user_id ?? null,
       reason: input.reason ?? null,
     });
@@ -859,6 +862,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       app,
       id: row.id,
       organizationId,
+      reader,
       includeReach: false,
     });
     return { budget };

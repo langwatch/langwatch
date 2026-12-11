@@ -27,6 +27,7 @@ import { z } from "zod";
 import { analyticsTestSecrets } from "../../app/__tests__/analytics-secrets.fixture.ts";
 import {
   ADMIT_EVERY_PLACEMENT,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { AnalyticsModule } from "../../app/analytics.app.ts";
@@ -79,6 +80,7 @@ function mountDoor({
 } = {}) {
   const executor = new RecordingExecutor();
   const service = LangWatchQLService.create({
+    personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
     executor,

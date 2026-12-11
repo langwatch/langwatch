@@ -117,14 +117,40 @@ Feature: Gateway budget decision service
     And budgets on the organization, on the member, and on each key
     When another member asks which keys and budgets analytics leaves out of the gateway spend datasets for them
     Then they get the member's personal key, the key whose creator is gone, and the budgets on the member and on those two keys
+    And they get the member, whose per-member GROUP buckets are left out too
     And no shared key, project key or shared budget is among them
     When the personal key's owner asks
-    Then only the key whose creator is gone and the budget on it are left out
+    Then only the key whose creator is gone and the budget on it are left out, and no member
     When a member holding virtualKeys:viewOtherPersonal at the organization asks
     Then nothing is left out, and no creator's account is looked up
     And holding it on one team only counts for nothing
     When a creator's account cannot be looked up
     Then the answer fails rather than leaving any key in
+
+  @integration
+  Scenario: The system reader sees every key and budget and is asked no permission
+    Given a member's personal key, budgets on the member and on that key, and a budget capping each end user of that key
+    When the system, a job no person runs, asks which keys, budgets and members analytics leaves out
+    Then nothing is left out, no permission is asked and no creator's account is looked up
+    And each of those budgets opens for it, with no permission asked
+
+  @integration
+  Scenario: The spend event list leaves out another member's personal-key events
+    Given a project's spend events through a shared key, a key made for the project, a member's personal key, and an unmarked key whose creator's account is gone
+    When another member lists the project's spend events
+    Then they get only the shared key's and the project key's events, and only those keys' names
+    And holding virtualKeys:viewOtherPersonal on one team only counts for nothing
+    When the personal key's owner lists them
+    Then they also get their own key's events
+    When an organization admin lists them
+    Then they get every key's events
+
+  @unit
+  Scenario: A draft key's applicable budgets leave out another member's own budgets
+    Given a draft key for one member whose applicable budgets include the organization's, a team's, and that member's own
+    When a manager whose virtualKeys:viewOtherPersonal grant is on one team only asks for the draft's applicable budgets
+    Then they get the organization's and the team's budgets, and none of the member's own
+    And the member the draft is for, and a holder of the permission at the organization, get all three
 
   @integration
   Scenario: A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys
@@ -150,6 +176,8 @@ Feature: Gateway budget decision service
     When a member opens the budget
     Then that row is shown
     And no account is looked up for its creator
+    And a key a system actor created, whose creator id starts with "system:", is shown the same way
+    And a key whose creator id only resembles a machine's still turns on its creator's account
 
   @unit
   Scenario: A key minted for a person stays personal after its principal is cleared

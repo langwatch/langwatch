@@ -55,7 +55,10 @@ import {
   analyticsTestSecrets,
   TEST_SESSION_SECRET,
 } from "../../app/__tests__/analytics-secrets.fixture.ts";
-import { ADMIT_EVERY_PLACEMENT } from "../../app/__tests__/analytics.fixture.ts";
+import {
+  ADMIT_EVERY_PLACEMENT,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
+} from "../../app/__tests__/analytics.fixture.ts";
 import { AnalyticsModule } from "../../app/analytics.app.ts";
 import {
   LangWatchQLExecutorRepository,
@@ -108,6 +111,7 @@ async function run({
   telemetry?: LangWatchQLRunTelemetry;
 }) {
   const service = LangWatchQLService.create({
+    personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
     placement: ADMIT_EVERY_PLACEMENT,
     executor: new AnsweringExecutor(rows),
     database: "analytics",
@@ -351,6 +355,7 @@ describe("LangWatchQL run telemetry", () => {
         fieldsFor: () => ({ caller: "dashboard_widget" }),
       };
       const service = LangWatchQLService.create({
+        personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
         placement: ADMIT_EVERY_PLACEMENT,
         executor: new AnsweringExecutor([{ n: 1 }]),
         database: "analytics",

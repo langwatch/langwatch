@@ -273,7 +273,8 @@ describe("given the derived Postgres catalog's overrides", () => {
       `    AND (\n` +
       `      "vk"."principalUserId" IS NOT NULL\n` +
       `      OR "vk"."mintedAsPersonal"\n` +
-      `      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (\n` +
+      `      OR (left("vk"."createdById", 4) <> 'svc_' AND left("vk"."createdById", 7) <> 'system:'\n` +
+      `        AND NOT EXISTS (\n` +
       `        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"\n` +
       `      ))\n` +
       `    )\n` +
@@ -325,6 +326,7 @@ describe("given the derived Postgres catalog's overrides", () => {
       for (const baseRelation of ["GatewayBudgetLedger", "GatewayBudget"]) {
         const statement = statementOf(baseRelation);
         expect(statement, baseRelation).toContain(`left("vk"."createdById", 4) <> 'svc_'`);
+        expect(statement, baseRelation).toContain(`left("vk"."createdById", 7) <> 'system:'`);
         expect(statement, baseRelation).toContain(
           `NOT EXISTS (\n        SELECT 1 FROM "public"."User" AS "u"`,
         );
@@ -342,6 +344,11 @@ describe("given the derived Postgres catalog's overrides", () => {
       expect(byName.get("gateway_budget_bucket_boundaries")?.description).toContain(
         "Boundaries of a budget that gateway_budgets leaves out are not queryable either.",
       );
+      for (const view of ["gateway_budgets", "gateway_budget_ledgers"]) {
+        expect(byName.get(view)?.description, view).toContain(
+          "This holds for every reader, holders of virtualKeys:viewOtherPersonal included;",
+        );
+      }
     });
 
     describe("and a realtime session or a change ran through a personal key", () => {

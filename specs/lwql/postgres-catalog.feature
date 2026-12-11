@@ -181,14 +181,16 @@ Feature: Every catalogued Postgres model is queryable through LangWatchQL
       And they see the shared key's per-end-user budget, its spend and its boundaries, since a key's end users are not members
       And no ledger row of the personal key, no budget scoped to a member or a personal key, and no per-end-user budget of the personal key appears
       And no boundary of a budget left out of gateway_budgets appears
+      And each view's description says the filter holds for every reader, while the ClickHouse spend datasets apply visibility per reader
 
     @unit @integration
     Scenario: A key with no owner whose creator's account is gone counts as personal, unless a machine created it
       Given a key with no principal that was never marked personal, created by a member whose account is gone
       And a key with no principal created by a project credential, whose creator id starts with "svc_"
+      And a key with no principal created by the system, whose creator id starts with "system:"
       When anyone queries gateway_budget_ledgers or gateway_budgets
       Then the first key's ledger rows and budgets do not appear
-      And the machine-created key's ledger rows and budgets do
+      And the machine-created and system-created keys' ledger rows and budgets do
 
     @unit
     Scenario: The realtime-session and change views return no rows for personal keys, for any reader

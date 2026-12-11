@@ -4868,7 +4868,7 @@
         },
         {
           "name": "gateway_budget_ledger",
-          "description": "Budget ledger entries per request with token counts and spend. Entries through another member's personal key, or on a budget the reader could not open, are left out unless the reader holds virtualKeys:viewOtherPersonal at the organization.",
+          "description": "Budget ledger entries per request with token counts and spend. Visibility is per reader: entries through another member's personal key, on a budget the reader could not open, or in another member's bucket of a GROUP budget are left out unless the reader holds virtualKeys:viewOtherPersonal at the organization. The PostgreSQL gateway views instead leave personal keys out for every reader.",
           "grain": "one row per (BudgetId, GatewayRequestId)",
           "joinKeys": [
             "TenantId",
@@ -5067,7 +5067,7 @@
         },
         {
           "name": "gateway_budget_totals",
-          "description": "Per-scope budget totals, merged from the aggregating rollup: spend, token counts and request count per budget window. Totals of a budget the reader could not open are left out unless the reader holds virtualKeys:viewOtherPersonal at the organization.",
+          "description": "Per-scope budget totals, merged from the aggregating rollup: spend, token counts and request count per budget window. Visibility is per reader: totals of a budget the reader could not open, and other members' buckets of a GROUP budget, are left out unless the reader holds virtualKeys:viewOtherPersonal at the organization. A shared budget's total still sums every key charged to it. The PostgreSQL gateway views instead leave personal keys out for every reader.",
           "grain": "one row per (TenantId, Scope, ScopeId, Window, PeriodStart, BudgetId), latest version only",
           "joinKeys": [
             "TenantId",
@@ -5203,7 +5203,7 @@
         },
         {
           "name": "gateway_request_spend",
-          "description": "Individual API request spend and reconciliation details. Requests through another member's personal key are left out unless the reader holds virtualKeys:viewOtherPersonal at the organization.",
+          "description": "Individual API request spend and reconciliation details. Visibility is per reader: requests through another member's personal key are left out unless the reader holds virtualKeys:viewOtherPersonal at the organization. The PostgreSQL gateway views instead leave personal keys out for every reader.",
           "grain": "one row per GatewayRequestId",
           "joinKeys": [
             "TenantId",
@@ -11993,7 +11993,7 @@
         },
         {
           "name": "gateway_budget_bucket_boundaries",
-          "description": "Rows of the GatewayBudgetBucketBoundary table, one row per (GatewayBudgetBucketBoundaryId), counted once across the projects read, under the lowest project id. Boundaries of a budget that gateway_budgets leaves out are not queryable either.",
+          "description": "Rows of the GatewayBudgetBucketBoundary table, one row per (GatewayBudgetBucketBoundaryId), counted once across the projects read, under the lowest project id. Boundaries of a budget that gateway_budgets leaves out are not queryable either. This holds for every reader, holders of virtualKeys:viewOtherPersonal included; the ClickHouse spend datasets gateway_request_spend, gateway_budget_ledger and gateway_budget_totals apply visibility per reader instead.",
           "grain": "one row per (GatewayBudgetBucketBoundaryId), counted once across the projects read, under the lowest project id",
           "joinKeys": [
             "TenantId",
@@ -12065,7 +12065,7 @@
         },
         {
           "name": "gateway_budget_ledgers",
-          "description": "Rows of the GatewayBudgetLedger table, one row per (GatewayBudgetLedgerId), counted once across the projects read, under the lowest project id. Spend through a personal key, or against a budget scoped to one member, is not queryable.",
+          "description": "Rows of the GatewayBudgetLedger table, one row per (GatewayBudgetLedgerId), counted once across the projects read, under the lowest project id. Spend through a personal key, or against a budget scoped to one member, is not queryable. This holds for every reader, holders of virtualKeys:viewOtherPersonal included; the ClickHouse spend datasets gateway_request_spend, gateway_budget_ledger and gateway_budget_totals apply visibility per reader instead.",
           "grain": "one row per (GatewayBudgetLedgerId), counted once across the projects read, under the lowest project id",
           "joinKeys": [
             "TenantId",
@@ -12206,7 +12206,7 @@
         },
         {
           "name": "gateway_budgets",
-          "description": "Rows of the GatewayBudget table, one row per (GatewayBudgetId), counted once across the projects read, under the lowest project id. Budgets scoped to one member or to a personal key, or capping each end user of a personal key, are not queryable.",
+          "description": "Rows of the GatewayBudget table, one row per (GatewayBudgetId), counted once across the projects read, under the lowest project id. Budgets scoped to one member or to a personal key, or capping each end user of a personal key, are not queryable. This holds for every reader, holders of virtualKeys:viewOtherPersonal included; the ClickHouse spend datasets gateway_request_spend, gateway_budget_ledger and gateway_budget_totals apply visibility per reader instead.",
           "grain": "one row per (GatewayBudgetId), counted once across the projects read, under the lowest project id",
           "joinKeys": [
             "TenantId",
@@ -12537,7 +12537,7 @@
         },
         {
           "name": "gateway_change_events",
-          "description": "Rows of the GatewayChangeEvent table, one row per Revision. Changes to a personal key, or to a budget that gateway_budgets leaves out, are not queryable.",
+          "description": "Rows of the GatewayChangeEvent table, one row per Revision. Changes to a personal key, or to a budget that gateway_budgets leaves out, are not queryable. This holds for every reader, holders of virtualKeys:viewOtherPersonal included; the ClickHouse spend datasets gateway_request_spend, gateway_budget_ledger and gateway_budget_totals apply visibility per reader instead.",
           "grain": "one row per Revision",
           "joinKeys": [
             "TenantId",
@@ -12743,7 +12743,7 @@
         },
         {
           "name": "gateway_realtime_sessions",
-          "description": "Rows of the GatewayRealtimeSession table, one row per GatewayRealtimeSessionId. Sessions through a personal key are not queryable.",
+          "description": "Rows of the GatewayRealtimeSession table, one row per GatewayRealtimeSessionId. Sessions through a personal key are not queryable. This holds for every reader, holders of virtualKeys:viewOtherPersonal included; the ClickHouse spend datasets gateway_request_spend, gateway_budget_ledger and gateway_budget_totals apply visibility per reader instead.",
           "grain": "one row per GatewayRealtimeSessionId",
           "joinKeys": [
             "TenantId",

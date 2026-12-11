@@ -49,24 +49,49 @@ const AT = "2026-06-10 09:00:00.000";
 /** Each request, the key it ran on, and the budgets it was charged to. */
 const REQUESTS = [
   { id: "req-shared", key: "vk-shared", budgets: ["bdg-org"] },
-  { id: "req-ana", key: "vk-ana", budgets: ["bdg-org", "bdg-ana"] },
-  { id: "req-ben", key: "vk-ben", budgets: ["bdg-org", "bdg-ben"] },
+  { id: "req-ana", key: "vk-ana", budgets: ["bdg-org", "bdg-ana", "bdg-group"] },
+  { id: "req-ben", key: "vk-ben", budgets: ["bdg-org", "bdg-ben", "bdg-group"] },
 ];
+
+/** Each request's spend; bdg-org is charged by all three, so its total is their sum. */
+const SPEND_NANO_USD: Readonly<Record<string, number>> = {
+  "req-shared": 1_000_000_000,
+  "req-ana": 2_000_000_000,
+  "req-ben": 4_000_000_000,
+};
+
+/** A GROUP budget keeps one bucket per member: `<groupId>:<userId>`, then the provider if any. */
+const GROUP_BUCKET_OF: Readonly<Record<string, string>> = {
+  "vk-ana": "grp-1:usr-ana",
+  "vk-ben": "grp-1:usr-ben|provider:openai",
+};
+
+/** The ledger's scope for a charge of `budgetId` through `key`. */
+function scopeOf({ budgetId, key }: { budgetId: string; key: string }) {
+  if (budgetId === "bdg-org") return { Scope: "ORGANIZATION", ScopeId: "org-gateway" };
+  if (budgetId === "bdg-group") return { Scope: "GROUP", ScopeId: GROUP_BUCKET_OF[key] ?? key };
+  return { Scope: "VIRTUAL_KEY", ScopeId: key };
+}
 
 /**
  * What the gateway leaves out for each member: ana and ben each hold a personal key with its own
  * budget, carl holds none, and dora holds virtualKeys:viewOtherPersonal at the organization.
  */
 const HIDDEN_FROM: Readonly<Record<string, GatewayHiddenPersonalUsage>> = {
-  "usr-ana": { virtualKeyIds: ["vk-ben"], budgetIds: ["bdg-ben"] },
-  "usr-carl": { virtualKeyIds: ["vk-ana", "vk-ben"], budgetIds: ["bdg-ana", "bdg-ben"] },
-  "usr-dora": { virtualKeyIds: [], budgetIds: [] },
+  "usr-ana": { virtualKeyIds: ["vk-ben"], budgetIds: ["bdg-ben"], principalUserIds: ["usr-ben"] },
+  "usr-carl": {
+    virtualKeyIds: ["vk-ana", "vk-ben"],
+    budgetIds: ["bdg-ana", "bdg-ben"],
+    principalUserIds: ["usr-ana", "usr-ben"],
+  },
+  "usr-dora": { virtualKeyIds: [], budgetIds: [], principalUserIds: [] },
 };
 
 /** What the gateway leaves out for a reader naming no person: every personal key and budget. */
 const HIDDEN_FROM_NO_ONE: GatewayHiddenPersonalUsage = {
   virtualKeyIds: ["vk-ana", "vk-ben"],
   budgetIds: ["bdg-ana", "bdg-ben"],
+  principalUserIds: ["usr-ana", "usr-ben"],
 };
 
 /** An API key acting for no user, holding no virtualKeys:viewOtherPersonal. */
@@ -90,6 +115,24 @@ const READ = {
     "ORDER BY id, vk",
   totals: "SELECT DISTINCT BudgetId AS id FROM gateway_budget_totals ORDER BY id",
 } as const;
+
+/** The GROUP budget's member buckets each dataset holds rows for. */
+const GROUP_BUCKETS = {
+  ledger:
+    "SELECT DISTINCT ScopeId AS id FROM gateway_budget_ledger " +
+    "WHERE BudgetId = 'bdg-group' ORDER BY id",
+  totals:
+    "SELECT DISTINCT ScopeId AS id FROM gateway_budget_totals " +
+    "WHERE BudgetId = 'bdg-group' ORDER BY id",
+} as const;
+
+/** The shared budget's total spend, as text. */
+const SHARED_TOTAL =
+  "SELECT toString(sum(SpendNanoUSD)) AS id FROM gateway_budget_totals WHERE BudgetId = 'bdg-org'";
+
+/** A page of the request spend, by the trace each request carries. */
+const PAGE_SQL = "SELECT TraceId, GatewayRequestId AS id FROM gateway_request_spend";
+const EVERY_TRACE = REQUESTS.map(({ id }) => `trace-${id}`);
 
 describe("given a project's gateway spend through a shared key and two members' personal keys", () => {
   let harness: LangWatchQLClickHouseHarness;
@@ -161,6 +204,23 @@ describe("given a project's gateway spend through a shared key and two members' 
     return readWith({ protections, sql, outage });
   }
 
+  /** What a page pass over {@link PAGE_SQL} answers for the member `userId`. */
+  async function pageAs({ userId, outage }: { userId: string; outage?: Error }) {
+    const { tenantA } = harness;
+    const result = await serviceAsking({ outage }).executePass({
+      project: { id: tenantA.tenantId, lwqlKey: tenantA.rawSecret },
+      protections: {
+        catalogue: EVERY_CATALOGUE_PERMISSION,
+        canSeeCosts: true,
+        reader: { kind: "member", userId },
+      },
+      sql: PAGE_SQL,
+      pass: { kind: "page", traceIds: EVERY_TRACE },
+      isInstantEvalsEnabled: false,
+    });
+    return result.rows.map(rowText);
+  }
+
   /**
    * The protections the query door resolves for {@link UNOWNED_KEY_ID} at the project: the
    * credential `keyCredentialFor` builds, through the real resolver over an authz granting all.
@@ -208,9 +268,10 @@ describe("given a project's gateway spend through a shared key and two members' 
         GatewayRequestId: id,
         OrganizationId: "org-gateway",
         VirtualKeyId: key,
+        TraceId: `trace-${id}`,
         Model: "gpt-5",
         Status: "settled",
-        CostNanoUSD: 1_000_000_000,
+        CostNanoUSD: SPEND_NANO_USD[id],
         OccurredAt: AT,
         EventTimestamp: 1,
       })),
@@ -224,13 +285,12 @@ describe("given a project's gateway spend through a shared key and two members' 
       values: charges.map(({ id, key, budgetId }) => ({
         TenantId: tenantA.tenantId,
         BudgetId: budgetId,
-        Scope: budgetId === "bdg-org" ? "organization" : "virtual_key",
-        ScopeId: budgetId === "bdg-org" ? "org-gateway" : key,
+        ...scopeOf({ budgetId, key }),
         Window: "MONTH",
         VirtualKeyId: key,
         GatewayRequestId: id,
-        AmountUSD: "1.000000",
-        AmountNanoUSD: 1_000_000_000,
+        AmountUSD: ((SPEND_NANO_USD[id] ?? 0) / 1e9).toFixed(6),
+        AmountNanoUSD: SPEND_NANO_USD[id],
         Model: "gpt-5",
         ProviderSlot: "primary",
         Status: "success",
@@ -238,14 +298,14 @@ describe("given a project's gateway spend through a shared key and two members' 
         EventTimestamp: 1,
       })),
     });
-    // Written beside the rollup's own view, so the totals hold each budget whatever it does.
+    // Written beside the rollup's own view, so the totals hold each bucket whatever it does; these
+    // rows carry no spend, so a budget's total is what the rollup summed from the ledger.
     await harness.admin.insert({
       table: `${facts}.gateway_budget_scope_totals`,
       format: "JSONEachRow",
-      values: ["bdg-org", "bdg-ana", "bdg-ben"].map((budgetId) => ({
+      values: charges.map(({ key, budgetId }) => ({
         TenantId: tenantA.tenantId,
-        Scope: "virtual_key",
-        ScopeId: budgetId,
+        ...scopeOf({ budgetId, key }),
         Window: "MONTH",
         PeriodStart: "2026-06-01 00:00:00.000",
         BudgetId: budgetId,
@@ -274,7 +334,26 @@ describe("given a project's gateway spend through a shared key and two members' 
 
     /** @scenario "A member reads shared-key gateway spend but not another member's personal-key spend" */
     it("reads the shared key's ledger rows and none on another member's key or budget", async () => {
-      expect(await readAs({ userId: "usr-carl", sql: READ.ledger })).toEqual(["bdg-org/vk-shared"]);
+      const ledger = await readAs({ userId: "usr-carl", sql: READ.ledger });
+
+      expect(ledger).toEqual(["bdg-org/vk-shared"]);
+      expect(ledger).not.toContain("bdg-org/vk-ana");
+    });
+
+    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
+    it("reads none of the GROUP budget's member buckets, his holding none", async () => {
+      expect(await readAs({ userId: "usr-carl", sql: GROUP_BUCKETS.ledger })).toEqual([]);
+      expect(await readAs({ userId: "usr-carl", sql: GROUP_BUCKETS.totals })).toEqual([]);
+    });
+
+    /** @scenario "A shared budget's total sums every key charged to it" */
+    it("reads the shared budget's total over every key, ana's and ben's too", async () => {
+      expect(await readAs({ userId: "usr-carl", sql: SHARED_TOTAL })).toEqual(["7000000000"]);
+    });
+
+    /** @scenario "A pass over gateway spend reads only what the run may see" */
+    it("pages only the shared key's requests", async () => {
+      expect(await pageAs({ userId: "usr-carl" })).toEqual(["req-shared"]);
     });
 
     /** @scenario "A member reads shared-key gateway spend but not another member's personal-key spend" */
@@ -307,37 +386,71 @@ describe("given a project's gateway spend through a shared key and two members' 
     it("reads her own and the shared key's ledger rows, not ben's", async () => {
       expect(await readAs({ userId: "usr-ana", sql: READ.ledger })).toEqual([
         "bdg-ana/vk-ana",
+        "bdg-group/vk-ana",
         "bdg-org/vk-ana",
         "bdg-org/vk-shared",
       ]);
     });
 
     /** @scenario "A personal key's owner reads their own personal-key gateway spend" */
-    it("reads her own budget's and the shared budget's totals, not ben's", async () => {
-      expect(await readAs({ userId: "usr-ana", sql: READ.totals })).toEqual(["bdg-ana", "bdg-org"]);
+    it("reads her own budgets' and the shared budget's totals, not ben's", async () => {
+      expect(await readAs({ userId: "usr-ana", sql: READ.totals })).toEqual([
+        "bdg-ana",
+        "bdg-group",
+        "bdg-org",
+      ]);
+    });
+
+    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
+    it("reads her own GROUP bucket and not ben's", async () => {
+      expect(await readAs({ userId: "usr-ana", sql: GROUP_BUCKETS.ledger })).toEqual([
+        "grp-1:usr-ana",
+      ]);
+      expect(await readAs({ userId: "usr-ana", sql: GROUP_BUCKETS.totals })).toEqual([
+        "grp-1:usr-ana",
+      ]);
     });
   });
 
   describe("when dora, holding virtualKeys:viewOtherPersonal at the organization, reads", () => {
     /** @scenario "A member holding virtualKeys:viewOtherPersonal at the organization reads all gateway spend" */
-    it("reads every request, ledger row and budget total", async () => {
+    it("reads every request", async () => {
       expect(await readAs({ userId: "usr-dora", sql: READ.requests })).toEqual([
         "req-ana",
         "req-ben",
         "req-shared",
       ]);
+    });
+
+    /** @scenario "A member holding virtualKeys:viewOtherPersonal at the organization reads all gateway spend" */
+    it("reads every ledger row", async () => {
       expect(await readAs({ userId: "usr-dora", sql: READ.ledger })).toEqual([
         "bdg-ana/vk-ana",
         "bdg-ben/vk-ben",
+        "bdg-group/vk-ana",
+        "bdg-group/vk-ben",
         "bdg-org/vk-ana",
         "bdg-org/vk-ben",
         "bdg-org/vk-shared",
       ]);
+    });
+
+    /** @scenario "A member holding virtualKeys:viewOtherPersonal at the organization reads all gateway spend" */
+    it("reads every budget total", async () => {
       expect(await readAs({ userId: "usr-dora", sql: READ.totals })).toEqual([
         "bdg-ana",
         "bdg-ben",
+        "bdg-group",
         "bdg-org",
       ]);
+    });
+
+    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
+    it("reads every member's GROUP bucket", async () => {
+      const buckets = ["grp-1:usr-ana", "grp-1:usr-ben|provider:openai"];
+
+      expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.ledger })).toEqual(buckets);
+      expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.totals })).toEqual(buckets);
     });
   });
 
@@ -375,6 +488,13 @@ describe("given a project's gateway spend through a shared key and two members' 
           readAs({ userId: "usr-carl", sql, outage: new Error("gateway unreachable") }),
         ).rejects.toBeInstanceOf(LangWatchQLUnavailableError);
       }
+    });
+
+    /** @scenario "A pass over gateway spend reads only what the run may see" */
+    it("refuses a pass as unavailable rather than paging the spend unfiltered", async () => {
+      await expect(
+        pageAs({ userId: "usr-carl", outage: new Error("gateway unreachable") }),
+      ).rejects.toBeInstanceOf(LangWatchQLUnavailableError);
     });
   });
 });

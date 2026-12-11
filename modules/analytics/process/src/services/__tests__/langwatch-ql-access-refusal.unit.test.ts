@@ -13,12 +13,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { LangWatchQLService } from "../langwatch-ql.service.ts";
 import { catalogueWithout, EVERY_CATALOGUE_PERMISSION } from "./lwql-catalogue-access.fixture.ts";
 
 const service = LangWatchQLService.create({
+  personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
   runTelemetry: TEST_RUN_TELEMETRY,
   placement: ADMIT_EVERY_PLACEMENT,
   executor: null,

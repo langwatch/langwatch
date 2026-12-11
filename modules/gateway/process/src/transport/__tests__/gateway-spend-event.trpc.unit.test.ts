@@ -62,7 +62,8 @@ async function gatewayAppStub() {
   const app = await GatewayModule.create({
     channels: MemoryGatewayChannels.create(),
     dependencies: {
-      authz: peer("authz"),
+      // The caller sees no other member's personal keys; the seeded key is shared.
+      authz: { hasPermission: async () => false } as never,
       projects: projectsStub({ findOrganizationId: async () => "org_1" }),
       evaluators: peer("evaluators"),
       evaluations: peer("evaluations"),

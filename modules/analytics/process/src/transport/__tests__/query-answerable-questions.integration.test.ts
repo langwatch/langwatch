@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
@@ -673,6 +674,7 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
 
   const shippedService = () =>
     LangWatchQLService.create({
+      personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
       runTelemetry: TEST_RUN_TELEMETRY,
       placement: ADMIT_EVERY_PLACEMENT,
       executor: ClickHouseLangWatchQLExecutorRepository.create({
@@ -1322,6 +1324,7 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
       // for: the claim is about the relationship between the result and the
       // instant, and a wall clock would make it true only once.
       service = LangWatchQLService.create({
+        personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
         runTelemetry: TEST_RUN_TELEMETRY,
         placement: ADMIT_EVERY_PLACEMENT,
         executor: ClickHouseLangWatchQLExecutorRepository.create({
@@ -1359,6 +1362,7 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
       // Lowered so this small seed qualifies: the claim is that ClickHouse's own statistics
       // reach the note, which a 5 s fixture run could only prove by sleeping.
       service = LangWatchQLService.create({
+        personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
         runTelemetry: TEST_RUN_TELEMETRY,
         placement: ADMIT_EVERY_PLACEMENT,
         executor: ClickHouseLangWatchQLExecutorRepository.create({
@@ -1398,6 +1402,7 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
       // judging) takes 8 s. The thresholds are the shipped ones, which this seed stays under.
       let clock = 0;
       service = LangWatchQLService.create({
+        personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
         runTelemetry: TEST_RUN_TELEMETRY,
         placement: ADMIT_EVERY_PLACEMENT,
         executor: ClickHouseLangWatchQLExecutorRepository.create({

@@ -4,15 +4,14 @@
  * with no owner, no mark and a gone creator is personal for spend; its budget only to analytics.
  */
 
+import { isMachineActorId } from "./gateway-governance-actor.rules.ts";
+
 /** Who a virtual key belongs to, as the personal-key rule reads it. */
 export type VirtualKeyOwnership = Readonly<{
   principalUserId: string | null;
   mintedAsPersonal: boolean;
   createdById: string;
 }>;
-
-/** The creator a project credential or a user-less API key writes: `svc_<projectId>`. */
-const MACHINE_CREATOR_PREFIX = "svc_";
 
 /** Personal on its own columns: it has a principal, or it was minted with one. */
 export function isMarkedPersonal({
@@ -25,10 +24,10 @@ export function isMarkedPersonal({
 /**
  * Unmarked and made by a person: such a key's ledger rows count as personal once its creator's
  * account is gone, which catches a key whose owner was erased before the mark existed. Its budget
- * stays shared. A machine never qualifies.
+ * stays shared. A machine (`svc_`, `system:`) never qualifies.
  */
 export function hangsOnItsCreator(owner: VirtualKeyOwnership): boolean {
-  return !isMarkedPersonal(owner) && !owner.createdById.startsWith(MACHINE_CREATOR_PREFIX);
+  return !isMarkedPersonal(owner) && !isMachineActorId(owner.createdById);
 }
 
 /**

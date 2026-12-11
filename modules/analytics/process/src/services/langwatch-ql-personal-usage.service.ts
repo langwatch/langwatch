@@ -5,6 +5,7 @@
  * @see specs/lwql/gateway-personal-usage.feature
  */
 import {
+  LangWatchQLReservedParameterSuppliedError,
   LangWatchQLUnavailableError,
   type LangWatchQLProtections,
 } from "@langwatch/analytics-contract";
@@ -13,9 +14,12 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
-  personalUsageRowFilters,
+  checkCallerHiddenUsageParameter,
+  NO_PERSONAL_USAGE_SCOPE,
+  personalUsageScope,
   readsPersonalUsage,
   type HiddenPersonalUsage,
+  type PersonalUsageScope,
 } from "../rules/langwatch-ql-personal-usage.rules.ts";
 import type { AcceptedLangWatchQL } from "../rules/langwatch-ql-validation-shape.rules.ts";
 
@@ -27,10 +31,12 @@ type Dependencies = Readonly<{
   projects: Pick<ProjectApi, "findOrganizationIds"> | null;
 }>;
 
-/** The run a filter is asked for: where its views live, what it reads, and for whom. */
+/** The run a filter is asked for: where its views live, what it reads and binds, and for whom. */
 type PersonalUsageRun = Readonly<{
   database: string;
-  validation: Pick<AcceptedLangWatchQL, "tables">;
+  validation: Pick<AcceptedLangWatchQL, "tables" | "parameters">;
+  /** The caller's own parameter values. */
+  parameters?: Readonly<Record<string, unknown>> | undefined;
   projectIds: readonly string[];
   protections: LangWatchQLProtections;
 }>;
@@ -44,19 +50,28 @@ export class LangWatchQLPersonalUsageService {
   private constructor(private readonly dependencies: Dependencies) {}
 
   /**
-   * The filter for each gateway spend view the run reads; none when it reads none or its reader
-   * sees every key in each organization its projects belong to.
+   * The filter for each gateway spend view the run reads, and the hidden lists it binds; none when
+   * it reads none or its reader sees every key in each organization its projects belong to.
+   * @throws {LangWatchQLReservedParameterSuppliedError} when the caller claims a hidden list.
    * @throws {LangWatchQLUnavailableError} when the gateway cannot answer.
    */
   async filtersFor({
     database,
     validation,
+    parameters,
     projectIds,
     protections,
-  }: PersonalUsageRun): Promise<ReadonlyMap<string, string>> {
-    if (!readsPersonalUsage({ database, tables: validation.tables })) return new Map();
+  }: PersonalUsageRun): Promise<PersonalUsageScope> {
+    const check = checkCallerHiddenUsageParameter({
+      declared: validation.parameters,
+      supplied: parameters,
+    });
+    if (check.kind === "claims") throw new LangWatchQLReservedParameterSuppliedError([check.name]);
+    if (!readsPersonalUsage({ database, tables: validation.tables })) {
+      return NO_PERSONAL_USAGE_SCOPE;
+    }
     const hidden = await this.hiddenFrom({ projectIds, reader: gatewayReader(protections) });
-    return personalUsageRowFilters({ database, hidden });
+    return personalUsageScope({ database, hidden });
   }
 
   /** What each organization of `projectIds` hides from `reader`, as one list. */
@@ -86,6 +101,7 @@ export class LangWatchQLPersonalUsageService {
     return {
       virtualKeyIds: answers.flatMap(({ virtualKeyIds }) => virtualKeyIds),
       budgetIds: answers.flatMap(({ budgetIds }) => budgetIds),
+      principalUserIds: answers.flatMap(({ principalUserIds }) => principalUserIds),
     };
   }
 }

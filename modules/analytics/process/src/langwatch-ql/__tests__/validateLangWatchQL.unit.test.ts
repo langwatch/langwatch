@@ -674,6 +674,37 @@ describe("validateLangWatchQL given a join shape the LangWatchQL schema does not
   });
 });
 
+describe("validateLangWatchQL given a bare name on the right of IN", () => {
+  /** @scenario "A view named as the right-hand side of IN is refused" */
+  it.each([
+    ["a view", "SELECT TraceId FROM traces WHERE TraceId IN spans"],
+    ["a qualified view", "SELECT TraceId FROM traces WHERE TraceId NOT IN analytics.spans"],
+    [
+      "a view the caller cannot read",
+      "SELECT TraceId FROM traces WHERE TraceId IN gateway_request_spend",
+    ],
+    ["GLOBAL IN", "SELECT TraceId FROM traces WHERE TraceId GLOBAL IN spans"],
+  ])("refuses %s, saying how to write it", (_case, sql) => {
+    const result = validate(sql);
+
+    expect(codesOf(result)).toContain("UNSUPPORTED_SYNTAX");
+    if (result.ok) return;
+    expect(result.violations.map(({ message }) => message).join(" ")).toContain(
+      "on the right of IN is read as a table",
+    );
+  });
+
+  /** @scenario "A view named as the right-hand side of IN is refused" */
+  it("accepts a WITH subquery's name, a subquery and a list", () => {
+    const sql =
+      "WITH recent AS (SELECT TraceId FROM spans) SELECT TraceId FROM traces " +
+      "WHERE TraceId IN recent AND TraceId IN (SELECT TraceId FROM spans) " +
+      "AND TraceId IN ('a', 'b')";
+
+    expect(codesOf(validate(sql))).toEqual([]);
+  });
+});
+
 describe("validateLangWatchQL given a violation whose refusal should name what exists", () => {
   /** @scenario "A TABLE_NOT_ALLOWED violation names the views that exist" */
   it("lists the caller's allowed views on an unknown view", () => {

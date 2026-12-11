@@ -170,6 +170,7 @@ describe("gateway budget installation", () => {
           window: "MONTH",
           limitUsd: 10,
           actorUserId: "user-1",
+          reader: { kind: "system" },
         });
         const listed = await reader.listBudgetsWithHealth({
           organizationId: "organization-1",

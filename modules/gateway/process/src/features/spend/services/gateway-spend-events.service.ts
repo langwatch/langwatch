@@ -29,6 +29,7 @@ export class GatewaySpendEventsService {
     filters?: SpendFilters;
     cursor?: SpendEventsPageCursor;
     limit?: number;
+    excludingVirtualKeyIds?: readonly string[];
   }): Promise<{ rows: SpendEventRow[]; nextCursor: SpendEventsPageCursor | null }> {
     return this.repository.readSpendEventsPage(input);
   }

@@ -275,8 +275,16 @@ const EVERY_LISTED = [...LISTED_BESIDE.map(({ id }) => id), BUDGET_ID];
 type BudgetPage = { data: { id: string }[]; next_cursor: string | null };
 
 /** Walks `GET /budgets` to its end as one caller, `limit` per page: each page's budget ids. */
-async function pagesListedBy({ caller, limit }: { caller: CallerId; limit: number }) {
-  const send = await platformAs({ caller, others: LISTED_BESIDE });
+async function pagesListedBy({
+  caller,
+  limit,
+  others = LISTED_BESIDE,
+}: {
+  caller: CallerId;
+  limit: number;
+  others?: readonly GatewayBudget[];
+}) {
+  const send = await platformAs({ caller, others });
   const pages: string[][] = [];
   let cursor: string | null = null;
   do {
@@ -287,6 +295,29 @@ async function pagesListedBy({ caller, limit }: { caller: CallerId; limit: numbe
     cursor = page.next_cursor;
   } while (cursor !== null);
   return pages;
+}
+
+/** Before each shared budget, newest first, a run of `usr_owner`'s own: some longer than a page. */
+const OWN_RUNS_BEFORE_SHARED = [4, 1, 0, 5, 0, 1, 4, 2, 3];
+const TRAILING_OWN = 4;
+
+/** Shared budgets interleaved with more of `usr_owner`'s own than a page holds, newest first. */
+function interleavedBudgets(): { budgets: GatewayBudget[]; shared: string[] } {
+  const budgets: GatewayBudget[] = [];
+  const createdAt = () =>
+    Temporal.Instant.from("2026-03-01T00:00:00Z").subtract({ minutes: budgets.length }).toString();
+  const own = (id: string) =>
+    budgetOf({ scopeType: "PRINCIPAL", scopeId: "usr_owner", id, createdAt: createdAt() });
+  const shared: string[] = [];
+  for (const [index, run] of OWN_RUNS_BEFORE_SHARED.entries()) {
+    for (let step = 0; step < run; step++) budgets.push(own(`bdg_own_${index}_${step}`));
+    const id = `bdg_shared_${index}`;
+    const at = createdAt();
+    budgets.push(budgetOf({ scopeType: "ORGANIZATION", scopeId: ORG_ID, id, createdAt: at }));
+    shared.push(id);
+  }
+  for (let step = 0; step < TRAILING_OWN; step++) budgets.push(own(`bdg_own_trailing_${step}`));
+  return { budgets, shared };
 }
 
 describe("GET /budgets, beside personal budgets of one member", () => {
@@ -310,6 +341,20 @@ describe("GET /budgets, beside personal budgets of one member", () => {
     expect(byTwo[0]).toEqual(["bdg_shared_key", "bdg_organization"]);
     expect(byTwo.flat()).toEqual(["bdg_shared_key", "bdg_organization"]);
     expect(byOne.flat()).toEqual(["bdg_shared_key", "bdg_organization"]);
+  });
+
+  /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
+  it("fills every page to its limit past runs of left-out budgets longer than a page, and ends", async () => {
+    const { budgets, shared } = interleavedBudgets();
+    const limit = 3;
+
+    const pages = await pagesListedBy({ caller: "ak_viewer", limit, others: budgets });
+
+    const full = pages.slice(0, -1);
+    expect(full).toHaveLength(shared.length / limit);
+    for (const page of full) expect(page).toHaveLength(limit);
+    expect(pages.at(-1)).toEqual([]);
+    expect(pages.flat()).toEqual(shared);
   });
 });
 
@@ -477,7 +522,11 @@ describe("POST /budgets, on one member or on a personal key", () => {
 
   /** @scenario "A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys" */
   it("refuses a key in another organization as an unknown key, and writes no budget", async () => {
-    const send = await platformAs({ caller: "ak_viewer" });
+    // A shared seeded budget, so the viewer's list shows it: one row afterwards means none written.
+    const send = await platformAs({
+      caller: "ak_viewer",
+      scope: { scopeType: "ORGANIZATION", scopeId: ORG_ID },
+    });
     const create = (virtualKeyId: string) =>
       send({
         method: "POST",

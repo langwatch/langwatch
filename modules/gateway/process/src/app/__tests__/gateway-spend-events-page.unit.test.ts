@@ -102,7 +102,9 @@ async function gatewayAppStub({ virtualKeyId = "vk_1" }: { virtualKeyId?: string
   return { app, pageReads, nameReads };
 }
 
+/** The system reader sees every key, so these pin the page's wiring alone. */
 const BASE_INPUT = {
+  reader: { kind: "system" } as const,
   projectId: PROJECT_ID,
   fromMs: Date.parse("2026-07-01T00:00:00Z"),
   toMs: Date.parse("2026-07-29T00:00:00Z"),

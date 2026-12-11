@@ -142,6 +142,7 @@ describe("the contract budget kept in the gateway's budget table", () => {
           metadata: { connect_cap_set_by: "langwatch" },
           allowUnreachable: true,
           actorUserId: "op-1",
+          reader: { kind: "system" },
         },
       ]);
     });

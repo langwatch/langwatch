@@ -54,7 +54,7 @@ import { LangWatchQLCompletenessService } from "./langwatch-ql-completeness.serv
 import { LangWatchQLExecutionService } from "./langwatch-ql-execution.service.ts";
 import { LangWatchQLExtractionService } from "./langwatch-ql-extraction.service.ts";
 import { LangWatchQLPassRunService } from "./langwatch-ql-pass-run.service.ts";
-import { LangWatchQLPersonalUsageService } from "./langwatch-ql-personal-usage.service.ts";
+import type { LangWatchQLPersonalUsageService } from "./langwatch-ql-personal-usage.service.ts";
 import type { LangWatchQLPlacementGateService } from "./langwatch-ql-placement-gate.service.ts";
 import { LangWatchQLPolicyValidationService } from "./langwatch-ql-policy-validation.service.ts";
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
@@ -66,7 +66,6 @@ const timeWindows = LangWatchQLTimeWindowService.create();
 const lwqlSchema = LangWatchQLSchemaService.create();
 const lwqlCompleteness = LangWatchQLCompletenessService.create();
 const lwqlPassRun = LangWatchQLPassRunService.create();
-const NO_GATEWAY = LangWatchQLPersonalUsageService.create({ gateway: null, projects: null });
 
 const logger = createLogger("langwatch:analytics:lwql");
 
@@ -103,8 +102,8 @@ export interface LangWatchQLServiceDependencies {
   readonly slowQueryThresholds?: LangWatchQLSlowQueryThresholds;
   /** Counts each answered run: the instance the app's doors count refused runs on. */
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
-  /** Filters gateway spend to its reader; absent, a run reading it is refused. */
-  readonly personalUsage?: Pick<LangWatchQLPersonalUsageService, "filtersFor">;
+  /** Keeps gateway spend to what its reader may see; a run reading it is refused if it cannot. */
+  readonly personalUsage: Pick<LangWatchQLPersonalUsageService, "filtersFor">;
 }
 
 export class LangWatchQLService {
@@ -112,8 +111,6 @@ export class LangWatchQLService {
   private readonly catalog: LwqlCatalogue;
   private readonly policyValidation: LangWatchQLPolicyValidationService;
   private readonly execution: LangWatchQLExecutionService;
-  /** Who sees which gateway spend: {@link LangWatchQLServiceDependencies.personalUsage}. */
-  private readonly usage: Pick<LangWatchQLPersonalUsageService, "filtersFor">;
 
   /** Releases the transport the executor holds, where it holds one. */
   async close(): Promise<void> {
@@ -123,7 +120,6 @@ export class LangWatchQLService {
   private constructor(private readonly deps: LangWatchQLServiceDependencies) {
     this.views = deps.views ?? LWQL_VIEW_CATALOG;
     this.catalog = deps.catalog ?? LWQL_CATALOG;
-    this.usage = deps.personalUsage ?? NO_GATEWAY;
     this.policyValidation = LangWatchQLPolicyValidationService.create({
       views: this.views,
       catalog: this.catalog,
@@ -360,9 +356,10 @@ export class LangWatchQLService {
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
     // A pass is scoped only by gateway spend's row filters; FINAL/SAMPLE is refused either way.
-    const rowFilters = await this.usage.filtersFor({
+    const { rowFilters, parameters: hiddenLists } = await this.deps.personalUsage.filtersFor({
       database,
       validation,
+      parameters,
       projectIds: [project.id],
       protections,
     });
@@ -378,7 +375,7 @@ export class LangWatchQLService {
       pass: wrapper,
       database,
       views: this.views,
-      bound: validation.boundParameters,
+      bound: { ...validation.boundParameters, ...hiddenLists },
       tenantCapability: lwqlCapability.tenantCapabilitySet({
         secrets: [project.lwqlKey],
         domain: capabilityDomain,
@@ -409,6 +406,7 @@ export class LangWatchQLService {
     // Both the run and its completeness read take their windows from here, never the request's.
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
+    const boundSources = resolveRunSources(sources);
     const route = await this.admittedRoute({ tenantIds: projectIds });
     const { database, capabilityDomain } = route;
     const validation = this.validate({
@@ -418,7 +416,7 @@ export class LangWatchQLService {
       sql,
       ...(parameters ? { parameters } : {}),
       ...(timeWindow ? { timeWindow } : {}),
-      lists: { sources: resolveRunSources(sources), projects: projectIds },
+      lists: { sources: boundSources, projects: projectIds },
       timeZone,
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
@@ -436,7 +434,13 @@ export class LangWatchQLService {
       tenantIds: projectIds,
       kind: "query",
     });
-    const filters = await this.usage.filtersFor({ database, validation, projectIds, protections });
+    const usage = await this.deps.personalUsage.filtersFor({
+      database,
+      validation,
+      parameters,
+      projectIds,
+      protections,
+    });
     const tenantCapability = lwqlCapability.tenantCapabilitySet({
       secrets: projects.map((project) => project.lwqlKey),
       domain: capabilityDomain,
@@ -457,7 +461,7 @@ export class LangWatchQLService {
       ...(followedWindow ? { timeWindow: followedWindow } : {}),
       ...(signal ? { signal } : {}),
       telemetry,
-      rowFilters: filters,
+      personalUsage: usage,
     });
     // After the main query, never beside it: a refused or failed query costs no second read.
     const completeness = await lwqlCompleteness.assess({
@@ -468,7 +472,7 @@ export class LangWatchQLService {
       database,
       views: this.views,
       ...(memberWindows ? { memberWindows } : {}),
-      rowFilters: filters,
+      personalUsage: usage,
       timeWindow: followedWindow,
       granularitySeconds: granularity.followsGranularity ? granularity.granularitySeconds : void 0,
       timeZone: getBucketTimeZone(validation),
