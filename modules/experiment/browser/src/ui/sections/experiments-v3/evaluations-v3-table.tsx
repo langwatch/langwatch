@@ -5,7 +5,6 @@ import { isRowEmpty, isCellInExecution, toComparisonConfig } from "@langwatch/ex
 import {
   createColumnHelper,
   getCoreRowModel,
-  type Row,
   useReactTable,
 } from "@tanstack/react-table";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -22,7 +21,6 @@ import { useEvaluationsV3Store } from "../../../behavior/experiments-v3/use-eval
 import { useOpenTargetEditor } from "../../../behavior/experiments-v3/use-open-target-editor.ts";
 import {
   ResultsViewContext,
-  type ResultsViewApi,
   useResultsView,
 } from "../../../behavior/experiments-v3/use-results-view.ts";
 import { useDatasetSelectionLoader } from "../../../behavior/experiments-v3/use-saved-dataset-loader.ts";
@@ -82,17 +80,6 @@ export const isComparisonConfigured = (e: EvaluatorConfig) => {
   );
 };
 
-/** The table rows to render: all of them, or the view's rows in its order. */
-const shownRowsOf = ({
-  isActive,
-  order,
-  coreRows,
-}: {
-  isActive: boolean;
-  order: number[];
-  coreRows: Row<TableRowData>[];
-}): Row<TableRowData>[] => (isActive ? order.flatMap((index) => coreRows[index] ?? []) : coreRows);
-
 /** The element's rendered height, kept current as it resizes. */
 const useMeasuredHeight = ({
   ref,
@@ -115,18 +102,6 @@ const useMeasuredHeight = ({
   }, [ref]);
   return height;
 };
-
-const useShownRows = ({
-  resultsView,
-  coreRows,
-}: {
-  resultsView: ResultsViewApi;
-  coreRows: Row<TableRowData>[];
-}): Row<TableRowData>[] =>
-  useMemo(
-    () => shownRowsOf({ isActive: resultsView.isActive, order: resultsView.visibleRows, coreRows }),
-    [resultsView.isActive, resultsView.visibleRows, coreRows],
-  );
 
 /**
  * One target's cell in one row: its output, evaluator chips, error (the engine's
@@ -751,7 +726,14 @@ export function EvaluationsV3Table({
   // Core rows keep their dataset index, so cells, edits and runs address the right row
   // whatever the filter or sort shows.
   const coreRows = table.getRowModel().rows;
-  const shownRows = useShownRows({ resultsView, coreRows });
+  // The view's rows in its order when a filter or sort is on, else every row.
+  const shownRows = useMemo(
+    () =>
+      resultsView.isActive
+        ? resultsView.visibleRows.flatMap((index) => coreRows[index] ?? [])
+        : coreRows,
+    [resultsView.isActive, resultsView.visibleRows, coreRows],
+  );
 
   // Calculate colspan for super headers
   const datasetColSpan = 1 + datasetColumns.length;

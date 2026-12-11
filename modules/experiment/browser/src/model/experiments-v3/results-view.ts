@@ -90,29 +90,18 @@ const rawResultOf = ({
     ? results.targetOutputs[target.id]?.[rowIndex]
     : results.evaluatorResults[target.id]?.[key]?.[rowIndex];
 
-/** The result slots one target's row is graded on. */
-const resultKeysOf = ({
-  target,
-  evaluators,
-  evaluatorId,
-}: {
-  target: TargetConfig;
-  evaluators: EvaluatorConfig[];
-  evaluatorId?: string;
-}): string[] => {
-  const keys = gradingEvaluators({ evaluators }).map((evaluator) => evaluator.id);
-  if (isGradedEvaluatorTarget({ target })) keys.push(target.id);
-  return evaluatorId === undefined ? keys : keys.filter((key) => key === evaluatorId);
-};
-
-/** The ids one target's rows are graded on, for menus scoped to that target. */
+/** The result slots one target's rows are graded on, also for menus scoped to it. */
 export const gradedKeysOfTarget = ({
   target,
   evaluators,
 }: {
   target: TargetConfig;
   evaluators: EvaluatorConfig[];
-}): string[] => resultKeysOf({ target, evaluators });
+}): string[] => {
+  const keys = gradingEvaluators({ evaluators }).map((evaluator) => evaluator.id);
+  if (isGradedEvaluatorTarget({ target })) keys.push(target.id);
+  return keys;
+};
 
 const targetsInScope = ({
   targets,
@@ -172,7 +161,7 @@ const readTargetRow = ({
 }): TargetRowRead => {
   const statusByKey = new Map<string, CellStatus>();
   const failedKeys: string[] = [];
-  for (const key of resultKeysOf({ target, evaluators })) {
+  for (const key of gradedKeysOfTarget({ target, evaluators })) {
     const parsed = parseEvaluationResult(rawResultOf({ target, key, rowIndex, results }));
     statusByKey.set(key, parsed.status);
     if (parsed.score !== undefined) scored?.add(key);

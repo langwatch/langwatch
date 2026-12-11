@@ -3,6 +3,9 @@ Feature: Workbench results filter, sort and rerun failed
   I want to show only failed rows, sort the results and rerun the failures
   So that I can find and fix what went wrong without scrolling through every row
 
+  # Known limit: if a held run ends while a cell is being edited and its row no longer
+  # matches the view, the row leaves the table and the inline editor closes with it.
+
   Background:
     Given a workbench with a dataset, targets and evaluators
 

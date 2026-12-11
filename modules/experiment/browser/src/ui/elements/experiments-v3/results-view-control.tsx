@@ -181,7 +181,8 @@ function ClearViewButton({ onClear }: { onClear: () => void }) {
 function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   const { graderName: evaluatorName, targetName } = useGraderNames(api);
 
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const targetChoices = gradableTargets({ targets: api.targets });
   const { view, setView, clearView, counts, isActive, hasResults, isRunning } = api;
   const chosenTargetName = view.targetId === undefined ? undefined : targetName(view.targetId);
   const onTarget = chosenTargetName === undefined ? "" : ` on ${chosenTargetName}`;
@@ -230,10 +231,10 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
 
   return (
     <HStack gap={0.5} position="sticky" left={2} zIndex={1}>
-      <ResultsCountsWhileOpen open={menuOpen} />
+      <ResultsCountsWhileOpen open={isMenuOpen} />
       <Menu.Root
         positioning={{ placement: "bottom-start" }}
-        onOpenChange={(event) => setMenuOpen(event.open)}
+        onOpenChange={(event) => setIsMenuOpen(event.open)}
       >
         <Tooltip content="Filter and sort results">
           <Menu.Trigger asChild>
@@ -274,7 +275,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               />
             ))}
           </Menu.ItemGroup>
-          {gradableTargets({ targets: api.targets }).length > 1 && (
+          {targetChoices.length > 1 && (
             <Menu.ItemGroup title="Target">
               <MenuLine
                 value="target-any"
@@ -283,7 +284,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
                 checked={view.targetId === undefined}
                 onSelect={() => setView({ ...view, targetId: undefined })}
               />
-              {gradableTargets({ targets: api.targets }).map((target) => (
+              {targetChoices.map((target) => (
                 <MenuLine
                   key={target.id}
                   value={`target-${target.id}`}

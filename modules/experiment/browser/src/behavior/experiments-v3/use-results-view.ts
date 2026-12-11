@@ -233,8 +233,8 @@ export const useResultsView = ({
 
   // Selection and the focused cell only point at shown rows: a new view or new rows prune them.
   useEffect(() => {
-    if (isResultsViewActive(view)) keepOnlyShownRows({ shownRows: visibleRows });
-  }, [view, activeDatasetId, visibleRows]);
+    if (isActive) keepOnlyShownRows({ shownRows: visibleRows });
+  }, [isActive, activeDatasetId, visibleRows]);
 
   const settledResults = useDeferredValue(results);
   const { summary, setMenuOpen } = useMenuSummary({
