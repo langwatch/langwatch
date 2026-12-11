@@ -224,7 +224,8 @@ export class DashboardWidgetService {
 
   /**
    * A query its run would refuse for want of a time window is refused at save too, with the
-   * run's own reason, while `release_lwql_require_time_bound` is on (analytics ADR-010).
+   * run's own reason, while `release_lwql_require_time_bound` is on for every project the query
+   * reads (analytics ADR-010).
    */
   async #assertTimeBounded({
     projectId,
@@ -233,9 +234,11 @@ export class DashboardWidgetService {
     projectId: string;
     queries: readonly DashboardWidgetQuery[];
   }): Promise<void> {
-    const assertBound = (sql: string) =>
-      this.#analytics.assertLangWatchQLTimeBoundOnSave({ projectId, sql });
-    await Promise.all(queries.map(({ sql }) => assertBound(sql)));
+    await Promise.all(
+      queries.map(({ sql, projects }) =>
+        this.#analytics.assertLangWatchQLTimeBoundOnSave({ projectId, projects, sql }),
+      ),
+    );
   }
 
   async #assertListReadable({

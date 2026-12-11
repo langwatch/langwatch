@@ -178,12 +178,13 @@ export interface AnalyticsApi {
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
   /**
-   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED` while the flag is on
-   * for the project, with the run's violations; anything else is the run's (ADR-010). Judged
+   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: the flag on for every
+   * project it reads, `projects` or else `projectId`; anything else is the run's (ADR-010). Judged
    * under `protections`, else the project's own. Throws LangWatchQLNotPermittedError.
    */
   assertLangWatchQLTimeBoundOnSave(input: {
     projectId: string;
+    projects?: readonly string[] | null | undefined;
     sql: string;
     protections?: LangWatchQLProtections;
   }): Promise<void>;

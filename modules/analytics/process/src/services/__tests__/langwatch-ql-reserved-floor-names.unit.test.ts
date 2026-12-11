@@ -33,8 +33,9 @@ class RecordingExecutor extends LangWatchQLExecutorRepository {
 
 const BOUNDED = "SELECT count() AS n FROM traces WHERE OccurredAt >= subtractDays(now(), 7)";
 
-const casesFor = (name: string) =>
-  [
+const casesFor = (name: string) => {
+  const escaped = name.replace("_", "\\x5f");
+  return [
     ["supplied in parameters", { sql: `${BOUNDED} LIMIT 1`, parameters: { [name]: "1970-01-01" } }],
     [
       "declared as a parameter",
@@ -46,19 +47,31 @@ const casesFor = (name: string) =>
     [
       "assigned by an alias spelt with an escape",
       {
-        sql: `SELECT now() AS \`${name.replace("_", "\\x5f")}\`, count() AS n FROM traces LIMIT 1`,
+        sql: `SELECT now() AS \`${escaped}\`, count() AS n FROM traces LIMIT 1`,
       },
+    ],
+    [
+      "assigned by a double-quoted alias spelt with an escape",
+      { sql: `SELECT now() AS "${escaped}", count() AS n FROM traces LIMIT 1` },
+      escaped,
+    ],
+    [
+      "assigned by a double-quoted WITH name spelt with an escape",
+      { sql: `WITH "${escaped}" AS (SELECT 1) SELECT count() AS n FROM traces LIMIT 1` },
+      escaped,
     ],
     [
       "assigned by a WITH name",
       { sql: `WITH ${name} AS (SELECT 1) SELECT count() AS n FROM traces LIMIT 1` },
     ],
     ["assigned by SET", { sql: `${BOUNDED} LIMIT 1 SETTINGS param_${name} = '1970-01-01'` }],
-  ].map(([label, request]) => ({ name, label, request })) as {
+  ].map(([label, request, refusedAs = name]) => ({ name, label, request, refusedAs })) as {
     name: string;
     label: string;
     request: { sql: string; parameters?: Record<string, unknown> };
+    refusedAs: string;
   }[];
+};
 
 const CASES = [...casesFor("lwql_floor"), ...casesFor("lwql_trace_ids")];
 
@@ -67,7 +80,7 @@ describe.each([
   ["both release flags on", true],
 ])("given %s", (_flags, isOn) => {
   /** @scenario "A request cannot supply, declare or assign a twin's own parameter" */
-  it.each(CASES)("refuses $name $label before anything runs", async ({ name, request }) => {
+  it.each(CASES)("refuses $name $label before anything runs", async ({ request, refusedAs }) => {
     const executor = new RecordingExecutor();
     const service = LangWatchQLService.create({
       runTelemetry: TEST_RUN_TELEMETRY,
@@ -96,7 +109,7 @@ describe.each([
 
     expect(refusal.code).toBe("lwql_reserved_parameter_supplied");
     expect(refusal.httpStatus).toBe(400);
-    expect(refusal.meta?.parameters).toContain(name);
+    expect(refusal.meta?.parameters).toContain(refusedAs);
     expect(executor.sent).toEqual([]);
   });
 });

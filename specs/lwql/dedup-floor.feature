@@ -232,8 +232,10 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   @unit
   Scenario: A request cannot supply, declare or assign a twin's own parameter
     Given a request that supplies lwql_floor or lwql_trace_ids in its parameters, declares either, or assigns either by alias, WITH or SET
+    And an alias or WITH name spelt with an escape, in backticks or double quotes, counts as assigning it
     When it runs, with the release flags off or on
     Then it is refused as lwql_reserved_parameter_supplied, HTTP 400, naming the parameter
+    And a double-quoted name that holds an escape is named as written, since ClickHouse decodes it and the parser does not
     And the executor receives no statement
 
   # One window rule: the floor rewrite and the window report read the same lower-bound recogniser.
@@ -252,7 +254,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When the window rule reads them
     Then each read reports none, not-usable, after-dedup or reaches-scan, and the wide columns its block references
     And a bound on another table's column of the same name does not bound the read
-    And an equality of coding_session_events' SessionId with a constant reaches the scan, as step 0(d) measured, while a TraceId equality on traces does not
+    And an equality of coding_session_events' SessionId with a constant reaches the scan, as ADR-006 2026-12-11 amendment (d) measured, while a TraceId equality on traces does not
 
   @unit
   Scenario: A whole-history view's bound reaches the scan only on a read the floor rewrite floors

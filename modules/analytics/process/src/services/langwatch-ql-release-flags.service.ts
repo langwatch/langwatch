@@ -3,9 +3,10 @@
  * project it reads, and off, with one warning, when the lookup fails or does not answer in time.
  * @see specs/lwql/dedup-floor.feature
  */
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
-import type { ProjectApi } from "@langwatch/project-contract";
+
+import { namesKeyedFloorView } from "../rules/lwql-dedup-floor.rules.ts";
+import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 
 const logger = createLogger("langwatch:analytics:lwql");
 
@@ -52,23 +53,6 @@ export class LangWatchQLReleaseFlagsService {
     return new LangWatchQLReleaseFlagsService({ isEnabled, timeoutMs });
   }
 
-  /**
-   * The lookup over the feature-flag store, targeting the project inside its organisation so an
-   * organisation-wide rollout of the flag reaches it as a project's own rule does.
-   */
-  static lookupOver({
-    featureFlags,
-    projects,
-  }: {
-    featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-    projects: Pick<ProjectApi, "getOrganizationId">;
-  }): LangWatchQLFlagLookup {
-    return async ({ flag, projectId }) => {
-      const organizationId = await projects.getOrganizationId(projectId);
-      return featureFlags.isEnabled(flag, { kind: "project", projectId, organizationId });
-    };
-  }
-
   private readonly isEnabled: LangWatchQLFlagLookup | undefined;
   private readonly timeoutMs: number;
 
@@ -81,6 +65,23 @@ export class LangWatchQLReleaseFlagsService {
   }) {
     this.isEnabled = isEnabled;
     this.timeoutMs = timeoutMs;
+  }
+
+  /**
+   * Whether the keyed floor is on for every one of `projectIds`, asked only when the statement
+   * names a keyed-floor view, so other runs never wait on the store.
+   */
+  async isKeyedFloorOn({
+    sql,
+    views,
+    projectIds,
+  }: {
+    sql: string;
+    views: readonly LangWatchQLViewDefinition[];
+    projectIds: readonly string[];
+  }): Promise<boolean> {
+    if (!namesKeyedFloorView({ sql, views })) return false;
+    return this.isOnForEvery({ flag: LWQL_KEYED_FLOOR_FLAG, projectIds });
   }
 
   /** Whether `flag` is on for every one of `projectIds`; never throws. */

@@ -225,7 +225,8 @@ const REFUSED: readonly { name: string; sql: string; view: string; timeColumn: s
     timeColumn: "OccurredAt",
   },
   {
-    name: "a trace id literal, which does not reach the scan (step 0(d))",
+    name:
+      "a trace id literal, which does not reach the scan " + "(ADR-006 2026-12-11 amendment (d))",
     sql: "SELECT count() AS n FROM traces WHERE TraceId = 'trace-1'",
     view: "traces",
     timeColumn: "OccurredAt",
@@ -277,7 +278,9 @@ const ACCEPTED: readonly { name: string; sql: string; parameters?: Record<string
       "WHERE OccurredAt >= {dashboard_context_period_start:DateTime})",
   },
   {
-    name: "a session id literal on coding_session_events, which reaches the scan (step 0(d))",
+    name:
+      "a session id literal on coding_session_events, which reaches the scan " +
+      "(ADR-006 2026-12-11 amendment (d))",
     sql: "SELECT count() AS n FROM coding_session_events WHERE SessionId = 'session-1'",
   },
   {
@@ -503,13 +506,15 @@ describe("given a statement being saved", () => {
   async function saveRefusal({
     sql,
     releaseFlags = REQUIRE_ON,
+    projectIds = ["project-1"],
   }: {
     sql: string;
     releaseFlags?: LangWatchQLFlagLookup;
+    projectIds?: readonly string[];
   }): Promise<unknown> {
     const { service } = serviceWith({ releaseFlags });
     try {
-      await service.assertSavedTimeBound({ projectId: "project-1", sql, protections: EVERYTHING });
+      await service.assertSavedTimeBound({ projectIds, sql, protections: EVERYTHING });
       return undefined;
     } catch (error) {
       return error;
@@ -529,14 +534,34 @@ describe("given a statement being saved", () => {
   );
 
   /** @scenario "Saving a statement its run would refuse for want of a time window is refused with the same reason" */
-  it("saves an unbounded statement while the flag is off, or not wired", async () => {
+  it("saves an unbounded statement while the flag is off", async () => {
     const sql = "SELECT count() AS n FROM traces";
 
     expect(await saveRefusal({ sql, releaseFlags: () => Promise.resolve(false) })).toBeUndefined();
+  });
+
+  /** @scenario "Saving a statement its run would refuse for want of a time window is refused with the same reason" */
+  it("saves an unbounded statement while no flag lookup is wired", async () => {
     const { service } = serviceWith({});
+
     await expect(
-      service.assertSavedTimeBound({ projectId: "project-1", sql, protections: EVERYTHING }),
+      service.assertSavedTimeBound({
+        projectIds: ["project-1"],
+        sql: "SELECT count() AS n FROM traces",
+        protections: EVERYTHING,
+      }),
     ).resolves.toBeUndefined();
+  });
+
+  /** @scenario "Saving a statement its run would refuse for want of a time window is refused with the same reason" */
+  it("refuses only while the flag is on for every project the run reads", async () => {
+    const sql = "SELECT count() AS n FROM traces";
+    const onForFirst: LangWatchQLFlagLookup = ({ flag, projectId }) =>
+      Promise.resolve(flag === "release_lwql_require_time_bound" && projectId === "project-1");
+    const projectIds = ["project-1", "project-2"];
+
+    expect(await saveRefusal({ sql, releaseFlags: onForFirst, projectIds })).toBeUndefined();
+    expect(await saveRefusal({ sql, projectIds })).toMatchObject({ code: "lwql_not_permitted" });
   });
 
   /** @scenario "Saving a statement its run would refuse for want of a time window is refused with the same reason" */

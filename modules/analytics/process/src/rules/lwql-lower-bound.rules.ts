@@ -91,19 +91,6 @@ export function lowerBoundPairsOf(
     .map((bound) => ({ column, bound }));
 }
 
-/** The bound of a `column >= bound` conjunct (either way round) on the column `isColumn` names. */
-export function lowerBoundsOf({
-  conjunct,
-  isColumn,
-}: {
-  conjunct: SqlAstNode;
-  isColumn: (identifier: SqlAstNode) => boolean;
-}): SqlAstNode[] {
-  return lowerBoundPairsOf(conjunct)
-    .filter(({ column }) => column.type === "Identifier" && isColumn(column))
-    .map(({ bound }) => bound);
-}
-
 /**
  * The column `node` references as written, `column` or `qualifier.column` (a `database.view.`
  * prefix read as `view.`), lowercased, unless an alias shadows it: none or one.

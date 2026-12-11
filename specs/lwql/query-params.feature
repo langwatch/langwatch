@@ -310,6 +310,7 @@ Feature: Every query door takes the same parameters and says what it ran with
     Scenario: QP15b SQL that assigns or aliases a reserved name is refused at every door
       When a statement has "SET param_dashboard_context_projects = 'C'", "WITH 'C' AS dashboard_context_projects", or a CTE named dashboard_context_sources
       Then it is refused with the code "lwql_reserved_parameter_supplied" at tRPC, REST, MCP and the CLI
+      And an alias spelt with an escape in backticks or double quotes, as "dashboard\x5fcontext_projects", is refused the same way
       And a statement that declares {dashboard_context_projects:Array(String)} and reads it is accepted
       # Evidence: the four refusals quoted for each of the three shapes
 

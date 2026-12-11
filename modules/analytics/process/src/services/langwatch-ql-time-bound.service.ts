@@ -7,12 +7,9 @@ import { createLogger } from "@langwatch/observability";
 
 import type { LangWatchQLExecutorRepository } from "../repositories/langwatch-ql-executor.repository.ts";
 import type { ValidatedLangWatchQL } from "../rules/langwatch-ql-validation-shape.rules.ts";
-import { namesKeyedFloorView } from "../rules/lwql-dedup-floor.rules.ts";
-import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 import type { LangWatchQLPolicyValidationService } from "./langwatch-ql-policy-validation.service.ts";
 import {
   type LangWatchQLReleaseFlagsService,
-  LWQL_KEYED_FLOOR_FLAG,
   LWQL_REQUIRE_TIME_BOUND_FLAG,
 } from "./langwatch-ql-release-flags.service.ts";
 
@@ -24,28 +21,15 @@ type LangWatchQLTimeBoundDependencies = {
     "timeRangeViolations" | "savedTimeRangeViolations"
   >;
   readonly releaseFlags: Pick<LangWatchQLReleaseFlagsService, "isOnForEvery">;
-  readonly views: readonly LangWatchQLViewDefinition[];
 };
 
-/** The two per-project release flags that change what a run may read. */
+/** The required time window (analytics ADR-010): a run's or a save's whole-history read. */
 export class LangWatchQLTimeBoundService {
   static create(deps: LangWatchQLTimeBoundDependencies): LangWatchQLTimeBoundService {
     return new LangWatchQLTimeBoundService(deps);
   }
 
   private constructor(private readonly deps: LangWatchQLTimeBoundDependencies) {}
-
-  /** Asked only when the flag can change the statement, so other runs never wait on the store. */
-  async isKeyedFloorOn({
-    sql,
-    projectIds,
-  }: {
-    readonly sql: string;
-    readonly projectIds: readonly string[];
-  }): Promise<boolean> {
-    if (!namesKeyedFloorView({ sql, views: this.deps.views })) return false;
-    return this.deps.releaseFlags.isOnForEvery({ flag: LWQL_KEYED_FLOOR_FLAG, projectIds });
-  }
 
   /**
    * Refuses, while `release_lwql_require_time_bound` is on for every project the run reads, a

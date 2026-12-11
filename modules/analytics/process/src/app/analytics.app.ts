@@ -140,6 +140,7 @@ import {
   keyReachProjectIds,
   keyRunTelemetry,
 } from "../rules/langwatch-ql-key-caller.rules.ts";
+import { lookupOver } from "../rules/langwatch-ql-release-flags.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
 import {
   langWatchQLQueryHashKey,
@@ -195,7 +196,6 @@ import {
   type LangWatchQLQueryScope,
 } from "../services/langwatch-ql-query-scope.service.ts";
 import { LangWatchQLReadableProjectsService } from "../services/langwatch-ql-readable-projects.service.ts";
-import { LangWatchQLReleaseFlagsService } from "../services/langwatch-ql-release-flags.service.ts";
 import { LangWatchQLRunScopeService } from "../services/langwatch-ql-run-scope.service.ts";
 import { LangWatchQLRunTelemetryService } from "../services/langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLValidationReportService } from "../services/langwatch-ql-validation-report.service.ts";
@@ -798,7 +798,7 @@ export class AnalyticsModule
       hydration,
       judging: setup.channels.judge,
       runTelemetry,
-      releaseFlags: LangWatchQLReleaseFlagsService.lookupOver({
+      releaseFlags: lookupOver({
         featureFlags: setup.dependencies.featureFlags,
         projects: setup.dependencies.projects,
       }),
@@ -1427,13 +1427,14 @@ export class AnalyticsModule
 
   async assertLangWatchQLTimeBoundOnSave(input: {
     projectId: string;
+    projects?: readonly string[] | null | undefined;
     sql: string;
     protections?: LangWatchQLProtections;
   }): Promise<void> {
     const protections =
       input.protections ?? (await this.resolveProjectProtections({ projectId: input.projectId }));
     await this.#dependencies.langWatchQL.assertSavedTimeBound({
-      projectId: input.projectId,
+      projectIds: input.projects?.length ? input.projects : [input.projectId],
       sql: input.sql,
       protections,
     });

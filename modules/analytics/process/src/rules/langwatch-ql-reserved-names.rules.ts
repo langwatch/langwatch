@@ -20,6 +20,13 @@ const TWIN_PARAMETERS: readonly string[] = [LWQL_FLOOR_PARAMETER, LWQL_TRACE_IDS
 
 type IsReserved = (name: unknown) => name is string;
 
+/**
+ * ClickHouse decodes escapes in double-quoted names too, the parser only in backtick ones, so a
+ * name still holding a backslash may spell a reserved one. It is refused, not decoded here.
+ */
+const holdsEscape: IsReserved = (name): name is string =>
+  typeof name === "string" && name.includes("\\");
+
 const isReservedList: IsReserved = (name): name is string =>
   typeof name === "string" &&
   (LWQL_LIST_PARAMETERS as readonly string[]).includes(name.toLowerCase());
@@ -27,7 +34,7 @@ const isReservedList: IsReserved = (name): name is string =>
 const isTwinParameter: IsReserved = (name): name is string =>
   typeof name === "string" && TWIN_PARAMETERS.includes(name.toLowerCase());
 
-/** The reserved names a node assigns by its own fields: an alias, a `WITH` name or a `SET`. */
+/** The reserved or escaped names a node assigns: an alias, a `WITH` name or a `SET`. */
 function assignedBy(node: SqlAstNode, isReserved: IsReserved): string[] {
   const names: unknown[] = [node.alias];
   if (node.type === "WithElement") names.push(node.name);
@@ -35,7 +42,9 @@ function assignedBy(node: SqlAstNode, isReserved: IsReserved): string[] {
     names.push(...Object.keys(node.changes).map((key) => key.replace(/^param_/i, "")));
   }
 
-  return names.filter(isReserved).map((name) => name.toLowerCase());
+  return names
+    .filter((name) => isReserved(name) || holdsEscape(name))
+    .map((name) => name.toLowerCase());
 }
 
 /** The reserved names a parsed tree gives a value to, and with `declared`, declares. */

@@ -155,7 +155,7 @@ describe("widgetLimitWords", () => {
     const MEMORY_READER_STEP = "A shorter time range may help.";
 
     /** @scenario "An editable widget that fails on memory says its query used too much" */
-    it("tells an editor to query trace_metrics, or read fewer columns on spans and logs", () => {
+    it("tells an editor to pick a shorter time range, add a filter, or read fewer columns", () => {
       expect(words("query_memory_exceeded", CAN_EDIT)).toEqual({
         message: `${OVER_MEMORY} Pick a shorter time range, add a filter, or read fewer columns.`,
         shortMessage: "Hit the memory limit.",
@@ -225,8 +225,18 @@ describe("widgetServerHint", () => {
   it("reads the hint of a TIME_RANGE_REQUIRED violation", () => {
     const meta = {
       violations: [
-        { code: "GATED_COLUMN", hint: "Remove the field." },
-        { code: "TIME_RANGE_REQUIRED", hint: "Add a lower bound on traces.OccurredAt." },
+        {
+          code: "GATED_COLUMN",
+          clause: "projection",
+          message: "CapturedInput is not visible to you.",
+          hint: "Remove the field.",
+        },
+        {
+          code: "TIME_RANGE_REQUIRED",
+          clause: "filter",
+          message: "traces reads its whole history.",
+          hint: "Add a lower bound on traces.OccurredAt.",
+        },
       ],
     };
     expect(widgetServerHint({ code: "lwql_not_permitted", meta })).toBe(

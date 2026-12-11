@@ -90,6 +90,31 @@ export const lwqlViolationSchema: z.ZodType<LangWatchQLViolation> = z
   })
   .strict();
 
+/** What a reader shows of a `LangWatchQLViolation`: its message, and its hint when present. */
+const timeRangeRequiredViolationSchema = z.object({
+  code: z.literal("TIME_RANGE_REQUIRED"),
+  message: z.string(),
+  hint: z.string().optional(),
+});
+export type LangWatchQLTimeRangeRequiredViolation = z.infer<
+  typeof timeRangeRequiredViolationSchema
+>;
+
+/**
+ * The `TIME_RANGE_REQUIRED` violations a refusal's `meta` carries, in order (analytics
+ * ADR-010); none when it carries no `violations` list. Any other violation is skipped.
+ */
+export function timeRangeRequiredViolationsOf(
+  meta: unknown,
+): LangWatchQLTimeRangeRequiredViolation[] {
+  const carried = z.object({ violations: z.array(z.unknown()) }).safeParse(meta);
+  if (!carried.success) return [];
+  return carried.data.violations.flatMap((violation) => {
+    const parsed = timeRangeRequiredViolationSchema.safeParse(violation);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
 /** What the policy says of a statement: every refusal, none when it would be admitted. */
 const lwqlValidationResultSchemaDefinition = z.object({
   violations: z.array(lwqlViolationSchema),

@@ -371,15 +371,19 @@ describe("given a LangWatchQL query that ran", () => {
     });
 
     /** @scenario "UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use" */
-    it("counts a session id literal on coding_session_events as bounding it (step 0(d))", () => {
-      expect(
-        codesOf(
-          diagnose({
-            sql: "SELECT count() AS n FROM analytics.coding_session_events WHERE SessionId = 'session-1'",
-          }),
-        ),
-      ).toEqual([]);
-    });
+    it(
+      "counts a session id literal on coding_session_events as bounding it " +
+        "(ADR-006 2026-12-11 amendment (d))",
+      () => {
+        expect(
+          codesOf(
+            diagnose({
+              sql: "SELECT count() AS n FROM analytics.coding_session_events WHERE SessionId = 'session-1'",
+            }),
+          ),
+        ).toEqual([]);
+      },
+    );
 
     /** @scenario "UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use" */
     it("keeps the published code set", () => {

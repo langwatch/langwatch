@@ -133,26 +133,30 @@ Feature: A query error tells the caller how to fix it
 
     @unit
     Scenario: Saving a statement its run would refuse for want of a time window is refused with the same reason
-      Given release_lwql_require_time_bound is on for the project
+      Given release_lwql_require_time_bound is on for every project the statement's run reads
       When a statement that reads a whole-history view with no usable lower bound is saved
       Then the save is refused with HTTP 400 lwql_not_permitted and the TIME_RANGE_REQUIRED violations its run would get
+      And with the flag on for only some of those projects it saves, as its run would run
       And a bounded statement saves without asking the flag store
       And a statement the policy refuses for another reason, or any statement with the flag off or not wired, saves as before
 
     @integration
     Scenario: A widget or saved chart save is refused for want of a time window only while the flag is on
       Given a dashboard widget or a saved chart whose statement reads traces with no bound
-      When it is created, or a widget's queries are updated to it, with release_lwql_require_time_bound on for the project
-      Then nothing is stored, the stored queries are kept, and the refusal carries TIME_RANGE_REQUIRED naming traces
+      When it is created, or a widget's queries or a chart's definition are updated to it, with release_lwql_require_time_bound on for every project the query reads
+      Then nothing is stored, the stored queries or definition are kept, and the refusal carries TIME_RANGE_REQUIRED naming traces
+      And a widget query naming two projects is stored while the flag is on for only one of them
+      And a widget, whose save carries no member's protections, is judged under the project's own
       And a bounded statement, or one the policy refuses for another reason, is stored with the flag on
       And with the flag off it is stored as before
 
-    @integration
+    @unit @integration
     Scenario: The widget editor shows a save refused for want of a time window inline
-      Given a member editing a widget on a board
+      Given a member editing a widget on a board, or building a new one
       When Save is refused with lwql_not_permitted carrying TIME_RANGE_REQUIRED
       Then the editor stays open and shows "Not saved: this widget needs a time window" with the run's reason and rewrite
       And no failure notice is raised for it
+      And a refusal that carries no TIME_RANGE_REQUIRED violation still raises the failure notice
 
     @unit
     Scenario: Every statement the product ships passes the required window

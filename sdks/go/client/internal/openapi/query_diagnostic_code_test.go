@@ -22,8 +22,8 @@ func TestQueryAnswerDecodesADiagnosticCodeALaterReleaseAdds(t *testing.T) {
 	}
 }
 
-// An unbounded read's UNBOUNDED_TIME_RANGE note decodes as the known code, with the view and
-// time column the server names in its meta.
+// An answer whose UNBOUNDED_TIME_RANGE note carries a meta still decodes, and its code is the
+// known, valid one.
 func TestQueryAnswerDecodesTheUnboundedTimeRangeDiagnostic(t *testing.T) {
 	body := []byte(`{"rows":[{"n":3}],"diagnostics":[{"code":"UNBOUNDED_TIME_RANGE",` +
 		`"message":"traces was read with no condition on OccurredAt.",` +

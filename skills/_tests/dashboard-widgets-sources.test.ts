@@ -94,12 +94,14 @@ describe("the dashboard-widgets skill on finding the data", () => {
 });
 
 describe("the dashboard-widgets skill on time bounds, design and completeness", () => {
+  /** @scenario "AC265 Langy widgets: the skill bounds every read by the dashboard's period" */
   it("bounds the trace_metrics subselect by the dashboard period", () => {
     expect(renderedSkill()).toContain(
       "WHERE Source IN {dashboard_context_sources:Array(String)} AND OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime})",
     );
   });
 
+  /** @scenario "AC265 Langy widgets: the skill bounds every read by the dashboard's period" */
   it("names TIME_RANGE_REQUIRED and UNBOUNDED_TIME_RANGE and says to bound and rerun", () => {
     const rendered = renderedSkill();
 
@@ -109,6 +111,7 @@ describe("the dashboard-widgets skill on time bounds, design and completeness", 
     expect(rendered).toContain("a bound under `OR`");
   });
 
+  /** @scenario "AC265b Langy widgets: a refused or too-heavy query is narrowed, never saved as it is" */
   it("says a refusal or memory limit means a narrower query, never saved as is", () => {
     const rendered = renderedSkill();
 
@@ -116,6 +119,7 @@ describe("the dashboard-widgets skill on time bounds, design and completeness", 
     expect(rendered).toContain("never save it as it is");
   });
 
+  /** @scenario "AC265c Langy widgets: the skill's design rules make a widget tell its story" */
   it("says a title states the takeaway and never a pie for many parts", () => {
     const rendered = renderedSkill();
 
@@ -123,6 +127,7 @@ describe("the dashboard-widgets skill on time bounds, design and completeness", 
     expect(rendered).toContain("never a pie or donut for more than 3 parts");
   });
 
+  /** @scenario "AC265d Langy widgets: a widget leaves error and empty states to the frame and reads completeness" */
   it("leaves error and empty states to the frame and reads completeness", () => {
     const rendered = renderedSkill();
 

@@ -4,6 +4,7 @@
  * every other failure keeps the error registry's own message.
  */
 
+import { timeRangeRequiredViolationsOf } from "@langwatch/analytics-contract";
 import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
 import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
 
@@ -83,15 +84,7 @@ export function widgetServerHint({
   meta: Readonly<Record<string, unknown>>;
 }): string | undefined {
   if (typeof meta.hint === "string") return meta.hint;
-  const violations = Array.isArray(meta.violations) ? meta.violations : [];
-  const required = violations.find(
-    (violation): violation is { hint: string } =>
-      typeof violation === "object" &&
-      violation !== null &&
-      (violation as { code?: unknown }).code === "TIME_RANGE_REQUIRED" &&
-      typeof (violation as { hint?: unknown }).hint === "string",
-  );
-  return required?.hint;
+  return timeRangeRequiredViolationsOf(meta).find(({ hint }) => hint !== undefined)?.hint;
 }
 
 /** A card that failed on anything but a limit: the hint to an editor, else the message. */

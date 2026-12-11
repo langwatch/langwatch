@@ -502,9 +502,9 @@ export abstract class LangWatchQLService {
   abstract validate(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement;
   /** For a run about to start: the placement gate, then the route, then the statement on it. */
   abstract validateForRun(input: LangWatchQLValidationInput): Promise<LangWatchQLAcceptedStatement>;
-  /** Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED` (ADR-010). */
+  /** Refuses saving a statement its run over `projectIds` would refuse `TIME_RANGE_REQUIRED`. */
   abstract assertSavedTimeBound(input: {
-    projectId: string;
+    projectIds: readonly string[];
     sql: string;
     protections: LangWatchQLProtections;
   }): Promise<void>;

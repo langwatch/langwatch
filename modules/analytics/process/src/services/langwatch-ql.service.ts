@@ -112,6 +112,7 @@ export class LangWatchQLService {
   private readonly catalog: LwqlCatalogue;
   private readonly policyValidation: LangWatchQLPolicyValidationService;
   private readonly route: LangWatchQLRouteService;
+  private readonly releaseFlags: LangWatchQLReleaseFlagsService;
   private readonly timeBound: LangWatchQLTimeBoundService;
   private readonly projectSetRun: LangWatchQLProjectSetRunService;
 
@@ -145,12 +146,12 @@ export class LangWatchQLService {
       placement: deps.placement,
       database: deps.database,
     });
+    this.releaseFlags = LangWatchQLReleaseFlagsService.create(
+      deps.releaseFlags ? { isEnabled: deps.releaseFlags } : {},
+    );
     this.timeBound = LangWatchQLTimeBoundService.create({
       policyValidation: this.policyValidation,
-      releaseFlags: LangWatchQLReleaseFlagsService.create(
-        deps.releaseFlags ? { isEnabled: deps.releaseFlags } : {},
-      ),
-      views: this.views,
+      releaseFlags: this.releaseFlags,
     });
   }
 
@@ -290,15 +291,15 @@ export class LangWatchQLService {
 
   /**
    * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED` while
-   * `release_lwql_require_time_bound` is on for the project (analytics ADR-010). Any other
-   * refusal is the run's to report, so with the flag off a save is unchanged.
+   * `release_lwql_require_time_bound` is on for every project that run reads, the run's own rule
+   * (analytics ADR-010). Any other refusal is the run's, so with the flag off a save is unchanged.
    */
   assertSavedTimeBound({
-    projectId,
+    projectIds,
     sql,
     protections,
   }: {
-    readonly projectId: string;
+    readonly projectIds: readonly string[];
     readonly sql: string;
     readonly protections: LangWatchQLProtections;
   }): Promise<void> {
@@ -306,7 +307,7 @@ export class LangWatchQLService {
       sql,
       database: this.deps.database,
       protections,
-      projectIds: [projectId],
+      projectIds,
     });
   }
 
@@ -447,7 +448,11 @@ export class LangWatchQLService {
       domain: capabilityDomain,
     });
     // The run and its completeness read both follow it, so the two count the same rows.
-    const keyedFloor = await this.timeBound.isKeyedFloorOn({ sql, projectIds });
+    const keyedFloor = await this.releaseFlags.isKeyedFloorOn({
+      sql,
+      views: this.views,
+      projectIds,
+    });
     return this.projectSetRun.run({
       executor,
       database,

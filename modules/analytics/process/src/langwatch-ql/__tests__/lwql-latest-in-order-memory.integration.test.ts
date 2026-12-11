@@ -190,7 +190,10 @@ const medianRowsRead = (runs: readonly Run[]): number =>
 const medianBytesRead = (runs: readonly Run[]): number =>
   runs.map((run) => run.bytesRead).toSorted((a, b) => a - b)[Math.floor(runs.length / 2)] ?? 0;
 
-/** A bar `ratio` times a measured peak, never tighter than 8 MiB above it (plan v3 step 7). */
+/**
+ * A bar `ratio` times a measured peak, never tighter than 8 MiB above it, over the peaks
+ * ADR-006's 2026-12-11 amendment records under Measured.
+ */
 const allowed = (peak: number, ratio: number) => Math.max(peak * ratio, peak + 8 * 2 ** 20);
 
 /**
@@ -457,7 +460,6 @@ describe("given a project with six months of traces and coding-agent events, eac
         const context =
           `${keyed} ${described(once)} against ${doubled} ${described(twice)}; ` +
           `bytes read grew ${growth}, the added history's key and time columns hold ${Math.round(addedKeyAndTime)}`;
-        console.log(context);
 
         expect(median(twice), context).toBeLessThanOrEqual(allowed(median(once), 1.25));
         expect(growth, context).toBeLessThanOrEqual(addedKeyAndTime * 1.1);

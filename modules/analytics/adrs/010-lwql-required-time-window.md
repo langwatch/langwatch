@@ -67,7 +67,8 @@ A statement with no such bound runs, and on a large tenant ends in "This search 
 - Saving is refused too (amendment 2026-12-11). A new operation,
   `AnalyticsApi.assertLangWatchQLTimeBoundOnSave`, refuses a dashboard widget's query or a saved
   chart whose run would earn `TIME_RANGE_REQUIRED`, with the same violations, while the flag is on
-  for the saving project. `validateLangWatchQL` stays synchronous. Any other refusal is left to
+  for every project that run reads (a widget query's `projects`, else the saving project), the
+  run's own rule. `validateLangWatchQL` stays synchronous. Any other refusal is left to
   the run, so with the flag off a save is unchanged. A widget is judged under the project's own
   protections (its save carries no member's), a saved chart under its author's. The board editor
   shows the refusal inline and keeps the editor open.
