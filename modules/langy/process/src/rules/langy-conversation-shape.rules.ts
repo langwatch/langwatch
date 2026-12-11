@@ -4,9 +4,12 @@
  * a new conversation, and the two derived shapes the client is handed back.
  */
 import {
+  LANGY_CONVERSATION_ACCESS,
   LANGY_CONVERSATION_EVENT_TYPES,
   LANGY_CONVERSATION_ORIGIN,
+  type LangyConversationAccess,
   type LangyConversationOrigin,
+  type LangyConversationVisibility,
   LangyConversationIdUnadoptableError,
   foldLangyConversationTurn,
   initLangyConversationTurnState,
@@ -36,11 +39,13 @@ export type ConversationListItem = {
   isShared: boolean;
   isOwn: boolean;
   origin: LangyConversationOrigin;
+  visibility: LangyConversationVisibility;
+  /** `closed`: a team conversation its starter left; title only (ADR-232, decision 7). */
+  access: LangyConversationAccess;
   lastActivityAt: Instant;
   messageCount: number;
 };
 
-/**
 /** Detail shape returned when opening / mutating a single conversation. */
 export type ConversationDetail = ConversationListItem & {
   status: string;
@@ -182,7 +187,15 @@ export function turnMessageId(turnId: string): string {
  * it: it is sync and its results are spread/mapped — an async wrapper would
  * silently turn them into Promises.
  */
-export function toListItem(row: LangyConversationRow, userId: string): ConversationListItem {
+export function toListItem({
+  row,
+  userId,
+  access,
+}: {
+  row: LangyConversationRow;
+  userId: string;
+  access: LangyConversationAccess;
+}): ConversationListItem {
   return {
     id: row.id,
     title: row.title,
@@ -193,9 +206,44 @@ export function toListItem(row: LangyConversationRow, userId: string): Conversat
       row.origin === LANGY_CONVERSATION_ORIGIN.RUN
         ? LANGY_CONVERSATION_ORIGIN.RUN
         : LANGY_CONVERSATION_ORIGIN.INTERACTIVE,
+    visibility: row.visibility,
+    access,
     lastActivityAt: Temporal.Instant.fromEpochMilliseconds(
       row.lastActivityAtMs > 0 ? row.lastActivityAtMs : row.createdAtMs,
     ),
-    messageCount: row.messageCount,
+    // A closed conversation shows its title only, not how much was said in it.
+    messageCount: access === LANGY_CONVERSATION_ACCESS.CLOSED ? 0 : row.messageCount,
+  };
+}
+
+/** The opened conversation; a closed one carries no turn, error, model or cursor to read from. */
+export function toDetail({
+  row,
+  userId,
+  access,
+}: {
+  row: LangyConversationRow;
+  userId: string;
+  access: LangyConversationAccess;
+}): ConversationDetail {
+  const item = toListItem({ row, userId, access });
+  if (access === LANGY_CONVERSATION_ACCESS.CLOSED) {
+    return {
+      ...item,
+      status: row.status,
+      currentTurnId: null,
+      lastError: null,
+      lastModel: null,
+      eventCursor: null,
+    };
+  }
+
+  return {
+    ...item,
+    status: row.status,
+    currentTurnId: row.currentTurnId,
+    lastError: row.lastError,
+    lastModel: row.lastModel,
+    eventCursor: row.eventCursor ?? null,
   };
 }

@@ -162,25 +162,25 @@ Feature: Team and private Langy conversations
       Then they are not a team member
       And they can still start private conversations
 
-    @unit @unimplemented
+    @unit
     Scenario: Membership is asked again on every read
       Given a team member who could read a team conversation
       When an administrator removes one of their permissions
       Then their next read of that conversation is refused
 
-    @unit @unimplemented
+    @unit
     Scenario: A member who is not on the team cannot read a team conversation
       Given a team conversation in the project
       When the member who is not on the team asks for it by id
       Then the answer is the one a conversation that does not exist gets
 
-    @unit @unimplemented
+    @unit
     Scenario: A member who is not on the team cannot write in a team conversation
       Given a team conversation in the project
       When the member who is not on the team sends a message to it
       Then the message is refused and no turn starts
 
-    @integration @unimplemented
+    @unit
     Scenario: Live updates of a team conversation reach team members only
       Given a team member and the member who is not on the team both have Langy open
       When Langy answers in a team conversation
@@ -194,7 +194,7 @@ Feature: Team and private Langy conversations
       Then no team conversation is returned
       And the shared conversation is returned, as it is today
 
-    @integration @unimplemented
+    @unit
     Scenario: Sharing a team conversation is refused
       Given a team conversation in the project
       When a team member asks to mark it shared
@@ -228,7 +228,7 @@ Feature: Team and private Langy conversations
       When they start a private conversation and ask about the project
       Then Langy answers with their own access
 
-    @unit @unimplemented
+    @unit
     Scenario: A closed team conversation is read without its messages
       Given a former team member who wrote in a team conversation
       When they list their conversations

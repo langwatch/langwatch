@@ -196,6 +196,7 @@ import { LangyRestCallerService } from "../services/langy-rest-caller.service.ts
 import { LangyRestMetricsOtelService } from "../services/langy-rest-metrics-otel.service.ts";
 import { LangySkillGatesService } from "../services/langy-skill-gates.service.ts";
 import { LangyTeamAccessService } from "../services/langy-team-access.service.ts";
+import { LangyTeamReadGateService } from "../services/langy-team-read-gate.service.ts";
 import { LangyTitleGeneratorService } from "../services/langy-title-generator.service.ts";
 import type { LangyService, OpenLangyRelay } from "../services/langy.service.ts";
 import { SetupSkillsService } from "../services/setup-skills.service.ts";
@@ -556,6 +557,7 @@ export class LangyModule implements LangyApiContract {
         rateLimits: setup.repositories.rateLimits,
         presence: setup.dependencies.presence,
         uiActions: LangyUiActionPageService.create({ uiActions: setup.repositories.uiActions }),
+        ...(built.teamGate ? { teamGate: built.teamGate } : {}),
       }),
       panelTurnStream: LangyPanelTurnStreamService.create({
         access,
@@ -662,6 +664,12 @@ export class LangyModule implements LangyApiContract {
       },
       blockMetrics: LangyBlockMetricsOtelService.create(),
       feedbackPrompts: repositories.feedbackPrompts,
+      // Reads ask the release first and membership only where it is on (ADR-232).
+      teamGate: LangyTeamReadGateService.create({
+        release: teamRelease,
+        projects: dependencies.projects,
+        members: teamAccess,
+      }),
       openRelay: LangyModule.#relayOpener({
         repositories,
         baseHost: publicBaseUrl ?? "",

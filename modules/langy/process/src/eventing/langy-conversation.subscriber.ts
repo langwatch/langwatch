@@ -113,6 +113,8 @@ interface LangyConversationFreshnessRecord {
   cursor: ProjectionCursor;
   ownerUserId: string;
   isShared: boolean;
+  /** `team` or `private`: a team update reaches the team, asked live by each watch (ADR-232). */
+  visibility: string;
 }
 interface LangyConversationFreshnessReader {
   /** Throws `langy_conversation_not_found` until the conversation is folded. */
@@ -345,6 +347,7 @@ export function createLangyConversationUpdateBroadcastSubscriber(
             cursor: record.cursor,
             ownerUserId: record.ownerUserId,
             isShared: record.isShared,
+            visibility: record.visibility,
           }),
           "langy_conversation_updated",
         );

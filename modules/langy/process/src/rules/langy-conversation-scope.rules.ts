@@ -1,6 +1,8 @@
 import {
+  LANGY_CONVERSATION_ACCESS,
   LANGY_CONVERSATION_SCOPE_TYPE,
   LANGY_CONVERSATION_VISIBILITY,
+  type LangyConversationAccess,
   type LangyConversationScopeType,
   type LangyConversationVisibility,
 } from "@langwatch/langy-contract";
@@ -67,4 +69,27 @@ export function deriveLangyConversationScope({
     scopeType,
     visibility: isTeam ? LANGY_CONVERSATION_VISIBILITY.TEAM : LANGY_CONVERSATION_VISIBILITY.PRIVATE,
   };
+}
+
+/** A stored visibility as reads use it: anything but `team`, a missing one included, is private. */
+export function langyConversationVisibilityOf(stored: string | null): LangyConversationVisibility {
+  return stored === LANGY_CONVERSATION_VISIBILITY.TEAM
+    ? LANGY_CONVERSATION_VISIBILITY.TEAM
+    : LANGY_CONVERSATION_VISIBILITY.PRIVATE;
+}
+
+/**
+ * Whether the reader may open a conversation they can see: a team conversation is closed to
+ * anyone the live membership answer leaves off the team (ADR-232, decision 7).
+ */
+export function langyConversationAccessOf({
+  visibility,
+  isTeamMember,
+}: {
+  visibility: LangyConversationVisibility;
+  isTeamMember: boolean;
+}): LangyConversationAccess {
+  return visibility === LANGY_CONVERSATION_VISIBILITY.TEAM && !isTeamMember
+    ? LANGY_CONVERSATION_ACCESS.CLOSED
+    : LANGY_CONVERSATION_ACCESS.OPEN;
 }

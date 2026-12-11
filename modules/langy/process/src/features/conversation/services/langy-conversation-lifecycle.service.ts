@@ -1,7 +1,9 @@
-import { HandledError } from "@langwatch/handled-error";
+import { HandledError, ValidationError } from "@langwatch/handled-error";
 import {
+  LANGY_CONVERSATION_ACCESS,
   LANGY_CONVERSATION_ORIGIN,
   LANGY_CONVERSATION_STATUS,
+  LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   LangyConversationNotOwnedError,
 } from "@langwatch/langy-contract";
@@ -40,6 +42,8 @@ type LangyConversationLifecycleOptions = {
     projectId: string;
     userId: string;
   }) => Promise<ConversationDetail | null>;
+  /** Whether the reader sees the conversation only as closed, asking membership live. */
+  isClosedFor: (input: { id: string; projectId: string; userId: string }) => Promise<boolean>;
 };
 
 export class LangyConversationLifecycleService {
@@ -76,6 +80,10 @@ export class LangyConversationLifecycleService {
       userId,
     });
     if (ownership === "owned") {
+      // A team conversation its starter left takes nothing new from them (ADR-232 decision 7).
+      if (await this.deps.isClosedFor({ id: conversationId, projectId, userId })) {
+        throw new LangyConversationNotFoundError(conversationId);
+      }
       return { id: conversationId, isNew: false };
     }
 
@@ -146,6 +154,11 @@ export class LangyConversationLifecycleService {
     messages: LangyMessageRow[];
   }> {
     const source = await this.deps.getById({ id, projectId, userId });
+    if (source.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM) {
+      // A private copy would keep team content past membership: ADR-232 open question 5.
+      const message = "A team conversation cannot be forked.";
+      throw new ValidationError(message, { meta: { conversationId: id, message } });
+    }
     const sourceMessages = await this.deps.messages.findAllByConversation({
       conversationId: id,
       projectId,
@@ -200,6 +213,9 @@ export class LangyConversationLifecycleService {
         isShared: false,
         isOwn: true,
         origin: source.origin,
+        // Only a private conversation forks, into one that is the caller's own.
+        visibility: LANGY_CONVERSATION_VISIBILITY.PRIVATE,
+        access: LANGY_CONVERSATION_ACCESS.OPEN,
         lastActivityAt,
         messageCount: importedMessages.length,
         status: LANGY_CONVERSATION_STATUS.IDLE,
@@ -284,6 +300,12 @@ export class LangyConversationLifecycleService {
       throw new LangyConversationNotFoundError(id);
     }
 
+    if (isShared === true && conv.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM) {
+      // Every team member already reads it; sharing would only widen it (ADR-232 decision 3).
+      const message = "A team conversation cannot be shared.";
+      throw new ValidationError(message, { meta: { conversationId: id, message } });
+    }
+
     if (title === undefined && isShared === undefined) {
       return conv;
     }
@@ -305,6 +327,7 @@ export class LangyConversationLifecycleService {
     };
   }
 
+  /** Archives the person's own private and shared conversations; team ones stay with the team. */
   async clearAllForUser({
     projectId,
     userId,

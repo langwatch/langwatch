@@ -234,6 +234,23 @@ export const LANGY_CONVERSATION_VISIBILITIES = [
 ] as const;
 
 /**
+ * Whether the reader may open a conversation they can see. A team conversation is closed, title
+ * only, to its starter once they are no longer a team member (ADR-232, decision 7).
+ */
+export const LANGY_CONVERSATION_ACCESS = {
+  OPEN: "open",
+  CLOSED: "closed",
+} as const;
+
+export type LangyConversationAccess =
+  (typeof LANGY_CONVERSATION_ACCESS)[keyof typeof LANGY_CONVERSATION_ACCESS];
+
+export const LANGY_CONVERSATION_ACCESSES = [
+  LANGY_CONVERSATION_ACCESS.OPEN,
+  LANGY_CONVERSATION_ACCESS.CLOSED,
+] as const;
+
+/**
  * Lifecycle status of one turn (langyConversationTurn fold): `pending` (init
  * default), `running`, then exactly one terminal of `completed`/`failed`/
  * `stopped`. `stopped` (ADR-078) keeps the partial answer and anchors Continue.

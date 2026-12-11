@@ -106,6 +106,8 @@ export function conversationDetail(over: Partial<ConversationDetail> = {}): Conv
     lastModel: null,
     eventCursor: null,
     origin: "interactive",
+    visibility: "private",
+    access: "open",
     ...over,
   };
 }
