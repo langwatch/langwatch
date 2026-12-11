@@ -12,7 +12,7 @@ import {
 import { useTargetNames } from "../../../behavior/experiments-v3/use-target-name.ts";
 import {
   DEFAULT_RESULTS_VIEW,
-  gradingEvaluators,
+  gradedKeys,
   type ResultsStatusFilter,
   type ResultsSort,
 } from "../../../model/experiments-v3/results-view.ts";
@@ -128,9 +128,12 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
     view.evaluatorId === undefined
       ? `Rerun failed${onTarget} (${counts.failed})`
       : `Rerun failed rows${onTarget}, all evaluators (${counts.failed})`;
-  const evaluatorName = (id: string) => evaluatorNames.get(id) ?? id;
-  const graders = gradingEvaluators({ evaluators: api.evaluators });
-  const scoredGraders = graders.filter((evaluator) => api.scoredEvaluatorIds.has(evaluator.id));
+  const evaluatorName = (id: string) =>
+    evaluatorNames.get(id) ??
+    targetNames[api.targets.findIndex((target) => target.id === id)] ??
+    id;
+  const graders = gradedIds({ evaluators: api.evaluators, targets: api.targets });
+  const scoredGraders = graders.filter((id) => api.scoredEvaluatorIds.has(id));
 
   if (!hasResults) {
     return (
@@ -223,14 +226,14 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
           )}
           {graders.length > 0 && (
             <Menu.ItemGroup title="Evaluator">
-              {graders.map((evaluator) => (
+              {graders.map((id) => (
                 <MenuLine
-                  key={evaluator.id}
-                  value={`evaluator-${evaluator.id}`}
-                  label={`${evaluatorName(evaluator.id)} failed (${api.failedByEvaluator[evaluator.id] ?? 0})`}
-                  testId={`results-view-evaluator-${evaluator.id}`}
-                  checked={view.evaluatorId === evaluator.id}
-                  onSelect={() => setView({ ...view, status: "failed", evaluatorId: evaluator.id })}
+                  key={id}
+                  value={`evaluator-${id}`}
+                  label={`${evaluatorName(id)} failed (${api.failedByEvaluator[id] ?? 0})`}
+                  testId={`results-view-evaluator-${id}`}
+                  checked={view.evaluatorId === id}
+                  onSelect={() => setView({ ...view, status: "failed", evaluatorId: id })}
                 />
               ))}
             </Menu.ItemGroup>
@@ -242,12 +245,12 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               label: "Failures first",
               id: "failures-first",
             })}
-            {scoredGraders.flatMap((evaluator) =>
+            {scoredGraders.flatMap((id) =>
               (["desc", "asc"] as const).map((direction) =>
                 sortLine({
-                  sort: { type: "score", evaluatorId: evaluator.id, direction },
-                  label: `${evaluatorName(evaluator.id)} score, ${direction === "desc" ? "high to low" : "low to high"}`,
-                  id: `${evaluator.id}-${direction}`,
+                  sort: { type: "score", evaluatorId: id, direction },
+                  label: `${evaluatorName(id)} score, ${direction === "desc" ? "high to low" : "low to high"}`,
+                  id: `${id}-${direction}`,
                 }),
               ),
             )}
@@ -305,6 +308,14 @@ export function ResultsViewEmpty({ columnCount }: { columnCount: number }) {
   );
 }
 
+const gradedIds = ({
+  evaluators,
+  targets,
+}: {
+  evaluators: ResultsViewApi["evaluators"];
+  targets: ResultsViewApi["targets"];
+}): string[] => Object.values(gradedKeys({ evaluators, targets })).flat();
+
 /** The target header menu's shortcuts: show, sort by and rerun this target's failures. */
 export function TargetResultsMenuItems({ targetId }: { targetId: string }) {
   const api = useResultsViewContext();
@@ -315,8 +326,11 @@ function TargetResultsItems({ api, targetId }: { api: ResultsViewApi; targetId: 
   const evaluatorNames = useEvaluatorNames(api.evaluators);
 
   const failed = api.failedByTarget[targetId] ?? 0;
-  const graders = gradingEvaluators({ evaluators: api.evaluators }).filter((evaluator) =>
-    api.scoredEvaluatorIds.has(evaluator.id),
+  const targetNames = useTargetNames(api.targets);
+  const nameOf = (id: string) =>
+    evaluatorNames.get(id) ?? targetNames[api.targets.findIndex((t) => t.id === id)] ?? id;
+  const graders = gradedIds({ evaluators: api.evaluators, targets: api.targets }).filter((id) =>
+    api.scoredEvaluatorIds.has(id),
   );
   if (failed === 0 && graders.length === 0) return null;
   return (
@@ -339,17 +353,17 @@ function TargetResultsItems({ api, targetId }: { api: ResultsViewApi; targetId: 
           />
         </>
       )}
-      {graders.map((evaluator) => (
+      {graders.map((id) => (
         <MenuLine
-          key={evaluator.id}
-          value={`sort-${evaluator.id}`}
-          label={`Sort by ${evaluatorNames.get(evaluator.id) ?? evaluator.id} score`}
-          testId={`target-sort-${targetId}-${evaluator.id}`}
+          key={id}
+          value={`sort-${id}`}
+          label={`Sort by ${nameOf(id)} score`}
+          testId={`target-sort-${targetId}-${id}`}
           onSelect={() =>
             api.setView({
               ...api.view,
               targetId,
-              sort: { type: "score", evaluatorId: evaluator.id, direction: "desc" },
+              sort: { type: "score", evaluatorId: id, direction: "desc" },
             })
           }
         />

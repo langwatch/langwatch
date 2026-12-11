@@ -54,6 +54,40 @@ export const gradingEvaluators = ({
   evaluators: EvaluatorConfig[];
 }): EvaluatorConfig[] => evaluators.filter((evaluator) => !isComparisonEvaluator(evaluator));
 
+/** Whether a target is an evaluator graded on its own output, not a comparison judge. */
+const isGradedEvaluatorTarget = ({ target }: { target: TargetConfig }): boolean =>
+  target.type === "evaluator" && !toComparisonConfig(target);
+
+/** The ids a pass or fail read can filter or sort on: grading evaluators and evaluator targets. */
+export const gradedKeys = ({
+  evaluators,
+  targets,
+}: {
+  evaluators: EvaluatorConfig[];
+  targets: TargetConfig[];
+}): { evaluatorIds: string[]; evaluatorTargetIds: string[] } => ({
+  evaluatorIds: gradingEvaluators({ evaluators }).map((evaluator) => evaluator.id),
+  evaluatorTargetIds: targets
+    .filter((target) => isGradedEvaluatorTarget({ target }))
+    .map((target) => target.id),
+});
+
+/** One raw result: an evaluator target's own result is its output, others sit per evaluator. */
+const rawResultOf = ({
+  target,
+  key,
+  rowIndex,
+  results,
+}: {
+  target: TargetConfig;
+  key: string;
+  rowIndex: number;
+  results: EvaluationResults;
+}): unknown =>
+  isGradedEvaluatorTarget({ target }) && key === target.id
+    ? results.targetOutputs[target.id]?.[rowIndex]
+    : results.evaluatorResults[target.id]?.[key]?.[rowIndex];
+
 /** The result slots one target's row is graded on. */
 const resultKeysOf = ({
   target,
@@ -65,7 +99,7 @@ const resultKeysOf = ({
   evaluatorId?: string;
 }): string[] => {
   const keys = gradingEvaluators({ evaluators }).map((evaluator) => evaluator.id);
-  if (target.type === "evaluator" && !toComparisonConfig(target)) keys.push(target.id);
+  if (isGradedEvaluatorTarget({ target })) keys.push(target.id);
   return evaluatorId === undefined ? keys : keys.filter((key) => key === evaluatorId);
 };
 
@@ -109,7 +143,7 @@ const verdictForTarget = ({
   verdictFromStatuses({
     targetErrored: evaluatorId === undefined && Boolean(results.errors[target.id]?.[rowIndex]),
     statuses: resultKeysOf({ target, evaluators, evaluatorId }).map(
-      (key) => parseEvaluationResult(results.evaluatorResults[target.id]?.[key]?.[rowIndex]).status,
+      (key) => parseEvaluationResult(rawResultOf({ target, key, rowIndex, results })).status,
     ),
   });
 
@@ -183,7 +217,7 @@ const readTargetRow = ({
   const statusByKey = new Map<string, CellStatus>();
   const failedKeys: string[] = [];
   for (const key of resultKeysOf({ target, evaluators })) {
-    const parsed = parseEvaluationResult(results.evaluatorResults[target.id]?.[key]?.[rowIndex]);
+    const parsed = parseEvaluationResult(rawResultOf({ target, key, rowIndex, results }));
     statusByKey.set(key, parsed.status);
     if (parsed.score !== undefined) scored.add(key);
     if (parsed.status === "failed" || parsed.status === "error") failedKeys.push(key);
@@ -232,7 +266,9 @@ export const summariseResults = ({
   const counts = { all: rowCount, failed: 0, passed: 0 };
   const failedByTarget: Record<string, number> = Object.fromEntries(targets.map((t) => [t.id, 0]));
   const failedByEvaluator: Record<string, number> = Object.fromEntries(
-    gradingEvaluators({ evaluators }).map((evaluator) => [evaluator.id, 0]),
+    Object.values(gradedKeys({ evaluators, targets }))
+      .flat()
+      .map((id) => [id, 0]),
   );
   const scoredEvaluatorIds = new Set<string>();
   for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
@@ -280,7 +316,7 @@ const scoreOfRow = ({
   const scores = targetsInScope({ targets, targetId })
     .map(
       (target) =>
-        parseEvaluationResult(results.evaluatorResults[target.id]?.[evaluatorId]?.[rowIndex]).score,
+        parseEvaluationResult(rawResultOf({ target, key: evaluatorId, rowIndex, results })).score,
     )
     .filter((score): score is number => score !== undefined);
   if (scores.length === 0) return undefined;

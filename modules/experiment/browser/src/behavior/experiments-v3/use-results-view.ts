@@ -78,23 +78,24 @@ export const ResultsViewContext = createContext<ResultsViewApi | null>(null);
 /** The results view, or nothing where no table provides one. */
 export const useResultsViewContext = (): ResultsViewApi | null => useContext(ResultsViewContext);
 
-/** The results from before the run while one goes, so shown rows hold still; live otherwise. */
+/**
+ * The results the rows were last ordered from while a run goes with a view on, so shown rows
+ * hold still; live otherwise. A view turned on mid-run holds the results at that moment.
+ */
 const useRunStartResults = ({
   results,
-  isRunning,
   freezes,
 }: {
   results: EvaluationResults;
-  isRunning: boolean;
   freezes: boolean;
 }): EvaluationResults => {
   // A run clears the cells it reruns in the same update that marks it running.
-  // The snapshot is taken after commit, so it is always the last idle results shown.
-  const lastIdle = useRef(results);
+  // The snapshot is taken after commit, so it is the last results shown before holding.
+  const lastLive = useRef(results);
   useEffect(() => {
-    if (!isRunning) lastIdle.current = results;
-  }, [results, isRunning]);
-  return freezes ? lastIdle.current : results;
+    if (!freezes) lastLive.current = results;
+  }, [results, freezes]);
+  return freezes ? lastLive.current : results;
 };
 
 /** The menus' counts cost a full pass, so they are worked out only while a menu is open. */
@@ -174,7 +175,6 @@ export const useResultsView = ({
 
   const orderResults = useRunStartResults({
     results,
-    isRunning,
     freezes: isRunning && isActive,
   });
   const visibleRows = useMemo(

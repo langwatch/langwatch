@@ -311,6 +311,18 @@ describe("Workbench results filter", () => {
       expect(run.execute).toHaveBeenCalledWith({ type: "rows", rowIndices: [3, 7] });
     });
 
+    /** @scenario "Rerun failed under an evaluator filter says it reruns every evaluator" */
+    it("labels the rerun as whole rows when an evaluator is chosen", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-evaluator-evaluator-1");
+
+      await openControl(user);
+      expect(await screen.findByTestId("results-view-rerun-failed")).toHaveTextContent(
+        "all evaluators",
+      );
+    });
+
     /** @scenario "Rerun failed for one target uses the target-rows scope" */
     it("reruns one target's failed rows from its header menu", async () => {
       const user = userEvent.setup();
@@ -372,7 +384,7 @@ describe("Workbench results filter", () => {
       expect(screen.getByTestId("results-view-summary")).toHaveTextContent(/Failed on .* · 2 of 8/);
     });
 
-    /** @scenario "Score sorts are not offered for evaluators without scores" */
+    /** @scenario "The results menu lists no score sort when evaluators only pass or fail" */
     it("lists no score sort when evaluators only pass or fail", async () => {
       const user = userEvent.setup();
       renderTable();
@@ -542,6 +554,30 @@ describe("Workbench results filter", () => {
           results: { ...state.results, executingCells: undefined },
         })),
       );
+      expect(shownRowIndices()).toEqual([7]);
+    });
+
+    /** @scenario "A view turned on mid-run orders rows from the results at that moment" */
+    it("holds the live results of the moment the filter was chosen, not the pre-run ones", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      const base = useEvaluationsV3Store.getState().results;
+
+      // Row 3 is rerunning (cleared) and row 7 still fails; the filter is chosen now.
+      act(() =>
+        useEvaluationsV3Store.setState({
+          results: {
+            ...base,
+            executingCells: new Set(["3:target-a"]),
+            evaluatorResults: {
+              ...base.evaluatorResults,
+              "target-a": { "evaluator-1": verdicts([7]) },
+            },
+          },
+        }),
+      );
+      await choose(user, "results-view-status-failed");
+
       expect(shownRowIndices()).toEqual([7]);
     });
 

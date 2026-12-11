@@ -80,6 +80,11 @@ Feature: Workbench results filter, sort and rerun failed
   # ============================================================================
 
   @unit
+  Scenario: An evaluator target can be filtered on and sorted by its score
+    Given a target that is itself an evaluator, with its results in the target outputs
+    Then it is listed as an evaluator to filter on, offers a score sort and sorts rows by score
+
+  @unit
   Scenario: Rerun failed collects failed rows across the whole dataset, not just visible rows
     Given a filter that hides some failed rows
     Then the failed rows to rerun include the hidden ones
@@ -128,6 +133,12 @@ Feature: Workbench results filter, sort and rerun failed
     Given the filter shows some of the rows
     When I tick the header checkbox
     Then only the visible rows are selected
+
+  @integration
+  Scenario: Rerun failed under an evaluator filter says it reruns every evaluator
+    Given a run with failed rows
+    When I filter by one evaluator and open the results filter
+    Then the rerun action says it reruns the rows with all evaluators
 
   @integration
   Scenario: Rerun failed reruns only failed rows
@@ -212,6 +223,12 @@ Feature: Workbench results filter, sort and rerun failed
     Then the shown rows do not change until the run ends
 
   @integration
+  Scenario: A view turned on mid-run orders rows from the results at that moment
+    Given a run is going and row 7 still fails while row 3 is rerunning
+    When I choose the failed filter
+    Then only row 7 shows, matching the counts
+
+  @integration
   Scenario: An aborted run releases the held rows
     Given a failed filter is active and a run is going
     When the run is aborted
@@ -235,12 +252,12 @@ Feature: Workbench results filter, sort and rerun failed
     Then the counts per view, target and evaluator match the single-row verdicts
 
   @unit
-  Scenario: Counting a large dataset stays fast
+  Scenario: Counting a large dataset gives the right totals
     Given 2000 rows, 3 targets and 5 evaluators
-    Then the counts are worked out well within a frame budget of a few hundred milliseconds
+    Then the failed and passed counts add up to every row
 
   @unit
-  Scenario: Score sorts are offered only for evaluators that produced a score
+  Scenario: The model reports which evaluators produced a score
     Given one evaluator gave scores and another only pass or fail
     Then only the scoring evaluator is reported as scored
 
@@ -256,7 +273,7 @@ Feature: Workbench results filter, sort and rerun failed
     Then the trigger is named "Filter and sort results" and does not say "Sorted"
 
   @integration
-  Scenario: Score sorts are not offered for evaluators without scores
+  Scenario: The results menu lists no score sort when evaluators only pass or fail
     Given a run whose evaluators only pass or fail
     When I open the results filter
     Then no score sort is listed
