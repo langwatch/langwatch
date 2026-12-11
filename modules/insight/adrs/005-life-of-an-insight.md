@@ -1,6 +1,7 @@
 # ADR-005: The life of an insight, from found to retired
 
-**Status:** Proposed
+**Status:** Proposed. Amended by [ADR-006](./006-team-feed.md): with a team feed, D1's thread is
+the project schedule's team conversation, and the loop runs per project schedule.
 
 **Behavioural contract:** [Insights inbox](../specs/insight-inbox.feature) and
 [The daily insights run](../specs/insight-daily-run.feature) hold the steps as they are

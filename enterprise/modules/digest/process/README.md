@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The weekly digest, sent to the members of each organization its release flag is on for (ADR-006). The operator controls admit Cloud admin staff through `OpsApi.admitCloudAdmin`, so they answer not_found where cloud ops is off (§3.5); the token operations serve the public unsubscribe address, whose signed token is the authorization.
 
-Peers call these through the token, declared at `../contract/src/digest.api.ts:21`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/digest.api.ts:23`; nothing else in this package is public.
 
 #### `sendTest`
 
@@ -46,6 +46,14 @@ Mails the configured owner their own tests, as `sendMyTests` does, for the agent
 
 ```typescript
 sendOwnerTests(): Promise<DigestMyTests>;
+```
+
+#### `sendMemberTests`
+
+Mails one active member of the organization, at their own address, test digests of their week there, one per template, for a staff session (ADR-202 `digest.send_test`). Anyone who is not an active member, or no account, is refused with `digest_member_not_found`; past five calls an hour per organization, `digest_member_tests_rate_limited`. No send is recorded.
+
+```typescript
+sendMemberTests(input: DigestMemberTestsInput): Promise<DigestMemberTests>;
 ```
 
 #### `getPreference`
@@ -256,7 +264,7 @@ Declared at `src/eventing/digest.pipeline.ts:73`. Events: `projectActivityRecord
 
 | Kind   | Leaf            | Environment variable    | Declared at                           |
 | ------ | --------------- | ----------------------- | ------------------------------------- |
-| secret | `unsubscribe`   | `NEXTAUTH_SECRET`       | `src/app/digest.app.ts:80`            |
+| secret | `unsubscribe`   | `NEXTAUTH_SECRET`       | `src/app/digest.app.ts:81`            |
 | config | `publicBaseUrl` | `BASE_HOST`             | `../contract/src/digest.config.ts:12` |
 | config | `opsApiKey`     | `LANGWATCH_OPS_API_KEY` | `../contract/src/digest.config.ts:13` |
 | config | `ownerEmail`    | `DIGEST_OWNER_EMAIL`    | `../contract/src/digest.config.ts:14` |

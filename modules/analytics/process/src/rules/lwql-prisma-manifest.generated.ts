@@ -1327,6 +1327,8 @@ export interface LwqlPrismaRows {
     readonly Title: "String?";
     readonly TitleSource: "LangyProjectionTitleSource";
     readonly Origin: "String";
+    readonly ScopeType: "String?";
+    readonly Visibility: "String?";
     readonly Status: "String";
     readonly IsShared: "Boolean";
     readonly SharedAt: "Float?";
@@ -1920,6 +1922,7 @@ export interface LwqlPrismaRows {
     readonly judgeModel: "String?";
     readonly traceQuietPeriodMs: "Int?";
     readonly traceWaitTimeoutMs: "Int?";
+    readonly maxParallel: "Int?";
     readonly kind: "String";
     readonly scope: "Json?";
     readonly fields: "Json?";

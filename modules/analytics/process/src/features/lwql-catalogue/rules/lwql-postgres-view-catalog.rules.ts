@@ -977,6 +977,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LastError: { content: "output" },
       LastModel: "inherit",
       Origin: "inherit",
+      ScopeType: "inherit",
+      Visibility: "inherit",
       PendingHandoffToken: "omit", // secret
       PendingHandoffTurnId: "inherit",
       RunToken: "omit", // secret
@@ -1433,6 +1435,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       JudgeModel: { source: "judgeModel" },
       TraceQuietPeriodMs: { source: "traceQuietPeriodMs" },
       TraceWaitTimeoutMs: { source: "traceWaitTimeoutMs" },
+      MaxParallel: { source: "maxParallel" },
       Kind: { source: "kind" },
       ScopeConfig: { source: "scope", content: "output" }, // not a scope label
       Fields: { source: "fields", content: "output" },

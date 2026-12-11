@@ -261,6 +261,9 @@ var (
 		"specs/langy/langy-shutdown-handoff.feature",
 		"specs/langy/langy-workbench-sidebar.feature",
 		"specs/langy/langy-worker-isolation.feature",
+		// Team Langy (ADR-232, ADR-233, insight ADR-006): team-feed.feature ships ahead of the code,
+		// every scenario @unimplemented. Remove the entry with its first binding.
+		"specs/langy/team-feed.feature",
 		"specs/licensing/dual-pricing-model.feature",
 		"specs/licensing/enforcement-hono-api.feature",
 		"specs/licensing/license-lifecycle-e2e.feature",
