@@ -806,4 +806,238 @@ describe("the platform ops functions", () => {
       expect(w.state.platform.bugReportScreeningAsks).toEqual([]);
     });
   });
+
+  describe("given a redeemed ops:read session naming evaluators.version_coverage", () => {
+    /** @scenario "evaluators.version_coverage answers the versioned share of runs per evaluator type" */
+    it("answers runs with and without a version per type, busiest first, custom checks merged", async () => {
+      const w = world();
+      const call = await opsRead(w, ["evaluators.version_coverage"]);
+
+      const answered = await call("evaluators.version_coverage", {
+        since: "2026-10-26T10:00:00Z",
+      });
+
+      expect(answered.output).toEqual({
+        serversUnread: 1,
+        runs: 150,
+        versionedRuns: 96,
+        unversionedRuns: 54,
+        versionedShare: 0.64,
+        types: {
+          items: [
+            {
+              evaluatorType: "langevals/llm_boolean",
+              runs: 100,
+              versionedRuns: 90,
+              unversionedRuns: 10,
+              versionedShare: 0.9,
+              evaluators: 2,
+              versionedEvaluators: 2,
+              mixedEvaluators: 1,
+            },
+            {
+              evaluatorType: "presidio/pii_detection",
+              runs: 40,
+              versionedRuns: 0,
+              unversionedRuns: 40,
+              versionedShare: 0,
+              evaluators: 2,
+              versionedEvaluators: 0,
+              mixedEvaluators: 0,
+            },
+            {
+              evaluatorType: "workflow",
+              runs: 10,
+              versionedRuns: 6,
+              unversionedRuns: 4,
+              versionedShare: 0.6,
+              evaluators: 4,
+              versionedEvaluators: 2,
+              mixedEvaluators: 0,
+            },
+          ],
+          total: 3,
+          truncated: false,
+          nextCursor: null,
+        },
+      });
+      expect(JSON.stringify(answered.output)).not.toContain("ACME");
+      expect(w.state.platform.versionCoverageAsks).toEqual([
+        { since: Date.parse("2026-10-26T10:00:00Z"), until: Date.parse("2026-11-02T10:00:00Z") },
+      ]);
+    });
+
+    /** @scenario "evaluators.version_coverage refuses a range over 31 days" */
+    it("refuses a range of 40 days and reads no runs", async () => {
+      const w = world();
+      const call = await opsRead(w, ["evaluators.version_coverage"]);
+
+      await expect(
+        codeOf(call("evaluators.version_coverage", { since: "2026-09-23T10:00:00Z" })),
+      ).resolves.toBe("staff_function_bad_input");
+      expect(w.state.platform.versionCoverageAsks).toEqual([]);
+    });
+  });
+
+  describe("given a redeemed ops:read session naming automation.trigger_sent_retention", () => {
+    /** @scenario "automation.trigger_sent_retention answers the prune's state and the rows past retention" */
+    it("answers the prune's wakes and runs, and the rows kept past ninety days as times", async () => {
+      const w = world();
+      const call = await opsRead(w, ["automation.trigger_sent_retention"]);
+
+      const answered = await call("automation.trigger_sent_retention");
+
+      expect(answered.output).toEqual({
+        retentionDays: 90,
+        lastWakeAt: "2026-11-02T03:00:00.000Z",
+        nextWakeAt: "2026-11-03T03:00:00.000Z",
+        prunes: { dispatched: 6, pending: 1, retrying: 0, dead: 0 },
+        lastFinishedPruneAt: "2026-11-02T03:00:00.000Z",
+        rows: 5_000,
+        expiredRows: 12,
+        prunableRows: 0,
+        oldestRowAt: "2026-07-20T10:00:00.000Z",
+      });
+    });
+
+    it("answers nulls when the prune never woke and the table is empty", async () => {
+      const w = world();
+      w.state.platform.triggerSentRetention = {
+        ...w.state.platform.triggerSentRetention,
+        lastWakeAt: null,
+        nextWakeAt: null,
+        lastFinishedPruneAt: null,
+        rows: 0,
+        expiredRows: 0,
+        oldestRowAt: null,
+      };
+      const call = await opsRead(w, ["automation.trigger_sent_retention"]);
+
+      const answered = await call("automation.trigger_sent_retention");
+
+      expect(answered.output).toMatchObject({
+        lastWakeAt: null,
+        nextWakeAt: null,
+        lastFinishedPruneAt: null,
+        oldestRowAt: null,
+      });
+    });
+  });
+
+  describe("given a redeemed ops:read session naming automation.alert_fire_lag", () => {
+    /** @scenario "automation.alert_fire_lag buckets evaluation alerts by trace age at send time" */
+    it("answers fires by trace age overall, per day and per project, over 1 hour explicit", async () => {
+      const w = world();
+      const call = await opsRead(w, ["automation.alert_fire_lag"]);
+
+      const answered = await call("automation.alert_fire_lag", { since: "2026-11-01T00:00:00Z" });
+
+      expect(answered.output).toEqual({
+        truncated: false,
+        fires: 5,
+        under5Minutes: 1,
+        from5To60Minutes: 1,
+        over1Hour: 2,
+        from1To24Hours: 1,
+        over24Hours: 1,
+        traceNotFound: 1,
+        days: {
+          items: [
+            {
+              day: "2026-11-01T00:00:00.000Z",
+              fires: 3,
+              under5Minutes: 0,
+              from5To60Minutes: 0,
+              over1Hour: 2,
+              from1To24Hours: 1,
+              over24Hours: 1,
+              traceNotFound: 1,
+            },
+            {
+              day: "2026-11-02T00:00:00.000Z",
+              fires: 2,
+              under5Minutes: 1,
+              from5To60Minutes: 1,
+              over1Hour: 0,
+              from1To24Hours: 0,
+              over24Hours: 0,
+              traceNotFound: 0,
+            },
+          ],
+          total: 2,
+          truncated: false,
+          nextCursor: null,
+        },
+        projects: {
+          items: [
+            {
+              projectId: "org_acme_project",
+              triggers: 2,
+              fires: 3,
+              under5Minutes: 1,
+              from5To60Minutes: 1,
+              over1Hour: 1,
+              from1To24Hours: 1,
+              over24Hours: 0,
+              traceNotFound: 0,
+            },
+            {
+              projectId: "org_globex_project",
+              triggers: 1,
+              fires: 2,
+              under5Minutes: 0,
+              from5To60Minutes: 0,
+              over1Hour: 1,
+              from1To24Hours: 0,
+              over24Hours: 1,
+              traceNotFound: 1,
+            },
+          ],
+          total: 2,
+          truncated: false,
+          nextCursor: null,
+        },
+      });
+      expect(JSON.stringify(answered.output)).not.toContain("trace_");
+    });
+
+    /** @scenario "automation.alert_fire_lag looks a fired trace's start up from 30 days before the range" */
+    it("reads the newest alerts in the range and each project's trace starts over the lookback", async () => {
+      const w = world();
+      const call = await opsRead(w, ["automation.alert_fire_lag"]);
+
+      await call("automation.alert_fire_lag", { since: "2026-11-01T00:00:00Z" });
+
+      const since = Date.parse("2026-11-01T00:00:00Z");
+      const until = Date.parse("2026-11-02T10:00:00Z");
+      expect(w.state.platform.alertFireAsks).toEqual([{ since, until, limit: 20_001 }]);
+      const lookback = { from: since - 30 * 24 * 60 * 60 * 1000, to: until };
+      expect(w.state.platform.traceStartAsks).toEqual(
+        expect.arrayContaining([
+          {
+            projectId: "org_acme_project",
+            traceIds: expect.arrayContaining(["trace_fresh", "trace_slow", "trace_hours"]),
+            ...lookback,
+          },
+          {
+            projectId: "org_globex_project",
+            traceIds: expect.arrayContaining(["trace_week", "trace_gone"]),
+            ...lookback,
+          },
+        ]),
+      );
+      expect(w.state.platform.traceStartAsks).toHaveLength(2);
+    });
+
+    /** @scenario "automation.alert_fire_lag refuses a range over 31 days" */
+    it("refuses a range of 40 days and reads no alerts", async () => {
+      const w = world();
+      const call = await opsRead(w, ["automation.alert_fire_lag"]);
+
+      await expect(
+        codeOf(call("automation.alert_fire_lag", { since: "2026-09-23T10:00:00Z" })),
+      ).resolves.toBe("staff_function_bad_input");
+      expect(w.state.platform.alertFireAsks).toEqual([]);
+    });
+  });
 });

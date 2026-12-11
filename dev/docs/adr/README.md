@@ -118,6 +118,7 @@ Reusable framework decisions live with their packages:
 | [199](./199-clickhouse-serverless-backups-run-in-the-ch-config-sidecar.md)            | clickhouse-serverless backups run in the ch-config sidecar, decided by pure functions                                      | Accepted                  |
 | [201](./201-pii-redaction-model-call-is-metered.md)                                   | A PII redaction model call is priced per character and metered like Instant Evals                                          | Proposed                  |
 | [202](./202-ops-agent-access.md)                                                      | The ops agent reaches a customer organization only through a passkey-approved, one-hour key                                | Accepted                  |
+| [203](./203-private-model-endpoints-staff-own-addresses-customers-own-names.md)       | Private model endpoints: staff own the addresses, customers own the names                                                  | Proposed                  |
 | [205](./205-billing-only-is-a-flagged-membership.md)                                  | Billing only is a flagged Lite membership, not a new organization role                                                     | Proposed                  |
 | [206](./206-nx-remote-cache-in-s3.md)                                                 | Nx remote cache in S3, trusted by who wrote it                                                                             | Accepted                  |
 | [207](./207-a-long-strict-span-is-split-across-model-calls-by-the-caller.md)          | A long Strict span is split across PII redaction model calls by the caller                                                 | Accepted                  |
@@ -126,6 +127,7 @@ Reusable framework decisions live with their packages:
 | [210](./210-credentials-record-their-lineage-and-stop-with-their-person.md)           | Credentials record their lineage and stop with the person they descend from                                                | Accepted                  |
 | [212](./212-one-cli-login-reaches-every-organization.md)                              | One CLI login reaches every organization, one key per organization following its owner                                     | Accepted                  |
 | [213](./213-the-pii-evaluator-runs-on-the-pii-redaction-model.md)                     | The PII evaluator and guardrail run only on the PII model, for paid organizations                                          | Accepted                  |
+| [230](./230-scenario-fixtures-are-dropped.md)                                         | Scenario fixtures are dropped; an object or list is an ordinary parameter value                                            | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

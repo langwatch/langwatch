@@ -346,12 +346,20 @@ Mails a sign-up confirmation link; a confirmed account gets the same answer and 
 requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string; /** The sign-up's first touch, carried on the link so any tab or device it opens keeps it. */ firstTouch?: FirstTouch; captchaToken?: string; callerCountry?: string | null; }>): Promise<SignUpVerificationRequest>;
 ```
 
-#### `announceBlockedSignUp`
+#### `recordBlockedSignUp`
 
-Posts a refused sign-up to LangWatch's own signups channel, without waiting and never throwing; a minute's flood becomes one card and one summary. Spec: slack-notices.feature
+Records a sign-up auth refused as abuse: keeps the address 24 hours by a new `blockId` and records `sign_up_blocked`. Never awaited, never throws: a failure is logged (ADR-228).
 
 ```typescript
-announceBlockedSignUp(input: BlockedSignUp): void;
+recordBlockedSignUp(input: BlockedSignUpRefusal): void;
+```
+
+#### `findBlockedSignUp`
+
+The refused sign-up kept under `blockId`; empty once its 24 hours have passed.
+
+```typescript
+findBlockedSignUp(input: Readonly<{ blockId: string }>): Promise<BlockedSignUp[]>;
 ```
 
 #### `sendMyAddressConfirmation`
@@ -963,14 +971,15 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `auth_lifecycle` (aggregate `user`)
 
-Declared at `src/eventing/auth-lifecycle.pipeline.ts:34`. Events: `sessionStartedEventSchema`, `ssoAutoAddedEventSchema`, `signedUpEventSchema`, `appPageOpenedEventSchema`.
+Declared at `src/eventing/auth-lifecycle.pipeline.ts:36`. Events: `sessionStartedEventSchema`, `ssoAutoAddedEventSchema`, `signedUpEventSchema`, `appPageOpenedEventSchema`, `signUpBlockedEventSchema`.
 
 | Kind    | Name                   | Handles | Declared at                                  |
 | ------- | ---------------------- | ------- | -------------------------------------------- |
-| command | `recordSessionStarted` | –       | `src/eventing/auth-lifecycle.pipeline.ts:44` |
-| command | `recordSsoAutoAdded`   | –       | `src/eventing/auth-lifecycle.pipeline.ts:45` |
-| command | `recordSignedUp`       | –       | `src/eventing/auth-lifecycle.pipeline.ts:46` |
-| command | `recordAppPageOpened`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:47` |
+| command | `recordSessionStarted` | –       | `src/eventing/auth-lifecycle.pipeline.ts:47` |
+| command | `recordSsoAutoAdded`   | –       | `src/eventing/auth-lifecycle.pipeline.ts:48` |
+| command | `recordSignedUp`       | –       | `src/eventing/auth-lifecycle.pipeline.ts:49` |
+| command | `recordAppPageOpened`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:50` |
+| command | `recordSignUpBlocked`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:51` |
 
 ### Pipeline `sign_in_lock_maintenance` (aggregate `global`)
 
@@ -999,34 +1008,33 @@ Run by the tasks process, before serve.
 
 ## Configuration
 
-| Kind   | Leaf                          | Environment variable                      | Declared at                                          |
-| ------ | ----------------------------- | ----------------------------------------- | ---------------------------------------------------- |
-| secret | `session`                     | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:303`                            |
-| secret | `googleClientSecret`          | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:80` |
-| secret | `githubClientSecret`          | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:81` |
-| secret | `gitlabClientSecret`          | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:82` |
-| secret | `azureAdClientSecret`         | `AZURE_AD_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:83` |
-| secret | `auth0ClientSecret`           | `AUTH0_CLIENT_SECRET`                     | `../../../packages/secrets/src/shared-secrets.ts:84` |
-| secret | `oktaClientSecret`            | `OKTA_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:85` |
-| secret | `cognitoClientSecret`         | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:86` |
-| secret | `oneLoginClientSecret`        | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:87` |
-| secret | `oidcClientSecret`            | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:88` |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:306`                            |
-| secret | `turnstileSecretKey`          | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:308`                            |
-| config | `sessionUrl`                  | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:48`                  |
-| config | `mfaEnrollmentOpen`           | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:50`                  |
-| config | `passkeysEnabled`             | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:51`                  |
-| config | `passkeyHandleSecret`         | `PASSKEY_HANDLE_SECRET`                   | `../contract/src/auth.config.ts:53`                  |
-| config | `trustedIdpOrigins`           | `SSO_TRUSTED_IDP_ORIGINS`                 | `../contract/src/auth.config.ts:55`                  |
-| config | `idpSimulatorUrl`             | `LANGWATCH_IDPSIM_URL`                    | `../contract/src/auth.config.ts:56`                  |
-| config | `localPasswords`              | `LOCAL_PASSWORDS_ENABLED`                 | `../contract/src/auth.config.ts:58`                  |
-| config | `signInProviders`             | `AUTH_PROVIDER`                           | `../contract/src/auth.config.ts:60`                  |
-| config | `socialProviderBases`         | `GOOGLE_SIGN_IN_BASE`                     | `../contract/src/auth.config.ts:61`                  |
-| config | `isSaas`                      | `IS_SAAS`                                 | `../contract/src/auth.config.ts:63`                  |
-| config | `signUpMode`                  | `SIGN_UP_MODE`                            | `../contract/src/auth.config.ts:65`                  |
-| config | `publicBaseUrl`               | `BASE_HOST`                               | `../contract/src/auth.config.ts:67`                  |
-| config | `nodeEnvironment`             | `NODE_ENV`                                | `../contract/src/auth.config.ts:68`                  |
-| config | `cliRefreshTokenTtlSeconds`   | `LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS` | `../contract/src/auth.config.ts:73`                  |
-| config | `turnstileSiteKey`            | `TURNSTILE_SITE_KEY`                      | `../contract/src/auth.config.ts:81`                  |
+| Kind   | Leaf                        | Environment variable                      | Declared at                                          |
+| ------ | --------------------------- | ----------------------------------------- | ---------------------------------------------------- |
+| secret | `session`                   | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:302`                            |
+| secret | `googleClientSecret`        | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:86` |
+| secret | `githubClientSecret`        | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:87` |
+| secret | `gitlabClientSecret`        | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:88` |
+| secret | `azureAdClientSecret`       | `AZURE_AD_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:89` |
+| secret | `auth0ClientSecret`         | `AUTH0_CLIENT_SECRET`                     | `../../../packages/secrets/src/shared-secrets.ts:90` |
+| secret | `oktaClientSecret`          | `OKTA_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:91` |
+| secret | `cognitoClientSecret`       | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:92` |
+| secret | `oneLoginClientSecret`      | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:93` |
+| secret | `oidcClientSecret`          | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:94` |
+| secret | `turnstileSecretKey`        | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:305`                            |
+| config | `sessionUrl`                | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:48`                  |
+| config | `mfaEnrollmentOpen`         | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:50`                  |
+| config | `passkeysEnabled`           | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:51`                  |
+| config | `passkeyHandleSecret`       | `PASSKEY_HANDLE_SECRET`                   | `../contract/src/auth.config.ts:53`                  |
+| config | `trustedIdpOrigins`         | `SSO_TRUSTED_IDP_ORIGINS`                 | `../contract/src/auth.config.ts:55`                  |
+| config | `idpSimulatorUrl`           | `LANGWATCH_IDPSIM_URL`                    | `../contract/src/auth.config.ts:56`                  |
+| config | `localPasswords`            | `LOCAL_PASSWORDS_ENABLED`                 | `../contract/src/auth.config.ts:58`                  |
+| config | `signInProviders`           | `AUTH_PROVIDER`                           | `../contract/src/auth.config.ts:60`                  |
+| config | `socialProviderBases`       | `GOOGLE_SIGN_IN_BASE`                     | `../contract/src/auth.config.ts:61`                  |
+| config | `isSaas`                    | `IS_SAAS`                                 | `../contract/src/auth.config.ts:63`                  |
+| config | `signUpMode`                | `SIGN_UP_MODE`                            | `../contract/src/auth.config.ts:65`                  |
+| config | `publicBaseUrl`             | `BASE_HOST`                               | `../contract/src/auth.config.ts:67`                  |
+| config | `nodeEnvironment`           | `NODE_ENV`                                | `../contract/src/auth.config.ts:68`                  |
+| config | `cliRefreshTokenTtlSeconds` | `LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS` | `../contract/src/auth.config.ts:73`                  |
+| config | `turnstileSiteKey`          | `TURNSTILE_SITE_KEY`                      | `../contract/src/auth.config.ts:81`                  |
 
 <!-- readme:generated:end -->

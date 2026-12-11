@@ -207,10 +207,11 @@ export function findEvaluationsCapRejection(
   };
 }
 
-/** The reserved and the custom halves of a body's metadata, or the refusal parsing it earned. */
+/** The reserved and the custom halves of a body's metadata, and the origin the body names. */
 export type CollectorMetadata = Readonly<{
   reservedTraceMetadata: ReservedTraceMetadata;
   customMetadata: CustomMetadata;
+  origin?: string;
 }>;
 
 /** What the span fan-out rejected, in the vocabulary `partialSuccess` answers with. */
@@ -264,10 +265,11 @@ export function parseCollectorMetadata(
   params: CollectorRESTParamsValidator,
   input: Readonly<{ projectId: string; reportError?: CollectorErrorReport | undefined }>,
 ): CollectorMetadata | CollectorRejection {
-  if (!params.metadata) return { reservedTraceMetadata: {}, customMetadata: {} };
+  const origin = params.origin ? { origin: params.origin } : {};
+  if (!params.metadata) return { reservedTraceMetadata: {}, customMetadata: {}, ...origin };
 
   try {
-    return splitMetadata(params.metadata);
+    return { ...splitMetadata(params.metadata), ...origin };
   } catch (error) {
     const validationError = fromZodError(error as ZodError);
     const validation = validationMeta(error);

@@ -3676,6 +3676,10 @@ const presentations = {
     title: "That test suite isn't available",
     describe: () => "It may have been archived or removed. Reload, then pick a test suite again.",
   },
+  scenario_batch_stopped: {
+    title: "This run was stopped",
+    describe: () => "Its run was stopped before it started. Run it again to start a new one.",
+  },
   scenario_folder_slug_unavailable: {
     title: "That test suite name isn't available",
     describe: () => "Choose a different name and try again.",
@@ -3713,30 +3717,11 @@ const presentations = {
       return `${subject} ${scenarioFieldLabel(error)} reads ${plural ? "them" : "it"}. ${remedy}`;
     },
   },
-  scenario_parameter_fixture_invalid: {
-    // The parameter name and the $ref path are the scenario's own declared configuration.
-    title: "A fixture links to an entity that comes after it",
-    describe: (error) => {
-      const name = str(error, "name", "a fixture");
-      const ref = str(error, "ref", "");
-      return `${ref === "" ? "A $ref" : `The $ref ${ref}`} in ${name} does not point at an entity before it. Link only to an earlier fixture, or an earlier item of the same list, so setup can create that entity first.`;
-    },
-  },
-  scenario_parameter_fixture_schema_invalid: {
-    // The names, path and reason come from the scenario's fixture and the connector's own schema.
-    title: "A fixture does not fit its connector's schema",
-    describe: (error) => {
-      const path = str(error, "path", str(error, "name", "A fixture"));
-      const reason = str(error, "reason", "does not fit the schema");
-      const target = str(error, "targetLabel", "the connector");
-      return `${path} ${reason}. Change the fixture so it fits the schema ${target} declares for it, or update that schema.`;
-    },
-  },
   scenario_parameter_values_too_large: {
     title: "This run's parameter values are too large",
     describe: (error) => {
       const limit = num(error, "limit", 65_536);
-      return `A run's parameter values, the scenario's defaults included, are limited to ${limit} bytes in total. Supply smaller fixtures for this run, or trim the scenario's fixture defaults.`;
+      return `A run's parameter values, the scenario's defaults included, are limited to ${limit} bytes in total. Supply smaller values for this run, or trim the scenario's defaults.`;
     },
   },
   scenario_parameter_option_invalid: {
@@ -5196,6 +5181,20 @@ const presentations = {
       return `${subject} no longer in this organization, so it cannot be put in a department. Reload and try again.`;
     },
   },
+  private_model_endpoint_not_found: {
+    // Also the answer for another organization's endpoint or binding: the copy must not say
+    // whether one exists elsewhere.
+    title: "Private endpoint not found",
+    describe: () =>
+      "It may have been removed, or it isn't available in this organization. Reload to see the current list.",
+  },
+  private_model_endpoints_unavailable: {
+    // fault: platform. The organization bound private endpoints, but the deployment cannot sign
+    // them for the engine, so the call is refused instead of going out over public DNS.
+    title: "Your private endpoints can't be reached right now",
+    describe: () =>
+      "Nothing was sent. An administrator has to finish setting up private endpoints on this deployment.",
+  },
   private_dataplane_unavailable: {
     // fault: platform. The organization keeps its data on its own servers and this
     // deployment cannot reach them; nothing is served from the shared ones instead.
@@ -5437,6 +5436,11 @@ const presentations = {
   digest_operator_address_missing: {
     title: "Your account has no email address",
     describe: () => "Add an email address to your account, then send the test again.",
+  },
+  digest_member_tests_rate_limited: {
+    title: "Too many test digests just now",
+    describe: () =>
+      "This organization made five test digest requests this hour. Wait an hour, then ask again.",
   },
   digest_owner_tests_rate_limited: {
     title: "Too many test digests just now",

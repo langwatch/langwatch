@@ -203,6 +203,13 @@ export const FEATURE_FLAGS = [
       "Keeps every trace-linked Instant Evals result in eval_results and recalls it before judging (ADR-189): a quick eval(), a run or a dashboard widget asking the same question of the same trace text with the same judge reuses the stored verdict instead of paying for a new judge call. Off by default; enable per project or organization via a targeting rule. Off, nothing reads or writes eval_results and every judgement is made as today. The usage report counts judged results only for organizations with it on.",
   },
   {
+    key: "release_online_evaluations_foundations",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Records the result columns on every online evaluation run of a project: why it ran (Origin), the kind of evaluator (Engine), what the judge read (JudgedOn), the reason code on a fail (Reason), the conversation (ConversationId) and the cost in US dollars (CostUsd), queryable on the LangWatchQL evaluations view (spec: modules/evaluation/specs/evaluation-result-columns.feature). Off by default; enable per project or organization via a targeting rule. Off, runs record none of them and the columns read as null; verdicts, alerts and pass rates are the same either way. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_foundations.",
+  },
+  {
     key: "release_instant_evals_own_decision_model",
     scope: "PRODUCT",
     defaultValue: true,

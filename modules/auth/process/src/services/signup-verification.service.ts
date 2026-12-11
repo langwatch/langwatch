@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 
 import {
-  type BlockedSignUp,
   type BlockedSignUpReason,
+  type BlockedSignUpRefusal,
   DirectRegistrationUnavailableError,
   FrontDoorRateLimitedError,
   SignUpChallengeFailedError,
@@ -16,7 +16,11 @@ import {
   type RoutingDecision,
 } from "@langwatch/identity-contract";
 import type { FirstTouch } from "@langwatch/onboarding-contract";
-import { signUpRefusalFor, type SignUpVerdict } from "@langwatch/organization-contract";
+import {
+  type SignUpCardDoor,
+  signUpRefusalFor,
+  type SignUpVerdict,
+} from "@langwatch/organization-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 import { EmailAlreadyRegisteredError, type UserApi } from "@langwatch/user-contract";
 
@@ -49,7 +53,7 @@ export interface SignUpVerificationDeps {
     input: Readonly<{ key: string; windowSeconds: number; max: number }>,
   ): Promise<Readonly<{ allowed: boolean; retryAfterSeconds?: number | undefined }>>;
   /** Whether the installation admits a new account for this address. */
-  checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
+  checkSignUp(input: Readonly<{ email: string; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
   /** Builds the link the email carries, from a minted token. */
   buildVerificationUrl(input: { token: string } & LinkCarry): string;
   /** The sign-in and password-reset pages an account-exists notice links to. */
@@ -58,8 +62,8 @@ export interface SignUpVerificationDeps {
   isEmailUnconfigured(): Promise<boolean>;
   /** The human check every new-account link request passes first; null without Turnstile keys. */
   challenge: SignUpChallengeChannel | null;
-  /** Posts a refusal as abuse to the signups channel; never awaited, never throws. */
-  announceRefusal?: (input: BlockedSignUp) => void;
+  /** Records a refusal as auth's own blocked sign-up (ADR-228); never awaited, never throws. */
+  recordRefusal?: (input: BlockedSignUpRefusal) => void;
   now?: () => Instant;
   mintToken?: () => string;
 }
@@ -166,11 +170,11 @@ export class SignUpVerificationService {
     firstTouch?: FirstTouch;
     /** The Turnstile token every request carries where a challenge is set up. */
     captchaToken?: string;
-    /** Cloudflare's country for the caller, named on the card a refusal as abuse posts. */
+    /** Cloudflare's country for the caller, kept with a refusal auth records as its own. */
     callerCountry?: string | null;
   }): Promise<SignUpVerificationRequest> {
     const refused = (reason: BlockedSignUpReason) =>
-      this.deps.announceRefusal?.({ email, reason, country: callerCountry });
+      this.deps.recordRefusal?.({ email, reason, door: "email", country: callerCountry });
     const screened = await this.screenNewAccountRequest({
       email,
       captchaToken,
@@ -253,7 +257,7 @@ export class SignUpVerificationService {
    * by mail to its own address. The holder's address goes in no error or log (ADR-221).
    */
   private async askSignUpPolicy({ email }: { email: string }): Promise<MailboxHolding> {
-    const verdict = await this.deps.checkSignUp({ email });
+    const verdict = await this.deps.checkSignUp({ email, door: "email" });
     if (verdict.allowed) return { held: false };
     if (verdict.reason === "inbox_taken") return { held: true, holderEmail: verdict.holderEmail };
     throw signUpRefusalFor({ reason: verdict.reason });

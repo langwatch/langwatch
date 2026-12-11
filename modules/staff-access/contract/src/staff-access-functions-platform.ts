@@ -1,7 +1,7 @@
 /**
- * The platform ops functions (ADR-202): releases, upgrade failures, evaluator use, PII redaction
- * fallbacks, public bug report screening, an org's retention and the banned sign-up domains.
- * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
+ * The platform ops functions (ADR-202): releases, upgrade failures, evaluator use and versions,
+ * evaluation alert lag, TriggerSent retention, PII redaction, bug report screening, an org's
+ * retention and the banned sign-up domains. Spec: specs/staff-access-functions-platform.feature
  */
 import { z } from "zod";
 
@@ -56,6 +56,33 @@ const piiTalliedFigures = z
     presidioCharacters: z.number().int(),
   })
   .strict();
+
+/** Runs of one evaluator type, or of all, split by whether they name the judging version. */
+const versionCoverageFigures = {
+  runs: z.number().int(),
+  /** Runs whose latest revision carries the evaluator version. */
+  versionedRuns: z.number().int(),
+  unversionedRuns: z.number().int(),
+  /** versionedRuns / runs, null when there were no runs. */
+  versionedShare: z.number().nullable(),
+};
+
+/**
+ * Sent evaluation alerts by how old their trace was when the alert was sent: the alert's
+ * TriggerSent time minus the trace's start (its summary `OccurredAt`).
+ */
+const fireLagFigures = {
+  fires: z.number().int(),
+  under5Minutes: z.number().int(),
+  from5To60Minutes: z.number().int(),
+  /** Every fire whose trace started an hour or more before it: the two buckets below. */
+  over1Hour: z.number().int(),
+  from1To24Hours: z.number().int(),
+  /** Past the evaluation alert freshness bound (a day): expected 0 since release 2026-12-08. */
+  over24Hours: z.number().int(),
+  /** Fires whose trace has no summary from 30 days before the range to its end. */
+  traceNotFound: z.number().int(),
+};
 
 export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
   "releases.state": entry({
@@ -176,6 +203,97 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         })
         .strict(),
     ),
+  }),
+  "evaluators.version_coverage": entry({
+    title: "Evaluation runs with and without the evaluator version, per evaluator type",
+    scope: "platform",
+    answers:
+      "Whether evaluation runs record the evaluator version that judged them: per evaluator " +
+      "type, runs in the range with and without a version at their latest revision, and how " +
+      "many evaluators ran only unversioned, only versioned or both. Types page busiest first.",
+    input: z.object({ ...rangeInput, ...pageInput }).strict(),
+    output: z
+      .object({
+        /** ClickHouse servers whose runs could not be read; their runs are missing. */
+        serversUnread: z.number().int(),
+        ...versionCoverageFigures,
+        types: staffAccessPageSchema(
+          z
+            .object({
+              evaluatorType: z.string(),
+              ...versionCoverageFigures,
+              evaluators: z.number().int(),
+              /** Evaluators with at least one versioned run in the range. */
+              versionedEvaluators: z.number().int(),
+              /** Evaluators with both versioned and unversioned runs in the range. */
+              mixedEvaluators: z.number().int(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
+  "automation.trigger_sent_retention": entry({
+    title: "The TriggerSent prune's last runs and the sent-alert rows past 90 days still kept",
+    scope: "platform",
+    answers:
+      "Whether the daily TriggerSent prune runs: its last wake and next one, its runs of the " +
+      "last week by delivery state, and every sent-alert row with those past retention, split " +
+      "into what the prune would delete now and what its rules keep (open or latest incidents).",
+    input: z.object({}).strict(),
+    output: z
+      .object({
+        retentionDays: z.number().int(),
+        lastWakeAt: isoTime.nullable(),
+        nextWakeAt: isoTime.nullable(),
+        /** Prune runs still in the outbox (it keeps a week of them), by delivery state. */
+        prunes: z
+          .object({
+            dispatched: z.number().int(),
+            pending: z.number().int(),
+            /** Pending runs that already failed at least once. */
+            retrying: z.number().int(),
+            dead: z.number().int(),
+          })
+          .strict(),
+        /** The newest finished run's scheduled time; null when none is kept. */
+        lastFinishedPruneAt: isoTime.nullable(),
+        rows: z.number().int(),
+        /** Rows created more than `retentionDays` ago. */
+        expiredRows: z.number().int(),
+        /** Expired rows the prune would delete now; a run deletes at most 200,000. */
+        prunableRows: z.number().int(),
+        oldestRowAt: isoTime.nullable(),
+      })
+      .strict(),
+  }),
+  "automation.alert_fire_lag": entry({
+    title: "Evaluation alerts sent in a range, by how old their trace was when sent",
+    scope: "platform",
+    answers:
+      "Whether evaluation alerts still fire on old traces: alerts of triggers that read " +
+      "evaluations, sent in the range, bucketed by the trace's age at send time (alert time " +
+      "minus the trace's start), per UTC day and per project, projects most over 1 hour first. " +
+      "Reads the newest 20,000 alerts in the range; past that it says truncated.",
+    input: z.object({ ...rangeInput, ...pageInput }).strict(),
+    output: z
+      .object({
+        /** The range held more alerts than one read takes; figures cover the newest. */
+        truncated: z.boolean(),
+        ...fireLagFigures,
+        days: staffAccessPageSchema(z.object({ day: isoTime, ...fireLagFigures }).strict()),
+        projects: staffAccessPageSchema(
+          z
+            .object({
+              projectId: z.string(),
+              /** Triggers of the project with a fire in the range. */
+              triggers: z.number().int(),
+              ...fireLagFigures,
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
   }),
   "evaluators.projects_by_type": entry({
     title: "Each project that ran one evaluator type: kind, monitors, runs, plan, traces, members",
