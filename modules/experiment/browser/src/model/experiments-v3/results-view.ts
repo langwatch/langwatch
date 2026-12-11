@@ -227,7 +227,8 @@ export const rowVerdict = ({
   });
 
 const bump = ({ tally, key }: { tally: Record<string, number>; key: string }) => {
-  if (key in tally) tally[key] += 1;
+  const current = tally[key];
+  if (current !== undefined) tally[key] = current + 1;
 };
 
 const tallyVerdict = ({

@@ -25,10 +25,11 @@ vi.mock("../../../elements/dataset/table-cell.tsx", () => ({
   TableCell: () => <td aria-label="cell" />,
 }));
 
+import type { DatasetTableRowData } from "../../../../model/dataset/dataset-table-context.tsx";
 import { VirtualizedTableBody } from "../virtualized-table-body.tsx";
 
-const table = createTable<{ rowIndex: number }>({
-  data: Array.from({ length: 151 }, (_, rowIndex) => ({ rowIndex })),
+const table = createTable<DatasetTableRowData>({
+  data: Array.from({ length: 151 }, (_, rowIndex) => ({ rowIndex, dataset: {}, isEmpty: false })),
   columns: [],
   state: {
     columnPinning: { left: [], right: [] },

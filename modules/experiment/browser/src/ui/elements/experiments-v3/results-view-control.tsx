@@ -78,7 +78,7 @@ const scopeLabel = ({
   evaluatorName,
   targetName,
 }: {
-  api: ResultsViewApi;
+  api: Pick<ResultsViewApi, "view">;
   evaluatorName: (id: string) => string;
   targetName?: string;
 }): string => {

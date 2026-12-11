@@ -34,7 +34,7 @@ const passed = (score?: number) => ({ status: "processed", passed: true, score }
 const failed = (score?: number) => ({ status: "processed", passed: false, score });
 
 const resultsOf = (
-  partial: Partial<Pick<EvaluationResults, "errors" | "evaluatorResults">>,
+  partial: Partial<Pick<EvaluationResults, "targetOutputs" | "errors" | "evaluatorResults">>,
 ): EvaluationResults => ({
   status: "idle",
   targetOutputs: { a: ["x"] },
@@ -356,8 +356,13 @@ describe("given workbench run results", () => {
   describe("when a comparison judge is one of the targets", () => {
     const judge: TargetConfig = {
       ...target("judge", "evaluator"),
-      comparison: { variants: ["a", "b"], hasGoldenAnswer: false, includeMetrics: [] },
-    } as TargetConfig;
+      comparison: {
+        variants: ["a", "b"],
+        hasGoldenAnswer: false,
+        includeMetrics: [],
+        randomizeOrder: false,
+      },
+    };
     const withJudge = [target("a"), judge];
     const results = resultsOf({
       errors: { judge: ["boom"] },
