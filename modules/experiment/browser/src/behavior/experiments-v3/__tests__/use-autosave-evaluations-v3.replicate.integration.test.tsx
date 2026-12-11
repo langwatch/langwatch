@@ -110,6 +110,9 @@ const row = (id: string, slug: string, state: Record<string, unknown>, version =
   workbenchState: state,
 });
 
+/** A row the server returns for an experiment that was never saved from the workbench. */
+const bareRow = (): Row => ({ id: "bare-id", slug: "bare-slug", version: 1, workbenchState: null });
+
 const settle = () => act(async () => void vi.advanceTimersByTime(50));
 const wait = () => act(async () => void vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 100));
 const open = async (slug: string) => {
@@ -128,7 +131,7 @@ describe("opening experiments in the editor through the autosave hook", () => {
     mocks.rows.clear();
     mocks.mutateAsync.mockImplementation(async ({ experimentId }) => ({
       id: experimentId,
-      slug: "ignored",
+      slug: ([...mocks.rows.values()] as Row[]).find((r) => r.id === experimentId)?.slug,
       name: "saved",
       version: 2,
     }));
@@ -297,12 +300,7 @@ describe("opening experiments in the editor through the autosave hook", () => {
         "orig-slug",
         row("orig-id", "orig-slug", baseState({ name: "Original", datasets: [dataset(5)] })),
       );
-      mocks.rows.set("bare-slug", {
-        id: "bare-id",
-        slug: "bare-slug",
-        version: 1,
-        workbenchState: null,
-      });
+      mocks.rows.set("bare-slug", bareRow());
       const view = await open("orig-slug");
       expect(useEvaluationsV3Store.getState().name).toBe("Original");
 
@@ -362,12 +360,7 @@ describe("opening experiments in the editor through the autosave hook", () => {
         "orig-slug",
         row("orig-id", "orig-slug", baseState({ name: "Original", datasets: [dataset(5)] })),
       );
-      mocks.rows.set("bare-slug", {
-        id: "bare-id",
-        slug: "bare-slug",
-        version: 1,
-        workbenchState: null,
-      });
+      mocks.rows.set("bare-slug", bareRow());
       const view = await open("orig-slug");
       act(() => useEvaluationsV3Store.getState().setName("Original edited"));
 
