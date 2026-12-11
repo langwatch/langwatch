@@ -37,7 +37,7 @@ from scenarios import trainset
 load_dotenv()
 
 EXPERIMENT = "returns-agent-scenarios"
-MODEL = "openai/gpt-5-mini"
+MODEL = "openai/gpt-6-luna"
 PROMPT_MODEL = "openai/gpt-5"
 
 
