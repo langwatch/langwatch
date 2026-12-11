@@ -178,6 +178,16 @@ export interface AnalyticsApi {
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
   /**
+   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED` while the flag is on
+   * for the project, with the run's violations; anything else is the run's (ADR-010). Judged
+   * under `protections`, else the project's own. Throws LangWatchQLNotPermittedError.
+   */
+  assertLangWatchQLTimeBoundOnSave(input: {
+    projectId: string;
+    sql: string;
+    protections?: LangWatchQLProtections;
+  }): Promise<void>;
+  /**
    * The judged columns a hydration plan asks for, in the catalogue's own
    * vocabulary. Derived here because the catalogue is LangWatchQL's: which
    * option of an eval function is its threshold, range or list is its answer.

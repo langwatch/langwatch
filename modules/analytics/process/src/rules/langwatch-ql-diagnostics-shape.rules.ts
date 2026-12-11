@@ -195,23 +195,48 @@ function windowOf({
   view,
   isFiltered,
   isUsable,
-  keyedFloor,
+  isFloored,
 }: {
   view: LangWatchQLViewDefinition;
   isFiltered: boolean;
   isUsable: boolean;
-  keyedFloor: boolean;
+  /** Whether the floor rewrite sends this very read to its twin. */
+  isFloored: boolean;
 }): LangWatchQLTimeWindowReach {
   if (!isFiltered) return "none";
   if (!isUsable) return "not-usable";
-  if (readsHistoryFirst(view) && !isFloorable({ view, keyedFloor })) return "after-dedup";
+  if (readsHistoryFirst(view) && !isFloored) return "after-dedup";
   return "reaches-scan";
 }
 
 /**
- * The one window rule: every catalogued view read with a time column, per block, and how far its
- * window reaches. A bound counts only on the read's own column (qualified, or bare in a one-table
- * block), as does an equality on its bounding key. `keyedFloor`: the run's keyed-floor flag.
+ * Whether the floor rewrite sends the read `qualifier` names to its twin: the view is floorable
+ * for the run, and the rewrite's own site for this read bounds the view's floor column.
+ */
+function isFlooredRead({
+  block,
+  read,
+  keyedFloor,
+}: {
+  block: LangWatchQLQueryBlock;
+  read: ResolvedTableReference;
+  keyedFloor: boolean;
+}): boolean {
+  const { view, viewName, qualifier } = read;
+  const { floorColumn } = view.dedup;
+  if (floorColumn === undefined || !isFloorable({ view, keyedFloor })) return false;
+  return block.floorSites.some(
+    (site) =>
+      site.table === viewName.toLowerCase() &&
+      site.qualifier === qualifier.toLowerCase() &&
+      site.boundColumns.includes(floorColumn),
+  );
+}
+
+/**
+ * The one window rule: each catalogued view read with a time column, per block, and how far its
+ * window reaches. A bound counts only on the read's own column, or an equality on its bounding
+ * key; on a whole-history view it reaches the scan only where the floor rewrite floors (ADR-010).
  */
 export function timeWindowReads({
   validation,
@@ -227,29 +252,28 @@ export function timeWindowReads({
     const bounded = new Set(block.lowerBoundedColumns);
     const equated = new Set(block.keyEqualities);
     const referenced = new Set(block.referencedColumns);
-    return resolveTableReferences({ block, database, views }).flatMap(
-      ({ qualifier, viewName, view }) => {
-        const { timeColumn } = view;
-        if (!timeColumn) return [];
-        const isOwn = (written: ReadonlySet<string>, name: string) =>
-          written.has(`${qualifier.toLowerCase()}.${name.toLowerCase()}`) ||
-          (block.tables.length === 1 && written.has(name.toLowerCase()));
-        const isKeyBound = boundingKeyColumns(view).some((key) => isOwn(equated, key));
-        const column = timeColumn.toLowerCase();
-        const window = isKeyBound
-          ? "reaches-scan"
-          : windowOf({
-              view,
-              isFiltered: filtered.has(column),
-              isUsable: isOwn(bounded, timeColumn),
-              keyedFloor,
-            });
-        const wideColumns = view.columns
-          .filter((candidate) => isWideColumn(candidate))
-          .filter((candidate) => referenced.has(candidate.name.toLowerCase()))
-          .map(({ name }) => name);
-        return [{ viewName, view, timeColumn, window, wideColumns }];
-      },
-    );
+    return resolveTableReferences({ block, database, views }).flatMap((read) => {
+      const { qualifier, viewName, view } = read;
+      const { timeColumn } = view;
+      if (!timeColumn) return [];
+      const isOwn = (written: ReadonlySet<string>, name: string) =>
+        written.has(`${qualifier.toLowerCase()}.${name.toLowerCase()}`) ||
+        (block.tables.length === 1 && written.has(name.toLowerCase()));
+      const isKeyBound = boundingKeyColumns(view).some((key) => isOwn(equated, key));
+      const column = timeColumn.toLowerCase();
+      const window = isKeyBound
+        ? "reaches-scan"
+        : windowOf({
+            view,
+            isFiltered: filtered.has(column),
+            isUsable: isOwn(bounded, timeColumn),
+            isFloored: isFlooredRead({ block, read, keyedFloor }),
+          });
+      const wideColumns = view.columns
+        .filter((candidate) => isWideColumn(candidate))
+        .filter((candidate) => referenced.has(candidate.name.toLowerCase()))
+        .map(({ name }) => name);
+      return [{ viewName, view, timeColumn, window, wideColumns }];
+    });
   });
 }

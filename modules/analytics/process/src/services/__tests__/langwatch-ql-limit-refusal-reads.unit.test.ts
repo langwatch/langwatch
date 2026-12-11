@@ -244,8 +244,8 @@ describe("given a run refused on its scan or time limit", () => {
       refusal: () => new QueryTimeoutError(42_000),
     });
 
+    expect(error.code).toBe("query_timeout");
     expect(error.meta.durationMs).toBe(42_000);
-    expect(error.message).toBe(new QueryTimeoutError(42_000).message);
   });
 });
 

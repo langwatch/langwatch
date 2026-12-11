@@ -18,7 +18,7 @@ import {
 import { startTransition, useRef, useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
-import { useAnalyticsHost } from "../../../model/analytics-host.ts";
+import { type AnalyticsHostApi, useAnalyticsHost } from "../../../model/analytics-host.ts";
 import type { ChartGridPlacement } from "../../../model/chart-grid.ts";
 import type { DashboardWidgetDraft } from "../../../model/dashboard-widget-draft.ts";
 import { blankWidgetSlot } from "../model/blank-widget.ts";
@@ -37,6 +37,7 @@ import {
   widgetDeleted,
   widgetEdited,
 } from "../model/dashboard-usage-events.ts";
+import { widgetSaveRefusal } from "../model/widget-save-refusal.ts";
 import { CODE_SOURCE, catalogueSource } from "../model/widget-source.ts";
 import { withStoredSources } from "../model/widget-sources.ts";
 import { offerUndo, withdrawUndo } from "./widget-undo.ts";
@@ -115,6 +116,25 @@ function useOneSaveAtATime<Input>(run: (input: Input) => Promise<boolean>) {
   return { save, isSaving };
 }
 
+/** Reports a refused write: an editor's time-window refusal to the editor, the rest to the host. */
+function reportRefusedWrite({
+  error,
+  fallbackTitle,
+  isFromEditor,
+  host,
+  showInEditor,
+}: {
+  error: unknown;
+  fallbackTitle: string;
+  isFromEditor: boolean;
+  host: Pick<AnalyticsHostApi, "failed">;
+  showInEditor: (refusal: string) => void;
+}): void {
+  const refusal = isFromEditor ? widgetSaveRefusal(error) : undefined;
+  if (refusal === undefined) host.failed({ error, fallbackTitle });
+  else showInEditor(refusal);
+}
+
 export function useBoardWidgets({
   dashboardId,
   isOwnedElsewhere = false,
@@ -145,6 +165,8 @@ export function useBoardWidgets({
   // Shown before the server has them, and hidden before the server has dropped them.
   const [pending, setPending] = useState<readonly BoardWidget[]>([]);
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(new Set());
+  // Why the editor's last save was refused, said in the editor rather than as a notice.
+  const [saveRefusal, setSaveRefusal] = useState<string | undefined>(undefined);
   const pendingCount = useRef(0);
   const stored = boardWidgetsOf({ widgets: list.data ?? [], dashboardId }).filter(
     ({ id }) => !hiddenIds.has(id),
@@ -154,19 +176,25 @@ export function useBoardWidgets({
   const setHidden = ({ id, hidden }: { id: string; hidden: boolean }) =>
     setHiddenIds((ids) => withHidden({ ids, id, hidden }));
 
-  /** Runs one write, reports a failure to the host, and re-reads the board either way. */
+  /**
+   * Runs one write, reports a failure to the host, and re-reads the board either way. An
+   * editor's write keeps a refusal for want of a time window for the editor to show.
+   */
   const write = async ({
     fallbackTitle,
     work,
+    isFromEditor = false,
   }: {
     fallbackTitle: string;
     work: () => Promise<void>;
+    isFromEditor?: boolean;
   }): Promise<boolean> => {
     try {
       await work();
       return true;
     } catch (error) {
-      host.failed({ error, fallbackTitle });
+      const showInEditor = setSaveRefusal;
+      reportRefusedWrite({ error, fallbackTitle, isFromEditor, host, showInEditor });
       return false;
     } finally {
       await utils.dashboardWidgets.list.invalidate({ projectId });
@@ -313,6 +341,7 @@ export function useBoardWidgets({
       change: () =>
         write({
           fallbackTitle: "Couldn't add the widget",
+          isFromEditor: true,
           work: async () => {
             const graphId = await createWidget({
               name: draft.name,
@@ -334,6 +363,7 @@ export function useBoardWidgets({
       change: () =>
         write({
           fallbackTitle: "Couldn't save the widget",
+          isFromEditor: true,
           work: async () => {
             await update.mutateAsync({
               projectId,
@@ -346,8 +376,10 @@ export function useBoardWidgets({
     });
 
   const editorSave = useOneSaveAtATime(
-    ({ widget, draft }: { widget: BoardWidget | null; draft: DashboardWidgetDraft }) =>
-      widget ? saveWidget({ widget, draft }) : addWidget(draft),
+    ({ widget, draft }: { widget: BoardWidget | null; draft: DashboardWidgetDraft }) => {
+      setSaveRefusal(undefined);
+      return widget ? saveWidget({ widget, draft }) : addWidget(draft);
+    },
   );
 
   /**
@@ -408,6 +440,9 @@ export function useBoardWidgets({
     saveWidget,
     /** The editor's Save, a new widget or an edit; a second Save while one runs is ignored. */
     saveFromEditor: editorSave.save,
+    /** Why the editor's last Save was refused for want of a time window, to show inline. */
+    saveRefusal,
+    clearSaveRefusal: () => setSaveRefusal(undefined),
     removeWidget,
     commitPlacements,
   };

@@ -1009,6 +1009,7 @@ function enterSelectQuery({ node, frame, ctx }: NodeArgs): Frame {
   const isOutermostSelect = frame.isRootSelect === true;
   const { aliases, positions } = appFunctionColumns(node.select);
   const block: BlockAccumulator = {
+    select: node,
     tables: [],
     joins: [],
     filteredColumns: [],

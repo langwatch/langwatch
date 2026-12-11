@@ -44,6 +44,12 @@ const casesFor = (name: string) =>
     ],
     ["assigned by an alias", { sql: `SELECT now() AS ${name}, count() AS n FROM traces LIMIT 1` }],
     [
+      "assigned by an alias spelt with an escape",
+      {
+        sql: `SELECT now() AS \`${name.replace("_", "\\x5f")}\`, count() AS n FROM traces LIMIT 1`,
+      },
+    ],
+    [
       "assigned by a WITH name",
       { sql: `WITH ${name} AS (SELECT 1) SELECT count() AS n FROM traces LIMIT 1` },
     ],

@@ -150,6 +150,14 @@ Admits a statement for a run about to start: the placement gate, then the projec
 validateLangWatchQLForRun(input: LangWatchQLValidationInput): Promise<LangWatchQLAcceptedStatement>;
 ```
 
+#### `assertLangWatchQLTimeBoundOnSave`
+
+Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: while `release_lwql_require_time_bound` is on for the project, a read of a whole-history view with no usable lower bound (ADR-010). Any other refusal is the run's, so with the flag off a save is unchanged. Judged under `protections`, else the project's own.
+
+```typescript
+assertLangWatchQLTimeBoundOnSave(input: { projectId: string; sql: string; protections?: LangWatchQLProtections; }): Promise<void>;
+```
+
 #### `describeLangWatchQLJudgements`
 
 The judged columns a hydration plan asks for, in the catalogue's own vocabulary. Derived here because the catalogue is LangWatchQL's: which option of an eval function is its threshold, range or list is its answer.

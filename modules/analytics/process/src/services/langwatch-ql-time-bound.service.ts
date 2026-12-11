@@ -1,6 +1,7 @@
 import {
   LangWatchQLNotPermittedError,
   type LangWatchQLProtections,
+  type LangWatchQLViolation,
 } from "@langwatch/analytics-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -18,7 +19,10 @@ import {
 const logger = createLogger("langwatch:analytics:lwql");
 
 type LangWatchQLTimeBoundDependencies = {
-  readonly policyValidation: Pick<LangWatchQLPolicyValidationService, "timeRangeViolations">;
+  readonly policyValidation: Pick<
+    LangWatchQLPolicyValidationService,
+    "timeRangeViolations" | "savedTimeRangeViolations"
+  >;
   readonly releaseFlags: Pick<LangWatchQLReleaseFlagsService, "isOnForEvery">;
   readonly views: readonly LangWatchQLViewDefinition[];
 };
@@ -77,6 +81,42 @@ export class LangWatchQLTimeBoundService {
       );
       return;
     }
+    await this.refuseWhileRequired({ violations, projectIds });
+  }
+
+  /**
+   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED` while the flag is on
+   * for every project named, with the run's own violations (analytics ADR-010). Any other
+   * refusal is the run's to report, so with the flag off a save is unchanged.
+   */
+  async assertSavedTimeBound({
+    sql,
+    database,
+    protections,
+    projectIds,
+  }: {
+    readonly sql: string;
+    readonly database: string;
+    readonly protections: LangWatchQLProtections;
+    readonly projectIds: readonly string[];
+  }): Promise<void> {
+    const violations = this.deps.policyValidation.savedTimeRangeViolations({
+      sql,
+      database,
+      protections,
+    });
+    if (violations.length === 0) return;
+    await this.refuseWhileRequired({ violations, projectIds });
+  }
+
+  /** Throws `violations` when the required window is on for every project named. */
+  private async refuseWhileRequired({
+    violations,
+    projectIds,
+  }: {
+    readonly violations: readonly LangWatchQLViolation[];
+    readonly projectIds: readonly string[];
+  }): Promise<void> {
     const isRequired = await this.deps.releaseFlags.isOnForEvery({
       flag: LWQL_REQUIRE_TIME_BOUND_FLAG,
       projectIds,

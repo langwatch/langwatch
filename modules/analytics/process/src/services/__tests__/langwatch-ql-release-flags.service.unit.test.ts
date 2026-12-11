@@ -4,6 +4,7 @@
  * and off, with one warning, when the lookup throws or does not answer in time.
  * @see specs/lwql/dedup-floor.feature
  */
+import type { FeatureFlagTarget } from "@langwatch/feature-flag-contract";
 import type * as Observability from "@langwatch/observability";
 import { describe, expect, it, vi } from "vitest";
 
@@ -63,5 +64,27 @@ describe("given a release flag lookup", () => {
   /** @scenario "A flag lookup that fails leaves the keyed floor off and warns once" */
   it("gives up after one second by default", () => {
     expect(LangWatchQLReleaseFlagsService.DEFAULT_TIMEOUT_MS).toBe(1_000);
+  });
+});
+
+describe("given a release flag rolled out to an organisation", () => {
+  /** An in-memory flag store holding one organisation rule, and the project directory. */
+  const lookup = LangWatchQLReleaseFlagsService.lookupOver({
+    featureFlags: {
+      isEnabled: async (_flag: string, target: FeatureFlagTarget) =>
+        target.kind === "project" && target.organizationId === "org-on",
+    },
+    projects: {
+      getOrganizationId: async (projectId: string) =>
+        projectId === "in-org-on" ? "org-on" : "org-off",
+    },
+  });
+
+  /** @scenario "A LangWatchQL release flag rolled out to an organisation is on for its projects" */
+  it("is on for a project inside that organisation and off for one outside it", async () => {
+    const flags = LangWatchQLReleaseFlagsService.create({ isEnabled: lookup });
+
+    expect(await flags.isOnForEvery({ flag: FLAG, projectIds: ["in-org-on"] })).toBe(true);
+    expect(await flags.isOnForEvery({ flag: FLAG, projectIds: ["in-org-off"] })).toBe(false);
   });
 });

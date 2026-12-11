@@ -3,7 +3,9 @@
  * project it reads, and off, with one warning, when the lookup fails or does not answer in time.
  * @see specs/lwql/dedup-floor.feature
  */
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
+import type { ProjectApi } from "@langwatch/project-contract";
 
 const logger = createLogger("langwatch:analytics:lwql");
 
@@ -21,7 +23,10 @@ export type LangWatchQLFlagLookup = (input: {
 }) => Promise<boolean>;
 
 /** Settles with `fallback` after `ms`, so a lookup that never answers cannot hold a run. */
-function timeout<T>(ms: number, fallback: T): { promise: Promise<T>; clear: () => void } {
+function timeout<T>({ ms, fallback }: { ms: number; fallback: T }): {
+  promise: Promise<T>;
+  clear: () => void;
+} {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const promise = new Promise<T>((resolve) => {
     timer = setTimeout(() => resolve(fallback), ms);
@@ -44,13 +49,39 @@ export class LangWatchQLReleaseFlagsService {
     isEnabled?: LangWatchQLFlagLookup;
     timeoutMs?: number;
   }): LangWatchQLReleaseFlagsService {
-    return new LangWatchQLReleaseFlagsService(isEnabled, timeoutMs);
+    return new LangWatchQLReleaseFlagsService({ isEnabled, timeoutMs });
   }
 
-  private constructor(
-    private readonly isEnabled: LangWatchQLFlagLookup | undefined,
-    private readonly timeoutMs: number,
-  ) {}
+  /**
+   * The lookup over the feature-flag store, targeting the project inside its organisation so an
+   * organisation-wide rollout of the flag reaches it as a project's own rule does.
+   */
+  static lookupOver({
+    featureFlags,
+    projects,
+  }: {
+    featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+    projects: Pick<ProjectApi, "getOrganizationId">;
+  }): LangWatchQLFlagLookup {
+    return async ({ flag, projectId }) => {
+      const organizationId = await projects.getOrganizationId(projectId);
+      return featureFlags.isEnabled(flag, { kind: "project", projectId, organizationId });
+    };
+  }
+
+  private readonly isEnabled: LangWatchQLFlagLookup | undefined;
+  private readonly timeoutMs: number;
+
+  private constructor({
+    isEnabled,
+    timeoutMs,
+  }: {
+    isEnabled: LangWatchQLFlagLookup | undefined;
+    timeoutMs: number;
+  }) {
+    this.isEnabled = isEnabled;
+    this.timeoutMs = timeoutMs;
+  }
 
   /** Whether `flag` is on for every one of `projectIds`; never throws. */
   async isOnForEvery({
@@ -62,7 +93,7 @@ export class LangWatchQLReleaseFlagsService {
   }): Promise<boolean> {
     const { isEnabled } = this;
     if (!isEnabled || projectIds.length === 0) return false;
-    const limit = timeout(this.timeoutMs, TIMED_OUT);
+    const limit = timeout<typeof TIMED_OUT>({ ms: this.timeoutMs, fallback: TIMED_OUT });
     try {
       const answers = await Promise.race([
         Promise.all(projectIds.map((projectId) => isEnabled({ flag, projectId }))),

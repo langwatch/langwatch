@@ -10,6 +10,11 @@ import { LWQL_TRACE_IDS_PARAMETER } from "./lwql-dedup-trace-ids.rules.ts";
 
 const MENTIONS_RESERVED_NAME = /dashboard_context_(?:sources|projects)/i;
 const MENTIONS_TWIN_PARAMETER = /lwql_(?:floor|trace_ids)/i;
+
+/** Whether `sql` may name what `mention` spells: as written, or behind an escape it decodes. */
+function mayName({ sql, mention }: { sql: string; mention: RegExp }): boolean {
+  return mention.test(sql) || sql.includes("\\");
+}
 /** The parameters the floored and trace-ids twins take their argument in (ADR-005, ADR-006). */
 const TWIN_PARAMETERS: readonly string[] = [LWQL_FLOOR_PARAMETER, LWQL_TRACE_IDS_PARAMETER];
 
@@ -68,7 +73,7 @@ function collectNamed({
  * @throws {LangWatchQLReservedParameterSuppliedError} naming the reserved names assigned.
  */
 export function assertNoReservedNameAssigned(sql: string): void {
-  if (!MENTIONS_RESERVED_NAME.test(sql)) return;
+  if (!mayName({ sql, mention: MENTIONS_RESERVED_NAME })) return;
   const parsed = clickHouseSqlParser.parse(sql);
   // A statement that does not parse is the validator's to refuse.
   if (!parsed.ok) return;
@@ -96,7 +101,8 @@ export function assertNoTwinParameterNamed({
       .filter(isTwinParameter)
       .map((name) => name.toLowerCase()),
   );
-  const parsed = MENTIONS_TWIN_PARAMETER.test(sql) ? clickHouseSqlParser.parse(sql) : undefined;
+  const isNamed = mayName({ sql, mention: MENTIONS_TWIN_PARAMETER });
+  const parsed = isNamed ? clickHouseSqlParser.parse(sql) : undefined;
   if (parsed?.ok) {
     collectNamed({
       value: parsed.statements,

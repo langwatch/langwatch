@@ -76,6 +76,21 @@ export function isQueryConstant(node: SqlAstNode): boolean {
   return args.every((argument) => nodesOf(argument).some(isQueryConstant));
 }
 
+/** The column side and the constant bound of a `column >= bound` conjunct, either way round. */
+export function lowerBoundPairsOf(
+  conjunct: SqlAstNode,
+): { column: SqlAstNode; bound: SqlAstNode }[] {
+  const side = typeof conjunct.name === "string" ? LOWER_BOUND_COLUMN[conjunct.name] : undefined;
+  if (conjunct.type !== "Function" || side === undefined || !Array.isArray(conjunct.arguments)) {
+    return [];
+  }
+  const [column] = nodesOf(conjunct.arguments[side]);
+  if (!column) return [];
+  return nodesOf(conjunct.arguments[1 - side])
+    .filter(isQueryConstant)
+    .map((bound) => ({ column, bound }));
+}
+
 /** The bound of a `column >= bound` conjunct (either way round) on the column `isColumn` names. */
 export function lowerBoundsOf({
   conjunct,
@@ -84,24 +99,20 @@ export function lowerBoundsOf({
   conjunct: SqlAstNode;
   isColumn: (identifier: SqlAstNode) => boolean;
 }): SqlAstNode[] {
-  const side = typeof conjunct.name === "string" ? LOWER_BOUND_COLUMN[conjunct.name] : undefined;
-  if (conjunct.type !== "Function" || side === undefined || !Array.isArray(conjunct.arguments)) {
-    return [];
-  }
-  const columns = nodesOf(conjunct.arguments[side]);
-  const isOnColumn = columns.some((node) => node.type === "Identifier" && isColumn(node));
-  return isOnColumn ? nodesOf(conjunct.arguments[1 - side]).filter(isQueryConstant) : [];
+  return lowerBoundPairsOf(conjunct)
+    .filter(({ column }) => column.type === "Identifier" && isColumn(column))
+    .map(({ bound }) => bound);
 }
 
 /**
- * The column `node` references as written, `column` or `qualifier.column`, lowercased, unless a
- * SELECT alias shadows it: none or one.
+ * The column `node` references as written, `column` or `qualifier.column` (a `database.view.`
+ * prefix read as `view.`), lowercased, unless an alias shadows it: none or one.
  */
 function writtenColumns(node: SqlAstNode, shadowed: ReadonlySet<string>): string[] {
   if (node.type !== "Identifier") return [];
   const parts = Array.isArray(node.name_parts) ? node.name_parts : [node.name];
-  if (parts.length > 2 || !parts.every((part) => typeof part === "string")) return [];
-  const written = (parts as string[]).join(".").toLowerCase();
+  if (parts.length > 3 || !parts.every((part) => typeof part === "string")) return [];
+  const written = (parts as string[]).slice(-2).join(".").toLowerCase();
   return shadowed.has(written) ? [] : [written];
 }
 
@@ -110,9 +121,14 @@ function scanConditions(select: SqlAstNode): SqlAstNode[] {
   return [...conjuncts(select.prewhere), ...conjuncts(select.where)];
 }
 
-/** Names the SELECT list gives its expressions, lowercased: they shadow a bare column. */
+/**
+ * Names the SELECT list and the SELECT's own `WITH` give their expressions, lowercased: each
+ * shadows a bare column of the same name (`WITH now() AS OccurredAt`).
+ */
 function selectAliases(select: SqlAstNode): Set<string> {
-  const items = Array.isArray(select.select) ? select.select.flatMap(nodesOf) : [];
+  const items = [select.select, select.with].flatMap((list) =>
+    Array.isArray(list) ? list.flatMap(nodesOf) : [],
+  );
   return new Set(
     items.flatMap(({ alias }) => (typeof alias === "string" ? [alias.toLowerCase()] : [])),
   );
@@ -126,13 +142,9 @@ export function lowerBoundedColumnsOf(select: SqlAstNode): string[] {
   const shadowed = selectAliases(select);
   const bounded = new Set<string>();
   for (const conjunct of scanConditions(select)) {
-    const side = typeof conjunct.name === "string" ? LOWER_BOUND_COLUMN[conjunct.name] : undefined;
-    if (side === undefined || !Array.isArray(conjunct.arguments)) continue;
-    const [column] = nodesOf(conjunct.arguments[side]).flatMap((node) =>
-      writtenColumns(node, shadowed),
-    );
-    const isBound = lowerBoundsOf({ conjunct, isColumn: () => true }).length > 0;
-    if (column !== undefined && isBound) bounded.add(column);
+    for (const { column } of lowerBoundPairsOf(conjunct)) {
+      for (const written of writtenColumns(column, shadowed)) bounded.add(written);
+    }
   }
   return [...bounded];
 }

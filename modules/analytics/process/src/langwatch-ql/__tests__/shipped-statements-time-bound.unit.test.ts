@@ -78,6 +78,9 @@ function unboundedReads(sql: string, protections: LangWatchQLProtections): strin
     sql,
     allowedTables: catalogShapes.allowedTables({ database, views: LWQL_VIEW_CATALOG }),
     gatedColumns: catalogShapes.gatedColumns({ protections, views: LWQL_VIEW_CATALOG }),
+    // An extraction function reads content: without the caller's permissions it is refused,
+    // and a refused statement would pass here unchecked.
+    heldPermissions: [...catalogShapes.heldPermissions(protections)],
     defaultDatabase: database,
   });
   if (!validation.ok) return null;
@@ -114,6 +117,19 @@ describe.each([
     const checked = pages.filter(({ sql }) => unboundedReads(sql, EVERYTHING) !== null);
     expect(checked.length).toBeGreaterThan(10);
     expect(refusedBy(pages)).toEqual([]);
+  });
+});
+
+describe("given the docs' export of a week of conversations", () => {
+  /** @scenario "Every statement the product ships passes the required window" */
+  it("checks it for a member who may read content, and would refuse it without its bound", () => {
+    const [extraction] = pages.filter(({ sql }) => sql.includes("conversation_bounded("));
+    if (!extraction) throw new Error("the extraction functions page prints no export statement");
+    const unbounded = extraction.sql.replace("OccurredAt >= subtractDays(now(), 7) AND ", "");
+
+    expect(unboundedReads(extraction.sql, EVERYTHING)).toEqual([]);
+    expect(unbounded).not.toBe(extraction.sql);
+    expect(unboundedReads(unbounded, EVERYTHING)).toEqual(["trace_metrics"]);
   });
 });
 

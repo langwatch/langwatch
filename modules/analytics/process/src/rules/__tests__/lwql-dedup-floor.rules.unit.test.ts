@@ -227,6 +227,10 @@ describe("given a statement that reads evaluation_metrics", () => {
         "a WITH name spelt like the view",
         `WITH evaluation_metrics AS (SELECT 1 AS OccurredAt) SELECT 1 FROM evaluation_metrics WHERE OccurredAt >= ${START}`,
       ],
+      [
+        "a database-qualified view whose columns a database-qualified star reads",
+        `SELECT lwql.evaluation_metrics.* FROM lwql.evaluation_metrics WHERE OccurredAt >= ${START}`,
+      ],
     ])("sends %s as written", (_case, sql) => {
       expect(send(sql)).toBe(sql);
     });

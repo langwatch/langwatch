@@ -66,7 +66,7 @@ Feature: A dashboard widget frame shows what its queries report
     Scenario: An editable widget that fails on memory says its query used too much
       Given a stored widget on a board the reader can edit, with Langy
       When its query fails with "query_memory_exceeded"
-      Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. Query trace_metrics instead of traces, or on spans and logs read fewer columns."
+      Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. Pick a shorter time range, add a filter, or read fewer columns."
       And it offers "Edit with Langy", "Edit code" and Retry
 
     @integration

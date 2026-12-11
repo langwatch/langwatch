@@ -182,7 +182,7 @@ describe("the coding-agent-cost skill", () => {
       expect(rendered).toContain("If the report window has no `model_call` rows");
       expect(rendered).toContain("AND TimeUnixMs >= now() - INTERVAL 90 DAY");
       expect(rendered).toContain(
-        "no Claude Code model call is stored in the last 90 days for the report's scope (one project, or the whole team), so there is no cost data",
+        "no Claude Code model call is stored in the last 90 days for the report's scope (one project, or the whole team), so there is no cost data in those 90 days and older data was not checked",
       );
       expect(rendered).toContain("events = 0");
       expect(rendered).toContain("the newest Claude Code event is from <time>, <age> ago");

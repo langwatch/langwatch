@@ -3,7 +3,10 @@ import { createLogger } from "@langwatch/observability";
 
 import { timeWindowReads } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import { timeRangeRequiredViolations } from "../rules/langwatch-ql-time-window-hints.rules.ts";
-import type { AcceptedLangWatchQL } from "../rules/langwatch-ql-validation-shape.rules.ts";
+import type {
+  AcceptedLangWatchQL,
+  LangWatchQLValidation,
+} from "../rules/langwatch-ql-validation-shape.rules.ts";
 import type { LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
 import {
   LangWatchQLCatalogShapesService,
@@ -46,8 +49,55 @@ export class LangWatchQLPolicyValidationService {
     readonly sql: string;
     readonly isInstantEvalsEnabled: boolean;
   }): AcceptedLangWatchQL {
+    const validation = this.judge({ database, protections, sql, isInstantEvalsEnabled });
+    if (!validation.ok) {
+      logger.info(
+        {
+          projectId,
+          violations: validation.violations.map((violation) => violation.code),
+        },
+        "LangWatchQL refused by policy",
+      );
+
+      throw lwqlValidationErrors.forRejection(validation);
+    }
+
+    return validation;
+  }
+
+  /**
+   * The `TIME_RANGE_REQUIRED` refusals a statement being saved would earn at its run: none when
+   * the policy refuses it first, which the run reports on its own terms (analytics ADR-010).
+   */
+  savedTimeRangeViolations({
+    sql,
+    database,
+    protections,
+  }: {
+    readonly sql: string;
+    readonly database: string;
+    readonly protections: LangWatchQLProtections;
+  }): LangWatchQLViolation[] {
+    // Only the read shape is used, so an eval function is no reason to skip the check.
+    const validation = this.judge({ database, protections, sql, isInstantEvalsEnabled: true });
+    if (!validation.ok) return [];
+    return this.timeRangeViolations({ validation, database, protections });
+  }
+
+  /** The walk's verdict on `sql` for this caller, refused or not. */
+  private judge({
+    database,
+    protections,
+    sql,
+    isInstantEvalsEnabled,
+  }: {
+    readonly database: string;
+    readonly protections: LangWatchQLProtections;
+    readonly sql: string;
+    readonly isInstantEvalsEnabled: boolean;
+  }): LangWatchQLValidation {
     const { views, catalog } = this.dependencies;
-    const validation = this.validation.validate({
+    return this.validation.validate({
       sql,
       // The datasets this caller can reach, not every dataset the catalog has. A dataset gated
       // as a whole is absent from the schema endpoint, and `allowedTables` is what makes it
@@ -71,20 +121,6 @@ export class LangWatchQLPolicyValidationService {
       isInstantEvalsEnabled,
       defaultDatabase: database,
     });
-
-    if (!validation.ok) {
-      logger.info(
-        {
-          projectId,
-          violations: validation.violations.map((violation) => violation.code),
-        },
-        "LangWatchQL refused by policy",
-      );
-
-      throw lwqlValidationErrors.forRejection(validation);
-    }
-
-    return validation;
   }
 
   /**

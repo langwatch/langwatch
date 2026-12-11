@@ -201,6 +201,13 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And a run that reads no view with a keyed floor never asks for the flag
 
   @unit
+  Scenario: A LangWatchQL release flag rolled out to an organisation is on for its projects
+    Given release_lwql_keyed_floor or release_lwql_require_time_bound is on for one organisation only
+    When a run reads a project of that organisation
+    Then the flag is on for the run, because the lookup names the project's organisation
+    And for a project of another organisation it is off
+
+  @unit
   Scenario: The completeness read follows the run's keyed floor
     Given a bounded traces read that follows the board's period, with release_lwql_keyed_floor on
     When it runs and its completeness report is read
@@ -235,8 +242,8 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   Scenario: The walk records each block's scan-usable lower bounds and key equalities
     Given a SELECT block's WHERE and PREWHERE
     When the walk records the block
-    Then a column bounded below by a query constant is recorded as written, its qualifier kept
-    And a bound inside a function, an upper bound only, a bound under OR, a bound that reads a column, a bound in HAVING only, or one on a SELECT alias of the column's name is not
+    Then a column bounded below by a query constant is recorded as written, its qualifier kept, and a database-qualified one as view.column
+    And a bound inside a function, an upper bound only, a bound under OR, a bound that reads a column, a bound in HAVING only, or one on a SELECT or WITH alias of the column's name is not
     And an equality of a column with a literal or a parameter is recorded as a key equality, and a membership test is not
 
   @unit
@@ -246,3 +253,10 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then each read reports none, not-usable, after-dedup or reaches-scan, and the wide columns its block references
     And a bound on another table's column of the same name does not bound the read
     And an equality of coding_session_events' SessionId with a constant reaches the scan, as step 0(d) measured, while a TraceId equality on traces does not
+
+  @unit
+  Scenario: A whole-history view's bound reaches the scan only on a read the floor rewrite floors
+    Given a coding_session_events or traces read bounded below on its time column, with the keyed floor on
+    When the window rule and the floor rewrite read the same statement
+    Then the read reports reaches-scan exactly when the rewrite sends it to its floored twin
+    And a bound in PREWHERE, on the non-leftmost side of a LEFT JOIN, on a read a WITH name spells, on a qualifier a SELECT alias shares, or on a statement naming database.view.column reports after-dedup

@@ -285,7 +285,8 @@ of two versions over 182 days, 2 KiB payloads):
 LIMIT 1 BY`, every version of each key that has any version at or after the bound:
    `sipHash128(TenantId, TraceId) IN (SELECT sipHash128(TenantId, TraceId) FROM trace_summaries
 WHERE OccurredAt >= {lwql_floor})`, ADR-005's 16-byte hash on the `LIMIT 1 BY` keys. Only
-   `latest-in-order` renders it; any other strategy refuses it at provisioning.
+   `latest-in-order` renders it; under any other strategy no twin is provisioned, so a bounded
+   read is sent to the view as written.
 2. **Exact without a monotone column.** A key whose latest version is at or after the bound is in
    the set, so all its versions are read and the same latest version wins. A key outside the set
    has no version at or after the bound, so the caller's own filter drops it anyway. A hash

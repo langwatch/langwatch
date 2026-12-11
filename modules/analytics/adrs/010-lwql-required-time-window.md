@@ -18,10 +18,10 @@ A statement with no such bound runs, and on a large tenant ends in "This search 
 
 1. **One window rule.** `timeWindowReads` labels every catalogued view read: `none` (no condition
    on its time column), `not-usable` (a condition the scan cannot use: a function of the column,
-   an upper bound only, a bound under `OR` or only in `HAVING`, a SELECT alias of the column's
-   name), `reaches-scan` or `after-dedup`. A bound counts only in the SELECT that reads the view
-   and on the read's own column (qualified, or bare in a one-table block). Three readers use it
-   and nothing else.
+   an upper bound only, a bound under `OR` or only in `HAVING`, a SELECT or `WITH` alias of the
+   column's name), `reaches-scan` or `after-dedup`. A bound counts only in the SELECT that reads
+   the view and on the read's own column (qualified, `database.view.` included, or bare in a
+   one-table block). Three readers use it and nothing else.
 2. **Required window (reader 1).** With `release_lwql_require_time_bound` on for every project
    a run reads, a read of a view `requiresTimeWindow` names (ClickHouse-resident, a time column,
    latest-in-order dedup or a derived join) whose window is `none` or `not-usable` is refused
@@ -50,14 +50,29 @@ A statement with no such bound runs, and on a large tenant ends in "This search 
    every 241 keeps the per-query refusal. There is no "server busy" tip.
 8. **Completeness.** A run's completeness read follows the run's keyed floor, so the report
    counts the rows the run read; with the flag off both read the view as written.
+9. **The rewrite decides `reaches-scan` (amendment 2026-12-11).** On a view that dedups or joins
+   over its whole history, a bound reaches the scan only on a read the floor rewrite sends to its
+   twin. The rewrite's own per-SELECT answer, `floorSitesOf`, is recorded on each walked block
+   and read by the window rule, so the two cannot disagree. A bound the rewrite does not carry
+   (in `PREWHERE`, on the non-leftmost side of a `LEFT JOIN`, on a name a `WITH` also spells, on
+   a qualifier a SELECT alias shares, or in a statement naming `database.view.column`) reports
+   `after-dedup`. It still counts as a bound for the required window. Chosen over teaching the
+   rewrite `PREWHERE`: that closes one of the five cases, and the agreement test now covers all.
 
 ## Consequences
 
 - It is a cost guard, not access control: a hidden view still answers `TABLE_NOT_ALLOWED`
   first, unchanged, and `OccurredAt >= '1970-01-01'` passes (a maximum window is a separate
   decision).
-- Saving a widget is not refused yet: `AnalyticsApi.validateLangWatchQL` is synchronous and the
-  flag lookup is not. A saved widget's run is refused, and its card shows an editor the rewrite.
+- Saving is refused too (amendment 2026-12-11). A new operation,
+  `AnalyticsApi.assertLangWatchQLTimeBoundOnSave`, refuses a dashboard widget's query or a saved
+  chart whose run would earn `TIME_RANGE_REQUIRED`, with the same violations, while the flag is on
+  for the saving project. `validateLangWatchQL` stays synchronous. Any other refusal is left to
+  the run, so with the flag off a save is unchanged. A widget is judged under the project's own
+  protections (its save carries no member's), a saved chart under its author's. The board editor
+  shows the refusal inline and keeps the editor open.
+- Flags are looked up for the project inside its organisation, so an organisation-wide rollout
+  of either flag reaches its projects.
 - Shipped statements were bounded where they read a required view with none: three stock
   widgets (`ship-verdict/costs`, `ship-rollout/traffic`, `ship-rollout/checks`) and the
   coding-agent-cost skill's newest-event statement.

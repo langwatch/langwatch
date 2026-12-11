@@ -29,7 +29,7 @@ describe("editorLimitError", () => {
       title: "Couldn't load",
       message:
         "This widget needed more memory than LangWatch allows. " +
-        "Query trace_metrics instead of traces, or on spans and logs read fewer columns.",
+        "Pick a shorter time range, add a filter, or read fewer columns.",
     });
   });
 
@@ -157,7 +157,7 @@ describe("widgetLimitWords", () => {
     /** @scenario "An editable widget that fails on memory says its query used too much" */
     it("tells an editor to query trace_metrics, or read fewer columns on spans and logs", () => {
       expect(words("query_memory_exceeded", CAN_EDIT)).toEqual({
-        message: `${OVER_MEMORY} Query trace_metrics instead of traces, or on spans and logs read fewer columns.`,
+        message: `${OVER_MEMORY} Pick a shorter time range, add a filter, or read fewer columns.`,
         shortMessage: "Hit the memory limit.",
       });
     });

@@ -73,8 +73,10 @@ Feature: A query error tells the caller how to fix it
   # Analytics ADR-010. The one window rule (timeWindowReads) labels every catalogued view read:
   # none (no condition on its time column), not-usable (a condition the scan cannot use: a
   # function of the column, an upper bound only, a bound under OR or only in HAVING),
-  # reaches-scan, or after-dedup (a bound applied after a whole-history dedup). A SessionId
-  # literal on coding_session_events counts as a bound; a TraceId literal on traces does not.
+  # reaches-scan (on a whole-history view, only a read the floor rewrite sends to its twin), or
+  # after-dedup (a bound applied after a whole-history dedup, such as one in PREWHERE). A
+  # SessionId literal on coding_session_events counts as a bound; a TraceId literal on traces
+  # does not.
 
   Rule: A read of a view that reads its whole history first needs a lower bound the scan can use
 
@@ -128,6 +130,29 @@ Feature: A query error tells the caller how to fix it
       Given the release_lwql_require_time_bound lookup throws or does not answer within a second
       When an unbounded read of traces runs
       Then it answers as with the flag off, and one warning is logged
+
+    @unit
+    Scenario: Saving a statement its run would refuse for want of a time window is refused with the same reason
+      Given release_lwql_require_time_bound is on for the project
+      When a statement that reads a whole-history view with no usable lower bound is saved
+      Then the save is refused with HTTP 400 lwql_not_permitted and the TIME_RANGE_REQUIRED violations its run would get
+      And a bounded statement saves without asking the flag store
+      And a statement the policy refuses for another reason, or any statement with the flag off or not wired, saves as before
+
+    @integration
+    Scenario: A widget or saved chart save is refused for want of a time window only while the flag is on
+      Given a dashboard widget or a saved chart whose statement reads traces with no bound
+      When it is created, or a widget's queries are updated to it, with release_lwql_require_time_bound on for the project
+      Then nothing is stored, the stored queries are kept, and the refusal carries TIME_RANGE_REQUIRED naming traces
+      And a bounded statement, or one the policy refuses for another reason, is stored with the flag on
+      And with the flag off it is stored as before
+
+    @integration
+    Scenario: The widget editor shows a save refused for want of a time window inline
+      Given a member editing a widget on a board
+      When Save is refused with lwql_not_permitted carrying TIME_RANGE_REQUIRED
+      Then the editor stays open and shows "Not saved: this widget needs a time window" with the run's reason and rewrite
+      And no failure notice is raised for it
 
     @unit
     Scenario: Every statement the product ships passes the required window

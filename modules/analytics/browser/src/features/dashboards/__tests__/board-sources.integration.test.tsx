@@ -5,10 +5,11 @@
  * cannot run it.
  * @see modules/dashboard/specs/dashboards-v2.feature AC200
  * @see modules/dashboard/specs/dashboards-v4.feature
+ * @see specs/lwql/query-errors.feature
  */
 
 import type { DashboardWidgetSource } from "@langwatch/analytics-contract/dashboard-widget-definition";
-import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
+import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -147,9 +148,12 @@ const READABLE_PROJECTS = [
 function boardServer({
   widgets = [WIDGET],
   dataFrom,
+  updateRefusal,
 }: {
   widgets?: readonly (typeof WIDGET)[];
   dataFrom?: { kind: "project"; projectId: string };
+  /** What `dashboardWidgets.update` refuses with, instead of storing the widget. */
+  updateRefusal?: UiProcedureRefusal;
 } = {}) {
   const calls: UiProcedureCall[] = [];
   const stored = { ...BOARD, ...(dataFrom ? { dataFrom } : {}) };
@@ -164,6 +168,7 @@ function boardServer({
       case "dashboardWidgets.list":
         return Promise.resolve(structuredClone(storedWidgets));
       case "dashboardWidgets.update": {
+        if (updateRefusal) return Promise.reject(updateRefusal);
         const { id, name, code, queries } = call.input as {
           id: string;
           name?: string;
@@ -338,6 +343,7 @@ function openBoard({
   widgets,
   query = {},
   dataFrom,
+  updateRefusal,
 }: {
   isPersonal?: boolean;
   permissions?: readonly string[];
@@ -345,10 +351,12 @@ function openBoard({
   /** The board's address, such as its range and grain. */
   query?: Readonly<Record<string, string>>;
   dataFrom?: { kind: "project"; projectId: string };
+  updateRefusal?: UiProcedureRefusal;
 } = {}) {
   const server = boardServer({
     ...(widgets ? { widgets } : {}),
     ...(dataFrom ? { dataFrom } : {}),
+    ...(updateRefusal ? { updateRefusal } : {}),
   });
   const host = new AddressedHost({
     flags: FLAGS,
@@ -930,5 +938,39 @@ describe("given a card whose query names projects", () => {
         "Projects: Beta, Alpha",
       ),
     );
+  });
+});
+
+describe("given a widget save the server refuses for want of a time window", () => {
+  const reason =
+    "traces reads its whole history unless the SELECT that reads it bounds OccurredAt below.";
+  const rewrite =
+    "Add a lower bound on traces.OccurredAt: WHERE OccurredAt >= now() - INTERVAL 7 DAY.";
+
+  /** @scenario "The widget editor shows a save refused for want of a time window inline" */
+  it("keeps the editor open with the run's reason and rewrite in it, and no failure notice", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { host, updates } = openBoard({
+      updateRefusal: new UiProcedureRefusal("lwql_not_permitted", 400, {
+        violations: [
+          {
+            code: "TIME_RANGE_REQUIRED",
+            clause: "filter",
+            message: reason,
+            hint: rewrite,
+            view: "traces",
+            timeColumn: "OccurredAt",
+          },
+        ],
+      }),
+    });
+    const drawer = await openEditor(user);
+    await addSource(user, drawer, "langy");
+    await user.click(within(drawer).getByRole("button", { name: "Save" }));
+
+    expect(await within(drawer).findByText(`${reason} ${rewrite}`)).toBeTruthy();
+    expect(within(drawer).getByText("Not saved: this widget needs a time window")).toBeTruthy();
+    expect(updates()).toHaveLength(1);
+    expect(host.failures).toEqual([]);
   });
 });

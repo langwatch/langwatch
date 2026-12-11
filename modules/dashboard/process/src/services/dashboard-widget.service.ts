@@ -140,6 +140,7 @@ export class DashboardWidgetService {
       viewer,
       keyReach,
     });
+    await this.#assertTimeBounded({ projectId: fields.projectId, queries: fields.input.queries });
     return this.#present(await this.#repository.createWidget({ ...fields, id }));
   }
 
@@ -168,6 +169,7 @@ export class DashboardWidgetService {
       viewer,
       keyReach,
     });
+    await this.#assertTimeBounded({ projectId: fields.projectId, queries: queries ?? [] });
     const merged =
       queries === undefined ? fields : { ...fields, input: { ...fields.input, queries } };
     return this.#present(await this.#repository.updateWidget(merged));
@@ -218,6 +220,22 @@ export class DashboardWidgetService {
     const named = [...new Set(queries.flatMap((query) => query.projects ?? []))];
     if (named.length === 0) return;
     await this.#assertListReadable({ projectId, named, viewer, keyReach });
+  }
+
+  /**
+   * A query its run would refuse for want of a time window is refused at save too, with the
+   * run's own reason, while `release_lwql_require_time_bound` is on (analytics ADR-010).
+   */
+  async #assertTimeBounded({
+    projectId,
+    queries,
+  }: {
+    projectId: string;
+    queries: readonly DashboardWidgetQuery[];
+  }): Promise<void> {
+    const assertBound = (sql: string) =>
+      this.#analytics.assertLangWatchQLTimeBoundOnSave({ projectId, sql });
+    await Promise.all(queries.map(({ sql }) => assertBound(sql)));
   }
 
   async #assertListReadable({

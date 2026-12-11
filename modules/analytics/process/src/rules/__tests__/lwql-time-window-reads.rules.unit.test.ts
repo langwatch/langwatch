@@ -10,7 +10,7 @@ import { validateLangWatchQL } from "../../langwatch-ql/__tests__/lwql-validate.
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
 import { timeWindowReads } from "../langwatch-ql-diagnostics-shape.rules.ts";
 import type { AcceptedLangWatchQL } from "../langwatch-ql-validation-shape.rules.ts";
-import { floorLangWatchQLDedup } from "../lwql-dedup-floor.rules.ts";
+import { floorLangWatchQLDedup, flooredViewName } from "../lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../lwql-view-catalog.rules.ts";
 
 const DATABASE = "analytics";
@@ -63,6 +63,11 @@ describe("given the bounds a SELECT block writes", () => {
       "SELECT 1 FROM traces WHERE OccurredAt >= subtractDays(now(), 7)",
       ["occurredat"],
     ],
+    [
+      "a database-qualified bound, as view.column",
+      `SELECT 1 FROM ${DATABASE}.traces WHERE ${DATABASE}.traces.OccurredAt >= ${START}`,
+      ["traces.occurredat"],
+    ],
   ])("records %s as a lower bound, qualifier kept", (_case, sql, bounded) => {
     expect(blockOf(sql)?.lowerBoundedColumns).toEqual(bounded);
   });
@@ -83,6 +88,10 @@ describe("given the bounds a SELECT block writes", () => {
     [
       "a bound on a SELECT alias of the same name",
       `SELECT now() AS OccurredAt FROM traces WHERE OccurredAt >= ${START}`,
+    ],
+    [
+      "a bound on a WITH alias of the same name",
+      `WITH now() AS OccurredAt SELECT 1 FROM traces WHERE OccurredAt >= ${START}`,
     ],
   ])("records no lower bound for %s", (_case, sql) => {
     expect(blockOf(sql)?.lowerBoundedColumns).toEqual([]);
@@ -181,5 +190,117 @@ describe("given a statement's view reads", () => {
     expect(
       windows(`SELECT Attributes['agent.name'] AS agent FROM traces WHERE OccurredAt >= ${START}`),
     ).toEqual([{ view: "traces", window: "after-dedup", wideColumns: ["Attributes"] }]);
+  });
+});
+
+/** The window a view's read reports, and whether the floor rewrite sends it to its twin. */
+function agreementOf(sql: string, view: string) {
+  const floored = floorLangWatchQLDedup({
+    sql,
+    database: DATABASE,
+    views: LWQL_VIEW_CATALOG,
+    keyedFloor: true,
+  });
+  return {
+    window: windows(sql, { keyedFloor: true }).find((read) => read.view === view)?.window,
+    isFloored: floored.includes(`${flooredViewName(view)}(`),
+  };
+}
+
+describe("given a bound the floor rewrite does or does not carry into a twin", () => {
+  const scanReaching = { window: "reaches-scan", isFloored: true };
+  const afterDedup = { window: "after-dedup", isFloored: false };
+
+  /** @scenario "A whole-history view's bound reaches the scan only on a read the floor rewrite floors" */
+  it.each([
+    [
+      "a WHERE bound on coding_session_events",
+      "coding_session_events",
+      `SELECT count() FROM coding_session_events WHERE TimeUnixMs >= ${START}`,
+      scanReaching,
+    ],
+    [
+      "a WHERE bound on traces",
+      "traces",
+      `SELECT count() FROM traces WHERE OccurredAt >= ${START}`,
+      scanReaching,
+    ],
+    [
+      "a PREWHERE bound on coding_session_events",
+      "coding_session_events",
+      "SELECT Attributes['agent.name'] AS agent FROM coding_session_events " +
+        `PREWHERE TimeUnixMs >= ${START}`,
+      afterDedup,
+    ],
+    [
+      "a PREWHERE bound on traces",
+      "traces",
+      `SELECT count() FROM traces PREWHERE OccurredAt >= ${START}`,
+      afterDedup,
+    ],
+    [
+      "a PREWHERE bound on trace_metrics",
+      "trace_metrics",
+      "SELECT count() FROM trace_metrics PREWHERE OccurredAt >= subtractDays(now(), 7)",
+      afterDedup,
+    ],
+    [
+      "a bound on coding_session_events, the leftmost table of a LEFT JOIN",
+      "coding_session_events",
+      "SELECT count() FROM coding_session_events AS e " +
+        "LEFT JOIN coding_sessions AS s ON s.SessionId = e.SessionId " +
+        `WHERE e.TimeUnixMs >= ${START}`,
+      scanReaching,
+    ],
+    [
+      "a bound on coding_session_events, the right side of a LEFT JOIN",
+      "coding_session_events",
+      "SELECT count() FROM coding_sessions AS s " +
+        "LEFT JOIN coding_session_events AS e ON e.SessionId = s.SessionId " +
+        `WHERE e.TimeUnixMs >= ${START}`,
+      afterDedup,
+    ],
+    [
+      "a bound on traces, the right side of a LEFT JOIN",
+      "traces",
+      "SELECT count() FROM spans AS s LEFT JOIN traces AS t ON t.TraceId = s.TraceId " +
+        `WHERE t.OccurredAt >= ${START}`,
+      afterDedup,
+    ],
+    [
+      "a bound on coding_session_events, whose name a WITH also spells",
+      "coding_session_events",
+      `SELECT count() FROM coding_session_events WHERE TimeUnixMs >= ${START} AND SessionId IN ` +
+        "(WITH coding_session_events AS (SELECT 's-1' AS SessionId) " +
+        "SELECT SessionId FROM coding_session_events)",
+      afterDedup,
+    ],
+    [
+      "a bound on traces, whose name a WITH also spells",
+      "traces",
+      `SELECT count() FROM traces WHERE OccurredAt >= ${START} AND TraceId IN ` +
+        "(WITH traces AS (SELECT 't-1' AS TraceId) SELECT TraceId FROM traces)",
+      afterDedup,
+    ],
+    [
+      "a bound on a coding_session_events qualifier a SELECT alias shares",
+      "coding_session_events",
+      `SELECT 1 AS e FROM coding_session_events AS e WHERE e.TimeUnixMs >= ${START}`,
+      afterDedup,
+    ],
+    [
+      "a bound on a traces qualifier a SELECT alias shares",
+      "traces",
+      `SELECT 1 AS t FROM traces AS t WHERE t.OccurredAt >= ${START}`,
+      afterDedup,
+    ],
+    [
+      "a traces read whose statement names database.traces.column",
+      "traces",
+      `SELECT ${DATABASE}.traces.TraceId FROM ${DATABASE}.traces WHERE OccurredAt >= ${START}`,
+      afterDedup,
+    ],
+  ])("reports %s as the rewrite treats it", (_case, view, sql, expected) => {
+    expect(agreementOf(sql, view)).toEqual(expected);
   });
 });

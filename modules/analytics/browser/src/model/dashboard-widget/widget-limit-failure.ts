@@ -54,10 +54,10 @@ const READER_STEP: Readonly<Record<string, string>> = {
   query_scan_limit_exceeded: "Pick a shorter time range.",
 };
 
+// View-neutral: the server's hint, when it sends one, carries the advice for the view it read.
 const EDITOR_STEP: Readonly<Record<string, string>> = {
   query_timeout: "Pick a shorter time range or add a filter.",
-  query_memory_exceeded:
-    "Query trace_metrics instead of traces, or on spans and logs read fewer columns.",
+  query_memory_exceeded: "Pick a shorter time range, add a filter, or read fewer columns.",
   query_scan_limit_exceeded: "Pick a shorter time range or add a filter.",
 };
 
