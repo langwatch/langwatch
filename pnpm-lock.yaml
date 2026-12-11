@@ -7553,6 +7553,9 @@ importers:
       '@langwatch/github-contract':
         specifier: workspace:*
         version: link:../../github/contract
+      '@langwatch/group-queue':
+        specifier: workspace:*
+        version: link:../../../packages/group-queue
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error
@@ -7617,9 +7620,6 @@ importers:
       '@langwatch/data-privacy-contract':
         specifier: workspace:*
         version: link:../../data-privacy/contract
-      '@langwatch/group-queue':
-        specifier: workspace:*
-        version: link:../../../packages/group-queue
       '@langwatch/metric-process':
         specifier: workspace:*
         version: link:../../metric/process
