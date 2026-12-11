@@ -76,13 +76,13 @@ describe("given a table showing only some rows", () => {
     };
 
     /** @scenario "Keyboard navigation moves between visible rows only" */
-    it("snaps to the nearest shown row in the direction of travel", () => {
+    it("snaps to the first shown row going down and the last going up", () => {
       expect(stepFromHiddenRow("ArrowDown")).toHaveBeenLastCalledWith({
-        row: 7,
+        row: 3,
         columnId: "question",
       });
       expect(stepFromHiddenRow("ArrowUp")).toHaveBeenLastCalledWith({
-        row: 3,
+        row: 7,
         columnId: "question",
       });
     });

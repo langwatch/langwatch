@@ -414,6 +414,57 @@ describe("Workbench results filter", () => {
       expect(run.execute).toHaveBeenCalledWith({ type: "rows", rowIndices: [3] });
     });
 
+    /** @scenario "Keyboard navigation moves between visible rows only" */
+    it("steps the arrow keys onto the next shown row", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      act(() => {
+        useEvaluationsV3Store.setState((state) => ({
+          ui: { ...state.ui, selectedCell: { row: 3, columnId: "question" } },
+        }));
+      });
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      });
+
+      expect(useEvaluationsV3Store.getState().ui.selectedCell?.row).toBe(7);
+    });
+
+    /** @scenario "A cell on a row the filter hides is deselected" */
+    it("clears a selected or edited cell on a hidden row", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      act(() => {
+        useEvaluationsV3Store.setState((state) => ({
+          ui: {
+            ...state.ui,
+            selectedCell: { row: 1, columnId: "question" },
+            editingCell: { row: 1, columnId: "question" },
+          },
+        }));
+      });
+
+      await choose(user, "results-view-status-failed");
+
+      expect(useEvaluationsV3Store.getState().ui.selectedCell).toBeUndefined();
+      expect(useEvaluationsV3Store.getState().ui.editingCell).toBeUndefined();
+    });
+
+    /** @scenario "Picking a target alone counts as an active filter" */
+    it("shows the filter and names the target on rerun failed", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-target-target-a");
+
+      expect(screen.getByTestId("results-view-clear")).toBeInTheDocument();
+      await openControl(user);
+      expect(await screen.findByTestId("results-view-rerun-failed")).toHaveTextContent(
+        /Rerun failed on .*\(2\)/,
+      );
+    });
+
     /** @scenario "Coming back to a dataset does not restore its old filter" */
     it("shows every row after switching away and back", async () => {
       const user = userEvent.setup();

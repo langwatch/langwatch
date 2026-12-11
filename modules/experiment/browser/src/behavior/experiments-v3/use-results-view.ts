@@ -76,8 +76,11 @@ const useRunStartResults = ({
   freezes: boolean;
 }): EvaluationResults => {
   // A run clears the cells it reruns in the same update that marks it running.
+  // The snapshot is taken after commit, so it is always the last idle results shown.
   const lastIdle = useRef(results);
-  if (!isRunning) lastIdle.current = results;
+  useEffect(() => {
+    if (!isRunning) lastIdle.current = results;
+  }, [results, isRunning]);
   return freezes ? lastIdle.current : results;
 };
 
@@ -149,10 +152,16 @@ export const useResultsView = ({
   }, [view, activeDatasetId, visibleRows]);
 
   const settledResults = useDeferredValue(results);
-  const scope = { targetId: view.targetId, evaluatorId: view.evaluatorId };
   const counts = useMemo(
-    () => countRowsByVerdict({ targets, evaluators, results: settledResults, rowCount, ...scope }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- scope is read field by field
+    () =>
+      countRowsByVerdict({
+        targets,
+        evaluators,
+        results: settledResults,
+        rowCount,
+        targetId: view.targetId,
+        evaluatorId: view.evaluatorId,
+      }),
     [targets, evaluators, settledResults, rowCount, view.targetId, view.evaluatorId],
   );
   const failedByTarget = useMemo(
@@ -195,7 +204,7 @@ export const useResultsView = ({
       const rowIndices = failedRowIndices({
         targets,
         evaluators,
-        results,
+        results: settledResults,
         rowCount,
         targetId,
         evaluatorId,
@@ -207,7 +216,7 @@ export const useResultsView = ({
           : { type: "target-rows", targetIds: [targetId], rowIndices },
       );
     },
-    [execute, targets, evaluators, results, rowCount],
+    [execute, targets, evaluators, settledResults, rowCount],
   );
 
   const selectVisibleRows = useCallback(() => {

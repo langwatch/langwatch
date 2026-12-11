@@ -34,9 +34,12 @@ type ResultsContext = {
 
 type Scope = { targetId?: string; evaluatorId?: string };
 
-/** Whether the view hides rows or reorders them. */
+/** Whether the view narrows to a target or evaluator, hides rows or reorders them. */
 export const isResultsViewActive = (view: ResultsView): boolean =>
-  view.status !== "all" || view.sort.type !== "dataset";
+  view.status !== "all" ||
+  view.sort.type !== "dataset" ||
+  view.targetId !== undefined ||
+  view.evaluatorId !== undefined;
 
 /** Whether any run produced something to filter on. */
 export const hasRunResults = ({ results }: { results: EvaluationResults }): boolean =>

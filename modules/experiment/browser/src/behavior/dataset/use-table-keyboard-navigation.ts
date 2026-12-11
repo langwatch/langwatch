@@ -62,10 +62,8 @@ const adjacentRow = ({
   if (rowOrder) {
     const at = rowOrder.indexOf(row);
     if (at >= 0) return rowOrder[at + step];
-    // A hidden row snaps to the nearest shown row in the direction of travel.
-    return step > 0
-      ? rowOrder.find((shown) => shown > row)
-      : rowOrder.findLast((shown) => shown < row);
+    // A hidden row snaps to the first or last shown row in display order.
+    return step > 0 ? rowOrder[0] : rowOrder.at(-1);
   }
   const next = row + step;
   return next >= 0 && next < displayRowCount ? next : undefined;

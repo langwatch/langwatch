@@ -187,6 +187,19 @@ Feature: Workbench results filter, sort and rerun failed
     Then only the rows I can see are run or deleted
 
   @integration
+  Scenario: Picking a target alone counts as an active filter
+    Given a run with failures on one target
+    When I pick that target and keep the status on all
+    Then the trigger shows the filter with a clear action
+    And rerun failed names that target
+
+  @integration
+  Scenario: A cell on a row the filter hides is deselected
+    Given a cell is selected on a row
+    When a filter hides that row
+    Then no cell is selected
+
+  @integration
   Scenario: Coming back to a dataset does not restore its old filter
     Given a failed filter is active on a dataset
     When I switch to another dataset and back

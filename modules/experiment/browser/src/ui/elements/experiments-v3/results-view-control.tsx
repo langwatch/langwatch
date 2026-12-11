@@ -71,6 +71,13 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   const targetNames = useTargetNames(api.targets);
 
   const { view, setView, clearView, counts, isActive, hasResults, isRunning } = api;
+  const targetIndex = api.targets.findIndex((target) => target.id === view.targetId);
+  const onTarget =
+    view.targetId === undefined ? "" : ` on ${targetNames[targetIndex] ?? view.targetId}`;
+  const rerunLabel =
+    view.evaluatorId === undefined
+      ? `Rerun failed${onTarget} (${counts.failed})`
+      : `Rerun failed rows${onTarget}, all evaluators (${counts.failed})`;
   const evaluatorName = (id: string) => evaluatorNames.get(id) ?? id;
   const graders = gradingEvaluators({ evaluators: api.evaluators });
 
@@ -182,11 +189,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               <Menu.Separator />
               <MenuLine
                 value="rerun-failed"
-                label={
-                  view.evaluatorId === undefined
-                    ? `Rerun failed (${counts.failed})`
-                    : `Rerun failed rows, all evaluators (${counts.failed})`
-                }
+                label={rerunLabel}
                 testId="results-view-rerun-failed"
                 disabled={isRunning}
                 onSelect={() =>
@@ -245,6 +248,7 @@ function TargetResultsItems({ api, targetId }: { api: ResultsViewApi; targetId: 
 
   const failed = api.failedByTarget[targetId] ?? 0;
   const graders = gradingEvaluators({ evaluators: api.evaluators });
+  if (failed === 0 && graders.length === 0) return null;
   return (
     <>
       <Menu.Separator />
