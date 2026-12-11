@@ -253,6 +253,27 @@ describe("given text that leads into a printed tool turn", () => {
   });
 
   /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
+  it.each([
+    [
+      "a closing bracket inside a string",
+      `Log follows:\n{\n  "content": "acct ${SECRET} ]",\n  "role": "tool"\n}`,
+    ],
+    [
+      "a closing brace inside a string",
+      `Dump:\n{\n  "content": "fn() { return ${SECRET} }\\n}",\n  "role": "tool"\n}`,
+    ],
+    [
+      "a repr printed over several lines",
+      `Debug:\nToolMessage(\n    content='acct ${SECRET}',\n    tool_call_id='c1'\n)`,
+    ],
+  ])("hides a printed turn with %s from the line where it opens", (_shape, text) => {
+    const hidden = hide(text) as string;
+
+    expect(hidden).not.toContain(SECRET);
+    expect(hidden.split("\n")[0]).toBe(text.split("\n")[0]);
+  });
+
+  /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
   it("keeps an earlier line holding a closed bracket, such as a link", () => {
     const text = `See [the docs](https://example.com) first.\nThen: {"role": "tool", "content": "${SECRET}"}`;
     const hidden = hide(text) as string;

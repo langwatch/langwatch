@@ -254,21 +254,38 @@ function parseSerialised(value: string): unknown {
   }
 }
 
+/** Each closing bracket's opener, so a printed structure is matched pair by pair. */
+const OPENER_OF: Readonly<Record<string, string>> = { "]": "[", "}": "{", ")": "(" };
+
 /**
- * Where the outermost bracket still open at `markerAt` starts, so a closed pair earlier in the
- * text (a markdown link) does not count; `markerAt` itself when no bracket encloses it.
+ * Where the outermost bracket still open at `markerAt` starts, skipping double-quoted strings, so
+ * a closed pair earlier (a markdown link) stays visible. Any mismatch fails closed to the first
+ * opener; `markerAt` itself when nothing encloses it.
  */
 function outermostOpenerBefore(value: string, markerAt: number): number {
-  let depth = 0;
-  let opener = markerAt;
-  for (let index = markerAt - 1; index >= 0; index--) {
-    const char = value[index];
-    if (char === "]" || char === "}") depth++;
-    else if ((char === "[" || char === "{") && depth > 0) depth--;
-    else if (char === "[" || char === "{") opener = index;
+  const open: number[] = [];
+  let inString = false;
+  for (let index = 0; index < markerAt; index++) {
+    const char = value[index] ?? "";
+    if (char === "\\") index++;
+    else if (char === '"') inString = !inString;
+    else if (inString) continue;
+    else if (char === "[" || char === "{" || char === "(") open.push(index);
+    else if (char in OPENER_OF) {
+      const opener = open.pop();
+      if (opener === undefined || value[opener] !== OPENER_OF[char]) {
+        return firstOpenerBefore(value, markerAt);
+      }
+    }
   }
 
-  return opener;
+  return open[0] ?? markerAt;
+}
+
+/** The first bracket before `markerAt`, or `markerAt` itself. */
+function firstOpenerBefore(value: string, markerAt: number): number {
+  const opening = value.search(/[[{(]/);
+  return opening >= 0 && opening < markerAt ? opening : markerAt;
 }
 
 /**

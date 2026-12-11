@@ -231,7 +231,9 @@ export class TraceFacetValuesService {
     return {
       ...result,
       facets: result.facets.map((facet) =>
-        withheld.includes(facet) && "topValues" in facet ? { ...facet, topValues: [] } : facet,
+        withheld.includes(facet) && "topValues" in facet
+          ? { ...facet, topValues: [], totalDistinct: 0 }
+          : facet,
       ),
     };
   }

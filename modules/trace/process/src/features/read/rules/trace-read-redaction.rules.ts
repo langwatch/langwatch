@@ -677,8 +677,8 @@ function protectedTraceError(
   if (!trace.error) return trace.error;
   const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
   const spans = trace.spans ?? [];
-  // A tool span can record an exception without an error status, and a capped read can miss
-  // spans, so any tool call on the trace counts.
+  // A tool span can record an exception without an error status, so any tool call counts.
+  // A read capped before every tool span is a known gap, tracked in #10503.
   const mayComeFromToolCall = spans.length === 0 || spans.some(isToolCallSpan);
   if (toolsAudience.hidden && mayComeFromToolCall) {
     return {

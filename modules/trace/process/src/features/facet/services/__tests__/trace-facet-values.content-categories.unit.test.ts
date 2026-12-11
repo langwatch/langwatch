@@ -110,6 +110,7 @@ describe("given the sidebar's facet payload", () => {
         [],
         [{ value: "error", count: 1 }],
       ]);
+      expect(out.facets.map((facet) => facet.totalDistinct)).toEqual([0, 1]);
     });
   });
 
