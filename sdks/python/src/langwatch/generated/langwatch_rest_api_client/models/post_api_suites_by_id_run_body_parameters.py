@@ -10,9 +10,6 @@ if TYPE_CHECKING:
     from ..models.post_api_suites_by_id_run_body_parameters_additional_property_type_1_type_0 import (
         PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0,
     )
-    from ..models.post_api_suites_by_id_run_body_parameters_additional_property_type_1_type_1_item import (
-        PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type1Item,
-    )
 
 
 T = TypeVar("T", bound="PostApiSuitesByIdRunBodyParameters")
@@ -20,18 +17,13 @@ T = TypeVar("T", bound="PostApiSuitesByIdRunBodyParameters")
 
 @_attrs_define
 class PostApiSuitesByIdRunBodyParameters:
-    """Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides
-    the scenario's own default for that name.
+    """Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here
+    overrides the scenario's own default for that name.
 
     """
 
     additional_properties: dict[
-        str,
-        bool
-        | float
-        | list[PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type1Item]
-        | PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0
-        | str,
+        str, bool | float | list[Any] | PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0 | str
     ] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -44,10 +36,7 @@ class PostApiSuitesByIdRunBodyParameters:
             if isinstance(prop, PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0):
                 field_dict[prop_name] = prop.to_dict()
             elif isinstance(prop, list):
-                field_dict[prop_name] = []
-                for additional_property_type_1_type_1_item_data in prop:
-                    additional_property_type_1_type_1_item = additional_property_type_1_type_1_item_data.to_dict()
-                    field_dict[prop_name].append(additional_property_type_1_type_1_item)
+                field_dict[prop_name] = prop
 
             else:
                 field_dict[prop_name] = prop
@@ -59,9 +48,6 @@ class PostApiSuitesByIdRunBodyParameters:
         from ..models.post_api_suites_by_id_run_body_parameters_additional_property_type_1_type_0 import (
             PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0,
         )
-        from ..models.post_api_suites_by_id_run_body_parameters_additional_property_type_1_type_1_item import (
-            PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type1Item,
-        )
 
         d = dict(src_dict)
         post_api_suites_by_id_run_body_parameters = cls()
@@ -71,13 +57,7 @@ class PostApiSuitesByIdRunBodyParameters:
 
             def _parse_additional_property(
                 data: object,
-            ) -> (
-                bool
-                | float
-                | list[PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type1Item]
-                | PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0
-                | str
-            ):
+            ) -> bool | float | list[Any] | PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0 | str:
                 try:
                     if not isinstance(data, dict):
                         raise TypeError()
@@ -91,26 +71,13 @@ class PostApiSuitesByIdRunBodyParameters:
                 try:
                     if not isinstance(data, list):
                         raise TypeError()
-                    additional_property_type_1_type_1 = []
-                    _additional_property_type_1_type_1 = data
-                    for additional_property_type_1_type_1_item_data in _additional_property_type_1_type_1:
-                        additional_property_type_1_type_1_item = (
-                            PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type1Item.from_dict(
-                                additional_property_type_1_type_1_item_data
-                            )
-                        )
-
-                        additional_property_type_1_type_1.append(additional_property_type_1_type_1_item)
+                    additional_property_type_1_type_1 = cast(list[Any], data)
 
                     return additional_property_type_1_type_1
                 except (TypeError, ValueError, AttributeError, KeyError):
                     pass
                 return cast(
-                    bool
-                    | float
-                    | list[PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type1Item]
-                    | PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0
-                    | str,
+                    bool | float | list[Any] | PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0 | str,
                     data,
                 )
 
@@ -127,23 +94,13 @@ class PostApiSuitesByIdRunBodyParameters:
 
     def __getitem__(
         self, key: str
-    ) -> (
-        bool
-        | float
-        | list[PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type1Item]
-        | PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0
-        | str
-    ):
+    ) -> bool | float | list[Any] | PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0 | str:
         return self.additional_properties[key]
 
     def __setitem__(
         self,
         key: str,
-        value: bool
-        | float
-        | list[PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type1Item]
-        | PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0
-        | str,
+        value: bool | float | list[Any] | PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0 | str,
     ) -> None:
         self.additional_properties[key] = value
 

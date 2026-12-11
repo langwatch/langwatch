@@ -27,6 +27,7 @@ class UnavailableRefusal extends HandledError {
     super("clickhouse_unavailable", "Database temporarily unavailable", {
       httpStatus: 503,
       fault: "platform",
+      retryable: true,
       reasons: [cause],
     });
     this.name = "UnavailableRefusal";
@@ -104,6 +105,7 @@ describe("a transient 503 refusal over REST", () => {
       expect(await response.json()).toMatchObject({
         code: "clickhouse_unavailable",
         message: "Database temporarily unavailable",
+        retryable: true,
       });
     });
 

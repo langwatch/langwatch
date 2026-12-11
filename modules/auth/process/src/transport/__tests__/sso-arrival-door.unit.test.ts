@@ -85,6 +85,7 @@ describe("a sign-in that creates an account through an identity provider", () =>
     await afterAccountCreate({
       repo: repoFor(),
       account: OKTA_ACCOUNT,
+      assertedEmail: "Dana@acme.com",
       collaborators: collaboratorsFor(admit),
     });
 
@@ -92,6 +93,8 @@ describe("a sign-in that creates an account through an identity provider", () =>
       user: { id: "user_1", email: "dana@acme.com", name: "Dana" },
       connectionId: "conn_okta",
       domain: "acme.com",
+      account: { providerId: "conn_okta", accountId: "okta|dana" },
+      assertedEmail: "Dana@acme.com",
     });
   });
 
@@ -101,6 +104,7 @@ describe("a sign-in that creates an account through an identity provider", () =>
     await afterAccountCreate({
       repo: repoFor(),
       account: OKTA_ACCOUNT,
+      assertedEmail: null,
       collaborators: collaboratorsFor(async () => undefined, record),
     });
 
@@ -117,6 +121,7 @@ describe("a sign-in that creates an account through an identity provider", () =>
     await afterAccountCreate({
       repo: repoFor({ name: null }),
       account: OKTA_ACCOUNT,
+      assertedEmail: null,
       collaborators: collaboratorsFor(admit),
     });
 
@@ -131,6 +136,7 @@ describe("a sign-in that creates an account through an identity provider", () =>
     await afterAccountCreate({
       repo: repoFor(),
       account: { ...OKTA_ACCOUNT, providerId: "credential" },
+      assertedEmail: null,
       collaborators: collaboratorsFor(admit),
     });
 
@@ -143,6 +149,7 @@ describe("a sign-in that creates an account through an identity provider", () =>
     await afterAccountCreate({
       repo: repoFor({ email: "dana" }),
       account: OKTA_ACCOUNT,
+      assertedEmail: null,
       collaborators: collaboratorsFor(admit),
     });
 
@@ -157,6 +164,7 @@ describe("a sign-in that creates an account through an identity provider", () =>
       afterAccountCreate({
         repo,
         account: OKTA_ACCOUNT,
+        assertedEmail: null,
         collaborators: collaboratorsFor(admit),
       }),
     ).resolves.toBeUndefined();
@@ -171,6 +179,7 @@ describe("a returning sign-in, which creates no account row", () => {
       findGoverningConnections: async () => [],
       repo: repoFor({ pendingSsoSetup: false }),
       account: OKTA_ACCOUNT,
+      assertedEmail: "dana@acme.com",
       collaborators: collaboratorsFor(admit),
     });
 
@@ -178,7 +187,29 @@ describe("a returning sign-in, which creates no account row", () => {
       user: { id: "user_1", email: "dana@acme.com", name: "Dana" },
       connectionId: "conn_okta",
       domain: "acme.com",
+      account: { providerId: "conn_okta", accountId: "okta|dana" },
+      assertedEmail: "dana@acme.com",
     });
+  });
+
+  /** @scenario "An SSO sign-in confirms only the address its provider asserted in that sign-in" */
+  it("hands the arrival the address the provider asserted, beside the one the account holds now", async () => {
+    const admit = vi.fn().mockResolvedValue(undefined);
+
+    await afterAccountUpdate({
+      findGoverningConnections: async () => [],
+      repo: repoFor({ email: "bea@acme.com", emailVerified: false }),
+      account: OKTA_ACCOUNT,
+      assertedEmail: "dana@acme.com",
+      collaborators: collaboratorsFor(admit),
+    });
+
+    expect(admit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user: expect.objectContaining({ email: "bea@acme.com" }),
+        assertedEmail: "dana@acme.com",
+      }),
+    );
   });
 
   it("asks nobody when the sign-in names no person this process holds", async () => {
@@ -188,6 +219,7 @@ describe("a returning sign-in, which creates no account row", () => {
       findGoverningConnections: async () => [],
       repo: repoFor(null),
       account: OKTA_ACCOUNT,
+      assertedEmail: null,
       collaborators: collaboratorsFor(admit),
     });
 
@@ -220,6 +252,7 @@ describe("a sign-in that arrives while its organization is cutting over", () => 
       findGoverningConnections: async () => [],
       repo: repoFor(),
       account: OKTA_ACCOUNT,
+      assertedEmail: null,
       collaborators: collaboratorsDeciding({
         admit,
         decision: { kind: "allow_replacement_pair", arrivalConnectionId: "conn_direct" },
@@ -235,6 +268,7 @@ describe("a sign-in that arrives while its organization is cutting over", () => 
     await afterAccountCreate({
       repo: repoFor(),
       account: OKTA_ACCOUNT,
+      assertedEmail: null,
       collaborators: collaboratorsDeciding({
         admit,
         decision: { kind: "reject", code: "SSO_LEGACY_AUTH_RETIRED" },

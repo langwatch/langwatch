@@ -1,4 +1,9 @@
-import type { TraceCost, TracePresence, TraceUsageCount } from "@langwatch/trace-contract";
+import type {
+  TraceCost,
+  TracePresence,
+  TraceStartTime,
+  TraceUsageCount,
+} from "@langwatch/trace-contract";
 
 /**
  * Which of a set of candidate ids the project actually holds a trace for.
@@ -28,6 +33,13 @@ export abstract class TraceExistenceRepository {
     traceIds: readonly string[];
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]>;
+
+  /** Each named trace's latest summary start inside the window; unknown ids are absent. */
+  abstract findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]>;
 
   /** The usage report's counts, one project at a time and added up. */
   abstract countUsage(input: {

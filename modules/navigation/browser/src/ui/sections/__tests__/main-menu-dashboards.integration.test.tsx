@@ -3,9 +3,11 @@
  * @see modules/dashboard/specs/dashboards-v1.feature
  * @see modules/navigation/specs/product-sidebars.feature
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import {
+  DashboardsSidebarStarsToken,
   ProductDashboardsToken,
   type ProductDashboardsProps,
   SavedDashboardsToken,
@@ -159,6 +161,11 @@ function LentProductDashboards({ product }: ProductDashboardsProps) {
   return <div data-testid="product-dashboards">Dashboards of {product}</div>;
 }
 
+/** Stands in for analytics' lent starred boards of the Dashboards sidebar. */
+function LentSidebarStars() {
+  return <div data-testid="sidebar-stars">Boards in your sidebar</div>;
+}
+
 const analyticsLends = uiDeclarations([
   {
     name: "analytics",
@@ -168,6 +175,7 @@ const analyticsLends = uiDeclarations([
         { token: SavedDashboardsToken, load: async () => ({ default: LentList }) },
         { token: StarredDashboardsToken, load: async () => ({ default: LentStarred }) },
         { token: ProductDashboardsToken, load: async () => ({ default: LentProductDashboards }) },
+        { token: DashboardsSidebarStarsToken, load: async () => ({ default: LentSidebarStars }) },
       ],
     },
   },
@@ -303,6 +311,37 @@ describe("the Dashboards sidebar in the organization's library", () => {
       expect(screen.queryByText(/Starred/)).toBeNull();
       expect(screen.queryByTestId("saved-dashboards")).toBeNull();
       await expectNoSection();
+    });
+
+    /** @scenario "All dashboards has a star column that says what is in the Dashboards sidebar" */
+    it("lists the member's starred boards right under All dashboards", async () => {
+      organizationLibrary.open = true;
+      renderSidebar({ surface: "dashboards", pathname: "/dashboards", everyProductFlag: true });
+
+      const allDashboards = screen.getByRole("link", { name: "All dashboards" });
+      const stars = await screen.findByTestId("sidebar-stars");
+      expect(allDashboards.compareDocumentPosition(stars)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+  });
+
+  describe("given a board open at its Dashboards address", () => {
+    /**
+     * @scenario "A board opens in the chrome of the sidebar I opened it from"
+     * @scenario 'A board opened at "/dashboards/<id>" draws the Dashboards chrome'
+     */
+    it("lists All dashboards and the starred boards, not a product's section", async () => {
+      organizationLibrary.open = true;
+      renderSidebar({
+        surface: "dashboards",
+        pathname: "/dashboards/team-spend",
+        everyProductFlag: true,
+      });
+
+      expect(screen.getByRole("link", { name: "All dashboards" })).not.toHaveAttribute(
+        "aria-current",
+      );
+      expect(await screen.findByTestId("sidebar-stars")).toBeInTheDocument();
+      expect(screen.queryByTestId("product-dashboards")).toBeNull();
     });
   });
 });

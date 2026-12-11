@@ -24,6 +24,9 @@ type BuildInput struct {
 	HTTP              HTTPDoer
 	Timeouts          NLPTimeouts
 	Logger            *zap.Logger
+	// PrivateEndpointsHeaders are the org's signed bindings (ADR-203), for a prompt
+	// target's model calls and a workflow's direct post; never an HTTP target's.
+	PrivateEndpointsHeaders map[string]string
 }
 
 // Build returns the adapter for a target, or the refusal the Node child's
@@ -38,12 +41,12 @@ func Build(in BuildInput) (Agent, error) {
 		if in.ProjectAPIKey == "" {
 			return nil, newError("Code adapter requires projectApiKey")
 		}
-		return NewCodeAgent(*in.Data.Code, in.engineOptions()), nil
+		return NewCodeAgent(*in.Data.Code, in.engineOptions(nil)), nil
 	case "workflow":
 		if in.ProjectAPIKey == "" {
 			return nil, newError("Workflow adapter requires projectApiKey")
 		}
-		return NewWorkflowAgent(*in.Data.Workflow, in.engineOptions()), nil
+		return NewWorkflowAgent(*in.Data.Workflow, in.engineOptions(in.PrivateEndpointsHeaders)), nil
 	case "connected":
 		if in.ProjectAPIKey == "" {
 			return nil, newError("Connected adapter requires projectApiKey")
@@ -59,22 +62,26 @@ func buildPrompt(in BuildInput) (Agent, error) {
 	if in.ModelParams == nil {
 		return nil, newError("Prompt adapter requires modelParams")
 	}
-	model := llm.New(llm.Options{Params: in.ModelParams, NLPServiceURL: in.NLPServiceURL, Secret: in.NLPInternalSecret})
+	model := llm.New(llm.Options{Params: in.ModelParams, NLPServiceURL: in.NLPServiceURL, Secret: in.NLPInternalSecret,
+		PrivateEndpointsHeaders: in.PrivateEndpointsHeaders})
 	return NewPromptAgent(*in.Data.Prompt, PromptAgentOptions{
 		Model: model, ModelName: in.ModelParams.Model(), Parameters: in.Parameters, Logger: in.Logger,
 	}), nil
 }
 
-func (in BuildInput) engineOptions() EngineAgentOptions {
+// engineOptions carries bindings only for a workflow: a code target runs no model
+// call of the org's, as in the Node child.
+func (in BuildInput) engineOptions(privateEndpoints map[string]string) EngineAgentOptions {
 	return EngineAgentOptions{
 		ProjectAPIKey: in.ProjectAPIKey,
 		Parameters:    in.Parameters,
 		Timeouts:      in.Timeouts,
 		Transport: TransportInput{
-			Route:             in.Route,
-			NLPServiceURL:     in.NLPServiceURL,
-			NLPInternalSecret: in.NLPInternalSecret,
-			ProjectAPIKey:     in.ProjectAPIKey,
+			Route:                   in.Route,
+			NLPServiceURL:           in.NLPServiceURL,
+			NLPInternalSecret:       in.NLPInternalSecret,
+			ProjectAPIKey:           in.ProjectAPIKey,
+			PrivateEndpointsHeaders: privateEndpoints,
 		},
 	}
 }

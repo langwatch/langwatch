@@ -11,6 +11,8 @@ export const TRACE_QUIET_PERIOD_MAX_MS = 60_000;
 /** Five minutes keeps a verdict well inside the scenario run cap. */
 export const TRACE_WAIT_TIMEOUT_MIN_MS = 1_000;
 export const TRACE_WAIT_TIMEOUT_MAX_MS = 300_000;
+/** How far the judge may stretch a wait while a trace's spans are still arriving. */
+export const TRACE_WAIT_EXTENSION_MS = 30_000;
 
 const traceQuietPeriodMsSchemaDefinition = z.number().int().min(0).max(TRACE_QUIET_PERIOD_MAX_MS);
 export interface TraceQuietPeriodMsSchema extends Named<

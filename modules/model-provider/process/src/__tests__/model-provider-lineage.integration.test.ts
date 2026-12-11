@@ -42,6 +42,7 @@ describe.skipIf(!DB_URL)("a model provider's lineage (real Postgres)", () => {
   const ns = testNamespace("mp-lineage");
   const serviceKey = { id: `key-${ns}`, userId: null, lineageUserId: `alice-${ns}` } as ApiKey;
   const command = ModelProviderCommandService.create({
+    privateEndpoints: { bindingsForOrganization: async () => [] },
     repository: PrismaModelProviderRepository.create(
       prisma,
       new IdentityModelProviderCredentialCodec(),
