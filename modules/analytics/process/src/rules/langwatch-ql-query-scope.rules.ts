@@ -15,6 +15,7 @@ import { qualifyTableName } from "./langwatch-ql-policy.rules.ts";
 import {
   findNamedSetOperands,
   IN_TABLE_OPERAND_MESSAGE,
+  mayHoldSetTest,
 } from "./langwatch-ql-set-operand.rules.ts";
 import { assertSafeIdentifier, clickHouseLiteral } from "./langwatch-ql-sql-literal.rules.ts";
 import { METADATA_FIELDS } from "./langwatch-ql-validation-shape.rules.ts";
@@ -216,32 +217,7 @@ function postgresReferences({
 }
 
 /**
- * Refuses `FINAL` or `SAMPLE` on a subquery or a PostgreSQL-resident view in a statement read as
- * written. A statement that does not parse is left for the validator to refuse, as before.
- * @throws {LangWatchQLTableModifierError} naming the modifiers written.
- */
-export function assertNoUnsupportedTableModifiers({
-  sql,
-  views,
-  database,
-}: {
-  sql: string;
-  views: readonly LangWatchQLViewDefinition[];
-  database: string;
-}): void {
-  if (!/\b(final|sample)\b/i.test(sql)) return;
-  const parsed = clickHouseSqlParser.parse(sql);
-  if (parsed.ok)
-    assertNoUnsupportedTableModifiersInStatements({
-      statements: parsed.statements,
-      views,
-      database,
-    });
-}
-
-/**
- * {@link assertNoUnsupportedTableModifiers} over statements already parsed: refuses `FINAL` or
- * `SAMPLE` on a subquery or a PostgreSQL-resident view in any statement.
+ * Refuses `FINAL` or `SAMPLE` on a subquery or a PostgreSQL-resident view in any statement.
  * @throws {LangWatchQLTableModifierError} naming the modifiers written.
  */
 function assertNoUnsupportedTableModifiersInStatements({
@@ -433,9 +409,6 @@ function datedPicks({
   );
 }
 
-/** A plain statement without one of these words has no set test or table modifier to check. */
-const PLAIN_CHECK_WORDS = /\b(in|notin|globalin|globalnotin|final|sample)\b/i;
-
 /**
  * `sql` with each catalogued view it reads kept to the members inside their grants' windows, and
  * a view outside `views` reading nothing (ADR-177 v4.14). It adds no origin condition: a statement
@@ -473,23 +446,24 @@ export function scopeLangWatchQL({
       : requestedWindows;
   // Whole-history members need no rewrite when each project has exactly its own window: the row
   // policy bounds them exactly. A project without a window must read nothing, so it is rewritten.
-  const isWindowed =
-    memberWindows !== undefined &&
-    (memberWindows.some((window) => window.from > 0) ||
-      !windowsCoverProjects({ memberWindows, projectIds }));
-  if (!isWindowed || memberWindows === undefined) {
-    return checkPlainStatement({ sql, views, database });
+  if (
+    memberWindows === undefined ||
+    (memberWindows.every((window) => window.from <= 0) &&
+      windowsCoverProjects({ memberWindows, projectIds }))
+  ) {
+    assertPlainStatementShapes({ sql, views, database });
+    return sql;
   }
   return scopeWindowedStatement({ sql, database, views, timeWindow, memberWindows });
 }
 
 /**
- * `sql` unchanged once its set tests and table modifiers pass, from one parse. A statement that
- * does not parse is left for the validator to refuse.
+ * Refuses a statement read as written whose set tests or table modifiers it cannot carry, from one
+ * parse; a statement that does not parse is left for the validator to refuse.
  * @throws {LangWatchQLNotPermittedError} on a set test holding a plain name.
  * @throws {LangWatchQLTableModifierError} on a modifier the statement cannot carry.
  */
-function checkPlainStatement({
+export function assertPlainStatementShapes({
   sql,
   views,
   database,
@@ -497,13 +471,12 @@ function checkPlainStatement({
   sql: string;
   views: readonly LangWatchQLViewDefinition[];
   database: string;
-}): string {
-  if (!PLAIN_CHECK_WORDS.test(sql)) return sql;
+}): void {
+  if (!mayHoldSetTest(sql) && !/\b(final|sample)\b/i.test(sql)) return;
   const parsed = clickHouseSqlParser.parse(sql);
-  if (!parsed.ok) return sql;
+  if (!parsed.ok) return;
   assertNoNamedSetOperands(parsed.statements);
   assertNoUnsupportedTableModifiersInStatements({ statements: parsed.statements, views, database });
-  return sql;
 }
 
 /** `sql` with each view it reads replaced by that view kept to the members inside their windows. */

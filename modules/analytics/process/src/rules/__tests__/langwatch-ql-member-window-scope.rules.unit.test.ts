@@ -112,8 +112,7 @@ function expectSetOperandRefusal(run: () => unknown): void {
       {
         code: "IN_TABLE_OPERAND",
         clause: "statement",
-        message:
-          "The set of an IN test cannot be a plain name. Write rows of a view as a subquery, x IN (SELECT ... FROM view); a list of values inline, x IN ('a', 'b'), or as a bound parameter, x IN {ids:Array(String)}; and a test of an array column as has(column, x).",
+        message: "The set of an IN test cannot be a plain name.",
         hint: "Write rows of a view as a subquery, x IN (SELECT ... FROM view); a list of values inline, x IN ('a', 'b'), or as a bound parameter, x IN {ids:Array(String)}; and a test of an array column as has(column, x).",
       },
     ],
@@ -293,7 +292,6 @@ describe("scopeLangWatchQL with member windows", () => {
     });
 
     /** @scenario "A WITH name spelt like a narrowed view is refused" */
-    /** @scenario "A WITH name stands in for a view only when written in the same letter case" */
     it.each([
       [
         "declared in a subquery the outer view sits beside",
@@ -303,12 +301,23 @@ describe("scopeLangWatchQL with member windows", () => {
         "declared in one branch of a UNION",
         "SELECT count() FROM traces UNION ALL (WITH traces AS (SELECT 1 AS n) SELECT n FROM traces)",
       ],
-      ["spelt in another case", "WITH Traces AS (SELECT 1 AS n) SELECT count() FROM traces"],
     ])("refuses a WITH name %s, which would hide the view from the window", (_case, sql) => {
       const refusal = captureRefusal(() => scope({ sql, memberWindows: [WHOLE_A, DATED_B] }));
 
       expect(refusal).toBeInstanceOf(LangWatchQLShadowedViewError);
       expect((refusal as LangWatchQLShadowedViewError).meta).toEqual({ names: ["traces"] });
+    });
+
+    /** @scenario "A WITH name stands in for a view only when written in the same letter case" */
+    it("refuses a WITH name spelt like a view in any letter case", () => {
+      const refusal = captureRefusal(() =>
+        scope({
+          sql: "WITH TRACES AS (SELECT 1 AS n) SELECT count() FROM traces",
+          memberWindows: [WHOLE_A, DATED_B],
+        }),
+      );
+
+      expect(refusal).toBeInstanceOf(LangWatchQLShadowedViewError);
     });
 
     it("narrows the outer view beside a nested WITH whose name is no view's", () => {

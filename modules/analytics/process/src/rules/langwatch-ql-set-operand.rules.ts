@@ -4,10 +4,9 @@
  * @see specs/lwql/api.feature, scenario: A set membership test names its set with a subquery
  */
 import { isNode, type SqlAstNode } from "./langwatch-ql-parser.rules.ts";
-import { DEFAULT_VIOLATION_HINTS } from "./langwatch-ql-violations.rules.ts";
 
-/** What an `IN_TABLE_OPERAND` refusal tells the caller, from the validator and the scope step. */
-export const IN_TABLE_OPERAND_MESSAGE = `The set of an IN test cannot be a plain name. ${DEFAULT_VIOLATION_HINTS.IN_TABLE_OPERAND}`;
+/** What an `IN_TABLE_OPERAND` refusal says; the violation's hint carries the remedy. */
+export const IN_TABLE_OPERAND_MESSAGE = "The set of an IN test cannot be a plain name.";
 
 /** The set membership tests, by the names `IN` and its variants parse to, lower-cased. */
 const SET_MEMBERSHIP_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -16,6 +15,13 @@ const SET_MEMBERSHIP_FUNCTIONS: ReadonlySet<string> = new Set([
   "globalin",
   "globalnotin",
 ]);
+
+const SET_TEST_WORDS = new RegExp(`\\b(${[...SET_MEMBERSHIP_FUNCTIONS].join("|")})\\b`, "i");
+
+/** Whether `sql` spells a set test anywhere, so a statement without one skips the parse. */
+export function mayHoldSetTest(sql: string): boolean {
+  return SET_TEST_WORDS.test(sql);
+}
 
 /** What a set may be written as, besides a value parameter or a function over these. */
 const SET_OPERAND_TYPES: ReadonlySet<string> = new Set(["Subquery", "Literal"]);

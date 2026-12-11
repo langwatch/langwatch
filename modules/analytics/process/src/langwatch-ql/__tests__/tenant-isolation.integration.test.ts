@@ -466,8 +466,8 @@ describe("given the LangWatchQL analytics setup applied to a ClickHouse 26.8 ser
     /**
      * `x IN table` tests a value against the table's whole rows, so each probe is one seeded row
      * as a tuple. The caller's own row is the control: a miss on both would prove nothing.
+     * @scenario "Row policy holds inside subqueries"
      */
-    /** @scenario "A set membership test names its set with a subquery" */
     it("matches a set test over a whole table against its own tenant's rows only", async () => {
       await recordSeedControl({ harness, table: "traces", tenantColumn: "TenantId" });
       const seededRow = (tenantId: string) =>

@@ -489,9 +489,9 @@ describe("validateLangWatchQL given a set membership test", () => {
       "x IN {ids:Array(String)}",
       "has(column, x)",
     ]) {
-      expect(violation?.message).toContain(remedy);
       expect(violation?.hint).toContain(remedy);
     }
+    expect(violation?.message).toBe("The set of an IN test cannot be a plain name.");
     expect(violation?.clause).toBe("filter");
   });
 
