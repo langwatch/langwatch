@@ -4,8 +4,9 @@
  * Spec: specs/langy/team-conversation.feature (Losing team membership closes team conversations)
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ChatTransport, UIMessage } from "ai";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,17 +25,23 @@ if (typeof window !== "undefined" && !window.ResizeObserver) {
   });
 }
 
+const transportRef = vi.hoisted(() => ({ current: null as ChatTransport<UIMessage> | null }));
+const mutation = vi.hoisted(() => vi.fn());
+
 vi.mock("@ai-sdk/react", () => ({
-  useChat: () => ({
-    messages: [],
-    sendMessage: vi.fn(),
-    stop: vi.fn(),
-    status: "ready",
-    setMessages: vi.fn(),
-    error: undefined,
-    clearError: vi.fn(),
-    regenerate: vi.fn(),
-  }),
+  useChat: (options: { transport: ChatTransport<UIMessage> }) => {
+    transportRef.current = options.transport;
+    return {
+      messages: [],
+      sendMessage: vi.fn(),
+      stop: vi.fn(),
+      status: "ready",
+      setMessages: vi.fn(),
+      error: undefined,
+      clearError: vi.fn(),
+      regenerate: vi.fn(),
+    };
+  },
 }));
 
 vi.mock("@langwatch/browser-host/drawer", () => ({
@@ -116,7 +123,19 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
   const { createTrpcUtils, idleQuery, modelProviderRouter, withFallback } =
     await import("../../../__tests__/support/langy-api-mock.ts");
 
-  const trpcUtils = createTrpcUtils();
+  const trpcUtils = createTrpcUtils({
+    client: {
+      langy: {
+        createConversation: {
+          mutate: (input: unknown) => mutation("langy.createConversation", input),
+        },
+        continueConversation: {
+          mutate: (input: unknown) => mutation("langy.continueConversation", input),
+        },
+        onTurnStream: { subscribe: () => ({ unsubscribe: () => undefined }) },
+      },
+    },
+  });
 
   const explicitApi: Record<string, unknown> = {
     langy: withFallback({
@@ -262,6 +281,26 @@ const closedNotice = () =>
   screen.queryByRole("heading", { name: "This team conversation is closed" });
 const startPrivate = () => screen.findByRole("button", { name: "Start a private conversation" });
 
+/** The first send of the open chat, through the panel's own transport. */
+async function sendFirstMessage() {
+  await waitFor(() => expect(transportRef.current).not.toBeNull());
+  await act(async () => {
+    await transportRef.current!.sendMessages({
+      trigger: "submit-message",
+      chatId: "chat-1",
+      messageId: undefined,
+      abortSignal: undefined,
+      messages: [{ id: "message-1", role: "user", parts: [{ type: "text", text: "hello" }] }],
+    });
+  });
+}
+
+function createInput(): Record<string, unknown> {
+  const call = mutation.mock.calls.find(([path]) => path === "langy.createConversation");
+  expect(call).toBeDefined();
+  return call![1] as Record<string, unknown>;
+}
+
 beforeEach(() => {
   fixture.current = {
     conversations: [],
@@ -271,6 +310,9 @@ beforeEach(() => {
     messagesAskedFor: [],
     teamReleased: true,
   };
+  transportRef.current = null;
+  mutation.mockReset();
+  mutation.mockResolvedValue({ conversationId: "conv-new", turnId: "turn-1" });
 });
 
 afterEach(() => {
@@ -312,7 +354,7 @@ describe("given a former team member who wrote in a team conversation", () => {
     });
 
     /** @scenario "A former team member can still chat privately" */
-    it("starts a private conversation from its offer", async () => {
+    it("starts a private conversation from its offer with their first message", async () => {
       const user = userEvent.setup();
       renderPanel();
 
@@ -323,6 +365,10 @@ describe("given a former team member who wrote in a team conversation", () => {
       await waitFor(() => expect(closedNotice()).toBeNull());
       expect(await screen.findByRole("textbox")).toBeInTheDocument();
       expect(screen.queryByText("Team")).toBeNull();
+
+      await sendFirstMessage();
+      expect(createInput()).toMatchObject({ visibility: "private" });
+      expect(mutation).not.toHaveBeenCalledWith("langy.continueConversation", expect.anything());
     });
   });
 });

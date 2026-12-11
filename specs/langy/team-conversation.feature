@@ -483,7 +483,7 @@ Feature: Team and private Langy conversations
     Scenario: A former team member can still chat privately
       Given a former team member
       When they start a private conversation and ask about the project
-      Then it opens as a private draft they can type in
+      Then their first message starts a private conversation
       # The turn's own access is "A private turn runs on the person's own access" (ADR-232 d13).
 
     @unit
