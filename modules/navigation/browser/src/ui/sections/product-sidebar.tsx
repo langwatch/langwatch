@@ -12,6 +12,7 @@ import { ArrowLeft, ArrowUpRight, LayoutDashboard, Search } from "lucide-react";
 import { useRef, useState } from "react";
 
 import {
+  DashboardsSidebarStars,
   ProductDashboards,
   SavedDashboards,
   StarredDashboards,
@@ -340,13 +341,14 @@ function SectionItemsNav({
 }
 
 /**
- * The Dashboards sidebar body: only the saved-dashboards list analytics lends,
- * with the board the address opens marked (dashboards-v1.feature).
+ * The Dashboards sidebar body: the organization's library and stars with the area on, as at
+ * `/dashboards/<id>` (ADR-003, Revisions R4); otherwise the saved-dashboards list analytics
+ * lends, with the board the address opens marked (dashboards-v1.feature).
  */
 function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
   const hasOrganizationArea = useOrganizationLibrary();
-  if (isOrganizationDashboardsPath(host.pathname())) {
+  if (isOrganizationDashboardsPath(host.pathname()) || hasOrganizationArea === true) {
     return <OrganizationDashboardsSidebarBody showExpanded={showExpanded} />;
   }
   const pattern = toProjectRoutePattern({
@@ -354,25 +356,27 @@ function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
     projectSlug: host.project()?.slug,
   });
   if (!showExpanded || hasOrganizationArea === void 0) return null;
-  // The pinned list is the flag-off sidebar; with the area on, boards list as in every product.
-  if (hasOrganizationArea) return <ProductDashboards product="llm-ops" />;
   return <SavedDashboards openPath={dashboardsAreaAt(pattern)?.openPath} />;
 }
 
 /**
- * The Dashboards sidebar in the organization's area: the library alone. Templates read LLM Ops
- * data, so they are offered only in LLM Ops (owner, 2026-11-23).
+ * The Dashboards sidebar in the organization's area: the library, then the boards the member
+ * starred (ADR-003). Templates read LLM Ops data, so they are offered only in LLM Ops (owner,
+ * 2026-11-23).
  */
 function OrganizationDashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
   return (
-    <SideMenuLink
-      icon={LayoutDashboard}
-      label="All dashboards"
-      href={ORGANIZATION_DASHBOARDS_PATH}
-      isActive={isOrganizationLibraryPath(host.pathname())}
-      showLabel={showExpanded}
-    />
+    <>
+      <SideMenuLink
+        icon={LayoutDashboard}
+        label="All dashboards"
+        href={ORGANIZATION_DASHBOARDS_PATH}
+        isActive={isOrganizationLibraryPath(host.pathname())}
+        showLabel={showExpanded}
+      />
+      {showExpanded && <DashboardsSidebarStars />}
+    </>
   );
 }
 

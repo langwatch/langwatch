@@ -124,6 +124,8 @@ export function createDashboardTestAuthz(
   const grants = (permission: string) =>
     input.permissions === undefined || input.permissions.includes(permission);
   return createApiFixture<AuthzApi>({
+    // An organization-level ask, as Gateway and Governance are: the permission alone decides.
+    can: async ({ permission }) => grants(permission),
     canBatchByIds: async ({ projects, permission }) => ({
       teams: new Map(),
       projects: new Map(
