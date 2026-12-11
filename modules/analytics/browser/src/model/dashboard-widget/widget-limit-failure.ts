@@ -45,22 +45,24 @@ const SHORT_MESSAGE: Readonly<Record<string, string>> = {
   query_scan_limit_exceeded: "Read too much data.",
 };
 
-// A reader who cannot change the query can still pick the board's period, except on memory: an
-// unfloored latest-in-order view reads the project's whole history whatever the period
+// A reader who cannot change the query can still pick the board's period. On memory it is only a
+// try: floored views need less over a shorter period, an unfloored one reads its whole history
 // (analytics ADR-006).
 const READER_STEP: Readonly<Record<string, string>> = {
   query_timeout: "Pick a shorter time range.",
+  query_memory_exceeded: "A shorter time range may help.",
   query_scan_limit_exceeded: "Pick a shorter time range.",
 };
 
 const EDITOR_STEP: Readonly<Record<string, string>> = {
   query_timeout: "Pick a shorter time range or add a filter.",
-  query_memory_exceeded: "Query trace_metrics instead of traces. It uses less memory.",
+  query_memory_exceeded:
+    "Query trace_metrics instead of traces, or on spans and logs read fewer columns.",
   query_scan_limit_exceeded: "Pick a shorter time range or add a filter.",
 };
 
-const limitMessage = (code: string, step: string | undefined) =>
-  [NOTHING_BROKEN, REASON[code] as string, step].filter(Boolean).join(" ");
+const limitMessage = ({ code, step }: { code: string; step: string }) =>
+  `${NOTHING_BROKEN} ${REASON[code] as string} ${step}`;
 
 /** Whether `code` is one of the resource limits that have their own words. */
 export function isWidgetLimitFailure(code: string): boolean {
@@ -80,24 +82,28 @@ export function widgetLimitWords({
 }): WidgetLimitWords | null {
   if (!isWidgetLimitFailure(code)) return null;
   if (!audience || audience.kind === "built_in") {
-    return { message: limitMessage(code, READER_STEP[code]) };
+    return { message: limitMessage({ code, step: READER_STEP[code] as string }) };
   }
   const shortMessage = SHORT_MESSAGE[code] as string;
   const canEdit = audience.onEditWithLangy !== undefined || audience.onEditCode !== undefined;
   return canEdit
-    ? { message: limitMessage(code, EDITOR_STEP[code] as string), shortMessage }
+    ? { message: limitMessage({ code, step: EDITOR_STEP[code] as string }), shortMessage }
     : {
-        message: limitMessage(code, READER_STEP[code]),
+        message: limitMessage({ code, step: READER_STEP[code] as string }),
         note: "Ask someone who can edit this dashboard to change the query.",
         shortMessage,
         shortNote: "Ask someone to edit it.",
       };
 }
 
-/** A limit failure as the editor preview prints it: the reason, then the registry's remedy. */
+/** A limit failure as the editor preview prints it: the reason, then the editor's remedy. */
 export function editorLimitError(error: ChartQueryError): ChartQueryError {
   const reason = isWidgetLimitFailure(error.code) ? REASON[error.code] : undefined;
   return reason
-    ? { ...error, title: "Couldn't load", message: `${reason} ${error.message}` }
+    ? {
+        ...error,
+        title: "Couldn't load",
+        message: `${reason} ${EDITOR_STEP[error.code] ?? error.message}`,
+      }
     : error;
 }

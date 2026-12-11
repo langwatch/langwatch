@@ -42,7 +42,8 @@ const DEFINITION = {
   code: "export default function Widget() { return null; }",
   queries: [{ name: "main", sql: "SELECT count() AS n FROM analytics.traces" }],
 };
-const BUILT_IN_WORDS = "Nothing is broken. This widget needed more memory than LangWatch allows.";
+const BUILT_IN_WORDS =
+  "Nothing is broken. This widget needed more memory than LangWatch allows. A shorter time range may help.";
 
 const overMemory: UiProcedureAnswer = (call) => {
   if (call.path === "analytics.lwql.query") {

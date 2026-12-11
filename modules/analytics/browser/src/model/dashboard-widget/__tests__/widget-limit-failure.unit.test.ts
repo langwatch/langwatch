@@ -16,24 +16,24 @@ import {
 } from "../widget-limit-failure.ts";
 
 describe("editorLimitError", () => {
-  /** @scenario "A limit failure in the preview names the reason and the remedy" */
-  it("prints the memory limit's reason, then the remedy", () => {
+  /** @scenario "A limit failure in the preview names the reason and the editor step" */
+  it("prints the memory limit's reason, then the editor's step", () => {
     const error: ChartQueryError = {
       code: "query_memory_exceeded",
       title: "This search was too large",
-      message: "Query trace_metrics instead of traces. It uses less memory.",
+      message: "Narrow the search so it reads less, then try again.",
     };
     expect(editorLimitError(error)).toEqual({
       code: "query_memory_exceeded",
       title: "Couldn't load",
       message:
         "This widget needed more memory than LangWatch allows. " +
-        "Query trace_metrics instead of traces. It uses less memory.",
+        "Query trace_metrics instead of traces, or on spans and logs read fewer columns.",
     });
   });
 
-  /** @scenario "A limit failure in the preview names the reason and the remedy" */
-  it("prints the time limit's reason, then the remedy", () => {
+  /** @scenario "A limit failure in the preview names the reason and the editor step" */
+  it("prints the time limit's reason, then the editor's step", () => {
     const error: ChartQueryError = {
       code: "query_timeout",
       title: "This search took too long",
@@ -44,12 +44,12 @@ describe("editorLimitError", () => {
       title: "Couldn't load",
       message:
         "This widget took longer than the 60 s LangWatch allows. " +
-        "Narrow the time range or add a filter, then try again.",
+        "Pick a shorter time range or add a filter.",
     });
   });
 
-  /** @scenario "A limit failure in the preview names the reason and the remedy" */
-  it("prints the data-read limit's reason, then the remedy", () => {
+  /** @scenario "A limit failure in the preview names the reason and the editor step" */
+  it("prints the data-read limit's reason, then the editor's step", () => {
     const error: ChartQueryError = {
       code: "query_scan_limit_exceeded",
       title: "This query read too much data",
@@ -57,11 +57,11 @@ describe("editorLimitError", () => {
     };
     expect(editorLimitError(error).message).toBe(
       "This widget had to read more data than LangWatch allows. " +
-        "Narrow the time range or add filters so the query reads less.",
+        "Pick a shorter time range or add a filter.",
     );
   });
 
-  /** @scenario "A limit failure in the preview names the reason and the remedy" */
+  /** @scenario "A limit failure in the preview names the reason and the editor step" */
   it("leaves any other failure unchanged", () => {
     const error: ChartQueryError = {
       code: "lwql_not_permitted",
@@ -123,19 +123,20 @@ describe("widgetLimitWords", () => {
 
   describe("when the query runs out of memory", () => {
     const OVER_MEMORY = "Nothing is broken. This widget needed more memory than LangWatch allows.";
+    const MEMORY_READER_STEP = "A shorter time range may help.";
 
     /** @scenario "An editable widget that fails on memory says its query used too much" */
-    it("tells an editor to query trace_metrics instead of traces", () => {
+    it("tells an editor to query trace_metrics, or read fewer columns on spans and logs", () => {
       expect(words("query_memory_exceeded", CAN_EDIT)).toEqual({
-        message: `${OVER_MEMORY} Query trace_metrics instead of traces. It uses less memory.`,
+        message: `${OVER_MEMORY} Query trace_metrics instead of traces, or on spans and logs read fewer columns.`,
         shortMessage: "Hit the memory limit.",
       });
     });
 
     /** @scenario "A reader who cannot edit is told to ask someone who can" */
-    it("gives a reader who cannot edit no time range, only the ask", () => {
+    it("offers a reader who cannot edit a shorter time range as a try, then the ask", () => {
       expect(words("query_memory_exceeded", CANNOT_EDIT)).toEqual({
-        message: OVER_MEMORY,
+        message: `${OVER_MEMORY} ${MEMORY_READER_STEP}`,
         note: ASK,
         shortMessage: "Hit the memory limit.",
         shortNote: "Ask someone to edit it.",
@@ -143,8 +144,8 @@ describe("widgetLimitWords", () => {
     });
 
     /** @scenario "A widget with no audience gets the built-in limit words" */
-    it("gives a built-in card and a card with no audience the same words, with no time range", () => {
-      const expected = { message: OVER_MEMORY };
+    it("gives a built-in card and a card with no audience the same words", () => {
+      const expected = { message: `${OVER_MEMORY} ${MEMORY_READER_STEP}` };
       expect(words("query_memory_exceeded", BUILT_IN)).toEqual(expected);
       expect(words("query_memory_exceeded", undefined)).toEqual(expected);
     });

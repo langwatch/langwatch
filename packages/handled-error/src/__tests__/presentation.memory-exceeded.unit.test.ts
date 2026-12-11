@@ -6,7 +6,7 @@ import { remediation } from "../remediation.ts";
 
 describe("query_memory_exceeded advice", () => {
   /** @scenario "A search that ran out of memory is told to read less, not to narrow the time range" */
-  it("leads with the lighter views and scopes column advice to spans and logs", () => {
+  it("keeps the description view-neutral; the tips lead with the lighter views", () => {
     const tips = remediation("query_memory_exceeded").tips ?? [];
     const failure: HandledErrorShape = {
       code: "query_memory_exceeded",
@@ -21,7 +21,7 @@ describe("query_memory_exceeded advice", () => {
     };
     const { description } = explainHandledError(failure);
 
-    expect(description).toBe("Query trace_metrics instead of traces. It uses less memory.");
+    expect(description).toBe("Narrow the search so it reads less, then try again.");
     expect(tips).toEqual([
       "Query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
       "On spans or logs, leave out wide columns such as attributes, input, output or log bodies",

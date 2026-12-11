@@ -124,7 +124,7 @@ describe("<CustomGraph /> when its query fails", () => {
       const alert = screen.getByRole("alert");
       expect(within(alert).getByText("This search was too large")).toBeInTheDocument();
       expect(
-        within(alert).getByText("Query trace_metrics instead of traces. It uses less memory."),
+        within(alert).getByText("Narrow the search so it reads less, then try again."),
       ).toBeInTheDocument();
       expect(within(alert).getByRole("button", { name: /retry/i })).toBeInTheDocument();
       expect(
