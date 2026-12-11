@@ -310,7 +310,7 @@ var baseTable = []commandSpec{
 			// child above runs under Setsid and is naturally exempt.
 			ctx, unwatch := watchLaunchingGroup(ctx)
 			defer unwatch()
-			d.opts.IsForegroundClient = !isSessionLeader()
+			d.opts.IsForegroundClient = isForegroundUp(isSessionLeader(), takeDetachedMarker())
 			// The boot's own runs (HAVEN_BOOT) and, when someone is attached, the
 			// wait on it: domain.ResolveCapacity gives that boot the cores first.
 			slug := d.resolvedStack()

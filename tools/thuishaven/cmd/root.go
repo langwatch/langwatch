@@ -861,7 +861,7 @@ func startDetachedUp(d deps, rest []string) (detachedStack, error) {
 	argv := detachedUpArgv(root, rest)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = d.worktree
-	cmd.Env = childEnvWithTrustedRoot(root)
+	cmd.Env = detachedUpEnv(root)
 	// Owner-only: the detached log captures seed output, which includes the
 	// admin password and access tokens.
 	f, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -883,6 +883,12 @@ func startDetachedUp(d deps, rest []string) (detachedStack, error) {
 	_ = f.Close()
 	go func() { _ = cmd.Wait() }() // reap if it exits while we're still around
 	return detachedStack{slug: slug, pid: cmd.Process.Pid, logPath: logPath}, nil
+}
+
+// detachedUpEnv is the backgrounded up's environment: the trusted root, plus
+// the marker that makes it hand the stack over whatever leads its session.
+func detachedUpEnv(repoRoot string) []string {
+	return append(childEnvWithTrustedRoot(repoRoot), detachedMarker+"=1")
 }
 
 // detachedUpArgv builds the argv of the backgrounded `haven up`. The detach

@@ -221,6 +221,7 @@ func (o *Orchestrator) monitorLoop(ctx context.Context) {
 			o.refreshObservability(ctx)
 			o.reapClickHouse()
 			o.capClickHouseLogs()
+			o.capStackLogs(domain.StackLogMaxBytes)
 			o.stopColimaIfIdle(ctx)
 		}
 	}
