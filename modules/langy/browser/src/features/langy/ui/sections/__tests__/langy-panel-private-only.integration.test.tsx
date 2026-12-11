@@ -1,0 +1,432 @@
+/**
+ * Where team conversations are not on offer (a personal project, a lite member) the panel is
+ * today's private-only panel, and no team chrome shows while that answer is on its way.
+ * @vitest-environment jsdom
+ * Spec: specs/langy/team-conversation.feature
+ */
+import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
+import { nowEpochMs, startOfDay } from "@langwatch/time";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ChatTransport, UIMessage } from "ai";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+if (typeof window !== "undefined" && !window.ResizeObserver) {
+  Object.defineProperty(window, "ResizeObserver", {
+    configurable: true,
+    writable: true,
+    value: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  });
+}
+
+vi.mock("@langwatch/browser-host/drawer", () => ({
+  useDrawer: () => ({
+    currentDrawer: undefined,
+    openDrawer: vi.fn(),
+    closeDrawer: vi.fn(),
+    goBack: vi.fn(),
+  }),
+}));
+
+const transportRef = vi.hoisted(() => ({ current: null as ChatTransport<UIMessage> | null }));
+
+vi.mock("@ai-sdk/react", () => ({
+  useChat: (options: { transport: ChatTransport<UIMessage> }) => {
+    transportRef.current = options.transport;
+    return {
+      messages: [],
+      sendMessage: vi.fn(),
+      stop: vi.fn(),
+      status: "ready",
+      setMessages: vi.fn(),
+      error: undefined,
+      clearError: vi.fn(),
+      regenerate: vi.fn(),
+      resumeStream: vi.fn(),
+    };
+  },
+}));
+
+vi.mock("../../elements/langy-model-pill.tsx", () => ({
+  LangyModelPill: () => <div data-testid="model-pill" />,
+}));
+
+vi.mock("@langwatch/feature-flag-client", () => ({
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
+
+const listRef = vi.hoisted(() => ({ items: [] as LangyConversationListItemDto[] }));
+
+/** The `langy.teamAccess` read as a tiny store, so a test can let the answer arrive mid-render. */
+const teamAccess = vi.hoisted(() => {
+  const UNANSWERED = { data: undefined, isSuccess: false, isError: false };
+  const NO_TEAM = { data: { canTeam: false, members: [] }, isSuccess: true, isError: false };
+  const listeners = new Set<() => void>();
+  let query: typeof UNANSWERED | typeof NO_TEAM = NO_TEAM;
+  const set = (next: typeof query) => {
+    query = next;
+    listeners.forEach((listener) => listener());
+  };
+  return {
+    read: () => query,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    unanswered: () => set(UNANSWERED),
+    answerNoTeam: () => set(NO_TEAM),
+  };
+});
+
+const mutation = vi.fn();
+
+vi.mock("../../../../../behavior/langy-api.ts", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const { createTrpcUtils, idleQuery, withFallback, modelProviderRouter } =
+    await import("../../../__tests__/support/langy-api-mock.ts");
+
+  const trpcUtils = createTrpcUtils({
+    client: {
+      langy: {
+        createConversation: {
+          mutate: (input: unknown) => mutation("langy.createConversation", input),
+        },
+        continueConversation: {
+          mutate: (input: unknown) => mutation("langy.continueConversation", input),
+        },
+        onTurnStream: { subscribe: () => ({ unsubscribe: () => undefined }) },
+      },
+    },
+  });
+
+  return {
+    api: withFallback({
+      langy: withFallback({
+        list: {
+          useInfiniteQuery: () => ({
+            ...idleQuery(),
+            data: { pages: [{ items: listRef.items, nextCursor: null }] },
+            fetchNextPage: () => Promise.resolve(),
+            hasNextPage: false,
+            isFetchingNextPage: false,
+          }),
+        },
+        teamAccess: {
+          useQuery: () => useSyncExternalStore(teamAccess.subscribe, teamAccess.read),
+        },
+        modelsAllowed: {
+          useQuery: () => ({ data: { modelsAllowed: null }, isLoading: false, isError: false }),
+        },
+        messages: {
+          useQuery: () => ({
+            data: undefined,
+            isLoading: false,
+            isFetching: false,
+            isError: false,
+          }),
+        },
+        stopTurn: { useMutation: () => ({ mutateAsync: () => Promise.resolve() }) },
+        onConversationUpdate: { useSubscription: () => undefined },
+      }),
+      useUtils: () => trpcUtils,
+      useContext: () => trpcUtils,
+      modelProvider: modelProviderRouter({
+        getResolvedDefault: {
+          useQuery: () => ({
+            data: { model: "openai/gpt-5-mini" },
+            isLoading: false,
+            isSuccess: true,
+            isError: false,
+            refetch: () => Promise.resolve(),
+          }),
+        },
+      }),
+    }),
+  };
+});
+
+import { useLangyStore } from "../../../../../behavior/langy.store.ts";
+import {
+  LangyHostApi,
+  LangyHostProvider,
+  type LangyHostTeam,
+  type LangyRouteReading,
+} from "../../../../../model/langy-host.ts";
+import { LangyProvider } from "../../../../tools/ui/sections/langy-page-context.tsx";
+import { LangySidecar } from "../langy-panel.tsx";
+
+/** A person in their own personal project, where coding agents live. */
+class PersonalProjectHost extends LangyHostApi {
+  project() {
+    return { id: "project-personal", slug: "personal", name: "My workspace" };
+  }
+  organization() {
+    return { id: "org-1" };
+  }
+  team(): LangyHostTeam {
+    return { id: "team-personal", isPersonal: true, members: [{ userId: "user-1" }] };
+  }
+  organizationRole() {
+    return "MEMBER";
+  }
+  currentUser() {
+    return { id: "user-1", email: "ana@example.com" };
+  }
+  hasOrganizationPermission() {
+    return false;
+  }
+  hasPermission(_permission: string) {
+    return true;
+  }
+  isLoading() {
+    return false;
+  }
+  isDemoProject() {
+    return false;
+  }
+  route(): LangyRouteReading {
+    return { params: {}, query: {}, pathname: "/personal/traces" };
+  }
+  setQuery() {}
+  navigate() {}
+  planManagementUrl() {
+    return undefined;
+  }
+  succeeded() {}
+  failed() {}
+}
+
+/** A lite member of a team project: they may use Langy and little else. */
+class LiteMemberHost extends PersonalProjectHost {
+  project() {
+    return { id: "project-support", slug: "support", name: "support" };
+  }
+  team(): LangyHostTeam {
+    return { id: "team-1", isPersonal: false, members: [{ userId: "user-1" }] };
+  }
+  hasPermission(permission: string) {
+    return permission === "langy:view";
+  }
+  route(): LangyRouteReading {
+    return { params: {}, query: {}, pathname: "/support/traces" };
+  }
+}
+
+// Same calendar day as now even just after midnight, so the Today heading never flakes.
+const TODAY_MS = startOfDay(nowEpochMs()).getTime() + 60_000;
+const OLDER_MS = nowEpochMs() - 30 * 24 * 60 * 60 * 1_000;
+
+function privateChat({
+  id,
+  title,
+  lastActivityAtMs = TODAY_MS,
+}: {
+  id: string;
+  title: string;
+  lastActivityAtMs?: number;
+}): LangyConversationListItemDto {
+  return {
+    id,
+    title,
+    isShared: false,
+    isOwn: true,
+    origin: "interactive",
+    visibility: "private",
+    access: "open",
+    messageCount: 4,
+    lastActivityAtMs,
+  };
+}
+
+const PERSONAL_CHATS = [
+  privateChat({ id: "c1", title: "Onboard my agent" }),
+  privateChat({ id: "c2", title: "Set up Claude Code", lastActivityAtMs: OLDER_MS }),
+];
+const PERSONAL_LIST_ORDER = [
+  "day:Today",
+  "chat:Onboard my agent",
+  "day:Older",
+  "chat:Set up Claude Code",
+];
+
+function renderPanel({ host }: { host: LangyHostApi }) {
+  return render(<LangySidecar />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <DesignSystemProvider forcedTheme="light">
+        <LangyHostProvider value={host}>
+          <LangyProvider>{children}</LangyProvider>
+        </LangyHostProvider>
+      </DesignSystemProvider>
+    ),
+  });
+}
+
+const teamMarker = () => screen.queryByRole("button", { name: /^Team/ });
+const newChatButton = () => screen.findByRole("button", { name: "New chat" });
+const openingSettled = () =>
+  waitFor(() => expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false));
+
+async function openRecentChats(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Recent chats" }));
+  await screen.findByRole("list", { name: "Recent chats" });
+}
+
+/** The list as a reader scans it: group headings, day headings and chat titles, in order. */
+function listOrder(): string[] {
+  const list = screen.getByRole("list", { name: "Recent chats" });
+  const nodes = list.querySelectorAll(
+    "h3, p[aria-hidden='true'], [data-testid='langy-recent-chat']",
+  );
+  return Array.from(nodes).map((node) => {
+    if (node.tagName === "H3") return `group:${node.textContent}`;
+    if (node.tagName === "P") return `day:${node.textContent}`;
+    return `chat:${node.getAttribute("aria-label")?.split(", ")[0]}`;
+  });
+}
+
+function expectNoGroupHeadings() {
+  expect(screen.queryByRole("heading", { name: "Team" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Private" })).toBeNull();
+}
+
+/** The first send of the open chat, through the panel's own transport. */
+async function sendFirstMessage() {
+  await waitFor(() => expect(transportRef.current).not.toBeNull());
+  await act(async () => {
+    await transportRef.current!.sendMessages({
+      trigger: "submit-message",
+      chatId: "chat-1",
+      messageId: undefined,
+      abortSignal: undefined,
+      messages: [{ id: "message-1", role: "user", parts: [{ type: "text", text: "hello" }] }],
+    });
+  });
+}
+
+function createInput(): Record<string, unknown> {
+  const call = mutation.mock.calls.find(([path]) => path === "langy.createConversation");
+  expect(call).toBeDefined();
+  return call![1] as Record<string, unknown>;
+}
+
+beforeEach(() => {
+  teamAccess.answerNoTeam();
+  listRef.items = PERSONAL_CHATS;
+  transportRef.current = null;
+  mutation.mockReset();
+  mutation.mockResolvedValue({ conversationId: "conv-new", turnId: "turn-1" });
+  window.localStorage.clear();
+  // A person arriving in the project with nothing chosen yet, as on a first open.
+  useLangyStore.setState({
+    isOpen: true,
+    panelMode: "floating",
+    activeConversationId: null,
+    activeConversationScope: null,
+    historyLoadConversationId: null,
+    awaitingOpeningChoice: true,
+    draftVisibility: null,
+    unconfirmedConversations: {},
+    turnPhase: "idle",
+  });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("given a person opens Langy in their personal project", () => {
+  /** @scenario "Langy in a personal project opens a private conversation" */
+  it("opens a new chat with no Team marker whose first send asks for a private conversation", async () => {
+    renderPanel({ host: new PersonalProjectHost() });
+
+    await openingSettled();
+    expect(useLangyStore.getState().activeConversationId).toBeNull();
+    expect(teamMarker()).toBeNull();
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "private" });
+  });
+
+  /** @scenario "Recent chats in a personal project has no Team group" */
+  it("lists Recent chats under date headings with no Team or Private group", async () => {
+    const user = userEvent.setup();
+    renderPanel({ host: new PersonalProjectHost() });
+
+    await openRecentChats(user);
+
+    expect(listOrder()).toEqual(PERSONAL_LIST_ORDER);
+    expectNoGroupHeadings();
+  });
+});
+
+describe("given Langy has not yet heard whether team is on offer in a personal project", () => {
+  beforeEach(() => {
+    teamAccess.unanswered();
+  });
+
+  /** @scenario "No team chrome shows while Langy checks whether team is on offer" */
+  it("draws no Team marker, menu or group while waiting, nor once the answer is no", async () => {
+    const user = userEvent.setup();
+    renderPanel({ host: new PersonalProjectHost() });
+
+    // A menu trigger carries aria-haspopup; the plain button never does.
+    expect(await newChatButton()).not.toHaveAttribute("aria-haspopup");
+    expect(teamMarker()).toBeNull();
+    expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
+    await openRecentChats(user);
+    expect(listOrder()).toEqual(PERSONAL_LIST_ORDER);
+    expectNoGroupHeadings();
+
+    act(() => teamAccess.answerNoTeam());
+
+    await openingSettled();
+    expect(useLangyStore.getState().activeConversationId).toBeNull();
+    expect(teamMarker()).toBeNull();
+    expect(listOrder()).toEqual(PERSONAL_LIST_ORDER);
+    expectNoGroupHeadings();
+    await user.click(await newChatButton());
+    expect(screen.queryByRole("menuitem")).toBeNull();
+  });
+});
+
+describe("given a lite member opens Langy in a team project", () => {
+  beforeEach(() => {
+    // The server lists a lite member's own chats only: none of the team's.
+    listRef.items = [privateChat({ id: "c1", title: "Explain trace filters" })];
+  });
+
+  it("starts a private chat from New chat at once, with no chooser and no Team marker", async () => {
+    const user = userEvent.setup();
+    renderPanel({ host: new LiteMemberHost() });
+    await openingSettled();
+
+    await user.click(await newChatButton());
+
+    expect(screen.queryByRole("menuitem")).toBeNull();
+    expect(teamMarker()).toBeNull();
+    // Own access for a private turn: langy-turn-preparation.service.unit.test.ts.
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "private" });
+  });
+
+  /** @scenario "A lite member who never took part in a team conversation sees none" */
+  it("lists no team conversation and New chat offers none", async () => {
+    const user = userEvent.setup();
+    renderPanel({ host: new LiteMemberHost() });
+
+    await openRecentChats(user);
+
+    expect(listOrder()).toEqual(["day:Today", "chat:Explain trace filters"]);
+    expectNoGroupHeadings();
+    await user.click(await newChatButton());
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("menuitem")).toBeNull();
+  });
+});

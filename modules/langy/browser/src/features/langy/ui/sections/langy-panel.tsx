@@ -4,7 +4,7 @@ import { LangyMarkGradientDefs } from "@langwatch/design-system/langy-mark";
 import { VStack } from "@langwatch/design-system/primitives";
 import { useFeatureFlag } from "@langwatch/feature-flag-client";
 import { FrontendFlags, NOT_TARGETED } from "@langwatch/feature-flag-contract";
-import type { LangyKickoffBrief } from "@langwatch/langy-contract";
+import { LANGY_CONVERSATION_VISIBILITY, type LangyKickoffBrief } from "@langwatch/langy-contract";
 import { findGuidedKickoffParts } from "@langwatch/onboarding-contract";
 import { Profiler, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -29,6 +29,7 @@ import {
   guidedPullRequestFromMessages,
   isGuidedConversation,
 } from "../../../guided-onboarding/model/guided-conversation.ts";
+import { useLangyConversationClosed } from "../../behavior/data/use-langy-conversation-closed.ts";
 import { useLangyConversationList } from "../../behavior/data/use-langy-conversation-list.ts";
 import { useLangyMessages } from "../../behavior/data/use-langy-messages.ts";
 import { useLangyTeamAccess } from "../../behavior/data/use-langy-team-access.ts";
@@ -86,7 +87,10 @@ import {
   holdQueueForStop,
   useLangyQueuedFollowUp,
 } from "../../behavior/panel/use-langy-queued-follow-up.ts";
-import { useLangyTeamPanel } from "../../behavior/panel/use-langy-team-panel.ts";
+import {
+  type LangyTeamPanel,
+  useLangyTeamPanel,
+} from "../../behavior/panel/use-langy-team-panel.ts";
 import {
   useLangyGithubRedrive,
   useLangyOutlivedTurnError,
@@ -99,12 +103,13 @@ import { useLangyStickToBottom } from "../../behavior/use-langy-stick-to-bottom.
 import { useLangyWarmWorker } from "../../behavior/use-langy-warm-worker.ts";
 import { LangyExternalLinkDialog } from "../elements/langy-external-link-dialog.tsx";
 import { LangyMakeDefaultDialog } from "../elements/langy-make-default-dialog.tsx";
-import { LangyTeamMarker } from "../elements/langy-team-marker.tsx";
+import { LangyTeamChip, LangyTeamMarker } from "../elements/langy-team-marker.tsx";
 import { Composer } from "./composer.tsx";
 import { LangyDevDrawer } from "./langy-dev-drawer.tsx";
 import { LangyLauncher } from "./langy-launcher.tsx";
 import type { ProposalHandlers } from "./langy-proposal-card.tsx";
 import { LangySendProvider } from "./langy-send-context.tsx";
+import { LangyClosedTeamChat } from "./panel/langy-closed-team-chat.tsx";
 import {
   type LangyColumnState,
   LangyConversationBody,
@@ -221,6 +226,19 @@ function guidedTourCardOf({
   };
 }
 
+/** A closed team chat keeps the Team chip but not the faces: the reader is off the team. */
+function headerTeamMarker({
+  isClosed,
+  team,
+}: {
+  isClosed: boolean;
+  team: LangyTeamPanel;
+}): React.ReactNode {
+  if (isClosed) return <LangyTeamChip />;
+  if (!team.showTeamMarker) return null;
+  return <LangyTeamMarker members={team.members} currentUserId={team.currentUserId} />;
+}
+
 /**
  * The Langy panel: every stage lives in its own hook under behavior/panel, and every surface in
  * ui/sections/panel; this component only wires them together.
@@ -310,7 +328,12 @@ function LangyPanel({
   });
 
   const list = useLangyConversationList();
-  const history = useLangyMessages(activeConversationId);
+  const isClosed = useLangyConversationClosed({
+    conversationId: activeConversationId,
+    conversations: list.items,
+  });
+  // A closed conversation's messages are refused, so they are never asked for (ADR-232 d7).
+  const history = useLangyMessages(isClosed ? null : activeConversationId);
   useFollowConversationModel({
     activeConversationId,
     conversationLastModel: history.lastModel,
@@ -653,11 +676,7 @@ function LangyPanel({
             <IsolatedErrorBoundary scope="Langy hit a snag" resetKeys={[activeConversationId]}>
               <LangyPanelHeader
                 conversationTitle={facts.title ?? opening?.title ?? null}
-                teamMarker={
-                  team.showTeamMarker ? (
-                    <LangyTeamMarker members={team.members} currentUserId={team.currentUserId} />
-                  ) : null
-                }
+                teamMarker={headerTeamMarker({ isClosed, team })}
                 workspaceChip={
                   <LangyWorkspaceChipSlot
                     projectId={projectId}
@@ -689,6 +708,13 @@ function LangyPanel({
                   onRename={navigation.rename}
                   onBack={() => setHistoryOpen(false)}
                   compact={!floating}
+                />
+              ) : isClosed ? (
+                <LangyClosedTeamChat
+                  floating={floating}
+                  onStartPrivate={() =>
+                    navigation.newChat({ visibility: LANGY_CONVERSATION_VISIBILITY.PRIVATE })
+                  }
                 />
               ) : (
                 <>

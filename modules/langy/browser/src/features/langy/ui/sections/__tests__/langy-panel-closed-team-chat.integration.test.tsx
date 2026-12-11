@@ -1,0 +1,320 @@
+/**
+ * A team conversation the reader is no longer on the team for opens closed: no messages, no
+ * composer, the Team chip without faces, and a way on to a private conversation.
+ * @vitest-environment jsdom
+ * Spec: specs/langy/team-conversation.feature (Rule: Losing team membership closes team conversations)
+ */
+import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const PROJECT_ID = "project-demo";
+const CLOSED_ID = "team-closed";
+
+if (typeof window !== "undefined" && !window.ResizeObserver) {
+  Object.defineProperty(window, "ResizeObserver", {
+    configurable: true,
+    writable: true,
+    value: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  });
+}
+
+vi.mock("@ai-sdk/react", () => ({
+  useChat: () => ({
+    messages: [],
+    sendMessage: vi.fn(),
+    stop: vi.fn(),
+    status: "ready",
+    setMessages: vi.fn(),
+    error: undefined,
+    clearError: vi.fn(),
+    regenerate: vi.fn(),
+  }),
+}));
+
+vi.mock("@langwatch/browser-host/drawer", () => ({
+  useDrawer: () => ({
+    currentDrawer: undefined,
+    openDrawer: vi.fn(),
+    closeDrawer: vi.fn(),
+    goBack: vi.fn(),
+  }),
+}));
+
+vi.mock("../../elements/langy-model-pill.tsx", () => ({
+  LangyModelPill: () => <div data-testid="model-pill" />,
+}));
+
+vi.mock("@langwatch/feature-flag-client", () => ({
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
+
+type Access = "open" | "closed";
+
+interface ListRow {
+  id: string;
+  title: string;
+  visibility: "team" | "private";
+  access: Access;
+  isShared: boolean;
+  isOwn: boolean;
+  messageCount: number;
+  lastActivityAtMs: number;
+}
+
+const row = (
+  id: string,
+  visibility: ListRow["visibility"],
+  access: Access,
+  title = `Chat ${id}`,
+): ListRow => ({
+  id,
+  title,
+  visibility,
+  access,
+  isShared: false,
+  isOwn: true,
+  messageCount: access === "closed" ? 0 : 2,
+  lastActivityAtMs: 1_000,
+});
+
+/** What the list and the detail read answer, and every conversation the messages read was armed for. */
+const fixture: {
+  current: {
+    conversations: ListRow[];
+    detailAccess: Record<string, Access>;
+    messagesAskedFor: string[];
+  };
+} = { current: { conversations: [], detailAccess: {}, messagesAskedFor: [] } };
+
+vi.mock("../../../../../behavior/langy-api.ts", async () => {
+  const { createTrpcUtils, idleQuery, modelProviderRouter, withFallback } =
+    await import("../../../__tests__/support/langy-api-mock.ts");
+
+  const trpcUtils = createTrpcUtils();
+
+  const explicitApi: Record<string, unknown> = {
+    langy: withFallback({
+      list: {
+        useInfiniteQuery: () => ({
+          ...idleQuery(),
+          data: { pages: [{ items: fixture.current.conversations, nextCursor: null }] },
+          fetchNextPage: () => Promise.resolve(),
+          hasNextPage: false,
+          isFetchingNextPage: false,
+        }),
+      },
+      detail: {
+        useQuery: (
+          { conversationId }: { conversationId: string },
+          { enabled }: { enabled: boolean },
+        ) => {
+          const access = enabled ? fixture.current.detailAccess[conversationId] : undefined;
+          const listed = fixture.current.conversations.find(({ id }) => id === conversationId);
+          return access && listed
+            ? { ...idleQuery(), data: { ...listed, access, status: "idle" }, isSuccess: true }
+            : idleQuery();
+        },
+      },
+      teamAccess: {
+        useQuery: () => ({ data: { canTeam: false, members: [] }, isSuccess: true }),
+      },
+      modelsAllowed: {
+        useQuery: () => ({ data: { modelsAllowed: null }, isLoading: false, isError: false }),
+      },
+      messages: {
+        useQuery: (
+          { conversationId }: { conversationId: string },
+          { enabled }: { enabled: boolean },
+        ) => {
+          if (enabled) fixture.current.messagesAskedFor.push(conversationId);
+          return { data: undefined, isLoading: false, isFetching: false, isError: false };
+        },
+      },
+      onConversationUpdate: { useSubscription: () => undefined },
+    }),
+    useUtils: () => trpcUtils,
+    useContext: () => trpcUtils,
+    modelProvider: modelProviderRouter(),
+  };
+
+  return { api: withFallback(explicitApi) };
+});
+
+import { useLangyStore } from "../../../../../behavior/langy.store.ts";
+import {
+  LangyHostApi,
+  LangyHostProvider,
+  type LangyRouteReading,
+} from "../../../../../model/langy-host.ts";
+import { LangyProvider } from "../../../../tools/ui/sections/langy-page-context.tsx";
+import { LangySidecar } from "../langy-panel.tsx";
+
+class FakeLangyHost extends LangyHostApi {
+  project() {
+    return { id: PROJECT_ID, slug: "demo", name: "demo" };
+  }
+  organization() {
+    return { id: "org-1" };
+  }
+  team() {
+    return { id: "team-1", isPersonal: false, members: [{ userId: "user-1" }] };
+  }
+  organizationRole() {
+    return "MEMBER";
+  }
+  currentUser() {
+    return { id: "user-1", email: "dan@example.com" };
+  }
+  hasOrganizationPermission() {
+    return false;
+  }
+  hasPermission() {
+    return true;
+  }
+  isLoading() {
+    return false;
+  }
+  isDemoProject() {
+    return false;
+  }
+  route(): LangyRouteReading {
+    return { params: {}, query: {}, pathname: "/demo/traces" };
+  }
+  setQuery() {}
+  navigate() {}
+  planManagementUrl() {
+    return undefined;
+  }
+  succeeded() {}
+  failed() {}
+}
+
+const Wrapper = ({ children }: { children: ReactNode }) => (
+  <DesignSystemProvider forcedTheme="light">
+    <LangyHostProvider value={new FakeLangyHost()}>
+      <LangyProvider>{children}</LangyProvider>
+    </LangyHostProvider>
+  </DesignSystemProvider>
+);
+
+function renderPanel() {
+  return render(<LangySidecar />, { wrapper: Wrapper });
+}
+
+/** A former team member opening Langy on the team conversation they had open, as on a reload. */
+function openOn(conversationId: string) {
+  useLangyStore.setState({
+    isOpen: true,
+    panelMode: "floating",
+    activeConversationId: conversationId,
+    activeConversationScope: { userId: null, organizationId: null, projectId: PROJECT_ID },
+    scopeAnnounced: false,
+    historyLoadConversationId: null,
+    awaitingOpeningChoice: false,
+    draftVisibility: null,
+    unconfirmedConversations: {},
+  });
+}
+
+const closedNotice = () =>
+  screen.queryByRole("heading", { name: "This team conversation is closed" });
+const startPrivate = () => screen.findByRole("button", { name: "Start a private conversation" });
+
+beforeEach(() => {
+  fixture.current = { conversations: [], detailAccess: {}, messagesAskedFor: [] };
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("given a former team member who wrote in a team conversation", () => {
+  beforeEach(() => {
+    fixture.current.conversations = [
+      row(CLOSED_ID, "team", "closed", "Why refunds escalate"),
+      row("private-1", "private", "open"),
+    ];
+    fixture.current.detailAccess = { [CLOSED_ID]: "closed" };
+    openOn(CLOSED_ID);
+  });
+
+  describe("when they open Langy on that conversation", () => {
+    /** @scenario "A team conversation shows as closed to someone who lost access" */
+    it("shows it as closed, says why, and never asks for its messages", async () => {
+      renderPanel();
+
+      expect(await startPrivate()).toBeInTheDocument();
+      expect(closedNotice()).toBeInTheDocument();
+      expect(
+        screen.getByText("You're no longer on this project's team, so its messages are hidden."),
+      ).toBeInTheDocument();
+      expect(fixture.current.messagesAskedFor).not.toContain(CLOSED_ID);
+    });
+
+    /** @scenario "A team conversation shows as closed to someone who lost access" */
+    it("offers no composer, keeps its title, and wears the Team chip with no faces or members list", async () => {
+      renderPanel();
+
+      await startPrivate();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.getByTitle("Why refunds escalate")).toBeInTheDocument();
+      expect(screen.getByText("Team")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Team/ })).toBeNull();
+    });
+
+    /** @scenario "A team conversation shows as closed to someone who lost access" */
+    it("starts a private conversation from its offer", async () => {
+      const user = userEvent.setup();
+      renderPanel();
+
+      await user.click(await startPrivate());
+
+      expect(useLangyStore.getState().activeConversationId).toBeNull();
+      expect(useLangyStore.getState().draftVisibility).toBe("private");
+      await waitFor(() => expect(closedNotice()).toBeNull());
+      expect(await screen.findByRole("textbox")).toBeInTheDocument();
+      expect(screen.queryByText("Team")).toBeNull();
+    });
+  });
+});
+
+describe("given a team conversation whose list row is still open", () => {
+  beforeEach(() => {
+    fixture.current.conversations = [row(CLOSED_ID, "team", "open", "Why refunds escalate")];
+    openOn(CLOSED_ID);
+  });
+
+  describe("when its detail read answers closed, as after access is lost while it is open", () => {
+    beforeEach(() => {
+      fixture.current.detailAccess = { [CLOSED_ID]: "closed" };
+    });
+
+    it("switches the body to closed", async () => {
+      renderPanel();
+
+      expect(await startPrivate()).toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).toBeNull();
+    });
+  });
+
+  describe("when its detail read answers open", () => {
+    beforeEach(() => {
+      fixture.current.detailAccess = { [CLOSED_ID]: "open" };
+    });
+
+    it("shows the conversation as before and reads its messages", async () => {
+      renderPanel();
+
+      expect(await screen.findByRole("textbox")).toBeInTheDocument();
+      expect(closedNotice()).toBeNull();
+      expect(fixture.current.messagesAskedFor).toContain(CLOSED_ID);
+    });
+  });
+});

@@ -206,7 +206,7 @@ Feature: Team and private Langy conversations
 
     # Open question (ADR-232 q5): a private answer built from a team lookup after membership ends
 
-    @integration @unimplemented
+    @integration
     Scenario: A team conversation shows as closed to someone who lost access
       Given a team member who wrote in a team conversation
       When an administrator makes them a lite member
@@ -369,7 +369,7 @@ Feature: Team and private Langy conversations
 
   Rule: Personal and coding-agent projects stay private
 
-    @integration @unimplemented
+    @integration
     Scenario: Langy in a personal project opens a private conversation
       Given a person in their personal project, where coding agents live
       When they open Langy
@@ -381,11 +381,18 @@ Feature: Team and private Langy conversations
       When they choose New chat
       Then a private conversation starts with no chooser
 
-    @integration @unimplemented
+    @integration
     Scenario: Recent chats in a personal project has no Team group
       Given a person has conversations in their personal project
       When they open Recent chats
       Then the conversations keep their date headings with no Team or Private group
+
+    @integration
+    Scenario: No team chrome shows while Langy checks whether team is on offer
+      Given a person opens Langy in their personal project
+      When Langy has not yet heard whether team conversations are on offer
+      Then the panel shows no Team marker, a plain New chat and Recent chats with no Team or Private group
+      And it still shows none once the answer says team is not on offer
 
     @unit
     Scenario: An aggregate project has no team Langy
@@ -402,7 +409,7 @@ Feature: Team and private Langy conversations
       Then they can start a private conversation
       And Langy answers with their own access
 
-    @integration @unimplemented
+    @integration
     Scenario: A lite member who never took part in a team conversation sees none
       Given a lite member of the project who never wrote in a team conversation
       When they open Recent chats

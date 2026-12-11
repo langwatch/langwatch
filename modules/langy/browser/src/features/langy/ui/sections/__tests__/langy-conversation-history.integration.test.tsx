@@ -221,6 +221,10 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
       teamAccess: {
         useQuery: () => ({ data: teamAccessRef.current, isSuccess: true, isError: false }),
       },
+      // Unanswered: the list rows alone say whether a chat is closed.
+      detail: {
+        useQuery: () => ({ data: undefined, isSuccess: false, isError: false }),
+      },
       messages: {
         useQuery: (
           input: { projectId: string; conversationId: string },

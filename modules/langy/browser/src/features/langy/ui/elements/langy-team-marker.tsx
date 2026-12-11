@@ -40,19 +40,7 @@ export function LangyTeamMarker({
           flexShrink={0}
           aria-label="Team: see who is in this chat"
         >
-          <HStack
-            gap="1"
-            height="5"
-            paddingX="7px"
-            borderRadius="full"
-            background="bg.muted"
-            color="fg"
-            textStyle="xs"
-            fontWeight="medium"
-          >
-            <Users size={12} aria-hidden />
-            Team
-          </HStack>
+          <LangyTeamChip />
           {faces.length > 0 ? (
             <HStack gap="0" aria-hidden>
               {faces.map((member, index) => (
@@ -118,6 +106,29 @@ export function LangyTeamMarker({
         </VStack>
       </Popover.Content>
     </Popover.Root>
+  );
+}
+
+/**
+ * The "Team" chip on its own. A closed team chat wears just this: no faces and no members list,
+ * since the reader is no longer on the team.
+ */
+export function LangyTeamChip() {
+  return (
+    <HStack
+      gap="1"
+      height="5"
+      paddingX="7px"
+      borderRadius="full"
+      background="bg.muted"
+      color="fg"
+      textStyle="xs"
+      fontWeight="medium"
+      flexShrink={0}
+    >
+      <Users size={12} aria-hidden />
+      Team
+    </HStack>
   );
 }
 
