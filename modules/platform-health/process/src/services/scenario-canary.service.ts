@@ -61,14 +61,17 @@ export class ScenarioCanaryService {
 
   private constructor(
     private readonly peers: ScenarioCanaryPeers,
+    private readonly model: string,
     private readonly clock: CanaryClock,
   ) {}
 
+  /** `model` is the deployment's health probe model: simulator and judge both run on it. */
   static create(options: {
     peers: ScenarioCanaryPeers;
+    model: string;
     clock?: CanaryClock;
   }): ScenarioCanaryService {
-    return new ScenarioCanaryService(options.peers, options.clock ?? REAL_CLOCK);
+    return new ScenarioCanaryService(options.peers, options.model, options.clock ?? REAL_CLOCK);
   }
 
   /** `actor` is the probe's own key: the run starts as it, and nobody when it names no person. */
@@ -199,6 +202,7 @@ export class ScenarioCanaryService {
       target: { type: target.type, referenceId: target.referenceId },
       note: "scenario canary health check",
       actor,
+      models: { simulatorModel: this.model, judgeModel: this.model },
     });
     return scenarioRunId;
   }

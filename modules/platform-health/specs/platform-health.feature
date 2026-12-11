@@ -254,3 +254,33 @@ Feature: One platform health answer for an external monitor
       Given a Langy check timed out
       When the same caller checks again inside one budget
       Then it is busy, and once the budget has passed a check runs again
+
+  Rule: The Langy and scenario canaries run on one model the deployment configures, never a stored one
+
+    A canary that runs on a model stored in data breaks the day the provider
+    retires that model, though nothing on the platform broke. Both canaries
+    therefore name their model themselves, from PLATFORM_HEALTH_PROBE_MODEL.
+
+    @unit
+    Scenario: With no health probe model configured the canaries run on openai/gpt-6-luna
+      Given a deployment that sets PLATFORM_HEALTH_PROBE_MODEL to nothing or leaves it blank
+      When platform health reads its settings
+      Then the health probe model is "openai/gpt-6-luna"
+
+    @unit
+    Scenario: A configured health probe model is the one the canaries run on
+      Given a deployment that sets PLATFORM_HEALTH_PROBE_MODEL to "anthropic/claude-haiku-4-5"
+      When platform health reads its settings
+      Then the health probe model is "anthropic/claude-haiku-4-5"
+
+    @unit
+    Scenario: The Langy canary runs its turn on the health probe model
+      Given the deployment's health probe model
+      When the Langy canary sends its greeting
+      Then the turn runs on that model, whatever model the project has stored for Langy
+
+    @unit
+    Scenario: The scenario canary runs on the health probe model
+      Given the deployment's health probe model
+      When the scenario canary launches its run
+      Then the run's simulator and judge both run on that model, whatever the scenario or project stores

@@ -13,6 +13,7 @@ import { LangyCanaryService } from "../langy-canary.service.ts";
 class FakeHandledError extends HandledError {}
 
 const KEY: LangyKeyCaller = { actor: { type: "user", id: "owner-1" }, projectId: "project-1" };
+const PROBE_MODEL = "anthropic/claude-haiku-4-5";
 const SETTLED: LangyTurnSettlementWait = {
   kind: "settled",
   settlement: {
@@ -57,6 +58,7 @@ function canary(options: {
   });
   const service = LangyCanaryService.create({
     langy,
+    model: PROBE_MODEL,
     clock: { now: options.now ?? (() => Date.now()), budgetMs: options.budgetMs ?? 1_000 },
   });
   return { service, startConversationTurn };
@@ -85,6 +87,17 @@ describe("LangyCanaryService", () => {
     expect(a?.session.user.id).toBe("user-of-project-1");
     expect(a?.messages).toEqual([{ role: "user", parts: [{ type: "text", text: "Hi Langy." }] }]);
     expect(a?.idempotencyKey).not.toBe(b?.idempotencyKey);
+  });
+
+  /** @scenario "The Langy canary runs its turn on the health probe model" */
+  it("starts every turn on the health probe model, never the project's stored one", async () => {
+    const { service, startConversationTurn } = canary({});
+
+    await service.probe(KEY);
+
+    expect(startConversationTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ modelOverride: PROBE_MODEL }),
+    );
   });
 
   /** @scenario "The Langy canary answers a dark surface with a plain 404 and starts no turn" */

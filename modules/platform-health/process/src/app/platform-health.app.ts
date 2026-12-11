@@ -90,6 +90,7 @@ export class PlatformHealthModule implements PlatformHealthApiContract {
 
   static async create({
     dependencies,
+    config,
     channels,
     secrets,
     legacyKeyLogger,
@@ -155,9 +156,13 @@ export class PlatformHealthModule implements PlatformHealthApiContract {
         },
         scenarioCanary: ScenarioCanaryService.create({
           peers: { scenarios: dependencies.scenarios, suites: dependencies.suites },
+          model: config.probeModel,
         }),
       }),
-      langyCanary: LangyCanaryService.create({ langy: dependencies.langy }),
+      langyCanary: LangyCanaryService.create({
+        langy: dependencies.langy,
+        model: config.probeModel,
+      }),
     });
   }
 

@@ -257,9 +257,15 @@ export interface ScenarioUsageCount {
   readonly runs: number;
 }
 
+/**
+ * Models an in-process caller pins for one run. They count as the plan's picks: they beat the
+ * scenario's and the project's, and the queued run records them. No wire input carries them.
+ */
+export type ScenarioLaunchModels = Readonly<{ simulatorModel: string; judgeModel: string }>;
+
 /** One run of one scenario, as the tRPC `run` input names it, started by `actor` (none: nobody). */
 export type ScenarioLaunchRunInput = z.infer<typeof scenarioTrpcRunSchema> &
-  Readonly<{ actor: RunActor | undefined }>;
+  Readonly<{ actor: RunActor | undefined; models?: ScenarioLaunchModels | undefined }>;
 
 /** The scenario application: what every scenario door calls, and what peer
  * features such as Suite reach it by. */
