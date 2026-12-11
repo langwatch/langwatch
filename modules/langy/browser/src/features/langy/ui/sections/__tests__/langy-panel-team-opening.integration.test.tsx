@@ -258,7 +258,7 @@ describe("given a team member opens Langy in a project", () => {
       expect(within(marker).getByText("+1")).toBeInTheDocument();
     });
 
-    /** @scenario "The Team marker lists who is in the conversation" */
+    /** @scenario "The Team marker lists the project's team members" */
     it("lists every team member, the reader marked as them, and Langy", async () => {
       renderPanel();
 

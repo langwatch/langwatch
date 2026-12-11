@@ -57,7 +57,7 @@ Feature: Team and private Langy conversations
       And its header says Team and shows the faces of the team members
 
     @integration
-    Scenario: The Team marker lists who is in the conversation
+    Scenario: The Team marker lists the project's team members
       Given a team member has a team conversation open
       When they choose the Team marker
       Then they see every team member of the project

@@ -13,7 +13,7 @@ const UNNAMED = "Team member";
 /**
  * The header's Team marker: a "Team" chip and the team's faces, opening the list of the project's
  * team members and Langy. The word and the icon say team, never colour alone.
- * Spec: specs/langy/team-conversation.feature (The Team marker lists who is in the conversation)
+ * Spec: specs/langy/team-conversation.feature (The Team marker lists the project's team members)
  */
 export function LangyTeamMarker({
   members,
