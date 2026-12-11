@@ -195,7 +195,7 @@ Messages:
 - `bannedModelName`
   - what: This literal names the retired or overpriced model `{{name}}`.
   - fix: Use `gpt-6-luna` instead. Read the `testing` skill.
-  - why: One cheap, current model across the suite keeps it affordable, and makes a provider retirement a one-line change.
+  - why: One cheap, current model across the suite keeps it affordable.
 
 ## `langwatch/banned-verb-prefix`
 
