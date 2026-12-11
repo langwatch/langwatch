@@ -557,6 +557,30 @@ describe("Workbench results filter", () => {
       expect(shownRowIndices()).toEqual([7]);
     });
 
+    /** @scenario "The menu counts match the held rows during a run" */
+    it("counts the held rows in the menu and shows rerun failed disabled", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      const base = useEvaluationsV3Store.getState().results;
+
+      act(() =>
+        useEvaluationsV3Store.setState({
+          results: {
+            ...base,
+            executingCells: new Set(["3:target-a", "7:target-a"]),
+            evaluatorResults: { ...base.evaluatorResults, "target-a": {} },
+          },
+        }),
+      );
+      await openControl(user);
+
+      expect(await screen.findByTestId("results-view-status-failed")).toHaveTextContent(
+        `(${FAILED_ON_A.length})`,
+      );
+      expect(screen.getByTestId("results-view-rerun-failed")).toHaveAttribute("data-disabled");
+    });
+
     /** @scenario "A view turned on mid-run orders rows from the results at that moment" */
     it("holds the live results of the moment the filter was chosen, not the pre-run ones", async () => {
       const user = userEvent.setup();

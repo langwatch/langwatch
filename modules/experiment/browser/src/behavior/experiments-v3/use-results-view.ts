@@ -48,8 +48,11 @@ export type ResultsViewApi = {
   evaluators: EvaluatorConfig[];
   /** Dataset indices to render, in display order. */
   visibleRows: number[];
-  /** The shown rows that exist in the dataset, without the empty trailing one. */
-  selectableRows: number[];
+  /** How many shown rows are ticked, for the header checkboxes. */
+  selectionState: (args: { selectedRows: Set<number> }) => {
+    all: boolean;
+    some: boolean;
+  };
   /** Rows by verdict within the view's target only, for the Show group. */
   showCounts: { all: number; failed: number; passed: number };
   /** Rows by verdict within the view's target and evaluator scope. */
@@ -134,19 +137,32 @@ const useMenuSummary = ({
   return { summary, setMenuOpen };
 };
 
-const viewForDataset = ({
-  stored,
-  activeDatasetId,
-  targets,
-  evaluators,
+const rerunScope = ({
+  targetId,
+  rowIndices,
 }: {
-  stored: { datasetId: string; view: ResultsView };
-  activeDatasetId: string;
-  targets: TargetConfig[];
-  evaluators: EvaluatorConfig[];
-}): ResultsView => {
-  if (stored.datasetId !== activeDatasetId) return DEFAULT_RESULTS_VIEW;
-  return normaliseResultsView({ view: stored.view, targets, evaluators });
+  targetId?: string;
+  rowIndices: number[];
+}): ExecutionScope =>
+  targetId === undefined
+    ? { type: "rows", rowIndices }
+    : { type: "target-rows", targetIds: [targetId], rowIndices };
+
+/** Without a view every real row counts; with one, only the rows showing. */
+const selectionOf = ({
+  selectedRows,
+  shownRows,
+  rowCount,
+}: {
+  selectedRows: Set<number>;
+  shownRows: number[] | undefined;
+  rowCount: number;
+}): { all: boolean; some: boolean } => {
+  const total = shownRows ? shownRows.length : rowCount;
+  const selected = shownRows
+    ? shownRows.filter((row) => selectedRows.has(row)).length
+    : selectedRows.size;
+  return { all: total > 0 && selected === total, some: selected > 0 && selected < total };
 };
 
 export const useResultsView = ({
@@ -174,8 +190,8 @@ export const useResultsView = ({
     setStored({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
   }
   const view = useMemo(
-    () => viewForDataset({ stored, activeDatasetId, targets, evaluators }),
-    [stored, activeDatasetId, targets, evaluators],
+    () => normaliseResultsView({ view: stored.view, targets, evaluators }),
+    [stored, targets, evaluators],
   );
   const setView = useCallback(
     (next: ResultsView) => setStored({ datasetId: activeDatasetId, view: next }),
@@ -185,6 +201,7 @@ export const useResultsView = ({
 
   const isActive = isResultsViewActive(view);
   const isRunning = (results.executingCells?.size ?? 0) > 0;
+  const holdsRows = isRunning && isActive;
   const hasResults = useMemo(
     () => hasRunResults({ results }) || isRunning || isExecutionRunning,
     [results, isRunning, isExecutionRunning],
@@ -192,7 +209,7 @@ export const useResultsView = ({
 
   const orderResults = useRunStartResults({
     results,
-    freezes: isRunning && isActive,
+    freezes: holdsRows,
   });
   const allRows = useMemo(
     () => Array.from({ length: displayRowCount }, (_, i) => i),
@@ -223,7 +240,7 @@ export const useResultsView = ({
   const { summary, setMenuOpen } = useMenuSummary({
     targets,
     evaluators,
-    results: settledResults,
+    results: holdsRows ? orderResults : settledResults,
     rowCount,
     targetId: view.targetId,
     evaluatorId: view.evaluatorId,
@@ -235,28 +252,25 @@ export const useResultsView = ({
       const rowIndices = failedRowIndices({
         targets,
         evaluators,
-        results: settledResults,
+        results,
         rowCount,
         targetId,
         evaluatorId,
       });
       if (rowIndices.length === 0) return;
-      void execute(
-        targetId === undefined
-          ? { type: "rows", rowIndices }
-          : { type: "target-rows", targetIds: [targetId], rowIndices },
-      );
+      void execute(rerunScope({ targetId, rowIndices }));
     },
-    [execute, targets, evaluators, settledResults, rowCount],
+    [execute, targets, evaluators, results, rowCount],
   );
 
-  const selectableRows = useMemo(
-    () => visibleRows.filter((row) => row < rowCount),
-    [visibleRows, rowCount],
-  );
   const selectVisibleRows = useCallback(() => {
-    selectOnlyRows({ rowIndices: selectableRows });
-  }, [selectableRows]);
+    selectOnlyRows({ rowIndices: visibleRows });
+  }, [visibleRows]);
+  const selectionState = useCallback(
+    ({ selectedRows }: { selectedRows: Set<number> }) =>
+      selectionOf({ selectedRows, shownRows: isActive ? visibleRows : undefined, rowCount }),
+    [isActive, visibleRows, rowCount],
+  );
 
   return useMemo(
     () => ({
@@ -270,7 +284,7 @@ export const useResultsView = ({
       targets,
       evaluators,
       visibleRows,
-      selectableRows,
+      selectionState,
       showCounts,
       keyboardRowOrder: isActive ? visibleRows : undefined,
       counts,
@@ -293,7 +307,7 @@ export const useResultsView = ({
       targets,
       evaluators,
       visibleRows,
-      selectableRows,
+      selectionState,
       showCounts,
       counts,
       failedByTarget,

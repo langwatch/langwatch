@@ -223,6 +223,12 @@ Feature: Workbench results filter, sort and rerun failed
     Then the shown rows do not change until the run ends
 
   @integration
+  Scenario: The menu counts match the held rows during a run
+    Given a failed filter is active and a run has cleared the failed rows
+    When I open the menu
+    Then the failed count matches the shown rows and rerun failed is disabled
+
+  @integration
   Scenario: A view turned on mid-run orders rows from the results at that moment
     Given a run is going and row 7 still fails while row 3 is rerunning
     When I choose the failed filter

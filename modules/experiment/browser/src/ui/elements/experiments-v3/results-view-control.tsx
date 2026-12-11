@@ -274,7 +274,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               />
             ))}
           </Menu.ItemGroup>
-          {api.targets.length > 1 && (
+          {gradableTargets({ targets: api.targets }).length > 1 && (
             <Menu.ItemGroup title="Target">
               <MenuLine
                 value="target-any"
@@ -326,7 +326,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               ),
             )}
           </Menu.ItemGroup>
-          {counts.failed > 0 && (
+          {(counts.failed > 0 || isRunning) && (
             <>
               <Menu.Separator />
               <MenuLine

@@ -93,15 +93,6 @@ const shownRowsOf = ({
   coreRows: Row<TableRowData>[];
 }): Row<TableRowData>[] => (isActive ? order.flatMap((index) => coreRows[index] ?? []) : coreRows);
 
-/** How many rows "select all" covers: the real rows shown, or every row without a view. */
-const selectableRowCount = ({
-  resultsView,
-  rowCount,
-}: {
-  resultsView: ResultsViewApi;
-  rowCount: number;
-}): number => (resultsView.isActive ? resultsView.selectableRows.length : rowCount);
-
 /** The element's rendered height, kept current as it resizes. */
 const useMeasuredHeight = ({
   ref,
@@ -494,9 +485,7 @@ export function EvaluationsV3Table({
   });
 
   // With a view on, "all" means every shown row; selection is pruned to them when the view changes.
-  const selectableCount = selectableRowCount({ resultsView, rowCount });
-  const allSelected = selectedRows.size === selectableCount && selectableCount > 0;
-  const someSelected = selectedRows.size > 0 && selectedRows.size < selectableCount;
+  const { all: allSelected, some: someSelected } = resultsView.selectionState({ selectedRows });
 
   // Get columns from active dataset, filtering out hidden columns
   const allDatasetColumns = useMemo(() => activeDataset?.columns ?? [], [activeDataset?.columns]);

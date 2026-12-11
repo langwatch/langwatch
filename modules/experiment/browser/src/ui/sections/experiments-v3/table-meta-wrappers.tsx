@@ -30,14 +30,14 @@ export const CheckboxHeaderFromMeta = ({
   if (!meta) return null;
 
   // While a filter is on, the header ticks and counts the rows showing, not the dataset.
-  const scopeRows = resultsView?.isActive ? resultsView.selectableRows : undefined;
-  const scopeCount = scopeRows ? scopeRows.length : rowCount;
-  const selectedCount = scopeRows
-    ? scopeRows.filter((row) => selectedRows.has(row)).length
-    : selectedRows.size;
-  const allSelected = scopeCount > 0 && selectedCount === scopeCount;
-  const partialSelection =
-    selectedCount > 0 && selectedCount < scopeCount ? "indeterminate" : false;
+  const selection = resultsView
+    ? resultsView.selectionState({ selectedRows })
+    : {
+        all: rowCount > 0 && selectedRows.size === rowCount,
+        some: selectedRows.size > 0 && selectedRows.size < rowCount,
+      };
+  const allSelected = selection.all;
+  const partialSelection = selection.some ? "indeterminate" : false;
 
   return (
     <Checkbox.Root
