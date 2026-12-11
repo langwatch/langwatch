@@ -285,6 +285,8 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // The docs deploy's redirect store and its job (specs/ci/docs-deploy.feature).
   "tools/docsdeploy",
   "tools/chartheap",
+  // Evaluator Lambda images start in their memory (specs/setup/langevals-lambda-memory.feature).
+  "tools/lambdaboot",
   "tools/charts3region",
   // The chart dependency build from the subchart cache (specs/ci/helm-subchart-cache.feature).
   "tools/chartdeps",
@@ -543,6 +545,9 @@ const LEGACY_INERT: string[] = [
   "specs/langy/langy-shutdown-handoff.feature",
   "specs/langy/langy-workbench-sidebar.feature",
   "specs/langy/langy-worker-isolation.feature",
+  // Team Langy (ADR-232, ADR-233, insight ADR-006): team-feed.feature ships ahead of the code,
+  // every scenario @unimplemented. Remove the entry with its first binding.
+  "specs/langy/team-feed.feature",
   "specs/licensing/dual-pricing-model.feature",
   "specs/licensing/enforcement-hono-api.feature",
   "specs/licensing/license-lifecycle-e2e.feature",

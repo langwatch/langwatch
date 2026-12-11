@@ -1,23 +1,23 @@
 ---
 title: "Test an Agent with Code and the Platform"
 sidebarTitle: With code and the platform
-keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, run.fixtures, fixtures, $ref, test suite, CI, refund
-description: Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their fixtures and the suite in the platform.
+keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, test data, params, json, test suite, CI, refund
+description: Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their test data and the suite in the platform.
 ---
 
 This cookbook splits the work the way many teams do. Engineers own the agent and the code that makes data: the agent connects to LangWatch from their process, and its setup and teardown hooks create and delete records through the app's own API.
 
-Product owns the scenarios: the situation, the criteria, the fixtures and the test suite live in the platform, where anyone on the project can read and run them. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the hybrid path.
+Product owns the scenarios: the situation, the criteria, the test data and the test suite live in the platform, where anyone on the project can read and run them. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the hybrid path.
 
 The running example is the same: Anna, a gold customer with a delivered order of 49.90, asks a refund-support agent for her money back.
 
 ## Before you start
 
 <Note>
-  `run.fixtures` needs the `langwatch` SDK 2.6.0 or later (TypeScript) and 2.1.0 or later (Python). On an older SDK, setup receives no fixtures.
+  Object and list values in `params` need the `langwatch` SDK release after 3.1.0 (TypeScript) and after 2.2.0 (Python). An older TypeScript SDK drops them, so setup receives no test data. Until that release ships, these examples do not run on a published version.
 </Note>
 
-`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The fixtures module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in `FACTORIES`.
+`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
 
 Install the packages on a first run:
 
@@ -26,47 +26,25 @@ npm install "langwatch@>2.5.0"            # TypeScript, run the agent with npx t
 pip install "langwatch>2.0.1" httpx       # Python, run the agent with python agent.py
 ```
 
-## 1. Write the fixtures module
+## 1. Write the test data module
 
-Setup receives the scenario's fixtures as `run.fixtures`: one entry per entity type, each one object or a list of objects. This module creates them through your support app's API in dependency order, resolves each `{"$ref"}` to the real id, and deletes in reverse. It reads `SUPPORT_API_URL` and `SUPPORT_API_KEY` from your process's environment, never from the state.
+Setup receives the scenario's test data in `params`, as two JSON objects: `customer` and `order`. This module creates the customer through your support app's API, then the order for that customer, fills in its own defaults for the fields the scenario leaves out, and deletes in reverse. It reads `SUPPORT_API_URL` and `SUPPORT_API_KEY` from your process's environment, never from the state.
 
-Every customer also gets an `externalRef` with the run id, a field the fixtures never set, so leftovers from a run can be found even when the fixture names the customer.
+The customer also gets an `externalRef` with the run id, a field the test data never sets, so leftovers from a run can be found even when the test data names the customer.
 
 <CodeGroup>
 
-```typescript fixtures.ts
+
+```typescript test-data.ts
 type Entity = Record<string, unknown>;
-export type Fixtures = Record<string, Entity | Entity[]>;
 
 const headers = {
   Authorization: `Bearer ${process.env.SUPPORT_API_KEY}`,
   "Content-Type": "application/json",
 };
 
-// One factory per entity type, in dependency order: its endpoint and the defaults.
-const FACTORIES: Record<string, { path: string; defaults: Entity }> = {
-  customers: { path: "/customers", defaults: { name: "Test Customer", plan: "pro", loyaltyTier: "standard" } },
-  orders: { path: "/orders", defaults: { status: "delivered", total: 49.9 } },
-};
-const REF_PATH = /^(\w+)(?:\[(\d+)\])?\.(\w+)$/;
-
-const asList = (fixture: Entity | Entity[] | undefined): Entity[] =>
-  fixture === undefined ? [] : Array.isArray(fixture) ? fixture : [fixture];
-
-/** Replaces every {"$ref": "entity[index].field"} with that field of an entity created earlier. */
-function resolve(value: unknown, created: Fixtures): unknown {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    const ref = (value as { $ref?: unknown }).$ref;
-    if (typeof ref === "string" && Object.keys(value).length === 1) {
-      const [, entity, index, field] = REF_PATH.exec(ref) ?? [];
-      const target = created[entity!];
-      const item = Array.isArray(target) ? target[Number(index)] : target;
-      return item![field!];
-    }
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, resolve(item, created)]));
-  }
-  return Array.isArray(value) ? value.map((item) => resolve(item, created)) : value;
-}
+const CUSTOMER_DEFAULTS: Entity = { name: "Test Customer", plan: "pro", loyaltyTier: "standard" };
+const ORDER_DEFAULTS: Entity = { status: "delivered", total: 49.9 };
 
 async function request(method: "POST" | "DELETE", path: string, body?: Entity): Promise<Entity> {
   const response = await fetch(process.env.SUPPORT_API_URL + path, {
@@ -79,57 +57,49 @@ async function request(method: "POST" | "DELETE", path: string, body?: Entity): 
   return method === "POST" ? ((await response.json()) as Entity) : {};
 }
 
-/** Creates every entity in order and returns the fixtures with defaults and real ids filled in. */
-export async function createFixtures({ fixtures, runId }: { fixtures: Fixtures; runId: string }) {
-  const created: Fixtures = {};
+/** Creates the customer, then its order, and returns both with defaults and real ids filled in. */
+export async function createTestData({
+  customer,
+  order,
+  runId,
+}: {
+  customer: unknown;
+  order: unknown;
+  runId: string;
+}) {
+  // externalRef: a field the test data never sets, so leftovers from this run can be found
+  const customerBody = { ...CUSTOMER_DEFAULTS, ...(customer as Entity), externalRef: runId };
+  const createdCustomer = { ...customerBody, id: (await request("POST", "/customers", customerBody)).id };
   try {
-    for (const [entity, fixture] of Object.entries(fixtures)) {
-      const factory = FACTORIES[entity];
-      if (!factory) throw new Error(`No factory for the entity type ${entity}`);
-      // A field the fixtures never set, so leftovers from this run can be found
-      const defaults = entity === "customers" ? { ...factory.defaults, externalRef: runId } : factory.defaults;
-      const made: Entity[] = [];
-      created[entity] = Array.isArray(fixture) ? made : {};
-      for (const item of asList(fixture)) {
-        const body = { ...defaults, ...(resolve(item, created) as Entity) };
-        const record = await request("POST", factory.path, body);
-        made.push({ ...body, id: record.id });
-        if (!Array.isArray(fixture)) created[entity] = made[0]!;
-      }
-    }
+    const orderBody = { ...ORDER_DEFAULTS, ...(order as Entity), customerId: createdCustomer.id };
+    const createdOrder = { ...orderBody, id: (await request("POST", "/orders", orderBody)).id };
+    return { customer: createdCustomer, order: createdOrder };
   } catch (error) {
-    await deleteFixtures(created).catch(() => undefined); // keep the original error
+    await deleteTestData({ customer: createdCustomer }).catch(() => undefined); // keep the original error
     throw error;
   }
-  return created;
 }
 
-/** Deletes in reverse order and returns how many of each it deleted. */
-export async function deleteFixtures(state: Record<string, unknown>) {
+/** Deletes the order, then the customer, and returns how many of each it deleted. */
+export async function deleteTestData(state: Record<string, unknown>) {
   const deleted: Record<string, number> = {};
-  for (const entity of Object.keys(FACTORIES).reverse()) {
-    for (const item of [...asList(state[entity] as Fixtures[string] | undefined)].reverse()) {
-      if (item.id == null) continue;
-      await request("DELETE", `${FACTORIES[entity]!.path}/${item.id}`);
-      deleted[entity] = (deleted[entity] ?? 0) + 1;
-    }
+  for (const [key, path] of [["order", "/orders"], ["customer", "/customers"]] as const) {
+    const id = (state[key] as Entity | undefined)?.id;
+    if (id == null) continue;
+    await request("DELETE", `${path}/${id}`);
+    deleted[`${key}s`] = 1;
   }
   return { deleted };
 }
 ```
 
-```python fixtures.py
+```python test_data.py
 import os
-import re
 
 import httpx
 
-# One factory per entity type, in dependency order: its endpoint and the defaults.
-FACTORIES = {
-    "customers": ("/customers", {"name": "Test Customer", "plan": "pro", "loyaltyTier": "standard"}),
-    "orders": ("/orders", {"status": "delivered", "total": 49.9}),
-}
-REF_PATH = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
+CUSTOMER_DEFAULTS = {"name": "Test Customer", "plan": "pro", "loyaltyTier": "standard"}
+ORDER_DEFAULTS = {"status": "delivered", "total": 49.9}
 
 
 def _client() -> httpx.AsyncClient:
@@ -140,67 +110,44 @@ def _client() -> httpx.AsyncClient:
     )
 
 
-def _as_list(fixture) -> list:
-    if fixture is None:
-        return []
-    return fixture if isinstance(fixture, list) else [fixture]
+async def _create(client: httpx.AsyncClient, path: str, body: dict) -> dict:
+    response = await client.post(path, json=body)
+    response.raise_for_status()
+    return {**body, "id": response.json()["id"]}
 
 
-def resolve(value, created):
-    """Replace every {"$ref": "entity[index].field"} with that field of an entity created earlier."""
-    if isinstance(value, dict):
-        if set(value) == {"$ref"}:
-            entity, index, field = REF_PATH.match(value["$ref"]).groups()
-            target = created[entity]
-            return (target[int(index)] if index is not None else target)[field]
-        return {key: resolve(item, created) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve(item, created) for item in value]
-    return value
-
-
-async def create_fixtures(fixtures: dict, run_id: str) -> dict:
-    """Create every entity in order and return the fixtures with defaults and real ids filled in."""
-    created: dict = {}
+async def create_test_data(customer: dict, order: dict, run_id: str) -> dict:
+    """Create the customer, then its order, and return both with defaults and real ids filled in."""
     async with _client() as client:
+        # externalRef: a field the test data never sets, so leftovers from this run can be found
+        created_customer = await _create(
+            client, "/customers", {**CUSTOMER_DEFAULTS, **customer, "externalRef": run_id}
+        )
         try:
-            for entity, fixture in fixtures.items():
-                if entity not in FACTORIES:
-                    raise ValueError(f"No factory for the entity type {entity!r}")
-                path, defaults = FACTORIES[entity]
-                if entity == "customers":
-                    # A field the fixtures never set, so leftovers from this run can be found
-                    defaults = {**defaults, "externalRef": run_id}
-                made: list = []
-                created[entity] = made if isinstance(fixture, list) else {}
-                for item in _as_list(fixture):
-                    body = {**defaults, **resolve(item, created)}
-                    response = await client.post(path, json=body)
-                    response.raise_for_status()
-                    made.append({**body, "id": response.json()["id"]})
-                    if not isinstance(fixture, list):
-                        created[entity] = made[0]
+            created_order = await _create(
+                client, "/orders", {**ORDER_DEFAULTS, **order, "customerId": created_customer["id"]}
+            )
         except Exception:
             try:
-                await delete_fixtures(created)
+                await delete_test_data({"customer": created_customer})
             except Exception:
                 pass  # keep the original error, not the cleanup's
             raise
-    return created
+    return {"customer": created_customer, "order": created_order}
 
 
-async def delete_fixtures(state: dict) -> dict:
-    """Delete in reverse order and return how many of each it deleted."""
+async def delete_test_data(state: dict) -> dict:
+    """Delete the order, then the customer, and return how many of each it deleted."""
     deleted: dict = {}
     async with _client() as client:
-        for entity in reversed(list(FACTORIES)):
-            for item in reversed(_as_list(state.get(entity))):
-                if item.get("id") is None:
-                    continue
-                response = await client.delete(f"{FACTORIES[entity][0]}/{item['id']}")
-                if response.status_code != 404:  # already gone counts as removed
-                    response.raise_for_status()
-                deleted[entity] = deleted.get(entity, 0) + 1
+        for key, path in (("order", "/orders"), ("customer", "/customers")):
+            record_id = (state.get(key) or {}).get("id")
+            if record_id is None:
+                continue
+            response = await client.delete(f"{path}/{record_id}")
+            if response.status_code != 404:  # already gone counts as removed
+                response.raise_for_status()
+            deleted[f"{key}s"] = 1
     return {"deleted": deleted}
 ```
 
@@ -210,17 +157,17 @@ async def delete_fixtures(state: dict) -> dict:
 
 This is the whole agent file. `runSupportAgent` (`run_support_agent`) stands in for your agent: it answers from the order in the state, so the file runs as it stands. Replace it with the call into your real agent, passing it the ids from the state.
 
-Setup creates `run.fixtures` and returns them with real ids as the state. The agent function does not receive `run.fixtures`, so it reads what it needs from the state. Teardown deletes in reverse; it gets `null` (`None`) when setup failed.
+Setup reads `customer` and `order` from `params`, creates them and returns them with real ids as the state. The agent function reads what it needs from the state. Teardown deletes in reverse; it gets `null` (`None`) when setup failed.
 
 <CodeGroup>
 
 ```typescript agent.ts
 import { connectAgent } from "langwatch/agent";
 
-import { createFixtures, deleteFixtures } from "./fixtures";
+import { createTestData, deleteTestData } from "./test-data";
 
 type Order = { id: string; status: string; total: number };
-type RefundState = { customers?: { id: string }[]; orders?: Order[] };
+type RefundState = { customer?: { id: string }; order?: Order };
 
 // Stands in for your agent: replace it with the call into your real support agent.
 async function runSupportAgent({ order }: { order: Order | undefined }): Promise<string> {
@@ -230,19 +177,23 @@ async function runSupportAgent({ order }: { order: Order | undefined }): Promise
 }
 
 const supportAgent = connectAgent({ name: "support-agent" }, async ({ state }) => {
-  // `state` is what setup returned: the fixtures with real ids
-  const order = (state as RefundState | null)?.orders?.at(-1);
+  // `state` is what setup returned: the records with real ids
+  const order = (state as RefundState | null)?.order;
   return await runSupportAgent({ order });
 });
 
-supportAgent.scenario.setup(async (run) => {
-  return await createFixtures({ fixtures: run.fixtures ?? {}, runId: run.scenarioRunId ?? "unknown-run" });
+supportAgent.scenario.setup(async (run, params) => {
+  return await createTestData({
+    customer: params.customer,
+    order: params.order,
+    runId: run.scenarioRunId ?? "unknown-run",
+  });
 });
 
 supportAgent.scenario.teardown(async (run, state) => {
   // null when setup failed; {} when it returned nothing
   if (!state) return;
-  return await deleteFixtures(state);
+  return await deleteTestData(state);
 });
 
 // A script with no server of its own: keep the process alive while the agent is connected.
@@ -252,7 +203,7 @@ setInterval(() => {}, 1 << 30);
 ```python agent.py
 import langwatch
 
-from fixtures import create_fixtures, delete_fixtures
+from test_data import create_test_data, delete_test_data
 
 
 def run_support_agent(order: dict | None) -> str:
@@ -266,14 +217,13 @@ def run_support_agent(order: dict | None) -> str:
 
 @langwatch.connect_agent(name="support-agent")
 async def support_agent(messages: list[dict], state: dict | None = None) -> str:
-    # `state` is what setup returned: the fixtures with real ids
-    orders = (state or {}).get("orders") or [None]
-    return run_support_agent(orders[-1])
+    # `state` is what setup returned: the records with real ids
+    return run_support_agent((state or {}).get("order"))
 
 
 @support_agent.scenario.setup
-async def setup(run: langwatch.agent.ScenarioRun) -> dict:
-    return await create_fixtures(run.fixtures, run_id=run.scenario_run_id or "unknown-run")
+async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+    return await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
 
 
 @support_agent.scenario.teardown
@@ -281,7 +231,7 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     # None when setup failed; {} when it returned nothing
     if not state:
         return None
-    return await delete_fixtures(state)
+    return await delete_test_data(state)
 
 
 langwatch.agent.serve()  # blocks until Ctrl-C
@@ -291,22 +241,22 @@ langwatch.agent.serve()  # blocks until Ctrl-C
 
 Start it with `LANGWATCH_API_KEY`, `SUPPORT_API_URL` and `SUPPORT_API_KEY` set. The agent appears on the **Agents** page as `support-agent`, marked **Online**. In a real service, put the connect call on the service's startup path instead of a script: see [Connect your agent](/agent-testing/connect-your-agent).
 
-## 3. Write the scenario, its fixtures and the suite in the platform
+## 3. Write the scenario, its test data and the suite in the platform
 
 Create the `Refunds` suite and the `refund for a delivered order` scenario, with its situation and criteria, as in [step 3 of the in-the-app cookbook](/cookbooks/scenario-testing-in-the-app#3-create-the-test-suite-and-the-scenario).
 
-Then give the scenario its fixtures: two parameters, `customers` then `orders`, with Anna and her order. Open the scenario, choose **Add parameters**, then **View as JSON**, and paste:
+Then give the scenario its test data: two parameters, `customer` and `order`, with Anna and her order. Open the scenario, choose **Add parameters**, then **View as JSON**, and paste:
 
 ```json
 {
-  "customers": [{ "name": "Anna", "loyaltyTier": "gold" }],
-  "orders": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+  "customer": { "name": "Anna", "loyaltyTier": "gold" },
+  "order": { "status": "delivered", "total": 49.9 }
 }
 ```
 
-Press **View as rows** to check them, then **Save**. LangWatch fills in no defaults: the `FACTORIES` in [step 1](#1-write-the-fixtures-module) apply their own.
+Press **View as rows** to check them, then **Save**. Each row shows its object on one line; the run drawer marks such a value **JSON**. LangWatch fills in no defaults: the module in [step 1](#1-write-the-test-data-module) applies its own.
 
-To set them from a script instead, send one call to the scenario REST API (see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)). Copy the scenario id from the address bar after `drawer.scenarioId=`, and create a key in **Settings > API Keys** (see [API keys](/platform/api-keys)). Set both as `SCENARIO_ID` and `LANGWATCH_API_KEY`, then send:
+To set them from a script instead, send one call to the scenario REST API (see [how test data is set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)). Copy the scenario id from the address bar after `drawer.scenarioId=`, and create a key in **Settings > API Keys** (see [API keys](/platform/api-keys)). Set both as `SCENARIO_ID` and `LANGWATCH_API_KEY`, then send:
 
 ```bash
 curl -X PATCH "${LANGWATCH_ENDPOINT:-https://app.langwatch.ai}/api/v1/scenarios/${SCENARIO_ID}" \
@@ -314,11 +264,8 @@ curl -X PATCH "${LANGWATCH_ENDPOINT:-https://app.langwatch.ai}/api/v1/scenarios/
   -H "Content-Type: application/json" \
   -d '{
     "parameters": [
-      { "name": "customers", "defaultValue": [{ "name": "Anna", "loyaltyTier": "gold" }] },
-      {
-        "name": "orders",
-        "defaultValue": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
-      }
+      { "name": "customer", "defaultValue": { "name": "Anna", "loyaltyTier": "gold" } },
+      { "name": "order", "defaultValue": { "status": "delivered", "total": 49.9 } }
     ]
   }'
 ```

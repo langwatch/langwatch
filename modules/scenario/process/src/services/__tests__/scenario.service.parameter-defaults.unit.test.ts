@@ -1,8 +1,9 @@
 /**
- * Saving fixture defaults through the service over the memory repository; restores, which need
- * version history, are covered against Postgres in scenario-parameter-definitions.
+ * Saving object and list defaults through the service over the memory repository; restores, which
+ * need version history, are covered against Postgres in scenario-parameter-definitions.
  * @vitest-environment node
- * @see modules/scenario/specs/scenario-run-hooks.feature (Rule: Fixture parameters)
+ * @see modules/scenario/specs/scenario-run-hooks.feature (Rule: Object and list parameter values)
+ * @see specs/scenarios/scenario-run-parameters.feature
  */
 import { MAX_RUN_PARAMETER_BYTES, type SimulationService } from "@langwatch/scenario-contract";
 import { frozenAt } from "@langwatch/test-harness";
@@ -28,7 +29,7 @@ function serviceWith(): {
   return { service, repository };
 }
 
-/** Two fixture defaults that each fit the cap alone and pass it together. */
+/** Two list defaults that each fit the cap alone and pass it together. */
 const oversizedDefaults = ["customers", "orders"].map((name) => ({
   name,
   defaultValue: [{ notes: "x".repeat(MAX_RUN_PARAMETER_BYTES / 2) }],
@@ -44,9 +45,9 @@ const base = {
   labels: [],
 };
 
-describe("ScenarioService saving fixture defaults", () => {
+describe("ScenarioService saving object and list defaults", () => {
   describe("when a scenario is created with defaults past 64 KiB together", () => {
-    /** @scenario "Fixture defaults that pass 64 KiB together are refused when the scenario is saved" */
+    /** @scenario "Defaults that pass 64 KiB together are refused when the scenario is saved" */
     it("refuses with scenario_parameter_values_too_large and stores nothing", async () => {
       const { service, repository } = serviceWith();
 
@@ -58,7 +59,7 @@ describe("ScenarioService saving fixture defaults", () => {
   });
 
   describe("when a scenario is updated with defaults past 64 KiB together", () => {
-    /** @scenario "Fixture defaults that pass 64 KiB together are refused when the scenario is saved" */
+    /** @scenario "Defaults that pass 64 KiB together are refused when the scenario is saved" */
     it("refuses with scenario_parameter_values_too_large and keeps the stored defaults", async () => {
       const { service, repository } = serviceWith();
       const { id } = await service.create({ ...base, parameters: fittingDefaults });
@@ -80,6 +81,24 @@ describe("ScenarioService saving fixture defaults", () => {
 
       await expect(repository.findById({ id, projectId })).resolves.toMatchObject({
         parameters: fittingDefaults,
+      });
+    });
+  });
+});
+
+const usersWithoutEmail = [{ name: "users", defaultValue: [{ role: "ADMIN" }] }];
+
+describe("ScenarioService saving an object default a stored fixture type would have refused", () => {
+  describe("when a scenario is created and then updated with it", () => {
+    /** @scenario "A scenario's object default is saved without reading the project's agents" */
+    it("stores it both times", async () => {
+      const { service, repository } = serviceWith();
+
+      const { id } = await service.create({ ...base, parameters: fittingDefaults });
+      await service.update({ id, projectId, parameters: usersWithoutEmail });
+
+      await expect(repository.findById({ id, projectId })).resolves.toMatchObject({
+        parameters: usersWithoutEmail,
       });
     });
   });

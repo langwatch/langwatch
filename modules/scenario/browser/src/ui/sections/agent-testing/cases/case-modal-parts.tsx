@@ -388,7 +388,7 @@ function SuiteFieldsBlock({ editor }: { editor: CaseEditorState }) {
 }
 
 /**
- * The declared parameters of the scenario: a row per scalar, a row per fixture.
+ * The declared parameters of the scenario, a row each.
  */
 function ParametersBlock({ editor, onRemove }: { editor: CaseEditorState; onRemove: () => void }) {
   const { draft, setDraft, inlineDeclarations } = editor;

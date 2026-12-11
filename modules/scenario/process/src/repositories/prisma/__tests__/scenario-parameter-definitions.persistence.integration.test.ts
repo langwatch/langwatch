@@ -85,7 +85,7 @@ let projectId = "";
 let scenarios: ScenarioService;
 
 const fittingDefaults = [{ name: "customers", defaultValue: [{ name: "Anna" }] }];
-/** Two fixture defaults that each fit the cap alone and pass it together. */
+/** Two list defaults that each fit the cap alone and pass it together. */
 const oversizedDefaults = ["customers", "orders"].map((name) => ({
   name,
   defaultValue: [{ notes: "x".repeat(MAX_RUN_PARAMETER_BYTES / 2) }],
@@ -188,13 +188,14 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
       recordRedTeamReport: async () => {},
     } satisfies SimulationService;
 
-    scenarios = ScenarioService.create({
+    const options = {
       repository: PrismaScenarioRepository.create(db, new TestSecretCipher()),
       simulations: mockSimulations,
       ids: new ScenarioIds(),
       testSuiteIds: new TestSuiteIds(),
       clock: new TestClock(),
-    });
+    };
+    scenarios = ScenarioService.create(options);
   });
 
   beforeEach(async () => {
@@ -278,7 +279,7 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
         actor: { userId: null, label: "api" },
       });
 
-    /** @scenario "Restoring a version whose fixture defaults pass 64 KiB together is refused" */
+    /** @scenario "Restoring a version whose defaults pass 64 KiB together is refused" */
     it("refuses defaults past 64 KiB together and leaves the scenario as it was", async () => {
       const { id } = await scenarioWithFirstVersion(fittingDefaults);
       await storeFirstVersionParameters({ scenarioId: id, parameters: oversizedDefaults });
@@ -293,7 +294,7 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
       });
     });
 
-    /** @scenario "Restoring a version whose fixture defaults pass 64 KiB together is refused" */
+    /** @scenario "Restoring a version whose defaults pass 64 KiB together is refused" */
     it("restores a version whose defaults fit the cap", async () => {
       const { id } = await scenarioWithFirstVersion(fittingDefaults);
 
@@ -301,6 +302,17 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
         version: 3,
         situation: "situation v1",
         parameters: fittingDefaults,
+      });
+    });
+
+    /** @scenario "A scenario's object default is saved without reading the project's agents" */
+    it("restores a users default whatever a stored fixture type would have said", async () => {
+      const usersWithoutEmail = [{ name: "users", defaultValue: [{ role: "ADMIN" }] }];
+      const { id } = await scenarioWithFirstVersion(usersWithoutEmail);
+
+      await expect(restoreFirst(scenarios, id)).resolves.toMatchObject({
+        version: 3,
+        parameters: usersWithoutEmail,
       });
     });
   });

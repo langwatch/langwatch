@@ -104,8 +104,6 @@ class CallRun(TypedDict, total=False):
     scenarioRunId: str
     scenarioName: str
     batchRunId: str
-    # Fixture parameters by name: one entity dict, or a list of them.
-    fixtures: dict[str, Any]
 
 
 class CallFrame(TypedDict):

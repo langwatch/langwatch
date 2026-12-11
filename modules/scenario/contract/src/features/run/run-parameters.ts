@@ -9,7 +9,6 @@ import { renderScenarioContent } from "../../scenario-content-template.ts";
 import {
   declaredScenarioParameters,
   findUnknownParameterKeys,
-  findUnresolvableFixtureReference,
   MAX_RUN_PARAMETER_BYTES,
   mergeRunParameters,
   partitionParameterDefinitions,
@@ -20,7 +19,6 @@ import {
 } from "../../scenario.parameters.ts";
 import type { ScenarioRunConfig } from "../../scenario.ts";
 import {
-  ScenarioParameterFixtureInvalidError,
   ScenarioParameterMissingError,
   ScenarioParameterOptionInvalidError,
   ScenarioParameterRequiredError,
@@ -174,15 +172,6 @@ function assertEverySecretHasAValue({
   });
   if (missing.length === 0) return;
   throw new ScenarioSecretParameterMissingError({ names: missing });
-}
-
-/**
- * Refuses the run when a fixture's `$ref` points at no entity before it. Read on merged values,
- * so a supplied fixture may link to one the scenario's defaults declare earlier.
- */
-function assertFixtureReferencesResolve(parameters: RunParameterValues): void {
-  const unresolvable = findUnresolvableFixtureReference(parameters);
-  if (unresolvable) throw new ScenarioParameterFixtureInvalidError(unresolvable);
 }
 
 /**
@@ -350,7 +339,6 @@ export async function resolveRunParameters({
     assertEveryRequiredHasAValue({ definitions: plain, parameters });
 
     assertValuesFitTheCap(parameters);
-    assertFixtureReferencesResolve(parameters);
 
     await assertScenarioTextRenders({
       scenario,

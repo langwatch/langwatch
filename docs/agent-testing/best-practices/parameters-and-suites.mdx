@@ -1,23 +1,23 @@
 ---
 title: "Use Parameters and Test Suites Well"
 sidebarTitle: Parameters and suites
-keywords: langwatch, agent testing, run parameters, fixtures, test suites, setId, scenario sets, best practices, world switch
-description: Use run parameters for values that change between runs of the same world, keep fixtures with their scenario, and group scenarios into test suites by what they protect.
+keywords: langwatch, agent testing, run parameters, test data, test suites, setId, scenario sets, best practices, world switch
+description: Use run parameters for values that change between runs of the same world, keep test data with its scenario, and group scenarios into test suites by what they protect.
 ---
 
-**Where we are in the story:** Anna's scenario has its criteria and its fixtures, and setup and teardown build and remove her world. Now we want more than one run of it: against two models, in two regions, and next to the other refund cases.
+**Where we are in the story:** Anna's scenario has its criteria and its test data, and setup and teardown build and remove her world. Now we want more than one run of it: against two models, in two regions, and next to the other refund cases.
 
 ## A parameter changes a value, not the world
 
 A run parameter is a value the run supplies, read by the scenario text as `{{ params.NAME }}` and by the agent under test. Use one for a value that can change while the world stays the same: the model, the region, the language of the conversation. One scenario then covers each value, and every result records which value it ran with.
 
-Do not use a parameter to switch worlds. A `has_orders=false` flag that makes setup skip Anna's order turns one scenario into two with one set of criteria, and the criteria cannot be right for both. Write Anna with no orders as its own scenario, with its own fixtures.
+Do not use a parameter to switch worlds. A `has_orders=false` flag that makes setup skip Anna's order turns one scenario into two with one set of criteria, and the criteria cannot be right for both. Write Anna with no orders as its own scenario, with its own test data.
 
-## Fixtures are parameters keyed by entity type
+## Test data is an ordinary parameter holding JSON
 
-Fixtures are run parameters too: one parameter per entity type, such as `customers` and `orders`, holding the scenario's entities as its default value. A [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data) reads them in `input["params"]`, and [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) read them in `run.fixtures` (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python). LangWatch checks every `$ref` when the run starts and refuses a broken one with `scenario_parameter_fixture_invalid`.
+Test data is a run parameter too: a parameter such as `customer` or `orders` whose default value is a JSON object or list. A [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data) reads it in `input["params"]`, and [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) read it as a parameter, like any other. LangWatch passes the JSON on as it is; only your setup gives it meaning.
 
-Set fixtures in the scenario editor with **+ Fixture**, which offers the types the project's connectors declare, or with the scenario REST API: see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
+Set it in the scenario editor by typing JSON into a parameter's value, or with the scenario REST API: see [how test data is set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 
 ## Group scenarios into suites by what they protect
 

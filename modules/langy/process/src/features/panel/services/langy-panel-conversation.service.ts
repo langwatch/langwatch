@@ -35,6 +35,7 @@ import {
   toDetailDto,
   toListItemDto,
 } from "../../../rules/langy-panel-conversation-dto.rules.ts";
+import type { LangyTeamReadGateService } from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyService } from "../../../services/langy.service.ts";
 import { LangyConversationUpdateStreamService } from "../../conversation/services/langy-conversation-update-stream.service.ts";
 import type { LangyDeleteConfirmationService } from "../../delete-confirmation/services/langy-delete-confirmation.service.ts";
@@ -56,6 +57,7 @@ export type LangyPanelConversationMembers = Readonly<{
     | "getPage"
     | "getEventsAfter"
     | "findByIdVisible"
+    | "findShownById"
     | "getById"
     | "getAllByConversation"
     | "shouldAskFeedback"
@@ -74,6 +76,8 @@ export type LangyPanelConversationMembers = Readonly<{
   rateLimits: LangyRateLimitRepository;
   presence: Pick<PresenceApi, "getTenantEmitter" | "cleanupTenantEmitter">;
   uiActions: Pick<LangyUiActionPageService, "claim" | "complete">;
+  /** Asked live for each team conversation's update (ADR-232); absent, no team row exists. */
+  teamGate?: Pick<LangyTeamReadGateService, "ask">;
 }>;
 
 /**
@@ -152,11 +156,12 @@ export class LangyPanelConversationService {
     });
   }
 
+  /** A closed team conversation answers with its title only; its messages stay refused. */
   async findVisibleConversationDetails(
     input: LangyPanelCall<typeof langyPanelConversationInputSchema>,
   ): Promise<LangyConversationDetailDto[]> {
     await this.members.access.assertPanelAccess(input);
-    const detail = await this.members.langy.findByIdVisible({
+    const detail = await this.members.langy.findShownById({
       id: input.conversationId,
       projectId: input.projectId,
       userId: input.caller.userId,
@@ -368,8 +373,11 @@ export class LangyPanelConversationService {
     await this.members.access.assertPanelAccess(input);
     const emitter = this.members.presence.getTenantEmitter(input.projectId);
     try {
-      yield* LangyConversationUpdateStreamService.create().streamVisibleFrames({
+      yield* LangyConversationUpdateStreamService.create(
+        this.members.teamGate ? { teamGate: this.members.teamGate } : {},
+      ).streamVisibleFrames({
         emitter,
+        projectId: input.projectId,
         userId: input.caller.userId,
         signal: input.signal,
       });

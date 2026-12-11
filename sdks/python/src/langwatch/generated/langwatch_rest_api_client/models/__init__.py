@@ -45,14 +45,10 @@ from .call_connected_agent_body_kind import CallConnectedAgentBodyKind
 from .call_connected_agent_body_messages_item import CallConnectedAgentBodyMessagesItem
 from .call_connected_agent_body_new_messages_item import CallConnectedAgentBodyNewMessagesItem
 from .call_connected_agent_body_params import CallConnectedAgentBodyParams
+from .call_connected_agent_body_params_additional_property_type_3_type_0 import (
+    CallConnectedAgentBodyParamsAdditionalPropertyType3Type0,
+)
 from .call_connected_agent_body_run import CallConnectedAgentBodyRun
-from .call_connected_agent_body_run_fixtures import CallConnectedAgentBodyRunFixtures
-from .call_connected_agent_body_run_fixtures_additional_property_type_0 import (
-    CallConnectedAgentBodyRunFixturesAdditionalPropertyType0,
-)
-from .call_connected_agent_body_run_fixtures_additional_property_type_1_item import (
-    CallConnectedAgentBodyRunFixturesAdditionalPropertyType1Item,
-)
 from .call_connected_agent_body_state_type_0 import CallConnectedAgentBodyStateType0
 from .call_connected_agent_response_200 import CallConnectedAgentResponse200
 from .call_connected_agent_response_200_instance import CallConnectedAgentResponse200Instance
@@ -112,6 +108,9 @@ from .create_agent_body_type_0_config_parameters_item_json_schema import (
 )
 from .create_agent_body_type_0_config_parameters_item_type import CreateAgentBodyType0ConfigParametersItemType
 from .create_agent_body_type_0_config_run_parameters_item import CreateAgentBodyType0ConfigRunParametersItem
+from .create_agent_body_type_0_config_run_parameters_item_default_value_type_1_type_0 import (
+    CreateAgentBodyType0ConfigRunParametersItemDefaultValueType1Type0,
+)
 from .create_agent_body_type_0_config_run_parameters_item_type import CreateAgentBodyType0ConfigRunParametersItemType
 from .create_agent_body_type_0_config_version_metadata import CreateAgentBodyType0ConfigVersionMetadata
 from .create_agent_body_type_1 import CreateAgentBodyType1
@@ -131,6 +130,9 @@ from .create_agent_body_type_1_config_parameters_item_type_1_type import (
     CreateAgentBodyType1ConfigParametersItemType1Type,
 )
 from .create_agent_body_type_1_config_run_parameters_item import CreateAgentBodyType1ConfigRunParametersItem
+from .create_agent_body_type_1_config_run_parameters_item_default_value_type_1_type_0 import (
+    CreateAgentBodyType1ConfigRunParametersItemDefaultValueType1Type0,
+)
 from .create_agent_body_type_1_config_run_parameters_item_type import CreateAgentBodyType1ConfigRunParametersItemType
 from .create_agent_body_type_1_config_scenario_mappings import CreateAgentBodyType1ConfigScenarioMappings
 from .create_agent_body_type_1_config_scenario_mappings_additional_property_type_0 import (
@@ -153,6 +155,9 @@ from .create_agent_body_type_2_config_parameters_item_json_schema import (
 )
 from .create_agent_body_type_2_config_parameters_item_type import CreateAgentBodyType2ConfigParametersItemType
 from .create_agent_body_type_2_config_run_parameters_item import CreateAgentBodyType2ConfigRunParametersItem
+from .create_agent_body_type_2_config_run_parameters_item_default_value_type_1_type_0 import (
+    CreateAgentBodyType2ConfigRunParametersItemDefaultValueType1Type0,
+)
 from .create_agent_body_type_2_config_run_parameters_item_type import CreateAgentBodyType2ConfigRunParametersItemType
 from .create_agent_body_type_2_config_scenario_mappings import CreateAgentBodyType2ConfigScenarioMappings
 from .create_agent_body_type_2_config_scenario_mappings_additional_property_type_0 import (
@@ -202,6 +207,9 @@ from .create_agent_body_type_3_config_parameters_item_json_schema import (
 )
 from .create_agent_body_type_3_config_parameters_item_type import CreateAgentBodyType3ConfigParametersItemType
 from .create_agent_body_type_3_config_run_parameters_item import CreateAgentBodyType3ConfigRunParametersItem
+from .create_agent_body_type_3_config_run_parameters_item_default_value_type_1_type_0 import (
+    CreateAgentBodyType3ConfigRunParametersItemDefaultValueType1Type0,
+)
 from .create_agent_body_type_3_config_run_parameters_item_type import CreateAgentBodyType3ConfigRunParametersItemType
 from .create_agent_body_type_3_config_scenario_mappings import CreateAgentBodyType3ConfigScenarioMappings
 from .create_agent_body_type_3_config_scenario_mappings_additional_property_type_0 import (
@@ -252,6 +260,9 @@ from .create_agent_response_201_labels_item import CreateAgentResponse201LabelsI
 from .create_agent_response_201_not_selectable_reason_type_0 import CreateAgentResponse201NotSelectableReasonType0
 from .create_agent_response_201_owner_type_0 import CreateAgentResponse201OwnerType0
 from .create_agent_response_201_parameters_item import CreateAgentResponse201ParametersItem
+from .create_agent_response_201_parameters_item_default_value_type_3_type_0 import (
+    CreateAgentResponse201ParametersItemDefaultValueType3Type0,
+)
 from .create_agent_response_201_parameters_item_type import CreateAgentResponse201ParametersItemType
 from .create_agent_response_201_status import CreateAgentResponse201Status
 from .create_agent_response_201_type import CreateAgentResponse201Type
@@ -835,6 +846,9 @@ from .get_agent_response_200_labels_item import GetAgentResponse200LabelsItem
 from .get_agent_response_200_not_selectable_reason_type_0 import GetAgentResponse200NotSelectableReasonType0
 from .get_agent_response_200_owner_type_0 import GetAgentResponse200OwnerType0
 from .get_agent_response_200_parameters_item import GetAgentResponse200ParametersItem
+from .get_agent_response_200_parameters_item_default_value_type_3_type_0 import (
+    GetAgentResponse200ParametersItemDefaultValueType3Type0,
+)
 from .get_agent_response_200_parameters_item_type import GetAgentResponse200ParametersItemType
 from .get_agent_response_200_status import GetAgentResponse200Status
 from .get_agent_response_200_type import GetAgentResponse200Type
@@ -2987,9 +3001,6 @@ from .get_api_scenarios_by_id_response_200_parameters_item import GetApiScenario
 from .get_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_0 import (
     GetApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0,
 )
-from .get_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_1_item import (
-    GetApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item,
-)
 from .get_api_scenarios_by_id_response_200_parameters_item_type import GetApiScenariosByIdResponse200ParametersItemType
 from .get_api_scenarios_by_id_response_404 import GetApiScenariosByIdResponse404
 from .get_api_scenarios_by_id_versions_by_version_response_200 import GetApiScenariosByIdVersionsByVersionResponse200
@@ -3005,9 +3016,6 @@ from .get_api_scenarios_by_id_versions_by_version_response_200_snapshot_paramete
 from .get_api_scenarios_by_id_versions_by_version_response_200_snapshot_parameters_item_default_value_type_1_type_0 import (
     GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type0,
 )
-from .get_api_scenarios_by_id_versions_by_version_response_200_snapshot_parameters_item_default_value_type_1_type_1_item import (
-    GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type1Item,
-)
 from .get_api_scenarios_by_id_versions_by_version_response_200_snapshot_parameters_item_type import (
     GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemType,
 )
@@ -3022,9 +3030,6 @@ from .get_api_scenarios_response_200_item_fields import GetApiScenariosResponse2
 from .get_api_scenarios_response_200_item_parameters_item import GetApiScenariosResponse200ItemParametersItem
 from .get_api_scenarios_response_200_item_parameters_item_default_value_type_1_type_0 import (
     GetApiScenariosResponse200ItemParametersItemDefaultValueType1Type0,
-)
-from .get_api_scenarios_response_200_item_parameters_item_default_value_type_1_type_1_item import (
-    GetApiScenariosResponse200ItemParametersItemDefaultValueType1Type1Item,
 )
 from .get_api_scenarios_response_200_item_parameters_item_type import GetApiScenariosResponse200ItemParametersItemType
 from .get_api_secrets_by_id_response_200 import GetApiSecretsByIdResponse200
@@ -3169,9 +3174,6 @@ from .get_api_suites_by_id_response_200_targets_item_run_parameters import (
 from .get_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_0 import (
     GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0,
 )
-from .get_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item,
-)
 from .get_api_suites_by_id_response_200_targets_item_scenario_mappings import (
     GetApiSuitesByIdResponse200TargetsItemScenarioMappings,
 )
@@ -3196,9 +3198,6 @@ from .get_api_suites_response_200_item_targets_item_run_parameters import (
 )
 from .get_api_suites_response_200_item_targets_item_run_parameters_additional_property_type_1_type_0 import (
     GetApiSuitesResponse200ItemTargetsItemRunParametersAdditionalPropertyType1Type0,
-)
-from .get_api_suites_response_200_item_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    GetApiSuitesResponse200ItemTargetsItemRunParametersAdditionalPropertyType1Type1Item,
 )
 from .get_api_suites_response_200_item_targets_item_scenario_mappings import (
     GetApiSuitesResponse200ItemTargetsItemScenarioMappings,
@@ -4328,9 +4327,6 @@ from .get_run_plan_response_200_targets_item_run_parameters import GetRunPlanRes
 from .get_run_plan_response_200_targets_item_run_parameters_additional_property_type_1_type_0 import (
     GetRunPlanResponse200TargetsItemRunParametersAdditionalPropertyType1Type0,
 )
-from .get_run_plan_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    GetRunPlanResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item,
-)
 from .get_run_plan_response_200_targets_item_scenario_mappings import GetRunPlanResponse200TargetsItemScenarioMappings
 from .get_run_plan_response_200_targets_item_scenario_mappings_additional_property_type_0 import (
     GetRunPlanResponse200TargetsItemScenarioMappingsAdditionalPropertyType0,
@@ -4439,6 +4435,9 @@ from .list_agents_response_200_data_item_not_selectable_reason_type_0 import (
 )
 from .list_agents_response_200_data_item_owner_type_0 import ListAgentsResponse200DataItemOwnerType0
 from .list_agents_response_200_data_item_parameters_item import ListAgentsResponse200DataItemParametersItem
+from .list_agents_response_200_data_item_parameters_item_default_value_type_3_type_0 import (
+    ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0,
+)
 from .list_agents_response_200_data_item_parameters_item_type import ListAgentsResponse200DataItemParametersItemType
 from .list_agents_response_200_data_item_status import ListAgentsResponse200DataItemStatus
 from .list_agents_response_200_data_item_type import ListAgentsResponse200DataItemType
@@ -4574,9 +4573,6 @@ from .list_run_plans_response_200_item_targets_item_run_parameters import (
 )
 from .list_run_plans_response_200_item_targets_item_run_parameters_additional_property_type_1_type_0 import (
     ListRunPlansResponse200ItemTargetsItemRunParametersAdditionalPropertyType1Type0,
-)
-from .list_run_plans_response_200_item_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    ListRunPlansResponse200ItemTargetsItemRunParametersAdditionalPropertyType1Type1Item,
 )
 from .list_run_plans_response_200_item_targets_item_scenario_mappings import (
     ListRunPlansResponse200ItemTargetsItemScenarioMappings,
@@ -5134,18 +5130,12 @@ from .patch_api_scenarios_by_id_body_parameters_item import PatchApiScenariosByI
 from .patch_api_scenarios_by_id_body_parameters_item_default_value_type_1_type_0 import (
     PatchApiScenariosByIdBodyParametersItemDefaultValueType1Type0,
 )
-from .patch_api_scenarios_by_id_body_parameters_item_default_value_type_1_type_1_item import (
-    PatchApiScenariosByIdBodyParametersItemDefaultValueType1Type1Item,
-)
 from .patch_api_scenarios_by_id_body_parameters_item_type import PatchApiScenariosByIdBodyParametersItemType
 from .patch_api_scenarios_by_id_response_200 import PatchApiScenariosByIdResponse200
 from .patch_api_scenarios_by_id_response_200_fields import PatchApiScenariosByIdResponse200Fields
 from .patch_api_scenarios_by_id_response_200_parameters_item import PatchApiScenariosByIdResponse200ParametersItem
 from .patch_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_0 import (
     PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0,
-)
-from .patch_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_1_item import (
-    PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item,
 )
 from .patch_api_scenarios_by_id_response_200_parameters_item_type import (
     PatchApiScenariosByIdResponse200ParametersItemType,
@@ -5160,9 +5150,6 @@ from .patch_api_suites_by_id_body_targets_item import PatchApiSuitesByIdBodyTarg
 from .patch_api_suites_by_id_body_targets_item_run_parameters import PatchApiSuitesByIdBodyTargetsItemRunParameters
 from .patch_api_suites_by_id_body_targets_item_run_parameters_additional_property_type_1_type_0 import (
     PatchApiSuitesByIdBodyTargetsItemRunParametersAdditionalPropertyType1Type0,
-)
-from .patch_api_suites_by_id_body_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    PatchApiSuitesByIdBodyTargetsItemRunParametersAdditionalPropertyType1Type1Item,
 )
 from .patch_api_suites_by_id_body_targets_item_scenario_mappings import (
     PatchApiSuitesByIdBodyTargetsItemScenarioMappings,
@@ -5186,9 +5173,6 @@ from .patch_api_suites_by_id_response_200_targets_item_run_parameters import (
 )
 from .patch_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_0 import (
     PatchApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0,
-)
-from .patch_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    PatchApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item,
 )
 from .patch_api_suites_by_id_response_200_targets_item_scenario_mappings import (
     PatchApiSuitesByIdResponse200TargetsItemScenarioMappings,
@@ -5522,17 +5506,11 @@ from .poll_connected_agent_instance_response_200_frames_item_type_0_new_messages
 from .poll_connected_agent_instance_response_200_frames_item_type_0_params import (
     PollConnectedAgentInstanceResponse200FramesItemType0Params,
 )
+from .poll_connected_agent_instance_response_200_frames_item_type_0_params_additional_property_type_3_type_0 import (
+    PollConnectedAgentInstanceResponse200FramesItemType0ParamsAdditionalPropertyType3Type0,
+)
 from .poll_connected_agent_instance_response_200_frames_item_type_0_run import (
     PollConnectedAgentInstanceResponse200FramesItemType0Run,
-)
-from .poll_connected_agent_instance_response_200_frames_item_type_0_run_fixtures import (
-    PollConnectedAgentInstanceResponse200FramesItemType0RunFixtures,
-)
-from .poll_connected_agent_instance_response_200_frames_item_type_0_run_fixtures_additional_property_type_0 import (
-    PollConnectedAgentInstanceResponse200FramesItemType0RunFixturesAdditionalPropertyType0,
-)
-from .poll_connected_agent_instance_response_200_frames_item_type_0_run_fixtures_additional_property_type_1_item import (
-    PollConnectedAgentInstanceResponse200FramesItemType0RunFixturesAdditionalPropertyType1Item,
 )
 from .poll_connected_agent_instance_response_200_frames_item_type_0_state_type_0 import (
     PollConnectedAgentInstanceResponse200FramesItemType0StateType0,
@@ -8888,9 +8866,6 @@ from .post_api_scenario_events_body_type_0_metadata_langwatch_target_parameters 
 from .post_api_scenario_events_body_type_0_metadata_langwatch_target_parameters_additional_property_type_1_type_0 import (
     PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type0,
 )
-from .post_api_scenario_events_body_type_0_metadata_langwatch_target_parameters_additional_property_type_1_type_1_item import (
-    PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type1Item,
-)
 from .post_api_scenario_events_body_type_0_metadata_langwatch_target_type import (
     PostApiScenarioEventsBodyType0MetadataLangwatchTargetType,
 )
@@ -9094,9 +9069,6 @@ from .post_api_scenarios_body_parameters_item import PostApiScenariosBodyParamet
 from .post_api_scenarios_body_parameters_item_default_value_type_1_type_0 import (
     PostApiScenariosBodyParametersItemDefaultValueType1Type0,
 )
-from .post_api_scenarios_body_parameters_item_default_value_type_1_type_1_item import (
-    PostApiScenariosBodyParametersItemDefaultValueType1Type1Item,
-)
 from .post_api_scenarios_body_parameters_item_type import PostApiScenariosBodyParametersItemType
 from .post_api_scenarios_body_red_team import PostApiScenariosBodyRedTeam
 from .post_api_scenarios_body_red_team_strategy import PostApiScenariosBodyRedTeamStrategy
@@ -9105,9 +9077,6 @@ from .post_api_scenarios_response_201_fields import PostApiScenariosResponse201F
 from .post_api_scenarios_response_201_parameters_item import PostApiScenariosResponse201ParametersItem
 from .post_api_scenarios_response_201_parameters_item_default_value_type_1_type_0 import (
     PostApiScenariosResponse201ParametersItemDefaultValueType1Type0,
-)
-from .post_api_scenarios_response_201_parameters_item_default_value_type_1_type_1_item import (
-    PostApiScenariosResponse201ParametersItemDefaultValueType1Type1Item,
 )
 from .post_api_scenarios_response_201_parameters_item_type import PostApiScenariosResponse201ParametersItemType
 from .post_api_secrets_body import PostApiSecretsBody
@@ -9122,9 +9091,6 @@ from .post_api_suites_body_targets_item import PostApiSuitesBodyTargetsItem
 from .post_api_suites_body_targets_item_run_parameters import PostApiSuitesBodyTargetsItemRunParameters
 from .post_api_suites_body_targets_item_run_parameters_additional_property_type_1_type_0 import (
     PostApiSuitesBodyTargetsItemRunParametersAdditionalPropertyType1Type0,
-)
-from .post_api_suites_body_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    PostApiSuitesBodyTargetsItemRunParametersAdditionalPropertyType1Type1Item,
 )
 from .post_api_suites_body_targets_item_scenario_mappings import PostApiSuitesBodyTargetsItemScenarioMappings
 from .post_api_suites_body_targets_item_scenario_mappings_additional_property_type_0 import (
@@ -9155,9 +9121,6 @@ from .post_api_suites_by_id_duplicate_response_201_targets_item_run_parameters i
 from .post_api_suites_by_id_duplicate_response_201_targets_item_run_parameters_additional_property_type_1_type_0 import (
     PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type0,
 )
-from .post_api_suites_by_id_duplicate_response_201_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item,
-)
 from .post_api_suites_by_id_duplicate_response_201_targets_item_scenario_mappings import (
     PostApiSuitesByIdDuplicateResponse201TargetsItemScenarioMappings,
 )
@@ -9176,16 +9139,10 @@ from .post_api_suites_by_id_run_body_parameters import PostApiSuitesByIdRunBodyP
 from .post_api_suites_by_id_run_body_parameters_additional_property_type_1_type_0 import (
     PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0,
 )
-from .post_api_suites_by_id_run_body_parameters_additional_property_type_1_type_1_item import (
-    PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type1Item,
-)
 from .post_api_suites_by_id_run_body_targets_item import PostApiSuitesByIdRunBodyTargetsItem
 from .post_api_suites_by_id_run_body_targets_item_run_parameters import PostApiSuitesByIdRunBodyTargetsItemRunParameters
 from .post_api_suites_by_id_run_body_targets_item_run_parameters_additional_property_type_1_type_0 import (
     PostApiSuitesByIdRunBodyTargetsItemRunParametersAdditionalPropertyType1Type0,
-)
-from .post_api_suites_by_id_run_body_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    PostApiSuitesByIdRunBodyTargetsItemRunParametersAdditionalPropertyType1Type1Item,
 )
 from .post_api_suites_by_id_run_body_targets_item_scenario_mappings import (
     PostApiSuitesByIdRunBodyTargetsItemScenarioMappings,
@@ -9205,9 +9162,6 @@ from .post_api_suites_by_id_run_response_200_items_item_target_run_parameters im
 )
 from .post_api_suites_by_id_run_response_200_items_item_target_run_parameters_additional_property_type_1_type_0 import (
     PostApiSuitesByIdRunResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type0,
-)
-from .post_api_suites_by_id_run_response_200_items_item_target_run_parameters_additional_property_type_1_type_1_item import (
-    PostApiSuitesByIdRunResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type1Item,
 )
 from .post_api_suites_by_id_run_response_200_items_item_target_scenario_mappings import (
     PostApiSuitesByIdRunResponse200ItemsItemTargetScenarioMappings,
@@ -9233,9 +9187,6 @@ from .post_api_suites_response_201_targets_item import PostApiSuitesResponse201T
 from .post_api_suites_response_201_targets_item_run_parameters import PostApiSuitesResponse201TargetsItemRunParameters
 from .post_api_suites_response_201_targets_item_run_parameters_additional_property_type_1_type_0 import (
     PostApiSuitesResponse201TargetsItemRunParametersAdditionalPropertyType1Type0,
-)
-from .post_api_suites_response_201_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    PostApiSuitesResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item,
 )
 from .post_api_suites_response_201_targets_item_scenario_mappings import (
     PostApiSuitesResponse201TargetsItemScenarioMappings,
@@ -10792,18 +10743,12 @@ from .put_api_scenarios_by_id_body_parameters_item import PutApiScenariosByIdBod
 from .put_api_scenarios_by_id_body_parameters_item_default_value_type_1_type_0 import (
     PutApiScenariosByIdBodyParametersItemDefaultValueType1Type0,
 )
-from .put_api_scenarios_by_id_body_parameters_item_default_value_type_1_type_1_item import (
-    PutApiScenariosByIdBodyParametersItemDefaultValueType1Type1Item,
-)
 from .put_api_scenarios_by_id_body_parameters_item_type import PutApiScenariosByIdBodyParametersItemType
 from .put_api_scenarios_by_id_response_200 import PutApiScenariosByIdResponse200
 from .put_api_scenarios_by_id_response_200_fields import PutApiScenariosByIdResponse200Fields
 from .put_api_scenarios_by_id_response_200_parameters_item import PutApiScenariosByIdResponse200ParametersItem
 from .put_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_0 import (
     PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0,
-)
-from .put_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_1_item import (
-    PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item,
 )
 from .put_api_scenarios_by_id_response_200_parameters_item_type import PutApiScenariosByIdResponse200ParametersItemType
 from .put_api_scenarios_by_id_response_404 import PutApiScenariosByIdResponse404
@@ -11064,6 +11009,9 @@ from .replace_agent_response_200_labels_item import ReplaceAgentResponse200Label
 from .replace_agent_response_200_not_selectable_reason_type_0 import ReplaceAgentResponse200NotSelectableReasonType0
 from .replace_agent_response_200_owner_type_0 import ReplaceAgentResponse200OwnerType0
 from .replace_agent_response_200_parameters_item import ReplaceAgentResponse200ParametersItem
+from .replace_agent_response_200_parameters_item_default_value_type_3_type_0 import (
+    ReplaceAgentResponse200ParametersItemDefaultValueType3Type0,
+)
 from .replace_agent_response_200_parameters_item_type import ReplaceAgentResponse200ParametersItemType
 from .replace_agent_response_200_status import ReplaceAgentResponse200Status
 from .replace_agent_response_200_type import ReplaceAgentResponse200Type
@@ -11073,9 +11021,6 @@ from .rerun_run_plan_body_parameters import RerunRunPlanBodyParameters
 from .rerun_run_plan_body_parameters_additional_property_type_1_type_0 import (
     RerunRunPlanBodyParametersAdditionalPropertyType1Type0,
 )
-from .rerun_run_plan_body_parameters_additional_property_type_1_type_1_item import (
-    RerunRunPlanBodyParametersAdditionalPropertyType1Type1Item,
-)
 from .rerun_run_plan_response_200 import RerunRunPlanResponse200
 from .rerun_run_plan_response_200_items_item import RerunRunPlanResponse200ItemsItem
 from .rerun_run_plan_response_200_items_item_target import RerunRunPlanResponse200ItemsItemTarget
@@ -11084,9 +11029,6 @@ from .rerun_run_plan_response_200_items_item_target_run_parameters import (
 )
 from .rerun_run_plan_response_200_items_item_target_run_parameters_additional_property_type_1_type_0 import (
     RerunRunPlanResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type0,
-)
-from .rerun_run_plan_response_200_items_item_target_run_parameters_additional_property_type_1_type_1_item import (
-    RerunRunPlanResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type1Item,
 )
 from .rerun_run_plan_response_200_items_item_target_scenario_mappings import (
     RerunRunPlanResponse200ItemsItemTargetScenarioMappings,
@@ -11140,9 +11082,6 @@ from .run_run_plan_body_config_targets_item_run_parameters import RunRunPlanBody
 from .run_run_plan_body_config_targets_item_run_parameters_additional_property_type_1_type_0 import (
     RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0,
 )
-from .run_run_plan_body_config_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type1Item,
-)
 from .run_run_plan_body_config_targets_item_scenario_mappings import RunRunPlanBodyConfigTargetsItemScenarioMappings
 from .run_run_plan_body_config_targets_item_scenario_mappings_additional_property_type_0 import (
     RunRunPlanBodyConfigTargetsItemScenarioMappingsAdditionalPropertyType0,
@@ -11155,9 +11094,6 @@ from .run_run_plan_body_parameters import RunRunPlanBodyParameters
 from .run_run_plan_body_parameters_additional_property_type_1_type_0 import (
     RunRunPlanBodyParametersAdditionalPropertyType1Type0,
 )
-from .run_run_plan_body_parameters_additional_property_type_1_type_1_item import (
-    RunRunPlanBodyParametersAdditionalPropertyType1Type1Item,
-)
 from .run_run_plan_response_200 import RunRunPlanResponse200
 from .run_run_plan_response_200_items_item import RunRunPlanResponse200ItemsItem
 from .run_run_plan_response_200_items_item_target import RunRunPlanResponse200ItemsItemTarget
@@ -11166,9 +11102,6 @@ from .run_run_plan_response_200_items_item_target_run_parameters import (
 )
 from .run_run_plan_response_200_items_item_target_run_parameters_additional_property_type_1_type_0 import (
     RunRunPlanResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type0,
-)
-from .run_run_plan_response_200_items_item_target_run_parameters_additional_property_type_1_type_1_item import (
-    RunRunPlanResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type1Item,
 )
 from .run_run_plan_response_200_items_item_target_scenario_mappings import (
     RunRunPlanResponse200ItemsItemTargetScenarioMappings,
@@ -11186,16 +11119,10 @@ from .run_test_suite_body_parameters import RunTestSuiteBodyParameters
 from .run_test_suite_body_parameters_additional_property_type_1_type_0 import (
     RunTestSuiteBodyParametersAdditionalPropertyType1Type0,
 )
-from .run_test_suite_body_parameters_additional_property_type_1_type_1_item import (
-    RunTestSuiteBodyParametersAdditionalPropertyType1Type1Item,
-)
 from .run_test_suite_body_targets_item import RunTestSuiteBodyTargetsItem
 from .run_test_suite_body_targets_item_run_parameters import RunTestSuiteBodyTargetsItemRunParameters
 from .run_test_suite_body_targets_item_run_parameters_additional_property_type_1_type_0 import (
     RunTestSuiteBodyTargetsItemRunParametersAdditionalPropertyType1Type0,
-)
-from .run_test_suite_body_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-    RunTestSuiteBodyTargetsItemRunParametersAdditionalPropertyType1Type1Item,
 )
 from .run_test_suite_body_targets_item_scenario_mappings import RunTestSuiteBodyTargetsItemScenarioMappings
 from .run_test_suite_body_targets_item_scenario_mappings_additional_property_type_0 import (
@@ -11213,9 +11140,6 @@ from .run_test_suite_response_200_items_item_target_run_parameters import (
 )
 from .run_test_suite_response_200_items_item_target_run_parameters_additional_property_type_1_type_0 import (
     RunTestSuiteResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type0,
-)
-from .run_test_suite_response_200_items_item_target_run_parameters_additional_property_type_1_type_1_item import (
-    RunTestSuiteResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type1Item,
 )
 from .run_test_suite_response_200_items_item_target_scenario_mappings import (
     RunTestSuiteResponse200ItemsItemTargetScenarioMappings,
@@ -11743,6 +11667,9 @@ from .update_agent_response_200_labels_item import UpdateAgentResponse200LabelsI
 from .update_agent_response_200_not_selectable_reason_type_0 import UpdateAgentResponse200NotSelectableReasonType0
 from .update_agent_response_200_owner_type_0 import UpdateAgentResponse200OwnerType0
 from .update_agent_response_200_parameters_item import UpdateAgentResponse200ParametersItem
+from .update_agent_response_200_parameters_item_default_value_type_3_type_0 import (
+    UpdateAgentResponse200ParametersItemDefaultValueType3Type0,
+)
 from .update_agent_response_200_parameters_item_type import UpdateAgentResponse200ParametersItemType
 from .update_agent_response_200_status import UpdateAgentResponse200Status
 from .update_agent_response_200_type import UpdateAgentResponse200Type
@@ -11865,10 +11792,8 @@ __all__ = (
     "CallConnectedAgentBodyMessagesItem",
     "CallConnectedAgentBodyNewMessagesItem",
     "CallConnectedAgentBodyParams",
+    "CallConnectedAgentBodyParamsAdditionalPropertyType3Type0",
     "CallConnectedAgentBodyRun",
-    "CallConnectedAgentBodyRunFixtures",
-    "CallConnectedAgentBodyRunFixturesAdditionalPropertyType0",
-    "CallConnectedAgentBodyRunFixturesAdditionalPropertyType1Item",
     "CallConnectedAgentBodyStateType0",
     "CallConnectedAgentResponse200",
     "CallConnectedAgentResponse200Instance",
@@ -11920,6 +11845,7 @@ __all__ = (
     "CreateAgentBodyType0ConfigParametersItemJsonSchema",
     "CreateAgentBodyType0ConfigParametersItemType",
     "CreateAgentBodyType0ConfigRunParametersItem",
+    "CreateAgentBodyType0ConfigRunParametersItemDefaultValueType1Type0",
     "CreateAgentBodyType0ConfigRunParametersItemType",
     "CreateAgentBodyType0ConfigVersionMetadata",
     "CreateAgentBodyType1",
@@ -11935,6 +11861,7 @@ __all__ = (
     "CreateAgentBodyType1ConfigParametersItemType1JsonSchema",
     "CreateAgentBodyType1ConfigParametersItemType1Type",
     "CreateAgentBodyType1ConfigRunParametersItem",
+    "CreateAgentBodyType1ConfigRunParametersItemDefaultValueType1Type0",
     "CreateAgentBodyType1ConfigRunParametersItemType",
     "CreateAgentBodyType1ConfigScenarioMappings",
     "CreateAgentBodyType1ConfigScenarioMappingsAdditionalPropertyType0",
@@ -11951,6 +11878,7 @@ __all__ = (
     "CreateAgentBodyType2ConfigParametersItemJsonSchema",
     "CreateAgentBodyType2ConfigParametersItemType",
     "CreateAgentBodyType2ConfigRunParametersItem",
+    "CreateAgentBodyType2ConfigRunParametersItemDefaultValueType1Type0",
     "CreateAgentBodyType2ConfigRunParametersItemType",
     "CreateAgentBodyType2ConfigScenarioMappings",
     "CreateAgentBodyType2ConfigScenarioMappingsAdditionalPropertyType0",
@@ -11982,6 +11910,7 @@ __all__ = (
     "CreateAgentBodyType3ConfigParametersItemJsonSchema",
     "CreateAgentBodyType3ConfigParametersItemType",
     "CreateAgentBodyType3ConfigRunParametersItem",
+    "CreateAgentBodyType3ConfigRunParametersItemDefaultValueType1Type0",
     "CreateAgentBodyType3ConfigRunParametersItemType",
     "CreateAgentBodyType3ConfigScenarioMappings",
     "CreateAgentBodyType3ConfigScenarioMappingsAdditionalPropertyType0",
@@ -12024,6 +11953,7 @@ __all__ = (
     "CreateAgentResponse201NotSelectableReasonType0",
     "CreateAgentResponse201OwnerType0",
     "CreateAgentResponse201ParametersItem",
+    "CreateAgentResponse201ParametersItemDefaultValueType3Type0",
     "CreateAgentResponse201ParametersItemType",
     "CreateAgentResponse201Status",
     "CreateAgentResponse201Type",
@@ -12395,6 +12325,7 @@ __all__ = (
     "GetAgentResponse200NotSelectableReasonType0",
     "GetAgentResponse200OwnerType0",
     "GetAgentResponse200ParametersItem",
+    "GetAgentResponse200ParametersItemDefaultValueType3Type0",
     "GetAgentResponse200ParametersItemType",
     "GetAgentResponse200Status",
     "GetAgentResponse200Type",
@@ -13559,7 +13490,6 @@ __all__ = (
     "GetApiScenariosByIdResponse200Fields",
     "GetApiScenariosByIdResponse200ParametersItem",
     "GetApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0",
-    "GetApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item",
     "GetApiScenariosByIdResponse200ParametersItemType",
     "GetApiScenariosByIdResponse404",
     "GetApiScenariosByIdVersionsByVersionResponse200",
@@ -13567,7 +13497,6 @@ __all__ = (
     "GetApiScenariosByIdVersionsByVersionResponse200SnapshotFields",
     "GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItem",
     "GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type0",
-    "GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type1Item",
     "GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemType",
     "GetApiScenariosByIdVersionsByVersionResponse404",
     "GetApiScenariosByIdVersionsResponse200",
@@ -13577,7 +13506,6 @@ __all__ = (
     "GetApiScenariosResponse200ItemFields",
     "GetApiScenariosResponse200ItemParametersItem",
     "GetApiScenariosResponse200ItemParametersItemDefaultValueType1Type0",
-    "GetApiScenariosResponse200ItemParametersItemDefaultValueType1Type1Item",
     "GetApiScenariosResponse200ItemParametersItemType",
     "GetApiSecretsByIdResponse200",
     "GetApiSecretsResponse200Item",
@@ -13639,7 +13567,6 @@ __all__ = (
     "GetApiSuitesByIdResponse200TargetsItem",
     "GetApiSuitesByIdResponse200TargetsItemRunParameters",
     "GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0",
-    "GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "GetApiSuitesByIdResponse200TargetsItemScenarioMappings",
     "GetApiSuitesByIdResponse200TargetsItemScenarioMappingsAdditionalPropertyType0",
     "GetApiSuitesByIdResponse200TargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -13655,7 +13582,6 @@ __all__ = (
     "GetApiSuitesResponse200ItemTargetsItem",
     "GetApiSuitesResponse200ItemTargetsItemRunParameters",
     "GetApiSuitesResponse200ItemTargetsItemRunParametersAdditionalPropertyType1Type0",
-    "GetApiSuitesResponse200ItemTargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "GetApiSuitesResponse200ItemTargetsItemScenarioMappings",
     "GetApiSuitesResponse200ItemTargetsItemScenarioMappingsAdditionalPropertyType0",
     "GetApiSuitesResponse200ItemTargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -14164,7 +14090,6 @@ __all__ = (
     "GetRunPlanResponse200TargetsItem",
     "GetRunPlanResponse200TargetsItemRunParameters",
     "GetRunPlanResponse200TargetsItemRunParametersAdditionalPropertyType1Type0",
-    "GetRunPlanResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "GetRunPlanResponse200TargetsItemScenarioMappings",
     "GetRunPlanResponse200TargetsItemScenarioMappingsAdditionalPropertyType0",
     "GetRunPlanResponse200TargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -14244,6 +14169,7 @@ __all__ = (
     "ListAgentsResponse200DataItemNotSelectableReasonType0",
     "ListAgentsResponse200DataItemOwnerType0",
     "ListAgentsResponse200DataItemParametersItem",
+    "ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0",
     "ListAgentsResponse200DataItemParametersItemType",
     "ListAgentsResponse200DataItemStatus",
     "ListAgentsResponse200DataItemType",
@@ -14361,7 +14287,6 @@ __all__ = (
     "ListRunPlansResponse200ItemTargetsItem",
     "ListRunPlansResponse200ItemTargetsItemRunParameters",
     "ListRunPlansResponse200ItemTargetsItemRunParametersAdditionalPropertyType1Type0",
-    "ListRunPlansResponse200ItemTargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "ListRunPlansResponse200ItemTargetsItemScenarioMappings",
     "ListRunPlansResponse200ItemTargetsItemScenarioMappingsAdditionalPropertyType0",
     "ListRunPlansResponse200ItemTargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -14658,13 +14583,11 @@ __all__ = (
     "PatchApiScenariosByIdBodyFields",
     "PatchApiScenariosByIdBodyParametersItem",
     "PatchApiScenariosByIdBodyParametersItemDefaultValueType1Type0",
-    "PatchApiScenariosByIdBodyParametersItemDefaultValueType1Type1Item",
     "PatchApiScenariosByIdBodyParametersItemType",
     "PatchApiScenariosByIdResponse200",
     "PatchApiScenariosByIdResponse200Fields",
     "PatchApiScenariosByIdResponse200ParametersItem",
     "PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0",
-    "PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item",
     "PatchApiScenariosByIdResponse200ParametersItemType",
     "PatchApiScenariosByIdResponse404",
     "PatchApiSuitesByIdBody",
@@ -14675,7 +14598,6 @@ __all__ = (
     "PatchApiSuitesByIdBodyTargetsItem",
     "PatchApiSuitesByIdBodyTargetsItemRunParameters",
     "PatchApiSuitesByIdBodyTargetsItemRunParametersAdditionalPropertyType1Type0",
-    "PatchApiSuitesByIdBodyTargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "PatchApiSuitesByIdBodyTargetsItemScenarioMappings",
     "PatchApiSuitesByIdBodyTargetsItemScenarioMappingsAdditionalPropertyType0",
     "PatchApiSuitesByIdBodyTargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -14689,7 +14611,6 @@ __all__ = (
     "PatchApiSuitesByIdResponse200TargetsItem",
     "PatchApiSuitesByIdResponse200TargetsItemRunParameters",
     "PatchApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0",
-    "PatchApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "PatchApiSuitesByIdResponse200TargetsItemScenarioMappings",
     "PatchApiSuitesByIdResponse200TargetsItemScenarioMappingsAdditionalPropertyType0",
     "PatchApiSuitesByIdResponse200TargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -14832,10 +14753,8 @@ __all__ = (
     "PollConnectedAgentInstanceResponse200FramesItemType0MessagesItem",
     "PollConnectedAgentInstanceResponse200FramesItemType0NewMessagesItem",
     "PollConnectedAgentInstanceResponse200FramesItemType0Params",
+    "PollConnectedAgentInstanceResponse200FramesItemType0ParamsAdditionalPropertyType3Type0",
     "PollConnectedAgentInstanceResponse200FramesItemType0Run",
-    "PollConnectedAgentInstanceResponse200FramesItemType0RunFixtures",
-    "PollConnectedAgentInstanceResponse200FramesItemType0RunFixturesAdditionalPropertyType0",
-    "PollConnectedAgentInstanceResponse200FramesItemType0RunFixturesAdditionalPropertyType1Item",
     "PollConnectedAgentInstanceResponse200FramesItemType0StateType0",
     "PollConnectedAgentInstanceResponse200FramesItemType1",
     "PollLangyControlSessionResponse200",
@@ -16340,7 +16259,6 @@ __all__ = (
     "PostApiScenarioEventsBodyType0MetadataLangwatchCallerKind",
     "PostApiScenarioEventsBodyType0MetadataLangwatchTargetParameters",
     "PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type0",
-    "PostApiScenarioEventsBodyType0MetadataLangwatchTargetParametersAdditionalPropertyType1Type1Item",
     "PostApiScenarioEventsBodyType0MetadataLangwatchTargetType",
     "PostApiScenarioEventsBodyType1",
     "PostApiScenarioEventsBodyType1ResultsType0",
@@ -16434,7 +16352,6 @@ __all__ = (
     "PostApiScenariosBodyKind",
     "PostApiScenariosBodyParametersItem",
     "PostApiScenariosBodyParametersItemDefaultValueType1Type0",
-    "PostApiScenariosBodyParametersItemDefaultValueType1Type1Item",
     "PostApiScenariosBodyParametersItemType",
     "PostApiScenariosBodyRedTeam",
     "PostApiScenariosBodyRedTeamStrategy",
@@ -16442,7 +16359,6 @@ __all__ = (
     "PostApiScenariosResponse201Fields",
     "PostApiScenariosResponse201ParametersItem",
     "PostApiScenariosResponse201ParametersItemDefaultValueType1Type0",
-    "PostApiScenariosResponse201ParametersItemDefaultValueType1Type1Item",
     "PostApiScenariosResponse201ParametersItemType",
     "PostApiSecretsBody",
     "PostApiSecretsResponse201",
@@ -16455,7 +16371,6 @@ __all__ = (
     "PostApiSuitesBodyTargetsItem",
     "PostApiSuitesBodyTargetsItemRunParameters",
     "PostApiSuitesBodyTargetsItemRunParametersAdditionalPropertyType1Type0",
-    "PostApiSuitesBodyTargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "PostApiSuitesBodyTargetsItemScenarioMappings",
     "PostApiSuitesBodyTargetsItemScenarioMappingsAdditionalPropertyType0",
     "PostApiSuitesBodyTargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -16469,7 +16384,6 @@ __all__ = (
     "PostApiSuitesByIdDuplicateResponse201TargetsItem",
     "PostApiSuitesByIdDuplicateResponse201TargetsItemRunParameters",
     "PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type0",
-    "PostApiSuitesByIdDuplicateResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "PostApiSuitesByIdDuplicateResponse201TargetsItemScenarioMappings",
     "PostApiSuitesByIdDuplicateResponse201TargetsItemScenarioMappingsAdditionalPropertyType0",
     "PostApiSuitesByIdDuplicateResponse201TargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -16478,11 +16392,9 @@ __all__ = (
     "PostApiSuitesByIdRunBody",
     "PostApiSuitesByIdRunBodyParameters",
     "PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type0",
-    "PostApiSuitesByIdRunBodyParametersAdditionalPropertyType1Type1Item",
     "PostApiSuitesByIdRunBodyTargetsItem",
     "PostApiSuitesByIdRunBodyTargetsItemRunParameters",
     "PostApiSuitesByIdRunBodyTargetsItemRunParametersAdditionalPropertyType1Type0",
-    "PostApiSuitesByIdRunBodyTargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "PostApiSuitesByIdRunBodyTargetsItemScenarioMappings",
     "PostApiSuitesByIdRunBodyTargetsItemScenarioMappingsAdditionalPropertyType0",
     "PostApiSuitesByIdRunBodyTargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -16492,7 +16404,6 @@ __all__ = (
     "PostApiSuitesByIdRunResponse200ItemsItemTarget",
     "PostApiSuitesByIdRunResponse200ItemsItemTargetRunParameters",
     "PostApiSuitesByIdRunResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type0",
-    "PostApiSuitesByIdRunResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type1Item",
     "PostApiSuitesByIdRunResponse200ItemsItemTargetScenarioMappings",
     "PostApiSuitesByIdRunResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "PostApiSuitesByIdRunResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
@@ -16508,7 +16419,6 @@ __all__ = (
     "PostApiSuitesResponse201TargetsItem",
     "PostApiSuitesResponse201TargetsItemRunParameters",
     "PostApiSuitesResponse201TargetsItemRunParametersAdditionalPropertyType1Type0",
-    "PostApiSuitesResponse201TargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "PostApiSuitesResponse201TargetsItemScenarioMappings",
     "PostApiSuitesResponse201TargetsItemScenarioMappingsAdditionalPropertyType0",
     "PostApiSuitesResponse201TargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -17282,13 +17192,11 @@ __all__ = (
     "PutApiScenariosByIdBodyFields",
     "PutApiScenariosByIdBodyParametersItem",
     "PutApiScenariosByIdBodyParametersItemDefaultValueType1Type0",
-    "PutApiScenariosByIdBodyParametersItemDefaultValueType1Type1Item",
     "PutApiScenariosByIdBodyParametersItemType",
     "PutApiScenariosByIdResponse200",
     "PutApiScenariosByIdResponse200Fields",
     "PutApiScenariosByIdResponse200ParametersItem",
     "PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0",
-    "PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item",
     "PutApiScenariosByIdResponse200ParametersItemType",
     "PutApiScenariosByIdResponse404",
     "PutApiSecretsByIdBody",
@@ -17466,6 +17374,7 @@ __all__ = (
     "ReplaceAgentResponse200NotSelectableReasonType0",
     "ReplaceAgentResponse200OwnerType0",
     "ReplaceAgentResponse200ParametersItem",
+    "ReplaceAgentResponse200ParametersItemDefaultValueType3Type0",
     "ReplaceAgentResponse200ParametersItemType",
     "ReplaceAgentResponse200Status",
     "ReplaceAgentResponse200Type",
@@ -17473,13 +17382,11 @@ __all__ = (
     "RerunRunPlanBody",
     "RerunRunPlanBodyParameters",
     "RerunRunPlanBodyParametersAdditionalPropertyType1Type0",
-    "RerunRunPlanBodyParametersAdditionalPropertyType1Type1Item",
     "RerunRunPlanResponse200",
     "RerunRunPlanResponse200ItemsItem",
     "RerunRunPlanResponse200ItemsItemTarget",
     "RerunRunPlanResponse200ItemsItemTargetRunParameters",
     "RerunRunPlanResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type0",
-    "RerunRunPlanResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type1Item",
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappings",
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
@@ -17518,20 +17425,17 @@ __all__ = (
     "RunRunPlanBodyConfigTargetsItem",
     "RunRunPlanBodyConfigTargetsItemRunParameters",
     "RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0",
-    "RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "RunRunPlanBodyConfigTargetsItemScenarioMappings",
     "RunRunPlanBodyConfigTargetsItemScenarioMappingsAdditionalPropertyType0",
     "RunRunPlanBodyConfigTargetsItemScenarioMappingsAdditionalPropertyType1",
     "RunRunPlanBodyConfigTargetsItemType",
     "RunRunPlanBodyParameters",
     "RunRunPlanBodyParametersAdditionalPropertyType1Type0",
-    "RunRunPlanBodyParametersAdditionalPropertyType1Type1Item",
     "RunRunPlanResponse200",
     "RunRunPlanResponse200ItemsItem",
     "RunRunPlanResponse200ItemsItemTarget",
     "RunRunPlanResponse200ItemsItemTargetRunParameters",
     "RunRunPlanResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type0",
-    "RunRunPlanResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type1Item",
     "RunRunPlanResponse200ItemsItemTargetScenarioMappings",
     "RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
@@ -17540,11 +17444,9 @@ __all__ = (
     "RunTestSuiteBody",
     "RunTestSuiteBodyParameters",
     "RunTestSuiteBodyParametersAdditionalPropertyType1Type0",
-    "RunTestSuiteBodyParametersAdditionalPropertyType1Type1Item",
     "RunTestSuiteBodyTargetsItem",
     "RunTestSuiteBodyTargetsItemRunParameters",
     "RunTestSuiteBodyTargetsItemRunParametersAdditionalPropertyType1Type0",
-    "RunTestSuiteBodyTargetsItemRunParametersAdditionalPropertyType1Type1Item",
     "RunTestSuiteBodyTargetsItemScenarioMappings",
     "RunTestSuiteBodyTargetsItemScenarioMappingsAdditionalPropertyType0",
     "RunTestSuiteBodyTargetsItemScenarioMappingsAdditionalPropertyType1",
@@ -17554,7 +17456,6 @@ __all__ = (
     "RunTestSuiteResponse200ItemsItemTarget",
     "RunTestSuiteResponse200ItemsItemTargetRunParameters",
     "RunTestSuiteResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type0",
-    "RunTestSuiteResponse200ItemsItemTargetRunParametersAdditionalPropertyType1Type1Item",
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappings",
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
@@ -17897,6 +17798,7 @@ __all__ = (
     "UpdateAgentResponse200NotSelectableReasonType0",
     "UpdateAgentResponse200OwnerType0",
     "UpdateAgentResponse200ParametersItem",
+    "UpdateAgentResponse200ParametersItemDefaultValueType3Type0",
     "UpdateAgentResponse200ParametersItemType",
     "UpdateAgentResponse200Status",
     "UpdateAgentResponse200Type",

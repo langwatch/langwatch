@@ -148,7 +148,9 @@ function typeOf({
       : "list";
   }
   if (typeof node.type === "string" && SCALAR_TYPES.has(node.type)) return node.type;
-  // An untyped declaration reads as its values' type, as the parameters it maps from did.
+  // An untyped declaration takes any JSON (ADR-230): an object or list default names its kind.
+  if (Array.isArray(defaultValue)) return "list";
+  if (isRecord(defaultValue)) return "object";
   const values = [...(Array.isArray(node.enum) ? node.enum : []), defaultValue];
   const typed = values.find((value) => ["string", "number", "boolean"].includes(typeof value));
   return typed === undefined ? ANY_VALUE : typeof typed;

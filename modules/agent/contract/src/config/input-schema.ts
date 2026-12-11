@@ -1,6 +1,5 @@
 /**
  * An agent's setup inputs as one object schema, one top-level property per input (ADR-226).
- * Entity inputs are `$defs` schemas, as pydantic and zod emit them, so they read back unchanged.
  * @see modules/agent/specs/agent-input-schema.feature
  */
 
@@ -9,52 +8,29 @@ import { z } from "zod";
 
 import type { ConnectedParameterDefinition } from "./connected.ts";
 
-/** The JSON Schema `type`s an input schema node may name. */
-export type FixtureSchemaType =
-  | "object"
-  | "array"
-  | "string"
-  | "number"
-  | "integer"
-  | "boolean"
-  | "null";
+type InputScalar = string | number | boolean;
 
-const jsonValueSchema = z.json();
-/** Any JSON value: what a default holds and what an entity value is made of. */
-export type FixtureJsonValue = z.infer<typeof jsonValueSchema>;
-type FixtureSchemaScalar = string | number | boolean | null;
-
-/** One node of an input schema: the JSON Schema keywords LangWatch reads, and no others. */
-export type FixtureJsonSchema = {
-  type?: FixtureSchemaType;
+/** One input: the JSON Schema keywords LangWatch reads off a run parameter. */
+export type AgentInputProperty = {
+  type?: "string" | "number" | "boolean";
   description?: string;
-  default?: FixtureJsonValue;
-  enum?: FixtureSchemaScalar[];
-  properties?: Record<string, FixtureJsonSchema>;
-  required?: string[];
-  items?: FixtureJsonSchema;
+  default?: ConnectedParameterDefinition["defaultValue"];
+  enum?: InputScalar[];
 };
-
-/** A link to an entity schema in `$defs`; never a value link, which lives in values. */
-export type InputSchemaReference = { $ref: string };
-
-/** One input: a scalar, one entity, or a list of entities. */
-export type AgentInputProperty =
-  | FixtureJsonSchema
-  | (InputSchemaReference & { description?: string })
-  | { type: "array"; description?: string; items: InputSchemaReference };
 
 /** Every input an agent takes, one top-level property each. */
 export type AgentInputSchema = {
   type: "object";
   properties: Record<string, AgentInputProperty>;
   required?: string[];
-  $defs?: Record<string, FixtureJsonSchema>;
 };
 
 const inputSchemaNodeSchema = z.record(z.string(), z.unknown());
 
-/** An input schema as a view reads it: an object schema whose nodes may hold any keyword. */
+/**
+ * An input schema as a view reads it: an object schema whose nodes may hold any keyword, with the
+ * `$defs` a pydantic or zod model emits for its types.
+ */
 const inputSchemaDocumentSchemaDefinition = z.object({
   type: z.literal("object"),
   properties: z.record(z.string(), inputSchemaNodeSchema),
@@ -86,7 +62,7 @@ export function registeredInputSchemaOf(config: unknown): RegisteredInputSchema 
 }
 
 /**
- * One input schema from the scalar parameters an agent declares. A secret is never an agent
+ * One input schema from today's declarations, in the order declared. A secret is never an agent
  * input, and a repeated name keeps the first.
  */
 export function agentInputSchemaOf({
@@ -100,7 +76,7 @@ export function agentInputSchemaOf({
   for (const parameter of parameters) {
     if (parameter.secret === true || names.has(parameter.name)) continue;
     names.add(parameter.name);
-    properties.push([parameter.name, scalarProperty(parameter)]);
+    properties.push([parameter.name, inputProperty(parameter)]);
     if (parameter.required === true) required.push(parameter.name);
   }
   // fromEntries defines own properties, so no input name can reach a prototype.
@@ -111,65 +87,31 @@ export function agentInputSchemaOf({
   };
 }
 
-/** The scalar inputs, as the parameter definitions they were declared as. */
+/** The inputs, as the parameter definitions they were declared as. */
 export function inputSchemaParameters(schema: AgentInputSchema): ConnectedParameterDefinition[] {
   const required = new Set(schema.required ?? []);
-  return Object.entries(schema.properties).flatMap(
-    ([name, node]): ConnectedParameterDefinition[] => {
-      const input = inputKindOf(node);
-      if (input.kind === "entity") return [];
-      const { type, description, default: defaultValue, enum: options } = input.schema;
-      return [
-        {
-          name,
-          ...(isParameterType(type) ? { type } : {}),
-          ...(description === undefined ? {} : { description }),
-          ...(isScalar(defaultValue) ? { defaultValue } : {}),
-          ...(options === undefined ? {} : { options: options.filter(isScalar) }),
-          ...(required.has(name) ? { required: true } : {}),
-        },
-      ];
-    },
+  return Object.entries(schema.properties).map(
+    ([name, { type, description, default: defaultValue, enum: options }]) => ({
+      name,
+      ...(type === undefined ? {} : { type }),
+      ...(description === undefined ? {} : { description }),
+      ...(defaultValue === undefined ? {} : { defaultValue }),
+      ...(options === undefined ? {} : { options }),
+      ...(required.has(name) ? { required: true } : {}),
+    }),
   );
 }
 
-function scalarProperty({
+function inputProperty({
   type,
   description,
   defaultValue,
   options,
-}: ConnectedParameterDefinition): FixtureJsonSchema {
+}: ConnectedParameterDefinition): AgentInputProperty {
   return {
     ...(type === undefined ? {} : { type }),
     ...(description === undefined ? {} : { description }),
     ...(defaultValue === undefined ? {} : { default: defaultValue }),
     ...(options === undefined ? {} : { enum: options }),
   };
-}
-
-/** An entity input, with where it points and whether it takes a list, or a scalar's schema. */
-function inputKindOf(
-  node: AgentInputProperty,
-): { kind: "entity"; list: boolean; ref: string } | { kind: "scalar"; schema: FixtureJsonSchema } {
-  if (isReference(node)) return { kind: "entity", list: false, ref: node.$ref };
-  if (node.type === "array" && isReference(node.items)) {
-    return { kind: "entity", list: true, ref: node.items.$ref };
-  }
-  return { kind: "scalar", schema: node as FixtureJsonSchema };
-}
-
-function isReference(value: unknown): value is InputSchemaReference {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { $ref?: unknown }).$ref === "string"
-  );
-}
-
-function isParameterType(type: unknown): type is "string" | "number" | "boolean" {
-  return type === "string" || type === "number" || type === "boolean";
-}
-
-function isScalar(value: unknown): value is string | number | boolean {
-  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }

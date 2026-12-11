@@ -1105,7 +1105,7 @@ describe("the agent client, given a fake platform", () => {
     const connectShop = async (
       declare: (agent: Shop) => void,
       handler: AgentHandler<Record<string, AgentParameterValue>> = async ({ params }) =>
-        `${String(params.loyaltyTier)}:hi`,
+        `${typeof params.loyaltyTier === "string" ? params.loyaltyTier : ""}:hi`,
     ) => {
       const agent = define(handler, {
         parameters: {

@@ -4,7 +4,6 @@ import type { ScenarioContentField } from "../../scenario-content-template.ts";
 import type { ScenarioParameterValue } from "../../scenario.parameters.ts";
 
 type ScenarioParameterErrorCode =
-  | "scenario_parameter_fixture_invalid"
   | "scenario_parameter_missing"
   | "scenario_parameter_option_invalid"
   | "scenario_parameter_required"
@@ -94,24 +93,6 @@ export class ScenarioParameterOptionInvalidError extends ScenarioParameterError 
       meta: { name, value, options },
     });
     this.name = "ScenarioParameterOptionInvalidError";
-  }
-}
-
-/**
- * Thrown when a fixture's `{"$ref"}` points at no entity before it, so the connector's setup
- * could never resolve it. The holding parameter and the path go on meta for the run dialog.
- */
-export class ScenarioParameterFixtureInvalidError extends ScenarioParameterError {
-  declare readonly code: "scenario_parameter_fixture_invalid";
-
-  constructor({ name, ref }: { name: string; ref: string }) {
-    super({
-      message: `The $ref "${ref}" in "${name}" does not point at an entity before it. A $ref names an earlier fixture parameter, or an earlier item of the same list, as entity[index].field, or entity.field for a single object.`,
-      code: "scenario_parameter_fixture_invalid",
-      httpStatus: 422,
-      meta: { name, ref },
-    });
-    this.name = "ScenarioParameterFixtureInvalidError";
   }
 }
 

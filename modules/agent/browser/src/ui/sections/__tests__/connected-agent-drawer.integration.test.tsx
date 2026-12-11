@@ -196,6 +196,31 @@ describe("the connected agent drawer", () => {
     });
   });
 
+  describe("given declared parameters with an object and a list default", () => {
+    /** @scenario "A registered object or list default reaches the agent drawer" */
+    it("types them object and list and shows each default as compact JSON in mono", () => {
+      renderDrawer(
+        connectedAgent({
+          inputSchema: {
+            type: "object",
+            properties: {
+              account: { default: { id: "a1", seats: 3 } },
+              tags: { default: ["refund"] },
+              payload: {},
+            },
+          },
+        }),
+      );
+      const account = parameterRow({ name: "account" });
+
+      expect(account.getByText("Object")).toBeInTheDocument();
+      expect(parameterRow({ name: "tags" }).getByText("List")).toBeInTheDocument();
+      expect(parameterRow({ name: "payload" }).getByText("any value")).toBeInTheDocument();
+      const cell = account.getByText('{"id":"a1","seats":3}');
+      expect(cell).toHaveStyle({ fontFamily: "var(--chakra-fonts-mono)" });
+    });
+  });
+
   describe("given a connected agent with one connected instance", () => {
     /** @scenario "The drawer lists the instances that hold the agent" */
     it("names the hostname, the label, the process id and when it connected", () => {

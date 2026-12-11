@@ -39,7 +39,7 @@ Auth fields typed in directly still work exactly as typed. A value with no `{{ s
 
 Code agents and workflow targets read the same `secrets.NAME` namespace.
 
-A value that is not a credential, for example a tenant or a fixture id, goes in a [run parameter](/agent-testing/run-parameters). A run parameter is read as `{{ params.NAME }}`. You can change it when the run starts, and it is recorded on the run.
+A value that is not a credential, for example a tenant or a customer id, goes in a [run parameter](/agent-testing/run-parameters). A run parameter is read as `{{ params.NAME }}`. You can change it when the run starts, and it is recorded on the run.
 
 Also check: [Secret parameters](/agent-testing/run-parameters#secret-parameters), for a credential that changes per run. You supply the value when the run starts, the target reads it as `{{ secrets.NAME }}`, and the run records the name without the value. A run value takes the place of a project secret of the same name, for that run only.
 
@@ -367,7 +367,7 @@ Also available over REST at [`/api/v1/agent-cache/{name}`](/api-reference/agent-
 ---
 title: "Scenario Testing Best Practices"
 sidebarTitle: Overview
-keywords: langwatch, agent testing, scenario testing, best practices, fixtures, test data, setup, teardown, code, hybrid, no code, choose a path
+keywords: langwatch, agent testing, scenario testing, best practices, test data, setup, teardown, code, hybrid, no code, choose a path
 description: One worked story, a refund-support agent and its gold customer Anna, that takes a scenario from its first line to a gate in CI, and a table to choose how to build it.
 ---
 
@@ -376,7 +376,7 @@ These pages tell one story. A refund-support agent answers customers who want th
 Each page takes the story one step further:
 
 1. [Writing scenarios](/agent-testing/best-practices/writing-scenarios): the situation, the world it needs and criteria a judge can check.
-2. [Test data](/agent-testing/best-practices/test-data): fixtures that build Anna's world before the first turn and remove it after the last. Its five rules, one section each, apply on every path.
+2. [Test data](/agent-testing/best-practices/test-data): the data that builds Anna's world before the first turn and remove it after the last. Its five rules, one section each, apply on every path.
 3. [Parameters and suites](/agent-testing/best-practices/parameters-and-suites): what varies between runs, and how scenarios group.
 4. [Running and CI](/agent-testing/best-practices/running-and-ci): repeats, comparisons, gating a release, and **Not scored** versus failed.
 
@@ -390,15 +390,17 @@ The practices are the same on every path. What changes is where the scenario, th
 | Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK 2.6.0 or later (TypeScript) or 2.1.0 or later (Python) | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
-Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process. On every path, fixtures are plain data: in the test file on the code path, and in the scenario editor or the API on the other two.
+Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process.
+
+On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
   The code path needs a Scenario SDK release after `langwatch-scenario` 2.0.0 and `@langwatch/scenario` 2.0.0, with vitest 4.1 or later. Until that release ships, the code path does not run on a published version. The hybrid path needs the `langwatch` SDK 2.6.0 or later (TypeScript) or 2.1.0 or later (Python).
 </Note>
 
-## Why fixtures make results repeatable
+## Why test data makes results repeatable
 
-A verdict means something only when the agent saw the world the scenario describes. Setup creates that world from fixtures before the first turn, and teardown removes it, in reverse order, after the last. Every run starts from the same data, so a failed run points at the agent, not at leftovers from the run before.
+A verdict means something only when the agent saw the world the scenario describes. Setup creates that world from the test data before the first turn, and teardown removes it, in reverse order, after the last. Every run starts from the same data, so a failed run points at the agent, not at leftovers from the run before.
 
 Next: [Writing scenarios](/agent-testing/best-practices/writing-scenarios).
 
@@ -409,23 +411,23 @@ Next: [Writing scenarios](/agent-testing/best-practices/writing-scenarios).
 ---
 title: "Use Parameters and Test Suites Well"
 sidebarTitle: Parameters and suites
-keywords: langwatch, agent testing, run parameters, fixtures, test suites, setId, scenario sets, best practices, world switch
-description: Use run parameters for values that change between runs of the same world, keep fixtures with their scenario, and group scenarios into test suites by what they protect.
+keywords: langwatch, agent testing, run parameters, test data, test suites, setId, scenario sets, best practices, world switch
+description: Use run parameters for values that change between runs of the same world, keep test data with its scenario, and group scenarios into test suites by what they protect.
 ---
 
-**Where we are in the story:** Anna's scenario has its criteria and its fixtures, and setup and teardown build and remove her world. Now we want more than one run of it: against two models, in two regions, and next to the other refund cases.
+**Where we are in the story:** Anna's scenario has its criteria and its test data, and setup and teardown build and remove her world. Now we want more than one run of it: against two models, in two regions, and next to the other refund cases.
 
 ## A parameter changes a value, not the world
 
 A run parameter is a value the run supplies, read by the scenario text as `{{ params.NAME }}` and by the agent under test. Use one for a value that can change while the world stays the same: the model, the region, the language of the conversation. One scenario then covers each value, and every result records which value it ran with.
 
-Do not use a parameter to switch worlds. A `has_orders=false` flag that makes setup skip Anna's order turns one scenario into two with one set of criteria, and the criteria cannot be right for both. Write Anna with no orders as its own scenario, with its own fixtures.
+Do not use a parameter to switch worlds. A `has_orders=false` flag that makes setup skip Anna's order turns one scenario into two with one set of criteria, and the criteria cannot be right for both. Write Anna with no orders as its own scenario, with its own test data.
 
-## Fixtures are parameters keyed by entity type
+## Test data is an ordinary parameter holding JSON
 
-Fixtures are run parameters too: one parameter per entity type, such as `customers` and `orders`, holding the scenario's entities as its default value. A [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data) reads them in `input["params"]`, and [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) read them in `run.fixtures` (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python). LangWatch checks every `$ref` when the run starts and refuses a broken one with `scenario_parameter_fixture_invalid`.
+Test data is a run parameter too: a parameter such as `customer` or `orders` whose default value is a JSON object or list. A [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data) reads it in `input["params"]`, and [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) read it as a parameter, like any other. LangWatch passes the JSON on as it is; only your setup gives it meaning.
 
-Set fixtures in the scenario editor with **+ Fixture**, which offers the types the project's connectors declare, or with the scenario REST API: see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
+Set it in the scenario editor by typing JSON into a parameter's value, or with the scenario REST API: see [how test data is set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 
 ## Group scenarios into suites by what they protect
 
@@ -448,17 +450,17 @@ keywords: langwatch, agent testing, repeat count, flaky, flakiness, compare, CI,
 description: Repeat runs to measure flakiness, compare agents on the same world, gate CI on the result, and tell a Not scored run from a failed one.
 ---
 
-**Where we are in the story:** the Refunds suite holds Anna's scenario and its siblings, each with fixtures that setup builds and teardown removes. This last step is running it: often enough to trust the result, and in CI so a regression stops a release.
+**Where we are in the story:** the Refunds suite holds Anna's scenario and its siblings, each with test data that setup builds and teardown removes. This last step is running it: often enough to trust the result, and in CI so a regression stops a release.
 
 ## Repeat runs to measure flakiness
 
 The simulated user words Anna's request differently on every run, so one pass proves little. Set **Run multiple times** in the run dialog (1 to 5 times per scenario and target), and every repetition is its own row with its own verdict. A scenario that passes three times out of five is flaky: read the failed conversations to see whether the agent or a criterion is at fault.
 
-Repeats are cheap to trust because the fixtures are the same on every run. A repeat that fails while the others pass points at the agent's behaviour, not at data left over from an earlier run.
+Repeats are cheap to trust because the test data is the same on every run. A repeat that fails while the others pass points at the agent's behaviour, not at data left over from an earlier run.
 
 ## Compare on the same world
 
-To compare two models, two prompts or two versions of the agent, run the same suite against both in one comparison run. Each side meets Anna's world, built fresh from the same fixtures, so a difference in pass rate is a difference in the agents. See [Compare agents](/agent-testing/compare-agents).
+To compare two models, two prompts or two versions of the agent, run the same suite against both in one comparison run. Each side meets Anna's world, built fresh from the same test data, so a difference in pass rate is a difference in the agents. See [Compare agents](/agent-testing/compare-agents).
 
 ## Gate CI on the result
 
@@ -492,40 +494,40 @@ That is the whole story: Anna's scenario, her world built and removed on every r
 ---
 title: "Create and Remove a Scenario's Test Data"
 sidebarTitle: Test data
-keywords: langwatch, agent testing, test data, fixtures, $ref, factories, setup, teardown, cleanup, reverse order, repeatable, best practices
-description: Write test data as fixtures, create it in setup through your real API, and remove it in reverse in teardown, so every run starts from the same world.
+keywords: langwatch, agent testing, test data, json, factories, setup, teardown, cleanup, reverse order, repeatable, best practices
+description: Write test data as plain JSON, create it in setup through your real API, and remove it in reverse in teardown, so every run starts from the same world.
 ---
 
-**Where we are in the story:** Anna's scenario is written, and its fixtures say what world it needs: one gold customer with one delivered order. This page is about turning those fixtures into real records before the first turn, and removing them after the last.
+**Where we are in the story:** Anna's scenario is written, and its test data says what world it needs: one gold customer with one delivered order. This page is about turning that data into real records before the first turn, and removing them after the last.
 
-## A fixture is the data, not the API
+## Test data is the data, not the API
 
-A fixture says what must exist: Anna, gold, with a delivered order of 49.90. It does not say how to create it. Keep the two apart. The fixtures sit with the scenario, keyed by entity type, with one object or a list of objects per type. The code that calls your API lives once, in setup, and serves every scenario.
+Test data says what must exist: Anna, gold, with a delivered order of 49.90. It does not say how to create it. Keep the two apart. The data sits with the scenario as ordinary parameters holding JSON, one object or list per parameter. The code that calls your API lives once, in setup, and serves every scenario.
 
 ```json
 {
-  "customers": [{ "name": "Anna", "loyaltyTier": "gold" }],
-  "orders": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+  "customer": { "name": "Anna", "loyaltyTier": "gold" },
+  "order": { "status": "delivered", "total": 49.9 }
 }
 ```
 
-A link between entities is an explicit `{"$ref": "customers[0].id"}` that points at an entity before it: see [the `$ref` format](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data). Setup replaces it with the real id it got back, never a matching name or a guessed id.
+Setup links the records itself: it creates Anna, then her order with the id it got back, never a matching name or a guessed id.
 
 ## Match the API and the data models
 
-Write each fixture with your API's own entity and field names, as the body of its create call: `loyaltyTier` if the API says `loyaltyTier`. Then a fixture reads like a request a developer already knows, and a typo is a field the API does not have.
+Write each record with your API's own entity and field names, as the body of its create call: `loyaltyTier` if the API says `loyaltyTier`. Then a record reads like a request a developer already knows, and a typo is a field the API does not have.
 
-- **Set only what the scenario needs.** Each field is fixed, defaulted or generated: the scenario sets the fields its criteria depend on, a factory default covers the other fields the API needs, and setup generates what must be unique, such as an email. Keep one factory per entity type, so the data stays valid when the API adds a field. A Scenario Connector keeps its factory in its setup block: see [Fixed or generated](/agent-testing/scenario-connector#fixed-or-generated).
+- **Set only what the scenario needs.** Each field is fixed, defaulted or generated: the scenario sets the fields its criteria depend on, a factory default covers the other fields the API needs, and setup generates what must be unique, such as an email. Keep one factory per entity type in your setup code, so the data stays valid when the API adds a field.
 - **Check every request body before you create anything.** Refuse a field the API's schema does not list: many servers drop an unknown field without an error, and the scenario then runs against data that is not what it says.
 - **Create through the real create API, not the database.** The API applies the same rules, defaults and side effects as production.
 
 ## Mock the scenario as closely and repeatably as you can
 
-Build the world the conversation needs, and only that, the same way on every run. If the scenario is "a gold customer with a delivered order", create exactly that customer and order, not a shared demo account that other tests also change. The same fixtures make the same world, so two runs of the same agent can be compared, and a change in the verdict is a change in the agent.
+Build the world the conversation needs, and only that, the same way on every run. If the scenario is "a gold customer with a delivered order", create exactly that customer and order, not a shared demo account that other tests also change. The same test data makes the same world, so two runs of the same agent can be compared, and a change in the verdict is a change in the agent.
 
 ## Setup creates, teardown cleans up
 
-Setup creates the entities in dependency order: Anna before her order. It fills in each factory's defaults, resolves every `$ref`, and returns the same shape with defaults and real ids filled in. That returned object is the run's state.
+Setup creates the entities in dependency order: Anna before her order. It fills in each factory's defaults, links each record to the ids it got back, and returns the same shape with defaults and real ids filled in. That returned object is the run's state.
 
 Create test data only in setup. Data made anywhere else, such as inside a turn, is not in the state, so teardown has no record of it.
 
@@ -538,9 +540,9 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
 
-Put the tag in a field the fixtures never set, such as an `externalRef`, so a fixture that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In a pytest fixture, generate one.
+Put the tag in a field the test data never sets, such as an `externalRef`, so a record that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In a pytest fixture, generate one.
 
-**Keep secrets out of the state.** Return the fixtures with their ids, not whole API responses or credentials. The state is stored on the run, and the simulated user and the judge read it, so it is sent to your model provider.
+**Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run, and the simulated user and the judge read it, so it is sent to your model provider.
 
 ## Teardown can report what changed
 
@@ -557,10 +559,10 @@ The rules above hold everywhere. Where the code runs depends on your path.
 | Your setup | Create the data with | Runs in | Read more |
 |---|---|---|---|
 | Scenarios in pytest or vitest | A pytest fixture, or `beforeEach` and `afterEach` | Your test process | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python) | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
+| Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
 | Scenarios in the platform, agent behind an API | The setup and teardown blocks of a Scenario Connector | LangWatch's code runner, so your API must be reachable from it | [Scenario Connector](/agent-testing/scenario-connector) |
 
-A Scenario Connector and setup hooks read their fixtures from the scenario's parameters: `input["params"]` in a block and `run.fixtures` in a hook (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python), each as the scenario set it, so setup applies its own defaults. Test code keeps its fixtures, and its factories, in the test files.
+A Scenario Connector and setup hooks read the test data from the scenario's parameters, as the scenario set it: `input["params"]` in a block, `params` in a hook. LangWatch fills in no defaults, so setup applies its own. Test code keeps its test data, and its factories, in the test files.
 
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.
 
@@ -581,16 +583,16 @@ description: Give every scenario the world it assumes, write criteria a judge ca
 
 A scenario is a situation and criteria, and it also assumes a world: the records that must exist for the situation to make sense. Anna's scenario assumes a customer named Anna on the gold tier, with one delivered order of 49.90. Without that customer in the agent's own system, the agent cannot find the order, and the verdict says more about the data than about the agent.
 
-Write the world down next to the scenario, as fixtures: the entities and only the fields the scenario cares about.
+Write the world down next to the scenario, as test data: the records and only the fields the scenario cares about.
 
 ```json
 {
-  "customers": [{ "name": "Anna", "loyaltyTier": "gold" }],
-  "orders": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+  "customer": { "name": "Anna", "loyaltyTier": "gold" },
+  "order": { "status": "delivered", "total": 49.9 }
 }
 ```
 
-A different world is a different scenario. Anna with an order still in transit is a second scenario with its own fixtures and its own criteria, not a switch on the first. [Test data](/agent-testing/best-practices/test-data) covers how setup turns these fixtures into records.
+A different world is a different scenario. Anna with an order still in transit is a second scenario with its own test data and its own criteria, not a switch on the first. [Test data](/agent-testing/best-practices/test-data) covers how setup turns this data into records.
 
 ## Write criteria a judge can verify
 
@@ -906,7 +908,7 @@ Give every property a default, or the run must supply a value for it. Keep the s
 
 valibot and arktype work the same way, and so does any other Standard Schema object that has a JSON Schema converter. `parameters` also takes a definition map for a project with no schema library (`{ model: { options: ["gpt-6-sol", "gpt-6-luna"], default: "gpt-6-luna" } }`), or a plain JSON Schema object.
 
-Declare a parameter for a value the tests must vary: a model, a plan, a tenant, a fixture id. `Literal` and `Enum` in Python, and `z.enum` in TypeScript, become a closed list that the run dialog offers as choices and the platform refuses a value outside of.
+Declare a parameter for a value the tests must vary: a model, a plan, a tenant, a customer id. `Literal` and `Enum` in Python, and `z.enum` in TypeScript, become a closed list that the run dialog offers as choices and the platform refuses a value outside of.
 
 ### Session, when the agent mints its own conversation id
 
@@ -1329,7 +1331,7 @@ The last user message then carries content parts instead of plain text. It holds
 
 ## Run parameters
 
-A run parameter is a value a run supplies, so one scenario covers several conditions: a model, a plan, a tenant, a fixture. The agent declares the parameters it accepts, and the platform offers them in the run dialog, in `--param` and in the API.
+A run parameter is a value a run supplies, so one scenario covers several conditions: a model, a plan, a tenant, a customer record. The agent declares the parameters it accepts, and the platform offers them in the run dialog, in `--param` and in the API.
 
 
   ### Python
@@ -1496,7 +1498,7 @@ An agent that reads the whole `messages` list on every turn needs neither of the
 
 If a scenario needs data that exists before the conversation starts, such as a customer with an order to refund, declare a setup hook that creates it and a teardown hook that deletes it. Both run in this same process, and the agent receives what setup returned as `state` on every turn.
 
-The hooks' `run` argument carries `run.fixtures` (`langwatch` SDK 2.6.0 or later (TypeScript) or 2.1.0 or later (Python); an older SDK gives setup no fixtures): the scenario's fixture parameters, such as `customers` and `orders`, keyed by name, while plain values stay in `params`. See [Test data](/agent-testing/best-practices/test-data) for the ways to create it, and [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for how hooks work.
+The hooks read the scenario's test data as ordinary parameters: an object or list value, such as a `customer` record, arrives in `params` as JSON, next to the plain values. See [Test data](/agent-testing/best-practices/test-data) for the ways to create it, and [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for how hooks work.
 
 ## Environments and personal agents
 
@@ -3495,8 +3497,8 @@ The note is free text, up to 200 characters, and a longer one is refused before 
 ---
 title: Scenario Run Parameters
 sidebarTitle: Run parameters
-keywords: langwatch, agent simulations, scenario parameters, run parameters, params, test suite, run plan, tenant, fixture, test account
-description: Run the same scenario with different parameters, to set different setup conditions or fixtures for your agent.
+keywords: langwatch, agent simulations, scenario parameters, run parameters, params, test suite, run plan, tenant, test data, JSON, test account
+description: Run the same scenario with different parameters, to set different setup conditions or test data for your agent.
 ---
 
 ## What are Run Parameters
@@ -3525,7 +3527,7 @@ Each run records the values it used, so every result shows which plan it tested.
 ## When to use parameters
 
 - **Plans and tiers.** One cancellation scenario, run for `free` and run for `enterprise`.
-- **Fixtures for setup.** A parameter named for an entity type, such as `customers` or `orders`, holds the test data setup creates: one object, or a list of them, linked with `{"$ref": "customers[0].id"}`. Add one in the scenario editor with **+ Fixture**. The scenario carries its own fixtures, so a different world is a different scenario, and one generic setup creates them for every scenario: a [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)'s setup block reads them in `input["params"]`, and [setup hooks](/agent-testing/setup-and-teardown-hooks) in `run.fixtures`.
+- **Test data for setup.** A parameter such as `customer` or `orders` can hold a JSON object or list: the records setup creates. Type the JSON into the parameter's value in the scenario editor. The scenario carries its own test data, so a different world is a different scenario. See [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 - **Regions, tenants and languages.** The same conversation against `eu-central` and `us-east`, or against two tenants of your product.
 - **Values your agent's API needs.** An HTTP target puts `{{ params.NAME }}` in its URL or request body, so your endpoint receives the value on every request.
 
@@ -3539,16 +3541,18 @@ Open the scenario and choose **+ add** beside **Parameters**, next to **Labels**
 
 <img
   src="/images/agent-testing/scenario-parameters-form.png"
-  alt="The scenario editor with the parameters dialog open over it, declaring a fixture parameter with a description and a default value, referenced as params.fixture in the situation and criteria"
+  alt="The scenario editor with the parameters dialog open over it, declaring a parameter with a description and a default value, referenced as params.NAME in the situation and criteria"
   width="100%"
 />
 
 - **Name** is what `{{ params.NAME }}` reads. Letters, digits and underscores, and the first character is a letter or an underscore.
 - **Description** appears beside the field when someone starts a run.
-- **Default value** applies when the run does not set the value. `42` is a number, `true` is a boolean, and everything else is text. Quote a value to force text: `"007"`. A default can also be a fixture for a [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data): set it with **+ Fixture**, as below, or through the API.
+- **Default value** applies when the run does not set the value. `42` is a number, `true` is a boolean, and everything else is text. Quote a value to force text: `"007"`. A default can also be a JSON object or list, such as test data for [setup](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data): see below.
 - **Secret** makes the value a credential. See [Secret parameters](#secret-parameters).
 
-The scenario editor in **Agent Testing** also lists the parameters as rows: choose **Add parameters**, under **Customize scenario**. **+ Parameter** adds a name and a default. **+ Fixture** adds a fixture: an entity type and its JSON, with the fields it leaves out shown greyed below it.
+The scenario editor in **Agent Testing** also lists the parameters as rows: choose **Add parameters**, under **Customize scenario**. **+ Parameter** adds a name and a default. In a row with no type, text that starts with `{` or `[` is read as JSON and saved as an object or list, shown on one line; the field grows as you type.
+
+Text that is not valid JSON shows "Not valid JSON" on the row and the scenario cannot be saved until it is fixed. To keep such text as text, quote it: `"{ not json"` saves as a string. A row typed `string` always keeps text.
 
 **View as JSON** shows every parameter as one JSON object, to edit or paste, and **View as rows** goes back once the JSON parses. These rows keep the description and the secret flag a parameter already has; set those in the **Parameters** dialog.
 
@@ -3619,7 +3623,7 @@ A [connected agent](/agent-testing/connect-your-agent) declares its parameters i
     );
     ```
 
-    `z.enum` becomes a closed option list, `.default()` the default, `.describe()` the description, and `z.number()` or `z.boolean()` the type. Give every property a default, or the run must supply a value for it. Keep the schema flat and scalar: nested objects and arrays are not run parameters.
+    `z.enum` becomes a closed option list, `.default()` the default, `.describe()` the description, and `z.number()` or `z.boolean()` the type. Give every property a default, or the run must supply a value for it. A `z.object()` or `z.array()` property, or a nested schema, is an untyped parameter: the run takes JSON for it and the handler receives the value as sent.
 
     valibot and arktype work the same way, and so does any other Standard Schema object that carries a JSON Schema converter. For a project with no schema library, `parameters` also takes a definition map (`{ model: { options: ["gpt-6-sol", "gpt-6-luna"], default: "gpt-6-luna" } }`) or a plain JSON Schema object.
 
@@ -3712,7 +3716,7 @@ https://api.your-company.internal/{{ params.region }}/chat
 
 <img
   src="/images/agent-testing/scenario-parameters-body-template.png"
-  alt="The HTTP agent body template editor referencing params.fixture, with the available variables hint listing params.NAME"
+  alt="The HTTP agent body template editor referencing a run parameter, with the available variables hint listing params.NAME"
   width="100%"
 />
 
@@ -3771,7 +3775,7 @@ Running a test suite opens a confirmation dialog with one field per parameter, p
 
 <img
   src="/images/agent-testing/scenario-parameters-run-dialog.png"
-  alt="The test suite run confirmation dialog with a Parameters block, the fixture field prefilled from the scenario's default value"
+  alt="The test suite run confirmation dialog with a Parameters block, each field prefilled from the scenario's default value"
   width="100%"
 />
 
@@ -3791,7 +3795,7 @@ langwatch run-plan run --target http:<agent-id> --all --param plan=free
 
 ### With the API
 
-`POST /api/v1/test-suites/{id}/run` takes a `parameters` object. Values are strings, numbers or booleans, or a fixture (an object or a list of objects), which replaces that parameter's whole default:
+`POST /api/v1/test-suites/{id}/run` takes a `parameters` object. Values are strings, numbers or booleans, or a JSON object or list, which replaces that parameter's whole default:
 
 ```bash
 curl -X POST "https://app.langwatch.ai/api/v1/test-suites/suite_abc123/run" \
@@ -3905,8 +3909,8 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | Names one run supplies values for   | 50              |
 | All of a run's values together      | 64 KiB          |
 | One string value                    | 4096 characters |
-| One fixture                         | An object, or a list of objects |
-| How deep one fixture nests          | 32 levels of objects and lists, checked on save and when the run starts |
+| One object or list value            | Any JSON object or list; no field inside it may be named `__proto__`, `constructor` or `prototype` |
+| How deep one value nests            | 32 levels of objects and lists, checked on save and when the run starts |
 | Parameter name                      | 64 characters   |
 | Parameter description               | 500 characters  |
 
@@ -3918,8 +3922,7 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | `scenario_parameter_option_invalid`   | A value is outside the closed option list its declaration carries. The message names the parameter and lists the accepted values.                                                                            | Use one of the listed values, or widen the option list where it is declared.                  |
 | `scenario_parameter_missing`          | The situation or a criterion reads a name with no value: the run set none and the scenario has no default. The message names the parameter and the field.                                                    | Set a value for the run, or give the parameter a default.                                     |
 | `scenario_parameter_template_invalid` | A field references a parameter in a form that cannot be rendered.                                                                                                                                            | Write the reference as `{{ params.name }}`.                                                   |
-| `scenario_parameter_fixture_invalid`  | A fixture's `{"$ref": ...}` does not point at an entity before it: an earlier parameter, or an earlier item of the same list. The message names the parameter and the path. | Fix the path, or declare the entity it links to before the one that holds the link. |
-| `scenario_parameter_values_too_large` | The run's values, with the scenario's own defaults merged in, come to more than 64 KiB. Saving a scenario whose defaults alone pass the cap is refused the same way. The message gives the size and the limit. | Shrink the fixtures or other values, or split the world across scenarios. |
+| `scenario_parameter_values_too_large` | The run's values, with the scenario's own defaults merged in, come to more than 64 KiB. Saving a scenario whose defaults alone pass the cap is refused the same way. The message gives the size and the limit. | Shrink the object and list values, or split the world across scenarios. |
 | `scenario_secret_parameter_missing`   | A scenario declares a secret parameter and the run set no value for it. A secret has no default, so the run cannot fall back.                                                                                | Set the value when you start the run.                                                         |
 | `scenario_secret_parameter_in_text`   | The situation or a criterion reads a secret parameter. Scenario text is recorded with the run, so it cannot carry a secret.                                                                                  | Read the value from the target instead, as `{{ secrets.NAME }}`.                              |
 | `scenario_secret_parameter_conflict`  | One scenario in the run declares the name as secret and another declares it as plain.                                                                                                                        | Give the two parameters different names, or make both declarations agree.                     |
@@ -3964,7 +3967,7 @@ The platform runs these checks before it schedules any jobs. A rejected run sche
 ---
 title: Run Plans
 sidebarTitle: Run plans
-keywords: langwatch, agent testing, run plan, run dialog, run name, targets, repeat count, simulator model, judge model, run note, stop run
+keywords: langwatch, agent testing, run plan, run dialog, run name, targets, repeat count, simulator model, judge model, run note, stop run, max parallel runs, one at a time, shared test data
 description: A run plan is a name and a configuration, and the name is its identity. Every run under the same name joins one history on the Results tab.
 ---
 
@@ -4011,6 +4014,7 @@ The chips, in the order the dialog shows them:
 | **Run against a prompt**     | Replaces the agent with a prompt from the project as the target. See [Targets](/agent-testing/targets).                                                                                                                                                    |
 | **Custom simulation models** | Opens **Simulation models**: the **User simulator** and the **Judge** for this run. Without them, the project default model plays both. A scenario's own **Override models** wins over both.                                                               |
 | **Run multiple times**       | The repeat count, `times per scenario and target`, 1 to 5. Every scenario runs that many times, and the result of each repetition is its own row.                                                                                                          |
+| **Max parallel runs**        | Runs at most this many scenarios at once, each next one once a run in flight finished. See [Max parallel runs](#max-parallel-runs).                                                                                                                        |
 | **Add evaluators**           | Opens **Evaluators**: the evaluators inherited from the test suites in scope, each under `Inherited from <suite> · edit in the suite`, and **Add evaluator** under **On this run** for one on the plan itself. A plan evaluator reads the conversation and the trace only, since a plan has no scenario field to map to. The block is already open when a test suite in scope attaches any. See [Evaluators](/agent-testing/evaluators#evaluators-on-a-run-plan). |
 
 <Frame>
@@ -4066,6 +4070,26 @@ The run opens as soon as it starts. Each row shows `Running` until the judge is 
 
 **Archive run plan?** removes the plan from the list. Its runs are kept.
 
+## Max parallel runs
+
+By default every run of a plan starts at once.
+
+When your scenarios share test data in your own environment, such as a seeded account that one scenario changes and another reads, runs side by side can interfere.
+
+Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan. The plan then starts that many runs only, and each next run once a run in flight finished.
+
+Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
+
+The plan keeps the setting for its next runs until you remove the block or clear the field.
+
+- The order is the plan's: each scenario against each target, each repeat in turn.
+- A run against an agent with a teardown hook holds its place until its teardown finished, or for twice the hook timeout at most when the teardown never reports.
+- A run that fails, errors or cannot be queued does not hold up the rest; the next run starts.
+- Cancelling a run stops the plan, unlike a failure: the runs not yet started are recorded as cancelled. A run already being queued when the cancellation arrives can still start.
+- During a rolling deploy, a worker still on the previous version may ignore the setting and queue every run at once. Do not rely on isolation while an upgrade is in progress.
+
+From the CLI, `--max-parallel <n>` runs one batch this way without changing the plan, and `--one-at-a-time` is the same as `--max-parallel 1`. In the API it is `maxParallel` on the run request, which overrides the plan's own setting for that batch.
+
 ## From the CLI and the API
 
 The CLI and the REST API use the same plan name as the dialog, with `--name` and `name`. Without a name, a test suite run goes under the plan named after the test suite and the target, exactly as **Run suite** does.
@@ -4085,8 +4109,8 @@ Also check: [Results](/agent-testing/results), [Compare agents](/agent-testing/c
 ---
 title: Scenario Connector
 sidebarTitle: Scenario Connector
-keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, secrets, test data, fixtures, $ref, params, run parameters, timeout, code runner, not scored
-description: Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from fixtures.
+keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, secrets, test data, json, params, run parameters, timeout, code runner, not scored
+description: Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from its parameters.
 ---
 
 A Scenario Connector is an agent type that LangWatch hosts. Its blocks run in LangWatch's own code runner, not in your process: optional **setup** and **teardown** blocks run once per scenario run to make and remove test data, and a **call** block sends each turn to your API.
@@ -4126,7 +4150,7 @@ Every block receives its inputs in the `input` dict. The table shows which block
 | `message` | No | Yes | No | The user's message this turn |
 | `history` | No | Yes | No | The whole conversation, this message included, as `{"role": ..., "content": ...}` items |
 | `state` | No | Yes | Yes | The run's state: setup's, or the latest a call block returned |
-| `params` | Yes | Yes | Yes | The run's parameters, fixtures included, as the scenario and the run set them |
+| `params` | Yes | Yes | Yes | The run's parameters, object and list values included, as JSON |
 | `threadId` | Yes | Yes | Yes | The scenario's conversation id, the same for every block of the run, when the block runs in a scenario run |
 | `idempotencyKey` | Yes | Yes | Yes | A key to send to your API so a retried turn is not applied twice: `<scenarioRunId>:<attemptId>:<kind>`, with the turn added for a call block, so the first call's ends in `:call:0` |
 
@@ -4222,52 +4246,38 @@ LangWatch replaces a secret's value, and its base64, URL-encoded and JSON-escape
 
 ## How do I give a Scenario Connector test data
 
-A connector reads its test data from fixtures: parameters named for your API's entity types, such as `customers` and `orders`. Each holds one entity object, or a list of them, with your API's own field names and only the fields the scenario cares about. [Test data](/agent-testing/best-practices/test-data) explains why fixtures are written this way.
+A connector reads its test data from the run's parameters. A parameter such as `customer` or `order` holds a JSON object, or a list of them, with your API's own field names and only the fields the scenario cares about. LangWatch passes the JSON to every block as it is: it fills in no defaults and resolves no links. [Test data](/agent-testing/best-practices/test-data) explains why test data is written this way.
 
 For example, a refund scenario needs Anna, a gold customer, with a delivered order:
 
 ```json
 {
-  "customers": [{ "name": "Anna", "loyaltyTier": "gold" }],
-  "orders": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+  "customer": { "name": "Anna", "loyaltyTier": "gold" },
+  "order": { "status": "delivered", "total": 49.9 }
 }
 ```
 
-1. **The scenario holds the fixtures.** In the scenario editor, choose **Add parameters**, then **+ Fixture**, name it after the entity type and write its JSON: one object, or a list of them. Declare them in dependency order: `customers` before `orders`. **View as JSON** shows every parameter as one object.
-2. **The API sets the same values.** `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take each fixture as a parameter's `defaultValue`. A run can override one through the `parameters` of the run REST body, which replaces that entity type's whole value. The run dialog and the CLI take plain values only. A different world, such as a customer with no orders, is a different scenario.
-3. **Entities link with `$ref`.** A link is an object with only the key `$ref`, whose value is `entity[index].field`, or `entity.field` for a parameter that holds one object, such as `project.id`. It must point at an entity before it: an earlier parameter, or an earlier item of the same list. A plain string such as `"customers[0].id"` is just text.
-4. **Setup creates and returns the same shape.** It reads `input["params"]`, generates each field the fixture leaves out, such as a unique email, creates each entity in order, replaces every `$ref` with the real id, and returns `{"state": ...}` with the ids filled in.
-5. **Teardown deletes in reverse.** It reads the state, removes the orders and then the customers, and can return what it deleted.
+1. **The scenario holds the test data.** In the scenario editor, choose **Add parameters**, then **+ Parameter**, name it `customer`, and type the JSON as its value. Text starting with `{` or `[` saves as an object or list; invalid JSON shows "Not valid JSON" on the row and blocks the save. Quote text that only looks like JSON to keep it as text. **View as JSON** shows every parameter as one object.
+2. **The API sets the same values.** `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take each object or list as a parameter's `defaultValue`. A run can override one through the `parameters` of the run REST body, which replaces that parameter's whole value. A different world, such as a customer with no orders, is a different scenario.
+3. **Setup fills in the rest and creates the records.** It reads `input["params"]`, adds your own defaults for the fields the scenario left out, generates what must be unique, such as an email, creates the customer, then the order for that customer, and returns `{"state": ...}` with the real ids.
+4. **Teardown deletes in reverse.** It reads the state, removes the order and then the customer, and can return what it deleted.
 
-For the fixtures above, setup receives Anna as the scenario set her, and returns:
+For the test data above, setup returns:
 
 ```json
 {
   "state": {
-    "customers": [
-      { "id": "cus_1", "name": "Anna", "loyaltyTier": "gold", "email": "test-run_1-customers-0@example.com" }
-    ],
-    "orders": [{ "id": "ord_1", "customerId": "cus_1", "status": "delivered", "total": 49.9 }]
+    "customer": { "id": "cus_1", "name": "Anna", "loyaltyTier": "gold", "plan": "pro", "email": "test-run_1-customer@example.com" },
+    "order": { "id": "ord_1", "customerId": "cus_1", "status": "delivered", "total": 49.9 }
   }
 }
 ```
 
-### Fixed or generated
-
-Each field of a fixture gets its value in one of two ways:
-
-| The field | Its value |
-|---|---|
-| Set by the scenario | Fixed: what the scenario wrote, such as Anna's `loyaltyTier` |
-| Left out | Absent: setup generates it, such as a unique `email` |
-
-Set every field the scenario's criteria depend on, even when it matches what setup would pick, such as the order's `total`.
-
-LangWatch checks every `$ref` when the run starts, before anything is scheduled, and refuses the run with a 422 `scenario_parameter_fixture_invalid` when one does not point at an earlier entity. It does not resolve them: it passes the fixtures to every block as they are, because only setup learns the real ids. The [in-the-app cookbook](/cookbooks/scenario-testing-in-the-app) has setup, call and teardown blocks that do this, in full.
+Set every field the scenario's criteria depend on, even when it matches setup's default, such as the order's `total`. The [in-the-app cookbook](/cookbooks/scenario-testing-in-the-app) has setup, call and teardown blocks that do this, in full.
 
 ### Recommended: one generic setup
 
-One connector serves every scenario that calls the same API. Its setup block creates whatever the scenario sets, for any entity type it knows: the scenario's values kept, and the fields left out generated. A new scenario is then new values, not a new connector or a new block. Teardown deletes what the state names.
+One connector serves every scenario that calls the same API. Its setup block creates whatever the scenario sets, for any kind of record it knows: the scenario's values kept, and the fields left out generated. A new scenario is then new values, not a new connector or a new block. Teardown deletes what the state names.
 
 ## How do run parameters work in a Scenario Connector
 
@@ -4279,9 +4289,9 @@ class Code:
         ...
 ```
 
-`Literal`, `BaseModel` and the other typing names in the starter's header need no import. A `Literal` becomes a closed list of options, and a `BaseModel` or `TypedDict` argument takes a structured value.
+`Literal`, `BaseModel` and the other typing names in the starter's header need no import. A `Literal` becomes a closed list of options, and a `BaseModel`, `TypedDict`, `dict` or `list` argument takes a JSON object or list, which the scenario sets as the parameter's value.
 
-The editor's **Parameters** table shows what the code declares, read-only, with each parameter's default and which blocks use it under **Used by**. Each scenario overrides the values it cares about. The block receives them as the arguments, and `input["params"]` still holds the whole set. HTTP, code and workflow agents declare theirs in their config instead: see [Run parameters](/agent-testing/run-parameters).
+The editor's **Parameters** table shows what the code declares, read-only, with each parameter's default and which blocks use it under **Used by**. Each scenario overrides the values it cares about. The block receives them as the arguments, and `input["params"]` still holds every value the scenario or the run sets, object and list values included, as JSON. HTTP, code and workflow agents declare theirs in their config instead: see [Run parameters](/agent-testing/run-parameters).
 
 ## What are the limits
 
@@ -4289,8 +4299,8 @@ The editor's **Parameters** table shows what the code declares, read-only, with 
 |---|---|
 | A block's code | 64 KiB |
 | A block's state | An object of at most 64 KiB. A larger state from setup fails setup; from a call, it fails the turn. |
-| All of a run's parameter values together, fixtures included | 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved. |
-| How deep one fixture nests | 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts |
+| All of a run's parameter values together, object and list values included | 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved. |
+| How deep one object or list value nests | 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts |
 | One plain text parameter value | 4,096 characters |
 | Secrets a setup returns | At most 50, and 64 KiB together |
 | Secrets a connector names | At most 50 |
@@ -4307,7 +4317,6 @@ Setup and teardown each have 60 seconds, and you cannot change that.
 
 | Situation | What happens |
 |---|---|
-| A fixture's `$ref` does not point at an earlier entity | The run is refused with `scenario_parameter_fixture_invalid` before anything is scheduled. |
 | Setup raises an error or runs longer than 60 seconds | No call block runs. The run shows as **Not scored**. Teardown still runs, with `{}` when setup raised or timed out, or with the state setup returned when that state failed a check. So setup must undo its own partial work before it raises. |
 | A call block raises an error | The turn fails with the error, with secrets replaced by `[redacted]`. |
 | Teardown fails | The run's verdict does not change, and teardown shows as failed. |
@@ -4769,7 +4778,7 @@ Also check: [Test suites](/agent-testing/test-suites), [Run plans](/agent-testin
 ---
 title: Setup and Teardown Hooks
 sidebarTitle: Setup and teardown hooks
-keywords: langwatch, agent simulations, scenario hooks, setup, teardown, fixtures, test data, connected agent, connectAgent, connect_agent, not scored, rerun and keep data, cleanup
+keywords: langwatch, agent simulations, scenario hooks, setup, teardown, test data, connected agent, connectAgent, connect_agent, not scored, rerun and keep data, cleanup
 description: Create the test data a scenario needs before its first turn and remove it after its last, with setup and teardown hooks on a connected agent.
 ---
 
@@ -4785,66 +4794,68 @@ A run goes in this order: setup, then the turns, then teardown.
   Hooks work on agents you connect with `connectAgent` (TypeScript) or `@langwatch.connect_agent` (Python). A [Scenario Connector](/agent-testing/scenario-connector) has its own setup and teardown blocks, which treat state and failures the same way. Hooks run only on scenario runs. HTTP agents, code agents, experiments, the Test button and `langwatch agent run` never call them.
 </Note>
 
-<Note>
-  `run.fixtures` needs the `langwatch` SDK 2.6.0 or later (TypeScript) or 2.1.0 or later (Python). On an older SDK the hooks run, but `run` has no `fixtures`: setup receives none, and TypeScript that reads `run.fixtures` does not type-check.
-</Note>
-
 For what to create and how to remove it safely, see [Test data](/agent-testing/best-practices/test-data). For the whole flow with a platform scenario, see the [hybrid cookbook](/cookbooks/scenario-testing-hybrid).
 
 ## How do I declare the hooks
 
 Declare the hooks on the agent that `connectAgent` or `@langwatch.connect_agent` returns. See [Connect your agent](/agent-testing/connect-your-agent) for the connect function itself.
 
-The example tests a refund-support agent. The scenario holds its world as fixture parameters, keyed by entity type, the same way a [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)'s does. Each hook receives them as `run.fixtures`. Setup creates them, and teardown deletes them in reverse.
+The example tests a refund-support agent. The scenario holds its world as two parameters, `customer` and `order`, each a JSON object, the same way a [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)'s does. Each hook receives them in `params`, like any other run parameter. Setup creates them, and teardown deletes them in reverse.
 
 <CodeGroup>
 
 ```typescript TypeScript
 import { connectAgent } from "langwatch/agent";
 
-// Your own factories: create in order, resolve each {"$ref"}, delete in reverse.
-import { createFixtures, deleteFixtures } from "./fixtures";
+// Your own code: create the customer, then its order; delete in reverse.
+import { createTestData, deleteTestData } from "./test-data";
 import { runSupportAgent } from "./support-agent";
 
-type RefundState = { customers?: { id: string }[] };
+type RefundState = { customer?: { id: string } };
 
 const supportAgent = connectAgent({ name: "support-agent" }, async ({ messages, state }) => {
-  // `state` is what setup returned: the fixtures with real ids
-  const customerId = (state as RefundState | null)?.customers?.[0]?.id;
+  // `state` is what setup returned: the records with real ids
+  const customerId = (state as RefundState | null)?.customer?.id;
   return await runSupportAgent({ messages, customerId });
 });
 
-supportAgent.scenario.setup(async (run) => {
-  // run.fixtures: the scenario's fixture parameters, such as customers and orders
-  return await createFixtures({ fixtures: run.fixtures ?? {}, runId: run.scenarioRunId ?? "unknown-run" });
+supportAgent.scenario.setup(async (run, params) => {
+  // params.customer and params.order: the scenario's test data, as JSON objects
+  return await createTestData({
+    customer: params.customer,
+    order: params.order,
+    runId: run.scenarioRunId ?? "unknown-run",
+  });
 });
 
 supportAgent.scenario.teardown(async (run, state) => {
   // null when setup failed; {} when it returned nothing
   if (!state) return;
-  return await deleteFixtures(state); // for example { deleted: { orders: 1, customers: 1 } }
+  return await deleteTestData(state); // for example { deleted: { orders: 1, customers: 1 } }
 });
 ```
 
 ```python Python
 import langwatch
 
-# Your own factories: create in order, resolve each {"$ref"}, delete in reverse.
-from fixtures import create_fixtures, delete_fixtures
+# Your own code: create the customer, then its order; delete in reverse.
+from test_data import create_test_data, delete_test_data
 from support_agent import run_support_agent
 
 
 @langwatch.connect_agent(name="support-agent")
 async def support_agent(messages: list[dict], state: dict | None = None) -> str:
-    # `state` is what setup returned: the fixtures with real ids
-    customers = (state or {}).get("customers") or [{}]
-    return await run_support_agent(messages, customer_id=customers[0].get("id"))
+    # `state` is what setup returned: the records with real ids
+    customer = (state or {}).get("customer") or {}
+    return await run_support_agent(messages, customer_id=customer.get("id"))
 
 
 @support_agent.scenario.setup
-async def setup(run: langwatch.agent.ScenarioRun) -> dict:
-    # run.fixtures: the scenario's fixture parameters, such as customers and orders
-    return await create_fixtures(run.fixtures, run_id=run.scenario_run_id or "unknown-run")
+async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+    # customer and order: the scenario's test data, as JSON objects
+    return await create_test_data(
+        customer=customer, order=order, run_id=run.scenario_run_id or "unknown-run"
+    )
 
 
 @support_agent.scenario.teardown
@@ -4852,16 +4863,16 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     # None when setup failed; {} when it returned nothing
     if not state:
         return None
-    return await delete_fixtures(state)  # for example {"deleted": {"orders": 1, "customers": 1}}
+    return await delete_test_data(state)  # for example {"deleted": {"orders": 1, "customers": 1}}
 ```
 
 </CodeGroup>
 
-`createFixtures` and `deleteFixtures` (`create_fixtures` and `delete_fixtures`) are your own code: one factory per entity type, a `$ref` resolver, and deletes in reverse order. The [hybrid cookbook](/cookbooks/scenario-testing-hybrid#1-write-the-fixtures-module) has both in full, and [a complete agent file](/cookbooks/scenario-testing-hybrid#2-connect-the-agent-and-declare-the-hooks) you can run, in TypeScript and Python.
+`createTestData` and `deleteTestData` (`create_test_data` and `delete_test_data`) are your own code: defaults for the fields the scenario leaves out, the create calls in order, and deletes in reverse. The [hybrid cookbook](/cookbooks/scenario-testing-hybrid#1-write-the-test-data-module) has both in full, and [a complete agent file](/cookbooks/scenario-testing-hybrid#2-connect-the-agent-and-declare-the-hooks) you can run, in TypeScript and Python.
 
-The fixtures for this example sit on the scenario as two parameters, `customers` and `orders`. Add them in the scenario editor with **+ Fixture** and **Other name**, or paste them in **View as JSON**: see the [hybrid cookbook](/cookbooks/scenario-testing-hybrid#3-write-the-scenario-its-fixtures-and-the-suite-in-the-platform), which also has the REST call for a script. LangWatch checks every `$ref` before the run starts, and the order the scenario declares them in is the order setup creates them in.
+The test data for this example sits on the scenario as two parameters, `customer` and `order`. In the scenario editor, add each with **+ Parameter** and type its JSON as the value, or paste them in **View as JSON**: see the [hybrid cookbook](/cookbooks/scenario-testing-hybrid#3-write-the-scenario-its-test-data-and-the-suite-in-the-platform), which also has the REST call for a script. LangWatch passes the JSON on as it is: it fills in no defaults and resolves no links, so your setup applies its own defaults.
 
-LangWatch fills in no schema defaults for a connected agent's fixtures: `run.fixtures` holds each fixture as the scenario set it, and your setup applies its own defaults. Saving the scenario still checks a fixture against a connector of the project that declares the same name, if there is one. To declare the inputs themselves in your code, see [How do I declare setup inputs in code](#how-do-i-declare-setup-inputs-in-code).
+To declare the inputs themselves in your code, see [How do I declare setup inputs in code](#how-do-i-declare-setup-inputs-in-code).
 
 ### Recommended: one generic setup
 
@@ -4875,11 +4886,15 @@ The hook arguments:
 
 | Argument | What it is |
 |---|---|
-| `run` | The run the hook is called for: `scenarioRunId`, `scenarioName`, `batchRunId` and `fixtures` in TypeScript, `scenario_run_id`, `scenario_name`, `batch_run_id` and `fixtures` in Python. `fixtures` holds only the fixture parameters, keyed by parameter name: each one entity object or a list of them, as the scenario set it, with no schema defaults filled in. Setup and teardown receive it; the agent function does not. When the scenario has no fixtures, it is absent in TypeScript and an empty dict in Python. The TypeScript type is `ScenarioFixtures`. |
+| `run` | The run the hook is called for: `scenarioRunId`, `scenarioName` and `batchRunId` in TypeScript, `scenario_run_id`, `scenario_name` and `batch_run_id` in Python. |
 | `state` | A JSON object. Setup returns it, every turn receives the latest version, and teardown receives it last. |
-| `params` | The plain [run parameters](/agent-testing/run-parameters) of the run (text, numbers and booleans), with the same values the agent and the scenario read. Fixture parameters are in `run.fixtures`, not here. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
+| `params` | The [run parameters](/agent-testing/run-parameters) of the run: text, numbers, booleans, and JSON objects and lists, with the same values the agent and the scenario read. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
-A turn does not receive `run.fixtures`. Pass what a turn needs through the state: setup returns the created entities, and the agent reads their ids from `state`, as in the example.
+<Note>
+  JSON object and list values reach `params` from the SDK release after TypeScript 3.1.0 and Python 2.2.0. Earlier releases read test data from `run.fixtures`, which LangWatch no longer sends, and the TypeScript SDK up to 3.1.0 drops object values from `params`. Upgrade the SDK before you move a hook's test data into parameters.
+</Note>
+
+Pass what a turn needs from setup through the state: setup returns the created records, and the agent reads their ids from `state`, as in the example.
 
 Return `{ output, state }` from a turn in TypeScript, or `langwatch.AgentReply(output, state=...)` in Python, to update the state. LangWatch keeps the newest state, and a turn that returns none leaves it unchanged. A setup that returns no value starts the run with an empty state: the turns and teardown receive `{}`, as a Scenario Connector's blocks do.
 
@@ -4893,7 +4908,7 @@ In Python, a hook's keyword arguments join the agent's run parameters. If the ag
 
 ## How do I declare setup inputs in code
 
-Declare the inputs in the code that runs the agent: a zod object as `parameters` in TypeScript, typed keyword arguments in Python. An input can be a plain value, an entity (a zod object or a pydantic model) or a list of entities, each field with its own default. There is no separate config to keep in step with the code: the code is the declaration.
+Declare the inputs in the code that runs the agent: a zod object as `parameters` in TypeScript, typed keyword arguments in Python. An input can be a plain value, an object (a zod object or a pydantic model) or a list of them, each field with its own default. There is no separate config to keep in step with the code: the code is the declaration.
 
 <CodeGroup>
 
@@ -4950,10 +4965,10 @@ async def support_agent(
 
 </CodeGroup>
 
-When the agent connects, the SDK sends these declarations to LangWatch as one JSON Schema, the agent's input schema, with a hash that tells LangWatch when it changed. In Python, a hook's keyword arguments join the schema too. The SDK fills each entity's defaults before your code runs, so a customer passed without a `tier` reaches your code with `"free"`.
+When the agent connects, the SDK sends these declarations to LangWatch as one JSON Schema, the agent's input schema, with a hash that tells LangWatch when it changed. In Python, a hook's keyword arguments join the schema too. The SDK applies your models' defaults before your code runs, so a customer passed without a `tier` reaches your code with `"free"`.
 
 <Note>
-  LangWatch stores the input schema but does not use it yet. A run still sends only plain values (text, numbers and booleans) as parameters, and entities still reach setup as `run.fixtures`, as described above. A scenario form built from the schema, checks against it, and entity values sent to your parameters come in later releases.
+  The agent's drawer lists its parameters from the input schema, but a run does not check values against it: LangWatch passes each value on as the scenario set it, a JSON object or list included, in `params`. A scenario form built from the schema, and checks against it, come in later releases.
 
   A schema LangWatch would refuse, one over 64 KiB, nested more than 64 levels deep, or that refers to itself (a recursive model, for example), is left out with a warning, and the agent connects with its plain parameters as before. Sending the input schema needs the `langwatch` SDK release after 3.1.0 (TypeScript) or 2.2.0 (Python).
 </Note>
@@ -5002,8 +5017,8 @@ To inspect the data a run made, open the run from **Simulations > Runs** and cho
 - Each hook has 60 seconds. Seed slow data once, ahead of time, and have setup pick from it instead of building it on every run.
 - The state, and teardown's returned object, are at most 64 KiB each. A larger one fails the call with `agent_payload_too_large`, and the run keeps no copy of it.
 - The state and the returned object are stored on the run, and the state is sent to the model provider. Read credentials from your own process's environment, never from the state.
-- All of a run's parameter values together, fixtures included, are at most 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved.
-- One fixture nests at most 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts.
+- All of a run's parameter values together, object and list values included, are at most 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved.
+- One object or list value nests at most 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts.
 - Not yet available: teardown for a run whose scenario process is killed. Name your test data with the run id, so you can find what is left behind.
 - Not yet available: teardown for a run you cancel during its turns.
 
@@ -33834,23 +33849,23 @@ For the full notebook, check it out on: [GitHub](https://github.com/langwatch/co
 ---
 title: "Test an Agent with Code and the Platform"
 sidebarTitle: With code and the platform
-keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, run.fixtures, fixtures, $ref, test suite, CI, refund
-description: Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their fixtures and the suite in the platform.
+keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, test data, params, json, test suite, CI, refund
+description: Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their test data and the suite in the platform.
 ---
 
 This cookbook splits the work the way many teams do. Engineers own the agent and the code that makes data: the agent connects to LangWatch from their process, and its setup and teardown hooks create and delete records through the app's own API.
 
-Product owns the scenarios: the situation, the criteria, the fixtures and the test suite live in the platform, where anyone on the project can read and run them. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the hybrid path.
+Product owns the scenarios: the situation, the criteria, the test data and the test suite live in the platform, where anyone on the project can read and run them. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the hybrid path.
 
 The running example is the same: Anna, a gold customer with a delivered order of 49.90, asks a refund-support agent for her money back.
 
 ## Before you start
 
 <Note>
-  `run.fixtures` needs the `langwatch` SDK 2.6.0 or later (TypeScript) and 2.1.0 or later (Python). On an older SDK, setup receives no fixtures.
+  Object and list values in `params` need the `langwatch` SDK release after 3.1.0 (TypeScript) and after 2.2.0 (Python). An older TypeScript SDK drops them, so setup receives no test data. Until that release ships, these examples do not run on a published version.
 </Note>
 
-`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The fixtures module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in `FACTORIES`.
+`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
 
 Install the packages on a first run:
 
@@ -33859,47 +33874,25 @@ npm install "langwatch@>2.5.0"            # TypeScript, run the agent with npx t
 pip install "langwatch>2.0.1" httpx       # Python, run the agent with python agent.py
 ```
 
-## 1. Write the fixtures module
+## 1. Write the test data module
 
-Setup receives the scenario's fixtures as `run.fixtures`: one entry per entity type, each one object or a list of objects. This module creates them through your support app's API in dependency order, resolves each `{"$ref"}` to the real id, and deletes in reverse. It reads `SUPPORT_API_URL` and `SUPPORT_API_KEY` from your process's environment, never from the state.
+Setup receives the scenario's test data in `params`, as two JSON objects: `customer` and `order`. This module creates the customer through your support app's API, then the order for that customer, fills in its own defaults for the fields the scenario leaves out, and deletes in reverse. It reads `SUPPORT_API_URL` and `SUPPORT_API_KEY` from your process's environment, never from the state.
 
-Every customer also gets an `externalRef` with the run id, a field the fixtures never set, so leftovers from a run can be found even when the fixture names the customer.
+The customer also gets an `externalRef` with the run id, a field the test data never sets, so leftovers from a run can be found even when the test data names the customer.
 
 <CodeGroup>
 
-```typescript fixtures.ts
+
+```typescript test-data.ts
 type Entity = Record<string, unknown>;
-export type Fixtures = Record<string, Entity | Entity[]>;
 
 const headers = {
   Authorization: `Bearer ${process.env.SUPPORT_API_KEY}`,
   "Content-Type": "application/json",
 };
 
-// One factory per entity type, in dependency order: its endpoint and the defaults.
-const FACTORIES: Record<string, { path: string; defaults: Entity }> = {
-  customers: { path: "/customers", defaults: { name: "Test Customer", plan: "pro", loyaltyTier: "standard" } },
-  orders: { path: "/orders", defaults: { status: "delivered", total: 49.9 } },
-};
-const REF_PATH = /^(\w+)(?:\[(\d+)\])?\.(\w+)$/;
-
-const asList = (fixture: Entity | Entity[] | undefined): Entity[] =>
-  fixture === undefined ? [] : Array.isArray(fixture) ? fixture : [fixture];
-
-/** Replaces every {"$ref": "entity[index].field"} with that field of an entity created earlier. */
-function resolve(value: unknown, created: Fixtures): unknown {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    const ref = (value as { $ref?: unknown }).$ref;
-    if (typeof ref === "string" && Object.keys(value).length === 1) {
-      const [, entity, index, field] = REF_PATH.exec(ref) ?? [];
-      const target = created[entity!];
-      const item = Array.isArray(target) ? target[Number(index)] : target;
-      return item![field!];
-    }
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, resolve(item, created)]));
-  }
-  return Array.isArray(value) ? value.map((item) => resolve(item, created)) : value;
-}
+const CUSTOMER_DEFAULTS: Entity = { name: "Test Customer", plan: "pro", loyaltyTier: "standard" };
+const ORDER_DEFAULTS: Entity = { status: "delivered", total: 49.9 };
 
 async function request(method: "POST" | "DELETE", path: string, body?: Entity): Promise<Entity> {
   const response = await fetch(process.env.SUPPORT_API_URL + path, {
@@ -33912,57 +33905,49 @@ async function request(method: "POST" | "DELETE", path: string, body?: Entity): 
   return method === "POST" ? ((await response.json()) as Entity) : {};
 }
 
-/** Creates every entity in order and returns the fixtures with defaults and real ids filled in. */
-export async function createFixtures({ fixtures, runId }: { fixtures: Fixtures; runId: string }) {
-  const created: Fixtures = {};
+/** Creates the customer, then its order, and returns both with defaults and real ids filled in. */
+export async function createTestData({
+  customer,
+  order,
+  runId,
+}: {
+  customer: unknown;
+  order: unknown;
+  runId: string;
+}) {
+  // externalRef: a field the test data never sets, so leftovers from this run can be found
+  const customerBody = { ...CUSTOMER_DEFAULTS, ...(customer as Entity), externalRef: runId };
+  const createdCustomer = { ...customerBody, id: (await request("POST", "/customers", customerBody)).id };
   try {
-    for (const [entity, fixture] of Object.entries(fixtures)) {
-      const factory = FACTORIES[entity];
-      if (!factory) throw new Error(`No factory for the entity type ${entity}`);
-      // A field the fixtures never set, so leftovers from this run can be found
-      const defaults = entity === "customers" ? { ...factory.defaults, externalRef: runId } : factory.defaults;
-      const made: Entity[] = [];
-      created[entity] = Array.isArray(fixture) ? made : {};
-      for (const item of asList(fixture)) {
-        const body = { ...defaults, ...(resolve(item, created) as Entity) };
-        const record = await request("POST", factory.path, body);
-        made.push({ ...body, id: record.id });
-        if (!Array.isArray(fixture)) created[entity] = made[0]!;
-      }
-    }
+    const orderBody = { ...ORDER_DEFAULTS, ...(order as Entity), customerId: createdCustomer.id };
+    const createdOrder = { ...orderBody, id: (await request("POST", "/orders", orderBody)).id };
+    return { customer: createdCustomer, order: createdOrder };
   } catch (error) {
-    await deleteFixtures(created).catch(() => undefined); // keep the original error
+    await deleteTestData({ customer: createdCustomer }).catch(() => undefined); // keep the original error
     throw error;
   }
-  return created;
 }
 
-/** Deletes in reverse order and returns how many of each it deleted. */
-export async function deleteFixtures(state: Record<string, unknown>) {
+/** Deletes the order, then the customer, and returns how many of each it deleted. */
+export async function deleteTestData(state: Record<string, unknown>) {
   const deleted: Record<string, number> = {};
-  for (const entity of Object.keys(FACTORIES).reverse()) {
-    for (const item of [...asList(state[entity] as Fixtures[string] | undefined)].reverse()) {
-      if (item.id == null) continue;
-      await request("DELETE", `${FACTORIES[entity]!.path}/${item.id}`);
-      deleted[entity] = (deleted[entity] ?? 0) + 1;
-    }
+  for (const [key, path] of [["order", "/orders"], ["customer", "/customers"]] as const) {
+    const id = (state[key] as Entity | undefined)?.id;
+    if (id == null) continue;
+    await request("DELETE", `${path}/${id}`);
+    deleted[`${key}s`] = 1;
   }
   return { deleted };
 }
 ```
 
-```python fixtures.py
+```python test_data.py
 import os
-import re
 
 import httpx
 
-# One factory per entity type, in dependency order: its endpoint and the defaults.
-FACTORIES = {
-    "customers": ("/customers", {"name": "Test Customer", "plan": "pro", "loyaltyTier": "standard"}),
-    "orders": ("/orders", {"status": "delivered", "total": 49.9}),
-}
-REF_PATH = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
+CUSTOMER_DEFAULTS = {"name": "Test Customer", "plan": "pro", "loyaltyTier": "standard"}
+ORDER_DEFAULTS = {"status": "delivered", "total": 49.9}
 
 
 def _client() -> httpx.AsyncClient:
@@ -33973,67 +33958,44 @@ def _client() -> httpx.AsyncClient:
     )
 
 
-def _as_list(fixture) -> list:
-    if fixture is None:
-        return []
-    return fixture if isinstance(fixture, list) else [fixture]
+async def _create(client: httpx.AsyncClient, path: str, body: dict) -> dict:
+    response = await client.post(path, json=body)
+    response.raise_for_status()
+    return {**body, "id": response.json()["id"]}
 
 
-def resolve(value, created):
-    """Replace every {"$ref": "entity[index].field"} with that field of an entity created earlier."""
-    if isinstance(value, dict):
-        if set(value) == {"$ref"}:
-            entity, index, field = REF_PATH.match(value["$ref"]).groups()
-            target = created[entity]
-            return (target[int(index)] if index is not None else target)[field]
-        return {key: resolve(item, created) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve(item, created) for item in value]
-    return value
-
-
-async def create_fixtures(fixtures: dict, run_id: str) -> dict:
-    """Create every entity in order and return the fixtures with defaults and real ids filled in."""
-    created: dict = {}
+async def create_test_data(customer: dict, order: dict, run_id: str) -> dict:
+    """Create the customer, then its order, and return both with defaults and real ids filled in."""
     async with _client() as client:
+        # externalRef: a field the test data never sets, so leftovers from this run can be found
+        created_customer = await _create(
+            client, "/customers", {**CUSTOMER_DEFAULTS, **customer, "externalRef": run_id}
+        )
         try:
-            for entity, fixture in fixtures.items():
-                if entity not in FACTORIES:
-                    raise ValueError(f"No factory for the entity type {entity!r}")
-                path, defaults = FACTORIES[entity]
-                if entity == "customers":
-                    # A field the fixtures never set, so leftovers from this run can be found
-                    defaults = {**defaults, "externalRef": run_id}
-                made: list = []
-                created[entity] = made if isinstance(fixture, list) else {}
-                for item in _as_list(fixture):
-                    body = {**defaults, **resolve(item, created)}
-                    response = await client.post(path, json=body)
-                    response.raise_for_status()
-                    made.append({**body, "id": response.json()["id"]})
-                    if not isinstance(fixture, list):
-                        created[entity] = made[0]
+            created_order = await _create(
+                client, "/orders", {**ORDER_DEFAULTS, **order, "customerId": created_customer["id"]}
+            )
         except Exception:
             try:
-                await delete_fixtures(created)
+                await delete_test_data({"customer": created_customer})
             except Exception:
                 pass  # keep the original error, not the cleanup's
             raise
-    return created
+    return {"customer": created_customer, "order": created_order}
 
 
-async def delete_fixtures(state: dict) -> dict:
-    """Delete in reverse order and return how many of each it deleted."""
+async def delete_test_data(state: dict) -> dict:
+    """Delete the order, then the customer, and return how many of each it deleted."""
     deleted: dict = {}
     async with _client() as client:
-        for entity in reversed(list(FACTORIES)):
-            for item in reversed(_as_list(state.get(entity))):
-                if item.get("id") is None:
-                    continue
-                response = await client.delete(f"{FACTORIES[entity][0]}/{item['id']}")
-                if response.status_code != 404:  # already gone counts as removed
-                    response.raise_for_status()
-                deleted[entity] = deleted.get(entity, 0) + 1
+        for key, path in (("order", "/orders"), ("customer", "/customers")):
+            record_id = (state.get(key) or {}).get("id")
+            if record_id is None:
+                continue
+            response = await client.delete(f"{path}/{record_id}")
+            if response.status_code != 404:  # already gone counts as removed
+                response.raise_for_status()
+            deleted[f"{key}s"] = 1
     return {"deleted": deleted}
 ```
 
@@ -34043,17 +34005,17 @@ async def delete_fixtures(state: dict) -> dict:
 
 This is the whole agent file. `runSupportAgent` (`run_support_agent`) stands in for your agent: it answers from the order in the state, so the file runs as it stands. Replace it with the call into your real agent, passing it the ids from the state.
 
-Setup creates `run.fixtures` and returns them with real ids as the state. The agent function does not receive `run.fixtures`, so it reads what it needs from the state. Teardown deletes in reverse; it gets `null` (`None`) when setup failed.
+Setup reads `customer` and `order` from `params`, creates them and returns them with real ids as the state. The agent function reads what it needs from the state. Teardown deletes in reverse; it gets `null` (`None`) when setup failed.
 
 <CodeGroup>
 
 ```typescript agent.ts
 import { connectAgent } from "langwatch/agent";
 
-import { createFixtures, deleteFixtures } from "./fixtures";
+import { createTestData, deleteTestData } from "./test-data";
 
 type Order = { id: string; status: string; total: number };
-type RefundState = { customers?: { id: string }[]; orders?: Order[] };
+type RefundState = { customer?: { id: string }; order?: Order };
 
 // Stands in for your agent: replace it with the call into your real support agent.
 async function runSupportAgent({ order }: { order: Order | undefined }): Promise<string> {
@@ -34063,19 +34025,23 @@ async function runSupportAgent({ order }: { order: Order | undefined }): Promise
 }
 
 const supportAgent = connectAgent({ name: "support-agent" }, async ({ state }) => {
-  // `state` is what setup returned: the fixtures with real ids
-  const order = (state as RefundState | null)?.orders?.at(-1);
+  // `state` is what setup returned: the records with real ids
+  const order = (state as RefundState | null)?.order;
   return await runSupportAgent({ order });
 });
 
-supportAgent.scenario.setup(async (run) => {
-  return await createFixtures({ fixtures: run.fixtures ?? {}, runId: run.scenarioRunId ?? "unknown-run" });
+supportAgent.scenario.setup(async (run, params) => {
+  return await createTestData({
+    customer: params.customer,
+    order: params.order,
+    runId: run.scenarioRunId ?? "unknown-run",
+  });
 });
 
 supportAgent.scenario.teardown(async (run, state) => {
   // null when setup failed; {} when it returned nothing
   if (!state) return;
-  return await deleteFixtures(state);
+  return await deleteTestData(state);
 });
 
 // A script with no server of its own: keep the process alive while the agent is connected.
@@ -34085,7 +34051,7 @@ setInterval(() => {}, 1 << 30);
 ```python agent.py
 import langwatch
 
-from fixtures import create_fixtures, delete_fixtures
+from test_data import create_test_data, delete_test_data
 
 
 def run_support_agent(order: dict | None) -> str:
@@ -34099,14 +34065,13 @@ def run_support_agent(order: dict | None) -> str:
 
 @langwatch.connect_agent(name="support-agent")
 async def support_agent(messages: list[dict], state: dict | None = None) -> str:
-    # `state` is what setup returned: the fixtures with real ids
-    orders = (state or {}).get("orders") or [None]
-    return run_support_agent(orders[-1])
+    # `state` is what setup returned: the records with real ids
+    return run_support_agent((state or {}).get("order"))
 
 
 @support_agent.scenario.setup
-async def setup(run: langwatch.agent.ScenarioRun) -> dict:
-    return await create_fixtures(run.fixtures, run_id=run.scenario_run_id or "unknown-run")
+async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+    return await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
 
 
 @support_agent.scenario.teardown
@@ -34114,7 +34079,7 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     # None when setup failed; {} when it returned nothing
     if not state:
         return None
-    return await delete_fixtures(state)
+    return await delete_test_data(state)
 
 
 langwatch.agent.serve()  # blocks until Ctrl-C
@@ -34124,22 +34089,22 @@ langwatch.agent.serve()  # blocks until Ctrl-C
 
 Start it with `LANGWATCH_API_KEY`, `SUPPORT_API_URL` and `SUPPORT_API_KEY` set. The agent appears on the **Agents** page as `support-agent`, marked **Online**. In a real service, put the connect call on the service's startup path instead of a script: see [Connect your agent](/agent-testing/connect-your-agent).
 
-## 3. Write the scenario, its fixtures and the suite in the platform
+## 3. Write the scenario, its test data and the suite in the platform
 
 Create the `Refunds` suite and the `refund for a delivered order` scenario, with its situation and criteria, as in [step 3 of the in-the-app cookbook](/cookbooks/scenario-testing-in-the-app#3-create-the-test-suite-and-the-scenario).
 
-Then give the scenario its fixtures: two parameters, `customers` then `orders`, with Anna and her order. Open the scenario, choose **Add parameters**, then **View as JSON**, and paste:
+Then give the scenario its test data: two parameters, `customer` and `order`, with Anna and her order. Open the scenario, choose **Add parameters**, then **View as JSON**, and paste:
 
 ```json
 {
-  "customers": [{ "name": "Anna", "loyaltyTier": "gold" }],
-  "orders": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+  "customer": { "name": "Anna", "loyaltyTier": "gold" },
+  "order": { "status": "delivered", "total": 49.9 }
 }
 ```
 
-Press **View as rows** to check them, then **Save**. LangWatch fills in no defaults: the `FACTORIES` in [step 1](#1-write-the-fixtures-module) apply their own.
+Press **View as rows** to check them, then **Save**. Each row shows its object on one line; the run drawer marks such a value **JSON**. LangWatch fills in no defaults: the module in [step 1](#1-write-the-test-data-module) applies its own.
 
-To set them from a script instead, send one call to the scenario REST API (see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)). Copy the scenario id from the address bar after `drawer.scenarioId=`, and create a key in **Settings > API Keys** (see [API keys](/platform/api-keys)). Set both as `SCENARIO_ID` and `LANGWATCH_API_KEY`, then send:
+To set them from a script instead, send one call to the scenario REST API (see [how test data is set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)). Copy the scenario id from the address bar after `drawer.scenarioId=`, and create a key in **Settings > API Keys** (see [API keys](/platform/api-keys)). Set both as `SCENARIO_ID` and `LANGWATCH_API_KEY`, then send:
 
 ```bash
 curl -X PATCH "${LANGWATCH_ENDPOINT:-https://app.langwatch.ai}/api/v1/scenarios/${SCENARIO_ID}" \
@@ -34147,11 +34112,8 @@ curl -X PATCH "${LANGWATCH_ENDPOINT:-https://app.langwatch.ai}/api/v1/scenarios/
   -H "Content-Type: application/json" \
   -d '{
     "parameters": [
-      { "name": "customers", "defaultValue": [{ "name": "Anna", "loyaltyTier": "gold" }] },
-      {
-        "name": "orders",
-        "defaultValue": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
-      }
+      { "name": "customer", "defaultValue": { "name": "Anna", "loyaltyTier": "gold" } },
+      { "name": "order", "defaultValue": { "status": "delivered", "total": 49.9 } }
     ]
   }'
 ```
@@ -34205,7 +34167,7 @@ Also check: [Test an agent fully in code](/cookbooks/scenario-testing-in-code), 
 ---
 title: "Test an Agent Fully in Code"
 sidebarTitle: Fully in code
-keywords: langwatch, scenario, cookbook, pytest, vitest, fixture, beforeEach, afterEach, withScenario, state, setup, teardown, test data, $ref, refund, not scored
+keywords: langwatch, scenario, cookbook, pytest, vitest, fixture, beforeEach, afterEach, withScenario, state, setup, teardown, test data, json, refund, not scored
 description: Create Anna's customer and order in a pytest fixture or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
 ---
 
@@ -34441,172 +34403,93 @@ it(
 
 The set and id come from the marker (`meta.scenario` in vitest, `@pytest.mark.scenario` in pytest), so `scenario.run` needs only the name and the description. Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set: `npx vitest run`.
 
-## Optional: write the fixtures as data with $ref
+## Optional: write the test data as JSON
 
-The fixtures above are code: each create call holds its own values. When many scenarios share the same entity types, write each scenario's world as data instead, keyed by entity type, and let one setup create any of them. An order links to its customer with `{"$ref": "customers[0].id"}`, and setup replaces that with the id it got back.
+The fixtures above are code: each create call holds its own values. When many scenarios share the same record types, write each scenario's world as plain data instead, and let one setup create it: the customer first, then the order for that customer, with the id it got back.
 
-[Test data](/agent-testing/best-practices/test-data) explains why this keeps fixtures readable and repeatable. It is the same shape a Scenario Connector or a setup hook reads from the scenario's parameters.
+[Test data](/agent-testing/best-practices/test-data) explains why this keeps test data readable and repeatable. It is the same shape a Scenario Connector or a setup hook reads from the scenario's parameters.
 
-In Python, this replaces the `refund_case` fixture in `test_refund_agent.py`, below its imports. The test function stays the same.
+In Python, this replaces the `refund_case` fixture in `test_refund_agent.py`, below its imports. The test function stays the same, except that it reads the customer id as `refund_case["customer"]["id"]`.
 
 ```python test_refund_agent.py
-import re
 from contextlib import contextmanager
 
 # Anna's world: only the fields this scenario cares about.
 REFUND_CASE = {
-    "customers": [{"name": "Anna", "loyalty_tier": "gold"}],
-    "orders": [{"customer_id": {"$ref": "customers[0].id"}, "status": "delivered", "total": 49.90}],
+    "customer": {"name": "Anna", "loyalty_tier": "gold"},
+    "order": {"status": "delivered", "total": 49.90},
 }
 
-# One factory per entity type, in dependency order: its create call and the defaults.
-FACTORIES = {
-    "customers": (support_app.create_customer, {"name": "Test Customer", "plan": "pro", "loyalty_tier": "standard"}),
-    "orders": (support_app.create_order, {"status": "delivered", "total": 10.0}),
-}
-DELETERS = {"customers": support_app.delete_customer, "orders": support_app.delete_order}
-REF_PATH = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
+CUSTOMER_DEFAULTS = {"name": "Test Customer", "plan": "pro", "loyalty_tier": "standard"}
+ORDER_DEFAULTS = {"status": "delivered", "total": 10.0}
 
 
-def resolve(value, created):
-    """Replace every {"$ref": "entity[index].field"} with that field of an entity created earlier."""
-    if isinstance(value, dict):
-        if set(value) == {"$ref"}:
-            entity, index, field = REF_PATH.match(value["$ref"]).groups()
-            target = created[entity]
-            return (target[int(index)] if index is not None else target)[field]
-        return {key: resolve(item, created) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve(item, created) for item in value]
-    return value
-
-
-def setup_fixtures(fixtures):
-    """Create every entity in order and return the fixtures with defaults and real ids filled in."""
-    created = {}
-    made = []  # (entity, id) in creation order, to undo a partial setup
-
-    def create(entity, item):
-        factory, defaults = FACTORIES[entity]
-        body = {**defaults, **resolve(item, created)}
-        record = factory(**body)
-        made.append((entity, record["id"]))
-        return {**body, "id": record["id"]}
-
+def setup_test_data(case):
+    """Create the customer, then its order, and return both with defaults and real ids filled in."""
+    customer = support_app.create_customer(**{**CUSTOMER_DEFAULTS, **case["customer"]})
     try:
-        for entity, fixture in fixtures.items():
-            if entity not in FACTORIES:
-                raise ValueError(f"No factory for the entity type {entity!r}")
-            if isinstance(fixture, list):
-                created[entity] = []
-                for item in fixture:
-                    created[entity].append(create(entity, item))
-            else:
-                created[entity] = create(entity, fixture)
+        order = support_app.create_order(
+            **{**ORDER_DEFAULTS, **case["order"], "customer_id": customer["id"]}
+        )
     except Exception:
-        for entity, record_id in reversed(made):
-            DELETERS[entity](record_id)
+        support_app.delete_customer(customer["id"])
         raise
-    return created
+    return {"customer": customer, "order": order}
 
 
-def teardown_fixtures(state):
-    """Delete what setup created, in reverse order, and return how many of each it deleted."""
-    deleted = {}
-    for entity in reversed(list(FACTORIES)):
-        fixture = state.get(entity)
-        if not fixture:
-            continue
-        for item in reversed(fixture if isinstance(fixture, list) else [fixture]):
-            DELETERS[entity](item["id"])
-            deleted[entity] = deleted.get(entity, 0) + 1
-    return {"deleted": deleted}
+def teardown_test_data(state):
+    """Delete what setup created, the order first, and return how many of each it deleted."""
+    support_app.delete_order(state["order"]["id"])
+    support_app.delete_customer(state["customer"]["id"])
+    return {"deleted": {"orders": 1, "customers": 1}}
 
 
 @contextmanager
-def fixtures(spec):
-    state = setup_fixtures(spec)
+def created_test_data(case):
+    state = setup_test_data(case)
     try:
         yield state
     finally:
-        teardown_fixtures(state)
+        teardown_test_data(state)
 
 
 @pytest.fixture
 def refund_case():
-    with fixtures(REFUND_CASE) as state:
+    with created_test_data(REFUND_CASE) as state:
         yield state
 ```
 
-A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and ids, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
+A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and links the order, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
 
-In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customers![0]!.id as string`.
+In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customer!.id`.
 
 ```typescript refund.test.ts
-type Entity = Record<string, unknown>;
-type Factory = {
-  create: (body: any) => Promise<{ id: string }>;
-  remove: (id: string) => Promise<void>;
-  defaults: Entity;
+type NewCustomer = Omit<supportApp.Customer, "id">;
+type NewOrder = Omit<supportApp.Order, "id" | "customerId">;
+
+// Anna's world: only the fields this scenario cares about.
+const REFUND_CASE: { customer: Partial<NewCustomer>; order: Partial<NewOrder> } = {
+  customer: { name: "Anna", loyaltyTier: "gold" },
+  order: { status: "delivered", total: 49.9 },
 };
 
-// Anna's world: only the fields this scenario cares about. Each entity type holds a list.
-const REFUND_CASE: Record<string, Entity[]> = {
-  customers: [{ name: "Anna", loyaltyTier: "gold" }],
-  orders: [{ customerId: { $ref: "customers[0].id" }, status: "delivered", total: 49.9 }],
-};
+const CUSTOMER_DEFAULTS: NewCustomer = { name: "Test Customer", plan: "pro", loyaltyTier: "standard" };
+const ORDER_DEFAULTS: NewOrder = { status: "delivered", total: 10 };
 
-// One factory per entity type, in dependency order: its create and delete calls and the defaults.
-const FACTORIES: Record<string, Factory> = {
-  customers: {
-    create: supportApp.createCustomer,
-    remove: supportApp.deleteCustomer,
-    defaults: { name: "Test Customer", plan: "pro", loyaltyTier: "standard" },
-  },
-  orders: {
-    create: supportApp.createOrder,
-    remove: supportApp.deleteOrder,
-    defaults: { status: "delivered", total: 10 },
-  },
-};
-const REF_PATH = /^(\w+)(?:\[(\d+)\])?\.(\w+)$/;
-
-/** Replaces every {"$ref": "entity[index].field"} with that field of an entity created earlier. */
-function resolve(value: unknown, created: Record<string, Entity[]>): unknown {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    const ref = (value as { $ref?: unknown }).$ref;
-    if (typeof ref === "string" && Object.keys(value).length === 1) {
-      const [, entity, index, field] = REF_PATH.exec(ref) ?? [];
-      return created[entity!]![Number(index ?? 0)]![field!];
-    }
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, resolve(item, created)]));
-  }
-  return Array.isArray(value) ? value.map((item) => resolve(item, created)) : value;
-}
-
-// The fixtures with defaults and real ids filled in: the run's state.
-let refundCase: Record<string, Entity[]> = {};
+// The records with defaults and real ids filled in: the run's state.
+let refundCase: { customer?: supportApp.Customer; order?: supportApp.Order } = {};
 
 beforeEach(async () => {
   refundCase = {};
-  for (const [entity, items] of Object.entries(REFUND_CASE)) {
-    const factory = FACTORIES[entity];
-    if (!factory) throw new Error(`No factory for the entity type ${entity}`);
-    refundCase[entity] = [];
-    for (const item of items) {
-      const body = { ...factory.defaults, ...(resolve(item, refundCase) as Entity) };
-      const record = await factory.create(body);
-      refundCase[entity]!.push({ ...body, id: record.id });
-    }
-  }
+  const customer = { ...CUSTOMER_DEFAULTS, ...REFUND_CASE.customer };
+  refundCase.customer = await supportApp.createCustomer(customer);
+  const order = { ...ORDER_DEFAULTS, ...REFUND_CASE.order, customerId: refundCase.customer.id };
+  refundCase.order = await supportApp.createOrder(order);
 });
 
 afterEach(async () => {
-  for (const entity of Object.keys(FACTORIES).reverse()) {
-    for (const item of [...(refundCase[entity] ?? [])].reverse()) {
-      await FACTORIES[entity]!.remove(item.id as string);
-    }
-  }
+  if (refundCase.order) await supportApp.deleteOrder(refundCase.order.id);
+  if (refundCase.customer) await supportApp.deleteCustomer(refundCase.customer.id);
 });
 ```
 
@@ -34621,7 +34504,7 @@ Also check: [Write scenarios in code](/agent-testing/scenarios-in-code), [Test a
 ---
 title: "Test an Agent in the App with a Scenario Connector"
 sidebarTitle: In the app
-keywords: langwatch, scenario, cookbook, no code, scenario connector, fixtures, typed arguments, parameters, $ref, test suite, not scored, product managers, refund
+keywords: langwatch, scenario, cookbook, no code, scenario connector, test data, json, run parameters, test suite, not scored, product managers, refund
 description: Build Anna's refund scenario in the platform, with a Scenario Connector that creates her customer and order before the run and deletes them after, then run it and read the results.
 ---
 
@@ -34629,7 +34512,7 @@ This cookbook tests a refund-support agent from the LangWatch platform. No proce
 
 Here, the connector creates Anna and her order through your support app's API before the conversation, sends each turn to the agent, and deletes both afterwards. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the app path.
 
-A fixture is the test data one scenario needs, written as plain data: here, Anna and her order, with only the fields that matter to the test.
+The test data one scenario needs is written as plain JSON in the scenario's parameters: here, Anna and her order, with only the fields that matter to the test.
 
 Most of it happens in the platform. One step needs a developer: step 2, where they paste the connector's Python blocks, adapted to your API. You need:
 
@@ -34639,7 +34522,7 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the model classes, the `PATHS` tables and the call block to match. Send them this, with the blanks filled in if you know them:
+The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
 
 ```text
 Please adapt the Scenario Connector blocks in
@@ -34664,31 +34547,15 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 4. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
 5. Create the agent.
 
-The connector has no list of parameters to fill in. Its parameters are the typed arguments the **Setup** block takes after `input`: `customers` and `orders`, each a list of a small model class that mirrors your API's request body.
+**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state.
 
-The defaults are in the code, as the factory: the values a customer gets for the fields a scenario leaves out. `email` has no default, so setup generates it, and an order's `customerId` has none because setup cannot make up which customer an order belongs to.
+The connector has no list of parameters to fill in. Its parameters are the typed arguments the **Setup** block takes after `input`: `customer` and `order`, each a JSON object the scenario sets. After you create the agent, the editor's **Parameters** table lists both, read-only, with **Used by** `setup`. `Optional` needs no import. [How run parameters work](/agent-testing/scenario-connector#how-do-run-parameters-work-in-a-scenario-connector) has the rules.
 
-After you create the agent, the editor's **Parameters** table lists both, read-only, with their defaults and **Used by** `setup`. A scenario overrides the values it cares about: step 4. `Literal`, `BaseModel` and `Optional` need no import. [How run parameters work](/agent-testing/scenario-connector#how-do-run-parameters-work-in-a-scenario-connector) has the rules.
-
-**Setup** creates each entity in order, generates a unique email for each customer that has none, replaces every `$ref` (a pointer, explained in step 4) with the real id, and returns what it made as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
+If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
 
 ```python
 import json
-import re
 import urllib.request
-
-
-class Customer(BaseModel):
-    name: str = "Test Customer"
-    email: Optional[str] = None  # no default: setup generates a unique one
-    plan: str = "pro"
-    loyaltyTier: Literal["standard", "silver", "gold"] = "standard"
-
-
-class Order(BaseModel):
-    customerId: Any  # no default: a {"$ref": ...} that setup resolves
-    status: Literal["pending", "shipped", "delivered"] = "pending"
-    total: float = 20
 
 
 def api(method, path, body=None, key=""):
@@ -34707,61 +34574,30 @@ def api(method, path, body=None, key=""):
         return json.loads(raw) if raw else {}
 
 
-# One create endpoint per entity type, in the order setup creates them.
-PATHS = {"customers": "/customers", "orders": "/orders"}
-REF_PATH = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
-
-
-def resolve(value, created):
-    """Replace every {"$ref": "entity[index].field"} with that field of an entity created earlier."""
-    if isinstance(value, dict):
-        if set(value) == {"$ref"}:
-            entity, index, field = REF_PATH.match(value["$ref"]).groups()
-            target = created[entity]
-            return (target[int(index)] if index is not None else target)[field]
-        return {key: resolve(item, created) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve(item, created) for item in value]
-    return value
+# The values a record gets for the fields the scenario leaves out.
+CUSTOMER_DEFAULTS = {"name": "Test Customer", "plan": "pro", "loyaltyTier": "standard"}
+ORDER_DEFAULTS = {"status": "pending", "total": 20}
 
 
 class Code:
-    def __call__(
-        self,
-        input: dict,
-        customers: list[Customer] = [],
-        orders: list[Order] = [],
-    ):
+    def __call__(self, input: dict, customer: Optional[dict] = None, order: Optional[dict] = None):
         key = input["idempotencyKey"]
         run_id = input["run"].get("scenarioRunId", "")
-        created = {}  # the fixtures with generated fields and real ids filled in
-        made = []  # paths to delete if a later create fails
+        order_values = order or {}
 
-        def create(entity, item, suffix):
-            path = PATHS[entity]
-            body = resolve(item.model_dump(exclude_none=True), created)
-            if entity == "customers":
-                # A field the fixtures never set, so a run's leftovers can be found
-                body["externalRef"] = run_id
-                # No default: generate a unique one
-                body.setdefault("email", f"test-{run_id}-{suffix.replace(':', '-')}@example.com")
-            record = api("POST", path, body, key + ":" + suffix)
-            made.append(path + "/" + record["id"])
-            return {**body, "id": record["id"]}
-
+        customer = {**CUSTOMER_DEFAULTS, **(customer or {}), "externalRef": run_id}
+        customer.setdefault("email", f"test-{run_id}-customer@example.com")
+        customer["id"] = api("POST", "/customers", customer, key + ":customer")["id"]
         try:
-            for entity, items in {"customers": customers, "orders": orders}.items():
-                created[entity] = []
-                for index, item in enumerate(items):
-                    created[entity].append(create(entity, item, f"{entity}:{index}"))
+            order = {**ORDER_DEFAULTS, **order_values, "customerId": customer["id"]}
+            order["id"] = api("POST", "/orders", order, key + ":order")["id"]
         except Exception:
-            for path in reversed(made):
-                try:
-                    api("DELETE", path)
-                except Exception:
-                    pass  # keep the original error, not the cleanup's
+            try:
+                api("DELETE", "/customers/" + customer["id"])
+            except Exception:
+                pass  # keep the original error, not the cleanup's
             raise
-        return {"state": created}
+        return {"state": {"customer": customer, "order": order}}
 ```
 
 **Call** sends each turn to the agent's endpoint with Anna's customer id from the state:
@@ -34773,7 +34609,7 @@ import urllib.request
 
 class Code:
     def __call__(self, input: dict):
-        body = {"customerId": input["state"]["customers"][0]["id"], "messages": input["history"]}
+        body = {"customerId": input["state"]["customer"]["id"], "messages": input["history"]}
         request = urllib.request.Request(
             secrets.SUPPORT_API_URL + "/chat",
             data=json.dumps(body).encode(),
@@ -34788,7 +34624,7 @@ class Code:
             return {"reply": json.loads(response.read())["reply"]}
 ```
 
-**Teardown** takes no parameters: it reads the ids from the state, deletes in reverse order, the orders before the customers, treats a record that is already gone as removed, and returns what it deleted:
+**Teardown** deletes in reverse order, the order before the customer, treats a record that is already gone as removed, and returns what it deleted:
 
 ```python
 import urllib.error
@@ -34808,20 +34644,15 @@ def delete(path):
             raise
 
 
-PATHS = {"customers": "/customers", "orders": "/orders"}
-
-
 class Code:
     def __call__(self, input: dict):
         state = input.get("state") or {}
         deleted = {}
-        for entity in reversed(list(state)):
-            if entity not in PATHS:
-                continue
-            for item in reversed(state[entity]):
-                if item.get("id"):
-                    delete(PATHS[entity] + "/" + item["id"])
-                    deleted[entity] = deleted.get(entity, 0) + 1
+        for name, path in (("order", "/orders"), ("customer", "/customers")):
+            record_id = (state.get(name) or {}).get("id")
+            if record_id:
+                delete(path + "/" + record_id)
+                deleted[name + "s"] = 1
         return {"deleted": deleted}
 ```
 
@@ -34840,32 +34671,32 @@ class Code:
 
 [Writing scenarios](/agent-testing/best-practices/writing-scenarios) explains why these criteria name facts the judge can check.
 
-## 4. Give the scenario its fixtures
+## 4. Give the scenario its test data
 
-The fixtures are Anna's world: one gold customer and one delivered order linked to her with `{"$ref": "customers[0].id"}`, a pointer to another record, filled in with its real id when the run starts.
+The test data is Anna's world: one gold customer and one delivered order. Setup links the order to Anna with the id it gets back when it creates her.
 
 1. Open the scenario from the `Refunds` suite and choose **Add parameters**, under **Customize scenario**.
-2. Press **+ Fixture** and choose `customers`, one of the parameters the connector's code declares. Replace its JSON with:
+2. Press **+ Parameter**, name it `customer`, and type its value:
 
    ```json
-   [{ "name": "Anna", "loyaltyTier": "gold" }]
+   { "name": "Anna", "loyaltyTier": "gold" }
    ```
 
-3. Press **+ Fixture** again and choose `orders`. Replace its JSON with:
+3. Press **+ Parameter** again, name it `order`, and type its value:
 
    ```json
-   [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+   { "status": "delivered", "total": 49.9 }
    ```
 
 4. Press **Save**.
 
-The fields a fixture leaves out take the code's defaults, `plan: "pro"` for Anna, and setup generates her `email`. The order sets its `status` and `total` even though the model has defaults for both, because the criteria depend on them. Keep `customers` before `orders` in the setup's arguments: a `$ref` must point at an entity declared before it. One that does not is refused with `scenario_parameter_fixture_invalid` when the run starts, and no run is scheduled.
+A value that starts with `{` or `[` is read as JSON and saved as an object or list, shown on one line. A value that is not valid JSON shows "Not valid JSON" on its row, and the scenario cannot be saved until it is fixed. The order sets its `status` and `total` even though setup has defaults for both, because the criteria depend on them.
 
-To set the same fixtures from a script, see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
+To set the same test data from a script, see [how test data is set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 
 ## 5. Run the suite
 
-On the **Scenarios** tab, open the `Refunds` suite and press **Run suite**. In the run dialog, choose `Refund support` as the agent. Leave the `customers` and `orders` fields empty: the run then uses the scenario's fixtures. Start the run.
+On the **Scenarios** tab, open the `Refunds` suite and press **Run suite**. In the run dialog, choose `Refund support` as the agent. Leave the `customer` and `order` fields, marked **JSON**, as they are: the run then uses the scenario's test data. Start the run.
 
 Each row is one conversation. Setup runs first and creates Anna and her order, then the simulated user asks for the refund, then teardown deletes both.
 
@@ -34888,7 +34719,7 @@ To inspect the data a run made, open **Simulations > Runs** in the sidebar (the 
 A row marked **Not scored** has no verdict: setup failed or timed out, so no turn ran, and the run does not count towards the pass rate. The agent was not tested, so this is a problem with the test data, not with the agent.
 
 1. Open the row and read the error on the **Setup** band.
-2. Fix the cause. Common ones: a secret missing from **Settings > Secrets** or not picked on the connector, the support app unreachable from LangWatch, or a fixture field the app's API refuses.
+2. Fix the cause. Common ones: a secret missing from **Settings > Secrets** or not picked on the connector, the support app unreachable from LangWatch, or a test data field the app's API refuses.
 3. Run the suite again.
 
 When a create fails partway, the setup block above deletes what it already made before it raises. Teardown still runs, with `{}` when setup raised or timed out, so it has no records to delete.
@@ -37586,9 +37417,11 @@ Your Code → Your Evaluation Logic → Score/Pass/Fail → LangWatch
 
 ## Sending Custom Scores
 
+LangWatch reads every evaluation as OpenTelemetry's standard evaluation event, `gen_ai.evaluation.result`, sent on the span it evaluates. Our SDKs send that event for you; any other OpenTelemetry SDK can send it directly, as shown [below](#from-any-opentelemetry-sdk).
+
 ### On a Trace/Span
 
-Attach evaluation results to the current trace or span:
+Attach evaluation results to the current trace or span. The SDK records them as a `gen_ai.evaluation.result` event on the span:
 
 
 ### Python
@@ -37653,7 +37486,7 @@ async function myLLMStep(userInput: string): Promise<string> {
 Send evaluation results directly via the collector API:
 
 ```bash
-curl -X POST "https://app.langwatch.ai/api/v1/collector" \
+curl -X POST "https://app.langwatch.ai/api/collector" \
      -H "X-Auth-Token: $LANGWATCH_API_KEY" \
      -H "Content-Type: application/json" \
      -d @- <<EOF
@@ -37671,7 +37504,7 @@ EOF
 
 ### From Any OpenTelemetry SDK
 
-OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK and no LangWatch attribute.
+OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK needed. The convention's attributes are enough; add the `langwatch.evaluation.*` attributes from the second table for a pass or fail, a cost, a status or your own evaluation id.
 
 Send it as a log record on `/api/otel/v1/logs`, or as an event on a span you send to `/api/otel/v1/traces`.
 
@@ -37752,6 +37585,7 @@ with tracer.start_as_current_span("chat gpt-5-mini") as span:
             "gen_ai.evaluation.score.value": 0.85,
             "gen_ai.evaluation.score.label": "relevant",
             "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
+            "langwatch.evaluation.passed": True,
         },
     )
 
@@ -37764,10 +37598,25 @@ tracer_provider.shutdown()
 | `gen_ai.evaluation.score.value` | No | `score` |
 | `gen_ai.evaluation.score.label` | No | `label` |
 | `gen_ai.evaluation.explanation` | No | `details` |
-| `error.type` | No | Marks the evaluation as errored, with this value as the error. Its score and label are ignored |
+| `error.type` | No | Marks the evaluation as errored. Its score, label and pass are ignored |
+| `exception.message` | No | The error message (`error.message` is read too) |
+| `exception.stacktrace` | No | The error's stack trace |
 | `gen_ai.response.id` | No | Kept in the evaluation's inputs |
 
-The convention has no pass or fail, and what a label means depends on the evaluator, so these evaluations have no `passed` value, even when the label is `pass` or `fail`.
+LangWatch's extension carries what the convention has no attribute for:
+
+| LangWatch attribute | Type | In LangWatch |
+|---------------------|------|--------------|
+| `langwatch.evaluation.passed` | boolean | `passed` |
+| `langwatch.evaluation.status` | `processed`, `skipped` or `error` | The status. It wins over `error.type`. Only a processed evaluation keeps its score, label and pass |
+| `langwatch.evaluation.id` | string | The evaluation's id. A result sent again with the same id is stored once; later copies are ignored |
+| `langwatch.evaluation.evaluator_id` | string | The evaluator's id. Without it, the id comes from the name |
+| `langwatch.evaluation.is_guardrail` | boolean | Marks the evaluation as a guardrail |
+| `langwatch.evaluation.cost.amount` | number | The evaluation's cost, recorded when the currency is USD |
+| `langwatch.evaluation.cost.currency` | string | The cost's currency, USD when absent |
+| `langwatch.evaluation.type` | string | Your own category for the evaluation, kept on the event |
+
+A label is never read as a pass or fail, even when it is `pass` or `fail`: send `langwatch.evaluation.passed` for that.
 
 <Note>
 The log record must carry the trace id of the trace it evaluates. A record without one is stored as a plain log. The log record itself stays on the trace as well.
@@ -38502,7 +38351,7 @@ From code you can:
 - **Create it**: `POST /api/evaluators` with `type: "code"` and a `config` carrying `code` (the program) and `inputs` (each an `identifier` and a `type`, for example `str`). The CLI does the same with `langwatch evaluator create "Contains answer" --code ./evaluator.py --input output --input expected_output`.
 - **Run it** like any saved evaluator: `POST /api/evaluations/evaluators/{slug}/evaluate`, with `data` holding one value per declared input.
 - **Find it**: `GET /api/evaluators` lists it with `type: "code"`, and `GET /api/evaluators/{idOrSlug}` returns its code and inputs in `config`.
-- **Monitor with it**: run it on incoming traces with `POST /api/monitors`, sending the evaluator's id as `evaluatorId` and `code/<evaluatorId>` as `checkType`, plus `mappings` from trace fields to its inputs.
+- **Monitor with it**: run it on incoming traces with `POST /api/monitors`, sending the evaluator's id as `evaluatorId` and `code/<evaluatorId>` as `checkType`, plus `mappings` from trace fields to its inputs, such as `{"mapping": {"output": {"source": "output"}}}`. Each input names a trace `source` (`input`, `output`, `metadata` with a `key`, and so on); the request is refused with the valid sources listed when one is unknown.
 
 Creating one from code looks like this:
 
@@ -47979,6 +47828,8 @@ langwatch run-plan archive <id>
 | `--all`, `--test-suite`, `--label`, `--scenario` | The scope. Exactly one kind per run; `--test-suite`, `--label` and `--scenario` repeat.                                                                                                                                                          |
 | `--name <text>`                                  | The plan to run under. Left out, the platform names the plan itself.                                                                                                                                                                             |
 | `--repeat <n>`                                   | How many times to run each scenario, 1 to 5.                                                                                                                                                                                                     |
+| `--max-parallel <n>`                             | Run at most this many scenarios at once, from 1 to 100, each next one once a run in flight finished, for this run only. Use `1` when scenarios share test data.                                                                                  |
+| `--one-at-a-time`                                | The same as `--max-parallel 1`.                                                                                                                                                                                                                  |
 | `--simulator-model`, `--judge-model`             | The model that plays the user, and the model that judges.                                                                                                                                                                                        |
 | `--param key=value`                              | A value for a parameter the scenarios declare, repeatable.                                                                                                                                                                                       |
 | `--note <text>`                                  | One line about this run, up to 200 characters. It belongs to the run, not to the plan.                                                                                                                                                           |
@@ -48033,7 +47884,7 @@ Both targets run with `account_tier=platinum`, and each one with its own `model`
 
 ### Pass values into a run
 
-Every run command accepts a repeatable `--param key=value`. A parameter is a constant value that the whole run shares: a fixture id, a tenant, a plan, a region.
+Every run command accepts a repeatable `--param key=value`. A parameter is a constant value that the whole run shares: a customer id, a tenant, a plan, a region.
 
 ```bash
 langwatch test-suite run <test-suite-id> --target http:<agent-id> --param account_tier=platinum --param region=eu-central
@@ -48345,7 +48196,7 @@ langwatch roles permissions
 
 langwatch roles create \
   --name "Release reviewer" \
-  --description "Reads traces and runs evaluations, changes nothing" \
+  --description "Reads traces and runs evaluations, without changing any data" \
   --permission project:view \
   --permission traces:view \
   --permission evaluations:create
@@ -51029,7 +50880,7 @@ Handy when instrumenting manually. These map directly to OpenTelemetry GenAI sem
 #### Evaluations & events
 
 <ParamField path="RecordEvaluation(eval Evaluation)" type="function">
-  Records an evaluation result against the span's trace (e.g. an LLM judge or guardrail score). The same `langwatch.Evaluation` value can be submitted later by trace id via the [API client](#api-client).
+  Records an evaluation result against the span's trace (e.g. an LLM judge or guardrail score) as OpenTelemetry's `gen_ai.evaluation.result` span event on the span. The same `langwatch.Evaluation` value can be submitted later by trace id via the [API client](#api-client).
 </ParamField>
 
 <ParamField path="RecordEvent(event Event), RecordThumbsUp(feedback ...string), RecordThumbsDown(feedback ...string)" type="function">
@@ -52936,7 +52787,7 @@ Send traces directly via HTTP. See [REST API](/integration/rest-api) for full de
 
 <CodeGroup>
 ```bash cURL
-curl -X POST "https://app.langwatch.ai/api/v1/collector" \
+curl -X POST "https://app.langwatch.ai/api/collector" \
   -H "X-Auth-Token: $LANGWATCH_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -52970,7 +52821,7 @@ import os
 import requests
 
 requests.post(
-    "https://app.langwatch.ai/api/v1/collector",
+    "https://app.langwatch.ai/api/collector",
     headers={
         "X-Auth-Token": os.environ["LANGWATCH_API_KEY"],
         "Content-Type": "application/json",
@@ -53003,7 +52854,7 @@ requests.post(
 ```
 
 ```typescript TypeScript
-const response = await fetch("https://app.langwatch.ai/api/v1/collector", {
+const response = await fetch("https://app.langwatch.ai/api/collector", {
   method: "POST",
   headers: {
     "X-Auth-Token": process.env.LANGWATCH_API_KEY!,
@@ -54130,7 +53981,7 @@ LangWatch reads OpenTelemetry's standard evaluation event, `gen_ai.evaluation.re
 https://app.langwatch.ai/api/otel/v1/logs
 ```
 
-See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and the attributes it reads.
+Add `langwatch.evaluation.*` attributes for what the convention has no attribute for, such as `langwatch.evaluation.passed` for a pass or fail. See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and every attribute it reads.
 
 ## Environment Variables
 
@@ -54825,7 +54676,7 @@ async def teardown(run, state, plan: str = "free") -> dict | None:
 
 | Argument | Type | Value |
 |---|---|---|
-| `run` | `langwatch.agent.ScenarioRun` | `scenario_run_id`, `scenario_name` and `batch_run_id` of the run, each `None` when absent, and `fixtures`: the scenario's fixture parameters keyed by name, an empty dict when it has none |
+| `run` | `langwatch.agent.ScenarioRun` | `scenario_run_id`, `scenario_name` and `batch_run_id` of the run, each `None` when absent. Test data the scenario sets as a JSON object or list arrives as a parameter of the hook. |
 | `state` | `dict \| None` | Teardown only, the second positional argument: the latest state |
 | keyword arguments | | Run parameters, read from the signature as on the agent function |
 
@@ -58909,7 +58760,7 @@ with langwatch.trace(name="Initial Trace") as current_trace:
 </ParamField>
 
 <ParamField path="add_evaluation" type="Callable">
-  Adds an `Evaluation` object directly to the trace (or a specified span within it).
+  Adds an `Evaluation` object directly to the trace (or a specified span within it), sent as OpenTelemetry's `gen_ai.evaluation.result` span event.
 
   ```python
   from langwatch.domain import Evaluation, EvaluationTimestamps
@@ -62785,12 +62636,13 @@ LANGWATCH_API_KEY="your_langwatch_api_key"
 LANGWATCH_ENDPOINT="https://app.langwatch.ai"
 
 # Use curl to send the POST request, e.g.:
-curl -X POST "$LANGWATCH_ENDPOINT/api/v1/collector" \
+curl -X POST "$LANGWATCH_ENDPOINT/api/collector" \
      -H "X-Auth-Token: $LANGWATCH_API_KEY" \
      -H "Content-Type: application/json" \
      -d @- <<EOF
 {
   "trace_id": "trace-123",
+  "origin": "application",
   "spans": [
     {
       "type": "llm",
@@ -62850,6 +62702,10 @@ For the type reference of how a `span` should look like, check out our [types de
 
 It's optional but highly recommended to pass the `user_id` on the metadata if you want to use user-specific analytics and the `thread_id` to group related traces together. Read more about those and other [concepts](../concepts).
 
+Set `origin` to `application` for your production traffic. It tells LangWatch where the trace came from (it becomes the trace's `langwatch.origin`, the same attribute an OpenTelemetry exporter sets), and a trace becomes eligible for online evaluations (monitors) once its origin is known; each monitor's own sampling and preconditions still apply. An origin is up to 64 characters: a lowercase letter, then lowercase letters, digits or underscores (`application`, `my_app`). Anything else, `my-app` included, is refused with a 400.
+
+Left out or `null`, a trace that has no origin yet is treated as `application` after about five minutes, and becomes eligible then. An origin an earlier span already set is kept.
+
 3.  Execute the `curl` command. If successful, LangWatch will process your trace data.
 
 This method of integration sends traces from any system capable of making HTTP requests, including a less common programming language or a custom-built platform.
@@ -62872,10 +62728,11 @@ endpoint = os.environ.get("LANGWATCH_ENDPOINT", "https://app.langwatch.ai")
 now = int(time.time() * 1000)
 
 response = requests.post(
-    f"{endpoint}/api/v1/collector",
+    f"{endpoint}/api/collector",
     headers={"X-Auth-Token": os.environ["LANGWATCH_API_KEY"]},
     json={
         "trace_id": "trace-123",
+        "origin": "application",
         "spans": [
             {
                 "type": "llm",
@@ -63990,7 +63847,7 @@ parameters: z.object({
 | `.describe(text)` | Shown beside the field in the run dialog |
 | `z.string()`, `z.number()`, `z.boolean()` | The parameter's type |
 
-Give every property a default, or the run must supply a value for it. Keep the schema flat and scalar: nested objects and arrays are not run parameters.
+Give every property a default, or the run must supply a value for it. A `z.object()` or `z.array()` property is an untyped parameter: the run takes JSON for it. The SDK still parses the value with your schema, so `z.object()` drops fields it does not declare; use `z.looseObject({})` to keep them all.
 
 Pass the schema object itself, never `schema["~standard"].jsonSchema` and never a validator instance. The SDK reads the JSON Schema converter the object carries under `"~standard"`, so valibot, arktype and any other Standard Schema library work the same way, and the SDK imports none of them.
 
@@ -64042,7 +63899,7 @@ agent.scenario.teardown(async (run, state, params) => {
 
 | Argument | Type | Value |
 |---|---|---|
-| `run` | `ScenarioRun` | `scenarioRunId`, `scenarioName` and `batchRunId` of the run, each optional, and `fixtures` (`ScenarioFixtures`): the scenario's fixture parameters keyed by name, absent when it has none |
+| `run` | `ScenarioRun` | `scenarioRunId`, `scenarioName` and `batchRunId` of the run, each optional. Test data the scenario sets as a JSON object or list arrives in `params`. |
 | `state` | `Record<string, unknown> \| null` | Teardown only: the latest state |
 | `params` | typed from `parameters` | The run's values for the parameters declared in `connectAgent` |
 
@@ -69403,7 +69260,7 @@ LangWatch provides a comprehensive set of custom attributes for LLM-specific obs
 | `langwatch.params`            | object        | Parameter data for operations                   | `{ temperature: 0.7 }`         |
 | `langwatch.metrics`           | object        | Custom metrics data                             | `{ response_time: 1250 }`      |
 | `langwatch.timestamps`        | object        | Timing information for events                   | `{ start: 1234567890 }`        |
-| `langwatch.evaluation.custom` | object        | Custom evaluation data                          | `{ score: 0.95 }`              |
+| `langwatch.evaluation.*`      | various       | Evaluation fields the `gen_ai.evaluation.result` event has no attribute for, see [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) | `langwatch.evaluation.passed: true` |
 
 On Claude Code traces, `langwatch.thread.id` does not set the conversation: they are grouped by the Claude Code session, or by `langwatch.session.id` when you set one, and the thread stays on the spans as an attribute you can filter by. See [Headless and CI](/coding-agents/headless-and-ci#keep-a-long-lived-agent-on-one-session).
 
@@ -69483,7 +69340,10 @@ span.set_attribute(AttributeKey.LangWatchPromptHandle, "customer-support-greetin
 | `ATTR_LANGWATCH_SDK_NAME`              | `langwatch.sdk.name`              |
 | `ATTR_LANGWATCH_SDK_LANGUAGE`          | `langwatch.sdk.language`          |
 | `ATTR_LANGWATCH_TIMESTAMPS`            | `langwatch.timestamps`            |
-| `ATTR_LANGWATCH_EVALUATION_CUSTOM`     | `langwatch.evaluation.custom`     |
+| `EVENT_GEN_AI_EVALUATION_RESULT`       | `gen_ai.evaluation.result`        |
+| `ATTR_LANGWATCH_EVALUATION_PASSED`     | `langwatch.evaluation.passed`     |
+| `ATTR_LANGWATCH_EVALUATION_STATUS`     | `langwatch.evaluation.status`     |
+| `ATTR_LANGWATCH_EVALUATION_ID`         | `langwatch.evaluation.id`         |
 | `ATTR_LANGWATCH_PARAMS`                | `langwatch.params`                |
 | `ATTR_LANGWATCH_CUSTOMER_ID`           | `langwatch.customer.id`           |
 | `ATTR_LANGWATCH_THREAD_ID`             | `langwatch.thread.id`             |
@@ -69510,7 +69370,10 @@ span.set_attribute(AttributeKey.LangWatchPromptHandle, "customer-support-greetin
 | `AttributeKey.LangWatchSDKName`               | `langwatch.sdk.name`              |
 | `AttributeKey.LangWatchSDKLanguage`           | `langwatch.sdk.language`          |
 | `AttributeKey.LangWatchTimestamps`            | `langwatch.timestamps`            |
-| `AttributeKey.LangWatchEventEvaluationCustom` | `langwatch.evaluation.custom`     |
+| `AttributeKey.GenAIEvaluationResult`          | `gen_ai.evaluation.result`        |
+| `AttributeKey.LangWatchEvaluationPassed`      | `langwatch.evaluation.passed`     |
+| `AttributeKey.LangWatchEvaluationStatus`      | `langwatch.evaluation.status`     |
+| `AttributeKey.LangWatchEvaluationId`          | `langwatch.evaluation.id`         |
 | `AttributeKey.LangWatchParams`                | `langwatch.params`                |
 | `AttributeKey.LangWatchCustomerId`            | `langwatch.customer.id`           |
 | `AttributeKey.LangWatchThreadId`              | `langwatch.thread.id`             |
@@ -72904,6 +72767,293 @@ LangWatch Judge (preview) is billed with Instant Evals: each turn decision that 
 Set vendor keys as environment variables to get **System** configurations available to every project. See [self-hosting](/self-hosting/overview) for the variable names. Configurations added in the settings page work alongside them.
 
 **Also check:** [Access Control (RBAC)](/platform/rbac) for the permissions above, [Custom Models](/integration/custom-models) for OpenAI-compatible endpoints, and [LangWatch AI Gateway providers](/ai-gateway/providers/overview) for routing traffic through a saved configuration.
+
+---
+
+# FILE: ./platform/private-endpoints.mdx
+
+---
+title: "Private endpoints"
+description: "Connect LangWatch Cloud to a model gateway in your own AWS network over PrivateLink, with no public endpoint, and use it as a custom model provider."
+sidebarTitle: Private endpoints
+keywords: private endpoints, privatelink, aws, vpc endpoint service, litellm, model gateway, openai-compatible, custom provider, private network, langwatch
+---
+
+<Note>
+  Private endpoints are for LangWatch Cloud. A self-hosted LangWatch runs in
+  your own network and reaches a private model gateway directly, so this page
+  does not apply to it.
+</Note>
+
+## What it is
+
+Some teams run their own model gateway, such as a LiteLLM proxy or another
+OpenAI-compatible service, inside a private network with no public endpoint. A
+private endpoint lets LangWatch Cloud call that gateway over AWS PrivateLink.
+The traffic stays on the AWS network and never crosses the public internet.
+
+The work is split in two:
+
+- **LangWatch staff** create the PrivateLink connection to your gateway and
+  register it as a private endpoint for your organization.
+- **You** choose the hostname LangWatch uses for it, in **Settings > Private
+  endpoints**, and add a custom model provider that points at that hostname.
+
+You can change hostnames yourself at any time. You need LangWatch again only
+when the PrivateLink connection itself changes.
+
+## When to use it
+
+Use a private endpoint when all of these are true:
+
+- You use LangWatch Cloud.
+- Your model gateway runs in AWS and has no public endpoint.
+- The gateway speaks the OpenAI API, for example LiteLLM or vLLM.
+
+If your gateway already has a public HTTPS endpoint, add it as a [custom model
+provider](/platform/model-providers) instead. You do not need a private
+endpoint.
+
+## How it works
+
+1. Your gateway sits behind an internal Application Load Balancer (ALB) that
+   holds a TLS certificate for a hostname such as `llm.internal.example.com`.
+2. A Network Load Balancer (NLB) in front of that ALB is shared as a VPC
+   endpoint service.
+3. LangWatch connects an interface endpoint in its own AWS account to your
+   endpoint service, and registers it for your organization.
+4. You bind `llm.internal.example.com` to that private endpoint in LangWatch.
+5. A model provider with the base URL `https://llm.internal.example.com/v1`
+   now reaches your gateway over PrivateLink. LangWatch uses the hostname for
+   TLS, so your certificate is checked as usual.
+
+## Before you start
+
+- Ask your LangWatch contact for two values: the AWS account to allow, and
+  the AWS region LangWatch connects from. This page does not list them.
+- Your gateway must serve HTTPS on port 443 behind an internal ALB.
+- The ALB's certificate must be issued by a public certificate authority, for
+  example a public certificate from AWS Certificate Manager. The hostname does
+  not need a public DNS record. LangWatch checks the certificate against the
+  public trust store and cannot trust a private certificate authority.
+- To bind a hostname in LangWatch, you need the `organization:manage`
+  permission. Organization administrators have it.
+
+## 1. Set up the endpoint service in AWS
+
+Do these steps in the AWS account and region where your gateway runs.
+
+<Steps>
+  <Step title="Put a Network Load Balancer in front of the ALB">
+    Create an internal NLB in the same VPC as the ALB. Create a target group
+    of the **Application Load Balancer** type, on protocol TCP and port 443,
+    and register your internal ALB as its target. Add a TCP listener on port
+    443 that forwards to this target group.
+
+    Set the target group's health check to protocol **HTTPS** on port **443**,
+    the port of the ALB's listener; an HTTP check on 443 always fails. Point
+    its path at a route that answers without authentication through the ALB's
+    default rule. The health check sends the ALB's IP address as the `Host`
+    header, so a listener that routes only by hostname answers it with an
+    error and the target stays unhealthy.
+
+    The NLB passes TLS through untouched. The ALB keeps terminating TLS with
+    your certificate.
+  </Step>
+  <Step title="Allow the traffic through your security groups">
+    The ALB's security group must accept TCP 443 from the NLB. If the NLB has
+    a security group, it must accept TCP 443 for PrivateLink traffic, or you
+    can turn off inbound rule checks for PrivateLink traffic on the NLB.
+  </Step>
+  <Step title="Create a VPC endpoint service on the NLB">
+    In the VPC console, open **Endpoint services** and create a service for
+    the NLB. Keep **Acceptance required** turned on, so that you approve each
+    connection.
+
+    If LangWatch connects from a different region than yours, add that region
+    under **Supported Regions**. This turns on cross-region PrivateLink for the
+    service.
+  </Step>
+  <Step title="Allow LangWatch's AWS account">
+    On the endpoint service, open **Allow principals** and add the AWS account
+    your LangWatch contact gave you, as
+    `arn:aws:iam::<account-id>:root`. Only that account can request a
+    connection.
+  </Step>
+  <Step title="Send LangWatch two values">
+    Send your LangWatch contact:
+
+    - the **service name** of the endpoint service, which starts with
+      `com.amazonaws.vpce.`;
+    - the **hostname** your certificate covers, for example
+      `llm.internal.example.com`.
+  </Step>
+  <Step title="Accept the connection request">
+    When LangWatch creates its side of the connection, a request appears under
+    **Endpoint connections** on your endpoint service. Accept it. Until you do,
+    the connection stays pending and calls cannot reach your gateway.
+  </Step>
+</Steps>
+
+## 2. What LangWatch does
+
+LangWatch staff create the interface endpoint for your service and register it
+as a private endpoint for your organization. A private endpoint has a name
+and a region, for example "Model gateway" in `eu-west-1`.
+
+The network addresses of the endpoint and the port it accepts are set by
+LangWatch staff only. You never enter an address, and LangWatch never shows
+you one.
+
+When this is done, your LangWatch contact tells you, and the endpoint appears
+in **Settings > Private endpoints**.
+
+## 3. Bind your hostname
+
+Open **Settings > Private endpoints**. The page lists the private endpoints
+LangWatch registered for your organization, with their name, region, status
+and bound hostnames. Before LangWatch registers one, the page is empty.
+
+<Frame>
+  <img src="/images/platform/private-endpoints-empty-light.png" alt="The Private endpoints page with no endpoints yet. It says LangWatch staff set private endpoints up on request." className="block dark:hidden" />
+  <img src="/images/platform/private-endpoints-empty-dark.png" alt="The Private endpoints page with no endpoints yet. It says LangWatch staff set private endpoints up on request." className="hidden dark:block" />
+</Frame>
+
+Only members with the `organization:manage` permission see this page and can
+change it. Other members do not see it in the settings menu.
+
+<Steps>
+  <Step title="Open the dialog">
+    On the endpoint's row, click **Add hostname**.
+  </Step>
+  <Step title="Enter the hostname">
+    Pick the private endpoint and enter the hostname your certificate covers,
+    for example `llm.internal.example.com`. Click **Add**.
+  </Step>
+</Steps>
+
+<Frame>
+  <img src="/images/platform/private-endpoints-bind-light.png" alt="The Add hostname dialog with the Model gateway (eu-west-1) private endpoint selected and llm.internal.example.com as the hostname." className="block dark:hidden" />
+  <img src="/images/platform/private-endpoints-bind-dark.png" alt="The Add hostname dialog with the Model gateway (eu-west-1) private endpoint selected and llm.internal.example.com as the hostname." className="hidden dark:block" />
+</Frame>
+
+The hostname appears on the endpoint's row, and the status changes from
+**Unbound** to **In use**. Use **Change** to move a hostname to another name
+or endpoint, and **Remove** to delete it. Every change is written to the
+[Audit log](/platform/audit-log).
+
+<Frame>
+  <img src="/images/platform/private-endpoints-bound-light.png" alt="The Private endpoints page with the Model gateway endpoint in eu-west-1, status In use, and the hostname llm.internal.example.com." className="block dark:hidden" />
+  <img src="/images/platform/private-endpoints-bound-dark.png" alt="The Private endpoints page with the Model gateway endpoint in eu-west-1, status In use, and the hostname llm.internal.example.com." className="hidden dark:block" />
+</Frame>
+
+A hostname must be a full name, such as `llm.internal.example.com`. These are
+refused:
+
+| You enter | LangWatch says |
+|-----------|----------------|
+| An IP address, such as `10.0.0.5` | Enter a hostname, not an IP address. |
+| A wildcard, such as `*.example.com` | Wildcards are not supported; bind each hostname. |
+| A single word, such as `gateway` | Enter a fully qualified hostname, such as llm.example.com. |
+| `localhost` | localhost cannot be bound. |
+| A hostname you already bound | llm.internal.example.com is already bound in this organization. |
+
+You can bind more than one hostname to the same endpoint, for example one per
+certificate name.
+
+## 4. Add the model provider
+
+<Steps>
+  <Step title="Open Model providers">
+    Open **Settings > Model providers** and click **Add model provider**.
+  </Step>
+  <Step title="Choose the custom provider">
+    Choose **Custom (OpenAI-compatible)**.
+  </Step>
+  <Step title="Enter the base URL and key">
+    Set **CUSTOM_BASE_URL** to `https://llm.internal.example.com/v1`, with
+    your own hostname. Enter the key your gateway expects in
+    **CUSTOM_API_KEY**, for example a LiteLLM virtual key. Add the models your
+    gateway serves under **Custom models**.
+  </Step>
+  <Step title="Save and test">
+    Save, then use **Test Connection** in the row menu. The test runs through
+    the private endpoint.
+  </Step>
+</Steps>
+
+<Frame>
+  <img src="/images/platform/private-endpoints-provider-light.png" alt="The Custom (OpenAI-compatible) provider form named Model gateway, with the base URL https://llm.internal.example.com/v1." className="block dark:hidden" />
+  <img src="/images/platform/private-endpoints-provider-dark.png" alt="The Custom (OpenAI-compatible) provider form named Model gateway, with the base URL https://llm.internal.example.com/v1." className="hidden dark:block" />
+</Frame>
+
+See [Model Providers](/platform/model-providers) for scopes, custom models and
+default models.
+
+## Security model
+
+- **Only your organization can use your private endpoint.** A binding belongs
+  to one organization. If another organization enters the same hostname, its
+  calls do not reach your endpoint. They are resolved through public DNS like
+  any other address.
+- **LangWatch never looks your hostname up in DNS.** A call to a bound
+  hostname goes straight to the private endpoint LangWatch registered for you.
+  The hostname is used only for TLS and the `Host` header. Changing a public
+  DNS record cannot redirect your calls.
+- **Calls use HTTPS on the registered port only.** A call to a bound hostname
+  over `http`, or on any other port, is refused before a connection opens.
+- **IP addresses are never accepted.** You bind names, not addresses, and a
+  base URL that is an IP address is never treated as bound. You cannot point
+  a call at anything in LangWatch's network other than your own endpoint.
+- **The certificate is always checked.** LangWatch verifies your gateway's
+  certificate against the hostname, as for any public provider.
+- **Bindings cover model calls only.** Workflow HTTP blocks, webhooks and HTTP
+  agent targets in Agent Testing ignore bindings. They cannot reach your
+  private endpoint.
+
+## Limits
+
+Private endpoints are new. These parts of LangWatch use a bound hostname
+today:
+
+- saving a provider and **Test Connection**;
+- listing the models a provider serves;
+- the prompt playground and prompts;
+- LLM and evaluator blocks in Workflows;
+- evaluators from the built-in evaluator library, such as LLM-as-a-judge and
+  RAGAS evaluators;
+- topic clustering;
+- Agent Testing: the simulator, the judge, prompt and workflow targets, and
+  agent test runs;
+- the LangWatch AI Gateway, through virtual keys.
+
+Only the **Custom (OpenAI-compatible)** provider, and providers that take a
+custom base URL such as OpenAI or Anthropic, can use a private endpoint.
+Azure OpenAI, Bedrock, Voyage AI and Codex cannot. A call from one of those to
+a bound hostname is refused with a message that the credentials cannot use a
+private endpoint yet. Realtime (voice) sessions cannot use a private endpoint
+either.
+
+Vertex AI cannot use a private endpoint. It has no base URL setting, so its
+calls always go to Google's own endpoint.
+
+If you run LangWatch yourself, the evaluators service must be able to reach
+the NLP service. The Helm chart sets this up for you.
+
+## Troubleshooting
+
+| What you see | What it means | What to do |
+|--------------|---------------|------------|
+| `is bound to a private endpoint that accepts port 443 only` | The base URL names another port, such as `:8443`. | Remove the port from the base URL. |
+| `is bound to a private endpoint and must be reached over https` | The base URL starts with `http://`. | Use `https://`. |
+| `could not connect to the private endpoint` | LangWatch reached its side of the connection, but your gateway did not answer. | Check that you accepted the connection request, that the NLB target group shows the ALB as healthy, and that the security groups allow TCP 443. |
+| A TLS or certificate error that names your hostname | The certificate on the ALB does not cover the hostname, or a private certificate authority issued it. | Bind the exact name the certificate covers, or use a public certificate. |
+| The call is refused as a private address | The hostname is not bound in this organization, so LangWatch resolved it through DNS and found a private address. | Check the spelling on **Settings > Private endpoints**, and check that the provider belongs to a project in the same organization. |
+| The endpoint is missing from **Settings > Private endpoints** | LangWatch has not registered it yet, or you are in another organization. | Ask your LangWatch contact. |
+
+Error messages never include the private endpoint's addresses. Send your
+LangWatch contact the hostname, the time of the call and the full error text
+if you need help.
 
 ---
 
@@ -79257,7 +79407,7 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS` | How many hours back the company-name check looks for other people's company names that differ from a new or renamed company's name only by its number. A person's own earlier names, and the same name from other people, never count. Lower it if long-lived numbered company names are flagged; raise it to catch slower series. Read only while `SIGN_UP_SCREENING` is `watch` or `enforce`. | `48` |
 | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES` | How many such company names inside that window make a series. A series leaves the account unsure: `watch` records it, `enforce` holds the account until staff accept it in Ops. Raise it if real companies are flagged. | `2` |
 | `SIGN_UP_RESTRICT_EMAIL_ALIASES` | `true` turns on one account per inbox (see below). It needs an enterprise licence; without one the rule stays off. Existing accounts are not affected. | `false` |
-| `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
+| `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it, and password and social sign-in pass the same check. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
 | `TURNSTILE_SECRET_KEY` | The Turnstile widget's secret key, which the server checks each challenge with. It never reaches the browser. With either Turnstile key unset there is no challenge, and with only one set the server logs a warning when it starts. | - |
 
 A single sign-on connection is set up per organization in **Settings > Authentication**, with no environment variables. See [SSO Configuration](/self-hosting/configuration/sso). Installs that configure a deployment-wide provider with `AUTH_PROVIDER` and its provider variables keep working; see [Upgrading SSO](/platform/sso-update).
@@ -79303,7 +79453,11 @@ Every request for a link needs a passed challenge, including one for an address 
 
 If Cloudflare cannot be reached, sign-up is refused rather than let through: the page says sign-up checking is briefly unavailable, and the server logs `sign-up challenge unavailable: Turnstile siteverify did not answer` at error level. Alert on that line to hear about an outage.
 
-Signing in to an existing account, sign-in through Google, another social provider or single sign-on, accepting an invitation by one of those, CLI sign-in and adding a passkey while signed in never show it.
+With both keys set, the same check also runs before a password sign-in, before a sign-in through Google, another social provider or a generic OAuth provider starts, before an invitation is accepted, and before the invite form sends new invitations. Resends, invitations sent after a paid checkout and invitations created through the management API carry no check. There it stays invisible unless Cloudflare asks the person to interact.
+
+A script that posts passwords straight to `/api/auth/sign-in/email` without a passed check is refused with `auth_human_check_failed` before any password is tried, so a sign-in script that cannot pass the check must run against an install without the keys; one that sends a token the check issued is accepted.
+
+Single sign-on, CLI sign-in, the second sign-in step, password reset and adding a passkey while signed in never ask for it.
 
 ## Network and Access
 
@@ -89487,7 +89641,7 @@ Give every property a default, or the run must supply a value for it. Keep the s
 
 valibot and arktype work the same way, and so does any other Standard Schema object that has a JSON Schema converter. `parameters` also takes a definition map for a project with no schema library (`{ model: { options: ["gpt-6-sol", "gpt-6-luna"], default: "gpt-6-luna" } }`), or a plain JSON Schema object.
 
-Declare a parameter for a value the tests must vary: a model, a plan, a tenant, a fixture id. `Literal` and `Enum` in Python, and `z.enum` in TypeScript, become a closed list that the run dialog offers as choices and the platform refuses a value outside of.
+Declare a parameter for a value the tests must vary: a model, a plan, a tenant, a customer id. `Literal` and `Enum` in Python, and `z.enum` in TypeScript, become a closed list that the run dialog offers as choices and the platform refuses a value outside of.
 
 ### Session, when the agent mints its own conversation id
 
@@ -94803,14 +94957,14 @@ Work through the steps in order. Step 5 gates every write: draft the scenarios f
 
 ## The core idea
 
-**1. The agent declares its parameters once, in code.** The schema has plain values, such as `org_id`, and the records setup creates, such as `customers` and `orders`. Every field of a record either has a default, or is left for setup to generate.
+**1. The agent declares its parameters once, in code.** The schema has plain values, such as `org_id`, and the records setup creates, such as a `customer` and their `orders`. A record parameter holds a JSON object, or a list of them. Every field of a record either has a default, or is left for setup to generate.
 
-**2. A scenario sets only the values that matter.** Records link with `{"$ref": "customers[0].id"}`:
+**2. A scenario sets only the values that matter.** Each record parameter's value is plain JSON, with no ids:
 
 ```json
 {
-  "customers": [{ "name": "Anna", "loyaltyTier": "gold" }],
-  "orders": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+  "customer": { "name": "Anna", "loyaltyTier": "gold" },
+  "orders": [{ "status": "delivered", "total": 49.9 }]
 }
 ```
 
@@ -94822,7 +94976,7 @@ Work through the steps in order. Step 5 gates every write: draft the scenarios f
 | Left out, with a default | The default, such as `plan: "pro"` |
 | Left out, with no default | Generated by setup, such as a unique `email` |
 
-Setup creates the records in order, replaces each `$ref` with the real id, and returns everything it made, ids included, as the run's **state**.
+Setup creates the records in dependency order, gives each order the real id of the customer it just created, and returns everything it made, ids included, as the run's **state**. LangWatch passes the JSON on as the scenario set it: it fills in no defaults and resolves nothing, so the links between records are setup's job.
 
 **4. The state feeds back to LangWatch and the judge.** The run page shows it under **State at start** on the **Setup** band. The simulated user and the judge receive it on every turn, as a system message that starts with `Current test state:`, so a criterion can refer to the seeded data: "The agent quotes the total of the customer's delivered order." This holds for SDK hooks and the Scenario Connector. Scenarios in code feed the judge differently: see way C.
 
@@ -94830,7 +94984,7 @@ Setup creates the records in order, replaces each `$ref` with the real id, and r
 
 **6. Setup must be fast.** Each hook or block has 60 seconds, and you cannot change that per scenario. A setup that runs past it fails, and the run shows as **Not scored**. Anything slow, such as documents that go through OCR or a model, a large corpus, or an index, is not built in setup. Seed it once per organisation ahead of the runs with a script that skips what already exists. A scenario then asks for it by a value (`{"kind": "invoice"}`), setup picks a matching seeded record and puts its id in the state, and teardown leaves it alone, because every later run reuses it.
 
-Today, the SDK registers only an agent's plain parameters with LangWatch. Record values reach a hook as `run.fixtures`, LangWatch fills no defaults for them, and the scenario editor adds them with **+ Fixture**; a Scenario Connector declares its record schemas as typed arguments in its setup block, and the defaults are the arguments' defaults in that code.
+A record value is an ordinary parameter holding JSON. A hook reads it like any other parameter (a keyword argument in Python, `params` in TypeScript), and the scenario editor sets it with **+ Parameter**, the JSON typed as the value. A Scenario Connector declares its record schemas as typed arguments in its setup block, and the defaults are the arguments' defaults in that code.
 
 ### The shared module
 
@@ -94838,7 +94992,6 @@ For the SDK hooks (way A) and pytest (way C), write the record schemas and the g
 
 ```python
 # test_world.py: one setup and one teardown for every scenario
-import re
 import uuid
 from typing import Literal
 
@@ -94859,43 +95012,19 @@ class Customer(Record):
 
 
 class Order(Record):
-    customerId: str  # no default: the scenario links it with $ref
     status: Literal["pending", "shipped", "delivered"] = "pending"
     total: float = 20
 
 
-# The record parameters, in dependency order.
-SCHEMA = {"customers": Customer, "orders": Order}
-REF = re.compile(r"(\w+)(?:\[(\d+)\])?\.(\w+)")
-
-
-def resolve(value, created):
-    """Replace each {"$ref": "name[index].field"} with that field of a record made earlier."""
-    if isinstance(value, dict):
-        if set(value) == {"$ref"}:
-            name, index, field = REF.fullmatch(value["$ref"]).groups()
-            target = created[name]
-            return (target[int(index)] if index is not None else target)[field]
-        return {key: resolve(item, created) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve(item, created) for item in value]
-    return value
-
-
-def create_world(values: dict, *, org_id: str) -> dict:
-    """Create every record the scenario sets: its values kept, defaults applied, the rest generated."""
-    created: dict = {}
+def create_world(*, customer: dict | None, orders: list | None, org_id: str) -> dict:
+    """Create the customer, then each order for them: values kept, defaults applied, the rest generated."""
+    created: dict = {"orders": []}
     try:
-        for name, value in values.items():
-            if name not in SCHEMA:
-                continue  # a plain parameter, such as org_id
-            made: list = []
-            created[name] = made
-            for item in value if isinstance(value, list) else [value]:
-                body = SCHEMA[name].model_validate(resolve(item, created)).model_dump()
-                made.append({**body, "id": records.create(name, body, org_id=org_id)})
-            if not isinstance(value, list):
-                created[name] = made[0]
+        body = Customer.model_validate(customer or {}).model_dump()
+        created["customer"] = {**body, "id": records.create("customers", body, org_id=org_id)}
+        for order in orders or []:
+            body = {**Order.model_validate(order).model_dump(), "customerId": created["customer"]["id"]}
+            created["orders"].append({**body, "id": records.create("orders", body, org_id=org_id)})
     except Exception:
         delete_world(created, org_id=org_id)  # undo a partial setup, then fail
         raise
@@ -94905,11 +95034,13 @@ def create_world(values: dict, *, org_id: str) -> dict:
 def delete_world(state: dict | None, *, org_id: str) -> dict:
     """Delete what the state names, in reverse order, and nothing else."""
     deleted: dict = {}
-    for name in reversed(list(SCHEMA)):
-        value = (state or {}).get(name) or []
-        for item in reversed(value if isinstance(value, list) else [value]):
-            records.delete(name, item["id"], org_id=org_id)
-            deleted[name] = deleted.get(name, 0) + 1
+    for order in reversed((state or {}).get("orders") or []):
+        records.delete("orders", order["id"], org_id=org_id)
+        deleted["orders"] = deleted.get("orders", 0) + 1
+    customer = (state or {}).get("customer")
+    if customer:
+        records.delete("customers", customer["id"], org_id=org_id)
+        deleted["customers"] = 1
     # Records a turn made on its own: each entry names its type and id.
     for entry in reversed((state or {}).get("agent_records", [])):
         records.delete(entry["type"], entry["id"], org_id=org_id)
@@ -94917,7 +95048,7 @@ def delete_world(state: dict | None, *, org_id: str) -> dict:
     return {"deleted": deleted}
 ```
 
-For a TypeScript agent, write the same module with zod: `.default("pro")` for a default, `.default(() => ...)` to generate, `.strict()` for the misspelt-field check. The [hybrid cookbook](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid#1-write-the-fixtures-module) has a complete module in both languages; read it with `langwatch docs cookbooks/scenario-testing-hybrid`.
+For a TypeScript agent, write the same module with zod: `.default("pro")` for a default, `.default(() => ...)` to generate, `.strict()` for the misspelt-field check. The [hybrid cookbook](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid#1-write-the-test-data-module) has a complete module in both languages; read it with `langwatch docs cookbooks/scenario-testing-hybrid`.
 
 ## Step 1: Set up the LangWatch CLI
 
@@ -94946,7 +95077,7 @@ All three ways use the core above. They differ in where setup runs, where the sc
 | Scenarios live in | LangWatch | LangWatch | The test files |
 | Setup runs in | The agent's own process | LangWatch's code runner | The test process |
 | Schema lives in | The agent's code: the connect function and `test_world.py` | The connector's setup block, as typed arguments | The test code: `test_world.py` |
-| Record values arrive as | `run.fixtures` | The setup block's typed arguments | The test's own dict |
+| Record values arrive as | Hook parameters, as JSON | The setup block's typed arguments | The test's own dict |
 | Defaults applied by | Setup | The arguments' defaults in the block | Setup |
 | Judge sees the seeded data | `Current test state:` every turn | `Current test state:` every turn | Criteria written from the created data |
 
@@ -94974,13 +95105,19 @@ async def support_agent(
     *,
     org_id: str = "org_sandbox",
 ) -> str:
-    customers = (state or {}).get("customers") or [{}]
-    return await run_support_agent(messages, org_id=org_id, customer_id=customers[0].get("id"))
+    customer = (state or {}).get("customer") or {}
+    return await run_support_agent(messages, org_id=org_id, customer_id=customer.get("id"))
 
 
 @support_agent.scenario.setup
-async def setup(run: langwatch.agent.ScenarioRun, *, org_id: str = "org_sandbox") -> dict:
-    return create_world(run.fixtures, org_id=org_id)
+async def setup(
+    run: langwatch.agent.ScenarioRun,
+    *,
+    org_id: str = "org_sandbox",
+    customer: dict | None = None,
+    orders: list | None = None,
+) -> dict:
+    return create_world(customer=customer, orders=orders, org_id=org_id)
 
 
 @support_agent.scenario.teardown
@@ -95007,16 +95144,18 @@ const supportAgent = connectAgent(
     name: "support-agent",
     parameters: z.object({
       org_id: z.string().default("org_sandbox").describe("The organisation the run tests"),
+      customer: z.record(z.string(), z.unknown()).optional().describe("The customer setup creates"),
+      orders: z.array(z.record(z.string(), z.unknown())).optional().describe("Their orders"),
     }),
   },
   async ({ messages, state, params }) => {
-    const customers = (state?.customers as { id: string }[] | undefined) ?? [];
-    return await runSupportAgent({ messages, orgId: params.org_id, customerId: customers[0]?.id });
+    const customer = state?.customer as { id: string } | undefined;
+    return await runSupportAgent({ messages, orgId: params.org_id, customerId: customer?.id });
   },
 );
 
-supportAgent.scenario.setup(async (run, params) =>
-  createWorld({ values: run.fixtures ?? {}, orgId: params.org_id }),
+supportAgent.scenario.setup(async (_run, params) =>
+  createWorld({ customer: params.customer, orders: params.orders, orgId: params.org_id }),
 );
 
 supportAgent.scenario.teardown(async (_run, state, params) =>
@@ -95027,7 +95166,7 @@ supportAgent.scenario.teardown(async (_run, state, params) =>
 What holds for the hooks:
 
 - `org_id` is declared on the connect function, so LangWatch lists it with its default in the run dialog. The record schemas live in `test_world.py`, and setup applies them.
-- Record values arrive in the order the scenario sets them. Plain values arrive as keyword arguments in Python and as `params` in TypeScript. A turn does not receive the record values: it reads what it needs from `state`.
+- Record values arrive as the JSON the scenario set, beside the plain values: as keyword arguments in Python and as `params` in TypeScript. A turn reads the created records, with their real ids, from `state`.
 - In Python, a hook's keyword arguments join the agent's parameters. Give `org_id` the same type and default on the agent and on each hook, or the SDK logs `parameters_invalid` and does not register the agent. Do not name a parameter `state`: it is a turn field.
 - A turn that returns a state (`langwatch.AgentReply(output, state=...)`, or `{ output, state }` in TypeScript) replaces the run's state, and teardown sees only the latest. A turn that creates records of its own carries the earlier state forward and adds its ids, so teardown deletes those too. A turn that raises returns no state, so teardown never sees a record it made before the error: undo it in the turn before raising, or mark test records, such as with a `test-` prefix, so a cleanup script can find and delete them later.
 - When setup fails, LangWatch still calls teardown, with the state `None` (`null`), so `create_world` undoes its own partial work before it raises.
@@ -95040,16 +95179,15 @@ Read `langwatch docs agent-testing/setup-and-teardown-hooks` for the failure tab
 The ideal flow: create one connector for the API, write one setup block that creates any record, with typed arguments that declare the parameters and their defaults, and one teardown block that deletes them, set each scenario's parameter values, and run. No process of the user's own runs.
 
 1. In **Agents**, click **New Agent** and choose **Scenario Connector**. Write the **Call** block, which sends each turn to the API.
-2. Declare the record schemas as typed arguments of the **Setup** block, after `input`, derived from the API spec as in Step 3: one `list[...]` argument per record parameter, in dependency order, `customers` before `orders`. Each is a small `BaseModel` (a `TypedDict` also works) whose field defaults are the defaults. Leave out a default for a field setup generates, such as `email` (`Optional[str] = None`), and give no default to a field setup cannot make up, such as an order's `customerId`. `BaseModel`, `Literal` and `Optional` need no import.
+2. Declare the record schemas as typed arguments of the **Setup** block, after `input`, derived from the API spec as in Step 3: `customer: Optional[Customer] = None` and `orders: list[Order] = []`. Each is a small `BaseModel` (a `TypedDict` also works) whose field defaults are the defaults. Leave out a default for a field setup generates, such as `email` (`Optional[str] = None`), and leave out a field setup sets itself, such as an order's `customerId`. `BaseModel`, `Literal` and `Optional` need no import.
 3. Declare `org_id` the same way: `org_id: str = "org_sandbox"`. The connector has no list of parameters to fill in; the editor's **Parameters** table shows what the code declares, read-only, with its defaults and which blocks use it. A parameter used by more than one block must have the same type and default in each.
 4. Pick the **Secrets** the blocks need, such as the API's URL and key. A block reads one as `secrets.NAME`. Never pass a credential through the state.
 
-LangWatch passes each run's values in as those arguments, and a value the run leaves out takes the default in the code. The setup block therefore only generates the missing fields, creates, and resolves `$ref`:
+LangWatch passes each run's values in as those arguments, and a value the run leaves out takes the default in the code. The setup block therefore only generates the missing fields, creates the customer, and gives each order that customer's real id:
 
 ```python
 # Setup
 import json
-import re
 import urllib.request
 
 # Mirror the API's request bodies, cut down as in Step 3.
@@ -95061,14 +95199,8 @@ class Customer(BaseModel):
 
 
 class Order(BaseModel):
-    customerId: Any  # no default: a {"$ref": ...} that setup resolves
     status: Literal["pending", "shipped", "delivered"] = "pending"
     total: float = 20
-
-
-PATHS = {"customers": "/customers", "orders": "/orders"}  # the record parameters, in their order
-REF = re.compile(r"(\w+)(?:\[(\d+)\])?\.(\w+)")
-
 
 def api(method, path, body=None):
     request = urllib.request.Request(
@@ -95082,40 +95214,26 @@ def api(method, path, body=None):
         return json.loads(raw) if raw else {}
 
 
-def resolve(value, created):
-    if isinstance(value, dict):
-        if set(value) == {"$ref"}:
-            name, index, field = REF.fullmatch(value["$ref"]).groups()
-            target = created[name]
-            return (target[int(index)] if index is not None else target)[field]
-        return {key: resolve(item, created) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve(item, created) for item in value]
-    return value
-
-
 class Code:
     def __call__(
         self,
         input: dict,
-        customers: list[Customer] = [],
+        customer: Optional[Customer] = None,
         orders: list[Order] = [],
         org_id: str = "org_sandbox",
     ):
         run_id = input["run"].get("scenarioRunId", "local")
-        created = {}
-        for name, items in {"customers": customers, "orders": orders}.items():  # in dependency order
-            created[name] = []
-            for index, item in enumerate(items):
-                body = resolve(item.model_dump(exclude_none=True), created)
-                if name == "customers":
-                    body.setdefault("email", f"test-{run_id}-{index}@example.com")
-                record = api("POST", f"/orgs/{org_id}{PATHS[name]}", body)
-                created[name].append({**body, "id": record["id"]})
+        body = (customer or Customer()).model_dump(exclude_none=True)
+        body.setdefault("email", f"test-{run_id}@example.com")
+        made = {**body, "id": api("POST", f"/orgs/{org_id}/customers", body)["id"]}
+        created = {"customer": made, "orders": []}
+        for order in orders:
+            body = {**order.model_dump(exclude_none=True), "customerId": made["id"]}
+            created["orders"].append({**body, "id": api("POST", f"/orgs/{org_id}/orders", body)["id"]})
         return {"state": created}
 ```
 
-The teardown block takes no parameters: it reads `input["state"]` and deletes each record in reverse order of `PATHS`. The `/orgs/{org_id}` path stands for however the API scopes a request to an organisation. Before you write the blocks, read `langwatch docs agent-testing/scenario-connector` and `langwatch docs cookbooks/scenario-testing-in-the-app`: the cookbook's blocks also undo a partial setup and send an idempotency key, which a real connector needs.
+The teardown block takes no parameters: it reads `input["state"]` and deletes the orders, then the customer. The `/orgs/{org_id}` path stands for however the API scopes a request to an organisation. Before you write the blocks, read `langwatch docs agent-testing/scenario-connector` and `langwatch docs cookbooks/scenario-testing-in-the-app`: the cookbook's blocks also undo a partial setup and send an idempotency key, which a real connector needs.
 
 ### C. Scenarios in code (pytest)
 
@@ -95133,14 +95251,14 @@ from test_world import create_world, delete_world
 ORG_ID = os.environ.get("ORG_ID", "org_sandbox")  # one CI matrix row per organisation
 
 REFUND_CASE = {
-    "customers": [{"name": "Anna", "loyaltyTier": "gold"}],
-    "orders": [{"customerId": {"$ref": "customers[0].id"}, "status": "delivered", "total": 49.9}],
+    "customer": {"name": "Anna", "loyaltyTier": "gold"},
+    "orders": [{"status": "delivered", "total": 49.9}],
 }
 
 
 @pytest.fixture
 def world(request):
-    state = create_world(request.param, org_id=ORG_ID)
+    state = create_world(**request.param, org_id=ORG_ID)
     state["agent_records"] = []  # the agent appends the records it creates, even in a turn that raises
     try:
         yield state
@@ -95151,7 +95269,7 @@ def world(request):
 @pytest.mark.parametrize("world", [REFUND_CASE], indirect=True)
 @pytest.mark.asyncio
 async def test_refund_for_a_delivered_order(world):
-    customer, order = world["customers"][0], world["orders"][0]
+    customer, order = world["customer"], world["orders"][0]
 
     class SupportAdapter(scenario.AgentAdapter):
         async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
@@ -95186,7 +95304,7 @@ async def test_refund_for_a_delivered_order(world):
 The records setup creates are the records the system's create endpoints already accept. Take the parameters schema from the API spec rather than copying fields by hand: it stays in step with the API, and the generator gets the types, formats and limits it needs.
 
 1. **Find the API schema.** Look, in this order, for an OpenAPI or Swagger file in the repository (`git ls-files | grep -iE 'openapi|swagger'`); the spec the service serves, such as FastAPI's `/openapi.json` (`app.openapi()` in process); or the framework's models: pydantic request models (`Model.model_json_schema()`), zod schemas (`z.toJSONSchema(schema)` in zod 4), Prisma or other ORM models. An ORM model also holds columns the database sets, such as `id` and `createdAt`: leave those out.
-2. **Take the create endpoints' request bodies.** Each record parameter's schema is the request body of its create endpoint: `POST /customers` for `customers`, `POST /orders` for `orders`. Keep only the fields scenarios set or setup needs, plus every field the endpoint requires.
+2. **Take the create endpoints' request bodies.** Each record parameter's schema is the request body of its create endpoint: `POST /customers` for `customer`, `POST /orders` for `orders`. Keep only the fields scenarios set or setup needs, plus every field the endpoint requires.
 3. **Generate from that schema.** If the codebase already has a generator, use it: `polyfactory` for pydantic models, `hypothesis-jsonschema` (a Hypothesis strategy, better suited to property tests), `json-schema-faker` or `@faker-js/faker` in TypeScript. Check that it keeps your defaults rather than randomising them. Otherwise, a small walker covers what create bodies use:
 
 ```python
@@ -95197,7 +95315,7 @@ from datetime import date, datetime, timezone
 
 
 def deref(schema: dict, spec: dict) -> dict:
-    """Follow the schema's own $ref into the spec, such as #/components/schemas/Customer."""
+    """Follow the spec's own schema reference, such as #/components/schemas/Customer."""
     while "$ref" in schema:
         node = spec
         for part in schema["$ref"].removeprefix("#/").split("/"):
@@ -95278,20 +95396,21 @@ from pathlib import Path
 from api_schema import fill, request_schema
 
 SPEC = json.loads(Path("openapi.json").read_text())  # or app.openapi() for FastAPI
-SCHEMA = {  # the record parameters, in dependency order
+SCHEMA = {
     "customers": request_schema(SPEC, "/customers", keep={"name", "loyaltyTier"}, defaults={"plan": "pro"}),
     "orders": request_schema(SPEC, "/orders", keep={"customerId", "status", "total"}),
 }
 
 # in create_world, in place of model_validate:
-body = fill(SCHEMA[name], resolve(item, created), SPEC)
+body = fill(SCHEMA["customers"], customer or {}, SPEC)
+body = fill(SCHEMA["orders"], {**order, "customerId": created["customer"]["id"]}, SPEC)
 ```
 
-An optional field with no default is left out, so the API applies its own default. The walker ignores `pattern` and exclusive bounds: give such a field a deliberate default, or use a library. The schema's `$ref` points into the spec; the scenario's `{"$ref": "customers[0].id"}` links records. They never meet: `resolve` replaces the link before `fill` runs. In TypeScript, the walker is the same recursion over the same JSON Schema, and `JSONSchemaFaker.generate(schema)` from `json-schema-faker` is the library equivalent.
+An optional field with no default is left out, so the API applies its own default. The walker ignores `pattern` and exclusive bounds: give such a field a deliberate default, or use a library. In TypeScript, the walker is the same recursion over the same JSON Schema, and `JSONSchemaFaker.generate(schema)` from `json-schema-faker` is the library equivalent.
 
 4. **Keep the schema where the way reads it.**
    - **A. SDK hooks:** in code, in `test_world.py`, and setup validates and fills against it. LangWatch does not receive it today; a planned SDK release sends it when the agent connects (ADR-226 in the LangWatch repository). Keep it in code either way.
-   - **B. Scenario Connector:** write each record as a typed argument of the setup block, in code. For each record schema, make a `BaseModel` with the kept fields: a default becomes the field's default, an enum a `Literal[...]`, a nested object a nested `BaseModel`, an array a `list[...]`, and a `$ref` is replaced by the schema it points at. A field setup generates, such as `email`, is `Optional[str] = None`, and a field setup cannot make up, such as an order's `customerId`, has no default (use `Any` for one that takes a `{"$ref": ...}` link). Then declare `customers: list[Customer] = []` and `orders: list[Order] = []` after `input`. Nothing is pasted into the connector's settings.
+   - **B. Scenario Connector:** write each record as a typed argument of the setup block, in code. For each record schema, make a `BaseModel` with the kept fields: a default becomes the field's default, an enum a `Literal[...]`, a nested object a nested `BaseModel`, an array a `list[...]`, and a reference into the spec is replaced by the schema it points at. A field setup generates, such as `email`, is `Optional[str] = None`, and a field setup sets itself, such as an order's `customerId`, is left out. Then declare `customer: Optional[Customer] = None` and `orders: list[Order] = []` after `input`. Nothing is pasted into the connector's settings.
    - **C. pytest:** in `test_world.py`, as above. When the API is FastAPI, you can instead import its pydantic request models and subclass them to add defaults.
 5. **Keep defaults deliberate.** A default is a value every scenario that leaves the field out shares, so set one only when it means something in the domain, such as `plan: "pro"` for the usual customer. Generate everything else: generated values are unique per run, so runs never collide, and no scenario quietly depends on a value it did not set.
 
@@ -95324,7 +95443,7 @@ langwatch scenario create "<name>" \
   --format json
 ```
 
-`langwatch scenario create` and the MCP tool `platform_create_scenario` cannot set record values. Set them in the scenario editor under **Add parameters** (paste them in **View as JSON**), or send them as the `parameters` list of `PATCH /api/v1/scenarios/{id}`, each as a parameter's `defaultValue`. That list replaces the scenario's parameters, so include every parameter the scenario keeps; `langwatch docs cookbooks/scenario-testing-hybrid` has the call. LangWatch checks every `$ref` when the run starts.
+`langwatch scenario create` and the MCP tool `platform_create_scenario` cannot set record values. Set them in the scenario editor under **Add parameters**: press **+ Parameter** and type the JSON as its value, or paste them all in **View as JSON**. Or send them as the `parameters` list of `PATCH /api/v1/scenarios/{id}`, each as a parameter's `defaultValue`. That list replaces the scenario's parameters, so include every parameter the scenario keeps; `langwatch docs cookbooks/scenario-testing-hybrid` has the call. LangWatch passes the JSON on as it is.
 
 For way C, show each drafted test before you write it to the codebase and run it.
 

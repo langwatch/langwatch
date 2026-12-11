@@ -89,18 +89,13 @@ class ScenarioRun:
     scenario_run_id: str | None = None
     scenario_name: str | None = None
     batch_run_id: str | None = None
-    # The scenario's fixture parameters: one entity dict or a list of them per
-    # name, with `{"$ref": ...}` links left for setup to resolve.
-    fixtures: Mapping[str, Any] = field(default_factory=dict, hash=False)
 
     @classmethod
     def from_frame(cls, run: Mapping[str, Any]) -> ScenarioRun:
-        fixtures = run.get("fixtures")
         return cls(
             scenario_run_id=run.get("scenarioRunId"),
             scenario_name=run.get("scenarioName"),
             batch_run_id=run.get("batchRunId"),
-            fixtures=fixtures if isinstance(fixtures, Mapping) else {},
         )
 
 

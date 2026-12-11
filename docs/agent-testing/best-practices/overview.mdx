@@ -1,7 +1,7 @@
 ---
 title: "Scenario Testing Best Practices"
 sidebarTitle: Overview
-keywords: langwatch, agent testing, scenario testing, best practices, fixtures, test data, setup, teardown, code, hybrid, no code, choose a path
+keywords: langwatch, agent testing, scenario testing, best practices, test data, setup, teardown, code, hybrid, no code, choose a path
 description: One worked story, a refund-support agent and its gold customer Anna, that takes a scenario from its first line to a gate in CI, and a table to choose how to build it.
 ---
 
@@ -10,7 +10,7 @@ These pages tell one story. A refund-support agent answers customers who want th
 Each page takes the story one step further:
 
 1. [Writing scenarios](/agent-testing/best-practices/writing-scenarios): the situation, the world it needs and criteria a judge can check.
-2. [Test data](/agent-testing/best-practices/test-data): fixtures that build Anna's world before the first turn and remove it after the last. Its five rules, one section each, apply on every path.
+2. [Test data](/agent-testing/best-practices/test-data): the data that builds Anna's world before the first turn and remove it after the last. Its five rules, one section each, apply on every path.
 3. [Parameters and suites](/agent-testing/best-practices/parameters-and-suites): what varies between runs, and how scenarios group.
 4. [Running and CI](/agent-testing/best-practices/running-and-ci): repeats, comparisons, gating a release, and **Not scored** versus failed.
 
@@ -24,14 +24,16 @@ The practices are the same on every path. What changes is where the scenario, th
 | Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK 2.6.0 or later (TypeScript) or 2.1.0 or later (Python) | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
-Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process. On every path, fixtures are plain data: in the test file on the code path, and in the scenario editor or the API on the other two.
+Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process.
+
+On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
   The code path needs a Scenario SDK release after `langwatch-scenario` 2.0.0 and `@langwatch/scenario` 2.0.0, with vitest 4.1 or later. Until that release ships, the code path does not run on a published version. The hybrid path needs the `langwatch` SDK 2.6.0 or later (TypeScript) or 2.1.0 or later (Python).
 </Note>
 
-## Why fixtures make results repeatable
+## Why test data makes results repeatable
 
-A verdict means something only when the agent saw the world the scenario describes. Setup creates that world from fixtures before the first turn, and teardown removes it, in reverse order, after the last. Every run starts from the same data, so a failed run points at the agent, not at leftovers from the run before.
+A verdict means something only when the agent saw the world the scenario describes. Setup creates that world from the test data before the first turn, and teardown removes it, in reverse order, after the last. Every run starts from the same data, so a failed run points at the agent, not at leftovers from the run before.
 
 Next: [Writing scenarios](/agent-testing/best-practices/writing-scenarios).

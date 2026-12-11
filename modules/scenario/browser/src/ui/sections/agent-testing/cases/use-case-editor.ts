@@ -50,7 +50,7 @@ export type CaseDraft = {
   /** One criterion per line, as the judge reads them. */
   criteria: string;
   labels: string[];
-  /** The declared parameters, a row each: a scalar or a fixture. Secrets stay on the scenario. */
+  /** The declared parameters, a row each. Secrets stay on the scenario. */
   parameters: ScenarioParameterDraft;
   /** The parameters as one JSON object, as typed, while they are viewed that way. */
   parametersJson: string | null;
@@ -552,7 +552,10 @@ function useCaseDerived({
       }),
     [draft.situation, draft.parameters, existingParameters],
   );
-  const parameterProblems = draftProblems(draft.parameters);
+  const parameterProblems = draftProblems({
+    draft: draft.parameters,
+    existing: existingParameters,
+  });
   const parametersJsonProblem = parametersJsonProblemOf(draft.parametersJson);
   const problem = useCaseProblem({
     draft,

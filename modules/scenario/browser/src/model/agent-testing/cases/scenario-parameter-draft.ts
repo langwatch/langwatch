@@ -1,44 +1,39 @@
 /**
- * The scenario editor's parameters as rows: a scalar per name, or a fixture per entity type
- * (decision 2026-12-02, scenario params as fixtures). Every function here is pure.
+ * The scenario editor's parameters as rows: a name and its default as text. An untyped row reads
+ * text that starts with `{` or `[` as a JSON object or list. Every function here is pure.
  * @see specs/features/agent-testing/cases-table.feature
  */
 
-import type { FixtureJsonValue } from "@langwatch/agent-contract";
 import {
   displayTypedValue,
   displayValue,
-  serializeOptionalScalarValue,
   serializeOptionalTypedScalarValue,
   serializeScalarValue,
 } from "@langwatch/design-system/json-value-text";
 import {
-  findUnresolvableFixtureReference,
-  isFixtureValue,
+  type JsonParameterField,
   type RunParameterValues,
   runParameterValuesSchema,
   type ScenarioParameterDefinition,
+  type ScenarioParameterType,
   type ScenarioParameterValue,
 } from "@langwatch/scenario-contract";
 
-/** A scalar parameter as typed: its name and its default as text. */
-export type ScalarParameterRow = { kind: "scalar"; name: string; raw: string };
-/** A fixture parameter: the entity type it fills, and its entity or entities as JSON text. */
-export type FixtureParameterRow = { kind: "fixture"; name: string; json: string };
-export type ScenarioParameterRow = ScalarParameterRow | FixtureParameterRow;
-/** The non-secret parameters, in the order setup creates the fixtures in. */
+/** One parameter as typed: its name and its default as text. */
+export type ScenarioParameterRow = { name: string; raw: string };
+/** The non-secret parameters, in the order declared. */
 export type ScenarioParameterDraft = ScenarioParameterRow[];
 
 /** One thing a save would refuse about the parameters. */
 export type ParameterDraftProblem = {
   /** The row it belongs to; absent for one about the parameters as a whole. */
   row?: number;
-  /** Where inside a fixture, read like a `$ref`: `users[0].role`. */
+  /** Where inside an object or list value: `users[0].role`. */
   path?: string;
   message: string;
 };
 
-const NOT_A_FIXTURE = "A fixture is one object or a list of objects";
+export const INVALID_JSON_MESSAGE = "Not valid JSON";
 
 /** What a stored scenario's parameters read as in the editor; secrets stay on the scenario. */
 export function draftFromDefinitions(
@@ -46,12 +41,7 @@ export function draftFromDefinitions(
 ): ScenarioParameterDraft {
   return definitions
     .filter((definition) => definition.secret !== true)
-    .map(({ name, defaultValue, type }): ScenarioParameterRow => {
-      if (defaultValue !== undefined && isFixtureValue(defaultValue)) {
-        return { kind: "fixture", name, json: fixtureJson(defaultValue) };
-      }
-      return { kind: "scalar", name, raw: displayTypedValue({ value: defaultValue, type }) };
-    });
+    .map(({ name, defaultValue, type }) => ({ name, raw: rowText({ value: defaultValue, type }) }));
 }
 
 /**
@@ -77,7 +67,7 @@ export function definitionsFromDraft({
 
 /**
  * The whole draft as one JSON object, a parameter with no default as `null`; nothing while a
- * fixture's JSON does not parse.
+ * row's JSON does not parse.
  */
 export function jsonFromDraft({
   draft,
@@ -86,8 +76,9 @@ export function jsonFromDraft({
   draft: ScenarioParameterDraft;
   existing: readonly ScenarioParameterDefinition[];
 }): string | undefined {
+  const known = new Map(existing.map((definition) => [definition.name, definition]));
   const unreadable = namedRows(draft).some(
-    ({ row }) => row.kind === "fixture" && !parseFixtureJson(row.json).ok,
+    ({ row }) => !readRowValue({ raw: row.raw, type: known.get(row.name.trim())?.type }).ok,
   );
   if (unreadable) return undefined;
   const object: Record<string, ScenarioParameterValue | null> = {};
@@ -102,39 +93,37 @@ export function jsonFromDraft({
 export function draftFromJson(
   text: string,
 ): { ok: true; draft: ScenarioParameterDraft } | { ok: false; message: string } {
-  const parsed = parseFixtureJson(text);
+  const parsed = parseJsonText(text);
   if (!parsed.ok) return { ok: false, message: parsed.message };
-  if (!isJsonObject(parsed.value)) {
+  const object = parsed.value;
+  if (typeof object !== "object" || object === null || Array.isArray(object)) {
     return { ok: false, message: "The parameters are one JSON object of names and values" };
   }
-  const draft: ScenarioParameterDraft = [];
-  for (const [name, value] of Object.entries(parsed.value)) {
-    if (value === null) {
-      draft.push({ kind: "scalar", name, raw: "" });
-    } else if (typeof value === "object") {
-      draft.push({ kind: "fixture", name, json: fixtureJson(value) });
-    } else {
-      draft.push({ kind: "scalar", name, raw: displayValue(value) });
-    }
-  }
+  const draft: ScenarioParameterDraft = Object.entries(object).map(([name, value]) => ({
+    name,
+    raw: value === null ? "" : rowText({ value: value as ScenarioParameterValue }),
+  }));
   return { ok: true, draft };
 }
 
-/**
- * What a save would refuse, per row and path: JSON that does not parse, the run limits (depth,
- * keys, size) and a `$ref` to no earlier entity.
- */
-export function draftProblems(draft: ScenarioParameterDraft): ParameterDraftProblem[] {
-  const { values, rows, problems } = readDraft(draft);
+/** What a save would refuse, per row and path: JSON that does not parse, and the run limits. */
+export function draftProblems({
+  draft,
+  existing,
+}: {
+  draft: ScenarioParameterDraft;
+  /** What the case declares today, for the type each row is read as. */
+  existing: readonly ScenarioParameterDefinition[];
+}): ParameterDraftProblem[] {
+  const { values, rows, problems } = readDraft({ draft, existing });
   if (problems.length > 0) return problems;
 
   const parsed = runParameterValuesSchema.safeParse(values);
-  if (!parsed.success) return parsed.error.issues.map((issue) => issueProblem({ issue, rows }));
-
-  return referenceProblems({ values, rows });
+  if (parsed.success) return [];
+  return parsed.error.issues.map((issue) => issueProblem({ issue, rows }));
 }
 
-/** A run-limit issue on its row, its path read like a `$ref`. */
+/** A run-limit issue on its row, with where inside the value it sits. */
 function issueProblem({
   issue,
   rows,
@@ -144,58 +133,66 @@ function issueProblem({
 }): ParameterDraftProblem {
   const [name, ...rest] = issue.path;
   if (typeof name !== "string") return { message: issue.message };
+  const row = rows.get(name);
   return {
-    ...rowField(rows.get(name)),
+    ...(row === undefined ? {} : { row }),
     ...(rest.length > 0 ? { path: pathText(name, rest) } : {}),
     message: issue.message,
   };
 }
 
-/** The first `$ref` that points at no earlier entity, on its row. */
-function referenceProblems({
-  values,
-  rows,
+/**
+ * A value as its row shows it: an object or list as one line of JSON. Untyped text that would
+ * read back as JSON is quoted, so `{ broken` saved as text reopens as text.
+ */
+function rowText({
+  value,
+  type,
 }: {
-  values: RunParameterValues;
-  rows: ReadonlyMap<string, number>;
-}): ParameterDraftProblem[] {
-  const unresolvable = findUnresolvableFixtureReference(values);
-  if (!unresolvable) return [];
-  return [
-    {
-      ...rowField(rows.get(unresolvable.name)),
-      message:
-        `The $ref ${unresolvable.ref} does not point at an entity before it. ` +
-        "Link only to an earlier fixture, or an earlier item of the same list.",
-    },
-  ];
+  value: ScenarioParameterValue | undefined;
+  type?: ScenarioParameterType;
+}): string {
+  if (value === undefined) return "";
+  if (type) return displayTypedValue({ value, type });
+  if (typeof value === "string" && looksLikeJson(value)) return JSON.stringify(value);
+  return displayValue(value);
 }
 
-/** A fixture value as the editor shows it. */
-function fixtureJson(value: unknown): string {
-  return JSON.stringify(value, null, 2);
+/** Text an untyped row reads as a JSON object or list rather than as a scalar. */
+function looksLikeJson(text: string): boolean {
+  const start = text.trimStart();
+  return start.startsWith("{") || start.startsWith("[");
 }
 
-export type ParsedJson = { ok: true; value: FixtureJsonValue } | { ok: false; message: string };
+type ParsedJson = { ok: true; value: JsonParameterField } | { ok: false; message: string };
 
-/** A fixture's JSON text, read, or why it does not parse. */
-export function parseFixtureJson(text: string): ParsedJson {
+/** JSON text, read, or why it does not parse. */
+function parseJsonText(text: string): ParsedJson {
   try {
-    return { ok: true, value: JSON.parse(text) as FixtureJsonValue };
+    return { ok: true, value: JSON.parse(text) as JsonParameterField };
   } catch (error) {
     const detail = error instanceof Error ? `: ${error.message}` : "";
-    return { ok: false, message: `Not valid JSON${detail}` };
+    return { ok: false, message: `${INVALID_JSON_MESSAGE}${detail}` };
   }
 }
 
-function isJsonObject(value: unknown): value is Record<string, FixtureJsonValue> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** One object, or a list of objects: the only shapes a fixture takes. */
-function isFixtureShape(value: unknown): boolean {
-  if (Array.isArray(value)) return value.every(isJsonObject);
-  return isJsonObject(value);
+/**
+ * A row's value: none for blank text, the declared type's reading of a typed row, and for an
+ * untyped one an object or list when it looks like JSON, else a scalar.
+ */
+function readRowValue({
+  raw,
+  type,
+}: {
+  raw: string;
+  type: ScenarioParameterType | undefined;
+}): { ok: true; value: ScenarioParameterValue | undefined } | { ok: false; message: string } {
+  if (type) return { ok: true, value: serializeOptionalTypedScalarValue({ raw, type }) };
+  if (raw === "") return { ok: true, value: undefined };
+  if (!looksLikeJson(raw)) return { ok: true, value: serializeScalarValue(raw) };
+  const parsed = parseJsonText(raw);
+  if (!parsed.ok) return { ok: false, message: INVALID_JSON_MESSAGE };
+  return { ok: true, value: parsed.value as ScenarioParameterValue };
 }
 
 /** The rows a save reads: those with a name, each with its place in the draft. */
@@ -204,26 +201,29 @@ function namedRows(draft: ScenarioParameterDraft): { row: ScenarioParameterRow; 
 }
 
 /** The draft's values by name, the row each name sits on, and what stops them being read. */
-function readDraft(draft: ScenarioParameterDraft): {
+function readDraft({
+  draft,
+  existing,
+}: {
+  draft: ScenarioParameterDraft;
+  existing: readonly ScenarioParameterDefinition[];
+}): {
   values: RunParameterValues;
   rows: Map<string, number>;
   problems: ParameterDraftProblem[];
 } {
+  const known = new Map(existing.map((definition) => [definition.name, definition]));
   const values: RunParameterValues = {};
   const rows = new Map<string, number>();
   const problems: ParameterDraftProblem[] = [];
-  for (const [index, row] of draft.entries()) {
+  for (const { row, index } of namedRows(draft)) {
     const name = row.name.trim();
-    if (name === "") {
-      if (row.kind === "fixture") problems.push({ row: index, message: "Name the fixture" });
-      continue;
-    }
     if (rows.has(name)) {
       problems.push({ row: index, message: `"${name}" is declared more than once` });
       continue;
     }
     rows.set(name, index);
-    const read = readRowValue(row);
+    const read = readRowValue({ raw: row.raw, type: known.get(name)?.type });
     if (!read.ok) {
       problems.push({ row: index, message: read.message });
     } else if (read.value !== undefined) {
@@ -233,29 +233,39 @@ function readDraft(draft: ScenarioParameterDraft): {
   return { values, rows, problems };
 }
 
-/** A named row's value, none for a blank scalar, or why its fixture cannot be read. */
-function readRowValue(
-  row: ScenarioParameterRow,
-): { ok: true; value: ScenarioParameterValue | undefined } | { ok: false; message: string } {
-  if (row.kind === "scalar") {
-    return { ok: true, value: row.raw === "" ? undefined : serializeScalarValue(row.raw) };
-  }
-  const parsed = parseFixtureJson(row.json);
-  if (!parsed.ok) return parsed;
-  if (!isFixtureShape(parsed.value)) return { ok: false, message: NOT_A_FIXTURE };
-  return { ok: true, value: parsed.value as ScenarioParameterValue };
-}
-
-function rowField(row: number | undefined): { row?: number } {
-  return row === undefined ? {} : { row };
-}
-
-/** A schema-issue path read like a `$ref`: `users[0].role`. */
+/** A schema-issue path: `users[0].role`. */
 function pathText(name: string, rest: readonly PropertyKey[]): string {
   return rest.reduce<string>(
     (text, key) => (typeof key === "number" ? `${text}[${key}]` : `${text}.${String(key)}`),
     name,
   );
+}
+
+/**
+ * The stored object or list default when its row still shows it unchanged. A declaration typed
+ * as a scalar may hold one; reading its text back by that type would turn it into a string.
+ */
+function unchangedStoredObject({
+  row,
+  known,
+}: {
+  row: ScenarioParameterRow;
+  known: ScenarioParameterDefinition | undefined;
+}): ScenarioParameterValue | undefined {
+  const stored = known?.defaultValue;
+  if (typeof stored !== "object" || stored === null) return undefined;
+  return row.raw === rowText({ value: stored, type: known?.type }) ? stored : undefined;
+}
+
+function readRowDefault({
+  row,
+  type,
+}: {
+  row: ScenarioParameterRow;
+  type: ScenarioParameterType | undefined;
+}): ScenarioParameterValue | undefined {
+  const read = readRowValue({ raw: row.raw, type });
+  return read.ok ? read.value : undefined;
 }
 
 /**
@@ -271,18 +281,7 @@ function declarationOf({
 }): ScenarioParameterDefinition {
   const name = row.name.trim();
   const { description, type, options } = known ?? {};
-  if (row.kind === "fixture") {
-    const parsed = parseFixtureJson(row.json);
-    const fixture = parsed.ok && isFixtureShape(parsed.value) ? parsed.value : undefined;
-    return {
-      name,
-      ...(description ? { description } : {}),
-      ...(fixture === undefined ? {} : { defaultValue: fixture as ScenarioParameterValue }),
-    };
-  }
-  const defaultValue = type
-    ? serializeOptionalTypedScalarValue({ raw: row.raw, type })
-    : serializeOptionalScalarValue(row.raw);
+  const defaultValue = unchangedStoredObject({ row, known }) ?? readRowDefault({ row, type });
   return {
     name,
     ...(description ? { description } : {}),

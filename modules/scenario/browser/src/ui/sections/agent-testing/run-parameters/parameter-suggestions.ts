@@ -4,7 +4,7 @@
  */
 
 import { displayTypedValue } from "@langwatch/design-system/json-value-text";
-import { isFixtureValue } from "@langwatch/scenario-contract";
+import { isJsonParameterValue } from "@langwatch/scenario-contract";
 import {
   getSuggestionState,
   PARAMETER_LINE_GRAMMAR,
@@ -75,6 +75,8 @@ export function parameterFieldState({
     return { open: true, mode: "field", query, tokenStart: 0 };
   }
   if (mode.name.trim() === "") return { open: false };
+  // JSON is edited over several lines; a list there would take Enter and the arrows.
+  if (/^\s*[{[]/.test(text)) return { open: false };
   return { open: true, mode: "value", field: mode.name, query, tokenStart: 0 };
 }
 
@@ -287,13 +289,13 @@ export function acceptParameterSuggestion({
 /**
  * What an empty line shows. An agent's code defaults come first, `tier=free, region=eu`, since an
  * empty line runs on exactly those. Otherwise the first declared parameter with its default, its
- * first option, or its name alone. A fixture is skipped: the line cannot hold one.
+ * first option, or its name alone. An object or list default is skipped: the line cannot hold one.
  */
 export function parameterPlaceholder(definitions: readonly DeclaredParameter[]): string {
   const plain = definitions.filter(
     (definition) =>
       definition.secret !== true &&
-      (definition.defaultValue === undefined || !isFixtureValue(definition.defaultValue)),
+      (definition.defaultValue === undefined || !isJsonParameterValue(definition.defaultValue)),
   );
   const agentDefaults = plain.filter(
     (definition) => definition.source === "agent" && definition.defaultValue !== undefined,

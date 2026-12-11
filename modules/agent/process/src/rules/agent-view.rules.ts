@@ -11,11 +11,11 @@ import {
   type InputSchemaDocument,
   type RegisteredInputSchema,
   type WorkflowAgentConfig,
+  paramValueSchema,
   registeredInputSchemaOf,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
 import {
-  isFixtureValue,
   MAX_SCENARIO_PARAMETER_DEFINITIONS,
   scenarioParameterDefinitionSchema,
 } from "@langwatch/scenario-contract";
@@ -38,18 +38,34 @@ function codeInputSchemaOf(agent: StoredAgent): RegisteredInputSchema {
   return registeredInputSchemaOf(agent.config);
 }
 
-/** A typed connector's inputs: names, types, options, required and the defaults its code holds. */
+/**
+ * A typed connector's inputs: names, types, options, required and the defaults its code holds. A
+ * model, object or list input is untyped and takes any JSON (ADR-230); its default is kept.
+ */
 function typedConnectorParameters(schema: InputSchemaDocument): ConnectedParameterDefinition[] {
-  const scalars = new Map(
-    inputSchemaParameters(schema as AgentInputSchema).map((definition) => [
-      definition.name,
-      definition,
-    ]),
-  );
   const required = new Set(schema.required ?? []);
-  return Object.keys(schema.properties).map(
-    (name) => scalars.get(name) ?? { name, ...(required.has(name) ? { required: true } : {}) },
-  );
+  return Object.entries(schema.properties).map(([name, node]) => ({
+    name,
+    ...(isParameterType(node.type) ? { type: node.type } : {}),
+    ...(typeof node.description === "string" ? { description: node.description } : {}),
+    ...codeDefaultOf(node.default),
+    ...(Array.isArray(node.enum) ? { options: node.enum.filter(isScalar) } : {}),
+    ...(required.has(name) ? { required: true } : {}),
+  }));
+}
+
+function codeDefaultOf(value: unknown): Pick<ConnectedParameterDefinition, "defaultValue"> {
+  if (value === undefined) return {};
+  const parsed = paramValueSchema.safeParse(value);
+  return parsed.success ? { defaultValue: parsed.data } : {};
+}
+
+function isParameterType(type: unknown): type is "string" | "number" | "boolean" {
+  return type === "string" || type === "number" || type === "boolean";
+}
+
+function isScalar(value: unknown): value is string | number | boolean {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
 /** The run parameters an agent declares in its config as one input schema. */
@@ -81,8 +97,8 @@ export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterD
 
 /**
  * The run parameters as stored: a connected agent's from its code, an authored agent's from its
- * config's `runParameters` per entry, dropping an unreadable one (only scalar defaults), a repeated
- * name or a secret. Voice and a connector declare none here.
+ * config's `runParameters` per entry, dropping an unreadable one, a repeated name or a secret. An
+ * object or list default is kept. Voice and a connector declare none here.
  */
 function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
   if (agent.type === "voice" || agent.type === "connector" || !isRecord(agent.config)) return [];
@@ -96,10 +112,8 @@ function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition
   const readable = declared.flatMap((entry: unknown): ConnectedParameterDefinition[] => {
     const parsed = scenarioParameterDefinitionSchema.safeParse(entry);
     if (!parsed.success || parsed.data.secret === true || names.has(parsed.data.name)) return [];
-    const { defaultValue, ...definition } = parsed.data;
-    if (defaultValue !== undefined && isFixtureValue(defaultValue)) return [];
-    names.add(definition.name);
-    return [defaultValue === undefined ? definition : { ...definition, defaultValue }];
+    names.add(parsed.data.name);
+    return [parsed.data];
   });
   return readable.slice(0, MAX_SCENARIO_PARAMETER_DEFINITIONS);
 }

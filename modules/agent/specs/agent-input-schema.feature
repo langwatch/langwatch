@@ -10,9 +10,11 @@ Feature: An agent's setup inputs read as one input schema
   runs still read `parameters`.
 
   Background: how today's declarations map.
-    A scalar run parameter is a property with its type, description, default and options
-    (as "enum"); a required one is listed in "required". A connected agent or typed connector
-    may also register entity schemas in "$defs", which its properties refer to with "$ref".
+    A run parameter is a property with its type, description, default and options (as "enum");
+    a required one is listed in "required". An untyped parameter, which takes any JSON value,
+    is a property with no type. A connected agent or typed connector may register model
+    schemas in "$defs", which its properties point to with a JSON Schema "$ref"; such a
+    parameter is untyped and takes any JSON (ADR-230).
 
   @unit
   Scenario: A connected agent's registered parameters read as one input schema
@@ -36,7 +38,7 @@ Feature: An agent's setup inputs read as one input schema
 
   @unit
   Scenario: Declarations read back unchanged through the input schema
-    Given run parameters as an agent declares them today
+    Given typed and untyped run parameters as an agent declares them today
     When they are mapped into an input schema and read back
     Then the parameters are the same as declared
 
@@ -72,9 +74,9 @@ Feature: An agent's setup inputs read as one input schema
     Then it is refused, naming where the cycle closes
 
   @unit
-  Scenario: Register accepts shared entities and value links
-    Given an input schema where two properties refer to the same "$defs" entity
-    And a default holds a value link {"$ref": "users[0]"}
+  Scenario: Register accepts shared definitions and a default shaped like a link
+    Given an input schema where two properties refer to the same "$defs" definition
+    And a default holds an object with a "$ref" key, {"$ref": "users[0]"}
     When it is checked for register
     Then it is accepted
 
@@ -145,3 +147,18 @@ Feature: An agent's setup inputs read as one input schema
     Given a connected agent registered with parameters and no input schema
     When its input schema is read
     Then it is one object schema made from its parameters
+
+  @unit
+  Scenario: A registered object, list or model parameter declares an untyped parameter
+    Given a connected agent registered with "customers" as an array of a "$defs" model, "project" as an object and "order" as a bare "$ref"
+    When its declared parameters are read
+    Then each is declared with no type, so a run may give it any JSON value
+    And no note says it is presented as text
+
+  @unit @integration
+  Scenario: A registered object or list default reaches the agent drawer
+    Given a connected agent registered with an object "order" and a list "tags", each with a default
+    When its declared parameters are read
+    Then each keeps its default, and a required one with a default is not required
+    And a default the value limits refuse is dropped with a note
+    And the agent drawer shows "order" as an object and "tags" as a list, each default as mono JSON

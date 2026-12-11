@@ -1,5 +1,5 @@
 /**
- * A suite run checks each target's values against what that target's own agent declares.
+ * A suite run checks and fills each target's values with what that target's own agent declares.
  * @vitest-environment node
  * @see specs/scenarios/scenario-run-parameters.feature
  */
@@ -8,6 +8,7 @@ import {
   type QueueSimulationRunInput,
   type RunTargetDeclarations,
   type ScenarioApi,
+  type ScenarioParameterDefinition,
 } from "@langwatch/scenario-contract";
 import type { SuiteTarget } from "@langwatch/suite-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -20,8 +21,18 @@ const scenarioId = "scenario_traces";
 /** Delegates to the real parameter-resolution rules, with no encryption. */
 function declaringScenarios(queued: QueueSimulationRunInput[]): ScenarioApi {
   return createApiFixture<ScenarioApi>({
-    resolveRunParametersForScenarios: async (input) => {
-      const resolved = await resolveRunParameters(input);
+    resolveRunParametersForScenarios: async ({
+      scenarios,
+      values,
+      targetDefinitions,
+      targetLabel,
+    }) => {
+      const resolved = await resolveRunParameters({
+        scenarios,
+        values,
+        targetDefinitions,
+        targetLabel,
+      });
       return [...resolved].map(([id, value]) => ({
         scenarioId: id,
         parameters: value.parameters,
@@ -59,9 +70,13 @@ const declarations = new Map<string, RunTargetDeclarations>([
 function execute({
   activeTargets,
   queued,
+  targetDeclarations = declarations,
+  parameters = [],
 }: {
   activeTargets: SuiteTarget[];
   queued: QueueSimulationRunInput[];
+  targetDeclarations?: ReadonlyMap<string, RunTargetDeclarations>;
+  parameters?: ScenarioParameterDefinition[];
 }) {
   const service = SuiteExecutionService.create({
     commands: { startSuiteRun: async () => {}, completeSuiteRunItem: async () => {} },
@@ -81,11 +96,11 @@ function execute({
         version: 1,
         situation: "The user asks where the traces are",
         criteria: [],
-        parameters: [],
+        parameters,
       },
     ],
     activeTargets,
-    targetDeclarations: declarations,
+    targetDeclarations,
     repeatCount: 1,
     skippedArchived: { scenarios: [], targets: [] },
     idempotencyKey: `idem-${Math.random().toString(36).slice(2)}`,

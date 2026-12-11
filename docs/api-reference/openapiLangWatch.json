@@ -5466,10 +5466,35 @@
                                   "type": "string"
                                 },
                                 "defaultValue": {
-                                  "type": [
-                                    "string",
-                                    "number",
-                                    "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
+                                    }
                                   ]
                                 },
                                 "secret": {
@@ -5924,10 +5949,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -6472,14 +6522,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -6916,14 +6989,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -7268,14 +7364,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -7761,14 +7880,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -8576,10 +8718,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -9005,10 +9172,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -9460,10 +9652,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -10454,17 +10671,42 @@
                     "maxLength": 255
                   },
                   "params": {
-                    "description": "Run parameter values by name, as JSON scalars.",
+                    "description": "Run parameter values by name: JSON scalars, objects or lists.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string",
                       "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
                     },
                     "additionalProperties": {
-                      "type": [
-                        "string",
-                        "number",
-                        "boolean"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            }
+                          ]
+                        }
                       ]
                     }
                   },
@@ -10488,38 +10730,6 @@
                       },
                       "batchRunId": {
                         "type": "string"
-                      },
-                      "fixtures": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string",
-                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                        },
-                        "additionalProperties": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "propertyNames": {
-                                "type": "string"
-                              },
-                              "additionalProperties": {
-                                "$ref": "#/components/schemas/JsonValue"
-                              }
-                            },
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
-                              }
-                            }
-                          ]
-                        }
                       }
                     }
                   },
@@ -11022,10 +11232,35 @@
                                   "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
                                 },
                                 "additionalProperties": {
-                                  "type": [
-                                    "string",
-                                    "number",
-                                    "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
+                                    }
                                   ]
                                 }
                               },
@@ -11066,38 +11301,6 @@
                                   },
                                   "batchRunId": {
                                     "type": "string"
-                                  },
-                                  "fixtures": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string",
-                                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                    },
-                                    "additionalProperties": {
-                                      "anyOf": [
-                                        {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
-                                        },
-                                        {
-                                          "type": "array",
-                                          "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
-                                          }
-                                        }
-                                      ]
-                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -122664,13 +122867,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -122924,13 +123121,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -123181,13 +123372,7 @@
                                 {
                                   "type": "array",
                                   "items": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string"
-                                    },
-                                    "additionalProperties": {
-                                      "$ref": "#/components/schemas/JsonValue"
-                                    }
+                                    "$ref": "#/components/schemas/JsonValue"
                                   }
                                 }
                               ]
@@ -123479,13 +123664,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -123767,13 +123946,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -124026,13 +124199,7 @@
                                 {
                                   "type": "array",
                                   "items": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string"
-                                    },
-                                    "additionalProperties": {
-                                      "$ref": "#/components/schemas/JsonValue"
-                                    }
+                                    "$ref": "#/components/schemas/JsonValue"
                                   }
                                 }
                               ]
@@ -124293,13 +124460,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -124552,13 +124713,7 @@
                                 {
                                   "type": "array",
                                   "items": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string"
-                                    },
-                                    "additionalProperties": {
-                                      "$ref": "#/components/schemas/JsonValue"
-                                    }
+                                    "$ref": "#/components/schemas/JsonValue"
                                   }
                                 }
                               ]
@@ -125099,13 +125254,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -126816,13 +126965,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -136407,13 +136550,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -136476,6 +136613,19 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "maxParallel": {
+                        "description": "The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.",
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
                           },
                           {
                             "type": "null"
@@ -136833,13 +136983,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -137126,13 +137270,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -137329,7 +137467,7 @@
                     "type": "string"
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -137364,13 +137502,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]
@@ -137382,6 +137514,12 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "maxParallel": {
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
                   }
                 },
                 "required": [
@@ -137602,13 +137740,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -137671,6 +137803,19 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
                         },
                         {
                           "type": "null"
@@ -138133,13 +138278,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -138256,7 +138395,7 @@
                     "type": "string"
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -138291,13 +138430,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]
@@ -138309,6 +138442,12 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "maxParallel": {
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
                   }
                 }
               }
@@ -140213,13 +140352,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -140469,13 +140602,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -140569,7 +140696,7 @@
                     "type": "string"
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -140604,13 +140731,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]
@@ -140622,6 +140743,12 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "maxParallel": {
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
                   }
                 },
                 "required": [
@@ -140861,13 +140988,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -140893,6 +141014,19 @@
                       },
                       "repeatCount": {
                         "type": "number"
+                      },
+                      "maxParallel": {
+                        "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "labels": {
                         "type": "array",
@@ -141188,13 +141322,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -141220,6 +141348,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",
@@ -141478,13 +141619,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -141758,13 +141893,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -141790,6 +141919,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",
@@ -142102,13 +142244,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -142134,6 +142270,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",
@@ -142394,13 +142543,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -142771,13 +142914,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -142803,6 +142940,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",
@@ -143053,13 +143203,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -143271,13 +143415,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -143348,7 +143486,7 @@
                     ]
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -143383,13 +143521,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]

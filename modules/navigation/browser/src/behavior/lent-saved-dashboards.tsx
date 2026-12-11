@@ -1,6 +1,7 @@
-/** Analytics' saved dashboards and its Dashboards section, placed by navigation (§10.1). */
+/** Analytics' saved dashboards and its Dashboards sections, placed by navigation (§10.1). */
 
 import {
+  DashboardsSidebarStarsToken,
   ProductDashboardsToken,
   type ProductDashboardsProps,
   SavedDashboardsToken,
@@ -17,6 +18,11 @@ export function SavedDashboards(props: SavedDashboardsProps) {
 /** The Dashboards section: the member's pinned dashboards and the "+" that adds one. */
 export function StarredDashboards(props: StarredDashboardsProps) {
   return <Lent of={StarredDashboardsToken} props={props} />;
+}
+
+/** The organization's Dashboards sidebar's starred boards, under "All dashboards" (ADR-003). */
+export function DashboardsSidebarStars() {
+  return <Lent of={DashboardsSidebarStarsToken} props={{}} />;
 }
 
 /** A product's "Dashboards" section with the organization's area on: its boards and "+". */

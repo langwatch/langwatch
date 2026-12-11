@@ -1,40 +1,40 @@
 ---
 title: "Create and Remove a Scenario's Test Data"
 sidebarTitle: Test data
-keywords: langwatch, agent testing, test data, fixtures, $ref, factories, setup, teardown, cleanup, reverse order, repeatable, best practices
-description: Write test data as fixtures, create it in setup through your real API, and remove it in reverse in teardown, so every run starts from the same world.
+keywords: langwatch, agent testing, test data, json, factories, setup, teardown, cleanup, reverse order, repeatable, best practices
+description: Write test data as plain JSON, create it in setup through your real API, and remove it in reverse in teardown, so every run starts from the same world.
 ---
 
-**Where we are in the story:** Anna's scenario is written, and its fixtures say what world it needs: one gold customer with one delivered order. This page is about turning those fixtures into real records before the first turn, and removing them after the last.
+**Where we are in the story:** Anna's scenario is written, and its test data says what world it needs: one gold customer with one delivered order. This page is about turning that data into real records before the first turn, and removing them after the last.
 
-## A fixture is the data, not the API
+## Test data is the data, not the API
 
-A fixture says what must exist: Anna, gold, with a delivered order of 49.90. It does not say how to create it. Keep the two apart. The fixtures sit with the scenario, keyed by entity type, with one object or a list of objects per type. The code that calls your API lives once, in setup, and serves every scenario.
+Test data says what must exist: Anna, gold, with a delivered order of 49.90. It does not say how to create it. Keep the two apart. The data sits with the scenario as ordinary parameters holding JSON, one object or list per parameter. The code that calls your API lives once, in setup, and serves every scenario.
 
 ```json
 {
-  "customers": [{ "name": "Anna", "loyaltyTier": "gold" }],
-  "orders": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+  "customer": { "name": "Anna", "loyaltyTier": "gold" },
+  "order": { "status": "delivered", "total": 49.9 }
 }
 ```
 
-A link between entities is an explicit `{"$ref": "customers[0].id"}` that points at an entity before it: see [the `$ref` format](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data). Setup replaces it with the real id it got back, never a matching name or a guessed id.
+Setup links the records itself: it creates Anna, then her order with the id it got back, never a matching name or a guessed id.
 
 ## Match the API and the data models
 
-Write each fixture with your API's own entity and field names, as the body of its create call: `loyaltyTier` if the API says `loyaltyTier`. Then a fixture reads like a request a developer already knows, and a typo is a field the API does not have.
+Write each record with your API's own entity and field names, as the body of its create call: `loyaltyTier` if the API says `loyaltyTier`. Then a record reads like a request a developer already knows, and a typo is a field the API does not have.
 
-- **Set only what the scenario needs.** Each field is fixed, defaulted or generated: the scenario sets the fields its criteria depend on, a factory default covers the other fields the API needs, and setup generates what must be unique, such as an email. Keep one factory per entity type, so the data stays valid when the API adds a field. A Scenario Connector keeps its factory in its setup block: see [Fixed or generated](/agent-testing/scenario-connector#fixed-or-generated).
+- **Set only what the scenario needs.** Each field is fixed, defaulted or generated: the scenario sets the fields its criteria depend on, a factory default covers the other fields the API needs, and setup generates what must be unique, such as an email. Keep one factory per entity type in your setup code, so the data stays valid when the API adds a field.
 - **Check every request body before you create anything.** Refuse a field the API's schema does not list: many servers drop an unknown field without an error, and the scenario then runs against data that is not what it says.
 - **Create through the real create API, not the database.** The API applies the same rules, defaults and side effects as production.
 
 ## Mock the scenario as closely and repeatably as you can
 
-Build the world the conversation needs, and only that, the same way on every run. If the scenario is "a gold customer with a delivered order", create exactly that customer and order, not a shared demo account that other tests also change. The same fixtures make the same world, so two runs of the same agent can be compared, and a change in the verdict is a change in the agent.
+Build the world the conversation needs, and only that, the same way on every run. If the scenario is "a gold customer with a delivered order", create exactly that customer and order, not a shared demo account that other tests also change. The same test data makes the same world, so two runs of the same agent can be compared, and a change in the verdict is a change in the agent.
 
 ## Setup creates, teardown cleans up
 
-Setup creates the entities in dependency order: Anna before her order. It fills in each factory's defaults, resolves every `$ref`, and returns the same shape with defaults and real ids filled in. That returned object is the run's state.
+Setup creates the entities in dependency order: Anna before her order. It fills in each factory's defaults, links each record to the ids it got back, and returns the same shape with defaults and real ids filled in. That returned object is the run's state.
 
 Create test data only in setup. Data made anywhere else, such as inside a turn, is not in the state, so teardown has no record of it.
 
@@ -47,9 +47,9 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
 
-Put the tag in a field the fixtures never set, such as an `externalRef`, so a fixture that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In a pytest fixture, generate one.
+Put the tag in a field the test data never sets, such as an `externalRef`, so a record that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In a pytest fixture, generate one.
 
-**Keep secrets out of the state.** Return the fixtures with their ids, not whole API responses or credentials. The state is stored on the run, and the simulated user and the judge read it, so it is sent to your model provider.
+**Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run, and the simulated user and the judge read it, so it is sent to your model provider.
 
 ## Teardown can report what changed
 
@@ -66,9 +66,9 @@ The rules above hold everywhere. Where the code runs depends on your path.
 | Your setup | Create the data with | Runs in | Read more |
 |---|---|---|---|
 | Scenarios in pytest or vitest | A pytest fixture, or `beforeEach` and `afterEach` | Your test process | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python) | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
+| Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
 | Scenarios in the platform, agent behind an API | The setup and teardown blocks of a Scenario Connector | LangWatch's code runner, so your API must be reachable from it | [Scenario Connector](/agent-testing/scenario-connector) |
 
-A Scenario Connector and setup hooks read their fixtures from the scenario's parameters: `input["params"]` in a block and `run.fixtures` in a hook (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python), each as the scenario set it, so setup applies its own defaults. Test code keeps its fixtures, and its factories, in the test files.
+A Scenario Connector and setup hooks read the test data from the scenario's parameters, as the scenario set it: `input["params"]` in a block, `params` in a hook. LangWatch fills in no defaults, so setup applies its own. Test code keeps its test data, and its factories, in the test files.
 
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.

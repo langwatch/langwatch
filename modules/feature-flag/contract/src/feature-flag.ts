@@ -160,6 +160,13 @@ export const FEATURE_FLAGS = [
 
   // ----- PRODUCT -----
   {
+    key: "release_weekly_digest_enabled",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Sends an organization's members the weekly digest email, one per member each Monday (enterprise/modules/digest, ADR-006). Off by default; enable per organization through an operator rule { organizationId } in /ops/feature-flags, then for everyone. Read when the week is planned and again when each email is sent, so switching it off stops that organization's emails not yet sent. Turned on mid-week, the organization starts with the next Monday's email. Staff test sends ignore it. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_weekly_digest_enabled.",
+  },
+  {
     key: "release_pii_redaction_model_enabled",
     scope: "PRODUCT",
     defaultValue: false,
@@ -194,6 +201,13 @@ export const FEATURE_FLAGS = [
     defaultValue: false,
     description:
       "Keeps every trace-linked Instant Evals result in eval_results and recalls it before judging (ADR-189): a quick eval(), a run or a dashboard widget asking the same question of the same trace text with the same judge reuses the stored verdict instead of paying for a new judge call. Off by default; enable per project or organization via a targeting rule. Off, nothing reads or writes eval_results and every judgement is made as today. The usage report counts judged results only for organizations with it on.",
+  },
+  {
+    key: "release_online_evaluations_foundations",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Records the result columns on every online evaluation run of a project: why it ran (Origin), the kind of evaluator (Engine), what the judge read (JudgedOn), the reason code on a fail (Reason), the conversation (ConversationId) and the cost in US dollars (CostUsd), queryable on the LangWatchQL evaluations view (spec: modules/evaluation/specs/evaluation-result-columns.feature). Off by default; enable per project or organization via a targeting rule. Off, runs record none of them and the columns read as null; verdicts, alerts and pass rates are the same either way. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_foundations.",
   },
   {
     key: "release_instant_evals_own_decision_model",
@@ -364,6 +378,15 @@ export const FEATURE_FLAGS = [
     family: "Langy",
     description:
       "Lets a project API key start and continue Langy turns over the public REST surface (spec: specs/langy/langy-api-key-turns.feature). Strictly narrower than release_langy_enabled and ANDed with it: this flag opens a new way in for an actor who already has Langy, and never grants Langy itself. Off = the REST surface 404s and only the browser can start a turn, which is the rollback position — turning it off cannot break the in-product assistant. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
+  },
+  {
+    key: "release_langy_team_enabled",
+    scope: "SYSTEM",
+    defaultValue: false,
+    envOverridable: false,
+    family: "Langy",
+    description:
+      "Opens team Langy (ADR-232, spec: specs/langy/team-conversation.feature): a new conversation records its scope and may be a team conversation of its project. Strictly narrower than release_langy_enabled and only read where Langy is already open. Off = every new conversation is private and records nothing new, exactly as before, which is the rollback position. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
   },
   {
     key: "release_langy_ui_actions",

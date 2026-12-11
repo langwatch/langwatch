@@ -1086,6 +1086,7 @@ describe("<RunDialog/>", () => {
       "Run against a prompt",
       "Custom simulation models",
       "Run multiple times",
+      "Max parallel runs",
       "Add evaluators",
     ]);
   });
@@ -2472,6 +2473,101 @@ describe("the chips that add a run option", () => {
     expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
       config: { repeatCount: 3 },
     });
+  });
+
+  /** @scenario "The max parallel runs chip limits how many scenarios run at once" */
+  it("adds the field, at 1, with what it does, and saves it on the plan with the run", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+
+    const block = screen.getByTestId("run-dialog-max-parallel");
+    const field = within(block).getByRole("spinbutton", { name: "Max parallel runs" });
+    expect(field).toHaveValue(1);
+    expect(field).toHaveAccessibleDescription("Up to 100; empty runs all at once.");
+    expect(within(block).queryByText(/\(max 100\)/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customize-chip-max-parallel")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { maxParallel: 1 },
+    });
+  });
+
+  /** @scenario "The max parallel runs chip limits how many scenarios run at once" */
+  it("saves the number typed in its place", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+    const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+    await user.clear(field);
+    await user.type(field, "3");
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { maxParallel: 3 },
+    });
+  });
+
+  /** @scenario "The max parallel runs chip limits how many scenarios run at once" */
+  it("runs everything at once again once the block is removed", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+    await user.click(screen.getByRole("button", { name: "Remove max parallel runs" }));
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { maxParallel: null },
+    });
+  });
+
+  /** @scenario "A max parallel runs that is not a whole number holds the run" */
+  it("holds the run and says why under the field when the number typed is 0", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+    const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+    await user.clear(field);
+    await user.type(field, "0");
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    expect(field).toHaveValue(0);
+    expect(field).toHaveAccessibleDescription(
+      "Enter a whole number from 1 to 100, or leave it empty",
+    );
+    expect(mockSuitesRunPlan).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A max parallel runs that is not a whole number holds the run" */
+  it("runs with no limit when the field is emptied", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+    await user.clear(screen.getByRole("spinbutton", { name: "Max parallel runs" }));
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { maxParallel: null },
+    });
+  });
+
+  /** @scenario "A stored plan with a limit opens with its max parallel runs" */
+  it("opens a plan saved with a limit on that limit", () => {
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" }, maxParallel: 2 }));
+
+    const block = screen.getByTestId("run-dialog-max-parallel");
+    expect(within(block).getByRole("spinbutton", { name: "Max parallel runs" })).toHaveValue(2);
+    expect(screen.queryByTestId("customize-chip-max-parallel")).not.toBeInTheDocument();
   });
 });
 

@@ -1200,7 +1200,7 @@ describe("the scenario dialog on a red team scenario", () => {
   });
 });
 
-describe("the scenario dialog's parameters and fixtures", () => {
+describe("the scenario dialog's parameters", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockVoiceAgentsEnabled = true;
@@ -1245,50 +1245,95 @@ describe("the scenario dialog's parameters and fixtures", () => {
   const jsonOf = (testId: string): unknown =>
     JSON.parse((screen.getByTestId(testId) as HTMLTextAreaElement).value);
 
-  /** @scenario "The parameters are rows, with one fixture per entity type" */
-  it("reads a scalar as a name and a value, and each fixture as its JSON and shape", async () => {
-    openStored([
-      { name: "plan", defaultValue: "pro" },
-      { name: "users", defaultValue: [{ role: "ADMIN", name: "Ann" }] },
-      { name: "project", defaultValue: { name: "Acme" } },
-    ]);
+  /** Gives the stored "account" row a value and saves; what the save sent for it. */
+  const saveAccountAs = async (text: string) => {
+    const user = userEvent.setup();
+    openStored([{ name: "account", defaultValue: "free" }]);
+    const value = await screen.findByTestId("case-parameter-value-0");
+    await replaceText(user, value, text);
+    await user.click(screen.getByTestId("case-modal-save"));
+    return { user, value };
+  };
 
-    expect(await screen.findByTestId("case-parameter-name-0")).toHaveValue("plan");
-    expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("pro");
-    expect(screen.getByTestId("case-fixture-name-1")).toHaveValue("users");
-    expect(screen.getByTestId("case-fixture-shape-1")).toHaveTextContent("list");
-    expect(jsonOf("case-fixture-json-1")).toEqual([{ role: "ADMIN", name: "Ann" }]);
-    expect(screen.getByTestId("case-fixture-name-2")).toHaveValue("project");
-    expect(screen.getByTestId("case-fixture-shape-2")).toHaveTextContent("single");
-    expect(jsonOf("case-fixture-json-2")).toEqual({ name: "Acme" });
+  /** @scenario "A plain row holding an object saves the object and reopens the same" */
+  it("saves an object typed into a plain row, and shows it on one line when reopened", async () => {
+    await saveAccountAs('{ "this": 12 }');
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ parameters: [{ name: "account", defaultValue: { this: 12 } }] }),
+    );
+
+    cleanup();
+    openStored([{ name: "account", defaultValue: { this: 12 } }]);
+    expect(await screen.findByTestId("case-parameter-value-0")).toHaveValue('{"this":12}');
   });
 
-  /** @scenario '"+ Fixture" adds a fixture row that starts as one empty entity' */
-  it("adds an unnamed fixture row holding one empty entity", async () => {
-    const user = userEvent.setup();
-    openDrawerAs({ testSuiteId: REFUNDS.id });
-    renderEditor();
-    await screen.findByTestId("case-modal");
-    await user.click(screen.getByTestId("customize-chip-case-parameters"));
+  /** @scenario "A plain row holding a list saves the list" */
+  it("saves a list typed into a plain row", async () => {
+    await saveAccountAs("[1,2]");
 
-    await user.click(screen.getByTestId("case-parameters-add-fixture"));
-
-    expect(screen.getByTestId("case-fixture-name-0")).toHaveValue("");
-    expect(jsonOf("case-fixture-json-0")).toEqual({});
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ parameters: [{ name: "account", defaultValue: [1, 2] }] }),
+    );
   });
 
-  /** @scenario "A fixture whose JSON does not parse is named under its row and not saved" */
-  it("names JSON that does not parse under its row and sends nothing", async () => {
-    const user = userEvent.setup();
-    openStored([{ name: "users", defaultValue: [{ role: "ADMIN", name: "Ann" }] }]);
-    const json = await screen.findByTestId("case-fixture-json-0");
-    expect(screen.queryByTestId("case-parameter-error-0")).not.toBeInTheDocument();
-
-    await replaceText(user, json, '[{"role": ');
+  /** @scenario "A plain row whose JSON does not parse blocks the save, while quoted text saves as text" */
+  it("blocks the save on JSON that does not parse, and saves quoted text as text", async () => {
+    const { user, value } = await saveAccountAs("{ broken");
 
     expect(screen.getByTestId("case-parameter-error-0")).toHaveTextContent("Not valid JSON");
-    await user.click(screen.getByTestId("case-modal-save"));
     expect(mockUpdate).not.toHaveBeenCalled();
+
+    await replaceText(user, value, '"{ broken"');
+    expect(screen.queryByTestId("case-parameter-error-0")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("case-modal-save"));
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ parameters: [{ name: "account", defaultValue: "{ broken" }] }),
+    );
+  });
+
+  /** @scenario "A row typed as text keeps JSON-looking text as text" */
+  it("saves JSON-looking text in a row typed string as that text", async () => {
+    const user = userEvent.setup();
+    openStored([{ name: "note", type: "string", defaultValue: "hello" }]);
+    await replaceText(user, await screen.findByTestId("case-parameter-value-0"), '{ "this": 12 }');
+    await user.click(screen.getByTestId("case-modal-save"));
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parameters: [{ name: "note", type: "string", defaultValue: '{ "this": 12 }' }],
+      }),
+    );
+  });
+
+  /** @scenario "A stored list of objects opens as a plain row and saves back unchanged" */
+  it("shows a stored list of objects in a plain row and sends it back unchanged", async () => {
+    const user = userEvent.setup();
+    const users = [
+      { role: "ADMIN", name: "Ann" },
+      { role: "MEMBER", name: "Bo" },
+    ];
+    openStored([
+      { name: "plan", defaultValue: "pro" },
+      { name: "users", defaultValue: users },
+    ]);
+
+    const value = await screen.findByTestId("case-parameter-value-1");
+    expect(screen.getByTestId("case-parameter-name-1")).toHaveValue("users");
+    expect(value).toHaveValue(JSON.stringify(users));
+    expect(value.tagName).toBe("TEXTAREA");
+
+    await user.click(screen.getByTestId("case-modal-save"));
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parameters: [
+          { name: "plan", defaultValue: "pro" },
+          { name: "users", defaultValue: users },
+        ],
+      }),
+    );
   });
 
   /** @scenario "The parameters open as one JSON object and back" */
@@ -1321,28 +1366,7 @@ describe("the scenario dialog's parameters and fixtures", () => {
 
     expect(screen.getByTestId("case-parameter-name-0")).toHaveValue("plan");
     expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("free");
-    expect(screen.getByTestId("case-fixture-name-1")).toHaveValue("users");
-    expect(jsonOf("case-fixture-json-1")).toEqual([]);
-  });
-
-  /** @scenario "Saving a scenario keeps the fixtures it already holds" */
-  it("sends the stored fixture back unchanged when the parameters are not touched", async () => {
-    const user = userEvent.setup();
-    openStored([
-      { name: "plan", defaultValue: "pro" },
-      { name: "users", defaultValue: [{ role: "ADMIN" }] },
-    ]);
-    await screen.findByTestId("case-fixture-json-1");
-
-    await user.click(screen.getByTestId("case-modal-save"));
-
-    expect(mockUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        parameters: [
-          { name: "plan", defaultValue: "pro" },
-          { name: "users", defaultValue: [{ role: "ADMIN" }] },
-        ],
-      }),
-    );
+    expect(screen.getByTestId("case-parameter-name-1")).toHaveValue("users");
+    expect(screen.getByTestId("case-parameter-value-1")).toHaveValue("[]");
   });
 });

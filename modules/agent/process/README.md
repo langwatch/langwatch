@@ -640,8 +640,8 @@ Answers at `/api/v1/agents/:id/call`.
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
-type Body = z.infer<typeof relayCallBodySchema>; // ../contract/src/connected-agent.call.ts:59
-type Response = z.infer<typeof relayCallResponseSchema>; // ../contract/src/connected-agent.call.ts:79
+type Body = z.infer<typeof relayCallBodySchema>; // ../contract/src/connected-agent.call.ts:61
+type Response = z.infer<typeof relayCallResponseSchema>; // ../contract/src/connected-agent.call.ts:81
 ```
 
 ## tRPC transport
@@ -681,7 +681,7 @@ interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof agentWithLegacyCopyCountSchema>; // ../contract/src/agent.queries.ts:200
+type Output = z.infer<typeof agentWithLegacyCopyCountSchema>; // ../contract/src/agent.queries.ts:194
 
 // agents.create
 type Input = z.infer<typeof createAgentCommandSchema>; // ../contract/src/agent.commands.ts:136
@@ -706,7 +706,7 @@ type Output = z.infer<typeof connectorInputSchemaDerivationSchema>; // ../contra
 
 // agents.cascadeArchive
 type Input = z.infer<typeof agentApiAgentInputSchema>; // ../contract/src/agent.schemas.ts:23
-type Output = z.infer<typeof agentCascadeArchiveSchema>; // ../contract/src/agent.queries.ts:211
+type Output = z.infer<typeof agentCascadeArchiveSchema>; // ../contract/src/agent.queries.ts:205
 
 // agents.delete
 type Input = z.infer<typeof agentApiAgentInputSchema>; // ../contract/src/agent.schemas.ts:23
@@ -733,7 +733,7 @@ interface Input {
   agentId: string;
   copyIds?: string[];
 }
-// Output: agentPushToCopiesSchema, ../contract/src/agent.queries.ts:229
+// Output: agentPushToCopiesSchema, ../contract/src/agent.queries.ts:223
 interface Output {
   pushedTo: number;
   selectedCopies: number;
@@ -741,7 +741,7 @@ interface Output {
 
 // agents.syncFromSource
 type Input = z.infer<typeof agentApiAgentReferenceInputSchema>; // ../contract/src/agent.schemas.ts:38
-// Output: agentSyncFromSourceSchema, ../contract/src/agent.queries.ts:237
+// Output: agentSyncFromSourceSchema, ../contract/src/agent.queries.ts:231
 interface Output {
   ok: true;
 }

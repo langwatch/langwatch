@@ -3,6 +3,7 @@ import {
   EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   evaluationReportedEventDataSchema,
   type EvaluationProcessingEvent,
+  type EvaluationResultColumns,
   type EvaluationReportedEvent,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
@@ -23,6 +24,8 @@ export type EvaluationReportedResult = {
   costId?: string | null;
   /** The evaluator version that judged the run, when the run resolved one. */
   evaluatorVersion?: number | null;
+  /** The result columns the run recorded; absent while the project does not record them. */
+  columns?: EvaluationResultColumns;
 };
 
 export class EvaluationReportedEventService {
@@ -71,6 +74,7 @@ export class EvaluationReportedEventService {
       errorDetails: result.errorDetails ?? null,
       costId: result.costId ?? null,
       evaluatorVersion: result.evaluatorVersion ?? null,
+      ...result.columns,
     });
     const event = EventUtils.createEvent<EvaluationReportedEvent>({
       aggregateType: "evaluation",

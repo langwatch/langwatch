@@ -16,6 +16,7 @@ import type {
 import { newIdentityCommandId } from "../rules/identity-command-id.rules.ts";
 import type { IdentityVerificationWrites } from "../rules/identity-writes.rules.ts";
 import { mintVerificationToken, s256Challenge, safeEqual, sha256Hex } from "../rules/pkce.rules.ts";
+import type { CachedIdentityLatchService } from "./per-subject-cached-latch.service.ts";
 
 const logger = createLogger("langwatch:identity:verification-ceremony");
 
@@ -35,6 +36,8 @@ interface VerificationCeremonyDeps {
    *  adapter's domain writes are withheld. Injected, never defaulted: the
    *  gate is the app's, and the wiring is visible in one place. */
   isLatched: (args: { userId: string }) => Promise<boolean>;
+  /** Dropped before a refusal on a held "no": another process may have taken the user on since. */
+  latchCache: Pick<CachedIdentityLatchService, "forget">;
   now?: () => number;
 }
 
@@ -147,7 +150,7 @@ export class VerificationCeremonyService {
       throw new IdentityVerificationInvalidError();
     };
 
-    if (!(await this.deps.isLatched({ userId }))) {
+    if (!(await this.isLatchedNow({ userId }))) {
       refuse("user's identifier backfill is not finalized; no live events yet");
     }
 
@@ -195,6 +198,13 @@ export class VerificationCeremonyService {
     });
 
     await this.settleRecordedOutcome({ userId, identifierId, verificationId });
+  }
+
+  /** A held "yes" answers at once; a held "no" is asked of the table again before it refuses. */
+  private async isLatchedNow({ userId }: { userId: string }): Promise<boolean> {
+    if (await this.deps.isLatched({ userId })) return true;
+    this.deps.latchCache.forget({ userId });
+    return this.deps.isLatched({ userId });
   }
 
   private async settleRecordedOutcome({

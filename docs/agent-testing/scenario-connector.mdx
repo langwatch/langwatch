@@ -1,8 +1,8 @@
 ---
 title: Scenario Connector
 sidebarTitle: Scenario Connector
-keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, secrets, test data, fixtures, $ref, params, run parameters, timeout, code runner, not scored
-description: Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from fixtures.
+keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, secrets, test data, json, params, run parameters, timeout, code runner, not scored
+description: Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from its parameters.
 ---
 
 A Scenario Connector is an agent type that LangWatch hosts. Its blocks run in LangWatch's own code runner, not in your process: optional **setup** and **teardown** blocks run once per scenario run to make and remove test data, and a **call** block sends each turn to your API.
@@ -42,7 +42,7 @@ Every block receives its inputs in the `input` dict. The table shows which block
 | `message` | No | Yes | No | The user's message this turn |
 | `history` | No | Yes | No | The whole conversation, this message included, as `{"role": ..., "content": ...}` items |
 | `state` | No | Yes | Yes | The run's state: setup's, or the latest a call block returned |
-| `params` | Yes | Yes | Yes | The run's parameters, fixtures included, as the scenario and the run set them |
+| `params` | Yes | Yes | Yes | The run's parameters, object and list values included, as JSON |
 | `threadId` | Yes | Yes | Yes | The scenario's conversation id, the same for every block of the run, when the block runs in a scenario run |
 | `idempotencyKey` | Yes | Yes | Yes | A key to send to your API so a retried turn is not applied twice: `<scenarioRunId>:<attemptId>:<kind>`, with the turn added for a call block, so the first call's ends in `:call:0` |
 
@@ -138,52 +138,38 @@ LangWatch replaces a secret's value, and its base64, URL-encoded and JSON-escape
 
 ## How do I give a Scenario Connector test data
 
-A connector reads its test data from fixtures: parameters named for your API's entity types, such as `customers` and `orders`. Each holds one entity object, or a list of them, with your API's own field names and only the fields the scenario cares about. [Test data](/agent-testing/best-practices/test-data) explains why fixtures are written this way.
+A connector reads its test data from the run's parameters. A parameter such as `customer` or `order` holds a JSON object, or a list of them, with your API's own field names and only the fields the scenario cares about. LangWatch passes the JSON to every block as it is: it fills in no defaults and resolves no links. [Test data](/agent-testing/best-practices/test-data) explains why test data is written this way.
 
 For example, a refund scenario needs Anna, a gold customer, with a delivered order:
 
 ```json
 {
-  "customers": [{ "name": "Anna", "loyaltyTier": "gold" }],
-  "orders": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+  "customer": { "name": "Anna", "loyaltyTier": "gold" },
+  "order": { "status": "delivered", "total": 49.9 }
 }
 ```
 
-1. **The scenario holds the fixtures.** In the scenario editor, choose **Add parameters**, then **+ Fixture**, name it after the entity type and write its JSON: one object, or a list of them. Declare them in dependency order: `customers` before `orders`. **View as JSON** shows every parameter as one object.
-2. **The API sets the same values.** `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take each fixture as a parameter's `defaultValue`. A run can override one through the `parameters` of the run REST body, which replaces that entity type's whole value. The run dialog and the CLI take plain values only. A different world, such as a customer with no orders, is a different scenario.
-3. **Entities link with `$ref`.** A link is an object with only the key `$ref`, whose value is `entity[index].field`, or `entity.field` for a parameter that holds one object, such as `project.id`. It must point at an entity before it: an earlier parameter, or an earlier item of the same list. A plain string such as `"customers[0].id"` is just text.
-4. **Setup creates and returns the same shape.** It reads `input["params"]`, generates each field the fixture leaves out, such as a unique email, creates each entity in order, replaces every `$ref` with the real id, and returns `{"state": ...}` with the ids filled in.
-5. **Teardown deletes in reverse.** It reads the state, removes the orders and then the customers, and can return what it deleted.
+1. **The scenario holds the test data.** In the scenario editor, choose **Add parameters**, then **+ Parameter**, name it `customer`, and type the JSON as its value. Text starting with `{` or `[` saves as an object or list; invalid JSON shows "Not valid JSON" on the row and blocks the save. Quote text that only looks like JSON to keep it as text. **View as JSON** shows every parameter as one object.
+2. **The API sets the same values.** `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take each object or list as a parameter's `defaultValue`. A run can override one through the `parameters` of the run REST body, which replaces that parameter's whole value. A different world, such as a customer with no orders, is a different scenario.
+3. **Setup fills in the rest and creates the records.** It reads `input["params"]`, adds your own defaults for the fields the scenario left out, generates what must be unique, such as an email, creates the customer, then the order for that customer, and returns `{"state": ...}` with the real ids.
+4. **Teardown deletes in reverse.** It reads the state, removes the order and then the customer, and can return what it deleted.
 
-For the fixtures above, setup receives Anna as the scenario set her, and returns:
+For the test data above, setup returns:
 
 ```json
 {
   "state": {
-    "customers": [
-      { "id": "cus_1", "name": "Anna", "loyaltyTier": "gold", "email": "test-run_1-customers-0@example.com" }
-    ],
-    "orders": [{ "id": "ord_1", "customerId": "cus_1", "status": "delivered", "total": 49.9 }]
+    "customer": { "id": "cus_1", "name": "Anna", "loyaltyTier": "gold", "plan": "pro", "email": "test-run_1-customer@example.com" },
+    "order": { "id": "ord_1", "customerId": "cus_1", "status": "delivered", "total": 49.9 }
   }
 }
 ```
 
-### Fixed or generated
-
-Each field of a fixture gets its value in one of two ways:
-
-| The field | Its value |
-|---|---|
-| Set by the scenario | Fixed: what the scenario wrote, such as Anna's `loyaltyTier` |
-| Left out | Absent: setup generates it, such as a unique `email` |
-
-Set every field the scenario's criteria depend on, even when it matches what setup would pick, such as the order's `total`.
-
-LangWatch checks every `$ref` when the run starts, before anything is scheduled, and refuses the run with a 422 `scenario_parameter_fixture_invalid` when one does not point at an earlier entity. It does not resolve them: it passes the fixtures to every block as they are, because only setup learns the real ids. The [in-the-app cookbook](/cookbooks/scenario-testing-in-the-app) has setup, call and teardown blocks that do this, in full.
+Set every field the scenario's criteria depend on, even when it matches setup's default, such as the order's `total`. The [in-the-app cookbook](/cookbooks/scenario-testing-in-the-app) has setup, call and teardown blocks that do this, in full.
 
 ### Recommended: one generic setup
 
-One connector serves every scenario that calls the same API. Its setup block creates whatever the scenario sets, for any entity type it knows: the scenario's values kept, and the fields left out generated. A new scenario is then new values, not a new connector or a new block. Teardown deletes what the state names.
+One connector serves every scenario that calls the same API. Its setup block creates whatever the scenario sets, for any kind of record it knows: the scenario's values kept, and the fields left out generated. A new scenario is then new values, not a new connector or a new block. Teardown deletes what the state names.
 
 ## How do run parameters work in a Scenario Connector
 
@@ -195,9 +181,9 @@ class Code:
         ...
 ```
 
-`Literal`, `BaseModel` and the other typing names in the starter's header need no import. A `Literal` becomes a closed list of options, and a `BaseModel` or `TypedDict` argument takes a structured value.
+`Literal`, `BaseModel` and the other typing names in the starter's header need no import. A `Literal` becomes a closed list of options, and a `BaseModel`, `TypedDict`, `dict` or `list` argument takes a JSON object or list, which the scenario sets as the parameter's value.
 
-The editor's **Parameters** table shows what the code declares, read-only, with each parameter's default and which blocks use it under **Used by**. Each scenario overrides the values it cares about. The block receives them as the arguments, and `input["params"]` still holds the whole set. HTTP, code and workflow agents declare theirs in their config instead: see [Run parameters](/agent-testing/run-parameters).
+The editor's **Parameters** table shows what the code declares, read-only, with each parameter's default and which blocks use it under **Used by**. Each scenario overrides the values it cares about. The block receives them as the arguments, and `input["params"]` still holds every value the scenario or the run sets, object and list values included, as JSON. HTTP, code and workflow agents declare theirs in their config instead: see [Run parameters](/agent-testing/run-parameters).
 
 ## What are the limits
 
@@ -205,8 +191,8 @@ The editor's **Parameters** table shows what the code declares, read-only, with 
 |---|---|
 | A block's code | 64 KiB |
 | A block's state | An object of at most 64 KiB. A larger state from setup fails setup; from a call, it fails the turn. |
-| All of a run's parameter values together, fixtures included | 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved. |
-| How deep one fixture nests | 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts |
+| All of a run's parameter values together, object and list values included | 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved. |
+| How deep one object or list value nests | 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts |
 | One plain text parameter value | 4,096 characters |
 | Secrets a setup returns | At most 50, and 64 KiB together |
 | Secrets a connector names | At most 50 |
@@ -223,7 +209,6 @@ Setup and teardown each have 60 seconds, and you cannot change that.
 
 | Situation | What happens |
 |---|---|
-| A fixture's `$ref` does not point at an earlier entity | The run is refused with `scenario_parameter_fixture_invalid` before anything is scheduled. |
 | Setup raises an error or runs longer than 60 seconds | No call block runs. The run shows as **Not scored**. Teardown still runs, with `{}` when setup raised or timed out, or with the state setup returned when that state failed a check. So setup must undo its own partial work before it raises. |
 | A call block raises an error | The turn fails with the error, with secrets replaced by `[redacted]`. |
 | Teardown fails | The run's verdict does not change, and teardown shows as failed. |
