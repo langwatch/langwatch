@@ -23,7 +23,7 @@ Example:
 This module also provides backward compatibility for the deprecated evaluation/experiment API.
 For batch experiments, use `langwatch.experiment` instead.
 """
-import json
+import builtins
 import warnings
 from typing import Any, Dict, List, Literal, Optional, Union, cast, TYPE_CHECKING
 from uuid import UUID
@@ -50,7 +50,6 @@ from pydantic import BaseModel
 
 from langwatch.types import (
     Conversation,
-    Evaluation as _EvaluationTypedDict,
     EvaluationResult,
     EvaluationTimestamps,
     Money,
@@ -62,9 +61,6 @@ from langwatch.types import (
     TypedValueJson,
 )
 from langwatch.utils.exceptions import capture_exception
-from langwatch.utils.transformation import (
-    SerializableWithStringFallback,
-)
 
 # Re-export from experiment module for backward compatibility
 from langwatch.experiment.experiment import Experiment as _Experiment
@@ -402,6 +398,49 @@ def _handle_exception(
     )
 
 
+_builtin_type = builtins.type
+
+
+def _evaluation_result_attributes(
+    *,
+    evaluation_id: str,
+    name: str,
+    type: Optional[str],
+    is_guardrail: Optional[bool],
+    status: str,
+    passed: Optional[bool],
+    score: Optional[float],
+    label: Optional[str],
+    details: Optional[str],
+    cost: Optional[MoneyDict],
+    error: Optional[Exception],
+) -> Dict[str, Any]:
+    """The attributes of a `gen_ai.evaluation.result` event: the convention's, then LangWatch's."""
+    attributes: Dict[str, Any] = {
+        AttributeKey.GenAIEvaluationName: name,
+        AttributeKey.GenAIEvaluationScoreValue: score,
+        AttributeKey.GenAIEvaluationScoreLabel: label,
+        AttributeKey.GenAIEvaluationExplanation: details,
+        AttributeKey.LangWatchEvaluationId: evaluation_id,
+        AttributeKey.LangWatchEvaluationType: type,
+        AttributeKey.LangWatchEvaluationStatus: status,
+        AttributeKey.LangWatchEvaluationPassed: passed,
+        AttributeKey.LangWatchEvaluationIsGuardrail: is_guardrail,
+    }
+    if cost:
+        attributes[AttributeKey.LangWatchEvaluationCostAmount] = float(cost["amount"])
+        attributes[AttributeKey.LangWatchEvaluationCostCurrency] = cost["currency"]
+    if error is not None:
+        captured = capture_exception(error)
+        attributes[AttributeKey.ErrorType] = _builtin_type(error).__name__
+        attributes[AttributeKey.ExceptionMessage] = captured["message"]
+        attributes[AttributeKey.ExceptionStacktrace] = "".join(
+            captured["stacktrace"]
+        )
+    # OpenTelemetry attribute values cannot be None: an absent value is left off the event.
+    return {key: value for key, value in attributes.items() if value is not None}
+
+
 def _add_evaluation(  # type: ignore
     *,
     span: Optional["LangWatchSpan"] = None,
@@ -481,34 +520,26 @@ def _add_evaluation(  # type: ignore
                 metrics=SpanMetrics(cost=evaluation_result["cost"]["amount"])
             )
 
-        span_id = None
-        span_ctx = eval_span.get_span_context()
-        if span_ctx and span_ctx.is_valid:
-            span_id = format(span_ctx.span_id, "x")
-
-        evaluation = _EvaluationTypedDict(
-            evaluation_id=evaluation_id or str(generate_ksuid("eval")),
-            span_id=span_id,
-            name=name,
-            type=type,
-            is_guardrail=is_guardrail,
-            status=status,
-            passed=passed,
-            score=score,
-            label=label,
-            details=details,
-            error=capture_exception(error) if error else None,
-            timestamps=timestamps,
-        )
-
         span.add_event(
-            AttributeKey.LangWatchEventEvaluationCustom,
-            {
-                "json_encoded_event": json.dumps(
-                    evaluation,
-                    cls=SerializableWithStringFallback,
-                ),
-            },
+            AttributeKey.GenAIEvaluationResult,
+            _evaluation_result_attributes(
+                evaluation_id=evaluation_id or str(generate_ksuid("eval")),
+                name=name,
+                type=type,
+                is_guardrail=is_guardrail,
+                status=status,
+                passed=passed,
+                score=score,
+                label=label,
+                details=details,
+                cost=evaluation_result.get("cost"),
+                error=error,
+            ),
+            timestamp=(
+                timestamps["finished_at"] * 1_000_000
+                if timestamps and timestamps.get("finished_at")
+                else None
+            ),
         )
 
     finally:

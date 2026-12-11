@@ -140,6 +140,25 @@ export type RunGroupSummary = {
   averageAgentCost: number | null;
 };
 
+/**
+ * How a finished run reads at a glance. A run stopped before anything was judged reads as
+ * stopped, not as a 0% pass rate; otherwise the pass rate of the judged runs, beside how many
+ * were cancelled.
+ */
+export type RunOutcome =
+  | { kind: "stopped" }
+  | { kind: "rate"; passRate: number | null; cancelledCount: number };
+
+export function runOutcome(
+  summary: Pick<RunGroupSummary, "passRate" | "cancelledCount">,
+): RunOutcome {
+  if (summary.passRate === null && summary.cancelledCount > 0) return { kind: "stopped" };
+  return { kind: "rate", passRate: summary.passRate, cancelledCount: summary.cancelledCount };
+}
+
+/** What a run stopped before anything was judged says in place of a pass rate. */
+export const STOPPED_RUN_LABEL = "Stopped";
+
 /** Backward-compatible alias for RunGroupSummary. */
 export type BatchRunSummary = RunGroupSummary;
 
@@ -418,7 +437,8 @@ export function computeGroupSummary({ group }: { group: RunGroup }): RunGroupSum
   }
 
   const completedCount = passedCount + failedCount;
-  const settledCount = passedCount + failedCount + stalledCount + cancelledCount;
+  // A cancelled run was never judged, so it says nothing about how the agent did.
+  const settledCount = passedCount + failedCount + stalledCount;
   const totalCount = group.scenarioRuns.length;
   // A batch of only not-scored runs has settled nothing scored, so its pass rate is null, not 0.
   const passRate = computePassRate({ passedCount, settledCount, totalCount });

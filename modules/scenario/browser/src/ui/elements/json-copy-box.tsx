@@ -1,6 +1,6 @@
 /**
  * A JSON value in a bordered box: foldable, every string in full, with a copy button in the
- * corner. The run drawer's hook state and its fixtures read the same way.
+ * corner. The run drawer's hook state and its object and list values read the same way.
  */
 
 import { CopyButton } from "@langwatch/design-system/copy-button";

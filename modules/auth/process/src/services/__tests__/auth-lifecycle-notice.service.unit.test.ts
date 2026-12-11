@@ -14,6 +14,7 @@ function notices(send: (data: unknown) => Promise<void>) {
     recordSsoAutoAdded: { send },
     recordSignedUp: { send },
     recordAppPageOpened: { send },
+    recordSignUpBlocked: { send },
   });
   return { service, reportError };
 }

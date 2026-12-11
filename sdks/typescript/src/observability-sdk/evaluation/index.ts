@@ -1,13 +1,27 @@
 /*
-  Manual evaluation recording: the OpenTelemetry-native re-implementation of
-  the Python SDK's `add_evaluation`. Parity is by construction — same span
-  event name, attribute key and payload keys, so one collector path parses both.
+  Manual evaluation recording: OpenTelemetry's `gen_ai.evaluation.result` span
+  event with LangWatch's `langwatch.evaluation.*` extension, the same event
+  and attributes the Python and Go SDKs send.
 */
 
-import { type Span, isSpanContextValid } from "@opentelemetry/api";
+import { type Attributes, type Span } from "@opentelemetry/api";
 import { generate as generateKsuid } from "xksuid";
 
-import { ATTR_LANGWATCH_EVALUATION_CUSTOM } from "../semconv/attributes";
+import {
+  ATTR_EXCEPTION_MESSAGE,
+  ATTR_ERROR_TYPE,
+  ATTR_GEN_AI_EVALUATION_EXPLANATION,
+  ATTR_GEN_AI_EVALUATION_NAME,
+  ATTR_GEN_AI_EVALUATION_SCORE_LABEL,
+  ATTR_GEN_AI_EVALUATION_SCORE_VALUE,
+  ATTR_EXCEPTION_STACKTRACE,
+  ATTR_LANGWATCH_EVALUATION_ID,
+  ATTR_LANGWATCH_EVALUATION_IS_GUARDRAIL,
+  ATTR_LANGWATCH_EVALUATION_PASSED,
+  ATTR_LANGWATCH_EVALUATION_STATUS,
+  ATTR_LANGWATCH_EVALUATION_TYPE,
+  EVENT_GEN_AI_EVALUATION_RESULT,
+} from "../semconv/attributes";
 
 /**
  * The status of a recorded evaluation, mirroring the Python
@@ -30,7 +44,7 @@ export interface EvaluationTimestamps {
 /**
  * Parameters for {@link LangWatchSpan.addEvaluation}. Only `name` is
  * required; every other field mirrors Python's `add_evaluation` signature
- * and is emitted as `null` when omitted, matching the Python SDK exactly.
+ * and is left off the event when omitted, as in the Python SDK.
  */
 export interface AddEvaluationParams {
   /** Human-readable name of the evaluation (required). */
@@ -60,83 +74,60 @@ export interface AddEvaluationParams {
   timestamps?: EvaluationTimestamps;
 }
 
-/**
- * Error shape emitted in the evaluation payload, matching the Python
- * `capture_exception` output (`{ message, stacktrace }`), the
- * runtime-proven collector path.
- */
-interface EvaluationErrorCapture {
-  message: string;
-  stacktrace: string[];
+/** The convention's class for an error it has no class for. */
+const UNCLASSIFIED_ERROR_TYPE = "_OTHER";
+
+/** A Date, since OpenTelemetry reads a bare number as time since the process started. */
+function toDate(value: Date | number): Date {
+  return value instanceof Date ? value : new Date(value);
 }
 
-/**
- * The JSON payload serialized into the `json_encoded_event` attribute. Keys
- * are snake_case to match the Python `_EvaluationTypedDict`; all keys are
- * always present (`null` for absent values), matching Python's explicit-field behavior.
- */
-interface EvaluationEventPayload {
-  evaluation_id: string;
-  span_id: string | null;
-  name: string;
-  type: string | null;
-  is_guardrail: boolean | null;
-  status: EvaluationStatus;
-  passed: boolean | null;
-  score: number | null;
-  label: string | null;
-  details: string | null;
-  error: EvaluationErrorCapture | null;
-  timestamps: { started_at: number | null; finished_at: number | null } | null;
-}
-
-function toEpochMillis(value: Date | number): number {
-  return value instanceof Date ? value.getTime() : value;
-}
-
-function captureError(error: unknown): EvaluationErrorCapture {
+/** The error attributes: its class, its message and its stack trace. */
+function errorAttributes(error: unknown): Attributes {
   if (error instanceof Error) {
     return {
-      message: String(error),
-      stacktrace: error.stack ? error.stack.split("\n") : [],
+      [ATTR_ERROR_TYPE]: error.name || UNCLASSIFIED_ERROR_TYPE,
+      [ATTR_EXCEPTION_MESSAGE]: String(error),
+      ...(error.stack ? { [ATTR_EXCEPTION_STACKTRACE]: error.stack } : {}),
     };
   }
-  return {
-    message: String(error),
-    stacktrace: [],
-  };
+  return { [ATTR_ERROR_TYPE]: UNCLASSIFIED_ERROR_TYPE, [ATTR_EXCEPTION_MESSAGE]: String(error) };
+}
+
+/** Every attribute whose value was given; OpenTelemetry drops null attribute values anyway. */
+function definedAttributes(
+  attributes: Record<string, string | number | boolean | undefined>,
+): Attributes {
+  return Object.fromEntries(
+    Object.entries(attributes).filter(([, value]) => value !== undefined),
+  ) as Attributes;
 }
 
 /**
- * Records a manual evaluation onto `span` as a `langwatch.evaluation.custom` span event.
- * @param span - The OpenTelemetry span to attach the evaluation event to.
+ * Records a manual evaluation onto `span` as a `gen_ai.evaluation.result` span event. The event is
+ * timed at `timestamps.finishedAt` when given.
+ * @param span - The OpenTelemetry span the evaluation is about.
  * @param params - The evaluation parameters. See {@link AddEvaluationParams}.
  */
 export function emitEvaluationEvent(span: Span, params: AddEvaluationParams): void {
-  const spanContext = span.spanContext();
-  const spanId = spanContext && isSpanContextValid(spanContext) ? spanContext.spanId : null;
-
-  const payload: EvaluationEventPayload = {
-    evaluation_id: params.evaluationId ?? `eval_${generateKsuid()}`,
-    span_id: spanId,
-    name: params.name,
-    type: params.type ?? null,
-    is_guardrail: params.isGuardrail ?? null,
-    status: params.status ?? "processed",
-    passed: params.passed ?? null,
-    score: params.score ?? null,
-    label: params.label ?? null,
-    details: params.details ?? null,
-    error: params.error != null ? captureError(params.error) : null,
-    timestamps: params.timestamps
-      ? {
-          started_at: toEpochMillis(params.timestamps.startedAt),
-          finished_at: toEpochMillis(params.timestamps.finishedAt),
-        }
-      : null,
+  const attributes = {
+    ...definedAttributes({
+      [ATTR_GEN_AI_EVALUATION_NAME]: params.name,
+      [ATTR_GEN_AI_EVALUATION_SCORE_VALUE]: params.score,
+      [ATTR_GEN_AI_EVALUATION_SCORE_LABEL]: params.label,
+      [ATTR_GEN_AI_EVALUATION_EXPLANATION]: params.details,
+      [ATTR_LANGWATCH_EVALUATION_ID]: params.evaluationId ?? `eval_${generateKsuid()}`,
+      [ATTR_LANGWATCH_EVALUATION_TYPE]: params.type,
+      [ATTR_LANGWATCH_EVALUATION_STATUS]: params.status ?? "processed",
+      [ATTR_LANGWATCH_EVALUATION_PASSED]: params.passed,
+      [ATTR_LANGWATCH_EVALUATION_IS_GUARDRAIL]: params.isGuardrail,
+    }),
+    ...(params.error != null ? errorAttributes(params.error) : {}),
   };
 
-  span.addEvent(ATTR_LANGWATCH_EVALUATION_CUSTOM, {
-    json_encoded_event: JSON.stringify(payload),
-  });
+  span.addEvent(
+    EVENT_GEN_AI_EVALUATION_RESULT,
+    attributes,
+    params.timestamps ? toDate(params.timestamps.finishedAt) : undefined,
+  );
 }

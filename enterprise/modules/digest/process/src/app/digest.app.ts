@@ -11,6 +11,7 @@ import {
 } from "@langwatch/enterprise-digest-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommands } from "@langwatch/eventing";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
 import { OpsApi } from "@langwatch/ops-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
@@ -28,6 +29,7 @@ import {
 import { buildDigestPipeline, type DigestPipeline } from "../eventing/digest.pipeline.ts";
 import type { DigestRepositories } from "../repositories/digest.repositories.ts";
 import { DigestCommandsService } from "../services/digest-commands.service.ts";
+import { DigestMemberTestsService } from "../services/digest-member-tests.service.ts";
 import { DigestOperatorsService } from "../services/digest-operators.service.ts";
 import { DigestOwnerTestsService } from "../services/digest-owner-tests.service.ts";
 import { DigestSendService } from "../services/digest-send.service.ts";
@@ -47,9 +49,9 @@ type DigestSetup = FeatureSetup<
 >;
 
 /**
- * The weekly digest, on for every organization. Operators arm the send through Cloud admin; the
- * week's folds pick each member's template per organization, which is rendered and sent through
- * our own mailer, and each person's opt-out is honoured here (ADR-001, ADR-002).
+ * The weekly digest, sent to each organization its release flag is on for (ADR-006); the week's
+ * folds pick each member's template per organization, which is rendered and sent through our own
+ * mailer, and each person's opt-out is honoured here (ADR-001, ADR-002).
  */
 export class DigestModule implements DigestApiContract {
   static readonly contract = DigestApi;
@@ -71,6 +73,8 @@ export class DigestModule implements DigestApiContract {
     users: UserApi,
     /** The month's usage against the plan, read once per organization's send. */
     entitlement: EntitlementApi,
+    /** `release_weekly_digest_enabled`, read per organization when planning and sending (ADR-006). */
+    featureFlags: FeatureFlagApi,
   };
   static readonly config = digestConfig;
   /** Unsubscribe links are signed with auth's session key, as automation's are (ADR-031). */
@@ -83,6 +87,7 @@ export class DigestModule implements DigestApiContract {
   readonly #tests: DigestTestSendService;
   readonly #unsubscribes: DigestUnsubscribeService;
   readonly #ownerTests: DigestOwnerTestsService;
+  readonly #memberTests: DigestMemberTestsService;
   readonly #operatorDoor: RestIdentity;
   readonly #pipeline: DigestPipeline;
   readonly #sendPipeline: DigestSendPipeline;
@@ -95,6 +100,7 @@ export class DigestModule implements DigestApiContract {
     tests: DigestTestSendService;
     unsubscribes: DigestUnsubscribeService;
     ownerTests: DigestOwnerTestsService;
+    memberTests: DigestMemberTestsService;
     operatorDoor: RestIdentity;
     pipeline: DigestPipeline;
     sendPipeline: DigestSendPipeline;
@@ -106,6 +112,7 @@ export class DigestModule implements DigestApiContract {
     this.#tests = parts.tests;
     this.#unsubscribes = parts.unsubscribes;
     this.#ownerTests = parts.ownerTests;
+    this.#memberTests = parts.memberTests;
     this.#operatorDoor = parts.operatorDoor;
     this.#pipeline = parts.pipeline;
     this.#sendPipeline = parts.sendPipeline;
@@ -151,6 +158,7 @@ export class DigestModule implements DigestApiContract {
       projects: dependencies.projects,
       access: dependencies.authz,
       users: dependencies.users,
+      featureFlags: dependencies.featureFlags,
       mail: channels.mail,
       renderer: ReactEmailMailRenderer.create(),
       unsubscribes,
@@ -176,6 +184,12 @@ export class DigestModule implements DigestApiContract {
         limits: repositories.callCounter,
         users: dependencies.users,
         tests,
+      }),
+      memberTests: DigestMemberTestsService.create({
+        limits: repositories.callCounter,
+        users: dependencies.users,
+        organizations: dependencies.organizations,
+        sends,
       }),
       operatorDoor: BearerIdentity.create({
         name: "digest-ops-operator",
@@ -218,11 +232,6 @@ export class DigestModule implements DigestApiContract {
     this.#commands.connectSend(commands);
   }
 
-  setArmed: DigestApiContract["setArmed"] = async ({ operator, armed }) => {
-    await this.#operators.admitManager(operator);
-    return this.#settings.setArmed({ armed });
-  };
-
   sendTest: DigestApiContract["sendTest"] = async ({ operator, organizationId, userId }) => {
     await this.#sends.sendTest({
       organizationId,
@@ -249,6 +258,9 @@ export class DigestModule implements DigestApiContract {
 
   // No admitManager: the recipient is fixed by config, so the operator key is the whole gate.
   sendOwnerTests: DigestApiContract["sendOwnerTests"] = () => this.#ownerTests.send();
+
+  // No admitManager: staff access approved the session and names its organization (ADR-202).
+  sendMemberTests: DigestApiContract["sendMemberTests"] = (input) => this.#memberTests.send(input);
 
   getPreference: DigestApiContract["getPreference"] = (input) => this.#settings.preference(input);
 

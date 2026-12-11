@@ -6,7 +6,7 @@
 import type { GatewayBudget, GatewayBudgetWindow } from "@langwatch/gateway-contract";
 import { PROVIDER_BUCKET_SEPARATOR } from "@langwatch/gateway-contract";
 import { Prisma } from "@langwatch/prisma-client/generated";
-import { type Instant, nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { nanoid } from "nanoid";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -29,8 +29,14 @@ const PROVIDER_KEY = `prov-openai-${suffix}`;
 
 const LIMIT_USD = "1.00";
 
-/** The instant every debit is written at and every read is anchored to. */
-const NOW = nowInstant();
+const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * The instant every debit is written at and every read is anchored to: noon UTC yesterday, so a
+ * debit a few minutes before it never falls into the previous DAY window near midnight.
+ */
+const NOW = Temporal.Instant.fromEpochMilliseconds(
+  Math.floor(nowInstant().epochMilliseconds / DAY_MS) * DAY_MS - DAY_MS / 2,
+);
 
 function templateFor(args: {
   id: string;
