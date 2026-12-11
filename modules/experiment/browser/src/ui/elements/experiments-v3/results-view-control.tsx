@@ -67,7 +67,7 @@ export const resultsViewSummary = ({
   evaluatorName = (id) => id,
   targetName,
 }: {
-  api: ResultsViewApi;
+  api: Pick<ResultsViewApi, "view" | "visibleRows" | "rowCount">;
   evaluatorName?: (id: string) => string;
   targetName?: string;
 }): string => {

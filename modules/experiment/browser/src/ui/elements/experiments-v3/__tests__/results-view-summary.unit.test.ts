@@ -3,7 +3,6 @@
  */
 import { describe, expect, it } from "vitest";
 
-import type { ResultsViewApi } from "../../../../behavior/experiments-v3/use-results-view.ts";
 import {
   DEFAULT_RESULTS_VIEW,
   type ResultsView,
@@ -24,7 +23,7 @@ const summaryOf = ({
       view: { ...DEFAULT_RESULTS_VIEW, ...view },
       visibleRows: Array.from({ length: shown }, (_, i) => i),
       rowCount: 10,
-    } as unknown as ResultsViewApi,
+    },
     evaluatorName: (id) => (id === "e1" ? "Exact match" : id),
     targetName,
   });
