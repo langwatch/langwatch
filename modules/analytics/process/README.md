@@ -152,7 +152,7 @@ validateLangWatchQLForRun(input: LangWatchQLValidationInput): Promise<LangWatchQ
 
 #### `assertLangWatchQLTimeBoundOnSave`
 
-Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: while `release_lwql_require_time_bound` is on for the project, a read of a whole-history view with no usable lower bound (ADR-010). Any other refusal is the run's, so with the flag off a save is unchanged. Judged under `protections`, else the project's own.
+Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED` while the flag is on for the project, with the run's violations; anything else is the run's (ADR-010). Judged under `protections`, else the project's own. Throws LangWatchQLNotPermittedError.
 
 ```typescript
 assertLangWatchQLTimeBoundOnSave(input: { projectId: string; sql: string; protections?: LangWatchQLProtections; }): Promise<void>;
@@ -394,7 +394,7 @@ Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:154`, router `src
 interface Input {
   projectId: string;
 }
-// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:541
+// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:547
 interface Output {
   available: boolean;
   reason?: "disabled" | "unprovisioned";
