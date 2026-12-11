@@ -5,6 +5,7 @@ import { z } from "zod";
 import { redTeamRunReportSchema } from "../../scenario.ts";
 import { scenarioEvaluationResultSchema } from "../../schemas/event-schemas.ts";
 import { scenarioRunHooksSchema } from "../execution/scenario-hooks.ts";
+import { runReporterSchema } from "../run/run-actor.ts";
 import { runEvaluatorsSchema } from "../run/scenario-run-evaluators.ts";
 import {
   SIMULATION_EVENT_VERSIONS,
@@ -123,6 +124,8 @@ const simulationMessageSnapshotEventDataSchemaDefinition = z.object({
   messages: z.array(simulationEventMessageSchema),
   traceIds: z.array(z.string()).default([]),
   status: z.string().optional(),
+  /** Absent on events recorded before reporters were: grading then reads as the public. */
+  reportedBy: runReporterSchema.optional(),
 });
 export interface SimulationMessageSnapshotEventDataSchema extends Named<
   typeof simulationMessageSnapshotEventDataSchemaDefinition
@@ -280,6 +283,8 @@ const simulationTextMessageEndEventDataSchemaDefinition = z.object({
   message: z.record(z.string(), z.unknown()).optional(),
   traceId: z.string().optional(),
   messageIndex: z.number().optional(),
+  /** Absent on events recorded before reporters were: grading then reads as the public. */
+  reportedBy: runReporterSchema.optional(),
 });
 export interface SimulationTextMessageEndEventDataSchema extends Named<
   typeof simulationTextMessageEndEventDataSchemaDefinition
@@ -504,6 +509,11 @@ export type SimulationRunMetadataRefreshedEvent = z.infer<
 const simulationRunHooksRecordedEventDataSchemaDefinition = z.object({
   scenarioRunId: z.string(),
   hooks: scenarioRunHooksSchema,
+  // The run's identity travels on the fact (ECST) so a suite run capping its runs in flight can
+  // tell its teardown finished; absent on a fact recorded before it did, or from a code-driven run.
+  scenarioId: z.string().optional(),
+  batchRunId: z.string().optional(),
+  scenarioSetId: z.string().optional(),
 });
 export interface SimulationRunHooksRecordedEventDataSchema extends Named<
   typeof simulationRunHooksRecordedEventDataSchemaDefinition

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import type { AgentApi, AgentOverview, ConnectorFixtureType } from "@langwatch/agent-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -16,7 +15,6 @@ import {
   type Scenario,
   type ScenarioParameterDefinition,
 } from "@langwatch/scenario-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { nowInstant, type Instant } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -85,16 +83,9 @@ let organizationId = "";
 let teamId = "";
 let projectId = "";
 let scenarios: ScenarioService;
-/** The same service with a project connector whose "users" type needs an email. */
-let guarded: ScenarioService;
 
-const needsEmail: ConnectorFixtureType = {
-  name: "users",
-  list: true,
-  schema: { type: "object", properties: { email: { type: "string" } }, required: ["email"] },
-};
 const fittingDefaults = [{ name: "customers", defaultValue: [{ name: "Anna" }] }];
-/** Two fixture defaults that each fit the cap alone and pass it together. */
+/** Two list defaults that each fit the cap alone and pass it together. */
 const oversizedDefaults = ["customers", "orders"].map((name) => ({
   name,
   defaultValue: [{ notes: "x".repeat(MAX_RUN_PARAMETER_BYTES / 2) }],
@@ -206,13 +197,6 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
       clock: new TestClock(),
     };
     scenarios = ScenarioService.create(options);
-    const connector = { id: "agent_shop", name: "Shop connector", type: "connector" };
-    guarded = ScenarioService.create({
-      ...options,
-      agents: createApiFixture<AgentApi>({
-        getAll: async () => [{ ...connector, fixtureTypes: [needsEmail] } as AgentOverview],
-      }),
-    });
   });
 
   beforeEach(async () => {
@@ -296,7 +280,7 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
         actor: { userId: null, label: "api" },
       });
 
-    /** @scenario "Restoring a version whose fixture defaults pass 64 KiB together is refused" */
+    /** @scenario "Restoring a version whose defaults pass 64 KiB together is refused" */
     it("refuses defaults past 64 KiB together and leaves the scenario as it was", async () => {
       const { id } = await scenarioWithFirstVersion(fittingDefaults);
       await storeFirstVersionParameters({ scenarioId: id, parameters: oversizedDefaults });
@@ -311,7 +295,7 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
       });
     });
 
-    /** @scenario "Restoring a version whose fixture defaults pass 64 KiB together is refused" */
+    /** @scenario "Restoring a version whose defaults pass 64 KiB together is refused" */
     it("restores a version whose defaults fit the cap", async () => {
       const { id } = await scenarioWithFirstVersion(fittingDefaults);
 
@@ -322,18 +306,14 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
       });
     });
 
-    /** @scenario "A scenario whose fixture default no declaring connector accepts is refused when saved" */
-    it("refuses a users default no declaring connector accepts and restores nothing", async () => {
+    /** @scenario "A scenario's object default is saved without reading the project's agents" */
+    it("restores a users default whatever a stored fixture type would have said", async () => {
       const usersWithoutEmail = [{ name: "users", defaultValue: [{ role: "ADMIN" }] }];
       const { id } = await scenarioWithFirstVersion(usersWithoutEmail);
 
-      await expect(restoreFirst(guarded, id)).rejects.toMatchObject({
-        code: "scenario_parameter_fixture_schema_invalid",
-        meta: { name: "users", path: "users[0].email", targetLabel: "Shop connector" },
-      });
-      await expect(scenarios.getById({ id, projectId })).resolves.toMatchObject({
-        version: 2,
-        situation: "situation v2",
+      await expect(restoreFirst(scenarios, id)).resolves.toMatchObject({
+        version: 3,
+        parameters: usersWithoutEmail,
       });
     });
   });

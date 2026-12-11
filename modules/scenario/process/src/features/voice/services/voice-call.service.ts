@@ -5,6 +5,7 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   type BrowserTranscriptTurn,
   type CallRecord,
+  type RunReporter,
   type VoiceSessionFinishResult,
   type VoiceSessionMintResult,
   type VoiceSessionTokenPayload,
@@ -54,6 +55,8 @@ export type VoiceCallFinishInput = {
   /** Set for a "Call it myself" run: the scenario the call is scored under
    *  (AC23). Absent for a drawer call, which is not written as a run (#8020). */
   scenarioId?: string;
+  /** The member who made the call; absent, grading reads the run as the public. */
+  reporter?: RunReporter;
 };
 
 export type VoiceCallPlaybackInput = {
@@ -127,6 +130,8 @@ export interface VoiceSessionInfrastructure {
      *  first-wins, so this attempt's source / audioUrl / cutoff reach the run
      *  through a refresh event instead (#8032). */
     isRedrive?: boolean;
+    /** Who made the call: grading reads the run's traces as they see them. */
+    reporter?: RunReporter;
   }): Promise<void>;
   /** Asks the Free run cap before a fresh "Call it myself" run is written, and counts it.
    *  Throws `LimitExceededError` (`scenarioRuns`) past the cap. */
@@ -449,6 +454,7 @@ async function finishVoiceSession(
     // A half-written run already present means this is the retry completing it; its
     // metadata reaches the run through a refresh event, as started is first-wins.
     isRedrive: Boolean(existing),
+    ...(input.reporter ? { reporter: input.reporter } : {}),
   });
 
   return {

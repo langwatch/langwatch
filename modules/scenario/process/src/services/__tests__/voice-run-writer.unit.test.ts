@@ -265,5 +265,24 @@ describe("writeVoiceCallRun", () => {
         expect(snapshot.traceIds).toEqual(["trace_a", "trace_a"]);
       });
     });
+
+    describe("when the member who made the call is named", () => {
+      /** @scenario "A member's call reported from the app records that member as its reporter" */
+      it("records that member as the reporter of the run's messages", async () => {
+        await writeVoiceCallRun({
+          projectId: "project_1",
+          scenarioRunId: "run_1",
+          agentRowId: "agent_1",
+          agentDisplayName: "Support Bot",
+          record: fakeRecord(),
+          scenario: { scenarioId: "scenario_1", scenarioSetId: "set_x" },
+          turnTraceIds: [],
+          reporter: { type: "user", id: "user_1" },
+        });
+
+        const snapshot = mockMessageSnapshot.mock.calls[0]?.[0] as { reportedBy?: unknown };
+        expect(snapshot.reportedBy).toEqual({ type: "user", id: "user_1" });
+      });
+    });
   });
 });

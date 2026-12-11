@@ -9,6 +9,7 @@ import type { ScenarioRunData } from "@langwatch/scenario-contract";
 
 import { isCancellableStatus } from "../../../../behavior/suites/use-cancel-scenario-run.ts";
 import { runHasEvaluators } from "../../../../model/agent-testing/results/evaluation-summaries.ts";
+import { isHeldBackRun } from "../../../../model/suite/held-back-runs.ts";
 import { anyRunHasCaller } from "./caller-display.ts";
 import { type ResultsColumn, ResultsTable, ResultsTableHead } from "./results-table-chrome.tsx";
 import { RunResultRow } from "./run-result-row.tsx";
@@ -70,7 +71,10 @@ export function RunResultsTable({
   onRerunCase,
 }: RunResultsTableProps) {
   const hasStoppable =
-    !!onCancelRun && scenarioRuns.some((scenarioRun) => isCancellableStatus(scenarioRun.status));
+    !!onCancelRun &&
+    scenarioRuns.some(
+      (scenarioRun) => !isHeldBackRun(scenarioRun) && isCancellableStatus(scenarioRun.status),
+    );
   const hasEvaluators = scenarioRuns.some(runHasEvaluators);
   const hasCaller = anyRunHasCaller(scenarioRuns);
   const { columns, minWidth } = resultColumns({ hasEvaluators, hasCaller, hasStoppable });

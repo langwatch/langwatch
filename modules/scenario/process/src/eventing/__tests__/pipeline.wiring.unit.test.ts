@@ -75,6 +75,7 @@ function build(traceSpanMetricsSync: TraceSpanMetricsSyncDeps = {} as never) {
       process: scenarioEvaluationsPM({
         evaluations: createApiFixture<RunScenarioEvaluationsDeps>(),
         loadPriorEvents: async () => [],
+        spansFor: async () => ({ getSpansByTraceId: async () => [] }),
       }),
     },
     simulations,

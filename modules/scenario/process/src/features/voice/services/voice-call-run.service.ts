@@ -8,6 +8,7 @@ import { generate } from "@langwatch/ksuid";
 import {
   VoiceAgentNotFoundError,
   type CallRecord,
+  type RunReporter,
   type SimulationMessage,
   type SimulationService,
 } from "@langwatch/scenario-contract";
@@ -109,6 +110,7 @@ function createVoiceCallRunWriter(
     scenario,
     turnTraceIds,
     isRedrive = false,
+    reporter,
   }: {
     projectId: string;
     scenarioRunId: string;
@@ -125,6 +127,7 @@ function createVoiceCallRunWriter(
      *  first-wins, so this attempt's `source` / `audioUrl` / cutoff reach the
      *  run through a refresh event instead (#8032). */
     isRedrive?: boolean;
+    reporter?: RunReporter;
   }): Promise<void> {
     // The row id is trusted only as far as the token that carried it; the row
     // itself must exist in this project before a run is written under it.
@@ -160,6 +163,7 @@ function createVoiceCallRunWriter(
       // exchange's trace), mirroring the SDK; the fold dedupes it.
       traceIds: [...turnTraceIds],
       occurredAt: record.endedAt,
+      ...(reporter ? { reportedBy: reporter } : {}),
     });
 
     // A re-drive's started event is first-wins, so a refresh carries this attempt's

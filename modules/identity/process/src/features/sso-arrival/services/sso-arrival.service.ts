@@ -18,11 +18,12 @@ import type { SsoConnectionReadRepository } from "../../sso-connection/repositor
 import type {
   JoinedOrganization,
   SsoArrivalIdentityAdoption,
+  SsoArrivalJoinFacts,
   SsoArrivalJoinRequests,
   SsoArrivalMemberships,
   SsoArrivalNotifications,
-  SsoArrivalSignupAnnouncement,
 } from "../rules/sso-arrival-contract.rules.ts";
+import { recordJoinFactInTime } from "./sso-join-fact.service.ts";
 
 const logger = createLogger("langwatch:identity:sso-arrival");
 
@@ -43,6 +44,8 @@ interface SsoArrivalServiceDeps {
   waysIn: Pick<IdentityProofAdoptionService, "retireWaysIn" | "verifyProvedAddress">;
   /** auth's sessions, through identity's bound channel: ended around an adoption that drops. */
   sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  /** Where a landed join is recorded as identity's fact, for the sign-up card (ADR-228). */
+  joins: SsoArrivalJoinFacts;
   /** Where a connection that ASKS raises its request. Absent, an arrival on
    *  such a connection admits nobody and says so, which is the safe
    *  direction for an unwired collaborator. */
@@ -50,8 +53,6 @@ interface SsoArrivalServiceDeps {
   /** Absent leaves an admission silent: it still happens, and the notice it
    *  owes is logged rather than sent. */
   notifications?: SsoArrivalNotifications;
-  /** Absent leaves a domain sign-up unannounced in our own Slack. */
-  signups?: SsoArrivalSignupAnnouncement;
 }
 
 /**
@@ -59,6 +60,7 @@ interface SsoArrivalServiceDeps {
  * admitted member. The account and session are already committed, so an
  * admission that fails is reported, never turned into a refused sign-in.
  */
+
 export class SsoArrivalService {
   static create(deps: SsoArrivalServiceDeps): SsoArrivalService {
     return new SsoArrivalService(deps);
@@ -148,7 +150,7 @@ export class SsoArrivalService {
       email: user.email,
     });
     if (invite.applied) {
-      this.announceAutoJoin({ user, org, inviteId: invite.inviteId });
+      await this.announceAutoJoin({ user, org, inviteId: invite.inviteId });
       return;
     }
 
@@ -168,7 +170,7 @@ export class SsoArrivalService {
         requesterUserId: user.id,
         domain,
       });
-      this.announceAutoJoin({ user, org, inviteId: null });
+      await this.announceAutoJoin({ user, org, inviteId: null });
       return;
     }
     // A Lite seat is worth an organization-wide Viewer, as a SCIM create grants it.
@@ -245,7 +247,7 @@ export class SsoArrivalService {
       grantId: read.admission.grantId,
     });
     if (!completed) return;
-    this.announceAutoJoin({ user, org, inviteId: null });
+    await this.announceAutoJoin({ user, org, inviteId: null });
   }
 
   /**
@@ -438,8 +440,8 @@ export class SsoArrivalService {
     });
   }
 
-  /** The success-side announcements once the membership landed. */
-  private announceAutoJoin({
+  /** The success-side announcements once the membership landed, and the join's fact. */
+  private async announceAutoJoin({
     user,
     org,
     inviteId,
@@ -447,25 +449,13 @@ export class SsoArrivalService {
     user: SsoArrivingUser;
     org: JoinedOrganization;
     inviteId: string | null;
-  }): void {
+  }): Promise<void> {
     logger.info(
       { userId: user.id, organizationId: org.id, inviteId },
       inviteId
         ? "Applied pending invite on SSO signup"
         : "Auto-added new user to SSO organization (default MEMBER)",
     );
-
-    void this.deps.signups
-      ?.announceJoin({
-        userId: user.id,
-        userName: user.name,
-        userEmail: user.email,
-        organizationId: org.id,
-        organizationName: org.name,
-      })
-      .catch((error: unknown) =>
-        logger.error({ error, organizationId: org.id }, "the sign-up announcement was not posted"),
-      );
 
     this.deps.notifications?.startNurturing({
       userId: user.id,
@@ -474,6 +464,8 @@ export class SsoArrivalService {
       organizationId: org.id,
       organizationName: org.name,
     });
+
+    await recordJoinFactInTime({ joins: this.deps.joins, userId: user.id, organizationId: org.id });
   }
 }
 

@@ -75,6 +75,33 @@ export const evaluatorTypeUsageSchema: EvaluatorTypeUsageSchema =
   evaluatorTypeUsageSchemaDefinition;
 export type EvaluatorTypeUsage = z.infer<typeof evaluatorTypeUsageSchema>;
 
+/** One evaluator type's runs across the platform, split by whether they carry its version. */
+const evaluatorVersionCoverageSchemaDefinition = z.object({
+  evaluatorType: z.string(),
+  runs: z.number().int().nonnegative(),
+  /** Runs whose latest revision names the evaluator version that judged them. */
+  versionedRuns: z.number().int().nonnegative(),
+  unversionedRuns: z.number().int().nonnegative(),
+  evaluators: z.number().int().nonnegative(),
+  /** Evaluators with at least one versioned run in the range. */
+  versionedEvaluators: z.number().int().nonnegative(),
+  /** Evaluators with versioned and unversioned runs in the same range. */
+  mixedEvaluators: z.number().int().nonnegative(),
+});
+export interface EvaluatorVersionCoverageSchema extends Named<
+  typeof evaluatorVersionCoverageSchemaDefinition
+> {}
+export const evaluatorVersionCoverageSchema: EvaluatorVersionCoverageSchema =
+  evaluatorVersionCoverageSchemaDefinition;
+export type EvaluatorVersionCoverage = z.infer<typeof evaluatorVersionCoverageSchema>;
+
+/** Every type's coverage, busiest first; servers that could not be read are counted apart. */
+export type EvaluatorVersionCoverageCount = {
+  types: EvaluatorVersionCoverage[];
+  /** ClickHouse servers whose runs could not be read; their runs are missing from `types`. */
+  unreadServers: number;
+};
+
 /** The most projects one per-project count of an evaluator type answers, busiest first. */
 export const EVALUATOR_PROJECT_USAGE_MAX_PROJECTS = 2000;
 
