@@ -221,9 +221,9 @@ const registry = {
   },
   query_memory_exceeded: {
     tips: [
-      "Leave out wide columns such as attributes, input, output or log bodies",
-      "Aggregate in the query rather than reading raw rows",
-      "If you are reading traces, use trace_metrics, which reads far less",
+      "Query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
+      "On spans or logs, leave out wide columns such as attributes, input, output or log bodies",
+      "On spans or logs, add a filter or aggregate rather than reading raw rows",
     ],
   },
   query_scan_limit_exceeded: {

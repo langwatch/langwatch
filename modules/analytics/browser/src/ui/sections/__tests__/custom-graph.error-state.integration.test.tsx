@@ -74,8 +74,9 @@ const searchTooLarge = {
       fault: "customer",
       traceId: TRACE_ID,
       tips: [
-        "Leave out wide columns such as attributes, input, output or log bodies",
-        "Aggregate in the query rather than reading raw rows",
+        "Query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
+        "On spans or logs, leave out wide columns such as attributes, input, output or log bodies",
+        "On spans or logs, add a filter or aggregate rather than reading raw rows",
       ],
     },
   },
@@ -123,14 +124,12 @@ describe("<CustomGraph /> when its query fails", () => {
       const alert = screen.getByRole("alert");
       expect(within(alert).getByText("This search was too large")).toBeInTheDocument();
       expect(
-        within(alert).getByText(
-          "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
-        ),
+        within(alert).getByText("Query trace_metrics instead of traces. It uses less memory."),
       ).toBeInTheDocument();
       expect(within(alert).getByRole("button", { name: /retry/i })).toBeInTheDocument();
       expect(
         screen.queryByText(
-          "Leave out wide columns such as attributes, input, output or log bodies",
+          "Query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
         ),
       ).not.toBeInTheDocument();
       expect(screen.queryByRole("list")).not.toBeInTheDocument();

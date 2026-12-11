@@ -406,7 +406,7 @@ const BROKEN: ChartQueryError = {
 const OUT_OF_MEMORY: ChartQueryError = {
   ...BROKEN,
   code: "query_memory_exceeded",
-  message: "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
+  message: "Query trace_metrics instead of traces. It uses less memory.",
 };
 const TIMED_OUT: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_timeout" };
 const READ_TOO_MUCH: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_scan_limit_exceeded" };
@@ -544,7 +544,7 @@ describe("given a widget on a board", () => {
 
     /** @scenario "A built-in widget that fails on a limit says nothing is broken" */
     it.each([
-      [OUT_OF_MEMORY, `${OVER_MEMORY} ${READER_STEP}`],
+      [OUT_OF_MEMORY, OVER_MEMORY],
       [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`],
       [READ_TOO_MUCH, `${OVER_DATA} ${READER_STEP}`],
     ])("tells a built-in card nothing is broken, for %#", async (error, words) => {
@@ -568,7 +568,7 @@ describe("given a widget on a board", () => {
 
       expect(
         screen.getByText(
-          `${OVER_MEMORY} Read fewer columns, add a filter, or aggregate instead of reading raw rows.`,
+          `${OVER_MEMORY} Query trace_metrics instead of traces. It uses less memory.`,
         ),
       ).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Edit with Langy" }));
@@ -617,6 +617,8 @@ describe("given a widget on a board", () => {
       render(boardWidget({ limitAudience: { kind: "editable" } }));
       await run();
 
+      expect(screen.getByText(OVER_MEMORY)).toBeTruthy();
+      expect(screen.queryByText(/time range/i)).toBeNull();
       expect(
         screen.getByText("Ask someone who can edit this dashboard to change the query."),
       ).toBeTruthy();
@@ -626,7 +628,7 @@ describe("given a widget on a board", () => {
 
     /** @scenario "A failed limit card carries short words beside the full words" */
     it.each([
-      [OUT_OF_MEMORY, `${OVER_MEMORY} ${READER_STEP}`, "Hit the memory limit."],
+      [OUT_OF_MEMORY, OVER_MEMORY, "Hit the memory limit."],
       [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`, "Took longer than 60 s."],
       [READ_TOO_MUCH, `${OVER_DATA} ${READER_STEP}`, "Read too much data."],
     ])("holds hidden short words beside the full ones for %#", async (error, full, short) => {

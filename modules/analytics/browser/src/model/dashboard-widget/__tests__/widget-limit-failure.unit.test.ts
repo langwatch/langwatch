@@ -21,14 +21,14 @@ describe("editorLimitError", () => {
     const error: ChartQueryError = {
       code: "query_memory_exceeded",
       title: "This search was too large",
-      message: "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
+      message: "Query trace_metrics instead of traces. It uses less memory.",
     };
     expect(editorLimitError(error)).toEqual({
       code: "query_memory_exceeded",
       title: "Couldn't load",
       message:
         "This widget needed more memory than LangWatch allows. " +
-        "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
+        "Query trace_metrics instead of traces. It uses less memory.",
     });
   });
 
@@ -125,16 +125,26 @@ describe("widgetLimitWords", () => {
     const OVER_MEMORY = "Nothing is broken. This widget needed more memory than LangWatch allows.";
 
     /** @scenario "An editable widget that fails on memory says its query used too much" */
-    it("tells an editor to read fewer columns or aggregate", () => {
+    it("tells an editor to query trace_metrics instead of traces", () => {
       expect(words("query_memory_exceeded", CAN_EDIT)).toEqual({
-        message: `${OVER_MEMORY} Read fewer columns, add a filter, or aggregate instead of reading raw rows.`,
+        message: `${OVER_MEMORY} Query trace_metrics instead of traces. It uses less memory.`,
         shortMessage: "Hit the memory limit.",
       });
     });
 
+    /** @scenario "A reader who cannot edit is told to ask someone who can" */
+    it("gives a reader who cannot edit no time range, only the ask", () => {
+      expect(words("query_memory_exceeded", CANNOT_EDIT)).toEqual({
+        message: OVER_MEMORY,
+        note: ASK,
+        shortMessage: "Hit the memory limit.",
+        shortNote: "Ask someone to edit it.",
+      });
+    });
+
     /** @scenario "A widget with no audience gets the built-in limit words" */
-    it("gives a built-in card and a card with no audience the same words", () => {
-      const expected = { message: `${OVER_MEMORY} ${READER_STEP}` };
+    it("gives a built-in card and a card with no audience the same words, with no time range", () => {
+      const expected = { message: OVER_MEMORY };
       expect(words("query_memory_exceeded", BUILT_IN)).toEqual(expected);
       expect(words("query_memory_exceeded", undefined)).toEqual(expected);
     });

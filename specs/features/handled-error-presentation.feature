@@ -189,7 +189,9 @@ Feature: Handled errors — what the customer actually reads
   Scenario: A search that ran out of memory is told to read less, not to narrow the time range
     Given the registry entry for "query_memory_exceeded"
     When its description and tips are read
-    Then they name leaving out wide columns, aggregating, and trace_metrics for traces
+    Then the description and the first tip name trace_metrics instead of traces
+    And the first tip also names evaluation_metrics instead of evaluations
+    And the column, filter and aggregate tips are scoped to spans and logs
     And none of them tell the reader to narrow the time range
 
   # One code, lwql_unavailable, has causes that pass and causes that last. The

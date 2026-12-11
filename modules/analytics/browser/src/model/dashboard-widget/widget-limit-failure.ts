@@ -45,18 +45,22 @@ const SHORT_MESSAGE: Readonly<Record<string, string>> = {
   query_scan_limit_exceeded: "Read too much data.",
 };
 
-// A reader who cannot change the query can still pick the board's period.
-const READER_STEP = "Pick a shorter time range.";
+// A reader who cannot change the query can still pick the board's period, except on memory: an
+// unfloored latest-in-order view reads the project's whole history whatever the period
+// (analytics ADR-006).
+const READER_STEP: Readonly<Record<string, string>> = {
+  query_timeout: "Pick a shorter time range.",
+  query_scan_limit_exceeded: "Pick a shorter time range.",
+};
 
 const EDITOR_STEP: Readonly<Record<string, string>> = {
   query_timeout: "Pick a shorter time range or add a filter.",
-  query_memory_exceeded:
-    "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
+  query_memory_exceeded: "Query trace_metrics instead of traces. It uses less memory.",
   query_scan_limit_exceeded: "Pick a shorter time range or add a filter.",
 };
 
-const limitMessage = (code: string, step: string) =>
-  `${NOTHING_BROKEN} ${REASON[code] as string} ${step}`;
+const limitMessage = (code: string, step: string | undefined) =>
+  [NOTHING_BROKEN, REASON[code] as string, step].filter(Boolean).join(" ");
 
 /** Whether `code` is one of the resource limits that have their own words. */
 export function isWidgetLimitFailure(code: string): boolean {
@@ -76,14 +80,14 @@ export function widgetLimitWords({
 }): WidgetLimitWords | null {
   if (!isWidgetLimitFailure(code)) return null;
   if (!audience || audience.kind === "built_in") {
-    return { message: limitMessage(code, READER_STEP) };
+    return { message: limitMessage(code, READER_STEP[code]) };
   }
   const shortMessage = SHORT_MESSAGE[code] as string;
   const canEdit = audience.onEditWithLangy !== undefined || audience.onEditCode !== undefined;
   return canEdit
     ? { message: limitMessage(code, EDITOR_STEP[code] as string), shortMessage }
     : {
-        message: limitMessage(code, READER_STEP),
+        message: limitMessage(code, READER_STEP[code]),
         note: "Ask someone who can edit this dashboard to change the query.",
         shortMessage,
         shortNote: "Ask someone to edit it.",
