@@ -164,6 +164,7 @@ func (o *Orchestrator) monitorLoop(ctx context.Context) {
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()
 	cycles := 0
+	stackLogCap := o.stackLogCap()
 	for {
 		select {
 		case <-ctx.Done():
@@ -221,7 +222,7 @@ func (o *Orchestrator) monitorLoop(ctx context.Context) {
 			o.refreshObservability(ctx)
 			o.reapClickHouse()
 			o.capClickHouseLogs()
-			o.capStackLogs(domain.StackLogMaxBytes)
+			o.capStackLogs(stackLogCap)
 			o.stopColimaIfIdle(ctx)
 		}
 	}

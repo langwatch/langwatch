@@ -170,6 +170,9 @@ var envHelpText = `Environment variables.
                                  resolving the shared queue's capacity.
     HAVEN_SLOT_HELD=1            Set by "haven machine run" inside the command it spawns:
                                  this run is already admitted, do not admit again.
+    HAVEN_STACK_LOG_MAX_BYTES=N  Rotate a stack's combined log past N bytes (default
+                                 2147483648 = 2 GB); for testing rotation. Read
+                                 when the daemon starts; invalid falls back.
     HAVEN_IDLE_TTL=4h            Reap a stack whose heartbeat is older than this.
     HAVEN_DB_TTL=96h             Background-prune databases whose worktree has not
                                  been up for this long (default 4 days; 0 disables).

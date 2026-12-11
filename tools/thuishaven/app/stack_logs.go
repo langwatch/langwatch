@@ -5,11 +5,33 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strconv"
 
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/tools/thuishaven/domain"
 )
+
+// stackLogMaxBytesEnv overrides the stack-log cap so a test can reach rotation
+// without writing 2 GB.
+const stackLogMaxBytesEnv = "HAVEN_STACK_LOG_MAX_BYTES"
+
+// stackLogCap resolves the cap once, when the daemon starts: a positive integer
+// byte count from the environment, else the 2 GB default. An invalid value
+// warns once and falls back; unset or empty falls back silently.
+func (o *Orchestrator) stackLogCap() int64 {
+	raw := os.Getenv(stackLogMaxBytesEnv)
+	if raw == "" {
+		return domain.StackLogMaxBytes
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n <= 0 {
+		o.log.Warn("ignoring invalid "+stackLogMaxBytesEnv+", using the default",
+			zap.String("value", raw), zap.Int64("default", domain.StackLogMaxBytes))
+		return domain.StackLogMaxBytes
+	}
+	return n
+}
 
 // capStackLogs rotates every registered stack's combined log once it outgrows
 // maxBytes, recording each rotation like any other reclamation.

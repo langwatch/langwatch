@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.uber.org/zap/zapcore"
+
 	"github.com/langwatch/langwatch/tools/thuishaven/domain"
 )
 
@@ -114,4 +116,46 @@ func TestStackLogIsRotatedAtItsCap(t *testing.T) {
 			t.Fatalf("recorded reaps = %+v, want one stack log rotation for demo", events)
 		}
 	})
+}
+
+// @scenario "The stack-log cap can be lowered by environment for testing"
+func TestStackLogCapFromEnv(t *testing.T) {
+	t.Run("given the variable is unset, then the cap is 2 GB", func(t *testing.T) {
+		t.Setenv("HAVEN_STACK_LOG_MAX_BYTES", "")
+		o, logs := logCapOrch(nil, false)
+		if got := o.stackLogCap(); got != 2<<30 {
+			t.Errorf("cap = %d, want 2 GB", got)
+		}
+		if logs.Len() != 0 {
+			t.Errorf("unset logged %d lines, want none", logs.Len())
+		}
+	})
+	t.Run("given 52428800, then the cap is 50 MB and the tick rotates a log past it", func(t *testing.T) {
+		t.Setenv("HAVEN_STACK_LOG_MAX_BYTES", "52428800")
+		o, _ := logCapOrch(nil, false)
+		got := o.stackLogCap()
+		if got != 50<<20 {
+			t.Fatalf("cap = %d, want 50 MB", got)
+		}
+		worktree := t.TempDir()
+		_, path := domain.StackLogPaths(worktree, "demo")
+		writeLog(t, path, strings.Repeat("z", int(got)+1))
+		o.store = &fakeStore{stacks: []domain.Stack{{Slug: "demo", WorktreeDir: worktree}}}
+		o.capStackLogs(got)
+		if readLog(t, path) != "" {
+			t.Error("log past the 50 MB cap was not rotated")
+		}
+	})
+	for _, bad := range []string{"abc", "0", "-5", "50M"} {
+		t.Run("given invalid "+bad+", then the cap is 2 GB and one warning is logged", func(t *testing.T) {
+			t.Setenv("HAVEN_STACK_LOG_MAX_BYTES", bad)
+			o, logs := logCapOrch(nil, false)
+			if got := o.stackLogCap(); got != 2<<30 {
+				t.Errorf("cap = %d, want 2 GB", got)
+			}
+			if logs.FilterLevelExact(zapcore.WarnLevel).Len() != 1 {
+				t.Errorf("warnings = %d, want 1", logs.Len())
+			}
+		})
+	}
 }
