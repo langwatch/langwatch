@@ -65,11 +65,23 @@ const listRef = vi.hoisted(() => ({ items: [] as LangyConversationListItemDto[] 
 
 /** The `langy.teamAccess` read as a tiny store, so a test can let the answer arrive mid-render. */
 const teamAccess = vi.hoisted(() => {
-  const UNANSWERED = { data: undefined, isSuccess: false, isError: false };
-  const NO_TEAM = { data: { canTeam: false, members: [] }, isSuccess: true, isError: false };
-  const FAILED = { data: undefined, isSuccess: false, isError: true };
+  type Read = {
+    data:
+      | { canTeam: boolean; members: { userId: string; name: string; image: null }[] }
+      | undefined;
+    isSuccess: boolean;
+    isError: boolean;
+  };
+  const UNANSWERED: Read = { data: undefined, isSuccess: false, isError: false };
+  const NO_TEAM: Read = { data: { canTeam: false, members: [] }, isSuccess: true, isError: false };
+  const TEAM: Read = {
+    data: { canTeam: true, members: [{ userId: "user-1", name: "Ana Lima", image: null }] },
+    isSuccess: true,
+    isError: false,
+  };
+  const FAILED: Read = { data: undefined, isSuccess: false, isError: true };
   const listeners = new Set<() => void>();
-  let query: typeof UNANSWERED | typeof NO_TEAM = NO_TEAM;
+  let query: Read = NO_TEAM;
   const set = (next: typeof query) => {
     query = next;
     listeners.forEach((listener) => listener());
@@ -84,6 +96,7 @@ const teamAccess = vi.hoisted(() => {
     },
     unanswered: () => set(UNANSWERED),
     answerNoTeam: () => set(NO_TEAM),
+    answerTeam: () => set(TEAM),
     fail: () => set(FAILED),
   };
 });
@@ -448,25 +461,39 @@ describe("given a team member whose team read fails", () => {
     ];
   });
 
-  it("settles on a new chat with no Team marker, not on the team conversation", async () => {
+  // A failure is not an answer: the opening rule stays armed for a later read that succeeds.
+  it("stays on a new chat with no Team marker, not on the team conversation", async () => {
     renderPanel({ host: new TeamMemberHost() });
 
-    await openingSettled();
+    await newChatButton();
 
     expect(useLangyStore.getState().activeConversationId).toBeNull();
     expect(teamMarker()).toBeNull();
+    expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
   });
 
   it("offers a plain New chat whose first send asks for a private conversation", async () => {
     const user = userEvent.setup();
     renderPanel({ host: new TeamMemberHost() });
-    await openingSettled();
 
     expect(await newChatButton()).not.toHaveAttribute("aria-haspopup");
     await user.click(await newChatButton());
     expect(screen.queryByRole("menuitem")).toBeNull();
     await sendFirstMessage();
     expect(createInput()).toMatchObject({ visibility: "private" });
+  });
+
+  /** @scenario A failed team access read leaves the opening to the next try */
+  it("keeps the chat they started when a later read finds team on offer", async () => {
+    const user = userEvent.setup();
+    renderPanel({ host: new TeamMemberHost() });
+    await user.click(await newChatButton());
+    expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false);
+
+    await act(async () => teamAccess.answerTeam());
+
+    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
+    expect(useLangyStore.getState().activeConversationId).toBeNull();
   });
 
   it("lists Recent chats under date headings with no Team or Private group", async () => {

@@ -95,8 +95,10 @@ Feature: Team and private Langy conversations
     @integration
     Scenario: A failed team access read leaves the opening to the next try
       Given Langy could not learn whether team is on offer in the project
+      And the panel shows a plain new chat with no Team marker
       When a later try learns that it is
       Then the panel shows the project's most recent team conversation
+      But a chat the team member already started or picked stays open
 
     @integration
     Scenario: Langy waits for this project's conversation list before choosing
