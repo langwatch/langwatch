@@ -36,7 +36,7 @@ import { Prisma } from "@langwatch/prisma-client/generated";
 import type { ProjectIdentity } from "@langwatch/project-contract";
 import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
 
-import type { VirtualKeyOwnership } from "../../rules/gateway-personal-key.rules.ts";
+import { scopeNamesKey, type VirtualKeyOwnership } from "../../rules/gateway-personal-key.rules.ts";
 import { keysetAfter } from "../../rules/gateway-wire-pagination.rules.ts";
 import type {
   BudgetBucketBoundary,
@@ -739,7 +739,7 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
             RECENT_LEDGER_READ_LIMIT,
           )
         : [];
-    const scopeKeyId = budget.scopeType === "VIRTUAL_KEY" ? [budget.scopeId] : [];
+    const scopeKeyId = scopeNamesKey(budget) ? [budget.scopeId] : [];
     const vkIds = Array.from(new Set([...events.map((e) => e.virtualKeyId), ...scopeKeyId]));
     const vks = vkIds.length
       ? await this.prisma.virtualKey.findMany({
@@ -798,10 +798,9 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
   }): Promise<BudgetScopeOwnership> {
     const budget = await this.tryGetStored(id, organizationId);
     if (!budget) throw new GatewayBudgetNotFoundError();
-    const scopeKeyOwner =
-      budget.scopeType === "VIRTUAL_KEY"
-        ? await this.findScopeKeyOwnership({ virtualKeyId: budget.scopeId, organizationId })
-        : null;
+    const scopeKeyOwner = scopeNamesKey(budget)
+      ? await this.findScopeKeyOwnership({ virtualKeyId: budget.scopeId, organizationId })
+      : null;
     return { scopeType: budget.scopeType, scopeId: budget.scopeId, scopeKeyOwner };
   }
 
@@ -889,12 +888,6 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
     input: CreateBudgetInput,
   ): Promise<void> {
     if (input.scope.kind === "ATTRIBUTED_USER") {
-      // Per-end-user buckets are unbounded-cardinality and only exist on
-      // the ClickHouse spend path; same refusal as GROUP, for the same
-      // reason: a template that cannot mean what it says must not exist.
-      if (!this.chRepo) {
-        throw new GatewayGroupBudgetUnsupportedError();
-      }
       const vkAnchor = input.scope.anchorVirtualKeyId;
       const projectAnchor = input.scope.anchorProjectId;
       const anchorCount = Number(Boolean(vkAnchor)) + Number(Boolean(projectAnchor));
@@ -914,6 +907,12 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
         if (!vk) {
           throw new GatewayScopeOrgMismatchError("virtual key");
         }
+      }
+      // Per-end-user buckets are unbounded-cardinality and only exist on the ClickHouse spend
+      // path, so refuse as GROUP does. Checked after the anchor, so an absent anchor key and
+      // another member's personal key (refused before this) answer alike.
+      if (!this.chRepo) {
+        throw new GatewayGroupBudgetUnsupportedError();
       }
     }
   }

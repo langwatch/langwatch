@@ -27,7 +27,7 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectIdentity } from "@langwatch/project-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 
-import type { VirtualKeyOwnership } from "../../rules/gateway-personal-key.rules.ts";
+import { scopeNamesKey, type VirtualKeyOwnership } from "../../rules/gateway-personal-key.rules.ts";
 import type { GatewayAuditAction, GatewayAuditRepository } from "../gateway-audit.repository.ts";
 import type {
   BudgetBucketBoundary,
@@ -323,7 +323,7 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
     return {
       scopeType: budget.scopeType,
       scopeId: budget.scopeId,
-      scopeKeyOwner: budget.scopeType === "VIRTUAL_KEY" ? this.#ownerOf(budget.scopeId) : null,
+      scopeKeyOwner: scopeNamesKey(budget) ? this.#ownerOf(budget.scopeId) : null,
     };
   }
 
@@ -370,7 +370,7 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
           keyOwner: this.#ownerOf(event.virtualKeyId),
         };
       }),
-      scopeKeyOwner: budget.scopeType === "VIRTUAL_KEY" ? this.#ownerOf(budget.scopeId) : null,
+      scopeKeyOwner: scopeNamesKey(budget) ? this.#ownerOf(budget.scopeId) : null,
       spendAvailable,
       unreachableByAnyKey: false,
     };

@@ -63,13 +63,19 @@ const passthroughIdempotency: IdempotentRunner = async ({ handler }) => {
   return { isReplayed: false, status: response.status, response };
 };
 
-function budgetOf({ ownerId }: { ownerId: string }): GatewayBudget {
+/** What the seeded budget is scoped to: a scope and its id. */
+type BudgetScope = Pick<GatewayBudget, "scopeType" | "scopeId">;
+
+/** The seeded budget's scope unless a scenario names another: one member, `usr_owner`. */
+const OWNERS_SCOPE: BudgetScope = { scopeType: "PRINCIPAL", scopeId: "usr_owner" };
+
+function budgetOf({ scopeType, scopeId }: BudgetScope): GatewayBudget {
   const now = nowInstant();
   return {
     id: BUDGET_ID,
     organizationId: ORG_ID,
-    scopeType: "PRINCIPAL",
-    scopeId: ownerId,
+    scopeType,
+    scopeId,
     name: "budget",
     description: null,
     window: "MONTH",
@@ -114,10 +120,16 @@ const KEYS = {
 /** One request to the platform routes, made with the caller's key. */
 type PlatformRequest = { method: string; path: string; body?: unknown };
 
-/** The platform routes over a budget scoped to `usr_owner` and the keys above, for one caller. */
-async function platformAs({ caller }: { caller: CallerId }) {
+/** The platform routes over the seeded budget on `scope` and the keys above, for one caller. */
+async function platformAs({
+  caller,
+  scope = OWNERS_SCOPE,
+}: {
+  caller: CallerId;
+  scope?: BudgetScope;
+}) {
   const store = MemoryGatewayStore.create();
-  store.budgets.set(BUDGET_ID, budgetOf({ ownerId: "usr_owner" }));
+  store.budgets.set(BUDGET_ID, budgetOf(scope));
   const { repositories } = new MemoryGatewayRepositories(store);
   for (const [id, owner] of Object.entries(KEYS)) {
     await repositories.virtualKeys.create({
@@ -198,8 +210,8 @@ async function platformAs({ caller }: { caller: CallerId }) {
 }
 
 /** Reads, or writes with `write`, the budget at `/budgets/:id` as one caller. */
-async function callAs({ caller }: { caller: CallerId }) {
-  const send = await platformAs({ caller });
+async function callAs({ caller, scope }: { caller: CallerId; scope?: BudgetScope }) {
+  const send = await platformAs({ caller, scope });
   return ({ id = BUDGET_ID, write }: { id?: string; write?: BudgetWrite } = {}) =>
     send({
       method: write?.method ?? "GET",
@@ -266,6 +278,40 @@ describe("GET /budgets/:id, a budget scoped to one member", () => {
   });
 });
 
+describe("GET /budgets/:id, a budget capping each end user of a key", () => {
+  const onPersonalKey: BudgetScope = { scopeType: "ATTRIBUTED_USER", scopeId: "vk_personal" };
+
+  /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */
+  it("answers a key acting for the personal key's owner, or for an admin holding the permission", async () => {
+    const owner = await callAs({ caller: "ak_owner", scope: onPersonalKey });
+    const admin = await callAs({ caller: "ak_admin", scope: onPersonalKey });
+
+    expect((await owner()).status).toBe(200);
+    expect((await admin()).status).toBe(200);
+  });
+
+  /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */
+  it("answers a viewer's key on a personal key's end users exactly as for a budget that does not exist", async () => {
+    const read = await callAs({ caller: "ak_viewer", scope: onPersonalKey });
+
+    const refused = await read();
+
+    expect(refused.status).toBe(404);
+    expect(refused).toEqual(await read({ id: "bdg_unknown" }));
+    expect(JSON.stringify(refused.body)).not.toMatch(/spent|end_users/);
+  });
+
+  /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */
+  it("answers a viewer's key on a shared key's end users", async () => {
+    const read = await callAs({
+      caller: "ak_viewer",
+      scope: { scopeType: "ATTRIBUTED_USER", scopeId: "vk_shared" },
+    });
+
+    expect((await read()).status).toBe(200);
+  });
+});
+
 describe("PATCH, DELETE and reset on /budgets/:id, a budget scoped to one member", () => {
   for (const [label, write] of Object.entries(WRITES)) {
     /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */
@@ -283,6 +329,7 @@ describe("PATCH, DELETE and reset on /budgets/:id, a budget scoped to one member
 describe("POST /budgets, on one member or on a personal key", () => {
   const member = (id: string) => ({ kind: "principal", principal_user_id: id });
   const key = (id: string) => ({ kind: "virtual_key", virtual_key_id: id });
+  const endUsersOf = (id: string) => ({ kind: "attributed_user", anchor_virtual_key_id: id });
 
   /** @scenario "A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys" */
   it("creates a member's budget for a key acting for that member", async () => {
@@ -320,6 +367,29 @@ describe("POST /budgets, on one member or on a personal key", () => {
     expect(refused).toMatchObject({ status: 404, body: { code: "virtual_key_not_found" } });
     expect(refused).toEqual(absent);
     expect(own.status).toBe(201);
+  });
+
+  /** @scenario "A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys" */
+  it("refuses a viewer's key a budget capping each end user of another member's personal key, as for an unknown key", async () => {
+    const refused = await createAs({ caller: "ak_viewer", scope: endUsersOf("vk_personal") });
+    const absent = await createAs({ caller: "ak_admin", scope: endUsersOf("vk_unknown") });
+    const own = await createAs({ caller: "ak_owner", scope: endUsersOf("vk_personal") });
+    const granted = await createAs({
+      caller: "ak_service_granted",
+      scope: endUsersOf("vk_personal"),
+    });
+
+    expect(refused).toMatchObject({ status: 400, body: { code: "gateway_scope_org_mismatch" } });
+    expect(refused).toEqual(absent);
+    expect(own.status).toBe(201);
+    expect(granted.status).toBe(201);
+  });
+
+  /** @scenario "A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys" */
+  it("creates a budget capping each end user of a shared key for a viewer's key", async () => {
+    const created = await createAs({ caller: "ak_viewer", scope: endUsersOf("vk_shared") });
+
+    expect(created.status).toBe(201);
   });
 
   /** @scenario "A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys" */

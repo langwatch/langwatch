@@ -30,3 +30,11 @@ export function isMarkedPersonal({
 export function hangsOnItsCreator(owner: VirtualKeyOwnership): boolean {
   return !isMarkedPersonal(owner) && !owner.createdById.startsWith(MACHINE_CREATOR_PREFIX);
 }
+
+/**
+ * Whether a budget's scope id may name a key: the key's own budget, or one capping each end user
+ * anchored on it (a project anchor names no key, so it reads as none).
+ */
+export function scopeNamesKey({ scopeType }: { scopeType: string }): boolean {
+  return scopeType === "VIRTUAL_KEY" || scopeType === "ATTRIBUTED_USER";
+}

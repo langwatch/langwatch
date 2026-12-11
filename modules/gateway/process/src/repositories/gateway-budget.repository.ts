@@ -29,7 +29,7 @@ export type BudgetCheckInput = GatewayBudgetCheckInput;
 export type BudgetCheckResult = GatewayBudgetCheckResult;
 /**
  * The detail as read, before the caller's view is applied: each ledger row says whose key it ran
- * on (null for a key gone), and a VIRTUAL_KEY budget says whose key it is scoped to.
+ * on (null for a key gone), and a key's budget or an end-user cap says whose key its scope names.
  */
 export type BudgetDetail = Omit<GatewayBudgetDetail, "recentLedger"> & {
   recentLedger: (GatewayBudgetDetail["recentLedger"][number] & {
@@ -37,7 +37,7 @@ export type BudgetDetail = Omit<GatewayBudgetDetail, "recentLedger"> & {
   })[];
   scopeKeyOwner: VirtualKeyOwnership | null;
 };
-/** What decides whether a budget is one person's: its scope, and for a key's budget, whose key. */
+/** What decides whether a budget is one person's: its scope, and whose key its scope id names. */
 export type BudgetScopeOwnership = {
   scopeType: GatewayBudgetScopeType;
   scopeId: string;
@@ -168,7 +168,7 @@ export abstract class GatewayBudgetRepository {
     id: string;
     organizationId: string;
   }): Promise<BudgetScopeOwnership>;
-  /** Whose key a VIRTUAL_KEY budget would be scoped to; null when the organization lacks it. */
+  /** Whose key a budget's scope would name; null when the organization lacks it. */
   abstract findScopeKeyOwnership(input: {
     virtualKeyId: string;
     organizationId: string;

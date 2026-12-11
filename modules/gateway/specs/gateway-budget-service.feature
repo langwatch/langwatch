@@ -84,22 +84,22 @@ Feature: Gateway budget decision service
 
   @integration
   Scenario: A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys
-    Given a budget scoped to one member, and a budget scoped to that member's personal key
+    Given a budget scoped to one member, a budget scoped to that member's personal key, and a budget capping each end user of that personal key
     When the member, an organization admin and a viewer each open, edit, reset or archive it
     Then the member and the admin reach it
     And the viewer is answered exactly as for a budget that does not exist
     And over the REST API, a key acting for the member or holding that permission at the organization reads it
     And any other key is answered exactly as for a budget that does not exist
-    And a budget scoped to a shared key, or capping each end user of a key, opens for the viewer
+    And a budget scoped to a shared key, or capping each end user of a shared key or of a project, opens for the viewer
 
   @integration
   Scenario: A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys
     Given a member, that member's personal key, and a shared key
-    When the member, an organization admin and another member each create a budget scoped to the member or to the personal key
+    When the member, an organization admin and another member each create a budget scoped to the member or to the personal key, or capping each end user of the personal key
     Then the member and the admin create it
-    And the other member is refused exactly as for a target that does not exist: the key as virtual_key_not_found, the member as gateway_scope_org_mismatch
+    And the other member is refused exactly as for a target that does not exist: the key as virtual_key_not_found, the member and the end-user cap's anchor key as gateway_scope_org_mismatch
     And over the REST API, a key acting for the member or holding that permission at the organization creates it, and any other key is refused the same way
-    And a budget scoped to the shared key is created for anyone allowed to create budgets
+    And a budget scoped to the shared key, or capping each of its end users, is created for anyone allowed to create budgets
 
   @unit
   Scenario: The ledger rows of a key with no owner whose creator's account is gone count as personal on a budget's detail

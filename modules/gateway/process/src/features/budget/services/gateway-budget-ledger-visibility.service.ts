@@ -21,6 +21,7 @@ import type {
 import {
   hangsOnItsCreator,
   isMarkedPersonal,
+  scopeNamesKey,
   type VirtualKeyOwnership,
 } from "../../../rules/gateway-personal-key.rules.ts";
 import type { GatewayScopePermissions } from "../../virtual-key/services/virtual-key-authorization.service.ts";
@@ -31,8 +32,14 @@ type ShownRow = GatewayBudgetDetail["recentLedger"][number];
 /** How many recent ledger rows the detail screen lists. */
 const RECENT_LEDGER_SHOWN = 20;
 
-/** The only scopes a budget can be one person's through. */
-const PERSONAL_SCOPE_TYPES = new Set(["PRINCIPAL", "VIRTUAL_KEY"]);
+/** The only scopes a budget can be one person's through; an end-user cap through its anchor key. */
+const PERSONAL_SCOPE_TYPES = new Set(["PRINCIPAL", "VIRTUAL_KEY", "ATTRIBUTED_USER"]);
+
+/** A scope a budget may be created on, before whose key it names is read. */
+type PersonalTarget = Omit<BudgetScopeOwnership, "scopeKeyOwner">;
+
+/** Whether a new budget's scope could be one person's; a shared one needs no further check. */
+type ScopeToCreate = { kind: "personal"; target: PersonalTarget } | { kind: "shared" };
 
 type Dependencies = Readonly<{
   permissions: Pick<GatewayScopePermissions, "sessionHolds" | "apiKeyHolds">;
@@ -48,9 +55,9 @@ export class GatewayBudgetLedgerVisibilityService {
   private constructor(private readonly dependencies: Dependencies) {}
 
   /**
-   * A budget scoped to one member, or to a key marked personal, opens only for that person and
-   * holders of `virtualKeys:viewOtherPersonal` at the organization; anyone else is told it does not
-   * exist. An unmarked key's budget stays shared even once its creator's account is gone.
+   * A budget scoped to one member, or to or capping each end user of a key marked personal, opens
+   * only for that person and holders of `virtualKeys:viewOtherPersonal` at the organization; anyone
+   * else is told it does not exist. An unmarked key's budget stays shared once its creator is gone.
    */
   async assertOpens({
     id,
@@ -69,8 +76,8 @@ export class GatewayBudgetLedgerVisibilityService {
 
   /**
    * A budget is created only on a scope {@link assertOpens} would open for its creator afterwards.
-   * Another person's scope is refused as an absent target is: a key as not found, a member as
-   * outside the organization, so neither answer confirms the person or the key.
+   * Another person's scope is refused as an absent target is: a key as not found, a member or an
+   * end-user cap's anchor key as outside the organization, so no answer confirms the person or key.
    */
   async assertScopeOpens({
     scope,
@@ -81,23 +88,18 @@ export class GatewayBudgetLedgerVisibilityService {
     organizationId: string;
     reader: GatewayBudgetReader;
   }): Promise<void> {
-    if (scope.kind !== "PRINCIPAL" && scope.kind !== "VIRTUAL_KEY") return;
+    const toCreate = scopeToCreate({ scope });
+    if (toCreate.kind === "shared") return;
+    const { target } = toCreate;
     if (await this.seesOthers({ organizationId, reader })) return;
-    const ownership: BudgetScopeOwnership =
-      scope.kind === "PRINCIPAL"
-        ? { scopeType: "PRINCIPAL", scopeId: scope.principalUserId, scopeKeyOwner: null }
-        : {
-            scopeType: "VIRTUAL_KEY",
-            scopeId: scope.virtualKeyId,
-            scopeKeyOwner: await this.dependencies.budgets.findScopeKeyOwnership({
-              virtualKeyId: scope.virtualKeyId,
-              organizationId,
-            }),
-          };
-    if (opensFor({ scope: ownership, reader })) return;
-    throw scope.kind === "PRINCIPAL"
-      ? new GatewayScopeOrgMismatchError("user")
-      : new VirtualKeyNotFoundError();
+    const scopeKeyOwner = scopeNamesKey(target)
+      ? await this.dependencies.budgets.findScopeKeyOwnership({
+          virtualKeyId: target.scopeId,
+          organizationId,
+        })
+      : null;
+    if (opensFor({ scope: { ...target, scopeKeyOwner }, reader })) return;
+    throw absentTargetRefusal(target);
   }
 
   /**
@@ -237,18 +239,53 @@ type BudgetOwnership =
   | { kind: "ownerUnnamed" };
 
 /**
- * A key's budget is personal only on the key's own columns, or when the key is unreadable (fails
- * closed); an unmarked key stays shared once its creator's account is gone.
+ * A key's budget, or an end-user cap on a key, is personal only on the key's own columns. An
+ * unreadable key fails closed for its own budget; an end-user cap naming no key is on a project.
+ * An unmarked key stays shared once its creator's account is gone.
  */
 function budgetOwnership({ scope }: { scope: BudgetScopeOwnership }): BudgetOwnership {
   if (scope.scopeType === "PRINCIPAL") return { kind: "owned", userId: scope.scopeId };
+  if (!scopeNamesKey(scope)) return { kind: "shared" };
   const owner = scope.scopeKeyOwner;
-  if (scope.scopeType !== "VIRTUAL_KEY" || (owner !== null && !isMarkedPersonal(owner))) {
-    return { kind: "shared" };
+  if (owner === null) {
+    return scope.scopeType === "VIRTUAL_KEY" ? { kind: "ownerUnnamed" } : { kind: "shared" };
   }
-  return owner?.principalUserId
+  if (!isMarkedPersonal(owner)) return { kind: "shared" };
+  return owner.principalUserId
     ? { kind: "owned", userId: owner.principalUserId }
     : { kind: "ownerUnnamed" };
+}
+
+/**
+ * The member or key a new budget on `scope` could be one person's through. An end-user cap counts
+ * only on a key anchor alone: with both anchors the repository refuses it for everyone alike.
+ */
+function scopeToCreate({ scope }: { scope: GatewayBudgetScope }): ScopeToCreate {
+  const personal = (target: PersonalTarget): ScopeToCreate => ({ kind: "personal", target });
+  switch (scope.kind) {
+    case "PRINCIPAL":
+      return personal({ scopeType: "PRINCIPAL", scopeId: scope.principalUserId });
+    case "VIRTUAL_KEY":
+      return personal({ scopeType: "VIRTUAL_KEY", scopeId: scope.virtualKeyId });
+    case "ATTRIBUTED_USER":
+      return scope.anchorVirtualKeyId && !scope.anchorProjectId
+        ? personal({ scopeType: "ATTRIBUTED_USER", scopeId: scope.anchorVirtualKeyId })
+        : { kind: "shared" };
+    default:
+      return { kind: "shared" };
+  }
+}
+
+/** The answer the repository gives when the target is absent, so a refusal confirms nothing. */
+function absentTargetRefusal({ scopeType }: PersonalTarget): Error {
+  switch (scopeType) {
+    case "PRINCIPAL":
+      return new GatewayScopeOrgMismatchError("user");
+    case "VIRTUAL_KEY":
+      return new VirtualKeyNotFoundError();
+    default:
+      return new GatewayScopeOrgMismatchError("virtual key");
+  }
 }
 
 type ScopeReading = {

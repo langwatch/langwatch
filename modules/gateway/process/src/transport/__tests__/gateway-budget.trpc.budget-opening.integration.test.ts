@@ -18,6 +18,10 @@ describe("gatewayBudgets get, update, archive and reset, a budget scoped to one 
   const personalBudgets = [
     ["one member", budgetScopedTo({ scopeType: "PRINCIPAL", scopeId: "usr_owner" })],
     ["a personal key", budgetScopedTo({ scopeType: "VIRTUAL_KEY", scopeId: "vk_personal" })],
+    [
+      "each end user of a personal key",
+      budgetScopedTo({ scopeType: "ATTRIBUTED_USER", scopeId: "vk_personal" }),
+    ],
   ] as const;
 
   for (const [label, budget] of personalBudgets) {
@@ -103,6 +107,16 @@ describe("gatewayBudgets get, update, archive and reset, a budget scoped to one 
     /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */
     it("opens for a viewer, since a key's end users are not members", async () => {
       const budget = budgetScopedTo({ scopeType: "ATTRIBUTED_USER", scopeId: "vk_shared" });
+      const opened = await (await gatewayFor({ caller: "usr_viewer", budget })).open();
+
+      expect(opened.id).toBe(BUDGET_ID);
+    });
+  });
+
+  describe("given a budget capping each end user of a project", () => {
+    /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */
+    it("opens for a viewer, since a project anchor names no key", async () => {
+      const budget = budgetScopedTo({ scopeType: "ATTRIBUTED_USER", scopeId: "project_1" });
       const opened = await (await gatewayFor({ caller: "usr_viewer", budget })).open();
 
       expect(opened.id).toBe(BUDGET_ID);

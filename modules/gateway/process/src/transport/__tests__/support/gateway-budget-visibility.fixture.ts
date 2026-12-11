@@ -10,8 +10,8 @@ import {
 import { type AuthzApi, permissionsConferred } from "@langwatch/authz-contract";
 import type {
   GatewayBudget,
+  GatewayBudgetApiCreateInput,
   GatewayBudgetDebitRow,
-  GatewayBudgetScope,
 } from "@langwatch/gateway-contract";
 import { MemberNotFoundError, type OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -57,8 +57,14 @@ const KEYS = {
 } as const;
 export type KeyId = keyof typeof KEYS | "vk_deleted";
 
-/** A scope a budget can be one person's through: a member, or a key. */
-export type PersonalScope = Extract<GatewayBudgetScope, { kind: "PRINCIPAL" | "VIRTUAL_KEY" }>;
+/**
+ * A scope tRPC creates a budget on that can be one person's: a member, or a key. tRPC creates no
+ * end-user cap; that is REST only (gateway-platform.rest.personal-budget.integration.test.ts).
+ */
+export type PersonalScope = Extract<
+  GatewayBudgetApiCreateInput["scope"],
+  { kind: "PRINCIPAL" | "VIRTUAL_KEY" }
+>;
 
 export function budgetScopedTo(scope: Pick<GatewayBudget, "scopeType" | "scopeId">): GatewayBudget {
   const now = nowInstant();
