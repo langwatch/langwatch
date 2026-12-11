@@ -49,6 +49,20 @@ describe("given a results view", () => {
         summaryOf({ view: { sort: { type: "score", evaluatorId: "e1", direction: "asc" } } }),
       ).toBe("Sorted by Exact match");
       expect(summaryOf({ view: { status: "failed" } })).toBe("Failed · 2 of 10");
+      expect(
+        summaryOf({
+          view: { targetId: "t", sort: { type: "failures-first" } },
+          targetName: "Claude prompt",
+        }),
+      ).toBe("Claude prompt · all 10 · failures first");
+      expect(
+        summaryOf({
+          view: {
+            status: "failed",
+            sort: { type: "score", evaluatorId: "e1", direction: "asc" },
+          },
+        }),
+      ).toBe("Failed · 2 of 10 · sorted by Exact match");
     });
   });
 });

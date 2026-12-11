@@ -246,19 +246,39 @@ describe("given workbench run results", () => {
 
   describe("when the chosen target or evaluator was removed", () => {
     /** @scenario "A filter on a removed target or evaluator falls back to all rows" */
-    it("falls back to all rows with no sort", () => {
+    it("falls back to all rows when only the removed part was set", () => {
       const normalise = (view: ResultsView) => normaliseResultsView({ view, targets, evaluators });
-      expect(normalise(viewOf({ status: "failed", targetId: "gone" }))).toEqual(
-        DEFAULT_RESULTS_VIEW,
-      );
-      expect(normalise(viewOf({ status: "failed", evaluatorId: "gone" }))).toEqual(
-        DEFAULT_RESULTS_VIEW,
-      );
+      expect(normalise(viewOf({ targetId: "gone" }))).toEqual(DEFAULT_RESULTS_VIEW);
+      expect(normalise(viewOf({ evaluatorId: "gone" }))).toEqual(DEFAULT_RESULTS_VIEW);
       expect(
         normalise(viewOf({ sort: { type: "score", evaluatorId: "gone", direction: "asc" } })),
       ).toEqual(DEFAULT_RESULTS_VIEW);
       const kept = viewOf({ status: "failed", targetId: "a" });
       expect(normalise(kept)).toBe(kept);
+    });
+
+    it("keeps the valid parts of the view when one part is gone", () => {
+      const normalise = (view: ResultsView) => normaliseResultsView({ view, targets, evaluators });
+      expect(normalise(viewOf({ status: "failed", targetId: "gone" }))).toEqual(
+        viewOf({ status: "failed" }),
+      );
+      expect(
+        normalise(
+          viewOf({
+            status: "failed",
+            sort: { type: "score", evaluatorId: "gone", direction: "asc" },
+          }),
+        ),
+      ).toEqual(viewOf({ status: "failed" }));
+    });
+
+    it("drops an evaluator target's key when another target is chosen", () => {
+      const judge = target("judge", "evaluator");
+      const withEvaluatorTarget = [...targets, judge];
+      const view = viewOf({ status: "failed", targetId: "a", evaluatorId: judge.id });
+      expect(normaliseResultsView({ view, targets: withEvaluatorTarget, evaluators })).toEqual(
+        viewOf({ status: "failed", targetId: "a" }),
+      );
     });
   });
 

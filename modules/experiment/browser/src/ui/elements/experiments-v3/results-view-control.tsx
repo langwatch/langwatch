@@ -2,7 +2,7 @@ import { Menu } from "@langwatch/design-system/menu";
 import { Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { Check, ListFilter, RotateCcw, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { useEvaluatorNames } from "../../../behavior/experiments-v3/use-evaluator-name.ts";
 import {
@@ -28,15 +28,22 @@ const STATUS_LABEL: Record<ResultsStatusFilter, string> = {
 const sameSort = (a: ResultsSort, b: ResultsSort): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/** Resolves an evaluator's or an evaluator target's display name from its id. */
+/** Display names: `graderName` for evaluators and evaluator targets, `targetName` for targets. */
 const useGraderNames = ({
   evaluators,
   targets,
-}: Pick<ResultsViewApi, "evaluators" | "targets">): ((id: string) => string) => {
+}: Pick<ResultsViewApi, "evaluators" | "targets">) => {
   const evaluatorNames = useEvaluatorNames(evaluators);
   const targetNames = useTargetNames(targets);
-  return (id) =>
-    evaluatorNames.get(id) ?? targetNames[targets.findIndex((target) => target.id === id)] ?? id;
+  const targetName = useCallback(
+    (id: string) => targetNames[targets.findIndex((target) => target.id === id)] ?? id,
+    [targetNames, targets],
+  );
+  const graderName = useCallback(
+    (id: string) => evaluatorNames.get(id) ?? targetName(id),
+    [evaluatorNames, targetName],
+  );
+  return { graderName, targetName };
 };
 
 /** The ids a menu can filter or sort on: all of them, or only those graded on one target. */
@@ -79,6 +86,17 @@ const scopeLabel = ({
   return `${STATUS_LABEL[view.status]}${targetName ? ` on ${targetName}` : ""}`;
 };
 
+const sortLabel = ({
+  sort,
+  evaluatorName,
+}: {
+  sort: ResultsSort;
+  evaluatorName: (id: string) => string;
+}): string | undefined => {
+  if (sort.type === "score") return `sorted by ${evaluatorName(sort.evaluatorId)}`;
+  return sort.type === "failures-first" ? "failures first" : undefined;
+};
+
 /**
  * What the trigger reads while a view is on, e.g. "Exact match failed · 2 of 6",
  * "Failed on GPT prompt · 3 of 10" or "Sorted by LLM score".
@@ -99,7 +117,9 @@ export const resultsViewSummary = ({
     return view.sort.type === "failures-first" ? "Failures first" : "All rows";
   }
   const scope = scopeLabel({ api, evaluatorName, targetName });
-  return `${scope} · ${filtered ? `${visibleRows.length} of ${rowCount}` : `all ${rowCount}`}`;
+  const count = filtered ? `${visibleRows.length} of ${rowCount}` : `all ${rowCount}`;
+  const sorted = sortLabel({ sort: view.sort, evaluatorName });
+  return `${scope} · ${count}${sorted ? ` · ${sorted}` : ""}`;
 };
 
 function MenuLine({
@@ -153,14 +173,12 @@ function ClearViewButton({ onClear }: { onClear: () => void }) {
 }
 
 function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
-  const evaluatorName = useGraderNames(api);
-  const targetNames = useTargetNames(api.targets);
+  const { graderName: evaluatorName, targetName } = useGraderNames(api);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const { view, setView, clearView, counts, isActive, hasResults, isRunning } = api;
-  const targetIndex = api.targets.findIndex((target) => target.id === view.targetId);
-  const onTarget =
-    view.targetId === undefined ? "" : ` on ${targetNames[targetIndex] ?? view.targetId}`;
+  const chosenTargetName = view.targetId === undefined ? undefined : targetName(view.targetId);
+  const onTarget = chosenTargetName === undefined ? "" : ` on ${chosenTargetName}`;
   const rerunLabel =
     view.evaluatorId === undefined
       ? `Rerun failed${onTarget} (${counts.failed})`
@@ -190,8 +208,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   const summaryText = resultsViewSummary({
     api,
     evaluatorName,
-    targetName:
-      view.targetId === undefined ? undefined : (targetNames[targetIndex] ?? view.targetId),
+    targetName: chosenTargetName,
   });
   const withSort = (sort: ResultsSort) => setView({ ...view, sort });
   const sortLine = ({ sort, label, id }: { sort: ResultsSort; label: string; id: string }) => (
@@ -252,7 +269,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
                 <MenuLine
                   key={target.id}
                   value={`target-${target.id}`}
-                  label={evaluatorName(target.id)}
+                  label={targetName(target.id)}
                   testId={`results-view-target-${target.id}`}
                   checked={view.targetId === target.id}
                   onSelect={() => setView({ ...view, targetId: target.id })}
@@ -339,9 +356,12 @@ export function TargetResultsMenuItems({ targetId }: { targetId: string }) {
 }
 
 function TargetResultsItems({ api, targetId }: { api: ResultsViewApi; targetId: string }) {
-  const nameOf = useGraderNames(api);
+  const { graderName: nameOf } = useGraderNames(api);
   const failed = api.failedByTarget[targetId] ?? 0;
-  const graders = gradersFor({ api, targetId }).filter((id) => api.scoredEvaluatorIds.has(id));
+  const isGradable = gradableTargets({ targets: api.targets }).some((t) => t.id === targetId);
+  const graders = isGradable
+    ? gradersFor({ api, targetId }).filter((id) => api.scoredEvaluatorIds.has(id))
+    : [];
   if (failed === 0 && graders.length === 0) return null;
   return (
     <>

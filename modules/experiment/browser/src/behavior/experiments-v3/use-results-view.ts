@@ -134,6 +134,21 @@ const useMenuSummary = ({
   return { summary, setMenuOpen };
 };
 
+const viewForDataset = ({
+  stored,
+  activeDatasetId,
+  targets,
+  evaluators,
+}: {
+  stored: { datasetId: string; view: ResultsView };
+  activeDatasetId: string;
+  targets: TargetConfig[];
+  evaluators: EvaluatorConfig[];
+}): ResultsView => {
+  if (stored.datasetId !== activeDatasetId) return DEFAULT_RESULTS_VIEW;
+  return normaliseResultsView({ view: stored.view, targets, evaluators });
+};
+
 export const useResultsView = ({
   targets,
   evaluators,
@@ -159,10 +174,7 @@ export const useResultsView = ({
     setStored({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
   }
   const view = useMemo(
-    () =>
-      stored.datasetId === activeDatasetId
-        ? normaliseResultsView({ view: stored.view, targets, evaluators })
-        : DEFAULT_RESULTS_VIEW,
+    () => viewForDataset({ stored, activeDatasetId, targets, evaluators }),
     [stored, activeDatasetId, targets, evaluators],
   );
   const setView = useCallback(
@@ -182,17 +194,24 @@ export const useResultsView = ({
     results,
     freezes: isRunning && isActive,
   });
+  const allRows = useMemo(
+    () => Array.from({ length: displayRowCount }, (_, i) => i),
+    [displayRowCount],
+  );
+  // An inactive view keeps the same array across streamed results, so consumers do not re-render.
   const visibleRows = useMemo(
     () =>
-      visibleRowIndices({
-        view,
-        rowCount,
-        displayRowCount,
-        targets,
-        evaluators,
-        results: orderResults,
-      }),
-    [view, rowCount, displayRowCount, targets, evaluators, orderResults],
+      isActive
+        ? visibleRowIndices({
+            view,
+            rowCount,
+            displayRowCount,
+            targets,
+            evaluators,
+            results: orderResults,
+          })
+        : allRows,
+    [isActive, view, rowCount, displayRowCount, targets, evaluators, orderResults, allRows],
   );
 
   // Selection and the focused cell only point at shown rows: a new view or new rows prune them.

@@ -370,7 +370,11 @@ const sortedRows = ({ view, kept, verdicts, context }: SortInput): number[] => {
   });
 };
 
-/** Falls back to all rows, unsorted, when the chosen target or evaluator is gone. */
+/**
+ * Drops only the parts of the view that no longer apply: a removed target, or an evaluator or sort
+ * key the chosen target does not grade. The stored view is left alone, so it applies again if the
+ * target comes back (for example after an undo).
+ */
 export const normaliseResultsView = ({
   view,
   targets,
@@ -380,12 +384,20 @@ export const normaliseResultsView = ({
   targets: TargetConfig[];
   evaluators: EvaluatorConfig[];
 }): ResultsView => {
-  const targetGone =
-    view.targetId !== undefined &&
-    !gradableTargets({ targets }).some((t) => t.id === view.targetId);
-  const knownKeys = new Set(gradedKeys({ evaluators, targets }));
-  const evaluatorGone = view.evaluatorId !== undefined && !knownKeys.has(view.evaluatorId);
-  const sortGone = view.sort.type === "score" && !knownKeys.has(view.sort.evaluatorId);
+  const chosen = gradableTargets({ targets }).find((t) => t.id === view.targetId);
+  const targetGone = view.targetId !== undefined && chosen === undefined;
+  const known = new Set(
+    chosen
+      ? gradedKeysOfTarget({ target: chosen, evaluators })
+      : gradedKeys({ evaluators, targets }),
+  );
+  const evaluatorGone = view.evaluatorId !== undefined && !known.has(view.evaluatorId);
+  const sortGone = view.sort.type === "score" && !known.has(view.sort.evaluatorId);
   if (!targetGone && !evaluatorGone && !sortGone) return view;
-  return DEFAULT_RESULTS_VIEW;
+  return {
+    ...view,
+    targetId: targetGone ? undefined : view.targetId,
+    evaluatorId: evaluatorGone ? undefined : view.evaluatorId,
+    sort: sortGone ? DEFAULT_RESULTS_VIEW.sort : view.sort,
+  };
 };
