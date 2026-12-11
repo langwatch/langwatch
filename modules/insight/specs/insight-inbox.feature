@@ -532,8 +532,8 @@ Feature: The insights inbox
       When a member without analytics:view asks for the project's insights
       Then the request is refused before the handler runs
 
-    # Assumed in insight ADR-006, decision 4.
-    @unit @unimplemented
+    # Assumed in insight ADR-006, decision 4: waits for the product owner's sign-off.
+    @unit @unimplemented @pending-signoff
     Scenario: Seen, done and kept stay per reader on a team insight
       Given a team insight in the project
       When one member marks it seen, then done

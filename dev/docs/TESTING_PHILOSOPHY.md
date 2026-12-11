@@ -246,7 +246,7 @@ When a scenario in a legacy feature file describes behavior that has no matching
 
 ### `@pending-signoff`
 
-A scenario tagged `@pending-signoff` describes behaviour a product owner has requested, or a decision record proposes for a product owner's review, but not yet signed off, and is also tagged `@unimplemented`. Each tagged scenario carries a comment naming the decision it waits on, since one tag covers many decisions. At sign-off the tag is removed and the scenario binds like any other; if the change is rejected, the scenario is deleted. Scenarios it would replace stay in force until then.
+A scenario tagged `@pending-signoff` describes behaviour a product owner has requested, or a decision record proposes or assumes for a product owner's review, but not yet signed off, and is also tagged `@unimplemented`. Each tagged scenario carries a comment naming the decision it waits on, since one tag covers many decisions. At sign-off the tag is removed and the scenario binds like any other; if the change is rejected, the scenario is deleted. Scenarios it would replace stay in force until then.
 
 ## Use-proof
 

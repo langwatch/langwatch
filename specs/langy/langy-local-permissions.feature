@@ -476,9 +476,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When the conversation switches to a model that is not allowed to skip
       Then the next command asks again
 
-  # ADR-232 proposes removing shared chats (decision 12) and keeping folders out of team
-  # conversations (decision 14), both awaiting sign-off; the folder rule is "A team conversation
-  # connects no local folder" in specs/langy/team-conversation.feature.
+  # ADR-232 removes shared chats (decision 12, Decided, built once a second product owner confirms
+  # it) and proposes keeping folders out of team conversations (decision 14, Proposed); the folder
+  # rule is "A team conversation connects no local folder" in specs/langy/team-conversation.feature.
   Rule: A shared folder answers only to the owner of its conversation
 
     # A conversation shared with the project is readable by a teammate. The

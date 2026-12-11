@@ -10,8 +10,9 @@ Feature: Unattended Langy turns
   Rule: An unattended turn only reads
 
     # Insight ADR-004's 2026-12-11 amendment gives project schedule runs write permissions, and
-    # personal ones once ADR-232 decision 13 is signed off (rules below). ADR-232 decision 18
-    # proposes keeping every schedule run to these read-only rules instead, for owner sign-off.
+    # ADR-232 decision 13 gives personal ones their person's full permissions (rules below).
+    # ADR-232 decisions 18 and 13 propose keeping project and personal schedule runs to these
+    # read-only rules instead; both wait for the product owner's sign-off.
     @unit
     Scenario: An unattended turn's key holds view permissions only
       Given a person who may view, update and delete in a project
@@ -281,7 +282,7 @@ Feature: Unattended Langy turns
 
   # Team Langy (modules/insight/adrs/004-daily-run.md, amendment 2026-12-11). The read-only rules
   # above describe today's per-person runs. A project schedule's turn is a team turn that may
-  # write in its own scope; a later PR changes the read-only rules and their comments with it.
+  # write in its own scope; building it changes the read-only rules and their comments with it.
   Rule: A project schedule's turn is a team turn that may write in its scope
 
     @unit @unimplemented
@@ -292,8 +293,8 @@ Feature: Unattended Langy turns
       And no person owns the key
       And it reaches no other project
 
-    # Proposed in ADR-232, decision 18 (security review): narrows the owner's answer and waits for
-    # the owner's sign-off. Until then, the scenario above holds.
+    # Proposed in ADR-232, decision 18 (security review): narrows the product owner's answer and
+    # waits for the product owner's sign-off. Until then, the scenario above holds.
     @unit @unimplemented @pending-signoff
     Scenario: A project schedule's turn holds only the unattended allowlist of the team key
       Given a project schedule in an LLM Ops project
@@ -329,12 +330,19 @@ Feature: Unattended Langy turns
 
   Rule: A personal schedule's turn uses its person's full permissions
 
-    # Proposed in ADR-232, decision 13 (amends ADR-047), with its trace mitigation: waits for a
-    # product owner's sign-off.
-    @unit @unimplemented @pending-signoff
+    # Decided in ADR-232, decision 13 (product owner, 2026-12-11; amends ADR-047). Decision 13's
+    # proposed read-only limit would replace it at sign-off.
+    @unit @unimplemented
     Scenario: A personal schedule's turn uses the person's own full permissions
       Given a person's schedule in their personal project
       When its turn is started
       Then the key holds every permission the person holds at that moment, in every project they hold it in, and no more
       And its conversation is the person's own
-      And its trace is sent to the person's personal project only
+
+    # Proposed in ADR-232, decision 13 (limit: verbatim traces stay in the person's own scope):
+    # waits for the product owner's sign-off.
+    @unit @unimplemented @pending-signoff
+    Scenario: A personal schedule's turn sends its trace to the person's personal project only
+      Given a person's schedule on a board at Organization scope
+      When its turn is started
+      Then its trace is sent to the person's personal project only

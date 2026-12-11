@@ -1669,8 +1669,8 @@ Feature: The daily insights run
 
   # Team Langy (modules/insight/adrs/004-daily-run.md, amendment 2026-12-11). The rules above
   # describe today's per-person runs; these describe project schedules, which replace them on a
-  # Project board. ADR-232 decision 18 proposes keeping every schedule run to reads; it waits for
-  # the owner's sign-off, and these rules hold until then.
+  # Project board. ADR-232 decision 18 proposes keeping a project schedule's run to reads; it waits
+  # for the product owner's sign-off, and these rules hold until then.
   Rule: On a Project board, Daily insights is a project schedule that may write
 
     @unit @unimplemented
@@ -1720,13 +1720,13 @@ Feature: The daily insights run
 
   Rule: On a board above Project scope, Daily insights stays a personal schedule
 
-    # Proposed in ADR-232, decision 13 (amends ADR-047): waits for a product owner's sign-off.
-    @unit @unimplemented @pending-signoff
+    # Decided in ADR-232, decisions 13 and 15 (product owner, 2026-12-11).
+    @unit @unimplemented
     Scenario: Daily insights on a board above Project scope stays the person's own
       Given a team member and a board at Organization scope
       When they turn its daily run on
       Then the schedule is their own
-      And its run uses their own full permissions and files to their personal feed
+      And its run uses their own access and files to their personal feed
 
   # ADR-232, decision 16: a project schedule stops when its board turns Only me.
   Rule: A project schedule whose board turns Only me stops

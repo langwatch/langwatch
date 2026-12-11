@@ -48,7 +48,7 @@ The Langy agent service runs one Langy per conversation today:
    the queue that already holds messages sent while Langy is busy.
 4. **The session is saved outside the worker pod.** A restart, or another replica, resumes it
    instead of starting cold. Where it is kept, and how credentials are removed from it before it
-   is saved, is decided by the PR that builds it; until then the boot wipe stays.
+   is saved, is decided when it is built; until then the boot wipe stays.
 5. **It compacts near 350K tokens.** The pi worker config sets compaction at about 350K tokens
    of context, and the session keeps working after it. The figure comes from a product owner's own
    research and has not been measured on Langy; a scenario that checks memory across team
@@ -70,7 +70,7 @@ The Langy agent service runs one Langy per conversation today:
   slot per subagent, a new tool and protocol between workers, and a decision on how the subagent's
   session is saved.
 
-The PR that builds delegation picks one and amends this record.
+Whoever builds delegation picks one and amends this record.
 
 ## Rationale / Trade-offs
 
@@ -94,8 +94,8 @@ One session per scope also carries what any turn read into every later team turn
 holds content from the customer's own end users, so an instruction planted there and read by a
 scheduled run or a team turn stays in the scope's session, and compaction can carry it forward;
 a later team turn on the write-capable team key could act on it, and so could a scheduled run.
-[ADR-232](./232-team-langy.md) decision 18 proposes keeping scheduled runs to reads, so that none
-acts on it unwatched. Either way, what is left is bounded by the team key's write set inside its
+[ADR-232](./232-team-langy.md) decisions 18 and 13 propose keeping project and personal schedule
+runs to reads, so that none acts on it unwatched. Either way, what is left is bounded by the team key's write set inside its
 project; ADR-232, decision 18, records it.
 
 ## Consequences
@@ -115,7 +115,6 @@ project; ADR-232, decision 18, records it.
 - `workerConfig` gains a compaction setting.
 - The system prompt template (`services/langyagent/internal/assets`) gains the delegation rule,
   and scenario tests check it.
-- No product code changes in this PR.
 
 ### Open questions
 

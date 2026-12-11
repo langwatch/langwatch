@@ -159,7 +159,8 @@ Feature: Every catalogued Postgres model is queryable through LangWatchQL
       When the Postgres catalog is derived
       Then the build is refused naming the column
 
-    # ADR-232 proposes removing shared chats (awaiting sign-off); the replacement is under @pending-signoff in team-conversation.feature.
+    # ADR-232 decision 12 (Decided) removes shared chats once a second product owner confirms it;
+    # the replacement is under @pending-signoff in team-conversation.feature.
     @unit @integration
     Scenario: Per-user visibility is enforced at the approved view
       Given a Langy model whose application repository restricts reads to the caller's own or shared conversations
