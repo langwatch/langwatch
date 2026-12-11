@@ -941,9 +941,7 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     offset: number;
     protections?: Protections;
   }): Promise<FacetValuesResult>;
-  /**
-   * A sentence to a trace query; `protections` keep facets the viewer may not list from the model.
-   */
+  /** A sentence to a trace query, on the project's `traces.ai_search` model. */
   aiQuery(input: {
     projectId: string;
     authorization: Authorization;

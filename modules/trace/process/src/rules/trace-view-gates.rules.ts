@@ -9,6 +9,7 @@ import type {
 } from "@langwatch/trace-contract";
 
 import { protectByOwner } from "../features/braid/rules/braided-span-owner.rules.ts";
+import { gateLegacyEvaluationContent } from "./evaluation-content-gate.rules.ts";
 import { createAttributeRedactor } from "./trace-attribute-redaction.rules.ts";
 
 /**
@@ -148,8 +149,8 @@ export function gateResources({
 }
 
 /**
- * Evaluator verdicts follow content visibility: inputs never shared, details
- * survive only for viewers who may read input AND output. Stacktraces never shared.
+ * Evaluator verdicts follow content visibility: inputs and stacktraces never shared, details
+ * and error text only for viewers who may read input, output AND tool calls.
  */
 export function gateEvaluations({
   evaluations,
@@ -158,21 +159,14 @@ export function gateEvaluations({
   evaluations: Evaluation[];
   protections: Protections;
 }): Evaluation[] {
-  const contentVisible =
-    protections.canSeeCapturedInput === true && protections.canSeeCapturedOutput === true;
-  return evaluations.map((evaluation) => ({
-    ...evaluation,
-    inputs: undefined,
-    details: contentVisible ? evaluation.details : null,
-    last_attempt_error: contentVisible ? evaluation.last_attempt_error : null,
-    error: evaluation.error
-      ? {
-          ...evaluation.error,
-          message: contentVisible ? evaluation.error.message : "",
-          stacktrace: [],
-        }
-      : evaluation.error,
-  }));
+  return evaluations.map((evaluation) => {
+    const gated = gateLegacyEvaluationContent({ evaluation, protections });
+    return {
+      ...gated,
+      inputs: undefined,
+      error: gated.error ? { ...gated.error, stacktrace: [] } : gated.error,
+    };
+  });
 }
 
 /**

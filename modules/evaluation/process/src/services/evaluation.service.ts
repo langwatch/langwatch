@@ -32,7 +32,7 @@ import {
   type EvaluationOutcomePage,
   type EvaluationOutcomesQuery,
 } from "@langwatch/evaluation-contract";
-import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
+import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluationExecutionService } from "../features/execution/services/evaluation-execution.service.ts";
@@ -207,7 +207,7 @@ export class EvaluationService {
       userId: input.userId,
       authorization,
     });
-    if (!canReadCapturedContent(protections)) return null;
+    if (!canReadEvaluationContent(protections)) return null;
 
     const read = await this.options.repository.findInputs({
       authorization,

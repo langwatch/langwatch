@@ -2587,14 +2587,20 @@ export class TraceModule implements TraceApi, CollectorApp {
     };
   }): Promise<unknown> {
     if (input.trace !== undefined) {
+      const { authorization, protections } = await this.#readTraceMember({
+        ...input.trace,
+        projectId: input.projectId,
+        viewerUserId: input.viewerUserId,
+      });
       const spans = await this.#spanReads.read("findStoredSpansByTraceId", {
-        authorization: await this.authorizationForTrace(input.trace),
+        authorization,
         traceId: input.trace.traceId,
         ...occurredAtHint(input.trace.occurredAtMs),
       });
       const span = derivePromptStudioSpan({
         rows: spans.map(promptStudioRowFromStoredSpan),
         spanId: input.spanId,
+        protections,
       });
       if (!span) throw new SpanNotFoundError(input.spanId);
       return span;

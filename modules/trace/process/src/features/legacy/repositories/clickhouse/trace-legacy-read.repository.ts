@@ -1905,6 +1905,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   async findSpanForPromptStudio({
     projectId,
     spanId,
+    protections,
   }: {
     projectId: string;
     spanId: string;
@@ -1950,7 +1951,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           });
 
           const rows = promptStudioSpanRowsSchema.parse(await queryResult.json());
-          return derivePromptStudioSpan({ rows, spanId }) ?? null;
+          return derivePromptStudioSpan({ rows, spanId, protections }) ?? null;
         } catch (error) {
           if (HandledError.isHandled(error)) throw error;
           this.logger.warn(

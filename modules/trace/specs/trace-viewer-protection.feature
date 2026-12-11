@@ -306,3 +306,26 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" opens the evaluations recorded against a trace
     Then each evaluation's inputs, details and error text are withheld, since they can quote a tool call
     And its score, verdict and label are still shown
+
+  @unit
+  Scenario: Every trace read withholds evaluation content from a viewer who cannot see tool calls
+    Given "dave" may read input and output but cannot see tool calls
+    When "dave" reads a trace's evaluations over REST, in a search, an export, a share or the drawer
+    Then each evaluation's inputs, details, error text and last attempt error are withheld
+    And its score, verdict and label are still shown
+    And a viewer who can see tool calls still reads all of them
+
+  @unit
+  Scenario: The prompt-studio span read hides tool calls from a viewer who cannot see them
+    Given "dave" may read input and output but not tool calls, which are restricted to "Admins"
+    When "dave" opens a model call in the prompt studio, from a link naming its trace or its span
+    Then each tool-call argument and tool result reads "[REDACTED] (visible to Admins)"
+    And the span's error text reads the same placeholder
+    And a viewer who can see tool calls reads the conversation as captured
+
+  @unit
+  Scenario: The prompt-studio span read withholds the conversation from a viewer who cannot read it
+    Given "dave" cannot read captured input
+    When "dave" opens a model call in the prompt studio
+    Then its messages, system prompt, prompt variables and error text are withheld
+    And its model and settings are still shown

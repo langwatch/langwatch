@@ -18,6 +18,7 @@ import {
   traceSpansBatchResolverMisalignedError,
 } from "#rules/trace-spans-batch-resolver-contract-error.rules";
 
+import { gateLegacyEvaluationsByTrace } from "../../../rules/evaluation-content-gate.rules.ts";
 import {
   mapClickHouseEvaluationToTraceEvaluation,
   mapTraceEvaluationsToLegacyEvaluations,
@@ -237,9 +238,12 @@ export class LegacyTraceMappingService {
     const traceChecks =
       traceIds.length === 0
         ? {}
-        : mapTraceEvaluationsToLegacyEvaluations(
-            groupEvaluationsByTrace({ traceIds, evalRows: evaluations }),
-          );
+        : gateLegacyEvaluationsByTrace({
+            evaluationsByTrace: mapTraceEvaluationsToLegacyEvaluations(
+              groupEvaluationsByTrace({ traceIds, evalRows: evaluations }),
+            ),
+            protections,
+          });
 
     // The compiled projector reads trace.events / trace.projectedAnnotations off these objects.
     const pageTraces: ProjectableTrace[] = groups.flat();

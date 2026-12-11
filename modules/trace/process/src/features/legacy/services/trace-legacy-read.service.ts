@@ -23,6 +23,7 @@ import { getLangWatchTracer } from "langwatch";
 import type { TraceIOExtractionService } from "#features/derivation/services/trace-io-extraction.service";
 
 import type { TraceEvaluationRunsReadRepository } from "../../../repositories/trace-evaluation-runs.repository.ts";
+import { gateLegacyEvaluationsByTrace } from "../../../rules/evaluation-content-gate.rules.ts";
 import { mapTraceEvaluationsToLegacyEvaluations } from "../../../rules/trace-evaluation-mapping.rules.ts";
 import {
   type TraceLogRecordBatchReader,
@@ -304,7 +305,7 @@ export class TraceLegacyReadService {
   async getEvaluationsMultiple(
     projectId: string,
     traceIds: string[],
-    _protections: Protections,
+    protections: Protections,
   ): Promise<Record<string, Evaluation[]>> {
     return this.tracer.withActiveSpan(
       "TraceService.getEvaluationsMultiple",
@@ -317,7 +318,10 @@ export class TraceLegacyReadService {
           traceIds,
         });
 
-        return mapTraceEvaluationsToLegacyEvaluations(result);
+        return gateLegacyEvaluationsByTrace({
+          evaluationsByTrace: mapTraceEvaluationsToLegacyEvaluations(result),
+          protections,
+        });
       },
     );
   }
