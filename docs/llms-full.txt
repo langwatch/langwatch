@@ -2594,7 +2594,7 @@ Every path uses the same simulated user, the same judge and the same results pag
   </Card>
 </CardGroup>
 
-Code and Hybrid need the SDK release after TypeScript 3.1.0 and Python 2.2.0.
+The Code path needs the Scenario SDK release after `langwatch-scenario` 1.7.1 or `@langwatch/scenario` 1.8.2, and the Hybrid path the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python). See [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team).
 
 New to writing scenarios in code? [Test AI agents with simulated users in pytest or vitest](/agent-testing/simulated-users) builds a first test step by step.
 
@@ -4850,7 +4850,7 @@ The hook arguments:
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run: text, numbers, booleans, and JSON objects and lists, with the same values the agent and the scenario read. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
 <Note>
-  **Upgrading from an older SDK:** `run.fixtures` is empty now, so a hook that reads it gets no data. Read the test data from `params`, which carries JSON object and list values from the SDK release after TypeScript 3.1.0 and Python 2.2.0. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade the SDK first.
+  **Upgrading from an older SDK:** `run.fixtures` is empty, so a hook that reads it gets no data. Read the test data from `params`, which carries JSON object and list values from the SDK release after TypeScript 3.1.0 and Python 2.2.0. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade the SDK first.
 </Note>
 
 Pass what a turn needs from setup through the state: setup returns the created records, and the agent reads their ids from `state`, as in the example.
