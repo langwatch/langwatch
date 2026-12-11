@@ -104,9 +104,10 @@ def test_teardown_deletes_in_reverse_and_counts():
 
 def test_a_failed_setup_removes_what_it_created():
     before = support_app.record_count()
-    broken = {"customer": {"name": "Anna"}, "order": {"customer_id": "cus_missing"}}
+    # The customer is created, then the order fails: the app has no "amount" field.
+    broken = {"customer": {"name": "Anna"}, "order": {"amount": 49.90}}
 
-    with pytest.raises(KeyError):
+    with pytest.raises(TypeError):
         setup_test_data(broken)
 
     assert support_app.record_count() == before

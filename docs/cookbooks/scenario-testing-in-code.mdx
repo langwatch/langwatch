@@ -108,7 +108,7 @@ export async function supportAgent({ customerId }: { customerId: string }): Prom
 
 The test calls a plain helper that creates Anna, then her order, passes both to the scenario as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker names the scenario, its set and its id.
 
-Setup written in the test like this is not reported to LangWatch as setup and teardown. To see them on the run, with a failed setup shown as **Not scored**, move them into pytest's own setup functions: see the pytest documentation on setup functions, and [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
+Setup written in the test like this is not reported to LangWatch as setup and teardown. To see them on the run, with a failed setup shown as **Not scored**, move them into a function defined in your project that the test asks for by name as an argument, which yields the data and cleans up after the yield, once per test: see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 ```python test_refund_agent.py
 import pytest
@@ -347,6 +347,6 @@ afterEach(async () => {
 });
 ```
 
-LangWatch shows this test's setup and teardown on the run: see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
+LangWatch shows this vitest test's setup and teardown on the run: see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 Also check: [Write scenarios in code](/agent-testing/scenarios-in-code), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Running and CI](/agent-testing/best-practices/running-and-ci).
