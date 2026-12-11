@@ -100,6 +100,25 @@ describe("given a scenario child process", () => {
     });
   });
 
+  describe("when the processor releases a child that got no job and it exits 0", () => {
+    /** @scenario A released child that exits cleanly is logged as released, not as a completed run */
+    it("logs the release line at info, not a successful run", async () => {
+      const log = await releaseThenClose({ killed: true, code: 0, signal: null });
+
+      expect(levelsLogged(log)).not.toContain("error");
+      expect(log).toHaveBeenCalledWith(
+        "info",
+        "Child process stopped after its run was released",
+        expect.objectContaining({ exitCode: 0, signal: null }),
+      );
+      expect(log).not.toHaveBeenCalledWith(
+        "info",
+        "Scenario completed successfully",
+        expect.anything(),
+      );
+    });
+  });
+
   describe("when a released child crashes with an exit code after our kill landed", () => {
     // Known gap, accepted: a numeric exit after a successful kill cannot be told
     // from a trapped SIGTERM, so a genuine crash during shutdown is not an error.

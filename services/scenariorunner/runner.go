@@ -21,13 +21,17 @@ type IO struct {
 }
 
 // Run executes one job end to end and returns the exit code: 0 once the
-// result line is written, 1 after the failure line. The result line is the
-// last thing on stdout; logs go to stderr.
+// result line is written or when released with no job, 1 after the failure
+// line. The result line is the last thing on stdout; logs go to stderr.
 func Run(ctx context.Context, env Env, stdio IO) int {
 	logger := newLogger(env, stdio.Stderr)
 	defer func() { _ = logger.Sync() }()
 	var telemetry *Telemetry
 	line, err := runJob(ctx, runInput{env: env, stdin: stdio.Stdin, logger: logger, telemetry: &telemetry})
+	if errors.Is(err, errNoJob) {
+		logger.Info("released before a job arrived; exiting without a run")
+		return 0
+	}
 	if err != nil {
 		message := FormatError(err)
 		logger.Error("scenario execution failed", zap.String("err", message))
@@ -39,6 +43,11 @@ func Run(ctx context.Context, env Env, stdio IO) int {
 	_, _ = fmt.Fprintln(stdio.Stdout, line)
 	return 0
 }
+
+// errNoJob is stdin closed before a single byte arrived: the parent started
+// the child early and released it (a refused prefetch, a cancel) before
+// handing it a job. That is no failure, so it must not log at error.
+var errNoJob = errors.New("released before a job arrived")
 
 type runInput struct {
 	env       Env
@@ -53,6 +62,9 @@ func runJob(ctx context.Context, in runInput) (string, error) {
 	data, err := io.ReadAll(in.stdin)
 	if err != nil {
 		return "", err
+	}
+	if len(data) == 0 {
+		return "", errNoJob
 	}
 	job, err := ParseJob(data)
 	if err != nil {

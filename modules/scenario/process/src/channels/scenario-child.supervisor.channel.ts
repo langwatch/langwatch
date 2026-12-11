@@ -258,23 +258,28 @@ function childExitResult({
     log("info", "Job cancelled via cancel broadcast");
     return { success: false, error: "Job was cancelled", cancelled: true };
   }
+  // A released Go child that got no job exits 0, which is a release, not a completed run.
+  if (released) {
+    log("info", "Child process stopped after its run was released", {
+      exitCode: code,
+      signal,
+      stderr,
+    });
+  } else if (code !== 0) {
+    log("error", `Child process exited with code ${code}`, { exitCode: code, signal, stderr });
+  } else {
+    log("info", "Scenario completed successfully", { exitCode: code });
+  }
+
   if (code !== 0) {
     const childResult = parseChildProcessResult(stdout);
     const error = childResult?.error?.trim()
       ? childResult.error
       : `Child process exited with code ${code}: ${stderr}`;
-    log(
-      released ? "info" : "error",
-      released
-        ? "Child process stopped after its run was released"
-        : `Child process exited with code ${code}`,
-      { exitCode: code, signal, stderr },
-    );
     // A failed run still ran its teardown, and its record matters most then.
     return { success: false, error, ...(childResult?.hooks ? { hooks: childResult.hooks } : {}) };
   }
 
-  log("info", "Scenario completed successfully", { exitCode: code });
   // The last JSON line the child wrote is the only place the connected
   // agent instance that answered the run is named; without reading it
   // here a finished run records no instance at all.

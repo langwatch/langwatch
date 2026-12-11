@@ -113,6 +113,54 @@ func TestRunRefusals(t *testing.T) {
 	}
 }
 
+// stderrLevels reads the level of every JSON log line the runner wrote to stderr.
+func stderrLevels(t *testing.T, stderr *bytes.Buffer) []string {
+	t.Helper()
+	var levels []string
+	for _, line := range strings.Split(strings.TrimSpace(stderr.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var entry map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &entry), "stderr line is JSON: %q", line)
+		levels = append(levels, entry["level"].(string))
+	}
+	return levels
+}
+
+// @scenario "A Go child released before its job arrived exits cleanly, not at error level"
+func TestRunReleasedBeforeAJobArrivedExitsCleanly(t *testing.T) {
+	afterSigterm, cancel := context.WithCancel(context.Background())
+	cancel()
+	cases := []struct {
+		name string
+		ctx  context.Context
+	}{
+		{"stdin closed empty at start", context.Background()},
+		{"stdin closed empty after SIGTERM", afterSigterm},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := Run(tc.ctx, baseEnv(openPolicy), IO{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr})
+
+			assert.Equal(t, 0, code)
+			assert.Empty(t, stdout.String(), "a child that got no job writes no result line")
+			assert.Equal(t, []string{"info"}, stderrLevels(t, &stderr), "at most one info line, never error")
+		})
+	}
+}
+
+// @scenario "A Go child handed a malformed job still fails at error level"
+func TestRunMalformedJobStillFailsAtErrorLevel(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), baseEnv(openPolicy), IO{Stdin: strings.NewReader(`{"kind":`), Stdout: &stdout, Stderr: &stderr})
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stdout.String(), "Failed to parse job data: ")
+	assert.Contains(t, stderrLevels(t, &stderr), "error")
+}
+
 // fakePlatform plays the engine's LLM proxy and the LangWatch API: the
 // simulator says hello, the judge passes every criterion.
 type fakePlatform struct {

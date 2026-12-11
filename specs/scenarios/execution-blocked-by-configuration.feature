@@ -65,6 +65,13 @@ Feature: A simulation blocked by the project's own configuration says so
     Then the close is logged at info level and not at error level
 
   @unit @scenario-child
+  Scenario: A released child that exits cleanly is logged as released, not as a completed run
+    Given a scenario child process the processor has released on purpose
+    When the child exits with code 0 and no signal, because it got no job
+    Then the close is logged at info as a released child
+    And it is not logged as a scenario that completed successfully
+
+  @unit @scenario-child
   Scenario: A released child that crashes with an exit code after our kill is logged at info, a known gap
     Given a scenario child process the processor has released on purpose
     And the kill the processor sent was delivered
@@ -90,6 +97,20 @@ Feature: A simulation blocked by the project's own configuration says so
     Given a scenario child process still reading its job from stdin
     When the processor releases it, or the timeout stops it
     Then the child's stdin is closed after the kill
+
+  @unit @scenario-child
+  Scenario: A Go child released before its job arrived exits cleanly, not at error level
+    Given a Go scenario child started while the run was still being prefetched
+    When the processor releases it, at start or after its SIGTERM, and its stdin closes with no bytes
+    Then the child exits 0 with at most one info line
+    And nothing is logged at error level
+
+  @unit @scenario-child
+  Scenario: A Go child handed a malformed job still fails at error level
+    Given a Go scenario child whose stdin holds a job that is not valid JSON
+    When the child reads it
+    Then the child exits 1 with the parse failure as its result line
+    And the failure is logged at error level
 
   @unit @scenario-prefetch
   Scenario: A failure we do not recognise stays ours
