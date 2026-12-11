@@ -241,6 +241,8 @@ describe("opening experiments in the editor through the autosave hook", () => {
       expect(useEvaluationsV3Store.getState().experimentId).toBe("orig-id");
 
       // The page stays mounted; only the load resets the store.
+      // This case guards the save target; the reset itself is proven by the
+      // results, no-state, runsStartedHere and undo tests below.
       mocks.route.slug = "copy-slug";
       view.rerender(tree());
       await settle();
