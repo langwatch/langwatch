@@ -296,9 +296,9 @@ describe("Workbench results filter", () => {
 
       await user.click(screen.getAllByRole("checkbox")[0]!);
 
-      expect(Array.from(useEvaluationsV3Store.getState().ui.selectedRows).toSorted()).toEqual([
-        3, 7,
-      ]);
+      expect(
+        Array.from(useEvaluationsV3Store.getState().ui.selectedRows).toSorted((a, b) => a - b),
+      ).toEqual([3, 7]);
     });
 
     /** @scenario "Rerun failed reruns only failed rows" */
