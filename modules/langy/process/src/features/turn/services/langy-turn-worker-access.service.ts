@@ -100,7 +100,9 @@ export class LangyTurnWorkerAccessService {
   ): Promise<void> {
     // A read-only or team turn never borrows a running worker's key, which may be a person's.
     if (!args.readOnly && !isTeamTurn(args) && (await probeWorker())) return;
-    if (isTeamTurn(args)) {
+    // The read-only ceiling wins over team: the team key can write, so a read-only team turn
+    // (a CI follow-up, an unattended run) keeps the read-only key minted below.
+    if (isTeamTurn(args) && !args.readOnly) {
       // Rides in the handoff, so a redelivery never recovers a person's key for this turn.
       const minted = await this.deps.credentials.mintTeamTurnKey({
         projectId: args.projectId,

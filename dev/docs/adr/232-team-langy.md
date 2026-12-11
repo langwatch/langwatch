@@ -173,6 +173,8 @@ team chats; this record would then be amended.
 - Scenarios that describe the proposed removal carry the tag `@pending-signoff`: they state
   behaviour that waits for a product owner's sign-off. At sign-off the tag is removed (the
   scenarios then bind like any other); if the removal is rejected, the scenarios are deleted.
+- Archiving a team conversation is out of scope for now: no one archives it, and it comes with
+  team moderation later.
 - No code changes in this PR.
 
 ### Open questions

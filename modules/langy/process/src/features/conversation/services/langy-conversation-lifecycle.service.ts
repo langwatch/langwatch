@@ -96,6 +96,8 @@ export class LangyConversationLifecycleService {
       if (ownership === "owned_team") return { id: conversationId, isNew: false };
     }
 
+    // A teammate who did not start a team conversation cannot post in it yet: several members
+    // posting is ADR-232 decision 9, delivered in phase 4. Refused deliberately until then.
     if (ownership === "other" || ownership === "other_team") {
       throw new LangyConversationNotOwnedError(conversationId);
     }

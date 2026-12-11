@@ -3,6 +3,7 @@ import {
   isTeamLangyConversationUpdate,
   langyConversationUpdateFrameSchema,
 } from "@langwatch/langy-contract";
+import { createLogger } from "@langwatch/observability";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { z } from "zod";
 
@@ -13,9 +14,16 @@ import {
 
 type Frame = z.infer<typeof langyConversationUpdateFrameSchema>;
 
+/** How long one stream trusts a membership answer: a removed member stops within this. */
+export const TEAM_MEMBERSHIP_TTL_MS = 10_000;
+
+const logger = createLogger("langwatch:langy:conversation-update-stream");
+
 type LangyConversationUpdateStreamOptions = {
-  /** Asked live for every team conversation's frame (ADR-232); absent, no team row exists. */
+  /** Asked live for team conversations' frames (ADR-232); absent, no team row exists. */
   teamGate?: Pick<LangyTeamReadGateService, "ask">;
+  /** The clock membership answers age by. */
+  now?: () => number;
 };
 
 export class LangyConversationUpdateStreamService {
@@ -34,6 +42,7 @@ export class LangyConversationUpdateStreamService {
     userId: string;
     signal: AbortSignal | undefined;
   }): AsyncGenerator<Frame> {
+    const isTeamMember = this.membershipOf(input);
     for await (const payload of listen({
       emitter: input.emitter,
       event: "langy_conversation_updated",
@@ -41,15 +50,13 @@ export class LangyConversationUpdateStreamService {
     })) {
       const frame = langyConversationUpdateFrameSchema.safeParse(payload);
       if (!frame.success) continue;
-      // Asked per frame, so a person removed mid-stream stops receiving at once.
-      const isTeamMember = isTeamLangyConversationUpdate(frame.data.event)
-        ? await this.isTeamMember(input)
-        : false;
+      const isTeamFrame = isTeamLangyConversationUpdate(frame.data.event);
+      const isMember = isTeamFrame ? await isTeamMember() : false;
       if (
         !isLangyConversationUpdateVisibleToUser({
           eventPayload: frame.data.event,
           userId: input.userId,
-          isTeamMember,
+          isTeamMember: isMember,
         })
       ) {
         continue;
@@ -58,15 +65,31 @@ export class LangyConversationUpdateStreamService {
     }
   }
 
-  private async isTeamMember({
+  /**
+   * One stream's membership, re-asked once its answer is older than the TTL, so a busy team does
+   * not ask per frame. A failed ask hides that frame only, and is not kept, so the next re-asks.
+   */
+  private membershipOf({
     projectId,
     userId,
   }: {
     projectId: string;
     userId: string;
-  }): Promise<boolean> {
-    const answer = await this.options.teamGate?.ask({ projectId, userId });
-    return answer === LANGY_TEAM_READ.MEMBER;
+  }): () => Promise<boolean> {
+    const now = this.options.now ?? Date.now;
+    let known: { isMember: boolean; askedAtMs: number } | null = null;
+    return async () => {
+      const askedAtMs = now();
+      if (known && askedAtMs - known.askedAtMs < TEAM_MEMBERSHIP_TTL_MS) return known.isMember;
+      try {
+        const answer = await this.options.teamGate?.ask({ projectId, userId });
+        known = { isMember: answer === LANGY_TEAM_READ.MEMBER, askedAtMs };
+        return known.isMember;
+      } catch (error) {
+        logger.warn({ error, projectId }, "team membership ask failed; hiding the team frame");
+        return false;
+      }
+    };
   }
 }
 
