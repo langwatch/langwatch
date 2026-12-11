@@ -5,7 +5,9 @@ keywords: langwatch, agent testing, agent simulations, scenarios, test suites, r
 description: Test your agents through multi-turn conversations with a simulated user to capture issues before production and prevent regressions.
 ---
 
-LangWatch tests AI agents with simulated users. A simulated user talks to your agent over a multi-turn conversation, then a judge reads the conversation and the agent's traces and passes or fails each of your criteria, with its reasoning. Write scenarios in the LangWatch platform with no code, or in code with [Scenario](https://langwatch.ai/scenario/), LangWatch's open-source testing library, as pytest or vitest tests that run in CI.
+LangWatch tests AI agents with simulated users. A simulated user talks to your agent over a multi-turn conversation, then a judge reads the conversation and the agent's traces and passes or fails each of your criteria, with its reasoning.
+
+There are three ways to work. **Code**: write scenarios with [Scenario](https://langwatch.ai/scenario/), LangWatch's open-source testing library, as pytest or vitest tests that run in CI. **Hybrid**: keep scenarios in the platform and run setup and teardown hooks in your own process. **App**: write, run and read scenarios in the LangWatch interface.
 
 <Tip>
   **Quick setup?** Paste the [Connect your agent prompt](/agent-testing/connect-your-agent) into your coding agent to connect your agent and run a first test suite, or the [scenarios prompt](/skills/directory) to add code-first scenario tests.

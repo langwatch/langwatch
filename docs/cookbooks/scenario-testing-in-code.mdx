@@ -243,7 +243,7 @@ The set and id come from the marker (`meta.scenario` in vitest, `@pytest.mark.sc
 
 ## Optional: write the test data as JSON
 
-The fixtures above are code: each create call holds its own values. When many scenarios share the same record types, write each scenario's world as plain data instead, and let one setup create it: the customer first, then the order for that customer, with the id it got back.
+The setup above is code: each create call holds its own values. When many scenarios share the same record types, write each scenario's world as plain data instead, and let one setup create it: the customer first, then the order for that customer, with the id it got back.
 
 [Test data](/agent-testing/best-practices/test-data) explains why this keeps test data readable and repeatable. It is the same shape a Scenario Connector or a setup hook reads from the scenario's parameters.
 

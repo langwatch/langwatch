@@ -328,7 +328,7 @@ A change to the connect call is not live until the process that holds it starts 
 
 When you could not restart the process, write in the body, in one line, that the restart is left to the user and that the parameters are not registered yet. A sentence such as "confirmed the connected agent registered both options" is false unless the `agent get` output in this conversation lists both options. Copy the pull request address that `gh pr create` prints into your reply as well, character for character.
 
-A connected setup shows, on the run page: the conversation transcript, a trace link on each turn opening the agent's own spans, and judge reasoning that cites spans.
+A connected setup shows, on the run page: the conversation transcript, a link to the run's trace with the agent's own spans, and judge reasoning that can point at the spans that decided it.
 
 ## Plan Limits
 
@@ -926,7 +926,7 @@ Environment variables, read by both SDKs:
 
 ## Read the first run
 
-Open the run in **Agent Testing > Results**. A connected setup shows the conversation transcript, a trace link on each turn, and judge reasoning that cites what the agent did.
+Open the run in **Agent Testing > Results**. A connected setup shows the conversation transcript, a link to the run's trace, and judge reasoning that can point at what the agent did.
 
 <Frame>
 <img className="block" src="/images/agent-testing/run-detail-conversation.png" alt="The run detail with the conversation transcript and a View trace link on the turn" />

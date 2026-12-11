@@ -24,7 +24,7 @@ Use [`connectAgent`](/agent-testing/connect-your-agent) when the agent's code, d
 You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames`, `timeoutMs` and `runParameters`.
 
 <Note>
-  **Connectors saved before test data moved to parameters:** a connector config that still holds `fixturesDatasetId` or `fixtureTypes` is accepted and kept on save, and LangWatch ignores both.
+  **Connectors saved before test data moved to parameters:** a connector that still names a test data dataset and record types is accepted and kept on save, and LangWatch ignores both. Put the test data in the scenario's [run parameters](/agent-testing/run-parameters) instead.
 </Note>
 
 ## What are the setup, call and teardown blocks
