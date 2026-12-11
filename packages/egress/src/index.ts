@@ -13,11 +13,14 @@ export {
   type EgressRefusalReason,
 } from "./ssrf/destination-refusal.ts";
 export type {
+  PrivateEndpointBinding,
   SsrfAllowlistedResult,
+  SsrfBoundResult,
   SsrfPolicy,
   SsrfResolvedResult,
   SsrfUnresolvedResult,
   SsrfUrlValidator,
+  SsrfValidationOptions,
   SsrfValidationResult,
 } from "./ssrf/url-validator.ts";
 export {
