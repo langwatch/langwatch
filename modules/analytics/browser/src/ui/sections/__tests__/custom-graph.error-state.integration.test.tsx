@@ -74,7 +74,7 @@ const searchTooLarge = {
       fault: "customer",
       traceId: TRACE_ID,
       tips: [
-        "Query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
+        "In LWQL, query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
         "On spans or logs, leave out wide columns such as attributes, input, output or log bodies",
         "On spans or logs, add a filter or aggregate rather than reading raw rows",
       ],
@@ -129,7 +129,7 @@ describe("<CustomGraph /> when its query fails", () => {
       expect(within(alert).getByRole("button", { name: /retry/i })).toBeInTheDocument();
       expect(
         screen.queryByText(
-          "Query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
+          "In LWQL, query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
         ),
       ).not.toBeInTheDocument();
       expect(screen.queryByRole("list")).not.toBeInTheDocument();

@@ -40,12 +40,10 @@ Feature: A dashboard widget frame shows what its queries report
       Then the card says "Couldn't load" with the reason, and its title names the widget
       And Retry starts the widget over, so its queries run again
 
-    # A heavy query is not a broken one: each limit card says "Nothing is broken.", what
-    # happened, then the step that helps. A reader who cannot change the query is offered
-    # "Pick a shorter time range." on time and data read, and "A shorter time range may help."
-    # on memory: the floored views most built-in cards read need less memory over a shorter
-    # period, an unfloored one does not (analytics ADR-006). An editor is told the step that
-    # fits the limit.
+    # Limit cards say "Nothing is broken.", what happened, then the step. Readers who cannot
+    # change the query get "Pick a shorter time range." on time and data read, and "A shorter
+    # time range may help." on memory (floored views only; analytics ADR-006). Editors get
+    # the step that fits the limit.
 
     @integration
     Scenario: A built-in widget that fails on a limit says nothing is broken

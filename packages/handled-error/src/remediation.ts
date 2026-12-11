@@ -221,7 +221,7 @@ const registry = {
   },
   query_memory_exceeded: {
     tips: [
-      "Query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
+      "In LWQL, query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
       "On spans or logs, leave out wide columns such as attributes, input, output or log bodies",
       "On spans or logs, add a filter or aggregate rather than reading raw rows",
     ],
