@@ -167,6 +167,8 @@ Feature: Team and private Langy conversations
 
   Rule: Losing team membership closes team conversations and keeps private ones
 
+    # Open question (ADR-232 q5): a private answer built from a team lookup after membership ends
+
     @integration @unimplemented
     Scenario: A team conversation shows as closed to someone who lost access
       Given a team member who wrote in a team conversation
@@ -364,11 +366,17 @@ Feature: Team and private Langy conversations
       And Langy answers with their own access
 
     @integration @unimplemented
-    Scenario: A lite member never sees team conversations
-      Given a lite member of the project
+    Scenario: A lite member who never took part in a team conversation sees none
+      Given a lite member of the project who never wrote in a team conversation
       When they open Recent chats
       Then no team conversation is listed
       And New chat offers no team conversation
+
+    @unit @unimplemented
+    Scenario: A lite member cannot read or start team conversations
+      Given a lite member of the project
+      When they ask for the messages of a team conversation, or to start one
+      Then both requests are refused
 
   # Proposed in ADR-232, decision 12: waits for the second product owner's sign-off. Until it
   # lands, the shared-chat scenarios in langy-event-sourced-conversations.feature,

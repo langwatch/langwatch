@@ -64,7 +64,10 @@
    [ADR-233](./233-one-saved-langy-session-per-scope.md). Private conversations keep one Langy per
    conversation. Private Langy never shares a session or memory with a team Langy. It may look up
    a team conversation live, through a tool, only while the person is still a team member, and it
-   never keeps a copy.
+   never keeps a copy in its memory or session. That rule covers Langy, not the answers it has
+   already given: an answer built from a lookup is a message of the private conversation and is
+   stored there like any other. What happens to those answers when membership ends is open
+   (question 5).
 6. **A team member holds every permission the scope's team key holds.** The check is asked live
    on every read and every write, from the person's current permissions. Membership is never
    stored, so an access change takes effect at once and there is nothing to sync. A person whose
@@ -183,6 +186,11 @@ team chats; this record would then be amended.
    anything that person can write, in any project.
 4. **Should team members be able to query their team conversations through LWQL?** It needs a
    reader-aware view first.
+5. **Are private answers built from a team lookup kept for a former member, or hidden when
+   membership ends?** Decisions 5 and 7 do not cover it: a former member can reopen their private
+   conversation and read team content in those answers. Keep: the answer belongs to the person's
+   own conversation, as anything else they once read does. Hide: those answers close like team
+   content, which means marking which private messages drew on a lookup.
 
 ## References
 

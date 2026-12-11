@@ -54,7 +54,8 @@ Its rules about what an insight is hold for a team feed too; who reads it change
 - **An insight is a finding plus a next step**, unchanged. The buttons Langy writes on a card are
   the next steps it names.
 - **The daily loop** runs per project schedule, not per person and board. The candidates for a
-  renewal are the scope's open insights for the board, not one person's.
+  renewal are the scope's open insights for the board, not one person's; what "open" means when
+  readers' states differ is question 4.
 - **D1, one thread per board:** the thread is the schedule's team conversation, owned by the
   project, not "the person's own". Every run continues it; a button press lands in it too.
 - **Acted on** gains a step: pressing a Langy button or commenting, which is recorded as a
@@ -94,6 +95,9 @@ behind the card is where the team sees who did what.
    private never shows a team conversation to someone who should not see it) covers conversations,
    not this feed.
 3. **Name:** feed, agent feed or insights; parked.
+4. **What "open" means for a renewal when readers differ.** Seen, done and kept stay per reader
+   (decision 4), but a team insight is renewed once for the scope. When reader A marks a team
+   insight done and reader B hasn't, is it still renewed for B?
 
 ## References
 
