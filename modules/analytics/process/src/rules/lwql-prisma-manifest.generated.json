@@ -13913,6 +13913,24 @@
           "documentation": "Who started the conversation: `interactive` for the person in the panel, `run` for a\nmodule acting for them with nobody at the keyboard. A row folded before the column\nexisted reads as interactive."
         },
         {
+          "name": "ScopeType",
+          "columnName": "scopeType",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The kind of project the conversation belongs to (ADR-232): llm_ops_project,\ngateway_project, governance_project or personal_project. Null when none was recorded,\nso the project decides it."
+        },
+        {
+          "name": "Visibility",
+          "columnName": "visibility",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "team or private (ADR-232). Null on a row folded before the column, which reads as private."
+        },
+        {
           "name": "Status",
           "columnName": "status",
           "type": "String",

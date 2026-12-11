@@ -13,17 +13,20 @@ export const LATEST_IN_ORDER_VIEWS: readonly LangWatchQLViewDefinition[] = LWQL_
 );
 
 /**
- * Creates `<database>_final` holding a FINAL twin of each latest-in-order view, readable by the
- * suite's restricted identity, and returns its name. The twins read as the invoker, so the
- * identity's own row policies on the fact tables still apply.
+ * Creates `<database>_final` holding a FINAL twin of each of `views`, readable by the suite's
+ * restricted identity, and returns its name. The twins read as the invoker, so the identity's
+ * own row policies on the fact tables still apply.
  */
 export async function provisionFinalTwins({
   harness,
+  views = LATEST_IN_ORDER_VIEWS,
 }: {
   harness: LangWatchQLClickHouseHarness;
+  /** The latest-in-order views to twin; every one when absent. */
+  views?: readonly LangWatchQLViewDefinition[];
 }): Promise<string> {
   const database = `${harness.names.database}_final`;
-  const twins = LATEST_IN_ORDER_VIEWS.map((view) => ({
+  const twins = views.map((view) => ({
     ...view,
     dedup: { ...view.dedup, strategy: "final" as const },
   }));

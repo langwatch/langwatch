@@ -128,6 +128,8 @@ Reusable framework decisions live with their packages:
 | [212](./212-one-cli-login-reaches-every-organization.md)                              | One CLI login reaches every organization, one key per organization following its owner                                     | Accepted                  |
 | [213](./213-the-pii-evaluator-runs-on-the-pii-redaction-model.md)                     | The PII evaluator and guardrail run only on the PII model, for paid organizations                                          | Accepted                  |
 | [230](./230-scenario-fixtures-are-dropped.md)                                         | Scenario fixtures are dropped; an object or list is an ordinary parameter value                                            | Accepted                  |
+| [232](./232-team-langy.md)                                                            | Team Langy: one Langy per scope, team and private conversations                                                            | Proposed; Decided in part |
+| [233](./233-one-saved-langy-session-per-scope.md)                                     | One saved Langy session per scope, resumed when work arrives                                                               | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)
