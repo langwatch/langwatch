@@ -8,6 +8,7 @@ export {
   credentialsSecret,
   credentialsSecretPrevious,
   gatewayInternalSecret,
+  internalSlackBotToken,
   internalSlackSignupsWebhook,
   intoKeyPepper,
   nlpInternalSecret,

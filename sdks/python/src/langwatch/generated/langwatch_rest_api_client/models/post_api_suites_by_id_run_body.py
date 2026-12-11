@@ -37,7 +37,7 @@ class PostApiSuitesByIdRunBody:
         trace_wait_timeout_ms (int | None | Unset): Milliseconds (1000 to 300000) the judge waits for the agent's trace
             before a verdict, for every scenario in the run. Used only when the id names a test suite.
         parameters (PostApiSuitesByIdRunBodyParameters | Unset): Constant values applied to every scenario in the run,
-            e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name.
+            e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name.
         note (str | Unset): One short line describing why this batch was run, e.g. a commit hash or what you changed. It
             is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
     """

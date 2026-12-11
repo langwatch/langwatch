@@ -21,11 +21,11 @@ import {
   narrowedToPending,
   PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
   PII_REDACTION_MODEL_SPLIT_FLAG,
-  PII_REDACTION_MODEL_USAGE_MESSAGE,
   retryFieldsOf,
   SINGLE_CALL_RULES,
   SPLIT_RUN_RULES,
   splitRetryFieldsOf,
+  usageCallOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
   clearSplitSpan,
@@ -45,7 +45,6 @@ import { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.servi
 import { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
 import {
   type FallbackOutcome,
-  type PiiRedactionModelUsage,
   type UsageCall,
   type UsageLogger,
   PiiRedactionModelUsageService,
@@ -190,7 +189,7 @@ export class PiiRedactionModelService {
     const routing = await this.#modelRoutingOf({ input, projectId, characters });
     if (!routing) return null;
     const { organizationId, priced } = routing;
-    const call = { organizationId, projectId, texts: input.texts.length, characters };
+    const call = usageCallOf({ organizationId, projectId, texts: input.texts.length, characters });
     // The whole batch passes the size gates first; holding repeats only shrinks what is sent.
     const splitting =
       characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
@@ -202,8 +201,7 @@ export class PiiRedactionModelService {
     }
     // Only whitespace, which the model would trim away: nothing to find, send, hold or price.
     if (splitting && input.texts.every(isBlankText)) {
-      this.metrics.modelCleared({ organizationId, outcome: "ok" });
-      this.#logUnsent({ ...call, calls: 0, outcome: "ok" });
+      this.usage.unsent({ line: { ...call, calls: 0 }, outcome: "ok" });
       return input.texts.map(() => null);
     }
     const scope = {
@@ -219,8 +217,7 @@ export class PiiRedactionModelService {
     if (sent.texts.length === 0) {
       // Every text is held: priced as the batch, with no call of ours to cost.
       this.metrics.modelRepeatsHeld(input.texts.length);
-      this.metrics.modelCleared({ organizationId, outcome: "held" });
-      this.#logUnsent({ ...call, held, outcome: "held" });
+      this.usage.unsent({ line: { ...call, held }, outcome: "held" });
       await this.spend.record({
         organizationId,
         projectId,
@@ -241,15 +238,9 @@ export class PiiRedactionModelService {
     });
     if (!cleared) return null;
     this.metrics.modelRepeatsHeld(input.texts.length - sent.texts.length);
-    this.metrics.modelCleared({ organizationId, outcome: "ok" });
     const sentScope = { ...scope, spareNamesAndPlaces: sent.spareNamesAndPlaces };
     this.repeats.remember({ scope: sentScope, texts: sent.texts, cleared });
     return recall.merge(cleared);
-  }
-
-  /** The usage line of a batch that made no call of ours. */
-  #logUnsent(batch: Omit<PiiRedactionModelUsage, "findings" | "durationMs">): void {
-    this.log.info({ ...batch, findings: 0, durationMs: 0 }, PII_REDACTION_MODEL_USAGE_MESSAGE);
   }
 
   /** One evaluator or guardrail text on the model (ADR-213); see `PiiEvaluationModelService`. */
@@ -276,7 +267,7 @@ export class PiiRedactionModelService {
     if (routing.kind === "model") return routing;
     if (routing.kind === "presidio") return null;
     const { organizationId } = routing;
-    const call = { organizationId, projectId, texts: input.texts.length, characters };
+    const call = usageCallOf({ organizationId, projectId, texts: input.texts.length, characters });
     // Refused routings log their line once a minute; a failed read logged its own warning.
     const line = routing.kind !== "routing_error" && routing.firstInAMinute;
     this.usage.routingFellBack({ call, outcome: routing.kind, line });
@@ -355,10 +346,7 @@ export class PiiRedactionModelService {
       });
     }
     const { cleared, findings } = result;
-    this.log.info(
-      { ...line, findings, outcome: "ok", durationMs },
-      PII_REDACTION_MODEL_USAGE_MESSAGE,
-    );
+    this.usage.answered({ line, findings, durationMs });
     await this.spend.record({
       organizationId,
       projectId,
@@ -426,10 +414,7 @@ export class PiiRedactionModelService {
     if ("unplaceable" in cleared) {
       return fallBack("unplaceable", { line, durationMs, detail: cleared.unplaceable });
     }
-    this.log.info(
-      { ...line, findings: cleared.findings, outcome: "ok", durationMs },
-      PII_REDACTION_MODEL_USAGE_MESSAGE,
-    );
+    this.usage.answered({ line, findings: cleared.findings, durationMs });
     await this.spend.record({
       organizationId,
       projectId,

@@ -30,12 +30,17 @@ import {
   type Dashboard,
   type Board,
   type BoardSummary,
+  type DashboardDataFrom,
+  type DashboardDataFromSources,
   type DashboardHomeProduct,
   type DashboardProject,
   type DashboardScope,
   type DashboardScopeImpact,
   type DashboardScopeProjects,
+  type DashboardSidebar,
+  type DashboardSidebarArea,
   type DashboardSidebarOrder,
+  type DashboardSidebarPlacements,
   type DashboardStar,
   type StarredDashboard,
   type DashboardGraphCountScope,
@@ -68,8 +73,10 @@ import {
   DashboardAccessService,
   type DashboardsRollout,
 } from "../services/dashboard-access.service.ts";
+import { DashboardDataFromService } from "../services/dashboard-data-from.service.ts";
 import { DashboardScopeService } from "../services/dashboard-scope.service.ts";
 import { DashboardSidebarOrderService } from "../services/dashboard-sidebar-order.service.ts";
+import { DashboardSidebarPlacementService } from "../services/dashboard-sidebar-placement.service.ts";
 import { DashboardStarService } from "../services/dashboard-star.service.ts";
 import { DashboardWidgetService } from "../services/dashboard-widget.service.ts";
 import { DashboardService, type WorkbenchAccess } from "../services/dashboard.service.ts";
@@ -164,7 +171,9 @@ export class DashboardModule implements DashboardApi {
   #organizationBoards: OrganizationBoardService;
   #stars: DashboardStarService;
   #sidebarOrders: DashboardSidebarOrderService;
+  #sidebarPlacements: DashboardSidebarPlacementService;
   #scopes: DashboardScopeService;
+  #dataFrom: DashboardDataFromService;
   #charts: SavedWorkbenchChartService;
   #savedViews: SavedViewService;
   #widgets: DashboardWidgetService;
@@ -190,7 +199,9 @@ export class DashboardModule implements DashboardApi {
       organizationBoards: OrganizationBoardService;
       stars: DashboardStarService;
       sidebarOrders: DashboardSidebarOrderService;
+      sidebarPlacements: DashboardSidebarPlacementService;
       scopes: DashboardScopeService;
+      dataFrom: DashboardDataFromService;
       charts: SavedWorkbenchChartService;
       savedViews: SavedViewService;
       widgets: DashboardWidgetService;
@@ -210,7 +221,9 @@ export class DashboardModule implements DashboardApi {
     this.#organizationBoards = services.organizationBoards;
     this.#stars = services.stars;
     this.#sidebarOrders = services.sidebarOrders;
+    this.#sidebarPlacements = services.sidebarPlacements;
     this.#scopes = services.scopes;
+    this.#dataFrom = services.dataFrom;
     this.#charts = services.charts;
     this.#savedViews = services.savedViews;
     this.#widgets = services.widgets;
@@ -234,19 +247,26 @@ export class DashboardModule implements DashboardApi {
     const rollout = new AnalyticsDashboardsRollout(analytics);
     const access = DashboardAccessService.create({ repository: boards, projects, rollout, authz });
 
+    const organizationBoards = OrganizationBoardService.create({
+      repository: boards,
+      access,
+      projects,
+      users: setup.dependencies.users,
+    });
+
     return new DashboardModule({
       services: {
         dashboards: DashboardService.create({ repository, workbenchAccess }),
         boards: BoardService.create({ repository: boards, access }),
-        organizationBoards: OrganizationBoardService.create({
-          repository: boards,
-          access,
-          projects,
-          users: setup.dependencies.users,
-        }),
+        organizationBoards,
         stars: DashboardStarService.create({ repository: boards, access }),
         sidebarOrders: DashboardSidebarOrderService.create({ repository: boards }),
+        sidebarPlacements: DashboardSidebarPlacementService.create({
+          repository: boards,
+          library: organizationBoards,
+        }),
         scopes: DashboardScopeService.create({ repository: boards, access, projects, authz }),
+        dataFrom: DashboardDataFromService.create({ repository: boards, access, projects, authz }),
         charts: SavedWorkbenchChartService.create({
           repository: setup.repositories.dashboards,
           policy: SavedWorkbenchChartPolicyService.create({ analytics }),
@@ -398,7 +418,7 @@ export class DashboardModule implements DashboardApi {
   getSidebarOrder(input: {
     organizationId: string;
     userId: string;
-    homeProduct: DashboardHomeProduct;
+    homeProduct: DashboardSidebarArea;
   }): Promise<DashboardSidebarOrder> {
     return this.#sidebarOrders.getSidebarOrder(input);
   }
@@ -407,10 +427,38 @@ export class DashboardModule implements DashboardApi {
   setSidebarOrder(input: {
     organizationId: string;
     userId: string;
-    homeProduct: DashboardHomeProduct;
+    homeProduct: DashboardSidebarArea;
     dashboardIds: readonly string[];
   }): Promise<{ success: true }> {
     return this.#sidebarOrders.setSidebarOrder(input);
+  }
+
+  /** The member's placements on every sidebar here, their Dashboards stars included. */
+  getSidebarPlacements(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+  }): Promise<DashboardSidebarPlacements> {
+    return this.#sidebarPlacements.getPlacements(input);
+  }
+
+  /** Add existing, or a tick in Star on: stars boards the member may see on one sidebar. */
+  addToSidebar(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+    sidebar: DashboardSidebar;
+    dashboardIds: readonly string[];
+  }): Promise<{ success: true }> {
+    return this.#sidebarPlacements.add(input);
+  }
+
+  /** Remove from <area>, or an untick in Star on: the member's own sidebar only. */
+  removeFromSidebar(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+    sidebar: DashboardSidebar;
+    dashboardId: string;
+  }): Promise<{ success: true }> {
+    return this.#sidebarPlacements.remove(input);
   }
 
   /** Where a reader opens each of these Reports boards. */
@@ -502,6 +550,7 @@ export class DashboardModule implements DashboardApi {
     /** Made at this scope in the same write; the door asked what setting it later would. */
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
+    starred?: boolean;
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
     return this.#boards.createBoard(input);
@@ -555,6 +604,25 @@ export class DashboardModule implements DashboardApi {
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
     return this.#scopes.setScope(input);
+  }
+
+  /** What the member may pick in a board's Data from, in this organization. */
+  findDataFromSources(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+  }): Promise<DashboardDataFromSources> {
+    return this.#dataFrom.findSources(input);
+  }
+
+  /** Where a board's widgets read, for every reader, set in the project that owns it. */
+  async setBoardDataFrom(input: {
+    projectId: string;
+    dashboardId: string;
+    dataFrom: DashboardDataFrom;
+    viewer: DashboardViewer;
+  }): Promise<Board> {
+    await this.#requireDashboardsEnabled(input.projectId);
+    return this.#dataFrom.setDataFrom(input);
   }
 
   /** How many other members starred the author's board, for the confirmation that asks first. */
