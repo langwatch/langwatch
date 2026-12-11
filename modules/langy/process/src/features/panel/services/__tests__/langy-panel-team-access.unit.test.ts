@@ -147,6 +147,21 @@ const NO_TEAM = {
  * conversations: the newest by activity is not the newest started, and the most active is archived.
  */
 async function panelWithConversations({ team }: { team: LangyTeamAccessService }) {
+  const decisions = { roster: 0, gate: 0 };
+  const countedTeam = Object.create(team) as LangyTeamAccessService;
+  countedTeam.resolvePanelAccess = async (input) => {
+    decisions.roster += 1;
+    return team.resolvePanelAccess(input);
+  };
+  const gate = LangyTeamReadGateService.create({
+    projects: { getOrganizationId: async () => ORGANIZATION_ID },
+    team,
+  });
+  const countedGate = Object.create(gate) as LangyTeamReadGateService;
+  countedGate.ask = async (input) => {
+    decisions.gate += 1;
+    return gate.ask(input);
+  };
   const repositories = await memoryWithConversations({
     projectId: PROJECT_ID,
     conversations: [
@@ -171,17 +186,15 @@ async function panelWithConversations({ team }: { team: LangyTeamAccessService }
   const conversations = LangyConversationService.create({
     repository: repositories.conversations,
     commands: createApiFixture<LangyConversationCommands>(),
-    teamGate: LangyTeamReadGateService.create({
-      projects: { getOrganizationId: async () => ORGANIZATION_ID },
-      team,
-    }),
+    teamGate: countedGate,
   });
-  return panel({
-    teamAccess: team,
+  const service = panel({
+    teamAccess: countedTeam,
     langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
       findRecentTeamConversationIds: (input) => conversations.findRecentTeamConversationIds(input),
     }),
   });
+  return Object.assign(service, { decisions });
 }
 
 describe("LangyPanelConversationService.getTeamAccess", () => {
@@ -198,6 +211,15 @@ describe("LangyPanelConversationService.getTeamAccess", () => {
         membersTruncated: false,
         latestTeamConversationId: "conv_team_latest",
       });
+    });
+
+    it("decides the team once per call: the roster, and no second ask of the gate", async () => {
+      const service = await panelWithConversations({ team: teamAccess() });
+
+      const access = await service.getTeamAccess({ caller: MEMBER, projectId: PROJECT_ID });
+
+      expect(access.latestTeamConversationId).toBe("conv_team_latest");
+      expect(service.decisions).toEqual({ roster: 1, gate: 0 });
     });
 
     it("names no conversation to a person off the team", async () => {

@@ -37,7 +37,6 @@ import {
 } from "../../../rules/langy-local-control-request-state.rules.ts";
 import {
   type AskTeam,
-  LANGY_TEAM_READ,
   type LangyTeamReadAnswer,
   type LangyTeamReadGateService,
 } from "../../../services/langy-team-read-gate.service.ts";
@@ -406,18 +405,15 @@ export class LangyConversationReadService {
     return this.teamView.listItemsOf({ rows, userId, team });
   }
 
-  /** The project's most recently active team conversations, for a reader on the team only. */
+  /** The project's most recently active team conversations. The caller has already decided the
+   * reader is on the team (the panel's roster), so the team is not asked a second time here. */
   async findRecentTeamConversationIds({
     projectId,
-    userId,
     limit,
   }: {
     projectId: string;
-    userId: string;
     limit: number;
   }): Promise<string[]> {
-    const team = await this.teamView.askTeam({ projectId, userId });
-    if (team !== LANGY_TEAM_READ.MEMBER) return [];
     return this.deps.repository.findRecentTeamConversationIds({ projectId, limit });
   }
 

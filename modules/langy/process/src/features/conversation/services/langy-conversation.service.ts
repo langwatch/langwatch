@@ -218,6 +218,7 @@ export class LangyConversationService {
     return this.reads.getPage(input);
   }
 
+  /** For a reader already decided to be on the team; asks no team question. */
   findRecentTeamConversationIds(
     input: Parameters<LangyConversationReadService["findRecentTeamConversationIds"]>[0],
   ): ReturnType<LangyConversationReadService["findRecentTeamConversationIds"]> {

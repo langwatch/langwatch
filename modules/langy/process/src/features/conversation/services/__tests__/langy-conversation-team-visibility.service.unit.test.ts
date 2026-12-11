@@ -194,7 +194,6 @@ describe("given a team conversation in the project", () => {
 
   describe("when a team member who did not start it reads it", () => {
     /** @scenario "Picking team starts an empty team conversation" */
-    /** @scenario "Picking private starts a conversation only its owner sees" */
     it("opens it and lists it with its messages counted", async () => {
       const { conversations } = await setup();
 
@@ -210,6 +209,29 @@ describe("given a team conversation in the project", () => {
       expect(
         page.items.map(({ id, access, messageCount }) => ({ id, access, messageCount })),
       ).toEqual([{ id: TEAM_CONVERSATION, access: "open", messageCount: 4 }]);
+    });
+  });
+
+  describe("when a teammate looks for a private conversation another member started", () => {
+    /** @scenario "Picking private starts a conversation only its owner sees" */
+    it("lists nothing of it and answers not found for it and its messages", async () => {
+      const { conversations, messages } = await setup();
+
+      const page = await conversations.getPage({ projectId: PROJECT_ID, userId: TEAMMATE });
+
+      expect(page.items.map(({ id }) => id)).not.toContain(STARTER_PRIVATE);
+      expect(await settled(conversations.getById(readBy(TEAMMATE, STARTER_PRIVATE)))).toMatchObject(
+        { status: "rejected", reason: NOT_FOUND },
+      );
+      expect(
+        await settled(
+          messages.getAllByConversation({
+            conversationId: STARTER_PRIVATE,
+            projectId: PROJECT_ID,
+            userId: TEAMMATE,
+          }),
+        ),
+      ).toMatchObject({ status: "rejected", reason: NOT_FOUND });
     });
   });
 

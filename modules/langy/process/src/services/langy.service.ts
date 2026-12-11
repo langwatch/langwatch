@@ -143,11 +143,7 @@ export class LangyService {
     return this.conversations.getPage(input);
   }
 
-  findRecentTeamConversationIds(input: {
-    projectId: string;
-    userId: string;
-    limit: number;
-  }): Promise<string[]> {
+  findRecentTeamConversationIds(input: { projectId: string; limit: number }): Promise<string[]> {
     return this.conversations.findRecentTeamConversationIds(input);
   }
 

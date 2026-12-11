@@ -226,7 +226,7 @@ export class LangyPanelConversationService {
     if (!roster.canTeam) return noLangyTeamAccess();
     // The opening rule's pick: the latest team conversation, however far down the list it sits.
     const [latest] = await this.members.langy.findRecentTeamConversationIds({
-      ...reader,
+      projectId: input.projectId,
       limit: 1,
     });
     return { ...roster, latestTeamConversationId: latest ?? null };
