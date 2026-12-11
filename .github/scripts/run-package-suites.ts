@@ -414,20 +414,44 @@ export const commandFor = (job: SuiteJob): string[] =>
     : ["--filter", job.pkg.name, "run", job.script];
 
 /**
- * Default per-script limit: the slowest weighted script (analytics-process
- * test:integration) is 625s, so 1800s is about 2.9x headroom and still
- * two thirds of the job's 45 minutes.
+ * Suite 1800s (slowest 706s); leg 2280s from runner start, as setup took up to
+ * 276s: 276 + 2280 + 120s slack fits the 45-minute job. A suite dies at the
+ * sooner of the two, named in an error line.
  */
 export const DEFAULT_SUITE_TIMEOUT_SECONDS = 1800;
+export const DEFAULT_LEG_DEADLINE_SECONDS = 2280;
 
-/** Reads PACKAGE_SUITES_TIMEOUT_SECONDS; unset or empty gives the default. */
-export const parseSuiteTimeoutSeconds = (value: string | undefined): number => {
-  if (value === undefined || value.trim() === "") return DEFAULT_SUITE_TIMEOUT_SECONDS;
+const parsePositiveSeconds = ({
+  value,
+  name,
+  fallback,
+}: {
+  value: string | undefined;
+  name: string;
+  fallback: number;
+}): number => {
+  if (value === undefined || value.trim() === "") return fallback;
   const seconds = Number(value);
   if (!Number.isInteger(seconds) || seconds < 1)
-    throw new Error(`PACKAGE_SUITES_TIMEOUT_SECONDS must be a positive integer, got "${value}".`);
+    throw new Error(`${name} must be a positive integer, got "${value}".`);
   return seconds;
 };
+
+/** Reads PACKAGE_SUITES_TIMEOUT_SECONDS; unset or empty gives the default. */
+export const parseSuiteTimeoutSeconds = (value: string | undefined): number =>
+  parsePositiveSeconds({
+    value,
+    name: "PACKAGE_SUITES_TIMEOUT_SECONDS",
+    fallback: DEFAULT_SUITE_TIMEOUT_SECONDS,
+  });
+
+/** Reads PACKAGE_SUITES_LEG_DEADLINE_SECONDS; unset or empty gives the default. */
+export const parseLegDeadlineSeconds = (value: string | undefined): number =>
+  parsePositiveSeconds({
+    value,
+    name: "PACKAGE_SUITES_LEG_DEADLINE_SECONDS",
+    fallback: DEFAULT_LEG_DEADLINE_SECONDS,
+  });
 
 /**
  * SIGKILLs the script's process group (it is spawned detached), so vitest and
@@ -697,6 +721,8 @@ export const createSuiteRunner = ({
   write,
   now = Date.now,
   timeoutMs = Number.POSITIVE_INFINITY,
+  legDeadlineMs = Number.POSITIVE_INFINITY,
+  schedule = realSchedule,
   kill = () => {},
 }: {
   live: boolean;
@@ -706,27 +732,39 @@ export const createSuiteRunner = ({
   now?: () => number;
   /** Longest one script may run before it is killed and failed. */
   timeoutMs?: number;
+  /** Time from runner creation by which every suite must be done; later suites get the rest. */
+  legDeadlineMs?: number;
+  /** Arms a timer and returns its cancel; injected so tests need no real waits. */
+  schedule?: (fn: () => void, ms: number) => () => void;
   /** Ends a script's whole process tree; a hung suite's workers outlive pnpm. */
   kill?: (child: ScriptProcess) => void;
 }) => {
   const unfinished = new Map<SuiteJob, { title: string; chunks: Buffer[] }>();
-  const report = (job: SuiteJob, title: string, chunks: Buffer[], startedAt: number) => {
-    // Absent once flushed on cancellation: its output is printed already.
-    const pending = unfinished.delete(job);
-    const seconds = (now() - startedAt) / 1000;
-    if (live) log("::endgroup::");
-    else if (pending)
-      printGroup({ log, write, header: `${title} (${Math.round(seconds)}s)`, chunks });
-  };
+  const deadlineAt = now() + legDeadlineMs;
   const run = (job: SuiteJob): Promise<number> =>
     new Promise((settle) => {
       const startedAt = now();
+      const leftMs = deadlineAt - startedAt;
+      if (leftMs <= 0) {
+        log(timeoutLine({ job, seconds: 0, byDeadline: true }));
+        settle(1);
+        return;
+      }
       const title = `${job.pkg.name} (${job.pkg.dir}) — pnpm run ${job.script}`;
       log(openLine({ live, title }));
       const chunks: Buffer[] = [];
       if (!live) unfinished.set(job, { title, chunks });
       const finish = once((status: number) => {
-        report(job, title, chunks, startedAt);
+        report({
+          unfinished,
+          live,
+          log,
+          write,
+          job,
+          title,
+          chunks,
+          seconds: (now() - startedAt) / 1000,
+        });
         settle(status);
       });
       const say = (line: string) => (live ? log(line) : chunks.push(Buffer.from(`${line}\n`)));
@@ -735,7 +773,9 @@ export const createSuiteRunner = ({
       armTimeout({
         child,
         job,
-        timeoutMs,
+        limitMs: Math.min(timeoutMs, leftMs),
+        byDeadline: leftMs <= timeoutMs,
+        schedule,
         elapsedSeconds: () => (now() - startedAt) / 1000,
         log,
         kill,
@@ -752,8 +792,51 @@ export const createSuiteRunner = ({
   return { run, flushUnfinished };
 };
 
+const report = ({
+  unfinished,
+  live,
+  log,
+  write,
+  job,
+  title,
+  chunks,
+  seconds,
+}: {
+  unfinished: Map<SuiteJob, unknown>;
+  live: boolean;
+  log: (line: string) => void;
+  write: (output: Buffer) => void;
+  job: SuiteJob;
+  title: string;
+  chunks: Buffer[];
+  seconds: number;
+}) => {
+  // Absent once flushed on cancellation: its output is printed already.
+  const pending = unfinished.delete(job);
+  if (live) log("::endgroup::");
+  else if (pending)
+    printGroup({ log, write, header: `${title} (${Math.round(seconds)}s)`, chunks });
+};
+
 const openLine = ({ live, title }: { live: boolean; title: string }) =>
   live ? `::group::${title}` : `started: ${title}`;
+
+const realSchedule = (fn: () => void, ms: number) => {
+  const timer = setTimeout(fn, ms);
+  timer.unref();
+  return () => clearTimeout(timer);
+};
+
+const timeoutLine = ({
+  job,
+  seconds,
+  byDeadline,
+}: {
+  job: SuiteJob;
+  seconds: number;
+  byDeadline: boolean;
+}) =>
+  `::error::package suite ${job.pkg.name} (pnpm run ${job.script}) timed out after ${seconds}s${byDeadline ? " (leg deadline)" : ""}`;
 
 /**
  * `close` waits for every holder of the output pipes, so a hung worker would
@@ -762,7 +845,9 @@ const openLine = ({ live, title }: { live: boolean; title: string }) =>
 const armTimeout = ({
   child,
   job,
-  timeoutMs,
+  limitMs,
+  byDeadline,
+  schedule,
   elapsedSeconds,
   log,
   kill,
@@ -770,23 +855,21 @@ const armTimeout = ({
 }: {
   child: ScriptProcess;
   job: SuiteJob;
-  timeoutMs: number;
+  limitMs: number;
+  byDeadline: boolean;
+  schedule: (fn: () => void, ms: number) => () => void;
   elapsedSeconds: () => number;
   log: (line: string) => void;
   kill: (child: ScriptProcess) => void;
   finish: (status: number) => void;
 }) => {
-  if (!Number.isFinite(timeoutMs)) return;
-  const timer = setTimeout(() => {
-    const seconds = Math.round(elapsedSeconds());
-    log(
-      `::error::package suite ${job.pkg.name} (pnpm run ${job.script}) timed out after ${seconds}s`,
-    );
+  if (!Number.isFinite(limitMs)) return;
+  const cancel = schedule(() => {
+    log(timeoutLine({ job, seconds: Math.round(elapsedSeconds()), byDeadline }));
     kill(child);
     finish(1);
-  }, timeoutMs);
-  timer.unref();
-  for (const event of ["close", "error"] as const) child.on(event, () => clearTimeout(timer));
+  }, limitMs);
+  for (const event of ["close", "error"] as const) child.on(event, cancel);
 };
 
 const printGroup = ({
@@ -1047,6 +1130,13 @@ if (isEntrypoint()) {
     console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
   }
+  let legDeadlineSeconds: number;
+  try {
+    legDeadlineSeconds = parseLegDeadlineSeconds(process.env.PACKAGE_SUITES_LEG_DEADLINE_SECONDS);
+  } catch (error) {
+    console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
   const huntCommandFor = (job: SuiteJob): string[] | undefined => {
     const extra = extraArgsFor(job.pkg, job.script) ?? [];
     return extra.length > 0 ? ["--filter", job.pkg.name, "run", job.script, ...extra] : undefined;
@@ -1055,6 +1145,7 @@ if (isEntrypoint()) {
   const runner = createSuiteRunner({
     live,
     timeoutMs: suiteTimeoutSeconds * 1000,
+    legDeadlineMs: legDeadlineSeconds * 1000,
     kill: killProcessTree,
     start: (job) =>
       trackWhileRunning({

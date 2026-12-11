@@ -136,6 +136,25 @@ Feature: A package's integration suite runs in CI when it declares one
       Then the run refuses it rather than guessing, and an unset value gives the default
 
     @unit
+    Scenario: Unset or empty limits give the defaults
+      Given PACKAGE_SUITES_TIMEOUT_SECONDS or PACKAGE_SUITES_LEG_DEADLINE_SECONDS is unset or empty
+      When the limits are read
+      Then the suite limit is 1800 seconds and the leg deadline is 2280 seconds
+
+    @unit
+    Scenario: A late suite is killed at the leg deadline and named
+      Given the leg deadline is nearer than a late suite's own limit
+      When the deadline passes while that suite is running
+      Then its process tree is killed
+      And an ::error:: line names the suite and says the leg deadline fired
+
+    @unit
+    Scenario: A suite that would start past the leg deadline is failed without starting
+      Given the leg deadline has already passed
+      When the next suite is due to start
+      Then it is not started and fails at once with the same named ::error:: line
+
+    @unit
     Scenario: Killing the tracked suites stops only those still running
       Given two suites are tracked and one has already ended
       When the run kills what it tracks

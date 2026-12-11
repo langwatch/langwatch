@@ -7,7 +7,9 @@ import {
   balanceByWallTime,
   commandFor,
   createSuiteRunner,
+  DEFAULT_LEG_DEADLINE_SECONDS,
   DEFAULT_SUITE_TIMEOUT_SECONDS,
+  parseLegDeadlineSeconds,
   parseSuiteTimeoutSeconds,
   discover,
   exclusionNotices,
@@ -401,15 +403,43 @@ void describe("given the runner holds each suite's output until it ends", () => 
   });
 });
 
+/** A clock and timer queue the test advances by hand, so no test waits for real time. */
+const fakeClock = () => {
+  let time = 0;
+  let timers: { at: number; fn: () => void }[] = [];
+  return {
+    now: () => time,
+    schedule: (fn: () => void, ms: number) => {
+      const timer = { at: time + ms, fn };
+      timers.push(timer);
+      return () => void (timers = timers.filter((t) => t !== timer));
+    },
+    advance: (ms: number) => {
+      const target = time + ms;
+      for (;;) {
+        const next = timers.filter((t) => t.at <= target).toSorted((x, y) => x.at - y.at)[0];
+        if (!next) break;
+        timers = timers.filter((t) => t !== next);
+        time = next.at;
+        next.fn();
+      }
+      time = target;
+    },
+  };
+};
+
 void describe("given a suite that never ends", () => {
   /** @scenario "A suite that runs past the limit is killed and failed" */
   void it("kills its process tree, names it and fails it once the limit passes", async () => {
     const out: string[] = [];
     const killed: unknown[] = [];
     const started = fakeProcess();
+    const clock = fakeClock();
     const runner = createSuiteRunner({
       live: false,
-      timeoutMs: 20,
+      timeoutMs: 20_000,
+      now: clock.now,
+      schedule: clock.schedule,
       start: () => started.child,
       kill: (child) => void killed.push(child),
       log: (line) => void out.push(line),
@@ -417,10 +447,11 @@ void describe("given a suite that never ends", () => {
     });
     const done = runner.run({ pkg: pkg("@fix/a", ["test"]), script: "test" });
     started.say("last words");
+    clock.advance(20_000);
     assert.equal(await done, 1);
     assert.deepEqual(killed, [started.child]);
     assert.ok(
-      out.some((line) => /::error::package suite @fix\/a .* timed out after \d+s/.test(line)),
+      out.some((line) => /::error::package suite @fix\/a .* timed out after 20s$/.test(line)),
     );
     assert.ok(out.includes("last words"), "buffered output is printed, not lost");
   });
@@ -429,9 +460,12 @@ void describe("given a suite that never ends", () => {
   void it("leaves a suite that ends in time alone", async () => {
     const killed: unknown[] = [];
     const started = fakeProcess();
+    const clock = fakeClock();
     const runner = createSuiteRunner({
       live: true,
-      timeoutMs: 20,
+      timeoutMs: 20_000,
+      now: clock.now,
+      schedule: clock.schedule,
       start: () => started.child,
       kill: (child) => void killed.push(child),
       log: () => {},
@@ -440,7 +474,7 @@ void describe("given a suite that never ends", () => {
     const done = runner.run({ pkg: pkg("@fix/a", ["test"]), script: "test" });
     started.end(0);
     assert.equal(await done, 0);
-    await new Promise((settle) => setTimeout(settle, 40));
+    clock.advance(40_000);
     assert.deepEqual(killed, []);
   });
 
@@ -449,6 +483,75 @@ void describe("given a suite that never ends", () => {
     assert.equal(parseSuiteTimeoutSeconds(undefined), DEFAULT_SUITE_TIMEOUT_SECONDS);
     assert.equal(parseSuiteTimeoutSeconds("90"), 90);
     assert.throws(() => parseSuiteTimeoutSeconds("0"), /positive integer/);
+  });
+
+  /** @scenario "Unset or empty limits give the defaults" */
+  void it("gives 1800 and 2280 seconds when the limits are unset or empty", () => {
+    assert.equal(DEFAULT_SUITE_TIMEOUT_SECONDS, 1800);
+    assert.equal(parseSuiteTimeoutSeconds(""), 1800);
+    assert.equal(DEFAULT_LEG_DEADLINE_SECONDS, 2280);
+    assert.equal(parseLegDeadlineSeconds(undefined), 2280);
+    assert.equal(parseLegDeadlineSeconds("  "), 2280);
+    assert.equal(parseLegDeadlineSeconds("600"), 600);
+    assert.throws(() => parseLegDeadlineSeconds("1.5"), /PACKAGE_SUITES_LEG_DEADLINE_SECONDS/);
+    assert.throws(() => parseLegDeadlineSeconds("0"), /positive integer/);
+  });
+
+  /** @scenario "A late suite is killed at the leg deadline and named" */
+  void it("kills a late suite at the leg deadline, not its own longer limit", async () => {
+    const out: string[] = [];
+    const killed: unknown[] = [];
+    const first = fakeProcess();
+    const late = fakeProcess();
+    const procs = [first, late];
+    const clock = fakeClock();
+    const runner = createSuiteRunner({
+      live: false,
+      timeoutMs: 1_800_000,
+      legDeadlineMs: 2_280_000,
+      now: clock.now,
+      schedule: clock.schedule,
+      start: () => procs.shift()!.child,
+      kill: (child) => void killed.push(child),
+      log: (line) => void out.push(line),
+      write: (output) => void out.push(output.toString()),
+    });
+    const firstDone = runner.run({ pkg: pkg("@fix/a", ["test"]), script: "test" });
+    clock.advance(1_170_000);
+    first.end(0);
+    assert.equal(await firstDone, 0);
+    const lateDone = runner.run({ pkg: pkg("@fix/late", ["test"]), script: "test" });
+    clock.advance(1_110_000);
+    assert.equal(await lateDone, 1);
+    assert.deepEqual(killed, [late.child]);
+    assert.ok(
+      out.includes(
+        "::error::package suite @fix/late (pnpm run test) timed out after 1110s (leg deadline)",
+      ),
+    );
+  });
+
+  /** @scenario "A suite that would start past the leg deadline is failed without starting" */
+  void it("fails a suite at once, unstarted, when the leg deadline has passed", async () => {
+    const out: string[] = [];
+    let starts = 0;
+    const clock = fakeClock();
+    const runner = createSuiteRunner({
+      live: false,
+      legDeadlineMs: 2_280_000,
+      now: clock.now,
+      schedule: clock.schedule,
+      start: () => {
+        starts += 1;
+        return fakeProcess().child;
+      },
+      log: (line) => void out.push(line),
+      write: () => {},
+    });
+    clock.advance(2_280_000);
+    assert.equal(await runner.run({ pkg: pkg("@fix/b", ["test"]), script: "test" }), 1);
+    assert.equal(starts, 0);
+    assert.ok(out.some((line) => /::error::package suite @fix\/b .*\(leg deadline\)$/.test(line)));
   });
 });
 
