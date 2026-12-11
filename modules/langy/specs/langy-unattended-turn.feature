@@ -9,9 +9,9 @@ Feature: Unattended Langy turns
 
   Rule: An unattended turn only reads
 
-    # Insight ADR-004's 2026-12-11 amendment gives schedule runs write permissions; the replacements
-    # are the rules "A project schedule's turn is a team turn that may write in its scope" and
-    # "A personal schedule's turn uses its person's full permissions" below.
+    # Insight ADR-004's 2026-12-11 amendment gives project schedule runs write permissions, and
+    # personal ones once ADR-232 decision 13 is signed off (rules below). ADR-232 decision 18
+    # proposes keeping every schedule run to these read-only rules instead, for owner sign-off.
     @unit
     Scenario: An unattended turn's key holds view permissions only
       Given a person who may view, update and delete in a project
@@ -292,6 +292,15 @@ Feature: Unattended Langy turns
       And no person owns the key
       And it reaches no other project
 
+    # Proposed in ADR-232, decision 18 (security review): narrows the owner's answer and waits for
+    # the owner's sign-off. Until then, the scenario above holds.
+    @unit @unimplemented @pending-signoff
+    Scenario: A project schedule's turn holds only the unattended allowlist of the team key
+      Given a project schedule in an LLM Ops project
+      When its turn is started
+      Then the key the worker gets holds the unattended allowlist of the permissions the team key holds
+      And it holds no other permission whose action is not view, beyond ingest of its own trace
+
     @unit @unimplemented
     Scenario: A project schedule's turn is posted into its schedule's team conversation
       Given a project schedule with a team conversation
@@ -320,9 +329,12 @@ Feature: Unattended Langy turns
 
   Rule: A personal schedule's turn uses its person's full permissions
 
-    @unit @unimplemented
+    # Proposed in ADR-232, decision 13 (amends ADR-047), with its trace mitigation: waits for a
+    # product owner's sign-off.
+    @unit @unimplemented @pending-signoff
     Scenario: A personal schedule's turn uses the person's own full permissions
       Given a person's schedule in their personal project
       When its turn is started
-      Then the key holds every permission the person holds at that moment, and no more
+      Then the key holds every permission the person holds at that moment, in every project they hold it in, and no more
       And its conversation is the person's own
+      And its trace is sent to the person's personal project only

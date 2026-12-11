@@ -90,6 +90,14 @@ session carries the conversations and the results. Relying on the system prompt 
 removing tools keeps Langy able to answer a quick question itself; the scenarios show whether it
 delegates when it should.
 
+One session per scope also carries what any turn read into every later team turn. Trace text
+holds content from the customer's own end users, so an instruction planted there and read by a
+scheduled run or a team turn stays in the scope's session, and compaction can carry it forward;
+a later team turn on the write-capable team key could act on it, and so could a scheduled run.
+[ADR-232](./232-team-langy.md) decision 18 proposes keeping scheduled runs to reads, so that none
+acts on it unwatched. Either way, what is left is bounded by the team key's write set inside its
+project; ADR-232, decision 18, records it.
+
 ## Consequences
 
 - `Pool` changes its key for team turns from conversation to scope: the registry, `spawnLocks`,
@@ -107,7 +115,7 @@ delegates when it should.
 - `workerConfig` gains a compaction setting.
 - The system prompt template (`services/langyagent/internal/assets`) gains the delegation rule,
   and scenario tests check it.
-- No code changes in this PR.
+- No product code changes in this PR.
 
 ### Open questions
 

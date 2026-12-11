@@ -6,7 +6,7 @@
 [ADR-005](./005-life-of-an-insight.md).
 
 **Behavioural contract:** [Team feed](../../../specs/langy/team-feed.feature), and the rule
-"A team schedule files to the team feed" in [Insights inbox](../specs/insight-inbox.feature).
+"A project schedule files to the team feed" in [Insights inbox](../specs/insight-inbox.feature).
 
 ## Context
 
@@ -15,8 +15,9 @@ it. Team Langy ([ADR-232](../../../dev/docs/adr/232-team-langy.md)) changes whos
 scope (an LLM Ops, gateway or governance project) has one Langy, its schedules belong to the
 project, and each schedule posts into one team conversation
 ([ADR-004](./004-daily-run.md), amended 2026-12-11). A finding from such a run is for the team,
-not for the person who happened to turn the schedule on. Personal and coding-agent projects keep
-personal schedules, whose findings are still one person's.
+not for the person who happened to turn the schedule on. Personal schedules stay, in a personal
+project (where coding agents live), on a dashboard above Project scope and on an Only me
+dashboard, and their findings are still one person's (decision 2).
 
 ADR-005 (Proposed) describes the life of an insight, from found to retired, for a person's inbox.
 Its rules about what an insight is hold for a team feed too; who reads it changes.
@@ -29,11 +30,12 @@ Its rules about what an insight is hold for a team feed too; who reads it change
    (`modules/authz/contract/src/roles.ts`) but never see team conversations (ADR-232, decision
    11): they read a card whose conversation they cannot open. Whether they should is open
    (question 2).
-2. **The personal feed stays, for personal schedules.** A personal schedule (in a personal or
-   coding-agent project, on a dashboard above Project scope, or on an Only me dashboard) files
-   into its person's personal feed, and ADR-003's rules hold there: only the owner reads and acts, and another person's
-   insight answers as an unknown one. An insight saved by hand from a chat stays its saver's.
-3. **Existing insights stay personal** (assumed). Nothing is moved: an insight filed before team
+2. **The personal feed stays, for personal schedules.** A personal schedule (in a personal
+   project, where coding agents live, on a dashboard above Project scope, or on an Only me
+   dashboard) files into its person's personal feed, and ADR-003's rules hold there: only the
+   owner reads and acts, and another person's insight answers as an unknown one. An insight
+   saved by hand from a chat stays its saver's.
+3. **Existing insights stay personal** (assumed). Nothing is moved: an insight filed before project
    schedules keeps its owner, and only its owner reads it.
 4. **Seen, done and kept stay per reader** (assumed). One person marking a team insight done does
    not move it for the rest of the team. `InsightReaderProjection` already holds one row per
@@ -45,16 +47,29 @@ Its rules about what an insight is hold for a team feed too; who reads it change
 6. **Only team members press.** A project member who is not a team member of the scope
    (ADR-232, decision 6) sees the card with its buttons and Comment disabled, and a "Read-only
    access" tooltip. That tooltip is the only explaining copy.
-7. **A schedule on a dashboard follows the dashboard's scope** (ADR-232, decisions 4 and 15;
-   ADR-004, amendment 2026-12-11). A Project board's schedule files to the team feed; a board at
-   a higher scope gets a personal schedule that files to its person's personal feed. An Only me
-   board's schedule is its author's personal schedule and never files to the team feed
-   (proposed, ADR-232 decision 15).
+7. **A schedule on a dashboard follows the dashboard's scope.** The rules live in ADR-232,
+   decisions 15 and 16 (and ADR-004, amendment 2026-12-11). For the feed: a Project board's
+   schedule files to the team feed, any other board's schedule is personal and files to its
+   person's personal feed, and a project schedule whose board moves higher or to Only me stops
+   and files nothing more to the team feed.
 8. **A run that finds nothing says so** (assumed). It posts that nothing was filed into its
    schedule's conversation and leaves the feed unchanged.
 9. **A press whose conversation is gone starts a new one** (assumed). When a project schedule's
    team conversation was archived, a press on one of its insights gives the schedule a new team
    conversation, and the press is posted there.
+10. **Every `analytics:view` holder reads what a team-key read found** (accepted). A project
+    schedule's run reads on the team key, which holds more than `analytics:view` (traces, cost,
+    evaluations and prompts among them). So any reader with `analytics:view` who lacks one of
+    the key's read permissions, a lite member or a custom role for example, reads a card built
+    from data they could not open themselves. This is accepted because:
+    - a team card points at a widget of a Project board (ADR-002), and every reader with
+      `analytics:view` can open that board;
+    - its evidence is replayed through the LangWatchQL door as the reader (ADR-002), so a reader
+      without, for example, `cost:view` sees the refusal and no number;
+    - what is left is the card's one summary line and its button labels. They can state a
+      finding drawn from data the reader could not open, and that residue is the price of a feed
+      whose point is that the whole project sees one finding. Closing it would mean gating the
+      feed on team membership, which would hide cards from the readers decision 6 shows them to.
 
 ### How ADR-005 reads with a team feed
 
@@ -88,9 +103,11 @@ behind the card is where the team sees who did what.
   schedule's run.
 - The read hint for a team insight goes to every member's tab in the project, as today.
 - The Insights page in a project shows the team feed, and the reader's own personal insights from
-  before team schedules. A personal project shows the personal feed only.
+  before project schedules. A personal project shows the personal feed only.
+- While team Langy's release flag is off, team insights are hidden and project schedules skip
+  their runs; nothing is deleted (ADR-232, decision 17).
 - ADR-003 is superseded once this record is accepted. ADR-005's D1 is amended as above.
-- No code changes in this PR.
+- No product code changes in this PR.
 
 ### Open questions
 
@@ -100,7 +117,8 @@ behind the card is where the team sees who did what.
 2. **Should lite members see the team feed?** They hold `analytics:view`, so decision 1 shows it
    to them, while ADR-232 keeps team conversations from them. ADR-232's rationale (falling back to
    private never shows a team conversation to someone who should not see it) covers conversations,
-   not this feed.
+   not this feed. Decision 10 accepts the wider case, every `analytics:view` holder reading a card
+   built from team-key reads; a product owner may still narrow it for lite members.
 3. **Name:** feed, agent feed or insights; parked.
 4. **What "open" means for a renewal when readers differ.** Seen, done and kept stay per reader
    (decision 4), but a team insight is renewed once for the scope. When reader A marks a team

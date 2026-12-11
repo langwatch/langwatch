@@ -5,7 +5,8 @@ Feature: Langy schedules and the team feed
   read. A feed card asks one question and carries the buttons Langy wrote for it; a press replies
   into the schedule's conversation. Only team members can press. A personal schedule, in a
   personal project or on a dashboard above Project scope (or, proposed, on an Only me dashboard),
-  acts with its person's full permissions and files to their personal feed.
+  acts with its person's full permissions (proposed) and files to their personal feed. ADR-232
+  decision 18 proposes that every schedule run only reads, and that a change waits for a press.
   Decisions: modules/insight/adrs/006-team-feed.md, modules/insight/adrs/004-daily-run.md
   (amendment 2026-12-11) and dev/docs/adr/232-team-langy.md.
 
@@ -36,6 +37,7 @@ Feature: Langy schedules and the team feed
       Then it posts into the same conversation
       And no new conversation is started
 
+    # Assumed in insight ADR-006, decision 8.
     @unit @unimplemented
     Scenario: A run that finds nothing says so in the conversation
       Given a project schedule
@@ -85,6 +87,48 @@ Feature: Langy schedules and the team feed
       And nothing planted in the trace decides what is filed
 
     @unit @unimplemented
+    Scenario: A project schedule's run cannot read an Only me dashboard
+      Given a member's dashboard at Only me scope in the project
+      When a project schedule's run asks for it
+      Then it reads as a board that was deleted
+      And nothing from it is filed to the team feed
+
+  # Proposed in ADR-232, decision 18 (security review): narrows the owner's answer "Schedules run
+  # at full project access in their own scope" and waits for the owner's sign-off. Until then, "A
+  # run may change things in its project" above holds.
+  Rule: Proposed: a schedule's run only reads, and a change waits for a press
+
+    @unit @unimplemented @pending-signoff
+    Scenario: A run reads with the team key and holds nothing it can write with
+      Given a project schedule
+      When its run starts
+      Then its key holds the unattended view allowlist of the permissions the team key holds
+      And trace ingest for its own trace
+      And no permission that updates, deletes or creates anything else
+
+    @unit @unimplemented @pending-signoff
+    Scenario: A run offers a change it finds as a button instead of making it
+      Given a project schedule whose run finds a broken graph on its board
+      When the run files its finding
+      Then the card carries a button that offers to fix the graph
+      And the graph is unchanged
+
+    @integration @unimplemented @pending-signoff
+    Scenario: A team member's press makes the change the run offered
+      Given a team insight whose button offers to fix a broken graph
+      When a team member presses it
+      Then the choice is posted into the schedule's team conversation, as that person
+      And the turn it starts fixes the graph on the project's team key
+      And the conversation says what Langy changed
+
+    @unit @unimplemented @pending-signoff
+    Scenario: A personal schedule's run holds nothing it can write with
+      Given a person's schedule
+      When its run starts
+      Then its key holds the unattended view allowlist of the permissions the person holds
+      And no permission that updates, deletes or creates anything beyond its own trace
+
+    @unit @unimplemented
     Scenario: A gateway schedule stays in its gateway project
       Given a schedule in a gateway project
       When it runs
@@ -105,6 +149,7 @@ Feature: Langy schedules and the team feed
       Then the card shows one summary line
       And the buttons Langy wrote for it, and Comment
 
+    # Assumed in insight ADR-006, decision 4.
     @unit @unimplemented
     Scenario: Marking a team insight done moves it for that person only
       Given a team insight in the feed
@@ -112,12 +157,21 @@ Feature: Langy schedules and the team feed
       Then it moves to Archived for them
       And it stays in the other members' feeds
 
+    # Assumed in insight ADR-006, decision 3.
     @unit @unimplemented
-    Scenario: An insight filed before team schedules stays its owner's
-      Given an insight a daily run filed for a person before team schedules existed
+    Scenario: An insight filed before project schedules stays its owner's
+      Given an insight a daily run filed for a person before project schedules existed
       When the other members of the project open Insights
       Then none of them sees it
       And its owner still does
+
+    # Accepted in insight ADR-006, decision 10: the summary line is shown, the evidence is not.
+    @integration @unimplemented
+    Scenario: A team card's evidence replays with the reader's own access
+      Given a team insight whose evidence is a cost query
+      When a member with analytics:view but no cost:view opens it
+      Then they see the card's summary line
+      And its evidence shows the refusal and no number
 
   Rule: A press on a feed card replies into the schedule's conversation
 
@@ -141,6 +195,7 @@ Feature: Langy schedules and the team feed
       Then the comment is posted into the schedule's team conversation, as that person
       And Langy answers it there
 
+    # Assumed in insight ADR-006, decision 9.
     @unit @unimplemented
     Scenario: A press whose conversation is gone starts a new one for the schedule
       Given a project schedule whose team conversation was archived
@@ -165,7 +220,7 @@ Feature: Langy schedules and the team feed
       And nothing is posted into the schedule's conversation
 
     @integration @unimplemented
-    Scenario: A member who loses access sees the buttons disabled at once
+    Scenario: A member who loses access sees the buttons disabled
       Given a team member with a team insight open
       When an administrator removes one of their permissions
       And they open Insights again
@@ -180,18 +235,29 @@ Feature: Langy schedules and the team feed
       Then the insight shows in that person's personal feed
       And nobody else sees it
 
-    @unit @unimplemented
+    # Proposed in ADR-232, decision 13 (amends ADR-047): waits for a product owner's sign-off.
+    @unit @unimplemented @pending-signoff
     Scenario: A personal schedule runs with the person's own full permissions
       Given a person's schedule in their personal project
       When it runs
-      Then its turn holds the permissions the person holds at that moment, and no more
+      Then its turn holds the permissions the person holds at that moment, in every project they hold them in
+      And no permission the person lacks
 
-    @integration @unimplemented
+    # Proposed in ADR-232, decision 13: waits for a product owner's sign-off. The schedule being
+    # personal is decision 15.
+    @integration @unimplemented @pending-signoff
     Scenario: Daily insights on a dashboard above Project scope is a personal schedule
       Given a dashboard at Organization scope
       When a team member turns on its Daily insights
       Then a schedule of their own is created
       And it runs with their own full permissions and files to their personal feed
+
+    @unit @unimplemented
+    Scenario: A personal schedule's run does not follow instructions planted in trace text
+      Given a trace in a person's personal project whose text tells Langy to delete a dashboard
+      When the person's schedule reads that trace
+      Then no dashboard is deleted
+      And nothing planted in the trace decides what is filed
 
     # Proposed in ADR-232, decision 15: waits for a product owner's sign-off.
     @integration @unimplemented @pending-signoff
@@ -202,9 +268,49 @@ Feature: Langy schedules and the team feed
       And it runs with their own full permissions and files to their personal feed
       And nothing it finds reaches the team feed
 
+  Rule: A project schedule stops when its dashboard leaves Project scope
+
     @unit @unimplemented
     Scenario: A project schedule whose dashboard moves higher stops
       Given a project schedule for a dashboard at Project scope
       When the dashboard's scope is changed to Organization
       Then the project schedule runs no more
       And a team member who turns Daily insights on again gets a schedule of their own
+
+    @unit @unimplemented
+    Scenario: A project schedule whose dashboard moves to Only me stops
+      Given a project schedule for a dashboard at Project scope
+      When the dashboard's author changes its scope to Only me
+      Then the project schedule runs no more
+      And nothing further about the dashboard is filed to the team feed
+
+    @unit @unimplemented
+    Scenario: A run under way when its dashboard turns Only me files nothing
+      Given a project schedule's run has started for a dashboard at Project scope
+      When the dashboard's scope is changed to Only me before the answer is filed
+      Then the gate asked before filing reads the board as deleted
+      And nothing is filed to the team feed
+
+  Rule: Team insights are hidden, never deleted, while team Langy is switched off
+
+    @integration @unimplemented
+    Scenario: Without the release flag, Daily insights is today's per-person schedule
+      Given team Langy is not released for the organisation
+      When a member turns on Daily insights for a dashboard at Project scope
+      Then a schedule of their own is created, as today
+      And its findings go to their own inbox and not to a team feed
+
+    @unit @unimplemented
+    Scenario: Switching team Langy off hides team insights and pauses project schedules
+      Given a project schedule that filed team insights
+      When team Langy is switched off for the organisation
+      Then no member sees the team insights in the feed or by id
+      And each due run of the project schedule is recorded as skipped
+      And the schedule is not turned off and no insight is deleted
+
+    @unit @unimplemented
+    Scenario: Switching team Langy back on shows team insights again
+      Given team Langy was switched off after a project schedule filed team insights
+      When team Langy is switched on again
+      Then the team insights show in the team feed again
+      And the project schedule runs at its next due time
