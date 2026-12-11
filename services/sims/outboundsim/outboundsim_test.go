@@ -201,7 +201,7 @@ func TestSlackListAndAuthTestAnswerFromTheSeed(t *testing.T) {
 	g := newRig(t, Config{})
 	list := asMap(t, g.postAs("/api/conversations.list", bearer(), `{}`).body)
 	channels, _ := list["channels"].([]any)
-	expect(t, "channels", len(channels), 3)
+	expect(t, "channels", len(channels), 5)
 	auth := asMap(t, g.postAs("/api/auth.test", bearer(), `{}`).body)
 	expect(t, "team_id", auth["team_id"], "T0SIM")
 }

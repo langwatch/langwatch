@@ -147,6 +147,7 @@ import type {
   SeatRoleChangeOutcome,
 } from "./seat-role-change.ts";
 import type {
+  SignUpCardDoor,
   SignUpReview,
   SignUpScreeningGatewayKeysCheck,
   SignUpScreeningRequest,
@@ -333,7 +334,20 @@ export interface OrganizationApi {
    * (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, the banned domains). One indexed read at least;
    * `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
    */
-  checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
+  checkSignUp(
+    input: Readonly<{ email: string; hasAnyAccount: boolean; door?: SignUpCardDoor }>,
+  ): Promise<SignUpVerdict>;
+  /**
+   * Puts a door's refusal on the person's sign-up card, for a door that asked `checkSignUp`
+   * with no door because a later check could still let the sign-up in (ADR-228). Never throws.
+   */
+  recordSignUpRefusal(
+    input: Readonly<{
+      email: string;
+      door: SignUpCardDoor;
+      verdict: Extract<SignUpVerdict, { allowed: false }>;
+    }>,
+  ): Promise<void>;
   /**
    * Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat
    * within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed`
@@ -345,6 +359,11 @@ export interface OrganizationApi {
    * as the write. Never throws: a link that fails is reported and the sign-up goes on.
    */
   linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
+  /**
+   * Records the account a door just wrote on its address's sign-up card (ADR-228), screened or
+   * not, so erasing the account finds a refusal card. Never throws: a link that fails is reported.
+   */
+  linkSignUpAccount(input: Readonly<{ userId: string; email: string }>): Promise<void>;
   /** Each named account's latest screening, for the Ops users list; unscreened ones are absent. */
   findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
   /**
@@ -690,6 +709,8 @@ export interface OrganizationApi {
   ): Promise<{ id: string; name: string; ssoProvider: string | null } | null>;
   /** How many organizations this person has a membership row in, disabled ones included. */
   countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number>;
+  /** Whether an active member confirmed their address: an ownerless key's email check (ADR-220). */
+  holdsConfirmedMember(input: Readonly<{ organizationId: string }>): Promise<boolean>;
   getOrganizationMembers(input: GetOrganizationMembersInput): Promise<string[]>;
   getOldestTeamId(input: GetOldestTeamInput): Promise<string>;
   /** Throws `organization_not_found_for_team` when no organization owns the team. */

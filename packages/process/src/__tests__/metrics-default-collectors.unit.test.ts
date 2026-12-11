@@ -51,7 +51,8 @@ async function serve(environment: Readonly<Record<string, string>>) {
     },
   });
   const scrape = () =>
-    fetch(`http://localhost:${pullPort}/metrics`, {
+    // The address the probe proved free: `localhost` may be ::1, where another worker can hold it.
+    fetch(`http://127.0.0.1:${pullPort}/metrics`, {
       headers: { authorization: "Bearer scrape-me" },
     });
   return { scrape, lines };

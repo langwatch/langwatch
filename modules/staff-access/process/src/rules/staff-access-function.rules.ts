@@ -36,6 +36,8 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 /** The call a read runs for: its session, its trail row, and when its caller goes away. */
 export type StaffAccessFunctionCall = Readonly<{
   requestId: string;
+  /** The operator who approved the session; a write function names them as its sender. */
+  approverUserId: string;
   eventId: string;
   signal?: AbortSignal | undefined;
 }>;
@@ -93,8 +95,8 @@ export type StaffAccessFunctionRuns<Names extends StaffAccessFunctionName> = {
 const cursorShape = z.object({ f: z.string(), k: z.string() });
 
 /**
- * `lookup` and `platform` need `ops:read`; `org` an organization scope (a copy side is none). A
- * lease reaches only the functions marked for it (ADR-219, decision 9).
+ * `lookup` and `platform` need `ops:read`; `org` an organization scope (a copy side is none), and
+ * a write function `org:support`. A lease reaches only the functions marked for it (ADR-219).
  */
 export function functionFitsScopes({
   name,
@@ -106,6 +108,7 @@ export function functionFitsScopes({
   const entry: StaffAccessFunctionEntry = STAFF_ACCESS_FUNCTIONS[name];
   if (entry.lease === true && scopes.includes(STAFF_ACCESS_LEASE_SCOPE)) return true;
   const { scope } = entry;
+  if (entry.writes === true) return scope === "org" && scopes.includes("org:support");
   if (scope === "org") return reachesOrganization(scopes);
   return scopes.includes("ops:read");
 }
@@ -288,4 +291,35 @@ async function checkUntilFull<Row>({
     }
   }
   return { items, lastChecked: ids.at(-1) };
+}
+
+/**
+ * The range end a page's cursor was handed out for (its key starts `<end>|`), so a later page
+ * reads the same range even when the caller left `until` out.
+ * @throws {StaffFunctionBadCursorError} for a cursor this page did not hand out, or one sent with
+ *   a different range end
+ */
+export function getWindowEndByCursor({
+  cursor,
+  until,
+  name,
+}: {
+  cursor: string;
+  until?: string | undefined;
+  name: string;
+}): string {
+  const [windowEnd = "", rest] = keyOfCursor({ cursor, name }).split("|");
+  let sameWindow = false;
+  try {
+    const pinned = Temporal.Instant.from(windowEnd);
+    const asked =
+      until === undefined
+        ? pinned
+        : Temporal.Instant.fromEpochMilliseconds(Temporal.Instant.from(until).epochMilliseconds);
+    sameWindow = rest !== undefined && Temporal.Instant.compare(pinned, asked) === 0;
+  } catch {
+    // An unreadable window end is refused below like a foreign cursor.
+  }
+  if (!sameWindow) throw new StaffFunctionBadCursorError();
+  return windowEnd;
 }

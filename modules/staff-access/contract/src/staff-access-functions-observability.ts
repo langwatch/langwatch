@@ -1,6 +1,6 @@
 /**
- * The observability ops function (ADR-202, amendment 2026-12-04): the rate of an allowlisted
- * Prometheus counter, summed by its one label. No caller text reaches Prometheus.
+ * The observability ops function (ADR-202, amendments 2026-12-04 and 2026-12-09): an allowlisted
+ * Prometheus counter's rate, or an allowlisted histogram's figures, by its fixed labels.
  * Spec: modules/staff-access/specs/staff-access-functions-observability.feature
  */
 import { z } from "zod";
@@ -28,19 +28,84 @@ export const STAFF_ACCESS_OBSERVABILITY_LIMITS = {
   maxBytes: 8 * 1024 * 1024,
 } as const;
 
-/** The counters platform.metric_rate reads, each with the one label it is summed by. */
-export const STAFF_ACCESS_METRIC_LABELS = {
-  pii_redaction_model_fallbacks_total: "reason",
-  pii_redaction_model_pressure_total: "kind",
-  pii_evaluation_model_failures_total: "reason",
-} as const;
+/** One series platform.metric_rate reads; `only` keeps a histogram to these label values. */
+export type StaffAccessMetric = Readonly<{
+  kind: "counter" | "histogram";
+  labels: readonly [string, ...string[]];
+  only?: Readonly<{ label: string; values: readonly [string, ...string[]] }>;
+}>;
 
-export type StaffAccessMetricName = keyof typeof STAFF_ACCESS_METRIC_LABELS;
+/** A counter is summed by its one label; a histogram is grouped by its labels, joined by "/". */
+export const STAFF_ACCESS_METRICS = {
+  pii_redaction_model_fallbacks_total: { kind: "counter", labels: ["reason"] },
+  pii_redaction_model_pressure_total: { kind: "counter", labels: ["kind"] },
+  pii_evaluation_model_failures_total: { kind: "counter", labels: ["reason"] },
+  pii_redaction_model_slot_wait_milliseconds: {
+    kind: "histogram",
+    labels: ["context", "outcome"],
+  },
+  evaluation_duration_milliseconds: {
+    kind: "histogram",
+    labels: ["evaluator_type"],
+    only: { label: "evaluator_type", values: ["pii_redaction_model", "presidio/pii_detection"] },
+  },
+} as const satisfies Record<string, StaffAccessMetric>;
 
-const metricNames = Object.keys(STAFF_ACCESS_METRIC_LABELS) as [
+export type StaffAccessMetricName = keyof typeof STAFF_ACCESS_METRICS;
+
+const metricNames = Object.keys(STAFF_ACCESS_METRICS) as [
   StaffAccessMetricName,
   ...StaffAccessMetricName[],
 ];
+
+type Metrics = typeof STAFF_ACCESS_METRICS;
+type Kind = StaffAccessMetric["kind"];
+type JoinedLabels<Labels extends readonly string[]> = Labels extends readonly [
+  infer First extends string,
+  ...infer Rest extends readonly string[],
+]
+  ? Rest extends readonly []
+    ? First
+    : `${First}/${JoinedLabels<Rest>}`
+  : never;
+
+/** The allowlisted names of one kind. */
+export type StaffAccessMetricNameOf<K extends Kind> = {
+  [Name in StaffAccessMetricName]: Metrics[Name]["kind"] extends K ? Name : never;
+}[StaffAccessMetricName];
+
+/** A metric's labels joined by "/", as an answer's `label` names them. */
+export type StaffAccessMetricLabel<Name extends StaffAccessMetricName> = JoinedLabels<
+  Metrics[Name]["labels"]
+>;
+
+/** Every allowlisted metric's labels joined by "/". */
+export const STAFF_ACCESS_METRIC_LABEL = Object.fromEntries(
+  metricNames.map((name) => [name, STAFF_ACCESS_METRICS[name].labels.join("/")]),
+) as { readonly [Name in StaffAccessMetricName]: StaffAccessMetricLabel<Name> };
+
+/** Narrows an allowlisted name to a counter, so its answer is typed as one. */
+export function isStaffAccessCounter(
+  name: StaffAccessMetricName,
+): name is StaffAccessMetricNameOf<"counter"> {
+  return STAFF_ACCESS_METRICS[name].kind === "counter";
+}
+
+/** The names and joined labels of one kind, as non-empty lists for an output enum. */
+function allowlistOf<K extends Kind>(kind: K) {
+  const names = metricNames.filter((name) => STAFF_ACCESS_METRICS[name].kind === kind);
+  const labels = [...new Set(names.map((name) => STAFF_ACCESS_METRIC_LABEL[name]))];
+  return {
+    names: names as [StaffAccessMetricNameOf<K>, ...StaffAccessMetricNameOf<K>[]],
+    labels: labels as [
+      StaffAccessMetricLabel<StaffAccessMetricNameOf<K>>,
+      ...StaffAccessMetricLabel<StaffAccessMetricNameOf<K>>[],
+    ],
+  };
+}
+
+const counters = allowlistOf("counter");
+const histograms = allowlistOf("histogram");
 
 const limits = STAFF_ACCESS_OBSERVABILITY_LIMITS;
 
@@ -69,36 +134,80 @@ const metricRateInput = z
     { message: `a window holds at most ${limits.maxPoints} points`, path: ["stepSeconds"] },
   );
 
+const rangeFields = {
+  from: isoTime,
+  until: isoTime,
+  stepSeconds: z.number().int(),
+  /** The range each point's `rate()` reads. */
+  rateSeconds: z.number().int(),
+  /** Series left out because they carried a label other than the metric's own. */
+  withheldSeries: z.number().int(),
+};
+
+const counterOutput = z
+  .object({
+    kind: z.literal("counter"),
+    metric: z.enum(counters.names),
+    label: z.enum(counters.labels),
+    ...rangeFields,
+    series: staffAccessPageSchema(
+      z
+        .object({
+          /** The series' value of `label`, or "other" when it is not a plain word. */
+          labelValue: z.string(),
+          times: z.array(isoTime),
+          perSecond: z.array(z.number()),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+/** One figure per entry of `times`; null where that step saw no observation. */
+const perStep = z.array(z.number().nullable());
+
+const histogramOutput = z
+  .object({
+    kind: z.literal("histogram"),
+    metric: z.enum(histograms.names),
+    /** The labels each series is grouped by, joined by "/". */
+    label: z.enum(histograms.labels),
+    ...rangeFields,
+    series: staffAccessPageSchema(
+      z
+        .object({
+          /** The label values joined by "/", each "other" when it is not a plain word. */
+          labelValue: z.string(),
+          times: z.array(isoTime),
+          /** Observations in the `rateSeconds` before each time; `increase()`, so estimated. */
+          count: perStep,
+          /** Typical: the median, interpolated within its bucket. */
+          p50Ms: perStep,
+          /** The 99th percentile, interpolated within its bucket. */
+          p99Ms: perStep,
+          /**
+           * Longest: the upper bound of the bucket the slowest observation fell in, so it took at
+           * most this. Equal to the top bucket bound, it took that long or longer.
+           */
+          maxBucketMs: perStep,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
 export const STAFF_ACCESS_OBSERVABILITY_FUNCTIONS = {
   "platform.metric_rate": entry({
-    title: "The per-second rate of an allowlisted Prometheus counter, summed by its one label",
+    title:
+      "An allowlisted Prometheus counter's per-second rate, or an allowlisted histogram's " +
+      "count, median, p99 and longest bucket, by its fixed labels",
     scope: "platform",
     answers:
       "How often the PII redaction model fell back, came under pressure or failed, by reason or " +
-      "kind, over 5 minutes to 7 days. Platform-wide; no organization or project label.",
+      "kind; how long PII model calls waited for a slot, by context and outcome; how long a PII " +
+      "check took, by evaluator type; over 5 minutes to 7 days. Platform-wide; no organization " +
+      "or project label.",
     input: metricRateInput,
-    output: z
-      .object({
-        metric: z.enum(metricNames),
-        label: z.enum(["reason", "kind"]),
-        from: isoTime,
-        until: isoTime,
-        stepSeconds: z.number().int(),
-        /** The range each point's `rate()` reads. */
-        rateSeconds: z.number().int(),
-        /** Series left out because they carried a label other than `label`. */
-        withheldSeries: z.number().int(),
-        series: staffAccessPageSchema(
-          z
-            .object({
-              /** The series' value of `label`, or "other" when it is not a plain word. */
-              labelValue: z.string(),
-              times: z.array(isoTime),
-              perSecond: z.array(z.number()),
-            })
-            .strict(),
-        ),
-      })
-      .strict(),
+    output: z.discriminatedUnion("kind", [counterOutput, histogramOutput]),
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;

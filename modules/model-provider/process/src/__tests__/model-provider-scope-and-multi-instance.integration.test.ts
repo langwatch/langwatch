@@ -85,6 +85,7 @@ describe.skipIf(!DB_URL)(
         onboardingDefaults: noopOnboardingDefaults,
         ids: idService,
         defaults: {} as never,
+        privateEndpoints: { bindingsForOrganization: async () => [] },
         ...lineageCollaborators,
       } as never);
     }
