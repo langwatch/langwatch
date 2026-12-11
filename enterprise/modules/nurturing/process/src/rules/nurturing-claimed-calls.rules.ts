@@ -3,7 +3,7 @@
  * The signals whose Customer.io calls are each claimed on their own, so a retry after one call
  * went sends only the rest: gateway's key facts, governance's source facts, the onboarding
  * variant assignment, which no later backfill recovers for an organization that picks no path,
- * and a confirmed address, which no later signal restates.
+ * and a confirmed address, which nothing is sure to restate.
  */
 import type {
   CioBatchCall,

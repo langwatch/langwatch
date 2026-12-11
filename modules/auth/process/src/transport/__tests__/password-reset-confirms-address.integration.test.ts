@@ -434,11 +434,7 @@ describe("an account whose address is already confirmed", () => {
         passkeys: 1,
         strangersSession: false,
       });
-      expect(account.asked).toEqual([
-        "revokeAllBrowserSessions",
-        "adoptByPasswordReset",
-        "markEmailConfirmed",
-      ]);
+      expect(account.asked).toEqual(["revokeAllBrowserSessions", "adoptByPasswordReset"]);
     });
 
     /** @scenario "A password reset of an account already confirmed records the email verified fact" */

@@ -19,6 +19,7 @@ import {
   USER_FACTS_PROCESS_NAME,
   USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
 } from "../../../rules/user-lifecycle-outbox.rules.ts";
+import { UserEmailConfirmationService } from "../../../services/user-email-confirmation.service.ts";
 import { PrismaUserRepository } from "../prisma.user.repository.ts";
 
 const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -535,10 +536,11 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     });
   });
 
-  describe("when identity's projection confirmed the address before markEmailConfirmed runs", () => {
+  describe("when identity's projection confirmed the address before user confirms it", () => {
     /** @scenario "Confirming an address by a proof records user's email verified fact" */
-    it("answers already_confirmed and commits one email verified intent, and none again", async () => {
+    it("answers already_confirmed and the service restates one email verified intent, and none again", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });
+      const confirmation = UserEmailConfirmationService.create({ repository: users });
       const userId = await seedAccount({
         label: "identity-first",
         emailVerified: false,
@@ -557,8 +559,12 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       await expect(users.markEmailConfirmed({ id: userId, email })).resolves.toBe(
         "already_confirmed",
       );
+      await expect(emailVerifiedIntents(userId)).resolves.toEqual([]);
+      await expect(confirmation.markEmailConfirmed({ userId, email })).resolves.toBe(
+        "already_confirmed",
+      );
       await expect(emailVerifiedIntents(userId)).resolves.toEqual(once);
-      await expect(users.markEmailConfirmed({ id: userId, email })).resolves.toBe(
+      await expect(confirmation.markEmailConfirmed({ userId, email })).resolves.toBe(
         "already_confirmed",
       );
       await expect(emailVerifiedIntents(userId)).resolves.toEqual(once);
@@ -589,6 +595,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     /** @scenario "A restate whose email verified fact cannot be appended still answers already confirmed" */
     it("answers already_confirmed for a confirmed address, which stays confirmed", async () => {
       const users = PrismaUserRepository.create({ prisma: refusingFactAppends() });
+      const confirmation = UserEmailConfirmationService.create({ repository: users });
       const userId = await seedAccount({
         label: "restate-fails",
         emailVerified: true,
@@ -596,7 +603,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       });
 
       await expect(
-        users.markEmailConfirmed({ id: userId, email: `restate-fails@${RUN}.test` }),
+        confirmation.markEmailConfirmed({ userId, email: `restate-fails@${RUN}.test` }),
       ).resolves.toBe("already_confirmed");
 
       await expect(standing(userId)).resolves.toMatchObject({ emailVerified: true });

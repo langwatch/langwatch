@@ -87,7 +87,7 @@ describe("MemoryUserRepository", () => {
     });
 
     /** @scenario "Confirming an address by a proof records user's email verified fact" */
-    it("commits one email verified intent when identity's projection confirmed the address first", async () => {
+    it("appends nothing for an address identity's projection confirmed first, leaving the restate to the service", async () => {
       const processStore = InMemoryProcessStore.createForTesting();
       const database = MemoryUserDatabase.create({ processStore });
       const repository = MemoryUserRepository.create({ database });
@@ -95,38 +95,12 @@ describe("MemoryUserRepository", () => {
       const [row] = database.usersById([id]);
       // As identity's projection writes it: the row flipped, no fact recorded.
       if (row) database.writeUser({ ...row, emailVerified: true });
-      const once = [
-        {
-          type: "recordEmailVerified",
-          data: { tenantId: id, userId: id, occurredAt: expect.any(Number) },
-        },
-      ];
 
       await expect(repository.markEmailConfirmed({ id, email: "ada@example.com" })).resolves.toBe(
         "already_confirmed",
       );
-      expect(await emailVerifiedFacts({ processStore, id })).toEqual(once);
-      await expect(repository.markEmailConfirmed({ id, email: "ada@example.com" })).resolves.toBe(
-        "already_confirmed",
-      );
-      expect(await emailVerifiedFacts({ processStore, id })).toEqual(once);
-    });
 
-    /** @scenario "A restate whose email verified fact cannot be appended still answers already confirmed" */
-    it("answers already_confirmed when the restate cannot be appended, the address still confirmed", async () => {
-      const { users, signInMethods, refuseFactAppends } = usersOverMemory();
-      const { id } = await users.create({ name: "Ada", email: "ada@example.com" });
-      signInMethods.confirmAddressAsIdentity({ userId: id });
-      refuseFactAppends();
-
-      await expect(
-        users.markEmailConfirmed({ userId: id, email: "ada@example.com" }),
-      ).resolves.toBe("already_confirmed");
-
-      expect({
-        confirmed: (await users.findById({ id }))?.emailVerified,
-        facts: await signInMethods.emailVerifiedFactKeys({ userId: id }),
-      }).toEqual({ confirmed: true, facts: [] });
+      expect(await emailVerifiedFacts({ processStore, id })).toEqual([]);
     });
 
     /** @scenario "Confirming an address by any proof ends the sign-up's wait for its mailed link" */

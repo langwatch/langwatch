@@ -1151,11 +1151,7 @@ async function adoptBySsoProof({
     vouchedBy: { provider: input.providerId, providerAccountId: input.accountKey.accountId },
     vouchingLinkWritten: false,
   });
-  if (adoption.outcome === "already_confirmed") {
-    // Better Auth may confirm the row before user does; user restates the fact, best-effort.
-    await users.markEmailConfirmed({ userId, email });
-    return;
-  }
+  if (adoption.outcome === "already_confirmed") return;
   if (adoption.outcome !== "adopted") {
     throw new Error("the account no longer holds the address the connection vouched for");
   }
@@ -1414,11 +1410,6 @@ async function adoptByReset({
 }): Promise<void> {
   await sessions.revokeAllBrowserSessions({ userId: user.id });
   const adoption = await users.adoptByPasswordReset({ userId: user.id, email: user.email });
-  if (adoption.outcome === "already_confirmed") {
-    // A row confirmed before user was asked: user restates its verified fact, best-effort.
-    await users.markEmailConfirmed({ userId: user.id, email: user.email });
-    return;
-  }
   if (adoption.outcome !== "adopted") return;
   const retirement = await identity.retireWaysInAfterAdoption({
     userId: user.id,

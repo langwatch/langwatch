@@ -228,6 +228,7 @@ Feature: Canonical user lifecycle
     Then exactly one "lw.user.email_verified" intent is committed to user's fact outbox with the confirmation
     And it is keyed by the user alone, so a redelivery records nothing new
 
+  # Unlike a reset or a sign-on, it restates nothing: whatever confirmed the address recorded the fact.
   @unit
   Scenario: A refused adoption records no email verified fact
     Given an account that was signed into, or whose address is already confirmed
@@ -241,7 +242,7 @@ Feature: Canonical user lifecycle
   @unit
   Scenario: Confirming an address by a proof records user's email verified fact
     Given an account holding the address
-    When a password-reset adoption, a federated adoption or an SSO arrival confirms it (markEmailConfirmed)
+    When a password-reset adoption, a federated adoption or an SSO arrival confirms it, or finds it already confirmed
     Then exactly one "lw.user.email_verified" intent is committed to user's fact outbox
     And it is committed whether user confirmed the address or identity's projection confirmed it first
     And a repeat within the outbox retention commits no second one, and an address the account does not hold commits none
@@ -251,8 +252,8 @@ Feature: Canonical user lifecycle
   @unit
   Scenario: A restate whose email verified fact cannot be appended still answers already confirmed
     Given an account whose address is already confirmed
-    When a proof confirms it again and appending the email verified fact fails
-    Then the confirmation answers already_confirmed
+    When a proof confirms or adopts it again and appending the email verified fact fails
+    Then the confirmation or adoption answers already_confirmed
     And the address stays confirmed and no intent is committed
 
   @integration

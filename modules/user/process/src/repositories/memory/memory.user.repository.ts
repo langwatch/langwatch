@@ -1,6 +1,5 @@
 import type { LedgerActor } from "@langwatch/authorization";
 import { generate } from "@langwatch/ksuid";
-import { createLogger } from "@langwatch/observability";
 import { inboxOf } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 import {
@@ -52,8 +51,6 @@ import type {
   FederatedProof,
 } from "../user.repository.ts";
 import { type MemoryUserDatabase, type MemoryUserRow } from "./memory.user.database.ts";
-
-const logger = createLogger("langwatch:user:memory-repository");
 
 /** better-auth's own provider name for an email-and-password sign-in method. */
 const CREDENTIAL_PROVIDER = "credential";
@@ -412,20 +409,10 @@ export class MemoryUserRepository implements UserRepository {
   }): Promise<EmailConfirmationOutcome> {
     const [row] = this.#database.usersById([id]);
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
+    if (row.emailVerified) return "already_confirmed";
     const confirmedAt = nowInstant();
-    const occurredAt = confirmedAt.epochMilliseconds;
-    const fact = { userId: id, intents: [emailVerifiedIntent({ userId: id, occurredAt })] };
-    if (row.emailVerified) {
-      try {
-        await this.#database.appendFacts(fact);
-      } catch (err) {
-        logger.warn({ err, userId: id }, "email verified restate not recorded");
-      }
-
-      return "already_confirmed";
-    }
     // The fact goes first, so a refused append leaves the row as a rolled-back transaction would.
-    await this.#database.appendFacts(fact);
+    await this.appendEmailVerifiedFact({ id, occurredAt: confirmedAt });
     this.#database.writeUser({
       ...row,
       emailVerified: true,
@@ -434,6 +421,19 @@ export class MemoryUserRepository implements UserRepository {
     });
 
     return "confirmed";
+  }
+
+  async appendEmailVerifiedFact({
+    id,
+    occurredAt,
+  }: {
+    id: string;
+    occurredAt: Instant;
+  }): Promise<void> {
+    await this.#database.appendFacts({
+      userId: id,
+      intents: [emailVerifiedIntent({ userId: id, occurredAt: occurredAt.epochMilliseconds })],
+    });
   }
 
   async adoptByPasswordReset({ id, email }: { id: string; email: string }): Promise<ProofAdoption> {
