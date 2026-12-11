@@ -157,6 +157,14 @@ Feature: Team and private Langy conversations
       Then no team conversation is returned
       And the shared conversation is returned, as it is today
 
+    @integration @unimplemented
+    Scenario: Sharing a team conversation is refused
+      Given a team conversation in the project
+      When a team member asks to mark it shared
+      Then the request is refused
+      And the conversation stays unshared
+      And analytics queries never return it
+
   Rule: Losing team membership closes team conversations and keeps private ones
 
     @integration @unimplemented

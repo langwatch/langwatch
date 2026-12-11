@@ -43,6 +43,9 @@
 3. **A conversation is team or private.** A team conversation belongs to its scope: every team
    member reads it, writes in it and sees replies live. A private conversation is its owner's
    alone, and works as today. A personal project has private conversations only.
+   - **A team conversation is never shared.** A request to mark a team conversation shared is
+     refused, and the conversation stays unshared. While sharing exists, only a private
+     conversation can be shared.
 4. **A dashboard's chat follows the dashboard's data scope** (product owner, 2026-12-11).
    - A dashboard at Project scope (the LLM Ops default) has one team conversation of its own. It
      is a team conversation of its project like any other: the project's Langy serves it and it
@@ -133,7 +136,7 @@ team chats; this record would then be amended.
   members hold; Langy's own LWQL skills query them too. So:
   - until the shared-chat sign-off, the views stay exactly as today and return shared
     conversations only (`isShared = true`), since decision 12 keeps shared chats working until
-    then. A team conversation is never shared, so it is never returned;
+    then. A team conversation can never be marked shared (decision 3), so it is never returned;
   - once team Langy replaces `isShared`, the Langy views return no conversation at all, team or
     private. No LWQL path can then bypass membership, and nothing is less private than today;
   - querying one's own team conversations through LWQL waits on a reader-aware view (question 4).
@@ -156,7 +159,11 @@ team chats; this record would then be amended.
   - the shared-chat scenarios in `langy-event-sourced-conversations.feature`,
     `langy-event-sourced-frontend.feature` and `langy-local-permissions.feature`, and the
     shared-only LWQL visibility scenario "Per-user visibility is enforced at the approved view" in
-    `specs/lwql/postgres-catalog.feature`, which changes to "no Langy conversation is returned".
+    `specs/lwql/postgres-catalog.feature`, which changes to "no Langy conversation is returned";
+  - the second Then step of "Analytics queries never return a team conversation" in
+    `specs/langy/team-conversation.feature` ("the shared conversation is returned, as it is
+    today"), which the `@pending-signoff` scenario "Analytics queries return no Langy
+    conversation once sharing is removed" replaces.
     Dropping the Postgres column is an operator step, after no release reads it.
 - Scenarios that describe the proposed removal carry the tag `@pending-signoff`: they state
   behaviour that waits for a product owner's sign-off. At sign-off the tag is removed (the
