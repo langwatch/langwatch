@@ -75,6 +75,7 @@ function sendFollowUp({
 export function useLangyQueuedFollowUp({
   projectId,
   isBusy,
+  isTeamLoading,
   failed,
   recovering,
   send,
@@ -82,6 +83,8 @@ export function useLangyQueuedFollowUp({
   /** No project, no send: the queue stays put until there is one. */
   projectId: string | undefined;
   isBusy: boolean;
+  /** Team access is on its way: a new chat's queue waits so it starts as the right kind. */
+  isTeamLoading: boolean;
   /** The last turn ended in an error the person sees. */
   failed: boolean;
   /** An automatic retry is pending or running; it owns the next turn. */
@@ -104,6 +107,7 @@ export function useLangyQueuedFollowUp({
   useEffect(() => {
     if (!waiting || !idle) return;
     if (failed || recovering || !projectId) return;
+    if (isTeamLoading && conversationId === null) return;
     if (isQueueHeld({ held: useLangyMessageQueue.getState().held, conversationId })) return;
     sendQueued();
   });

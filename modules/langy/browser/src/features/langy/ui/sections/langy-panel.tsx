@@ -11,7 +11,6 @@ import { Profiler, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import {
   attachedContextToChip,
   selectConversationOpenIn,
-  selectDraftVisibility,
   useLangyStore,
 } from "../../../../behavior/langy.store.ts";
 import { useGlobalLangyShortcut } from "../../../../behavior/use-global-langy-shortcut.ts";
@@ -20,6 +19,7 @@ import { useOrganizationTeamProject } from "../../../../behavior/use-organizatio
 import { useScrolledFromTop } from "../../../../behavior/use-scrolled-from-top.ts";
 import { type LangyUiActionHandlers } from "../../../../model/ui-actions/langy-ui-action-types.ts";
 import { LangyContextTargetLayer } from "../../../../ui/sections/langy-context-target-layer.tsx";
+import { useLangyMessageQueue } from "../../../composer/behavior/langy-message-queue.store.ts";
 import { useLangyImageUpload } from "../../../composer/behavior/use-langy-image-attach.ts";
 import { mergeContextChips } from "../../../context-target/behavior/langy-context-chips.ts";
 import { removeContextChip } from "../../../context-target/behavior/langy-context-target.store.ts";
@@ -29,10 +29,8 @@ import {
   guidedPullRequestFromMessages,
   isGuidedConversation,
 } from "../../../guided-onboarding/model/guided-conversation.ts";
-import { useLangyConversationClosed } from "../../behavior/data/use-langy-conversation-closed.ts";
 import { useLangyConversationList } from "../../behavior/data/use-langy-conversation-list.ts";
 import { useLangyMessages } from "../../behavior/data/use-langy-messages.ts";
-import { useLangyTeamAccess } from "../../behavior/data/use-langy-team-access.ts";
 import {
   useFollowConversationModel,
   useLangyComposerModel,
@@ -226,16 +224,10 @@ function guidedTourCardOf({
   };
 }
 
-/** A closed team chat keeps the Team chip but not the faces: the reader is off the team. */
-function headerTeamMarker({
-  isClosed,
-  team,
-}: {
-  isClosed: boolean;
-  team: LangyTeamPanel;
-}): React.ReactNode {
-  if (isClosed) return <LangyTeamChip />;
-  if (!team.showTeamMarker) return null;
+/** Draws the marker `useLangyTeamPanel` decided on. */
+function headerTeamMarker({ team }: { team: LangyTeamPanel }): React.ReactNode {
+  if (team.marker === "chip") return <LangyTeamChip />;
+  if (team.marker !== "members") return null;
   return <LangyTeamMarker members={team.members} currentUserId={team.currentUserId} />;
 }
 
@@ -311,8 +303,6 @@ function LangyPanel({
     actionHandlersRef,
   });
   const model = useLangyComposerModel({ projectId });
-  const { canTeam } = useLangyTeamAccess();
-  const draftVisibility = useLangyStore((s) => selectDraftVisibility(s, { canTeam }));
   const makeDefault = useLangyMakeDefault({ resolvedDefault: model.resolvedDefault });
   const uploadImage = useLangyImageUpload();
   const engine = useLangyChatEngine({ transport });
@@ -328,11 +318,12 @@ function LangyPanel({
   });
 
   const list = useLangyConversationList();
-  const isClosed = useLangyConversationClosed({
-    conversationId: activeConversationId,
+  const team = useLangyTeamPanel({
     conversations: list.items,
-    canTeam,
+    isListSettled: list.isFetched && !list.isPlaceholderData,
+    activeConversationId,
   });
+  const { isClosed } = team;
   // A closed conversation's messages are refused, so they are never asked for (ADR-232 d7).
   const history = useLangyMessages(isClosed ? null : activeConversationId);
   useFollowConversationModel({
@@ -388,20 +379,20 @@ function LangyPanel({
   // One SSE subscription keeps the recents list and the open conversation fresh.
   useLangyFreshness(activeConversationId);
 
+  // A first message held for the team answer shows in the thread, not behind the empty state.
+  const hasQueuedFirstMessage = useLangyMessageQueue(
+    (s) =>
+      !activeConversationId && s.messages.some(({ conversationId }) => conversationId === null),
+  );
   const flags = langyColumnFlags({
     hasActiveConversation: !!activeConversationId,
     messageCount: engine.messages.length,
-    hasPendingPrompt: !!pendingPrompt,
+    hasPendingPrompt: !!pendingPrompt || hasQueuedFirstMessage,
     isBusy,
     turnActive,
     isLoadingHistory: history.isLoading,
     isUnconfirmed: historyError.isUnconfirmed,
     historyError: historyError.presentation,
-  });
-  const team = useLangyTeamPanel({
-    conversations: list.items,
-    isListSettled: list.isFetched && !list.isPlaceholderData,
-    activeConversationId,
   });
   const facts = useLangyConversationFacts({
     conversations: list.items,
@@ -437,7 +428,7 @@ function LangyPanel({
     pendingConversationId,
     modelOverride: model.modelOverride,
     chips: allContextChips,
-    visibility: draftVisibility,
+    visibility: team.draftVisibility,
   });
 
   const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef: refs.lastSentTextRef });
@@ -465,6 +456,7 @@ function LangyPanel({
   const send = useLangyPanelSend({
     projectId,
     isBusy,
+    isTeamLoading: team.isTeamLoading,
     latestAssistantMessageId: latestAssistant(engine.messages)?.id,
     lastSentTextRef: refs.lastSentTextRef,
     resetRecovery: failure.recovery.reset,
@@ -474,6 +466,7 @@ function LangyPanel({
   const queue = useLangyQueuedFollowUp({
     projectId,
     isBusy,
+    isTeamLoading: team.isTeamLoading,
     failed: !!failure.turnError,
     recovering: failure.recovery.isRecovering || failure.recovery.willAutoRecover,
     send,
@@ -490,6 +483,7 @@ function LangyPanel({
   const navigation = useLangyConversationNavigation({
     projectId,
     isBusy,
+    isTeamLoading: team.isTeamLoading,
     modelQueriesSettled: model.modelQueriesSettled,
     langyNeedsModel: model.langyNeedsModel,
     send,
@@ -677,14 +671,14 @@ function LangyPanel({
             <IsolatedErrorBoundary scope="Langy hit a snag" resetKeys={[activeConversationId]}>
               <LangyPanelHeader
                 conversationTitle={facts.title ?? opening?.title ?? null}
-                teamMarker={headerTeamMarker({ isClosed, team })}
+                teamMarker={headerTeamMarker({ team })}
                 workspaceChip={
                   <LangyWorkspaceChipSlot
                     projectId={projectId}
                     conversationId={activeConversationId}
                   />
                 }
-                canTeam={canTeam}
+                canTeam={team.canTeam}
                 onNewChat={navigation.newChat}
                 onClose={() => {
                   failure.setReconnectCodex(false);
@@ -748,6 +742,7 @@ function LangyPanel({
                         onHistoryErrorAction: history.refetch,
                         restoringMessageCount: facts.restoringMessageCount,
                         pendingPrompt,
+                        hasQueuedFirstMessage,
                         tourCard: guidedTourCardOf({
                           tourRunning: guidedTourRunning,
                           pendingKickoff,

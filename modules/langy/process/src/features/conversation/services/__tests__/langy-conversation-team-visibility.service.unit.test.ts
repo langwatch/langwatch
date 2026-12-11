@@ -341,6 +341,27 @@ describe("given a team conversation in the project", () => {
       });
     });
 
+    /** @scenario "A closed team conversation does not show when the team last worked in it" */
+    it("shows neither when the team last worked in it nor whether a turn is running", async () => {
+      const { conversations, store, team } = await setup();
+      await store({
+        ConversationId: TEAM_CONVERSATION,
+        Visibility: "team",
+        Title: "Release checklist",
+        Status: "running",
+        LastActivityAt: 90_000,
+      });
+      team.delete(STARTER);
+
+      const page = await conversations.getPage({ projectId: PROJECT_ID, userId: STARTER });
+      const shown = await conversations.findShownById(readBy(STARTER));
+      const listed = page.items.find(({ id }) => id === TEAM_CONVERSATION);
+
+      expect(listed?.lastActivityAt.epochMilliseconds).toBe(1_000);
+      expect(shown?.lastActivityAt.epochMilliseconds).toBe(1_000);
+      expect(shown?.status).toBe("active");
+    });
+
     it("takes no new message from them", async () => {
       const { conversations, team } = await setup();
       team.delete(STARTER);

@@ -6,7 +6,11 @@
 import type { LangyConversationListItemDto } from "@langwatch/langy-contract";
 import { describe, expect, it } from "vitest";
 
-import { latestOpenTeamConversation, openConversationVisibility } from "../langy-team-opening.ts";
+import {
+  langyTeamMarkerOf,
+  latestOpenTeamConversation,
+  openConversationVisibility,
+} from "../langy-team-opening.ts";
 
 type Row = Pick<LangyConversationListItemDto, "id" | "visibility" | "access" | "lastActivityAtMs">;
 
@@ -129,5 +133,30 @@ describe("openConversationVisibility", () => {
         draftVisibility: "team",
       }),
     ).toBeNull();
+  });
+});
+
+describe("langyTeamMarkerOf", () => {
+  it("wears the bare chip on a closed team chat, even with team access unanswered", () => {
+    expect(langyTeamMarkerOf({ isClosed: true, isSettled: false, visibility: "team" })).toBe(
+      "chip",
+    );
+  });
+
+  it("wears the marker with faces on an open team chat once team access has answered", () => {
+    expect(langyTeamMarkerOf({ isClosed: false, isSettled: true, visibility: "team" })).toBe(
+      "members",
+    );
+  });
+
+  it("wears nothing before team access answers", () => {
+    expect(langyTeamMarkerOf({ isClosed: false, isSettled: false, visibility: "team" })).toBeNull();
+  });
+
+  it("wears nothing on a private chat or one whose kind is not known yet", () => {
+    expect(
+      langyTeamMarkerOf({ isClosed: false, isSettled: true, visibility: "private" }),
+    ).toBeNull();
+    expect(langyTeamMarkerOf({ isClosed: false, isSettled: true, visibility: null })).toBeNull();
   });
 });

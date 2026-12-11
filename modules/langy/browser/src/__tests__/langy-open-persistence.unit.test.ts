@@ -175,3 +175,78 @@ describe("Langy conversation restoration", () => {
     });
   });
 });
+
+describe("Langy opening across browser sessions", () => {
+  /** A page load: the reader's saved state is read back, then the scope is announced afresh. */
+  function reloadPage() {
+    setUiStorageReader(undefined);
+    setUiStorageReader("reader-1");
+    useLangyStore.setState({ scopeAnnounced: false });
+    useLangyStore.getState().resetForProject("project-a");
+  }
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    setUiStorageReader("reader-1");
+    useLangyStore.getState().resetForProject("project-a");
+    // As on any first load of a session: the opening rule may still choose.
+    useLangyStore.setState({ awaitingOpeningChoice: true });
+    useLangyStore.getState().selectConversation("conv-private");
+  });
+
+  afterEach(() => {
+    clearReaderUiStorage();
+    window.sessionStorage.clear();
+  });
+
+  describe("given a team member picked a conversation in this browser session", () => {
+    describe("when they reload the page", () => {
+      /** @scenario A reload in the same browser session keeps the chosen conversation */
+      it("keeps that conversation and gives the opening rule no say", () => {
+        reloadPage();
+
+        const state = useLangyStore.getState();
+        expect(state.activeConversationId).toBe("conv-private");
+        expect(state.awaitingOpeningChoice).toBe(false);
+      });
+    });
+  });
+
+  describe("given they come back to the project in a new browser session", () => {
+    beforeEach(() => {
+      window.sessionStorage.clear();
+    });
+
+    /** @scenario A new browser session opens on the latest team conversation */
+    it("lets the opening rule replace the conversation restored from last time", () => {
+      reloadPage();
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(true);
+
+      useLangyStore.getState().resolveOpening("conv-team");
+
+      const state = useLangyStore.getState();
+      expect(state.activeConversationId).toBe("conv-team");
+      expect(state.historyLoadConversationId).toBe("conv-team");
+      expect(state.awaitingOpeningChoice).toBe(false);
+    });
+
+    it("keeps the restored conversation when the rule finds no team conversation", () => {
+      reloadPage();
+
+      useLangyStore.getState().resolveOpening(null);
+
+      expect(useLangyStore.getState().activeConversationId).toBe("conv-private");
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false);
+    });
+
+    it("counts the rule's choice for the rest of the session, so the next reload keeps it", () => {
+      reloadPage();
+      useLangyStore.getState().resolveOpening("conv-team");
+
+      reloadPage();
+
+      expect(useLangyStore.getState().activeConversationId).toBe("conv-team");
+      expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false);
+    });
+  });
+});

@@ -1,6 +1,10 @@
 import { permissionSatisfiedBy } from "@langwatch/authorization";
 import { AuthzScopeNotFoundError, type AuthzApi } from "@langwatch/authz-contract";
-import { LANGY_TEAM_KEY_PERMISSIONS, type LangyTeamAccessDto } from "@langwatch/langy-contract";
+import {
+  LANGY_TEAM_KEY_PERMISSIONS,
+  type LangyTeamAccessDto,
+  type LangyTeamMemberDto,
+} from "@langwatch/langy-contract";
 import { GroupNotFoundError, type OrganizationApi } from "@langwatch/organization-contract";
 import {
   AggregateProjectIsReadOnlyError,
@@ -15,9 +19,6 @@ import type { LangyAccessService } from "./langy-access.service.ts";
 const TEAM_MEMBERS_DECIDED_LIMIT = 500;
 /** People decided at once: each decision is one read of that person's grants. */
 const DECISIONS_AT_ONCE = 10;
-
-/** A team member as the panel shows them: who, and the face to draw. */
-export type LangyTeamMember = { userId: string; name: string | null; image: string | null };
 
 type ProjectAuthzScope = Extract<Awaited<ReturnType<AuthzApi["getScope"]>>, { type: "project" }>;
 
@@ -110,10 +111,10 @@ export class LangyTeamAccessService {
     scope,
   }: {
     scope: ProjectAuthzScope;
-  }): Promise<LangyTeamMember[]> {
+  }): Promise<LangyTeamMemberDto[]> {
     const candidates = await this.findCandidates({ organizationId: scope.organizationId });
     const decided = candidates.slice(0, TEAM_MEMBERS_DECIDED_LIMIT);
-    const members: LangyTeamMember[] = [];
+    const members: LangyTeamMemberDto[] = [];
     for (let start = 0; start < decided.length; start += DECISIONS_AT_ONCE) {
       const batch = decided.slice(start, start + DECISIONS_AT_ONCE);
       const holds = await Promise.all(
@@ -130,9 +131,9 @@ export class LangyTeamAccessService {
     organizationId,
   }: {
     organizationId: string;
-  }): Promise<LangyTeamMember[]> {
+  }): Promise<LangyTeamMemberDto[]> {
     const bindings = await this.deps.authz.listOrganizationBindings({ organizationId });
-    const candidates = new Map<string, LangyTeamMember>();
+    const candidates = new Map<string, LangyTeamMemberDto>();
     const groupIds = new Set<string>();
     for (const { user, groupId } of bindings) {
       if (groupId) groupIds.add(groupId);

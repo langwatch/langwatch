@@ -68,6 +68,38 @@ Feature: Team and private Langy conversations
       When a team member opens Langy
       Then the panel opens an empty team conversation, marked Team
 
+    @unit @integration
+    Scenario: A new browser session opens on the latest team conversation
+      Given a team member last had a private conversation open in the project
+      When they open Langy in the project in a new browser session
+      Then the panel shows the project's most recent team conversation
+
+    @unit @integration
+    Scenario: A reload in the same browser session keeps the chosen conversation
+      Given a team member picked a conversation in this browser session
+      When they reload the page
+      Then the panel keeps that conversation open
+
+    @integration
+    Scenario: Langy waits for this project's conversation list before choosing
+      Given the conversation list still shows another project's conversations
+      When a team member opens Langy
+      Then nothing opens until this project's list arrives
+      And then the project's most recent team conversation opens
+
+    @integration
+    Scenario: Words typed before Langy picks the opening conversation stay in the new chat
+      Given a team member starts typing before Langy knows whether team is on offer
+      When Langy learns the project has a team conversation
+      Then the panel stays on the new chat with their words in it
+
+    @integration
+    Scenario: A message sent before Langy knows whether team is on offer waits for the answer
+      Given a team member has a new chat open
+      When they send a message before Langy knows whether team is on offer
+      Then the message waits in the queue
+      And it starts the new conversation once the answer arrives
+
   Rule: New chat offers team first, then private
 
     @integration
@@ -277,6 +309,13 @@ Feature: Team and private Langy conversations
       When they list their conversations
       Then the team conversation is returned as closed with its title only
       And asking for its messages is refused
+
+    @unit
+    Scenario: A closed team conversation does not show when the team last worked in it
+      Given a former team member who wrote in a team conversation the team still uses
+      When they list or open their conversations
+      Then the team conversation shows when it was started, not when the team was last active
+      And it does not say whether a turn is running in it
 
   Rule: Team turns run on the project's key, private turns on the person's
 

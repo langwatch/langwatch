@@ -5,6 +5,7 @@
  */
 import {
   LANGY_CONVERSATION_ACCESS,
+  LANGY_CONVERSATION_STATUS,
   LANGY_CONVERSATION_EVENT_TYPES,
   LANGY_CONVERSATION_ORIGIN,
   type LangyConversationAccess,
@@ -196,6 +197,9 @@ export function toListItem({
   userId: string;
   access: LangyConversationAccess;
 }): ConversationListItem {
+  const isClosed = access === LANGY_CONVERSATION_ACCESS.CLOSED;
+  // A closed conversation is title only (ADR-232 d7): never when the team last worked in it.
+  const activityMs = row.lastActivityAtMs > 0 && !isClosed ? row.lastActivityAtMs : row.createdAtMs;
   return {
     id: row.id,
     title: row.title,
@@ -208,15 +212,12 @@ export function toListItem({
         : LANGY_CONVERSATION_ORIGIN.INTERACTIVE,
     visibility: row.visibility,
     access,
-    lastActivityAt: Temporal.Instant.fromEpochMilliseconds(
-      row.lastActivityAtMs > 0 ? row.lastActivityAtMs : row.createdAtMs,
-    ),
-    // A closed conversation shows its title only, not how much was said in it.
-    messageCount: access === LANGY_CONVERSATION_ACCESS.CLOSED ? 0 : row.messageCount,
+    lastActivityAt: Temporal.Instant.fromEpochMilliseconds(activityMs),
+    messageCount: isClosed ? 0 : row.messageCount,
   };
 }
 
-/** The opened conversation; a closed one carries no turn, error, model or cursor to read from. */
+/** The opened conversation; a closed one carries no status, turn, error, model or cursor. */
 export function toDetail({
   row,
   userId,
@@ -230,7 +231,7 @@ export function toDetail({
   if (access === LANGY_CONVERSATION_ACCESS.CLOSED) {
     return {
       ...item,
-      status: row.status,
+      status: LANGY_CONVERSATION_STATUS.ACTIVE,
       currentTurnId: null,
       lastError: null,
       lastModel: null,

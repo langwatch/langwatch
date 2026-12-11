@@ -11,6 +11,8 @@ export interface LangyTeamAccess {
   members: LangyTeamMemberDto[];
   /** The server has answered; before it does the panel draws no Team chrome at all. */
   isSettled: boolean;
+  /** The read is on its way, so a new chat's first send waits to start as the right kind. */
+  isLoading: boolean;
 }
 
 const NO_MEMBERS: LangyTeamMemberDto[] = [];
@@ -33,5 +35,6 @@ export function useLangyTeamAccess(): LangyTeamAccess {
     canTeam: query.data?.canTeam ?? false,
     members: query.data?.members ?? NO_MEMBERS,
     isSettled: query.isSuccess || query.isError,
+    isLoading: query.isLoading,
   };
 }

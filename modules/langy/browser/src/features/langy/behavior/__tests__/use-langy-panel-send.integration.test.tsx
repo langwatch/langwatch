@@ -22,6 +22,7 @@ function render() {
       useLangyPanelSend({
         projectId: "proj_1",
         isBusy: false,
+        isTeamLoading: false,
         latestAssistantMessageId: void 0,
         lastSentTextRef: { current: null },
         resetRecovery: vi.fn(),

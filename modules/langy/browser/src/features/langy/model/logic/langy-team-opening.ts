@@ -48,3 +48,25 @@ export function openConversationVisibility({
   if (listed) return listed.visibility;
   return isStartedHere ? draftVisibility : null;
 }
+
+/**
+ * What the header wears: the Team marker with faces, the bare Team chip of a closed team chat
+ * (the reader is off the team), or nothing.
+ */
+export type LangyTeamMarkerKind = "members" | "chip" | null;
+
+/** A closed chat wears the chip; a team chat wears the marker once team access has answered. */
+export function langyTeamMarkerOf({
+  isClosed,
+  isSettled,
+  visibility,
+}: {
+  isClosed: boolean;
+  /** `teamAccess` has answered, so team chrome may show. */
+  isSettled: boolean;
+  visibility: LangyConversationVisibility | null;
+}): LangyTeamMarkerKind {
+  if (isClosed) return "chip";
+  if (isSettled && visibility === LANGY_CONVERSATION_VISIBILITY.TEAM) return "members";
+  return null;
+}
