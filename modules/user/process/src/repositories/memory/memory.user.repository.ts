@@ -406,14 +406,13 @@ export class MemoryUserRepository implements UserRepository {
     const [row] = this.#database.usersById([id]);
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
     if (row.emailVerified) return "already_confirmed";
-    const confirmedAt = nowInstant();
     // The fact goes first, so a refused append leaves the row as a rolled-back transaction would.
     await this.appendEmailVerifiedFact({ id });
     this.#database.writeUser({
       ...row,
       emailVerified: true,
       signupConfirmationPending: false,
-      updatedAt: confirmedAt,
+      updatedAt: nowInstant(),
     });
 
     return "confirmed";
