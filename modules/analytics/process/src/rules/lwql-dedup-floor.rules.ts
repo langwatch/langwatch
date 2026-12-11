@@ -114,6 +114,8 @@ type StatementFacts = {
   readonly floorable: ReadonlyMap<string, FloorableView>;
   readonly withNames: ReadonlySet<string>;
   readonly aliases: ReadonlySet<string>;
+  /** Lower-cased `database.table` of every column written as `database.table.column`. */
+  readonly qualifiedColumnOwners: ReadonlySet<string>;
 };
 
 /** Where a node sits in the statement; every node the parser returns carries it. */
@@ -202,9 +204,14 @@ function replacementsFor({
   });
   const view = facts.floorable.get(qualified);
   if (!view || (written === undefined && facts.withNames.has(table.name.toLowerCase()))) return [];
-  // A database-qualified name without an alias can be referenced as `db.view.column`,
-  // which no alias of the floored call would still answer to.
-  if (written !== undefined && alias === undefined) return [];
+  // `db.view.column` would not resolve against the floored call, whose alias is the bare name.
+  if (
+    written !== undefined &&
+    alias === undefined &&
+    facts.qualifiedColumnOwners.has(`${written}.${table.name}`.toLowerCase())
+  ) {
+    return [];
+  }
   if (!filtersBeforeJoin(elements, index)) return [];
   const qualifier = alias ?? table.name;
   // A SELECT alias of the same name would own `qualifier.column` instead of this table.
@@ -284,6 +291,13 @@ export function floorLangWatchQLDedup({
         qualifyTableName({ table: view.name, defaultDatabase: database }),
         view,
       ]),
+    ),
+    qualifiedColumnOwners: new Set(
+      collectNodes(statements, (node) => node.type === "Identifier").flatMap(({ name_parts }) =>
+        Array.isArray(name_parts) && name_parts.length > 2
+          ? [`${name_parts[0]}.${name_parts[1]}`.toLowerCase()]
+          : [],
+      ),
     ),
     withNames: new Set(
       collectNodes(statements, (node) => node.type === "WithElement").flatMap(({ name }) =>

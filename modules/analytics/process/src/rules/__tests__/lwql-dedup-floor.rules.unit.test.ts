@@ -68,6 +68,23 @@ describe("given a statement that reads evaluation_metrics", () => {
     });
 
     /** @scenario "A read bounded below on OccurredAt deduplicates only from that bound" */
+    it("floors a database-qualified read with no alias, keeping its name as the alias", () => {
+      expect(send(`SELECT TraceId FROM lwql.evaluation_metrics WHERE OccurredAt >= ${START}`)).toBe(
+        `SELECT TraceId FROM lwql.evaluation_metrics__floor(lwql_floor = ${floorOf(START)}) ` +
+          `AS evaluation_metrics WHERE OccurredAt >= ${START}`,
+      );
+    });
+
+    /** @scenario "A read bounded below on OccurredAt deduplicates only from that bound" */
+    it("leaves a no-alias read whose columns are written as database.view.column", () => {
+      const sql =
+        `SELECT lwql.evaluation_metrics.TraceId FROM lwql.evaluation_metrics ` +
+        `WHERE OccurredAt >= ${START}`;
+
+      expect(send(sql)).toBe(sql);
+    });
+
+    /** @scenario "A read bounded below on OccurredAt deduplicates only from that bound" */
     it("floors each reference by its own bound", () => {
       const sent = send(
         `SELECT TraceId FROM evaluation_metrics WHERE OccurredAt >= ${START} ` +

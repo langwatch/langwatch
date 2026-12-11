@@ -363,5 +363,21 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       { RecordId: `${a}-m6-call`, Attributes: M6 },
       { RecordId: `${a}-m6-declare`, Attributes: M6 },
     ]);
+
+    // The same read, database-qualified with no alias, takes the floored twin too.
+    const unaliased = `
+      SELECT trimRight(RecordId, '0') AS RecordId, Attributes
+      FROM ${database}.coding_session_events
+      WHERE TimeUnixMs >= toDateTime64('${at(WINDOW_START)}', 3)
+        AND SessionId IN ('m6-declared-late', 'm6-before-only')
+      ORDER BY TimeUnixMs, RecordId
+    `;
+    const flooredUnaliased = floorLangWatchQLDedup({
+      sql: unaliased,
+      database,
+      views: LWQL_VIEW_CATALOG,
+    });
+    expect(flooredUnaliased).toContain(`${flooredViewName("coding_session_events")}(lwql_floor = `);
+    expect(await selectRows<Record<string, unknown>>(tenantA, flooredUnaliased)).toEqual(windowed);
   });
 });

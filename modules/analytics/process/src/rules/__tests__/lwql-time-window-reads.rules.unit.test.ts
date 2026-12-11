@@ -10,6 +10,7 @@ import { validateLangWatchQL } from "../../langwatch-ql/__tests__/lwql-validate.
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
 import { timeWindowReads } from "../langwatch-ql-diagnostics-shape.rules.ts";
 import type { AcceptedLangWatchQL } from "../langwatch-ql-validation-shape.rules.ts";
+import { floorLangWatchQLDedup } from "../lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../lwql-view-catalog.rules.ts";
 
 const DATABASE = "analytics";
@@ -139,6 +140,27 @@ describe("given a statement's view reads", () => {
   ])("reports %s as reaching the scan", (_case, sql, view) => {
     expect(windows(sql)).toEqual([{ view, window: "reaches-scan", wideColumns: [] }]);
   });
+
+  /** @scenario "Each view read says whether its window reaches the scan" */
+  it.each([
+    ["traces", "OccurredAt"],
+    ["coding_session_events", "TimeUnixMs"],
+  ])(
+    "reaches the scan on a database-qualified %s read only when the floor rewrite sends it to the twin",
+    (view, column) => {
+      const sql = `SELECT count() FROM ${DATABASE}.${view} WHERE ${column} >= ${START}`;
+      const [read] = windows(sql, { keyedFloor: true });
+      const isFloored =
+        floorLangWatchQLDedup({
+          sql,
+          database: DATABASE,
+          views: LWQL_VIEW_CATALOG,
+          keyedFloor: true,
+        }) !== sql;
+
+      expect(isFloored).toBe(read?.window === "reaches-scan");
+    },
+  );
 
   /** @scenario "Each view read says whether its window reaches the scan" */
   it("does not count another table's same-named column as bounding traces", () => {
