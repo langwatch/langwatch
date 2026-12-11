@@ -54,7 +54,7 @@ function factDedupId(event: { id: string; type: string; idempotencyKey?: string 
 }
 
 /** Only a record that can carry a cost queues a job, so the long-lived dedup keys stay that few. */
-export function isCostBearingRecord(event: CodingAgentProcessingEvent): boolean {
+function isCostBearingRecord(event: CodingAgentProcessingEvent): boolean {
   if (event.type === SPAN_FACTS_CONTRIBUTED_EVENT_TYPE) {
     return isFoldedModelCall({ name: event.data.name, agent: event.data.agent });
   }

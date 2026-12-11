@@ -7,12 +7,15 @@ import {
   spanFactsContributedEventSchema,
 } from "@langwatch/coding-agent-contract";
 import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { TestModelProviderService } from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
 import { ClaudeAnswersTraceCanonicalisation } from "../../__tests__/fixtures/trace-canonicalisation.fixture.ts";
 import { OtelCodingAgentCostMetricsService } from "../../services/coding-agent-cost-metrics.service.ts";
-import { ModelCatalogCostEstimatorService } from "../../services/model-catalog-cost-estimator.service.ts";
+import {
+  type CodingAgentCostEstimator,
+  ModelCatalogCostEstimatorService,
+} from "../../services/model-catalog-cost-estimator.service.ts";
 import { createCodingAgentCostDriftSubscriber } from "../coding-agent-cost-drift.subscriber.ts";
 
 describe("codingAgentCostDrift subscriber redelivery", () => {
@@ -31,7 +34,7 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
     const metrics = OtelCodingAgentCostMetricsService.create();
     const subscriber = createCodingAgentCostDriftSubscriber({
       metrics,
-      modelProviders: new TestModelProviderService(),
+      modelProviders: createApiFixture<CodingAgentCostEstimator>(),
       traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
     });
     const event = logFactsContributedEventSchema.parse({
@@ -79,7 +82,7 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
     it("records the span's computed cost once", async () => {
       const subscriber = createCodingAgentCostDriftSubscriber({
         metrics: OtelCodingAgentCostMetricsService.create(),
-        modelProviders: new TestModelProviderService(() => 0.002),
+        modelProviders: createApiFixture<CodingAgentCostEstimator>({ estimateCost: () => 0.002 }),
         traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
       });
       const contribution = (id: string) =>
@@ -105,7 +108,7 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
     it("records the log record's reported cost once", async () => {
       const subscriber = createCodingAgentCostDriftSubscriber({
         metrics: OtelCodingAgentCostMetricsService.create(),
-        modelProviders: new TestModelProviderService(),
+        modelProviders: createApiFixture<CodingAgentCostEstimator>(),
         traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
       });
       const contribution = (id: string) =>
@@ -130,7 +133,7 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
     it("gives every append of one fact the same short hashed queue dedup id", () => {
       const dedup = createCodingAgentCostDriftSubscriber({
         metrics: OtelCodingAgentCostMetricsService.create(),
-        modelProviders: new TestModelProviderService(),
+        modelProviders: createApiFixture<CodingAgentCostEstimator>(),
         traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
       }).options?.deduplication;
       if (dedup === undefined || dedup === "aggregate") {
@@ -153,7 +156,7 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
   describe("given the subscriber's enqueue filter", () => {
     const filter = createCodingAgentCostDriftSubscriber({
       metrics: OtelCodingAgentCostMetricsService.create(),
-      modelProviders: new TestModelProviderService(),
+      modelProviders: createApiFixture<CodingAgentCostEstimator>(),
       traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
     }).options?.enqueue?.filter;
     const span = (data: Record<string, unknown>) =>
@@ -196,7 +199,7 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
     it("records the computed and the reported figure each on its own counter", async () => {
       const subscriber = createCodingAgentCostDriftSubscriber({
         metrics: OtelCodingAgentCostMetricsService.create(),
-        modelProviders: new TestModelProviderService(() => 0.002),
+        modelProviders: createApiFixture<CodingAgentCostEstimator>({ estimateCost: () => 0.002 }),
         traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
       });
       const event = spanFactsContributedEventSchema.parse({

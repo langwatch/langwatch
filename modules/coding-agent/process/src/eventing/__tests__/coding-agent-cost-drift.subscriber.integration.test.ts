@@ -25,13 +25,14 @@ import {
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import { longestRetryChainMs } from "@langwatch/group-queue";
 import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { RedisContainer, type StartedRedisContainer } from "@testcontainers/redis";
 import Redis from "ioredis";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TestModelProviderService } from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
 import { ClaudeAnswersTraceCanonicalisation } from "../../__tests__/fixtures/trace-canonicalisation.fixture.ts";
 import { OtelCodingAgentCostMetricsService } from "../../services/coding-agent-cost-metrics.service.ts";
+import type { CodingAgentCostEstimator } from "../../services/model-catalog-cost-estimator.service.ts";
 import { createCodingAgentCostDriftSubscriber } from "../coding-agent-cost-drift.subscriber.ts";
 
 const QUEUE_PREFIX = "test/cost-drift-dedup";
@@ -64,7 +65,9 @@ function costDriftPipeline() {
       "codingAgentCostDrift",
       createCodingAgentCostDriftSubscriber({
         metrics: OtelCodingAgentCostMetricsService.create(),
-        modelProviders: new TestModelProviderService(() => PRICE_USD),
+        modelProviders: createApiFixture<CodingAgentCostEstimator>({
+          estimateCost: () => PRICE_USD,
+        }),
         traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
       }),
     )
