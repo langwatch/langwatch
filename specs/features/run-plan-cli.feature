@@ -121,6 +121,25 @@ Feature: Run Plan CLI Commands
     Then the configuration carries the repeat count and both models
 
   @unit
+  Scenario: Run at most a few scenarios at once
+    When I run "langwatch run-plan run --all --target http:agent_abc --max-parallel 2"
+    Then this run asks for at most 2 of its scenarios in flight at once
+    And the plan's own setting is left as it is
+    And the help for run-plan run lists --max-parallel
+
+  @unit
+  Scenario: Refuse a max parallel runs outside 1 to 100
+    When I run "langwatch run-plan run --all --target http:agent_abc --max-parallel 101"
+    Then the command prints "--max-parallel takes a whole number from 1 to 100"
+    And it exits with an error before anything runs
+
+  @unit
+  Scenario: Run one scenario at a time
+    When I run "langwatch run-plan run --all --target http:agent_abc --one-at-a-time"
+    Then this run asks for at most 1 of its scenarios in flight at once
+    And the help for run-plan run lists --one-at-a-time as the same as --max-parallel 1
+
+  @unit
   Scenario: Run with parameters
     When I run "langwatch run-plan run --all --target http:agent_abc --param account_tier=gold --param seats=12"
     Then the run carries both parameter values

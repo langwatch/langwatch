@@ -10,6 +10,7 @@ import {
   publicBaseUrl,
   signUpAllowedDomains,
   signUpMode,
+  slackApiBase,
   type ConfigOf,
 } from "@langwatch/config";
 import { z } from "zod";
@@ -25,6 +26,8 @@ import { signUpScreeningModeSchema } from "./sign-up-screening.ts";
 const blankIsUnset = (value: unknown): unknown => (value === "" ? undefined : value);
 
 export const organizationServerConfig = Config.define((c) => ({
+  /** Slack's Web API, or the stand-in a dev stack names: the #new-signups bot (ADR-228). */
+  slackApiBase,
   signUp: {
     mode: signUpMode,
     allowedDomains: signUpAllowedDomains,
@@ -72,6 +75,14 @@ export const organizationServerConfig = Config.define((c) => ({
     runnerGate: c.env(
       "SIGN_UP_RUNNER_GATE",
       z.preprocess(blankIsUnset, environmentBooleanSchema.default(true)),
+    ),
+    /**
+     * The #new-signups channel id the internal Slack bot posts each person's card to (ADR-228);
+     * with the bot token it edits and threads, unset the webhook posts without either.
+     */
+    slackChannelId: c.env(
+      "SLACK_SIGNUPS_CHANNEL_ID",
+      z.preprocess(blankIsUnset, z.string().trim().min(1).optional()),
     ),
     /** Other founders' company names screened inside this many hours count (ADR-223 8). */
     companySeriesWindowHours: c.env(

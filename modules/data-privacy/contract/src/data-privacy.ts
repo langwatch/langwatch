@@ -304,5 +304,39 @@ export const piiRedactionOutcomeCountSchema: PiiRedactionOutcomeCountSchema =
   piiRedactionOutcomeCountSchemaDefinition;
 export type PiiRedactionOutcomeCount = z.infer<typeof piiRedactionOutcomeCountSchema>;
 
+/** What a PII redaction model batch was for: a Strict span on ingest, or one evaluator check. */
+export const PII_REDACTION_USES = ["trace_masking", "evaluator"] as const;
+export type PiiRedactionUse = (typeof PII_REDACTION_USES)[number];
+
+/**
+ * One organization's batches of one use with one outcome on one UTC day, with their sizes
+ * (pii-redaction-outcome-tally.feature). `day` is the day's start, epoch ms.
+ */
+const piiRedactionUsageCountSchemaDefinition = z.object({
+  day: z.number().int(),
+  organizationId: z.string(),
+  use: z.string(),
+  outcome: z.string(),
+  batches: z.number().int().nonnegative(),
+  /** Texts the batch sent to the model, or held, or sent to Presidio on a fallback. */
+  texts: z.number().int().nonnegative(),
+  /** Characters of those texts, as the usage line counts them. */
+  characters: z.number().int().nonnegative(),
+  /** Model calls planned: 1 for a batch sent whole, one per piece call for a split one. */
+  calls: z.number().int().nonnegative(),
+  /** Texts answered from an earlier answer and not sent. */
+  heldTexts: z.number().int().nonnegative(),
+  /** Split calls answered from earlier piece answers and not sent. */
+  heldCalls: z.number().int().nonnegative(),
+  /** Batches whose texts held more than 8,000 characters together. */
+  oversizedBatches: z.number().int().nonnegative(),
+});
+export interface PiiRedactionUsageCountSchema extends Named<
+  typeof piiRedactionUsageCountSchemaDefinition
+> {}
+export const piiRedactionUsageCountSchema: PiiRedactionUsageCountSchema =
+  piiRedactionUsageCountSchemaDefinition;
+export type PiiRedactionUsageCount = z.infer<typeof piiRedactionUsageCountSchema>;
+
 /** The outcomes of a batch the model answered; every other outcome is a fallback reason. */
 export const PII_REDACTION_MODEL_ANSWERED_OUTCOMES: readonly string[] = ["ok", "held"];

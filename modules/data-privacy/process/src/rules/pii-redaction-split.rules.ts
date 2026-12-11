@@ -47,7 +47,10 @@ const CHECK_PIECES: PieceSize = {
 /** A slice of one text, `[start, end)` in UTF-16; `whole` when it is the entire text. */
 type SplitPiece = Readonly<{ text: number; start: number; end: number; whole: boolean }>;
 
-/** One split call to the model: one or more pieces, at most one piece's characters in all. */
+/**
+ * One split call to the model: one or more pieces, at most one piece's characters in all, but for a
+ * whole text of 4,001 to 8,000 characters alone in its call (ADR-207 v12).
+ */
 export type SplitCall = Readonly<{ pieces: readonly SplitPiece[] }>;
 
 /** How a span batch reaches the model: one call, split, or not at all where it may not split. */
@@ -64,24 +67,30 @@ type EvaluationPlan =
 /** The model's answer for one piece, as its Presidio route returns it. */
 export type PieceAnswer = Readonly<{ piece: SplitPiece; findings: unknown; anonymized: unknown }>;
 
+/** Why a run ended without every answer. */
+export type SplitFailureReason = "timeout" | "throttled" | "error" | "breaker_open" | "busy";
+
 /**
- * Whether a text's answer in a batch of `batchCharacters` is the one it gets sent on its own: one
- * call, a whole text packed into a split call, or a text long enough to be cut alone (cuts depend
- * on the text only). A text cut only because its batch was long is answered differently alone.
+ * How a text's split calls ended: every answer, or why not. `reason` is the failed piece's first
+ * failure and `retryOutcome` its last; `atDeadline`: the deadline ended it, waiting for `reason`.
  */
-export function isAnsweredAsAlone({
-  text,
-  batchCharacters,
-}: {
-  text: string;
-  batchCharacters: number;
-}): boolean {
-  return (
-    batchCharacters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS ||
-    text.length <= PII_REDACTION_MODEL_PIECE_CHARACTERS ||
-    text.length > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS
-  );
-}
+export type SplitOutcome =
+  | Readonly<{
+      kind: "answered";
+      answers: PieceAnswer[];
+      callDurationsMs: number[];
+      retried: boolean;
+      /** Calls answered from earlier answers, without calling the model (ADR-213 v3). */
+      held?: number;
+    }>
+  | Readonly<{
+      kind: "failed";
+      reason: SplitFailureReason;
+      retried: boolean;
+      retryOutcome?: SplitFailureReason;
+      atDeadline?: true;
+      error?: unknown;
+    }>;
 
 /** Whether a batch goes to Presidio for its length: only where it may not split (decision 2). */
 export function isTooLongForModel({
@@ -105,11 +114,15 @@ export function planSpan({
   const characters = batchCharactersOf(texts);
   if (isTooLongForModel({ characters, splitting })) return { kind: "too_long" };
   if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return { kind: "single" };
-  const pieces = texts.flatMap((text, index) =>
-    text.length <= PII_REDACTION_MODEL_PIECE_CHARACTERS
+  // A text that fits one call goes whole (v12), so its answer is the one it gets alone and the
+  // process can hold it (decision 14); only a text over 8,000 is cut, the same way as alone. A
+  // text of only whitespace is not sent: the model would trim it away, so it stays as it was.
+  const pieces = texts.flatMap((text, index) => {
+    if (isBlankText(text)) return [];
+    return text.length <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS
       ? [{ text: index, start: 0, end: text.length, whole: true }]
-      : cutText({ text, index, size: SPAN_PIECES }),
-  );
+      : cutText({ text, index, size: SPAN_PIECES });
+  });
   return { kind: "split", calls: packCalls(pieces) };
 }
 
@@ -236,7 +249,10 @@ function skipSpaces({ text, from }: { text: string; from: number }): number {
   return at;
 }
 
-/** A span's cut piece is a call of its own; whole texts share calls, first fit, 4,000 at most. */
+/**
+ * A span's cut piece is a call of its own; whole texts share calls, first fit, 4,000 at most. A
+ * whole text over 4,000 (up to 8,000) fits beside nothing, so it is a call of its own (v12).
+ */
 function packCalls(pieces: readonly SplitPiece[]): SplitCall[] {
   const calls: SplitPiece[][] = pieces.filter((piece) => !piece.whole).map((piece) => [piece]);
   const wholes: { pieces: SplitPiece[]; size: number }[] = [];

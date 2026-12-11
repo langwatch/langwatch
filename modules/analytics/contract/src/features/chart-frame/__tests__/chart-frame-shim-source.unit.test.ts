@@ -7,6 +7,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+import { CHART_FRAME_STACKED_CLASS } from "../chart-frame-protocol.ts";
 import { buildShimScript } from "../chart-frame-shim-source.ts";
 
 interface FrameWindow {
@@ -16,6 +17,8 @@ interface FrameWindow {
   __LW_AUTHOR_SOURCE__?: string;
   [key: string]: unknown;
 }
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function evaluateShim() {
   const listeners: Record<string, ((event: unknown) => void)[]> = {};
@@ -47,13 +50,19 @@ function evaluateShim() {
     onmessage: null as ((event: unknown) => void) | null,
     postMessage: (message: unknown) => posted.push(message),
   };
-  const dispatchInit = (source: unknown, widgetSource: string, theme = "light") => {
+  const dispatchInit = (
+    source: unknown,
+    widgetSource: string,
+    theme = "light",
+    stacked = false,
+  ) => {
     const event = {
       data: {
         type: "lw:init",
         source: widgetSource,
         dashboardContext: { theme },
         params: {},
+        stacked,
       },
       source,
       ports: [port],
@@ -102,6 +111,58 @@ describe("given the frame paints its own canvas", () => {
         data: { type: "lw:dashboard-context-change", dashboardContext: { theme: "light" } },
       });
       expect(document.documentElement.style.colorScheme).toBe("light");
+    });
+  });
+});
+
+describe("given the host's grid stacks its cards into one column", () => {
+  const isStacked = () => document.documentElement.classList.contains(CHART_FRAME_STACKED_CLASS);
+
+  describe("when stacking arrives on init and then the grid widens and narrows", () => {
+    /** @scenario "A table in a stacked card keeps its columns" */
+    it("marks the document root as stacked only while the host says so", () => {
+      const { parent, port, dispatchInit } = evaluateShim();
+
+      dispatchInit(parent, "export default () => null;", "light", true);
+      expect(isStacked()).toBe(true);
+
+      port.onmessage?.({ data: { type: "lw:stacked-change", stacked: false } });
+      expect(isStacked()).toBe(false);
+
+      port.onmessage?.({ data: { type: "lw:stacked-change", stacked: true } });
+      expect(isStacked()).toBe(true);
+    });
+  });
+
+  describe("when only stacking changes", () => {
+    /** @scenario "Stacking a card re-runs none of its queries" */
+    it("runs no query and leaves the widget's dashboard context untouched", async () => {
+      const { win, parent, port, posted, dispatchInit } = evaluateShim();
+      dispatchInit(parent, "export default () => null;");
+      const LW = win.LW as {
+        dashboardContext: unknown;
+        query: (name: string) => Promise<unknown>;
+        onDashboardContextChange: (callback: () => void) => () => void;
+      };
+      const contextBefore = LW.dashboardContext;
+      // LW.useChartQuery re-runs its query on exactly this feed.
+      LW.onDashboardContextChange(() => void LW.query("q"));
+      await flush();
+      const queries = () =>
+        posted.filter((message) => (message as { type: string }).type === "lw:query");
+
+      port.onmessage?.({ data: { type: "lw:stacked-change", stacked: true } });
+      await flush();
+
+      expect(isStacked()).toBe(true);
+      expect(queries()).toEqual([]);
+      expect(LW.dashboardContext).toBe(contextBefore);
+
+      port.onmessage?.({
+        data: { type: "lw:dashboard-context-change", dashboardContext: { theme: "light" } },
+      });
+      await flush();
+      expect(queries()).toHaveLength(1);
     });
   });
 });
