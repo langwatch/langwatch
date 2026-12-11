@@ -14449,6 +14449,22 @@
               "available": true
             },
             {
+              "name": "ScopeType",
+              "type": "Nullable(String)",
+              "description": "The kind of project the conversation belongs to: llm_ops_project, gateway_project, governance_project or personal_project.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Visibility",
+              "type": "Nullable(String)",
+              "description": "team or private.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
               "name": "PendingHandoffTurnId",
               "type": "Nullable(String)",
               "description": "PendingHandoffTurnId",

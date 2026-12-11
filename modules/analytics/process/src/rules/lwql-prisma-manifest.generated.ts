@@ -1327,6 +1327,8 @@ export interface LwqlPrismaRows {
     readonly Title: "String?";
     readonly TitleSource: "LangyProjectionTitleSource";
     readonly Origin: "String";
+    readonly ScopeType: "String?";
+    readonly Visibility: "String?";
     readonly Status: "String";
     readonly IsShared: "Boolean";
     readonly SharedAt: "Float?";
