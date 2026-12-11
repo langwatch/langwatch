@@ -409,6 +409,7 @@ Feature: Team and private Langy conversations
       When Langy is still asking whether that conversation is closed to them
       Then neither its messages nor the composer show yet
 
+    # Today "wrote in" means "started": only the starter may post (ADR-232 d9).
     @integration
     Scenario: Recent chats shows closed team conversations and keeps private ones
       Given a former team member who wrote in some team conversations
@@ -421,7 +422,8 @@ Feature: Team and private Langy conversations
     Scenario: A former team member can still chat privately
       Given a former team member
       When they start a private conversation and ask about the project
-      Then Langy answers with their own access
+      Then it opens as a private draft they can type in
+      # The turn's own access is "A private turn runs on the person's own access" (ADR-232 d13).
 
     @unit
     Scenario: A closed team conversation is read without its messages

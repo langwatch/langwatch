@@ -56,7 +56,7 @@ vi.mock("../../elements/langy-model-pill.tsx", () => ({
 vi.mock("@langwatch/feature-flag-client", () => ({
   useFeatureFlag: (token: { name: string }) => ({
     enabled: token.name === "release_langy_team_enabled" && fixture.current.teamReleased === true,
-    isLoading: false,
+    isLoading: fixture.current.flagLoading === true,
   }),
 }));
 
@@ -127,6 +127,8 @@ interface Reads {
   placeholderConversations?: ListRow[];
   /** `release_langy_team_enabled`; off unless a test turns it on. */
   teamReleased?: boolean;
+  /** The release flag itself has not answered yet. */
+  flagLoading?: boolean;
 }
 
 /**
@@ -712,6 +714,40 @@ describe("given team Langy is released and team access is still on its way", () 
       await waitFor(() => expect(sentTexts()).toEqual(["and the one before?"]));
       expect(openChat()).toBe("private-1");
     });
+  });
+});
+
+describe("given the release flag has not answered yet", () => {
+  beforeEach(() => {
+    fixture.current = {
+      list: "settled",
+      teamAccess: "unanswered",
+      teamReleased: false,
+      flagLoading: true,
+      conversations: [row("team-latest", "team", 3_000)],
+    };
+  });
+
+  /** @scenario A message sent before Langy knows whether team is on offer waits for the answer */
+  it("holds the first message until the flag and team access answer, then starts the team chat", async () => {
+    renderPanel();
+
+    await sendFromComposer("why do refunds escalate?");
+
+    expect(sentTexts()).toEqual([]);
+    expect(queuedTexts()).toEqual(["why do refunds escalate?"]);
+
+    act(() =>
+      fixture.update({
+        flagLoading: false,
+        teamReleased: true,
+        teamAccess: teamAnswer("team-latest"),
+      }),
+    );
+
+    await waitFor(() => expect(sentTexts()).toEqual(["why do refunds escalate?"]));
+    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
+    expect(queuedTexts()).toEqual([]);
   });
 });
 

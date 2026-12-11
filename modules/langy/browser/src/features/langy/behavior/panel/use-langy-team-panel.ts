@@ -92,7 +92,8 @@ export function useLangyTeamPanel({
   activeConversationId: string | null;
 }): LangyTeamPanel {
   const access = useLangyTeamAccess();
-  const { canTeam, members, isSettled, isAnswered, isLoading, isReleased } = access;
+  const { canTeam, members, isSettled, isAnswered, isLoading, isReleased, isReleaseLoading } =
+    access;
   const currentUserId = useOptionalLangyHost()?.currentUser()?.id ?? null;
   const isOpen = useLangyStore((s) => s.isOpen);
   const awaitingOpeningChoice = useLangyStore((s) => s.awaitingOpeningChoice);
@@ -131,7 +132,8 @@ export function useLangyTeamPanel({
   return {
     canTeam,
     isSettled,
-    holdsFirstMessage: isReleased && isLoading && activeConversationId === null,
+    holdsFirstMessage:
+      (isReleaseLoading || (isReleased && isLoading)) && activeConversationId === null,
     draftVisibility,
     isClosed,
     isUndecided: closure === "undecided",

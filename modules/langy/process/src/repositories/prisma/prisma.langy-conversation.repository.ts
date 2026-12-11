@@ -387,7 +387,7 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
         projectId,
         ArchivedAt: null,
         Visibility: LANGY_CONVERSATION_VISIBILITY.TEAM,
-        OR: visibleTo({ userId, includeTeam: false }),
+        UserId: userId,
         ...(query ? { Title: { contains: query, mode: "insensitive" as const } } : {}),
         ...(before ? { AND: [createdBefore(before)] } : {}),
       },

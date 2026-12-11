@@ -296,11 +296,7 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
   }): Promise<LangyConversationRow[]> {
     const before = params.before;
     return this.titledInProject(params)
-      .filter(
-        (projection) =>
-          isTeam(projection) &&
-          isVisibleTo({ projection, userId: params.userId, includeTeam: false }),
-      )
+      .filter((projection) => isTeam(projection) && projection.state.UserId === params.userId)
       .filter((projection) => !before || isCreatedBefore(projection, before))
       .toSorted(byCreation)
       .slice(0, params.limit)

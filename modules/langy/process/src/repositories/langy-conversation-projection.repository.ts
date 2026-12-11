@@ -120,8 +120,8 @@ export abstract class LangyConversationRepository {
   }): Promise<LangyConversationRow[]>;
 
   /**
-   * Own and shared team conversations, newest created first, keyed by creation time: a former
-   * member's closed rows, listed by a time they saw, not the team's activity (ADR-232 d7).
+   * Team conversations the reader started, newest created first, keyed by creation time: a former
+   * member's closed rows, which today are the only team chats they could write in (ADR-232 d9).
    */
   abstract findVisibleTeamRowsByCreation(params: {
     projectId: string;

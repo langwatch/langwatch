@@ -22,8 +22,11 @@ const RUN = `team-list-${randomUUID()}`;
 const PROJECT_ID = `proj-${RUN}`;
 const READER = `ada-${RUN}`;
 const OTHER = `kay-${RUN}`;
+const RECENT_PROJECT_ID = `proj-recent-${RUN}`;
+const ELSEWHERE_PROJECT_ID = `proj-elsewhere-${RUN}`;
 
 function conversation({
+  projectId = PROJECT_ID,
   conversationId,
   userId = READER,
   visibility,
@@ -31,6 +34,7 @@ function conversation({
   createdAt,
   archivedAt = null,
 }: {
+  projectId?: string;
   conversationId: string;
   userId?: string;
   /** Absent: a row an image that does not know the column wrote, which reads as private. */
@@ -40,7 +44,7 @@ function conversation({
   archivedAt?: number | null;
 }) {
   return {
-    projectId: PROJECT_ID,
+    projectId,
     ConversationId: conversationId,
     UserId: userId,
     TitleSource: "derived" as const,
@@ -55,6 +59,37 @@ function conversation({
     LastEventId: `event-${conversationId}`,
     ProjectionVersion: "1",
   };
+}
+
+/** The project's recent-team fixture: a tie, a null activity, and rows the read must skip. */
+function recentTeamRows() {
+  const team = { projectId: RECENT_PROJECT_ID, visibility: "team" as const, createdAt: 1 };
+  return [
+    conversation({ ...team, conversationId: `r-old-${RUN}`, lastActivityAt: 1 }),
+    conversation({ ...team, conversationId: `r-new-${RUN}`, lastActivityAt: 9 }),
+    conversation({ ...team, conversationId: `r-tie-a-${RUN}`, lastActivityAt: 5 }),
+    conversation({ ...team, conversationId: `r-tie-b-${RUN}`, lastActivityAt: 5 }),
+    conversation({ ...team, conversationId: `r-quiet-${RUN}` }),
+    conversation({
+      projectId: RECENT_PROJECT_ID,
+      conversationId: `r-private-${RUN}`,
+      visibility: "private",
+      lastActivityAt: 99,
+      createdAt: 1,
+    }),
+    conversation({
+      ...team,
+      conversationId: `r-archived-${RUN}`,
+      lastActivityAt: 98,
+      archivedAt: 2,
+    }),
+    conversation({
+      ...team,
+      projectId: ELSEWHERE_PROJECT_ID,
+      conversationId: `r-elsewhere-${RUN}`,
+      lastActivityAt: 97,
+    }),
+  ];
 }
 
 describe.skipIf(!databaseUrl)("given a former team member's conversations", () => {
@@ -102,14 +137,15 @@ describe.skipIf(!databaseUrl)("given a former team member's conversations", () =
           visibility: "team",
           createdAt: 1_800,
         }),
+        ...recentTeamRows(),
       ],
     });
   });
 
   afterAll(async () => {
-    await connection.client.langyConversationProjection.deleteMany({
-      where: { projectId: PROJECT_ID },
-    });
+    for (const projectId of [PROJECT_ID, RECENT_PROJECT_ID, ELSEWHERE_PROJECT_ID]) {
+      await connection.client.langyConversationProjection.deleteMany({ where: { projectId } });
+    }
     await connection.client.$disconnect();
   });
 
@@ -127,6 +163,8 @@ describe.skipIf(!databaseUrl)("given a former team member's conversations", () =
   });
 
   describe("when their team rows are read by creation time", () => {
+    /** @scenario "Recent chats shows closed team conversations and keeps private ones" */
+    /** @scenario "A closed team conversation does not show when the team last worked in it" */
     it("orders and keys them by when they were created, never by the team's activity", async () => {
       const rows = await repository.findVisibleTeamRowsByCreation({
         projectId: PROJECT_ID,
@@ -154,6 +192,28 @@ describe.skipIf(!databaseUrl)("given a former team member's conversations", () =
 
       expect(pastNew.map(({ id }) => id)).toEqual([`conv-team-old-${RUN}`]);
       expect(atNew.map(({ id }) => id)).toEqual([`conv-team-new-${RUN}`, `conv-team-old-${RUN}`]);
+    });
+  });
+
+  describe("when the project's recent team conversations are read", () => {
+    it("holds its open team rows only, latest activity first, nulls last, then id descending", async () => {
+      const ids = await repository.findRecentTeamConversationIds({
+        projectId: RECENT_PROJECT_ID,
+        limit: 10,
+      });
+
+      expect(ids).toEqual(
+        ["r-new", "r-tie-b", "r-tie-a", "r-old", "r-quiet"].map((name) => `${name}-${RUN}`),
+      );
+    });
+
+    it("stops at the limit", async () => {
+      const ids = await repository.findRecentTeamConversationIds({
+        projectId: RECENT_PROJECT_ID,
+        limit: 1,
+      });
+
+      expect(ids).toEqual([`r-new-${RUN}`]);
     });
   });
 });

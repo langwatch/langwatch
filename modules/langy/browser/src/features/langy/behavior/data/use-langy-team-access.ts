@@ -19,6 +19,8 @@ export interface LangyTeamAccess {
   isLoading: boolean;
   /** `release_langy_team_enabled` is on here; false while that flag is still loading. */
   isReleased: boolean;
+  /** `release_langy_team_enabled` has not answered yet; a first message waits for it. */
+  isReleaseLoading: boolean;
   /** The project's most recent team conversation the reader can read; null when there is none. */
   latestTeamConversationId: string | null;
 }
@@ -50,6 +52,7 @@ export function useLangyTeamAccess(): LangyTeamAccess {
     isAnswered: query.isSuccess,
     isLoading: query.isLoading,
     isReleased: release.enabled,
+    isReleaseLoading: release.isLoading,
     latestTeamConversationId: query.data?.latestTeamConversationId ?? null,
   };
 }
