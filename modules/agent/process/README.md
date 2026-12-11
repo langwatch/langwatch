@@ -681,7 +681,7 @@ interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof agentWithLegacyCopyCountSchema>; // ../contract/src/agent.queries.ts:194
+type Output = z.infer<typeof agentWithLegacyCopyCountSchema>; // ../contract/src/agent.queries.ts:200
 
 // agents.create
 type Input = z.infer<typeof createAgentCommandSchema>; // ../contract/src/agent.commands.ts:136
@@ -706,7 +706,7 @@ type Output = z.infer<typeof connectorInputSchemaDerivationSchema>; // ../contra
 
 // agents.cascadeArchive
 type Input = z.infer<typeof agentApiAgentInputSchema>; // ../contract/src/agent.schemas.ts:23
-type Output = z.infer<typeof agentCascadeArchiveSchema>; // ../contract/src/agent.queries.ts:205
+type Output = z.infer<typeof agentCascadeArchiveSchema>; // ../contract/src/agent.queries.ts:211
 
 // agents.delete
 type Input = z.infer<typeof agentApiAgentInputSchema>; // ../contract/src/agent.schemas.ts:23
@@ -733,7 +733,7 @@ interface Input {
   agentId: string;
   copyIds?: string[];
 }
-// Output: agentPushToCopiesSchema, ../contract/src/agent.queries.ts:223
+// Output: agentPushToCopiesSchema, ../contract/src/agent.queries.ts:229
 interface Output {
   pushedTo: number;
   selectedCopies: number;
@@ -741,7 +741,7 @@ interface Output {
 
 // agents.syncFromSource
 type Input = z.infer<typeof agentApiAgentReferenceInputSchema>; // ../contract/src/agent.schemas.ts:38
-// Output: agentSyncFromSourceSchema, ../contract/src/agent.queries.ts:231
+// Output: agentSyncFromSourceSchema, ../contract/src/agent.queries.ts:237
 interface Output {
   ok: true;
 }
