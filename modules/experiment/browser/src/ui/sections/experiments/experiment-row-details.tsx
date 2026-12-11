@@ -143,7 +143,7 @@ export function ExperimentRowDetails({
             {noMetricNote(runs)}
           </Text>
         )}
-        {items.data && metric && scoredTargets && testedOn && (
+        {items.data && metric && testedOn && (
           <ExperimentTestedOn testedOn={testedOn} datasetName={datasetName} />
         )}
         {items.data && metric && scoredTargets && (

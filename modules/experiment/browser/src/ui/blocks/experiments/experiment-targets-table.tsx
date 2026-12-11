@@ -15,6 +15,7 @@ import {
   gapOf,
   MIN_DECIDED_ITEMS_TO_CALL,
   rankTargets,
+  scoreGapOf,
   tieNoteOf,
   type RankedTarget,
   type TargetResult,
@@ -91,8 +92,8 @@ export function ExperimentTargetsTable({
             <Table.ColumnHeader width="12%" textAlign="end">
               {metric.label}
             </Table.ColumnHeader>
-            <Table.ColumnHeader width="14%">
-              {isRate && best ? `vs ${best.target.label}` : ""}
+            <Table.ColumnHeader width="18%">
+              {best ? `vs ${best.target.label}` : ""}
             </Table.ColumnHeader>
             <Table.ColumnHeader textAlign="end">Items</Table.ColumnHeader>
             <Table.ColumnHeader textAlign="end">Cost</Table.ColumnHeader>
@@ -150,6 +151,10 @@ function TargetRow({
     isRate && best && value !== undefined && best.target.id !== target.id
       ? gapOf({ a: target, b: best.target, metric, delta: value - best.value })
       : undefined;
+  const scoreGap =
+    !isRate && best && value !== undefined && best.target.id !== target.id
+      ? scoreGapOf({ delta: value - best.value })
+      : undefined;
   return (
     <Table.Row data-testid={`target-row-${target.id}`}>
       <Table.Cell>
@@ -190,10 +195,20 @@ function TargetRow({
         )}
       </Table.Cell>
       <Table.Cell>
-        {gap && (
+        {gap && !gap.inNoise && (
           <Badge size="sm" variant="subtle" colorPalette={gap.ahead ? "green" : "red"}>
             {gap.text}
           </Badge>
+        )}
+        {gap?.inNoise && (
+          <Text textStyle="caption" color="fg.muted">
+            {gap.text}
+          </Text>
+        )}
+        {scoreGap && (
+          <Text textStyle="caption" color="fg.muted">
+            {scoreGap}
+          </Text>
         )}
       </Table.Cell>
       <Table.Cell textAlign="end" color="fg.muted" fontVariantNumeric="tabular-nums">

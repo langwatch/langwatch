@@ -28,6 +28,7 @@ export function RunSparkline({ values, label }: { values: number[]; label: strin
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         color="blue.fg"
         flexShrink={0}
+        display={{ base: "none", xl: "block" }}
       >
         <polyline
           points={points}

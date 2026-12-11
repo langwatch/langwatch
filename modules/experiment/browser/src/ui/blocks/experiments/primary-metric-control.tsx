@@ -90,18 +90,18 @@ export function PrimaryMetricControl({
 }) {
   const only = metrics.length === 1;
   return (
-    <HStack gap={0.5} minWidth={0} maxWidth="full">
+    <HStack gap={0.5} minWidth="120px" maxWidth="full">
       <Menu.Root positioning={{ placement: "bottom-start" }}>
         <Menu.Trigger
           aria-label={`Primary metric: ${metric.label}. Change`}
           onClick={(e) => e.stopPropagation()}
-          minWidth={0}
+          minWidth="120px"
         >
           <HStack gap={1} {...PILL} _hover={{ color: "fg", borderColor: "border.emphasized" }}>
             <Text as="span" flexShrink={0}>
               Primary metric:
             </Text>
-            <Text as="span" color="fg" fontWeight="medium" lineClamp={1}>
+            <Text as="span" color="fg" fontWeight="medium" lineClamp={1} title={metric.label}>
               {metric.label}
             </Text>
             <ChevronDown size={11} aria-hidden />

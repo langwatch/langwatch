@@ -66,7 +66,12 @@ function RowMetricControl({
         metrics={view.metrics}
         metric={metric}
         defaultKey={view.fallback?.key}
-        reason={metricReason({ metric, fallback: view.fallback, chosen: view.chosen })}
+        reason={metricReason({
+          metric,
+          fallback: view.fallback,
+          chosen: view.chosen,
+          source: view.fallbackSource,
+        })}
         onChoose={onChoose}
       />
     );

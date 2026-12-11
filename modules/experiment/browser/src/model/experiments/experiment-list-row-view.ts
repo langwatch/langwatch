@@ -3,6 +3,8 @@ import type { ExperimentRun } from "@langwatch/experiment-contract";
 import {
   cellProgressOf,
   defaultMetric,
+  defaultSourceOf,
+  type DefaultSource,
   describeChange,
   headlineOf,
   leadMetric,
@@ -41,6 +43,8 @@ export type RowView = {
   metric: ListMetric | undefined;
   /** What the row leads with without a pick. */
   fallback: ListMetric | undefined;
+  /** The step of the default rule that picked the fallback. */
+  fallbackSource: DefaultSource;
   chosen: boolean;
   headline: ResultHeadline | undefined;
   change: ChangeInWords | undefined;
@@ -129,6 +133,7 @@ export function rowViewOf({
     metrics,
     metric,
     fallback: defaultMetric({ metrics, listPrimary }),
+    fallbackSource: defaultSourceOf({ metrics, listPrimary }),
     chosen: !!metric && metric.key === chosenKey,
     headline: headlineOf({ runs: known, metric: shown, listPrimary }),
     change: status === "running" ? undefined : changeOf({ runs: known, metric: shown }),

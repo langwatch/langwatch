@@ -230,14 +230,14 @@ describe("given the experiments list", () => {
       // before any runs call answers, the list alone draws every row
       expect(screen.getAllByText("80.0%")).toHaveLength(25);
       expect(screen.getAllByText("Primary metric:")).toHaveLength(25);
-      expect(screen.queryByText(/than run/)).toBeNull();
+      expect(screen.queryByText(/vs run/)).toBeNull();
       server.held = new Set();
       view.rerender(<ExperimentsPage />);
       const asked = server.runsCalls.filter((call) => call.enabled);
       expect(new Set(asked.map((call) => call.experimentId)).size).toBe(25);
       const row = screen.getByTestId("experiment-row-e3");
       expect(within(row).getByText("10.0 pt better")).toBeTruthy();
-      expect(within(row).getByText("than run #1")).toBeTruthy();
+      expect(within(row).getByText("vs run #1")).toBeTruthy();
       expect(within(row).getByText("$0.50")).toBeTruthy();
       expect(within(row).getByRole("button", { name: /Primary metric: correct/ })).toBeTruthy();
       expect(screen.getByRole("columnheader", { name: /Cost, latest run/ })).toBeTruthy();
@@ -488,7 +488,7 @@ describe("given the experiments list", () => {
       const failed = screen.getByTestId("experiment-row-e1");
       expect(within(failed).getByText("80.0%")).toBeTruthy();
       expect(within(failed).queryByRole("button", { name: /Primary metric/ })).toBeNull();
-      expect(within(failed).queryByText(/than run/)).toBeNull();
+      expect(within(failed).queryByText(/vs run/)).toBeNull();
       const fine = screen.getByTestId("experiment-row-e2");
       expect(within(fine).getByRole("button", { name: /Primary metric: correct/ })).toBeTruthy();
     });
@@ -807,6 +807,26 @@ describe("given an opened row with several targets", () => {
     return screen.getByTestId("experiment-details-e1");
   };
 
+  /** @scenario A run that recorded no targets still shows what it scored */
+  it("shows one target, This run, and what it was tested on, when no targets were recorded", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const part = target({ id: "x", passed: 94 });
+    server.run = {
+      experimentId: "e1",
+      runId: "r2",
+      projectId: "project_1",
+      targets: null,
+      dataset: part.dataset.map((row) => ({ ...row, targetId: null })),
+      evaluations: part.evaluations.map((result) => ({ ...result, targetId: null })),
+    };
+    renderWithDesignSystem(<ExperimentsPage />);
+    await user.click(screen.getByTestId("experiment-row-e1"));
+    const details = screen.getByTestId("experiment-details-e1");
+    expect(within(details).getByText("Tested on")).toBeTruthy();
+    expect(within(details).getByText("This run")).toBeTruthy();
+    expect(within(details).queryByText("No targets scored yet.")).toBeNull();
+  });
+
   /** @scenario An opened row says what the run was tested on */
   it("says what it was tested on, with three example inputs", async () => {
     const details = await open([
@@ -829,8 +849,8 @@ describe("given an opened row with several targets", () => {
     ]);
     expect(within(details).getByText("vs gpt-a")).toBeTruthy();
     expect(within(details).getByText("40.0 pt behind")).toBeTruthy();
-    // gpt-c sits inside the noise of the top: no chip for it
-    expect(within(details).queryByText(/39\.0 pt|1\.0 pt behind/)).toBeNull();
+    // gpt-c sits inside the noise of the top: a muted raw gap, no chip
+    expect(within(details).getByText("1.0 pt behind, within noise")).toBeTruthy();
     const behind = within(screen.getByTestId("target-row-gpt-b"));
     expect(behind.getByText("23 errors")).toBeTruthy();
     expect(behind.getByText(/“empty output”/)).toBeTruthy();

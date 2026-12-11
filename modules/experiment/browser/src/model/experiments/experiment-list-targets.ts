@@ -1,6 +1,6 @@
 import type { ExperimentRunWithItems } from "@langwatch/experiment-contract";
 
-import type { ListMetric } from "./experiment-list-metrics.ts";
+import { formatScore, type ListMetric } from "./experiment-list-metrics.ts";
 
 type EvaluatorTally = { passed: number; failed: number; scores: number[] };
 
@@ -34,6 +34,9 @@ const modelOf = (target: NonNullable<ExperimentRunWithItems["targets"]>[number])
 };
 
 type RunTarget = NonNullable<ExperimentRunWithItems["targets"]>[number];
+
+const THIS_RUN_ID = "this-run";
+const THIS_RUN_LABEL = "This run";
 
 function tallyEvaluators(
   evaluations: ExperimentRunWithItems["evaluations"],
@@ -77,12 +80,27 @@ function summariseTarget({
   };
 }
 
+/** An SDK run that recorded no targets: its rows and results make up one target, "This run". */
+function unnamedTargetOf(run: ExperimentRunWithItems): TargetResult[] {
+  if (run.dataset.length === 0 && run.evaluations.length === 0) return [];
+  const target: RunTarget = { id: THIS_RUN_ID, name: THIS_RUN_LABEL, type: "custom" };
+  return [
+    summariseTarget({
+      target,
+      label: THIS_RUN_LABEL,
+      rows: run.dataset,
+      evaluations: run.evaluations,
+    }),
+  ];
+}
+
 /**
  * Per-target numbers of one run. Rows that name no target belong to the run's only target. When two
  * targets share a model the target name tells them apart.
  */
 export function targetResultsOf(run: ExperimentRunWithItems): TargetResult[] {
   const targets = run.targets ?? [];
+  if (targets.length === 0) return unnamedTargetOf(run);
   const soleTarget = targets.length === 1 ? targets[0]!.id : undefined;
   const forTarget = (rowTargetId: string | null | undefined, id: string) =>
     (rowTargetId ?? soleTarget) === id;
@@ -254,7 +272,7 @@ export function tieNoteOf({
   };
 }
 
-/** The gap chip between two targets: nothing inside the noise or with too few items. */
+/** The gap between two targets: flagged as within noise, or as too thin to call, when it is. */
 export function gapOf({
   a,
   b,
@@ -265,7 +283,18 @@ export function gapOf({
   b: TargetResult;
   metric: ListMetric;
   delta: number;
-}): { text: string; ahead: boolean } | undefined {
-  if (isTied({ a, b, metric })) return undefined;
-  return { text: describeGap(delta), ahead: delta > 0 };
+}): { text: string; ahead: boolean; inNoise: boolean } {
+  const inNoise = isTied({ a, b, metric });
+  const text = inNoise
+    ? `${describeGap(delta)}, ${hasTooFewItems({ a, b, metric }) ? "too few items" : "within noise"}`
+    : describeGap(delta);
+  return { text, ahead: delta > 0, inNoise };
+}
+
+/** The raw gap between two averaged scores. No direction is stored, so it is never green or red. */
+export function scoreGapOf({ delta }: { delta: number }): string {
+  const size = formatScore(Math.abs(delta));
+  return Number(size.replace(/,/g, "")) === 0
+    ? "same"
+    : `${size} ${delta > 0 ? "higher" : "lower"}`;
 }

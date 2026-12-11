@@ -10,6 +10,7 @@ import {
   isTied,
   median,
   rankTargets,
+  scoreGapOf,
   targetResultsOf,
   targetValue,
   tieNoteOf,
@@ -324,7 +325,52 @@ describe("given the gap between two targets", () => {
     expect(gapOf({ a: behind!, b: top!, metric, delta: -13.8 })).toEqual({
       text: "13.8 pt behind",
       ahead: false,
+      inNoise: false,
     });
-    expect(gapOf({ a: near!, b: top!, metric, delta: -0.2 })).toBeUndefined();
+    expect(gapOf({ a: near!, b: top!, metric, delta: -0.2 })).toEqual({
+      text: "0.2 pt behind, within noise",
+      ahead: false,
+      inNoise: true,
+    });
+  });
+
+  it("says too few items rather than noise when the items are thin", () => {
+    const [a, b] = targetResultsOf(
+      runOf([
+        { id: "t1", n: 5, passed: 5 },
+        { id: "t2", n: 5, passed: 0 },
+      ]),
+    );
+    expect(gapOf({ a: b!, b: a!, metric, delta: -100 }).text).toBe(
+      "100.0 pt behind, too few items",
+    );
+  });
+
+  it("reads a raw gap between averaged scores", () => {
+    expect(scoreGapOf({ delta: -0.25 })).toBe("0.250 lower");
+    expect(scoreGapOf({ delta: 0.1 })).toBe("0.100 higher");
+    expect(scoreGapOf({ delta: 0 })).toBe("same");
+  });
+});
+
+describe("given an SDK run that recorded no targets", () => {
+  /** @scenario A run that recorded no targets still shows what it scored */
+  it("treats its rows and results as one target called This run", () => {
+    const base = runOf([{ id: "t1", n: 4, passed: 3 }]);
+    const run = {
+      ...base,
+      targets: null,
+      dataset: base.dataset.map((row) => ({ ...row, targetId: null })),
+      evaluations: base.evaluations.map((result) => ({ ...result, targetId: null })),
+    };
+    const targets = targetResultsOf(run);
+    expect(targets.map((target) => target.label)).toEqual(["This run"]);
+    expect(targets[0]!.items).toBe(4);
+    expect(targetValue({ target: targets[0]!, metric })).toBe(75);
+  });
+
+  it("has no target when the run carries no rows or results", () => {
+    const run = { ...runOf([]), targets: null };
+    expect(targetResultsOf(run)).toEqual([]);
   });
 });

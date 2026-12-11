@@ -22,7 +22,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given an experiment whose two runs scored a pass rate of 70% and 80%
     When I click the row
     Then the row still shows "80.0%" and the same evaluator name
-    And the row says "10.0 pt better" than run #1
+    And the row says "10.0 pt better" vs run #1
     And the panel shows the run history with costs
 
   @integration
@@ -84,7 +84,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given an experiment whose runs report a pass/fail evaluator and a score evaluator
     Then its row leads with the evaluator the list leads with
     When I open the metric menu
-    Then it says in one line what picking does, and the reason for the default is in the (i) tip
+    Then it says in one line what picking does, and the (i) tip opens with the evaluator this row leads with and the step of the default rule that picked it
     When I pick the score evaluator
     Then the row, open or closed, leads with its average score
     And the pick is saved in this browser only
@@ -95,6 +95,12 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then the page loads with no picks
     When storage refuses a write
     Then the pick still holds for the session
+
+  @unit
+  Scenario: A run that recorded no targets still shows what it scored
+    Given an SDK run with items and results but no recorded targets
+    Then the open row shows one target, "This run", with its results
+    And it shows what the run was tested on
 
   @unit
   Scenario: A tie with the leader is never crowned
@@ -202,7 +208,8 @@ Feature: The experiments list shows each experiment's result and opens it inline
   @integration
   Scenario: A target is compared with the top target in words
     Given a run where one target is clearly behind the top one and another is within noise
-    Then the first reads "pt behind" and the other has no chip
+    Then the first reads "pt behind" and the other reads its raw gap in muted text, "within noise"
+    And an averaged score reads its raw gap in muted text, "higher" or "lower"
     And a target with errors reads "N errors" and its first error in quotes
 
   @unit

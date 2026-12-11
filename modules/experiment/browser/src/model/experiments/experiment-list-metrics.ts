@@ -104,6 +104,26 @@ export function defaultMetric({
   );
 }
 
+export type DefaultSource = "latest-run" | "pass-fail" | "score";
+
+/** Which step of the default rule picked the metric the row leads with by default. */
+export function defaultSourceOf({
+  metrics,
+  listPrimary,
+}: {
+  metrics: ListMetric[];
+  listPrimary?: ListPrimaryMetric | null;
+}): DefaultSource {
+  if (listPrimary && metricOfListPrimary(metrics, listPrimary)) return "latest-run";
+  return metrics.some((metric) => metric.kind === "passRate") ? "pass-fail" : "score";
+}
+
+const SOURCE_SENTENCE: Record<DefaultSource, string> = {
+  "latest-run": "the first evaluator the latest run reports",
+  "pass-fail": "the first pass/fail evaluator by name, as the latest run names none",
+  score: "the first score evaluator by name that is not a latency, token or cost measurement",
+};
+
 /** The metric the list query's own summary names, found among the runs' evaluators by name. */
 function metricOfListPrimary(
   metrics: ListMetric[],
@@ -240,7 +260,7 @@ export type ChangeInWords = {
   /** The chip: "1.3 pt better", "up 0.120", "no change". */
   text: string;
   tone: "good" | "bad" | "flat";
-  /** The number of the run it is compared with: "than run #2" follows the chip. */
+  /** The number of the run it is compared with: "vs run #2" follows the chip. */
   against: number;
 };
 
@@ -285,15 +305,18 @@ export function metricReason({
   metric,
   fallback,
   chosen,
+  source,
 }: {
   metric: ListMetric | undefined;
   fallback: ListMetric | undefined;
   chosen: boolean;
+  source?: DefaultSource;
 }): string {
   if (!metric) return "No evaluator has scored this experiment yet.";
   if (chosen)
     return `You picked ${metric.label} for this experiment. Without a pick it shows ${fallback?.label}.`;
-  return `Shown by default: ${DEFAULT_METRIC_RULE}. ${DEFAULT_METRIC_WHY}`;
+  const own = source ? `${metric.label} leads by default: ${SOURCE_SENTENCE[source]}. ` : "";
+  return `${own}General rule: ${DEFAULT_METRIC_RULE}. ${DEFAULT_METRIC_WHY}`;
 }
 
 export const METRIC_TIP_HOW =

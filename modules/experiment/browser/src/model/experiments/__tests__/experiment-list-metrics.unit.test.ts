@@ -483,6 +483,19 @@ describe("given the reason for the shown metric", () => {
     expect(text).toContain(DEFAULT_METRIC_RULE);
   });
 
+  it("opens with the evaluator and the step of the rule that picked it", () => {
+    const text = metricReason({
+      metric: correctMetric,
+      fallback: correctMetric,
+      chosen: false,
+      source: "latest-run",
+    });
+    expect(
+      text.startsWith("correct leads by default: the first evaluator the latest run reports."),
+    ).toBe(true);
+    expect(text).toContain(DEFAULT_METRIC_RULE);
+  });
+
   it("names the pick and what is shown without it", () => {
     expect(metricReason({ metric: correctMetric, fallback: correctMetric, chosen: true })).toBe(
       "You picked correct for this experiment. Without a pick it shows correct.",

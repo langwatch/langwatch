@@ -52,7 +52,7 @@ export function ExperimentResultCell({
   }
   const { metric, value, note } = headline;
   const sub = [
-    ...(change ? [`than run #${change.against}`] : []),
+    ...(change ? [`vs run #${change.against}`] : []),
     ...(note ? [note] : []),
     ...(targets ? [`avg of ${targets} targets`] : []),
   ];
@@ -74,7 +74,7 @@ export function ExperimentResultCell({
         </HStack>
         {control}
         {(change || sub.length > 0) && (
-          <HStack gap={1} textStyle="caption" color="fg.muted" minWidth={0}>
+          <HStack gap={1} textStyle="caption" color="fg.muted" minWidth={0} flexWrap="wrap">
             {change && <ChangeChip change={change} />}
             <Text
               as="span"
