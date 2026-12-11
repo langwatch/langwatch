@@ -275,3 +275,49 @@ Feature: Unattended Langy turns
       When a conversation's events are read there
       Then the tail is empty
       And the event store is never asked
+
+  # Team Langy (modules/insight/adrs/004-daily-run.md, amendment 2026-12-11). The read-only rules
+  # above describe today's per-person runs. A project schedule's turn is a team turn that may
+  # write in its own scope; a later PR changes the read-only rules and their comments with it.
+  Rule: A project schedule's turn is a team turn that may write in its scope
+
+    @unit @unimplemented
+    Scenario: A project schedule's turn runs on the scope's team key
+      Given a project schedule in an LLM Ops project
+      When its turn is started
+      Then the key the worker gets may read and write in that project
+      And no person owns the key
+      And it reaches no other project
+
+    @unit @unimplemented
+    Scenario: A project schedule's turn is posted into its schedule's team conversation
+      Given a project schedule with a team conversation
+      When its turn is started
+      Then the turn is posted into that conversation
+      And no new conversation is started
+
+    @unit @unimplemented
+    Scenario: A project schedule's first turn starts its team conversation
+      Given a project schedule that has never run
+      When its turn is started
+      Then one team conversation is started for the schedule, marked as a run
+      And team members of the project see it
+
+    @unit @unimplemented
+    Scenario: A team member's reply in a schedule's conversation runs on the team key
+      Given a project schedule's team conversation
+      When a team member replies in it
+      Then the turn runs on the project's team key, as any team turn does
+
+    @unit @unimplemented
+    Scenario: A project schedule's turn is refused in an aggregate project
+      Given an aggregate project
+      When a project schedule's turn is started in it
+      Then it is refused with aggregate_project_is_read_only
+
+    @unit @unimplemented
+    Scenario: A private schedule's turn uses the person's own full permissions
+      Given a person's schedule in their personal project
+      When its turn is started
+      Then the key holds every permission the person holds at that moment, and no more
+      And its conversation is the person's own

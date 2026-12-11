@@ -1,6 +1,8 @@
 # ADR-003: An insight belongs to one person
 
-**Status:** Accepted
+**Status:** Superseded by [ADR-006](./006-team-feed.md) (Proposed, 2026-12-11): one team feed per
+scope. These rules still describe today's code, and keep holding for the personal feed of private
+schedules.
 
 **Behavioural contract:** [Insights inbox](../specs/insight-inbox.feature), rules
 "An insight belongs to one person", "Filing an insight" and "Copying an insight".

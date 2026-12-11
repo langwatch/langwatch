@@ -1,0 +1,371 @@
+Feature: Team and private Langy conversations
+  A project has one Langy that the team shares. A team conversation belongs to the project:
+  every team member reads it, writes in it and sees Langy's replies live. A private conversation
+  is one person's, as Langy chats are today. A team member is anyone who holds every permission
+  the project's team key holds, asked again on every read and write. Default cases give a team
+  chat at the natural scope; every edge case falls back to a private chat.
+  Decisions: dev/docs/adr/232-team-langy.md and dev/docs/adr/233-one-saved-langy-session-per-scope.md.
+
+  Background:
+    Given team Langy is released for the organisation
+    And an LLM Ops project with two team members and one member who is not on the team
+
+  Rule: Langy opens on a team conversation
+
+    @integration @unimplemented
+    Scenario: Opening Langy in a project shows the latest team conversation
+      Given the project has team conversations
+      When a team member opens Langy from a page of the project
+      Then the panel shows the project's most recent team conversation
+      And its header says Team and shows the faces of the team members
+
+    @integration @unimplemented
+    Scenario: The Team marker lists who is in the conversation
+      Given a team member has a team conversation open
+      When they choose the Team marker
+      Then they see every team member of the project
+
+    @integration @unimplemented
+    Scenario: A project with no team conversation yet opens on a new one
+      Given the project has no team conversation
+      When a team member opens Langy
+      Then the panel opens an empty team conversation, marked Team
+
+  Rule: New chat offers team first, then private
+
+    @integration @unimplemented
+    Scenario: New chat asks what kind of conversation to start
+      Given a team member has Langy open in the project
+      When they choose New chat
+      Then they are offered a new team conversation, shared between the team and Langy
+      And below it a private conversation, just them and Langy
+      And the team conversation is the default
+
+    @integration @unimplemented
+    Scenario: Picking team starts an empty team conversation
+      When a team member starts a new team conversation
+      Then it opens empty and marked Team
+      And the other team member sees it in their Recent chats
+
+    @integration @unimplemented
+    Scenario: Picking private starts a conversation only its owner sees
+      When a team member starts a private conversation
+      Then it opens without the Team marker
+      And no other member of the project sees it
+
+  Rule: Recent chats has a Team group and a Private group
+
+    @integration @unimplemented
+    Scenario: Recent chats lists team and private conversations apart
+      Given a team member has team conversations and private conversations
+      When they open Recent chats
+      Then team conversations are listed under Team and private ones under Private
+      And each group keeps the date headings
+
+    @integration @unimplemented
+    Scenario: A schedule's conversation sits under Team
+      Given the project has a Langy schedule that has run
+      When a team member opens Recent chats
+      Then the schedule's conversation is listed under Team, marked as a schedule
+      And opening it shows every run so far
+
+  Rule: Several people talk with Langy in one team conversation
+
+    @integration @unimplemented
+    Scenario: Every message shows who wrote it
+      Given a team member asked Langy a question in a team conversation
+      When the other team member opens the conversation
+      Then they see the question with its author and Langy's answer
+
+    @integration @unimplemented
+    Scenario: A reply from a second member is answered for everyone
+      Given two team members have the same team conversation open
+      When one of them sends a message
+      Then both see the message with its author
+      And both see Langy's answer as it streams
+
+    @integration @unimplemented
+    Scenario: A message sent while Langy is busy waits its turn
+      Given Langy is answering a team member in a team conversation
+      When the other team member sends a message in it
+      Then the message is queued and answered after the current answer
+      And neither message is lost
+
+    @integration @unimplemented
+    Scenario: Typing @ suggests team members only
+      Given a team member is writing in a team conversation
+      When they type @
+      Then the suggestions list the team members of the project
+      And the member who is not on the team is not suggested
+
+    @integration @unimplemented
+    Scenario: A mentioned team member is notified
+      Given a team member who turned Langy notifications on
+      When another team member mentions them in a team conversation
+      Then they are notified, and the notification opens that conversation
+
+    @unit @unimplemented
+    Scenario: A private conversation offers no mentions
+      Given a team member is writing in a private conversation
+      When they type @
+      Then no person is suggested
+
+  Rule: A team member holds every permission the team key holds, asked live
+
+    @unit @unimplemented
+    Scenario: A person with every permission of the team key is a team member
+      Given a person whose role holds every permission the project's team key holds
+      When their membership of the project's team is asked
+      Then they are a team member
+
+    @unit @unimplemented
+    Scenario: A custom role that lacks one permission of the team key is not a team member
+      Given a person whose custom role holds every permission of the team key but one
+      When their membership of the project's team is asked
+      Then they are not a team member
+      And they can still start private conversations
+
+    @unit @unimplemented
+    Scenario: Membership is asked again on every read
+      Given a team member who could read a team conversation
+      When an administrator removes one of their permissions
+      Then their next read of that conversation is refused
+      And nothing about their membership was stored to be cleared
+
+    @unit @unimplemented
+    Scenario: A member who is not on the team cannot read a team conversation
+      Given a team conversation in the project
+      When the member who is not on the team asks for it by id
+      Then the answer is the one a conversation that does not exist gets
+
+    @unit @unimplemented
+    Scenario: A member who is not on the team cannot write in a team conversation
+      Given a team conversation in the project
+      When the member who is not on the team sends a message to it
+      Then the message is refused and no turn starts
+
+    @integration @unimplemented
+    Scenario: Live updates of a team conversation reach team members only
+      Given a team member and the member who is not on the team both have Langy open
+      When Langy answers in a team conversation
+      Then the team member sees the answer live
+      And the member who is not on the team receives nothing about it
+
+    @integration @unimplemented
+    Scenario: Analytics queries return team conversations to team members only
+      Given team conversations and private conversations in the project
+      When the member who is not on the team queries Langy conversations in analytics
+      Then no team conversation is returned
+      And only their own private conversations are
+
+  Rule: Losing team membership closes team conversations and keeps private ones
+
+    @integration @unimplemented
+    Scenario: A team conversation shows as closed to someone who lost access
+      Given a team member who wrote in a team conversation
+      When an administrator makes them a lite member
+      And they open Langy on that conversation
+      Then it shows as closed, with none of its messages
+      And it offers to start a private conversation
+
+    @integration @unimplemented
+    Scenario: Recent chats shows closed team conversations and keeps private ones
+      Given a former team member who wrote in some team conversations
+      When they open Recent chats
+      Then the team conversations they wrote in are listed as closed
+      And team conversations they never wrote in are not listed
+      And their private conversations are listed as before
+
+    @integration @unimplemented
+    Scenario: A former team member can still chat privately
+      Given a former team member
+      When they start a private conversation and ask about the project
+      Then Langy answers with their own access
+
+    @unit @unimplemented
+    Scenario: A closed team conversation is read without its messages
+      Given a former team member who wrote in a team conversation
+      When they list their conversations
+      Then the team conversation is returned as closed with its title only
+      And asking for its messages is refused
+
+  Rule: Team turns run on the project's key, private turns on the person's
+
+    @unit @unimplemented
+    Scenario: A team turn runs on a key held to its project
+      When a team member sends a message in a team conversation
+      Then the turn runs on a key that may read and write in the project
+      And the key reaches no other project
+      And no person owns the key
+
+    @unit @unimplemented
+    Scenario: A team turn cannot reach another project
+      Given a team member who also belongs to a second project
+      When they ask Langy in a team conversation to read the second project
+      Then the read is refused
+
+    @unit @unimplemented
+    Scenario: A private turn runs on the person's own access
+      When a team member sends a message in a private conversation
+      Then the turn runs with the permissions that person holds, and no more
+
+  Rule: One Langy serves every team conversation of a project
+
+    @integration @unimplemented
+    Scenario: A new team conversation knows about another team conversation
+      Given a team conversation in which Langy learnt a fact about the project
+      When a team member asks about that fact in a new team conversation
+      Then Langy answers from what it learnt in the other conversation
+
+    @integration @unimplemented
+    Scenario: Langy remembers across team conversations after its context is compacted
+      Given the project's Langy has compacted its context
+      When a team member asks about something said in an earlier team conversation
+      Then Langy still answers it
+
+    @unit @unimplemented
+    Scenario: A private conversation does not share the team's memory
+      Given a team conversation in which Langy learnt a fact about the project
+      When a team member asks about that fact in a private conversation
+      Then Langy does not answer from the team conversation's memory
+
+    @unit @unimplemented
+    Scenario: Private Langy looks up a team conversation only while the person is a team member
+      Given a team conversation in the project
+      When a team member asks private Langy about it
+      Then Langy looks the conversation up live and keeps no copy
+      And once the person is no longer a team member, the same lookup is refused
+
+    @unit @unimplemented
+    Scenario: The project's Langy survives a restart
+      Given the project's Langy has answered in team conversations
+      When the Langy service restarts
+      Then the next team message resumes the same Langy instead of starting cold
+
+  Rule: A dashboard's chat follows the dashboard's scope
+
+    @integration @unimplemented
+    Scenario: Asking from a Project dashboard continues its team conversation
+      Given a team member built a dashboard at Project scope with Langy
+      When the other team member asks Langy from that dashboard
+      Then Langy opens the dashboard's team conversation, not a new chat
+      And the earlier messages are there
+      And Langy's answer runs with the project's access
+
+    @integration @unimplemented
+    Scenario: Langy changes a Project dashboard and says so in its conversation
+      Given the dashboard's team conversation is open
+      When a team member asks Langy to add a widget
+      Then Langy adds it to the same dashboard
+      And the other team member sees the change described in the conversation
+
+    @integration @unimplemented
+    Scenario: A dashboard at Organization scope has private chats only
+      Given a dashboard at Organization scope
+      When a team member asks Langy from it
+      Then Langy opens a private conversation
+      And its turns run on that person's own access
+      And no team conversation is offered
+
+    @integration @unimplemented
+    Scenario: An Only me dashboard has a private chat only
+      Given a dashboard at Only me scope
+      When its author asks Langy from it
+      Then Langy opens a private conversation
+      And no team conversation is offered
+
+    @integration @unimplemented
+    Scenario: A dashboard whose scope moves higher falls back to private chats
+      Given a dashboard at Project scope with a team conversation
+      When its scope is changed to Organization
+      And a team member asks Langy from the dashboard
+      Then Langy opens a private conversation that runs on their own access
+      And the dashboard's team conversation takes no new message from the dashboard
+      And it stays readable to the project's team members
+
+    @unit @unimplemented
+    Scenario: A turn running when a dashboard's scope moves higher finishes on the project's key
+      Given Langy is answering in a Project dashboard's team conversation
+      When the dashboard's scope is changed to Organization
+      Then the running answer finishes with the project's access
+      And the next question from the dashboard opens a private conversation
+
+    @integration @unimplemented
+    Scenario: A dashboard moved back to Project scope uses its team conversation again
+      Given a dashboard that moved from Project to Organization scope
+      When its scope is changed back to Project
+      And a team member asks Langy from it
+      Then Langy opens the dashboard's earlier team conversation
+
+  Rule: Personal and coding-agent projects stay private
+
+    @integration @unimplemented
+    Scenario: Langy in a personal project opens a private conversation
+      Given a person in their personal project, where coding agents live
+      When they open Langy
+      Then the panel opens a private conversation with no Team marker
+
+    @integration @unimplemented
+    Scenario: New chat in a personal project starts a private conversation straight away
+      Given a person has Langy open in their personal project
+      When they choose New chat
+      Then a private conversation starts with no chooser
+
+    @integration @unimplemented
+    Scenario: Recent chats in a personal project has no Team group
+      Given a person has conversations in their personal project
+      When they open Recent chats
+      Then the conversations keep their date headings with no Team or Private group
+
+    @unit @unimplemented
+    Scenario: An aggregate project has no team Langy
+      Given an aggregate project
+      When a team conversation is asked for in it
+      Then it is refused as read-only
+
+  Rule: Lite members get private Langy only
+
+    @integration @unimplemented
+    Scenario: A lite member can chat privately with Langy
+      Given a lite member of the project
+      When they open Langy
+      Then they can start a private conversation
+      And Langy answers with their own access
+
+    @integration @unimplemented
+    Scenario: A lite member never sees team conversations
+      Given a lite member of the project
+      When they open Recent chats
+      Then no team conversation is listed
+      And New chat offers no team conversation
+
+  # Proposed in ADR-232, decision 12: waits for the second product owner's sign-off. Until it
+  # lands, the shared-chat scenarios in langy-event-sourced-conversations.feature,
+  # langy-event-sourced-frontend.feature and langy-local-permissions.feature stay in force.
+  Rule: Shared chats are removed, with no migration
+
+    @unit @unimplemented @pending-signoff
+    Scenario: A conversation cannot be shared with the project
+      Given a private conversation of a team member
+      When they ask to share it with the project
+      Then the request is refused as an unknown option
+      And the conversation stays private
+
+    @unit @unimplemented @pending-signoff
+    Scenario: A conversation that was shared becomes its owner's private conversation
+      Given a conversation its owner shared with the project before the removal
+      When another member of the project lists their conversations
+      Then the conversation is not listed for them
+      And its owner still finds it under Private
+
+    @unit @unimplemented @pending-signoff
+    Scenario: A conversation that was shared is not turned into a team conversation
+      Given a conversation its owner shared with the project before the removal
+      When a team member opens Recent chats
+      Then the conversation is not listed under Team
+
+    @integration @unimplemented @pending-signoff
+    Scenario: Live updates of a formerly shared conversation reach its owner only
+      Given a conversation its owner shared with the project before the removal
+      When Langy answers in it
+      Then only its owner receives the update

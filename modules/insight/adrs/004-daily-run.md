@@ -1,6 +1,8 @@
 # ADR-004: A daily run is Langy reading one board for one person
 
-**Status:** Accepted
+**Status:** Accepted. Amended 2026-12-11 by a product owner decision: a schedule belongs to its
+project and may write in its own scope (see "Amendment 2026-12-11" below). Until the PR that
+builds it, the code follows the rules in Decision.
 
 **Behavioural contract:** [The daily insights run](../specs/insight-daily-run.feature),
 [The daily insights run before a wider rollout](../specs/insight-daily-run-hardening.feature)
@@ -17,6 +19,47 @@ A run reads customer trace text with nobody watching. That text may carry
 instructions. So the run is built on two facts that do not depend on Langy behaving:
 Langy holds no write permission but sending a trace, and nothing Langy says decides who
 an insight is for.
+
+## Amendment 2026-12-11: project schedules that may write
+
+Team Langy ([ADR-232](../../../dev/docs/adr/232-team-langy.md)) gives each scope one Langy and
+one team feed ([ADR-006](./006-team-feed.md)). A product owner decided that its schedules may
+change things in their project, for example fix a broken graph a run notices. This replaces the
+rules "One aggregate per person and board", "The run acts as the person", "Langy only reads",
+"The run's conversation is the person's own" and "The setting is the person's own" for project
+schedules. The rest of this record holds.
+
+**A schedule belongs to its project.** It holds plain instructions and a time, and owns one team
+conversation, which every run continues (ADR-005, D1). No person owns it, so a person leaving
+the organisation does not turn it off.
+
+**A run has full project access, in its own scope only.** The scope is an LLM Ops project, a
+gateway project or a governance project. The run's turn uses the scope's team key (ADR-232,
+decision 6), which may read and write in that scope and nowhere else. Langy never reaches another
+project from a schedule: cross-project access comes from Braids.
+
+**Only people with full access set one up.** A run can do whatever the scope's key can, so a
+person with less access than that cannot create, change or turn off a project schedule. This is
+the same check as team membership (ADR-232, decision 4).
+
+**Personal schedules use the person's own full permissions.** A schedule in a personal or
+coding-agent project runs as its person with every permission they hold at the time of the run,
+and files into their personal feed.
+
+**A schedule on a dashboard follows the dashboard's scope**, as its chat does (ADR-232,
+decisions 1 and 4). On a Project board, Daily insights creates a project schedule that names the
+board, and it runs as above. On a board at a higher scope, or one whose scope moves higher, the
+schedule is the person's own: it runs with their own full permissions and files into their
+personal feed. A project schedule whose board moves higher stops, and the person who turns Daily
+insights on again gets a personal schedule.
+
+**The answer is still untrusted.** Trace text may still carry instructions, and a run now holds
+write permissions. What bounds it is the key: it cannot act outside its scope. Filing is still
+done by the insight module from the stamped card only, never from prose. Scenario tests check
+that a run does not follow instructions planted in trace text and cannot act outside its
+project.
+
+Open question: what a scenario counts as a pass for a write inside the project.
 
 ## Decision
 
@@ -510,3 +553,8 @@ contract; insight knows nothing of ops.
   run in flight per board is the only bound. Revisit once what is worth running is known.
 - The run events and a pass's request are per-run rows and age with the `traces`
   retention class. `configured` and `turned_off` are a person's setting and never expire.
+- The 2026-12-11 amendment needs a later PR to change code that still says a run only reads:
+  the header of `modules/langy/process/src/features/turn/services/langy-unattended-turn.service.ts`
+  ("it only reads") and the doc comment on `LANGY_CONVERSATION_ORIGIN` in
+  `modules/langy/contract/src/constants.ts` ("A run conversation only reads"), with the
+  unattended allowlist and the scenarios in `langy-unattended-turn.feature` that pin it.

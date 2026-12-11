@@ -1666,3 +1666,60 @@ Feature: The daily insights run
       Given a project whose unattended turns reached their window
       When an Insights run asks Langy for its turn
       Then the turn starts
+
+  # Team Langy (modules/insight/adrs/004-daily-run.md, amendment 2026-12-11). The rules above
+  # describe today's per-person runs; these describe project schedules, which replace them on a
+  # Project board.
+  Rule: On a Project board, Daily insights is a project schedule that may write
+
+    @unit @unimplemented
+    Scenario: Turning on Daily insights on a Project board creates a project schedule
+      Given a team member and a board at Project scope
+      When they turn its daily run on
+      Then the schedule belongs to the project, not to the person
+      And it names the board in its instructions
+
+    @unit @unimplemented
+    Scenario: A person without full project access cannot turn on a project schedule
+      Given a member who lacks one of the permissions of the project's team key
+      When they turn on the daily run of a board at Project scope
+      Then the request is refused and no schedule is created
+
+    @unit @unimplemented
+    Scenario: A project schedule's run uses the project's team key
+      Given a project schedule
+      When its run starts a Langy turn
+      Then the turn runs on the project's team key, which may read and write in the project
+      And no person's access is asked for
+
+    @unit @unimplemented
+    Scenario: A project schedule's run is not skipped when a person loses access
+      Given a project schedule a member turned on
+      When that member is made a lite member
+      Then the next run still starts and files to the team feed
+
+    @unit @unimplemented
+    Scenario: A project schedule's runs continue one team conversation
+      Given a project schedule that ran yesterday
+      When it runs today
+      Then its turn is posted into the schedule's team conversation
+      And the conversation is a team conversation, not a person's own
+
+    @unit @unimplemented
+    Scenario: A project schedule's run files into the team feed
+      Given a project schedule
+      When its run files a finding
+      Then the insight is filed to the project's team feed with no owner
+
+    @unit @unimplemented
+    Scenario: A project schedule's run never files from Langy's prose
+      Given a project schedule whose run answer holds findings in prose and no insights card
+      When the answer is read
+      Then nothing is filed, as for any run
+
+    @unit @unimplemented
+    Scenario: Daily insights on a board above Project scope stays the person's own
+      Given a team member and a board at Organization scope
+      When they turn its daily run on
+      Then the schedule is their own
+      And its run uses their own full permissions and files to their personal feed

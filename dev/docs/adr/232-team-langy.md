@@ -1,0 +1,162 @@
+# ADR-232: Team Langy: one Langy per scope, team and private conversations
+
+**Date:** 2026-12-11
+
+**Status:** Proposed
+
+> One line: every Langy conversation has a scope and is either **team** or **private**. A scope
+> has one Langy that every team conversation in it shares. A team member is a person who holds
+> every permission the scope's team key holds, asked live on every read and write and never
+> stored. The default case is a team chat at the natural scope; every edge case falls back to a
+> private chat. Removing today's shared chats is proposed, not final.
+
+## Context
+
+- Today a Langy conversation belongs to the person who started it. The owner can share it with
+  the project (`isShared` on `LangyConversation`, `modules/langy/contract/src/langy-conversation.ts`).
+  A shared conversation is visible to every project member with Langy access: the live-update
+  check answers `isShared || owner` (`canUserSeeLangyConversationUpdate` in
+  `modules/langy/contract/src/conversation-update-visibility.ts`), and LWQL's Postgres view joins
+  on the same flag (`lwql-postgres-visibility-overrides.rules.ts` in analytics).
+- The product owners want Langy to work as a teammate in a project: one Langy that knows the
+  whole project, conversations the team holds together, scheduled work that posts where the team
+  can see it, and private chats that stay as they are. A mock app walked through the flows (open
+  on a team chat, the new-chat chooser, Recent chats in two groups, daily insights as a team
+  schedule, feed cards, a team chat with @mentions, a teammate's dashboard, losing access, coding
+  agents). This record writes down the rules those flows assume.
+- An earlier direction was "one infinite conversation per project". A later product decision
+  (10 December) replaced it: many team conversations under one Langy per scope.
+- Custom roles mean no fixed list of roles can say who is "on the team".
+- A dashboard's data scope is Only me, Project or Organization (`DASHBOARD_SCOPES` in
+  `modules/dashboard/contract/src/dashboard.ts`); a new LLM Ops board starts at Project.
+
+## Decision
+
+1. **Default cases are team chats; edge cases fall back to private** (product owner,
+   2026-12-11). Where people would expect a team chat, at the natural scope, Langy gives one. Any
+   edge case (a scope mismatch, a higher scope, a scope that changes partway through, membership
+   that is unclear) falls back to a private chat. This principle settles the edge cases below;
+   each one it settles says so.
+2. **A conversation has a scope.** The scope is an LLM Ops project, a gateway project, a
+   governance project, or a personal project (`team.isPersonal`, which holds coding agents). An
+   aggregate project is read-only (`isAggregateProjectKind`) and gets no team Langy.
+3. **A conversation is team or private.** A team conversation belongs to its scope: every team
+   member reads it, writes in it and sees replies live. A private conversation is its owner's
+   alone, and works as today. A personal project has private conversations only.
+4. **A dashboard's chat follows the dashboard's data scope** (product owner, 2026-12-11).
+   - A dashboard at Project scope (the LLM Ops default) has one team conversation of its own. It
+     is a team conversation of its project like any other: the project's Langy serves it and it
+     runs with the project's access. The next person who asks from the dashboard continues it.
+   - A dashboard at a higher scope (Organization) has private chats only, each run on the person's
+     own access. An Only me dashboard has private chats only.
+   - When a dashboard's scope moves higher, asking Langy from it opens a private chat from then on.
+     Its team conversation stays with the project's team, takes no new message from the
+     dashboard, and a turn already running finishes on the project's key. (Settled by decision 1:
+     the scope change is an edge case, so the dashboard falls back to private; the old team
+     conversation keeps the audience it was written for.)
+   - When it moves back to Project, its team conversation is its chat again (decision 1: the
+     natural scope gets the team chat).
+5. **One Langy per scope.** Every team conversation in a scope is served by the same Langy, so a
+   new team conversation already knows what the others said. The runtime that makes this real is
+   [ADR-233](./233-one-saved-langy-session-per-scope.md). Private conversations keep one Langy per
+   conversation. Private Langy never shares a session or memory with a team Langy. It may look up
+   a team conversation live, through a tool, only while the person is still a team member, and it
+   never keeps a copy.
+6. **A team member holds every permission the scope's team key holds.** The check is asked live
+   on every read and every write, from the person's current permissions. Membership is never
+   stored, so an access change takes effect at once and there is nothing to sync. A person whose
+   membership is unclear, for example a custom role that lacks one of the key's permissions, is
+   not a team member and gets private chats (settled by decision 1). Which permissions the team
+   key holds is still open: see question 1.
+7. **Losing membership closes team conversations, and keeps private ones.** Someone who stops
+   being a team member sees the team conversations they wrote in as closed, with no messages
+   shown, and can still start private conversations. Team conversations they never wrote in do
+   not show at all.
+8. **Team turns run on the scope's key; private turns on the person's.** A team turn runs on a key
+   scoped to its project (or gateway) that can read and write there and nowhere else, and no person
+   owns it. A Project dashboard's team conversation uses the same key. A private turn runs on the
+   person's own access, everywhere they have it. Langy never reaches across projects by itself:
+   cross-project access comes from Braids.
+9. **Every message in a team conversation names its author.** Two or more members can post in
+   the same conversation; messages queue while Langy is busy. Typing @ suggests team members only,
+   and the person mentioned is notified.
+10. **The panel opens on team.** In a scope that has team conversations, Langy opens on the
+    scope's latest team conversation, marked Team with its members' faces. New chat offers a team
+    conversation first and a private one second. Recent chats lists a Team group (schedule
+    conversations included) and a Private group. A personal project shows no Team group and no
+    chooser.
+11. **Lite members get private Langy only.** Lite members, who hold no Langy permission today
+    (`modules/authz/contract/src/roles.ts`), may chat privately with Langy and never see team
+    conversations. Viewers stay as they are (assumed).
+12. **Proposed: remove shared chats completely, no migration** (requested by a product owner,
+    2026-12-11; awaiting final sign-off). Nobody uses today's shared chats, so they are not turned
+    into team chats: the flag and the sharing it grants are removed, and a conversation that was
+    shared becomes its owner's private conversation. Until the sign-off lands, shared chats keep
+    working as they do today, and their scenarios stay in force.
+
+## Rationale / Trade-offs
+
+A live check instead of a stored member list costs an authorisation read on every list, detail
+and live update, and in return there is no membership table to keep in step with role changes,
+custom roles or removals. Tying membership to the team key's permissions makes "member" and
+"what a team turn can do" the same set: nobody can steer a team Langy to do what they could not
+do by hand. The cost is that a person missing one permission of a custom role is locked out of
+team conversations entirely; finer membership is parked until it is needed.
+
+Falling back to private in every edge case never shows team content to someone who should not
+see it, and never runs a person's question on a key wider than their own. The cost is that some
+edge cases lose the shared memory of a team chat. That is the cheaper mistake, and a later
+decision can widen a case once it is understood.
+
+One Langy per scope gives the team one memory of the project. It also means a team member reads
+what Langy learnt from conversations they did not take part in, which is the point of a team
+chat. Keeping private Langy apart, and looking up team chats live rather than copying them,
+stops a person who lost access from reading team content through their private chats.
+
+Removing shared chats without a migration is the simplest end state: one sharing model, no
+conversion rules, no chats that change audience under their owners. If the sign-off does not
+come, the alternative is to keep `isShared` until team chats ship and then move shared chats to
+team chats; this record would then be amended.
+
+## Consequences
+
+- Conversations gain a scope and a visibility, written by new events behind a new release flag.
+  The membership check is one Langy service asking the authz `*Api`; nothing about membership is
+  stored.
+- Every read path filters team conversations by membership: the list, the detail, live updates
+  (`conversation-update-visibility.ts`) and LWQL's Postgres visibility override.
+- The team key is a run key no person owns (`mintRunKey` with no user, `modules/api-key`). Its
+  exact permission set also defines membership, so it is decided once for both.
+- Langy reads a dashboard's scope when a person asks from it, through the dashboard module's
+  contract, and a scope change takes effect on the next question.
+- If the removal of shared chats is signed off, a later PR deletes, with no data migration:
+  - the `isShared` field: `IsShared` on the conversation projection, `isShared` on the list item,
+    the detail, `LangyConversation` and the DTOs, and `isShared` and `sharedById` on
+    `conversation_metadata_updated` (an event that keeps parsing them, unread, for stored
+    history);
+  - sharing in the visibility update: the `isShared` branch of
+    `canUserSeeLangyConversationUpdate`, and the `isShared` join in the LWQL visibility override;
+  - the share option of the conversation update command (`isShared` on `LangyUpdateByIdInput`),
+    and the UI toggle that sends it (this record found no browser code that still sends it,
+    outside test fixtures);
+  - the shared-chat scenarios in `langy-event-sourced-conversations.feature`,
+    `langy-event-sourced-frontend.feature` and `langy-local-permissions.feature`.
+    Dropping the Postgres column is an operator step, after no release reads it.
+- No code changes in this PR.
+
+### Open questions
+
+1. **What "full access" means under custom roles.** Assumed: the person holds every permission
+   the scope's team key holds, checked live; anyone else gets private chats (decision 1). The
+   team key's permission set is not chosen yet, and a product owner has not confirmed the
+   assumption.
+2. **Shared chats.** The removal in decision 12 waits for the second product owner's sign-off.
+
+## References
+
+- Related ADRs: [ADR-046](./046-event-sourced-langy-conversations.md) (conversation events,
+  the metadata event that carries sharing), [ADR-047](./047-langy-foundations.md) (caller-scoped
+  session key), [ADR-233](./233-one-saved-langy-session-per-scope.md) (runtime), insight
+  [ADR-006](../../../modules/insight/adrs/006-team-feed.md) (team feed),
+  insight [ADR-004](../../../modules/insight/adrs/004-daily-run.md) (schedules).
+- Specs: `specs/langy/team-conversation.feature`, `specs/langy/team-feed.feature`.

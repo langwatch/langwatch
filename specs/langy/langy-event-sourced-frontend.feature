@@ -200,6 +200,7 @@ Feature: Langy's view of a conversation is the recorded conversation itself
     Then the other member's session receives nothing about it
     And their catch-up fetch for it is refused with a clear reason
 
+  # ADR-232 proposes removing shared chats (awaiting sign-off); the replacement is under @pending-signoff in team-conversation.feature.
   @integration
   Scenario: A shared conversation updates every member watching it
     Given the conversation is shared with the project
