@@ -2,6 +2,7 @@ import { Menu } from "@langwatch/design-system/menu";
 import { Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { Check, ListFilter, RotateCcw, X } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { useEvaluatorNames } from "../../../behavior/experiments-v3/use-evaluator-name.ts";
 import {
@@ -25,11 +26,59 @@ const STATUS_LABEL: Record<ResultsStatusFilter, string> = {
 const sameSort = (a: ResultsSort, b: ResultsSort): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/** What the trigger reads while a filter or sort is on, e.g. "Failed · 2 of 6". */
-export const resultsViewSummary = ({ api }: { api: ResultsViewApi }): string => {
-  const { view, counts, visibleRows } = api;
-  if (view.status === "all") return "Sorted";
-  return `${STATUS_LABEL[view.status]} · ${visibleRows.length} of ${counts.all}`;
+/** Reports a menu's open state so counts are only worked out while it shows. */
+export function ResultsCountsWhileOpen({ open }: { open: boolean }) {
+  const api = useResultsViewContext();
+  const setMenuOpen = api?.setMenuOpen;
+  useEffect(() => {
+    if (!open || !setMenuOpen) return;
+    setMenuOpen(true);
+    return () => setMenuOpen(false);
+  }, [open, setMenuOpen]);
+  return null;
+}
+
+/** The status part of the summary, naming the evaluator or target it is narrowed to. */
+const scopeLabel = ({
+  api,
+  evaluatorName,
+  targetName,
+}: {
+  api: ResultsViewApi;
+  evaluatorName: (id: string) => string;
+  targetName?: string;
+}): string => {
+  const { view } = api;
+  if (view.evaluatorId !== undefined) {
+    const status = view.status === "passed" ? "passed" : "failed";
+    const on = targetName ? ` on ${targetName}` : "";
+    return `${evaluatorName(view.evaluatorId)} ${status}${on}`;
+  }
+  if (view.status === "all") return targetName ?? "All rows";
+  return `${STATUS_LABEL[view.status]}${targetName ? ` on ${targetName}` : ""}`;
+};
+
+/**
+ * What the trigger reads while a view is on, e.g. "Exact match failed · 2 of 6",
+ * "Failed on GPT prompt · 3 of 10" or "Sorted by LLM score".
+ */
+export const resultsViewSummary = ({
+  api,
+  evaluatorName = (id) => id,
+  targetName,
+}: {
+  api: ResultsViewApi;
+  evaluatorName?: (id: string) => string;
+  targetName?: string;
+}): string => {
+  const { view, visibleRows, rowCount } = api;
+  const filtered = view.status !== "all" || view.evaluatorId !== undefined;
+  if (!filtered && view.targetId === undefined) {
+    if (view.sort.type === "score") return `Sorted by ${evaluatorName(view.sort.evaluatorId)}`;
+    return view.sort.type === "failures-first" ? "Failures first" : "All rows";
+  }
+  const scope = scopeLabel({ api, evaluatorName, targetName });
+  return `${scope} · ${filtered ? `${visibleRows.length} of ${rowCount}` : `all ${rowCount}`}`;
 };
 
 function MenuLine({
@@ -70,6 +119,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   const evaluatorNames = useEvaluatorNames(api.evaluators);
   const targetNames = useTargetNames(api.targets);
 
+  const [menuOpen, setMenuOpen] = useState(false);
   const { view, setView, clearView, counts, isActive, hasResults, isRunning } = api;
   const targetIndex = api.targets.findIndex((target) => target.id === view.targetId);
   const onTarget =
@@ -80,17 +130,30 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
       : `Rerun failed rows${onTarget}, all evaluators (${counts.failed})`;
   const evaluatorName = (id: string) => evaluatorNames.get(id) ?? id;
   const graders = gradingEvaluators({ evaluators: api.evaluators });
+  const scoredGraders = graders.filter((evaluator) => api.scoredEvaluatorIds.has(evaluator.id));
 
   if (!hasResults) {
     return (
       <Tooltip content="Run the workbench to filter and sort its results">
-        <Button size="xs" variant="ghost" disabled data-testid="results-view-trigger">
+        <Button
+          aria-label="Filter and sort results"
+          size="xs"
+          variant="ghost"
+          disabled
+          data-testid="results-view-trigger"
+        >
           <ListFilter size={12} />
         </Button>
       </Tooltip>
     );
   }
 
+  const summaryText = resultsViewSummary({
+    api,
+    evaluatorName,
+    targetName:
+      view.targetId === undefined ? undefined : (targetNames[targetIndex] ?? view.targetId),
+  });
   const withSort = (sort: ResultsSort) => setView({ ...view, sort });
   const sortLine = ({ sort, label, id }: { sort: ResultsSort; label: string; id: string }) => (
     <MenuLine
@@ -105,20 +168,25 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
 
   return (
     <HStack gap={0.5}>
-      <Menu.Root positioning={{ placement: "bottom-start" }}>
-        <Menu.Trigger asChild>
-          <Button
-            size="xs"
-            variant={isActive ? "subtle" : "ghost"}
-            color={isActive ? "fg" : "fg.muted"}
-            data-testid="results-view-trigger"
-          >
-            <ListFilter size={12} />
-            {isActive && (
-              <span data-testid="results-view-summary">{resultsViewSummary({ api })}</span>
-            )}
-          </Button>
-        </Menu.Trigger>
+      <ResultsCountsWhileOpen open={menuOpen} />
+      <Menu.Root
+        positioning={{ placement: "bottom-start" }}
+        onOpenChange={(event) => setMenuOpen(event.open)}
+      >
+        <Tooltip content="Filter and sort results">
+          <Menu.Trigger asChild>
+            <Button
+              aria-label="Filter and sort results"
+              size="xs"
+              variant={isActive ? "subtle" : "ghost"}
+              color={isActive ? "fg" : "fg.muted"}
+              data-testid="results-view-trigger"
+            >
+              <ListFilter size={12} />
+              {isActive && <span data-testid="results-view-summary">{summaryText}</span>}
+            </Button>
+          </Menu.Trigger>
+        </Tooltip>
         <Menu.Content minWidth="240px">
           <Menu.ItemGroup title="Show">
             {(["all", "failed", "passed"] as const).map((status) => (
@@ -174,7 +242,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               label: "Failures first",
               id: "failures-first",
             })}
-            {graders.flatMap((evaluator) =>
+            {scoredGraders.flatMap((evaluator) =>
               (["desc", "asc"] as const).map((direction) =>
                 sortLine({
                   sort: { type: "score", evaluatorId: evaluator.id, direction },
@@ -247,7 +315,9 @@ function TargetResultsItems({ api, targetId }: { api: ResultsViewApi; targetId: 
   const evaluatorNames = useEvaluatorNames(api.evaluators);
 
   const failed = api.failedByTarget[targetId] ?? 0;
-  const graders = gradingEvaluators({ evaluators: api.evaluators });
+  const graders = gradingEvaluators({ evaluators: api.evaluators }).filter((evaluator) =>
+    api.scoredEvaluatorIds.has(evaluator.id),
+  );
   if (failed === 0 && graders.length === 0) return null;
   return (
     <>

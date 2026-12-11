@@ -63,7 +63,10 @@ import type {
   TargetConfig,
 } from "../../../../model/experiments-v3/types.ts";
 import { isComparisonEvaluator } from "../../../../model/experiments-v3/types.ts";
-import { TargetResultsMenuItems } from "../../../elements/experiments-v3/results-view-control.tsx";
+import {
+  ResultsCountsWhileOpen,
+  TargetResultsMenuItems,
+} from "../../../elements/experiments-v3/results-view-control.tsx";
 import { ComparisonScoreboard } from "../../../elements/experiments-v3/TargetSection/comparison-scoreboard.tsx";
 import { VersionBadge } from "../../../elements/prompt/version-badge.tsx";
 import {
@@ -409,6 +412,7 @@ export const TargetHeader = memo(function TargetHeader({
       // the marker attribute only, for tests.
       data-testid={isHighlightedVariant ? "target-header-highlighted" : undefined}
     >
+      <ResultsCountsWhileOpen open={menuOpen} />
       <Menu.Root
         positioning={{ placement: "bottom-start" }}
         open={menuOpen}

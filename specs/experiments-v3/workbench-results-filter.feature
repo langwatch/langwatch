@@ -228,3 +228,35 @@ Feature: Workbench results filter, sort and rerun failed
     Given a failed filter is active
     When a full run clears every result
     Then the results filter is still enabled
+
+  @unit
+  Scenario: The menu counts come from one pass over the results
+    Given results for several targets and evaluators
+    Then the counts per view, target and evaluator match the single-row verdicts
+
+  @unit
+  Scenario: Counting a large dataset stays fast
+    Given 2000 rows, 3 targets and 5 evaluators
+    Then the counts are worked out well within a frame budget of a few hundred milliseconds
+
+  @unit
+  Scenario: Score sorts are offered only for evaluators that produced a score
+    Given one evaluator gave scores and another only pass or fail
+    Then only the scoring evaluator is reported as scored
+
+  @unit
+  Scenario: The trigger summary names the evaluator, target or sort in use
+    Given views that filter by evaluator, by target or sort by score
+    Then each summary names what is applied
+
+  @integration
+  Scenario: The trigger is labelled and its summary names the target in use
+    Given a run with results
+    When I narrow the view to one target only
+    Then the trigger is named "Filter and sort results" and does not say "Sorted"
+
+  @integration
+  Scenario: Score sorts are not offered for evaluators without scores
+    Given a run whose evaluators only pass or fail
+    When I open the results filter
+    Then no score sort is listed

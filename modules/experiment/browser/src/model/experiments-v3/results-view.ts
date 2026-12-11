@@ -78,6 +78,21 @@ const targetsInScope = ({
 }): TargetConfig[] =>
   targetId === undefined ? targets : targets.filter((target) => target.id === targetId);
 
+type CellStatus = ReturnType<typeof parseEvaluationResult>["status"];
+
+const verdictFromStatuses = ({
+  targetErrored,
+  statuses,
+}: {
+  targetErrored: boolean;
+  statuses: CellStatus[];
+}): RowVerdict => {
+  if (targetErrored) return "failed";
+  if (statuses.some((status) => status === "failed" || status === "error")) return "failed";
+  const settled = statuses.every((status) => status !== "pending" && status !== "running");
+  return settled && statuses.includes("passed") ? "passed" : "neither";
+};
+
 const verdictForTarget = ({
   target,
   rowIndex,
@@ -90,15 +105,13 @@ const verdictForTarget = ({
   evaluators: EvaluatorConfig[];
   results: EvaluationResults;
   evaluatorId?: string;
-}): RowVerdict => {
-  if (evaluatorId === undefined && results.errors[target.id]?.[rowIndex]) return "failed";
-  const statuses = resultKeysOf({ target, evaluators, evaluatorId }).map(
-    (key) => parseEvaluationResult(results.evaluatorResults[target.id]?.[key]?.[rowIndex]).status,
-  );
-  if (statuses.some((status) => status === "failed" || status === "error")) return "failed";
-  const settled = statuses.every((status) => status !== "pending" && status !== "running");
-  return settled && statuses.includes("passed") ? "passed" : "neither";
-};
+}): RowVerdict =>
+  verdictFromStatuses({
+    targetErrored: evaluatorId === undefined && Boolean(results.errors[target.id]?.[rowIndex]),
+    statuses: resultKeysOf({ target, evaluators, evaluatorId }).map(
+      (key) => parseEvaluationResult(results.evaluatorResults[target.id]?.[key]?.[rowIndex]).status,
+    ),
+  });
 
 /**
  * One row's verdict: failed when any evaluator failed or errored or a target errored, passed
@@ -137,6 +150,111 @@ export const countRowsByVerdict = ({
     if (verdict === "passed") counts.passed += 1;
   }
   return counts;
+};
+
+export type ResultsSummary = {
+  counts: { all: number; failed: number; passed: number };
+  failedByTarget: Record<string, number>;
+  failedByEvaluator: Record<string, number>;
+  /** Evaluators with at least one numeric score, so a score sort means something. */
+  scoredEvaluatorIds: Set<string>;
+};
+
+type TargetRowRead = {
+  statusByKey: Map<string, CellStatus>;
+  whole: RowVerdict;
+  failedKeys: string[];
+};
+
+/** One target's row read once: each evaluator's status, the whole verdict and what failed. */
+const readTargetRow = ({
+  target,
+  rowIndex,
+  evaluators,
+  results,
+  scored,
+}: {
+  target: TargetConfig;
+  rowIndex: number;
+  evaluators: EvaluatorConfig[];
+  results: EvaluationResults;
+  scored: Set<string>;
+}): TargetRowRead => {
+  const statusByKey = new Map<string, CellStatus>();
+  const failedKeys: string[] = [];
+  for (const key of resultKeysOf({ target, evaluators })) {
+    const parsed = parseEvaluationResult(results.evaluatorResults[target.id]?.[key]?.[rowIndex]);
+    statusByKey.set(key, parsed.status);
+    if (parsed.score !== undefined) scored.add(key);
+    if (parsed.status === "failed" || parsed.status === "error") failedKeys.push(key);
+  }
+  const targetErrored = Boolean(results.errors[target.id]?.[rowIndex]);
+  const whole = verdictFromStatuses({ targetErrored, statuses: [...statusByKey.values()] });
+  return { statusByKey, whole, failedKeys };
+};
+
+const verdictInScope = ({ read, evaluatorId }: { read: TargetRowRead; evaluatorId?: string }) => {
+  if (evaluatorId === undefined) return read.whole;
+  const status = read.statusByKey.get(evaluatorId);
+  return verdictFromStatuses({
+    targetErrored: false,
+    statuses: status === undefined ? [] : [status],
+  });
+};
+
+const bump = ({ tally, key }: { tally: Record<string, number>; key: string }) => {
+  if (key in tally) tally[key] += 1;
+};
+
+const tallyVerdict = ({
+  counts,
+  scoped,
+}: {
+  counts: { failed: number; passed: number };
+  scoped: RowVerdict[];
+}) => {
+  if (scoped.includes("failed")) counts.failed += 1;
+  else if (scoped.includes("passed")) counts.passed += 1;
+};
+
+/**
+ * Everything the menus show, in one pass over rows, targets and evaluators: the view's counts,
+ * failures per target (whole dataset) and per evaluator (within the view's target).
+ */
+export const summariseResults = ({
+  targets,
+  evaluators,
+  results,
+  rowCount,
+  targetId,
+  evaluatorId,
+}: ResultsContext & { rowCount: number } & Scope): ResultsSummary => {
+  const counts = { all: rowCount, failed: 0, passed: 0 };
+  const failedByTarget: Record<string, number> = Object.fromEntries(targets.map((t) => [t.id, 0]));
+  const failedByEvaluator: Record<string, number> = Object.fromEntries(
+    gradingEvaluators({ evaluators }).map((evaluator) => [evaluator.id, 0]),
+  );
+  const scoredEvaluatorIds = new Set<string>();
+  for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
+    const scoped: RowVerdict[] = [];
+    const failedEvaluators = new Set<string>();
+    for (const target of targets) {
+      const read = readTargetRow({
+        target,
+        rowIndex,
+        evaluators,
+        results,
+        scored: scoredEvaluatorIds,
+      });
+      if (read.whole === "failed") bump({ tally: failedByTarget, key: target.id });
+      if (targetId !== undefined && target.id !== targetId) continue;
+      scoped.push(verdictInScope({ read, evaluatorId }));
+      read.failedKeys.forEach((key) => failedEvaluators.add(key));
+    }
+    tallyVerdict({ counts, scoped });
+    failedEvaluators.forEach((key) => bump({ tally: failedByEvaluator, key }));
+  }
+  return { counts, failedByTarget, failedByEvaluator, scoredEvaluatorIds };
 };
 
 /** Every failed row in the whole dataset, whatever is shown. */

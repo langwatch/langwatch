@@ -15,14 +15,14 @@ import {
 } from "react";
 
 import {
-  countRowsByVerdict,
   DEFAULT_RESULTS_VIEW,
   failedRowIndices,
-  gradingEvaluators,
   hasRunResults,
   isResultsViewActive,
   normaliseResultsView,
   type ResultsView,
+  type ResultsSummary,
+  summariseResults,
   visibleRowIndices,
 } from "../../model/experiments-v3/results-view.ts";
 import type {
@@ -40,6 +40,8 @@ export type ResultsViewApi = {
   setView: (view: ResultsView) => void;
   clearView: () => void;
   isActive: boolean;
+  /** The dataset's real rows, without the empty trailing one. */
+  rowCount: number;
   hasResults: boolean;
   isRunning: boolean;
   targets: TargetConfig[];
@@ -54,10 +56,21 @@ export type ResultsViewApi = {
   keyboardRowOrder: number[] | undefined;
   /** Failed rows per evaluator, within the view's target. */
   failedByEvaluator: Record<string, number>;
+  /** Evaluators that produced a numeric score, so a score sort is worth offering. */
+  scoredEvaluatorIds: Set<string>;
+  /** Menus report opening and closing; counts are only worked out while one is open. */
+  setMenuOpen: (open: boolean) => void;
   /** Reruns the failed rows of a scope: every target, or one target's cells. */
   rerunFailed: (scope: { targetId?: string; evaluatorId?: string }) => void;
   /** Ticks exactly the rows now showing. */
   selectVisibleRows: () => void;
+};
+
+const EMPTY_SUMMARY: ResultsSummary = {
+  counts: { all: 0, failed: 0, passed: 0 },
+  failedByTarget: {},
+  failedByEvaluator: {},
+  scoredEvaluatorIds: new Set(),
 };
 
 export const ResultsViewContext = createContext<ResultsViewApi | null>(null);
@@ -82,6 +95,37 @@ const useRunStartResults = ({
     if (!isRunning) lastIdle.current = results;
   }, [results, isRunning]);
   return freezes ? lastIdle.current : results;
+};
+
+/** The menus' counts cost a full pass, so they are worked out only while a menu is open. */
+const useMenuSummary = ({
+  targets,
+  evaluators,
+  results,
+  rowCount,
+  targetId,
+  evaluatorId,
+}: {
+  targets: TargetConfig[];
+  evaluators: EvaluatorConfig[];
+  results: EvaluationResults;
+  rowCount: number;
+  targetId?: string;
+  evaluatorId?: string;
+}) => {
+  const [openMenus, setOpenMenus] = useState(0);
+  const setMenuOpen = useCallback(
+    (open: boolean) => setOpenMenus((count) => Math.max(0, count + (open ? 1 : -1))),
+    [],
+  );
+  const summary = useMemo(
+    () =>
+      openMenus > 0
+        ? summariseResults({ targets, evaluators, results, rowCount, targetId, evaluatorId })
+        : EMPTY_SUMMARY,
+    [openMenus, targets, evaluators, results, rowCount, targetId, evaluatorId],
+  );
+  return { summary, setMenuOpen };
 };
 
 export const useResultsView = ({
@@ -152,52 +196,15 @@ export const useResultsView = ({
   }, [view, activeDatasetId, visibleRows]);
 
   const settledResults = useDeferredValue(results);
-  const counts = useMemo(
-    () =>
-      countRowsByVerdict({
-        targets,
-        evaluators,
-        results: settledResults,
-        rowCount,
-        targetId: view.targetId,
-        evaluatorId: view.evaluatorId,
-      }),
-    [targets, evaluators, settledResults, rowCount, view.targetId, view.evaluatorId],
-  );
-  const failedByTarget = useMemo(
-    () =>
-      Object.fromEntries(
-        targets.map((target) => [
-          target.id,
-          failedRowIndices({
-            targets,
-            evaluators,
-            results: settledResults,
-            rowCount,
-            targetId: target.id,
-          }).length,
-        ]),
-      ),
-    [targets, evaluators, settledResults, rowCount],
-  );
-
-  const failedByEvaluator = useMemo(
-    () =>
-      Object.fromEntries(
-        gradingEvaluators({ evaluators }).map((evaluator) => [
-          evaluator.id,
-          failedRowIndices({
-            targets,
-            evaluators,
-            results: settledResults,
-            rowCount,
-            targetId: view.targetId,
-            evaluatorId: evaluator.id,
-          }).length,
-        ]),
-      ),
-    [targets, evaluators, settledResults, rowCount, view.targetId],
-  );
+  const { summary, setMenuOpen } = useMenuSummary({
+    targets,
+    evaluators,
+    results: settledResults,
+    rowCount,
+    targetId: view.targetId,
+    evaluatorId: view.evaluatorId,
+  });
+  const { counts, failedByTarget, failedByEvaluator, scoredEvaluatorIds } = summary;
 
   const rerunFailed = useCallback(
     ({ targetId, evaluatorId }: { targetId?: string; evaluatorId?: string }) => {
@@ -229,6 +236,7 @@ export const useResultsView = ({
       setView,
       clearView,
       isActive,
+      rowCount,
       hasResults,
       isRunning: isRunning || isExecutionRunning,
       targets,
@@ -238,6 +246,8 @@ export const useResultsView = ({
       counts,
       failedByTarget,
       failedByEvaluator,
+      scoredEvaluatorIds,
+      setMenuOpen,
       rerunFailed,
       selectVisibleRows,
     }),
@@ -246,6 +256,7 @@ export const useResultsView = ({
       setView,
       clearView,
       isActive,
+      rowCount,
       hasResults,
       isRunning,
       isExecutionRunning,
@@ -255,6 +266,8 @@ export const useResultsView = ({
       counts,
       failedByTarget,
       failedByEvaluator,
+      scoredEvaluatorIds,
+      setMenuOpen,
       rerunFailed,
       selectVisibleRows,
     ],

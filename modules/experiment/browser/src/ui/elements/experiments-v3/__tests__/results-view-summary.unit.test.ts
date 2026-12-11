@@ -1,0 +1,55 @@
+/**
+ * @see specs/experiments-v3/workbench-results-filter.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import type { ResultsViewApi } from "../../../../behavior/experiments-v3/use-results-view.ts";
+import {
+  DEFAULT_RESULTS_VIEW,
+  type ResultsView,
+} from "../../../../model/experiments-v3/results-view.ts";
+import { resultsViewSummary } from "../results-view-control.tsx";
+
+const summaryOf = ({
+  view,
+  shown = 2,
+  targetName,
+}: {
+  view: Partial<ResultsView>;
+  shown?: number;
+  targetName?: string;
+}) =>
+  resultsViewSummary({
+    api: {
+      view: { ...DEFAULT_RESULTS_VIEW, ...view },
+      visibleRows: Array.from({ length: shown }, (_, i) => i),
+      rowCount: 10,
+    } as unknown as ResultsViewApi,
+    evaluatorName: (id) => (id === "e1" ? "Exact match" : id),
+    targetName,
+  });
+
+describe("given a results view", () => {
+  describe("when the summary is read", () => {
+    /** @scenario "The trigger summary names the evaluator, target or sort in use" */
+    it("names the evaluator, the target or the score sort that is applied", () => {
+      expect(summaryOf({ view: { status: "failed", evaluatorId: "e1" } })).toBe(
+        "Exact match failed · 2 of 10",
+      );
+      expect(
+        summaryOf({
+          view: { status: "failed", targetId: "t" },
+          shown: 3,
+          targetName: "GPT prompt",
+        }),
+      ).toBe("Failed on GPT prompt · 3 of 10");
+      expect(summaryOf({ view: { targetId: "t" }, targetName: "Claude prompt" })).toBe(
+        "Claude prompt · all 10",
+      );
+      expect(
+        summaryOf({ view: { sort: { type: "score", evaluatorId: "e1", direction: "asc" } } }),
+      ).toBe("Sorted by Exact match");
+      expect(summaryOf({ view: { status: "failed" } })).toBe("Failed · 2 of 10");
+    });
+  });
+});

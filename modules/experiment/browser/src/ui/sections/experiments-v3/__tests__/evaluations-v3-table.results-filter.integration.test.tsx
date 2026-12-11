@@ -355,6 +355,33 @@ describe("Workbench results filter", () => {
       expect(screen.queryByTestId("results-view-clear")).toBeNull();
     });
 
+    /** @scenario "The trigger is labelled and its summary names the target in use" */
+    it("labels the trigger and names the target instead of saying Sorted", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      expect(screen.getByTestId("results-view-trigger")).toHaveAttribute(
+        "aria-label",
+        "Filter and sort results",
+      );
+      await choose(user, "results-view-target-target-a");
+
+      const summary = screen.getByTestId("results-view-summary");
+      expect(summary).toHaveTextContent(/all 8/);
+      expect(summary).not.toHaveTextContent("Sorted");
+      await choose(user, "results-view-status-failed");
+      expect(screen.getByTestId("results-view-summary")).toHaveTextContent(/Failed on .* · 2 of 8/);
+    });
+
+    /** @scenario "Score sorts are not offered for evaluators without scores" */
+    it("lists no score sort when evaluators only pass or fail", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await openControl(user);
+      expect(await screen.findByTestId("results-view-sort-failures-first")).toBeTruthy();
+      expect(screen.queryByTestId("results-view-sort-evaluator-1-desc")).toBeNull();
+      expect(screen.queryByTestId("results-view-sort-evaluator-1-asc")).toBeNull();
+    });
+
     /** @scenario "A filter with no matches shows an empty message with a clear action" */
     it("shows an empty message when no row matches", async () => {
       const user = userEvent.setup();

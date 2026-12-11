@@ -9,6 +9,7 @@ import {
   failedRowIndices,
   normaliseResultsView,
   rowVerdict,
+  summariseResults,
   visibleRowIndices,
   type ResultsView,
 } from "../results-view.ts";
@@ -234,6 +235,77 @@ describe("given workbench run results", () => {
       ).toEqual(DEFAULT_RESULTS_VIEW);
       const kept = viewOf({ status: "failed", targetId: "a" });
       expect(normalise(kept)).toBe(kept);
+    });
+  });
+
+  describe("when the menu summary is worked out", () => {
+    const results = resultsOf({
+      errors: { b: [undefined, "timeout"] },
+      evaluatorResults: {
+        a: { e1: [passed(0.9), failed(0.1), passed(0.5)], e2: [passed(), passed(), failed()] },
+        b: { e1: [passed(0.7), passed(0.8), passed(0.2)], e2: [passed(), passed(), passed()] },
+      },
+    });
+
+    /** @scenario "The menu counts come from one pass over the results" */
+    it("matches the single-row verdicts for the view, targets and evaluators", () => {
+      const args = { targets, evaluators, results, rowCount: 3 };
+      for (const scope of [
+        {},
+        { targetId: "a" },
+        { evaluatorId: "e2" },
+        { targetId: "b", evaluatorId: "e1" },
+      ]) {
+        expect(summariseResults({ ...args, ...scope }).counts).toEqual(
+          countRowsByVerdict({ ...args, ...scope }),
+        );
+      }
+      const summary = summariseResults(args);
+      expect(summary.failedByTarget).toEqual({
+        a: failedRowIndices({ ...args, targetId: "a" }).length,
+        b: failedRowIndices({ ...args, targetId: "b" }).length,
+      });
+      expect(summary.failedByEvaluator).toEqual({
+        e1: failedRowIndices({ ...args, evaluatorId: "e1" }).length,
+        e2: failedRowIndices({ ...args, evaluatorId: "e2" }).length,
+      });
+    });
+
+    /** @scenario "Score sorts are offered only for evaluators that produced a score" */
+    it("reports only evaluators with a numeric score as scored", () => {
+      const summary = summariseResults({ targets, evaluators, results, rowCount: 3 });
+      expect([...summary.scoredEvaluatorIds]).toEqual(["e1"]);
+    });
+  });
+
+  describe("when a large dataset is counted", () => {
+    /** @scenario "Counting a large dataset stays fast" */
+    it("summarises 2000 rows, 3 targets and 5 evaluators in one pass quickly", () => {
+      const rowCount = 2000;
+      const bigTargets = ["t1", "t2", "t3"].map((id) => target(id));
+      const bigEvaluators = ["e1", "e2", "e3", "e4", "e5"].map((id) => evaluator(id));
+      const column = (offset: number) =>
+        Array.from({ length: rowCount }, (_, i) =>
+          (i + offset) % 4 === 0 ? failed(0.2) : passed(0.8),
+        );
+      const big = resultsOf({
+        evaluatorResults: Object.fromEntries(
+          bigTargets.map((t, ti) => [
+            t.id,
+            Object.fromEntries(bigEvaluators.map((e, ei) => [e.id, column(ti + ei)])),
+          ]),
+        ),
+      });
+      const started = performance.now();
+      const summary = summariseResults({
+        targets: bigTargets,
+        evaluators: bigEvaluators,
+        results: big,
+        rowCount,
+      });
+      const elapsed = performance.now() - started;
+      expect(summary.counts.failed + summary.counts.passed).toBe(rowCount);
+      expect(elapsed).toBeLessThan(400);
     });
   });
 });
