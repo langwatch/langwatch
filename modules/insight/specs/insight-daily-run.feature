@@ -1717,6 +1717,8 @@ Feature: The daily insights run
       When the answer is read
       Then nothing is filed, as for any run
 
+  Rule: On a board above Project scope, Daily insights stays a personal schedule
+
     @unit @unimplemented
     Scenario: Daily insights on a board above Project scope stays the person's own
       Given a team member and a board at Organization scope

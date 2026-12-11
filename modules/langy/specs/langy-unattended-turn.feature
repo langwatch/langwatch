@@ -9,8 +9,9 @@ Feature: Unattended Langy turns
 
   Rule: An unattended turn only reads
 
-    # Insight ADR-004's 2026-12-11 amendment gives schedule runs write permissions; the replacement
-    # is the rule "A project schedule's turn is a team turn that may write in its scope" below.
+    # Insight ADR-004's 2026-12-11 amendment gives schedule runs write permissions; the replacements
+    # are the rules "A project schedule's turn is a team turn that may write in its scope" and
+    # "A personal schedule's turn uses its person's full permissions" below.
     @unit
     Scenario: An unattended turn's key holds view permissions only
       Given a person who may view, update and delete in a project
@@ -317,8 +318,10 @@ Feature: Unattended Langy turns
       When a project schedule's turn is started in it
       Then it is refused with aggregate_project_is_read_only
 
+  Rule: A personal schedule's turn uses its person's full permissions
+
     @unit @unimplemented
-    Scenario: A private schedule's turn uses the person's own full permissions
+    Scenario: A personal schedule's turn uses the person's own full permissions
       Given a person's schedule in their personal project
       When its turn is started
       Then the key holds every permission the person holds at that moment, and no more
