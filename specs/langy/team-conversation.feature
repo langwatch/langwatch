@@ -190,14 +190,16 @@ Feature: Team and private Langy conversations
       Then the team member sees the answer live
       And the member who is not on the team receives nothing about it
 
-    @integration
+    # Proposed in ADR-232 (LWQL consequences, for product owner review): views stay shared-only.
+    @integration @pending-signoff
     Scenario: Analytics queries never return a team conversation
       Given team conversations and a shared conversation in the project
       When a member queries Langy conversations in analytics
       Then no team conversation is returned
       And the shared conversation is returned, as it is today
 
-    @unit
+    # Proposed in ADR-232, decision 3 (for product owner review): a team conversation is never shared.
+    @unit @pending-signoff
     Scenario: Sharing a team conversation is refused
       Given a team conversation in the project
       When a team member asks to mark it shared
@@ -257,6 +259,14 @@ Feature: Team and private Langy conversations
     Scenario: A private turn runs on the person's own access
       When a team member sends a message in a private conversation
       Then the turn runs with the permissions that person holds, and no more
+
+    # Proposed in ADR-232, decision 13 (amends ADR-047): waits for a product owner's sign-off.
+    @unit @unimplemented @pending-signoff
+    Scenario: A private turn reaches another project the person belongs to
+      Given a team member who also belongs to a second project
+      When they ask Langy in a private conversation to read the second project
+      Then the read runs with the access they hold in the second project
+      And a project they do not belong to is still refused
 
   Rule: One Langy serves every team conversation of a project
 
@@ -340,6 +350,15 @@ Feature: Team and private Langy conversations
       And its turns run on that person's own access
       And no team conversation is offered
 
+    # Proposed in ADR-232, decision 13: waits for a product owner's sign-off.
+    @integration @unimplemented @pending-signoff
+    Scenario: A chat on an Organization dashboard reads the board's projects with the person's access
+      Given a dashboard at Organization scope that reads two projects
+      And a team member who can read only one of them
+      When they ask Langy from the dashboard about both projects
+      Then Langy answers from the project they can read
+      And its read of the other project is refused
+
     @integration @unimplemented
     Scenario: An Only me dashboard has a private chat only
       Given a dashboard at Only me scope
@@ -417,6 +436,33 @@ Feature: Team and private Langy conversations
       Given a lite member of the project
       When they ask for the messages of a team conversation, or to start one
       Then both requests are refused
+
+  # Proposed in ADR-232, decision 14: waits for a product owner's sign-off. A folder sits on one
+  # person's machine and a team conversation has no owner, so a folder connects to a private
+  # conversation only, and its rules in langy-local-permissions.feature hold there.
+  Rule: A team conversation connects no local folder
+
+    @integration @unimplemented @pending-signoff
+    Scenario: Connecting a local folder to a team conversation is refused
+      Given a team member has a team conversation open
+      When they connect their local folder to it
+      Then the connection is refused
+      And they are offered a private conversation to connect the folder to
+      And the team conversation shows no folder
+
+    @unit @unimplemented @pending-signoff
+    Scenario: A team turn's key never reaches a member's local folder
+      Given a team member's local folder is connected to their private conversation
+      When the key of a turn in a team conversation names that private conversation to open a request, run a call or read a card
+      Then the answer is the one a conversation that does not exist gets
+      And the card, the policy, the folder and the terminal's requests are untouched
+
+    @unit @unimplemented @pending-signoff
+    Scenario: A team turn raises no permission card
+      Given a team conversation in the project
+      When Langy asks to run a command on a local folder during a team turn, a project schedule's run included
+      Then no permission card is raised
+      And the turn is told the conversation has no folder
 
   # Proposed in ADR-232, decision 12: waits for the second product owner's sign-off. Until it
   # lands, the shared-chat scenarios in langy-event-sourced-conversations.feature,

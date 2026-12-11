@@ -31,6 +31,11 @@ person's own". It also changes personal runs: a personal schedule's run no longe
 read-only allowlist ("Langy only reads") but every permission its person holds. The rest of this
 record holds.
 
+**This amendment depends on Proposed decisions of ADR-232:** 4 (a dashboard follows its data
+scope), 6 (team membership), 8 (the team key), 13 (a personal schedule's full permissions) and 15
+(a schedule on a dashboard, an Only me board included). If any of them changes at sign-off, this
+amendment changes with it.
+
 **A project schedule belongs to its project.** It holds plain instructions and a time, and owns one team
 conversation, which every run continues (ADR-005, D1). No person owns it, so a person leaving
 the organisation does not turn it off.
@@ -44,21 +49,23 @@ reaches another project from a project schedule: cross-project access comes from
 person with less access than that cannot create, change or turn off a project schedule. This is
 the same check as team membership (ADR-232, decision 6).
 
-**Personal schedules use the person's own full permissions.** A schedule in a personal or
-coding-agent project runs as its person with every permission they hold at the time of the run,
-and files into their personal feed.
+**Personal schedules use the person's own full permissions** (ADR-232, decision 13). A schedule
+in a personal or coding-agent project runs as its person with every permission they hold at the
+time of the run, and files into their personal feed.
 
 **A schedule on a dashboard follows the dashboard's scope**, as its chat does (ADR-232,
-decisions 1 and 4). On a Project board, Daily insights creates a project schedule that names the
-board, and it runs as above. On a board at a higher scope, or one whose scope moves higher, the
-schedule is the person's own: it runs with their own full permissions and files into their
+decisions 1, 4 and 15). On a Project board, Daily insights creates a project schedule that names
+the board, and it runs as above. On a board at a higher scope, or one whose scope moves higher,
+the schedule is the person's own: it runs with their own full permissions and files into their
 personal feed. A project schedule whose board moves higher stops, and the person who turns Daily
-insights on again gets a personal schedule.
+insights on again gets a personal schedule. On an Only me board, Daily insights is its author's
+personal schedule (proposed, ADR-232 decision 15): it files into the author's personal feed and
+never into the team feed.
 
 **The answer is still untrusted.** Trace text may still carry instructions, and a run now holds
 write permissions. For a project schedule, what bounds it is the key: it cannot act outside its
 scope. A personal schedule has no such bound: in a personal project, or on a board at a higher
-scope, it acts with its person's full permissions, so a planted instruction in trace text could
+scope or visible only to its author, it acts with its person's full permissions, so a planted instruction in trace text could
 reach anything that person can write. Filing is still done by the insight module from
 the stamped card only, never from prose. Scenario tests check that a run does not follow
 instructions planted in trace text and that a project schedule cannot act outside its project.

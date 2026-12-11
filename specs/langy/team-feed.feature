@@ -4,8 +4,8 @@ Feature: Langy schedules and the team feed
   only. Its findings go to the project's team feed, which project members with analytics:view
   read. A feed card asks one question and carries the buttons Langy wrote for it; a press replies
   into the schedule's conversation. Only team members can press. A personal schedule, in a
-  personal project or on a dashboard above Project scope, acts with its person's full permissions
-  and files to their personal feed.
+  personal project or on a dashboard above Project scope (or, proposed, on an Only me dashboard),
+  acts with its person's full permissions and files to their personal feed.
   Decisions: modules/insight/adrs/006-team-feed.md, modules/insight/adrs/004-daily-run.md
   (amendment 2026-12-11) and dev/docs/adr/232-team-langy.md.
 
@@ -171,7 +171,7 @@ Feature: Langy schedules and the team feed
       And they open Insights again
       Then the card's buttons and Comment are disabled with "Read-only access"
 
-  Rule: Private schedules file to the personal feed
+  Rule: Personal schedules file to the personal feed
 
     @integration @unimplemented
     Scenario: A schedule in a personal project files to its person's feed
@@ -181,7 +181,7 @@ Feature: Langy schedules and the team feed
       And nobody else sees it
 
     @unit @unimplemented
-    Scenario: A private schedule runs with the person's own full permissions
+    Scenario: A personal schedule runs with the person's own full permissions
       Given a person's schedule in their personal project
       When it runs
       Then its turn holds the permissions the person holds at that moment, and no more
@@ -192,6 +192,15 @@ Feature: Langy schedules and the team feed
       When a team member turns on its Daily insights
       Then a schedule of their own is created
       And it runs with their own full permissions and files to their personal feed
+
+    # Proposed in ADR-232, decision 15: waits for a product owner's sign-off.
+    @integration @unimplemented @pending-signoff
+    Scenario: Daily insights on an Only me dashboard is its author's personal schedule
+      Given a dashboard at Only me scope
+      When its author turns on its Daily insights
+      Then a schedule of their own is created
+      And it runs with their own full permissions and files to their personal feed
+      And nothing it finds reaches the team feed
 
     @unit @unimplemented
     Scenario: A project schedule whose dashboard moves higher stops

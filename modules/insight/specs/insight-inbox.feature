@@ -515,7 +515,7 @@ Feature: The insights inbox
       Then they are told the insight could not be copied
 
   # Team Langy (modules/insight/adrs/006-team-feed.md). "An insight belongs to one person" above
-  # keeps holding for the personal feed: insights saved from a chat, private schedules and every
+  # keeps holding for the personal feed: insights saved from a chat, personal schedules and every
   # insight filed before team schedules.
   Rule: A team schedule files to the team feed
 

@@ -79,6 +79,11 @@ project, around the clock, and would still die on a restart. A saved session cos
 and a resume when work arrives, and the code already resumes a stash today. The price is a cold
 start on the first turn after a long pause, and a provider cache that may have expired by then.
 
+Queueing every conversation of a scope into one session (decision 3) has a cost: the session
+takes one turn at a time, so a long team turn or a scheduled run holds up every other team
+conversation in the scope until it finishes. Delegation (decision 6) keeps the turns that hold
+the session short; private conversations are not held up, since each keeps its own session.
+
 One session per scope means one context that grows with every team conversation. Compaction
 keeps it bounded, and delegation keeps it small: subagents carry the tool output and the scope's
 session carries the conversations and the results. Relying on the system prompt rather than
