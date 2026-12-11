@@ -8,8 +8,6 @@ import {
   LangWatchQLParameterMissingError,
   LangWatchQLUnavailableError,
   langWatchQLPassSchema,
-  LWQL_DEFAULT_TIME_ZONE,
-  LWQL_TIME_ZONE_PARAMETER,
   type LangWatchQLEvalGate,
   type LangWatchQLExecuteInput,
   type LangWatchQLMemberScope,
@@ -38,13 +36,11 @@ import {
 import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
   assertNoUnsupportedTableModifiers,
-  collapsesSharedRows,
   windowsNaming,
 } from "../rules/langwatch-ql-query-scope.rules.ts";
 import { assertNoReservedNameAssigned } from "../rules/langwatch-ql-reserved-names.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
 import { resolveRunSources } from "../rules/langwatch-ql-run-params.rules.ts";
-import { withRunNotes } from "../rules/langwatch-ql-run-result.rules.ts";
 import {
   langWatchQLMissingParameters,
   type ValidatedLangWatchQL,
@@ -53,12 +49,12 @@ import type { LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
 import { LWQL_CATALOG, LWQL_VIEW_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLCapabilityService } from "./langwatch-ql-capability.service.ts";
-import { LangWatchQLCompletenessService } from "./langwatch-ql-completeness.service.ts";
 import { LangWatchQLExecutionService } from "./langwatch-ql-execution.service.ts";
 import { LangWatchQLExtractionService } from "./langwatch-ql-extraction.service.ts";
 import { LangWatchQLPassRunService } from "./langwatch-ql-pass-run.service.ts";
 import type { LangWatchQLPlacementGateService } from "./langwatch-ql-placement-gate.service.ts";
 import { LangWatchQLPolicyValidationService } from "./langwatch-ql-policy-validation.service.ts";
+import { LangWatchQLRunAnnotationService } from "./langwatch-ql-run-annotation.service.ts";
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLSchemaService } from "./langwatch-ql-schema.service.ts";
 import { LangWatchQLTimeWindowService } from "./langwatch-ql-time-window.service.ts";
@@ -66,7 +62,7 @@ import { LangWatchQLTimeWindowService } from "./langwatch-ql-time-window.service
 const lwqlCapability = LangWatchQLCapabilityService.create();
 const timeWindows = LangWatchQLTimeWindowService.create();
 const lwqlSchema = LangWatchQLSchemaService.create();
-const lwqlCompleteness = LangWatchQLCompletenessService.create();
+const lwqlRunAnnotation = LangWatchQLRunAnnotationService.create();
 const lwqlPassRun = LangWatchQLPassRunService.create();
 
 const logger = createLogger("langwatch:analytics:lwql");
@@ -448,43 +444,16 @@ export class LangWatchQLService {
       ...(signal ? { signal } : {}),
       telemetry,
     });
-    // After the main query, never beside it: a refused or failed query costs no second read.
-    const completeness = await lwqlCompleteness.assess({
+    return lwqlRunAnnotation.annotate({
+      result,
       executor,
       tenantCapability,
       projectIds,
-      validation,
       database,
       views: this.views,
-      ...(memberWindows ? { memberWindows } : {}),
-      timeWindow: followedWindow,
-      granularitySeconds: granularity.followsGranularity ? granularity.granularitySeconds : void 0,
-      timeZone: getBucketTimeZone(validation),
+      notes: { validation, granularity, followedWindow, memberWindows, sources },
     });
-    const limited = withRunNotes({
-      result,
-      validation,
-      granularity,
-      followedWindow,
-      memberWindows,
-      projectIds,
-      collapsesSharedRows: collapsesSharedRows({
-        tables: validation.tables,
-        views: this.views,
-        database,
-        projectIds,
-      }),
-      sources,
-    });
-    if (completeness.kind !== "reported") return limited;
-    return { ...limited, completeness: completeness.completeness };
   }
-}
-
-/** The zone the statement's buckets follow: the one it was bound to, else UTC. */
-function getBucketTimeZone(validation: ValidatedLangWatchQL): string {
-  const bound = validation.boundParameters?.[LWQL_TIME_ZONE_PARAMETER];
-  return typeof bound === "string" ? bound : LWQL_DEFAULT_TIME_ZONE;
 }
 
 /**
