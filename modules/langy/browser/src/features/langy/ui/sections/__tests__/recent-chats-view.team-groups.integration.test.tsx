@@ -143,8 +143,7 @@ describe("Recent chats in Team and Private groups", () => {
     ]);
   });
 
-  /** @scenario "A schedule's conversation sits under Team" */
-  it("marks a schedule's conversation under Team as a schedule", () => {
+  it("marks a team-visibility row that came from a schedule with its schedule mark", () => {
     renderRecentChats([
       conversation({ id: "c1", title: "Daily insights", visibility: "team", origin: "run" }),
       conversation({ id: "c2", title: "Draft the release note" }),

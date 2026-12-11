@@ -407,6 +407,7 @@ describe("given a team member opens Langy in a project", () => {
         teamAccess: teamAnswer("team-latest"),
         conversations: [row("team-latest", "team", 3_000)],
         details: { "team-far": { visibility: "team", access: "open" } },
+        teamReleased: true,
       };
       pickInThisSession("team-far");
     });
@@ -569,13 +570,11 @@ describe("given a team member opens Langy in a project", () => {
       // The mocked engine never reaches the transport, so it names the chat as the server does:
       // a private one, sent while team access had failed.
       chat.sendMessage.mockImplementationOnce(() => {
-        useLangyStore
-          .getState()
-          .beginTurn({
-            conversationId: "started-private",
-            turnId: "turn-1",
-            visibility: "private",
-          });
+        useLangyStore.getState().beginTurn({
+          conversationId: "started-private",
+          turnId: "turn-1",
+          visibility: "private",
+        });
         return Promise.resolve();
       });
       renderPanel();

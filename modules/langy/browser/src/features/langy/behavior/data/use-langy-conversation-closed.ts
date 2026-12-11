@@ -26,22 +26,25 @@ export interface LangyConversationClosed {
 export function useLangyConversationClosed({
   conversationId,
   conversations,
+  isReleased,
 }: {
   conversationId: string | null;
   conversations: readonly Pick<LangyConversationListItemDto, "id" | "access" | "visibility">[];
+  /** Release, not membership: a former member still needs the closed view. */
+  isReleased: boolean;
 }): LangyConversationClosed {
   const { project } = useOrganizationTeamProject();
   // A chat this tab just started may not be readable yet; it is the reader's own and open.
   const isReadable = useLangyStore((s) => selectConversationReadable(s, conversationId));
   const listed = conversationId ? conversations.find(({ id }) => id === conversationId) : undefined;
   const mayBeClosed = listed ? listed.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM : true;
-  const asks = !!project?.id && isReadable && mayBeClosed;
+  const asks = isReleased && !!project?.id && isReadable && mayBeClosed;
   const detail = api.langy.detail.useQuery(
     { projectId: project?.id ?? "", conversationId: conversationId ?? "" },
     { enabled: asks },
   );
   const detailVisibility = detail.data?.visibility ?? null;
-  if (!conversationId) return { closure: "open", detailVisibility: null };
+  if (!conversationId || !isReleased) return { closure: "open", detailVisibility: null };
 
   const access = detail.data?.access ?? listed?.access;
   if (access === LANGY_CONVERSATION_ACCESS.CLOSED) return { closure: "closed", detailVisibility };

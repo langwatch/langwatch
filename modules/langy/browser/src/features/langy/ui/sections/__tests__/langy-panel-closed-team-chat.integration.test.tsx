@@ -51,7 +51,7 @@ vi.mock("../../elements/langy-model-pill.tsx", () => ({
 }));
 
 vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+  useFeatureFlag: () => ({ enabled: fixture.current.teamReleased, isLoading: false }),
 }));
 
 type Access = "open" | "closed";
@@ -98,6 +98,8 @@ const fixture: {
     detailAccess: Record<string, DetailAnswer>;
     detailAskedFor: string[];
     messagesAskedFor: string[];
+    /** Team Langy's release flag: a former member meets a closed team chat only while it is on. */
+    teamReleased: boolean;
   };
 } = {
   current: {
@@ -106,6 +108,7 @@ const fixture: {
     detailAccess: {},
     detailAskedFor: [],
     messagesAskedFor: [],
+    teamReleased: true,
   },
 };
 
@@ -266,6 +269,7 @@ beforeEach(() => {
     detailAccess: {},
     detailAskedFor: [],
     messagesAskedFor: [],
+    teamReleased: true,
   };
 });
 
@@ -390,6 +394,10 @@ describe("given a team conversation whose list row is closed", () => {
 });
 
 describe("given team conversations are not on offer, as with team Langy off", () => {
+  beforeEach(() => {
+    fixture.current.teamReleased = false;
+  });
+
   describe("when Langy opens on a private conversation", () => {
     beforeEach(() => {
       fixture.current.conversations = [row("private-1", "private", "open")];
@@ -411,11 +419,11 @@ describe("given team conversations are not on offer, as with team Langy off", ()
       openOn("not-listed");
     });
 
-    it("reads its detail, then shows it with its composer and messages", async () => {
+    it("shows it with its composer and messages, without reading its detail", async () => {
       renderPanel();
 
       expect(await screen.findByRole("textbox")).toBeInTheDocument();
-      expect(fixture.current.detailAskedFor).toContain("not-listed");
+      expect(fixture.current.detailAskedFor).toEqual([]);
       expect(fixture.current.messagesAskedFor).toContain("not-listed");
     });
   });

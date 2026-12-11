@@ -105,6 +105,7 @@ export function useLangyTeamPanel({
   const { closure, detailVisibility } = useLangyConversationClosed({
     conversationId: activeConversationId,
     conversations,
+    isReleased,
   });
   const isClosed = closure === "closed";
 

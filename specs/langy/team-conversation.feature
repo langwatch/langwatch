@@ -133,6 +133,14 @@ Feature: Team and private Langy conversations
       Then it opens a new chat with no Team marker, without waiting for the conversation list
 
     @integration
+    Scenario: With team Langy off, a restored conversation opens without waiting for a team check
+      Given team Langy is not released for the organisation
+      And a reload restores a conversation the list does not hold yet
+      When the panel opens
+      Then the composer is there at once
+      And no team check is made for that conversation
+
+    @integration
     Scenario: Before the server answers, Langy draws no Team chrome and opens nothing
       Given the server has not answered whether team is on offer
       When a person opens Langy
@@ -215,7 +223,8 @@ Feature: Team and private Langy conversations
       Then team conversations are listed under Team and private ones under Private
       And each group keeps the date headings
 
-    @integration
+    # Deferred: a scheduled run starts a private conversation today (langy-conversation-scope.rules.ts).
+    @integration @unimplemented
     Scenario: A schedule's conversation sits under Team
       Given the project has a Langy schedule that has run
       When a team member opens Recent chats
@@ -383,7 +392,7 @@ Feature: Team and private Langy conversations
     @integration
     Scenario: A team conversation shows as closed to someone who lost access
       Given a team member who wrote in a team conversation
-      When an administrator makes them a lite member
+      When an administrator changes their role so it no longer carries the team's permission, though it still lets them use Langy
       And they open Langy on that conversation
       Then it shows as closed, with none of its messages
       And it offers to start a private conversation
@@ -725,8 +734,8 @@ Feature: Team and private Langy conversations
       And Langy answers with their own access
 
     @integration
-    Scenario: A lite member who never took part in a team conversation sees none
-      Given a lite member of the project who never wrote in a team conversation
+    Scenario: Someone off the team who never took part in a team conversation sees none
+      Given a person whose role lets them use Langy but who is not on the project's team, and who never wrote in a team conversation
       When they open Recent chats
       Then no team conversation is listed
       And New chat offers no team conversation

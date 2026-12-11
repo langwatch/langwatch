@@ -1,6 +1,5 @@
 /**
- * Where team is not on offer (a personal project, a lite member, a failed team read) the panel
- * is today's private-only panel, and no team chrome shows while that answer is on its way.
+ * Where team is not on offer (personal project, off the team, failed read): the plain panel.
  * @vitest-environment jsdom
  * Spec: specs/langy/team-conversation.feature
  */
@@ -112,6 +111,9 @@ const teamAccess = vi.hoisted(() => {
   };
 });
 
+/** Every `langy.detail` read that was armed: a disabled query reads nothing, as in react-query. */
+const detailReads = vi.hoisted(() => ({ armed: 0 }));
+
 const mutation = vi.fn();
 
 vi.mock("../../../../../behavior/langy-api.ts", async () => {
@@ -147,6 +149,13 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
         },
         teamAccess: {
           useQuery: () => useSyncExternalStore(teamAccess.subscribe, teamAccess.read),
+        },
+        detail: {
+          useQuery: (_input: unknown, options?: { enabled?: boolean }) => {
+            if (options?.enabled === false) return { ...idleQuery(), isFetched: false };
+            detailReads.armed += 1;
+            return { ...idleQuery(), isLoading: true, isFetched: false };
+          },
         },
         modelsAllowed: {
           useQuery: () => ({ data: { modelsAllowed: null }, isLoading: false, isError: false }),
@@ -243,8 +252,8 @@ class TeamMemberHost extends PersonalProjectHost {
   }
 }
 
-/** A lite member of the same team project: they may use Langy and little else. */
-class LiteMemberHost extends TeamMemberHost {
+/** Someone whose role lets them use Langy in the team project but who is not on its team. */
+class OffTeamHost extends TeamMemberHost {
   hasPermission(permission: string) {
     return permission === "langy:view";
   }
@@ -353,6 +362,7 @@ beforeEach(() => {
   teamAccess.answerNoTeam();
   listRef.items = PERSONAL_CHATS;
   transportRef.current = null;
+  detailReads.armed = 0;
   mutation.mockReset();
   mutation.mockResolvedValue({ conversationId: "conv-new", turnId: "turn-1" });
   window.localStorage.clear();
@@ -399,6 +409,19 @@ describe("given a person opens Langy in their personal project", () => {
   });
 });
 
+describe("given team Langy is off and a reload restores a chat the list does not hold yet", () => {
+  /** @scenario "With team Langy off, a restored conversation opens without waiting for a team check" */
+  it("asks no detail read and keeps the composer", async () => {
+    listRef.items = [];
+    useLangyStore.setState({ activeConversationId: "restored-1", awaitingOpeningChoice: false });
+
+    renderPanel({ host: new PersonalProjectHost() });
+
+    expect(await screen.findByRole("textbox")).toBeInTheDocument();
+    expect(detailReads.armed).toBe(0);
+  });
+});
+
 describe("given Langy has not yet heard whether team is on offer in a personal project", () => {
   beforeEach(() => {
     teamAccess.unanswered();
@@ -429,15 +452,15 @@ describe("given Langy has not yet heard whether team is on offer in a personal p
   });
 });
 
-describe("given a lite member opens Langy in a team project", () => {
+describe("given a person off the team opens Langy in a team project", () => {
   beforeEach(() => {
-    // The server lists a lite member's own chats only: none of the team's.
+    // The server lists an off-team person's own chats only: none of the team's.
     listRef.items = [listedChat({ id: "c1", title: "Explain trace filters" })];
   });
 
   it("starts a private chat from New chat at once, with no chooser and no Team marker", async () => {
     const user = userEvent.setup();
-    renderPanel({ host: new LiteMemberHost() });
+    renderPanel({ host: new OffTeamHost() });
     await openingSettled();
 
     await user.click(await newChatButton());
@@ -449,10 +472,10 @@ describe("given a lite member opens Langy in a team project", () => {
     expect(createInput()).toMatchObject({ visibility: "private" });
   });
 
-  /** @scenario "A lite member who never took part in a team conversation sees none" */
+  /** @scenario "Someone off the team who never took part in a team conversation sees none" */
   it("lists no team conversation and New chat offers none", async () => {
     const user = userEvent.setup();
-    renderPanel({ host: new LiteMemberHost() });
+    renderPanel({ host: new OffTeamHost() });
 
     await openRecentChats(user);
 
