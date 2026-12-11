@@ -516,8 +516,8 @@ Feature: The insights inbox
 
   # Team Langy (modules/insight/adrs/006-team-feed.md). "An insight belongs to one person" above
   # keeps holding for the personal feed: insights saved from a chat, personal schedules and every
-  # insight filed before team schedules.
-  Rule: A team schedule files to the team feed
+  # insight filed before project schedules.
+  Rule: A project schedule files to the team feed
 
     @unit @unimplemented
     Scenario: An insight a project schedule files belongs to the project
@@ -532,7 +532,8 @@ Feature: The insights inbox
       When a member without analytics:view asks for the project's insights
       Then the request is refused before the handler runs
 
-    @unit @unimplemented
+    # Assumed in insight ADR-006, decision 4: waits for the product owner's sign-off.
+    @unit @unimplemented @pending-signoff
     Scenario: Seen, done and kept stay per reader on a team insight
       Given a team insight in the project
       When one member marks it seen, then done

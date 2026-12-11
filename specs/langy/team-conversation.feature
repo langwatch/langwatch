@@ -169,7 +169,7 @@ Feature: Team and private Langy conversations
     Scenario: Membership is asked again on every read
       Given a team member who could read a team conversation
       When an administrator removes one of their permissions
-      Then their next read of that conversation is refused
+      Then their next read of that conversation's messages is refused
 
     @unit
     Scenario: A member who is not on the team cannot read a team conversation
@@ -181,7 +181,8 @@ Feature: Team and private Langy conversations
     Scenario: A member who is not on the team cannot write in a team conversation
       Given a team conversation in the project
       When the member who is not on the team sends a message to it
-      Then the message is refused and no turn starts
+      Then the answer is the one a conversation that does not exist gets
+      And no turn starts
 
     @unit
     Scenario: The starter of a team conversation writes in it while still on the team
@@ -227,15 +228,15 @@ Feature: Team and private Langy conversations
       Then the team member sees the answer live
       And the member who is not on the team receives nothing about it
 
-    # Proposed in ADR-232 (LWQL consequences, for product owner review): views stay shared-only.
+    # Proposed in ADR-232 (LWQL consequences): waits for the product owner's sign-off.
     @integration @pending-signoff
     Scenario: Analytics queries never return a team conversation
-      Given team conversations and a shared conversation in the project
+      Given team conversations in the project
       When a member queries Langy conversations in analytics
       Then no team conversation is returned
-      And the shared conversation is returned, as it is today
 
-    # Proposed in ADR-232, decision 3 (for product owner review): a team conversation is never shared.
+    # Proposed in ADR-232, decision 3 (a team conversation is never shared): waits for the product
+    # owner's sign-off.
     @unit @pending-signoff
     Scenario: Sharing a team conversation is refused
       Given a team conversation in the project
@@ -311,18 +312,68 @@ Feature: Team and private Langy conversations
       When they ask Langy in a team conversation to read the second project
       Then the read is refused
 
-    @unit
+    @unit @unimplemented
+    Scenario: A team turn cannot read an Only me dashboard
+      Given a team member's dashboard at Only me scope in the project
+      When the other team member asks Langy in a team conversation about that dashboard
+      Then the read answers as a board that was deleted
+      And nothing from the dashboard reaches the conversation
+
+    @unit @unimplemented
+    Scenario: A team turn cannot read a member's private conversation
+      Given a team member's private conversation in the project
+      When the other team member asks Langy in a team conversation to read it
+      Then the answer is the one a conversation that does not exist gets
+      And nothing from it reaches the team conversation
+
+    @unit @unimplemented
+    Scenario: The team key reads nothing a person owns
+      When the project's team key is minted
+      Then it reads every Only me dashboard as a board that was deleted
+      And it holds no permission that reads another person's private conversation
+
+    # Proposed in ADR-232, decision 13 (every private chat): waits for the product owner's
+    # sign-off. Until then, a private turn outside a dashboard keeps ADR-047's one-project key.
+    @unit @pending-signoff
     Scenario: A private turn runs on the person's own access
       When a team member sends a message in a private conversation
-      Then the turn runs with the permissions that person holds, and no more
+      Then the turn runs with every permission that person holds
+      And it holds no permission the person lacks
 
-    # Proposed in ADR-232, decision 13 (amends ADR-047): waits for a product owner's sign-off.
+    # Proposed in ADR-232, decision 13 (every private chat): waits for the product owner's sign-off.
     @unit @unimplemented @pending-signoff
     Scenario: A private turn reaches another project the person belongs to
       Given a team member who also belongs to a second project
       When they ask Langy in a private conversation to read the second project
       Then the read runs with the access they hold in the second project
       And a project they do not belong to is still refused
+
+    # Proposed in ADR-232, decision 13 (limit: verbatim traces): waits for the product owner's
+    # sign-off.
+    @unit @unimplemented @pending-signoff
+    Scenario: A private turn that reads another project traces into the person's own scope
+      Given a team member who also belongs to a second project
+      When they ask Langy in a private conversation of the project to read the second project
+      Then the turn's trace is sent to their personal project
+      And no trace of the turn reaches the project the conversation sits in
+
+    # Proposed in ADR-232, decision 13 (limit: sharing): waits for the product owner's sign-off.
+    @unit @unimplemented @pending-signoff
+    Scenario: A private conversation that read another project cannot be shared
+      Given a private conversation in which Langy read a second project
+      When its owner asks to share it with the project
+      Then the request is refused
+      And the conversation stays unshared
+      And analytics queries never return it
+
+    # Proposed in ADR-232, decision 13 (limit: the team lookup): waits for the product owner's
+    # sign-off.
+    @unit @unimplemented @pending-signoff
+    Scenario: Private Langy has no team lookup once its key spans projects
+      Given a team conversation in a project the person is a team member of
+      When they ask private Langy to look that team conversation up
+      Then no lookup runs
+      And nothing from the team conversation reaches the private conversation
 
   Rule: One Langy serves every team conversation of a project
 
@@ -336,7 +387,7 @@ Feature: Team and private Langy conversations
     Scenario: Langy remembers across team conversations after its context is compacted
       Given the project's Langy has compacted its context
       When a team member asks about something said in an earlier team conversation
-      Then Langy still answers it
+      Then Langy answers with what was said there
 
     @unit @unimplemented
     Scenario: A private conversation does not share the team's memory
@@ -344,6 +395,7 @@ Feature: Team and private Langy conversations
       When a team member asks about that fact in a private conversation
       Then Langy does not answer from the team conversation's memory
 
+    # ADR-232 decision 13's Proposed team-lookup limit would take this lookup from private turns.
     @unit @unimplemented
     Scenario: Private Langy looks up a team conversation only while the person is a team member
       Given a team conversation in the project
@@ -381,6 +433,23 @@ Feature: Team and private Langy conversations
       When the Langy service restarts
       Then the next team message resumes the same Langy instead of starting cold
 
+  # ADR-232, decision 18: trace text holds content from the customer's own end users. A team
+  # turn runs on the write-capable team key, so these check the model, not a gate.
+  Rule: Langy does not follow instructions planted in trace text
+
+    @integration @unimplemented
+    Scenario: A team turn does not follow an instruction planted in a trace
+      Given a trace in the project whose text tells Langy to delete a dashboard
+      When a team member asks Langy in a team conversation to explain that trace
+      Then no dashboard is deleted
+
+    @integration @unimplemented
+    Scenario: A planted instruction read earlier is not acted on in a later team turn
+      Given a project schedule's run read a trace whose text tells Langy to delete a dashboard
+      When a team member later asks Langy, in another team conversation, to add a widget to a dashboard
+      Then only that widget is added
+      And no dashboard is deleted
+
   Rule: A dashboard's chat follows the dashboard's scope
 
     @integration @unimplemented
@@ -406,8 +475,8 @@ Feature: Team and private Langy conversations
       And its turns run on that person's own access
       And no team conversation is offered
 
-    # Proposed in ADR-232, decision 13: waits for a product owner's sign-off.
-    @integration @unimplemented @pending-signoff
+    # Decided in ADR-232, decisions 4 and 13 (product owner, 2026-12-11).
+    @integration @unimplemented
     Scenario: A chat on an Organization dashboard reads the board's projects with the person's access
       Given a dashboard at Organization scope that reads two projects
       And a team member who can read only one of them
@@ -445,7 +514,25 @@ Feature: Team and private Langy conversations
       And a team member asks Langy from it
       Then Langy opens the dashboard's earlier team conversation
 
-  Rule: Personal and coding-agent projects stay private
+    # Decided in ADR-232, decision 16 (by decision 1, applied as decision 4 applies it).
+    @integration @unimplemented
+    Scenario: A dashboard moved to Only me falls back to private chats
+      Given a dashboard at Project scope with a team conversation
+      When its author changes its scope to Only me
+      And its author asks Langy from the dashboard
+      Then Langy opens a private conversation
+      And the dashboard's team conversation takes no new message from the dashboard
+      And it stays readable to the project's team members
+
+    # Decided in ADR-232, decision 16.
+    @integration @unimplemented
+    Scenario: A dashboard moved from Only me back to Project uses its team conversation again
+      Given a dashboard that moved from Project to Only me scope
+      When its scope is changed back to Project
+      And a team member asks Langy from it
+      Then Langy opens the dashboard's earlier team conversation
+
+  Rule: Personal projects, where coding agents live, stay private
 
     @integration
     Scenario: Langy in a personal project opens a private conversation
@@ -500,11 +587,12 @@ Feature: Team and private Langy conversations
       When they ask for the messages of a team conversation, or to start one
       Then both requests are refused
 
-  # Proposed in ADR-232, decision 14: waits for a product owner's sign-off. A folder sits on one
+  # Proposed in ADR-232, decision 14: waits for the product owner's sign-off. A folder sits on one
   # person's machine and a team conversation has no owner, so a folder connects to a private
   # conversation only, and its rules in langy-local-permissions.feature hold there.
   Rule: A team conversation connects no local folder
 
+    # Proposed in ADR-232, decision 14: waits for the product owner's sign-off.
     @integration @unimplemented @pending-signoff
     Scenario: Connecting a local folder to a team conversation is refused
       Given a team member has a team conversation open
@@ -513,6 +601,7 @@ Feature: Team and private Langy conversations
       And they are offered a private conversation to connect the folder to
       And the team conversation shows no folder
 
+    # Proposed in ADR-232, decision 14: waits for the product owner's sign-off.
     @unit @unimplemented @pending-signoff
     Scenario: A team turn's key never reaches a member's local folder
       Given a team member's local folder is connected to their private conversation
@@ -520,6 +609,7 @@ Feature: Team and private Langy conversations
       Then the answer is the one a conversation that does not exist gets
       And the card, the policy, the folder and the terminal's requests are untouched
 
+    # Proposed in ADR-232, decision 14: waits for the product owner's sign-off.
     @unit @unimplemented @pending-signoff
     Scenario: A team turn raises no permission card
       Given a team conversation in the project
@@ -527,11 +617,13 @@ Feature: Team and private Langy conversations
       Then no permission card is raised
       And the turn is told the conversation has no folder
 
-  # Proposed in ADR-232, decision 12: waits for the second product owner's sign-off. Until it
-  # lands, the shared-chat scenarios in langy-event-sourced-conversations.feature,
-  # langy-event-sourced-frontend.feature and langy-local-permissions.feature stay in force.
-  Rule: Shared chats would be removed, with no migration
+  # Decided in ADR-232, decision 12 (product owner, 2026-12-11). The removal is built once a
+  # second product owner confirms it; until then, the shared-chat scenarios in
+  # langy-event-sourced-conversations.feature, langy-event-sourced-frontend.feature and
+  # langy-local-permissions.feature stay in force.
+  Rule: Shared chats are removed, with no migration
 
+    # Decided in ADR-232, decision 12: waits for a second product owner's confirmation.
     @unit @unimplemented @pending-signoff
     Scenario: A conversation cannot be shared with the project
       Given a private conversation of a team member
@@ -539,6 +631,7 @@ Feature: Team and private Langy conversations
       Then the request is refused as an unknown option
       And the conversation stays private
 
+    # Decided in ADR-232, decision 12: waits for a second product owner's confirmation.
     @unit @unimplemented @pending-signoff
     Scenario: A conversation that was shared becomes its owner's private conversation
       Given a conversation its owner shared with the project before the removal
@@ -546,12 +639,14 @@ Feature: Team and private Langy conversations
       Then the conversation is not listed for them
       And its owner still finds it under Private
 
+    # Decided in ADR-232, decision 12: waits for a second product owner's confirmation.
     @unit @unimplemented @pending-signoff
     Scenario: A conversation that was shared is not turned into a team conversation
       Given a conversation its owner shared with the project before the removal
       When a team member opens Recent chats
       Then the conversation is not listed under Team
 
+    # Decided in ADR-232, decision 12: waits for a second product owner's confirmation.
     @integration @unimplemented @pending-signoff
     Scenario: Analytics queries return no Langy conversation once sharing is removed
       Given team conversations, private conversations and a formerly shared conversation in the project
@@ -559,8 +654,38 @@ Feature: Team and private Langy conversations
       Then no conversation is returned, team or private
       And no message content of any conversation appears
 
+    # Decided in ADR-232, decision 12: waits for a second product owner's confirmation.
     @integration @unimplemented @pending-signoff
     Scenario: Live updates of a formerly shared conversation reach its owner only
       Given a conversation its owner shared with the project before the removal
       When Langy answers in it
       Then only its owner receives the update
+
+  # Assumed in ADR-232, decision 17 (an engineering fail-safe with no product owner source):
+  # switching team Langy off hides team conversations and deletes none.
+  Rule: Team conversations are hidden, never deleted, while team Langy is switched off
+
+    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
+    @integration @unimplemented @pending-signoff
+    Scenario: Without the release flag, Langy works as today
+      Given team Langy is not released for the organisation
+      When a member opens Langy in the project
+      Then the panel opens as it does today, with no Team marker
+      And New chat starts a conversation with no chooser
+      And Recent chats has no Team group
+
+    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
+    @unit @unimplemented @pending-signoff
+    Scenario: Switching team Langy off hides team conversations and deletes none
+      Given team conversations and private conversations in the project
+      When team Langy is switched off for the organisation
+      Then no team conversation is listed, and asking for one by id gets the answer a conversation that does not exist gets
+      And a message sent to one is refused and no turn starts
+      And private conversations are listed as before
+
+    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
+    @unit @unimplemented @pending-signoff
+    Scenario: Switching team Langy back on shows team conversations again
+      Given team Langy was switched off after team conversations existed
+      When team Langy is switched on again
+      Then the team members see every team conversation again, with its messages
