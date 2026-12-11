@@ -80,6 +80,7 @@ import {
   type LangyConversationMessagesDto,
   type LangyPanelCall,
   type LangyStreamFrame,
+  type LangyTeamAccessDto,
   type langyAnswerLocalPermissionInputSchema,
   type langyAnswerQuestionInputSchema,
   type langyClaimUiActionInputSchema,
@@ -558,6 +559,7 @@ export class LangyModule implements LangyApiContract {
         presence: setup.dependencies.presence,
         uiActions: LangyUiActionPageService.create({ uiActions: setup.repositories.uiActions }),
         ...(built.teamGate ? { teamGate: built.teamGate } : {}),
+        teamAccess: built.teamAccess,
       }),
       panelTurnStream: LangyPanelTurnStreamService.create({
         access,
@@ -601,7 +603,7 @@ export class LangyModule implements LangyApiContract {
     attachments: LangyAttachmentService;
     sessionKeys: LangySessionKeyService;
     localWork: LangyTurnLocalWork;
-  }): Omit<LangyServiceCompositionOptions, "commands"> {
+  }): Omit<LangyServiceCompositionOptions, "commands"> & { teamAccess: LangyTeamAccessService } {
     const { config, dependencies, repositories } = setup;
     const { publicBaseUrl } = config;
     const navigateFallback = LangyNavigateFallbackService.create({
@@ -675,6 +677,8 @@ export class LangyModule implements LangyApiContract {
         baseHost: publicBaseUrl ?? "",
         navigateFallback,
       }),
+      // The panel's team read lists the members the turn path only checks.
+      teamAccess,
     };
   }
 
@@ -1191,6 +1195,12 @@ export class LangyModule implements LangyApiContract {
     input: LangyPanelCall<typeof langyProjectInputSchema>,
   ): Promise<{ modelsAllowed: string[] | null }> {
     return this.dependencies.panelConversations.getModelsAllowed(input);
+  }
+
+  getTeamAccess(
+    input: LangyPanelCall<typeof langyProjectInputSchema>,
+  ): Promise<LangyTeamAccessDto> {
+    return this.dependencies.panelConversations.getTeamAccess(input);
   }
 
   recordFeedback(input: LangyPanelCall<typeof langyRecordFeedbackInputSchema>): Promise<void> {

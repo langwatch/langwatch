@@ -53,6 +53,7 @@ import {
   langyConversationMessagesDtoSchema,
   langyConversationUpdateFrameSchema,
   langyModelsAllowedSchema,
+  langyTeamAccessDtoSchema,
   langyTurnStartedSchema,
   langyTurnStoppedSchema,
   langyUiActionClaimedSchema,
@@ -187,6 +188,11 @@ export const langyTrpc = defineTrpcContract("langy")
   .query("modelsAllowed")
   .withInput(langyProjectInputSchema)
   .withOutput(langyModelsAllowedSchema)
+
+  /** Whether the reader may start team conversations here, and who is on the team. */
+  .query("teamAccess")
+  .withInput(langyProjectInputSchema)
+  .withOutput(langyTeamAccessDtoSchema)
 
   .mutation("recordFeedback")
   .withInput(langyRecordFeedbackInputSchema)

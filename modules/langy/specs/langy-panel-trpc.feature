@@ -24,6 +24,7 @@ Feature: The Langy panel's tRPC procedures
     Given a person inside the rollout with one conversation
     When they list their conversations
     Then the row carries its last activity in epoch milliseconds
+    And the row says whether the conversation is team or private
 
   @unit
   Scenario: A conversation that is not visible yet reads as absent
@@ -77,3 +78,29 @@ Feature: The Langy panel's tRPC procedures
     Given a turn the person started whose conversation fold has not landed
     When they attach to the turn's live stream
     Then the stream opens the turn's buffer without reading the conversation
+
+  # The panel learns from the server whether team conversations are on offer (ADR-232); it never
+  # works out the project's kind, the release or membership itself.
+  @unit
+  Scenario: A team member reads their project's team
+    Given team Langy is released and the person holds every permission of the team key
+    When the panel asks whether they can start a team conversation
+    Then the answer is yes, with the faces of everyone on the team
+
+  @unit
+  Scenario: A person off the team reads no team
+    Given team Langy is released and the person is a viewer or a lite member
+    When the panel asks whether they can start a team conversation
+    Then the answer is no, naming nobody
+
+  @unit
+  Scenario: No one reads a team where team Langy cannot run
+    Given team Langy is not released, or the project is personal or aggregate
+    When the panel asks whether a team member can start a team conversation
+    Then the answer is no, naming nobody
+
+  @unit
+  Scenario: A new conversation asks for team or private
+    Given a person starting a new conversation in the panel
+    When they send its first message as a team conversation
+    Then the turn starts asking for a team conversation

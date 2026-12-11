@@ -1,0 +1,211 @@
+/**
+ * The panel's `teamAccess` read and the team-or-private ask on a new conversation (ADR-232).
+ * @vitest-environment node
+ * @see modules/langy/specs/langy-panel-trpc.feature
+ */
+import type { AuthzPermission } from "@langwatch/authorization";
+import {
+  builtinRolePermissions,
+  type AuthzAccessBinding,
+  type AuthzApi,
+  type BuiltinRoleKey,
+} from "@langwatch/authz-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
+import type { PresenceApi } from "@langwatch/presence-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import { LangyTeamAccessService } from "../../../../services/langy-team-access.service.ts";
+import type { LangyService } from "../../../../services/langy.service.ts";
+import { LangyPanelAccessService } from "../langy-panel-access.service.ts";
+import {
+  LangyPanelConversationService,
+  type LangyPanelConversationMembers,
+} from "../langy-panel-conversation.service.ts";
+
+const PROJECT_ID = "project_1";
+const ORGANIZATION_ID = "org_1";
+const MEMBER = { userId: "member_1", name: "Ada", email: null };
+const TEAMMATE = "member_2";
+const LITE = { userId: "lite_1", name: "Lin", email: null };
+const VIEWER = { userId: "viewer_1", name: "Vic", email: null };
+
+function roleHolding(role: BuiltinRoleKey): AuthzPermission[] {
+  return [...builtinRolePermissions(role)] as AuthzPermission[];
+}
+
+/** Who holds what at the project; each person has a role binding of their own. */
+const HELD = new Map<string, AuthzPermission[]>([
+  [MEMBER.userId, roleHolding("member")],
+  [TEAMMATE, roleHolding("admin")],
+  [LITE.userId, roleHolding("lite-member")],
+  [VIEWER.userId, roleHolding("viewer")],
+]);
+
+function binding(userId: string): AuthzAccessBinding {
+  return {
+    id: `binding-${userId}`,
+    organizationId: ORGANIZATION_ID,
+    userId,
+    groupId: null,
+    apiKeyId: null,
+    role: "MEMBER",
+    customRoleId: null,
+    scopeType: "PROJECT",
+    scopeId: PROJECT_ID,
+    createdAt: new Date(0),
+    user: { id: userId, name: userId, email: null, image: `https://faces.test/${userId}.png` },
+    group: null,
+    apiKey: null,
+    customRole: null,
+  };
+}
+
+function face(userId: string) {
+  return { userId, name: userId, image: `https://faces.test/${userId}.png` };
+}
+
+/** The real team-access service over in-memory authz, project and release answers. */
+function teamAccess({
+  released = true,
+  kind = "application",
+  isPersonal = false,
+}: {
+  released?: boolean;
+  kind?: string;
+  isPersonal?: boolean;
+} = {}): LangyTeamAccessService {
+  return LangyTeamAccessService.create({
+    authz: createApiFixture<AuthzApi>({
+      getScope: async () => ({
+        type: "project",
+        id: PROJECT_ID,
+        teamId: "team_1",
+        organizationId: ORGANIZATION_ID,
+        kind,
+      }),
+      effectivePermissions: async ({ principal }) =>
+        principal.type === "user" ? (HELD.get(principal.id) ?? []) : [],
+      listOrganizationBindings: async () => [...HELD.keys()].map(binding),
+    }),
+    projects: createApiFixture<Pick<ProjectApi, "findIdentity">>({
+      findIdentity: async (id) => ({
+        id,
+        name: "Shop",
+        slug: "shop",
+        teamId: "team_1",
+        organizationId: ORGANIZATION_ID,
+        isPersonal,
+        ownerUserId: null,
+        kind,
+      }),
+    }),
+    organizations: createApiFixture<Pick<OrganizationApi, "getGroupWithScopeNames">>(),
+    teamRelease: { isTeamReleased: async () => released },
+  });
+}
+
+function panel(members: Partial<LangyPanelConversationMembers> = {}) {
+  return LangyPanelConversationService.create({
+    access: LangyPanelAccessService.create({
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
+      projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => ORGANIZATION_ID }),
+      authz: createApiFixture<AuthzApi>({ isDemoProject: () => false }),
+    }),
+    langy: createApiFixture<LangyPanelConversationMembers["langy"]>(),
+    turnBounds: { assertTurnWithinBounds: async () => undefined },
+    rateLimits: { check: async () => ({ allowed: true }) },
+    presence: createApiFixture<PresenceApi>(),
+    uiActions: createApiFixture<LangyPanelConversationMembers["uiActions"]>(),
+    ...members,
+  });
+}
+
+const NO_TEAM = { canTeam: false, members: [] };
+
+describe("LangyPanelConversationService.getTeamAccess", () => {
+  describe("given team Langy is released for the project", () => {
+    /** @scenario "A team member reads their project's team" */
+    it("answers a team member yes, with every member's face", async () => {
+      const service = panel({ teamAccess: teamAccess() });
+
+      await expect(
+        service.getTeamAccess({ caller: MEMBER, projectId: PROJECT_ID }),
+      ).resolves.toEqual({ canTeam: true, members: [face(MEMBER.userId), face(TEAMMATE)] });
+    });
+
+    /** @scenario "A person off the team reads no team" */
+    it("answers a viewer no, naming nobody", async () => {
+      const service = panel({ teamAccess: teamAccess() });
+
+      await expect(
+        service.getTeamAccess({ caller: VIEWER, projectId: PROJECT_ID }),
+      ).resolves.toEqual(NO_TEAM);
+    });
+
+    /** @scenario "A person off the team reads no team" */
+    it("answers a lite member no, naming nobody", async () => {
+      const service = panel({ teamAccess: teamAccess() });
+
+      await expect(service.getTeamAccess({ caller: LITE, projectId: PROJECT_ID })).resolves.toEqual(
+        NO_TEAM,
+      );
+    });
+  });
+
+  describe("given a project that can have no team", () => {
+    /** @scenario "No one reads a team where team Langy cannot run" */
+    it("answers a team member no while team Langy is not released", async () => {
+      const service = panel({ teamAccess: teamAccess({ released: false }) });
+
+      await expect(
+        service.getTeamAccess({ caller: MEMBER, projectId: PROJECT_ID }),
+      ).resolves.toEqual(NO_TEAM);
+    });
+
+    /** @scenario "No one reads a team where team Langy cannot run" */
+    it("answers no in a personal project", async () => {
+      const service = panel({ teamAccess: teamAccess({ isPersonal: true }) });
+
+      await expect(
+        service.getTeamAccess({ caller: MEMBER, projectId: PROJECT_ID }),
+      ).resolves.toEqual(NO_TEAM);
+    });
+
+    /** @scenario "No one reads a team where team Langy cannot run" */
+    it("answers no in an aggregate project rather than refusing", async () => {
+      const service = panel({ teamAccess: teamAccess({ kind: "aggregate" }) });
+
+      await expect(
+        service.getTeamAccess({ caller: MEMBER, projectId: PROJECT_ID }),
+      ).resolves.toEqual(NO_TEAM);
+    });
+  });
+});
+
+describe("LangyPanelConversationService.createConversationTurn", () => {
+  /** @scenario "A new conversation asks for team or private" */
+  it("asks the turn for the kind of conversation the person picked", async () => {
+    const started: Parameters<LangyService["startConversationTurn"]>[0][] = [];
+    const service = panel({
+      langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
+        startConversationTurn: async (input) => {
+          started.push(input);
+          return { conversationId: "conversation_1", turnId: "turn_1" };
+        },
+      }),
+    });
+
+    await service.createConversationTurn({
+      caller: MEMBER,
+      projectId: PROJECT_ID,
+      idempotencyKey: "send-0001",
+      messages: [{ role: "user", parts: [{ type: "text", text: "hi" }] }],
+      visibility: "team",
+    });
+
+    expect(started.map(({ visibility }) => visibility)).toEqual(["team"]);
+  });
+});

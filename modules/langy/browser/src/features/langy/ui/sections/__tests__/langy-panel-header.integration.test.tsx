@@ -192,7 +192,7 @@ function renderPanel() {
   return render(<LangySidecar />, { wrapper: Wrapper });
 }
 
-/** The actions cluster: every header control is a direct child of it — see PanelHeader. */
+/** The actions cluster: every header control is a direct child of it — see LangyPanelHeader. */
 async function actionsCluster(): Promise<HTMLElement> {
   const newChat = await screen.findByRole("button", { name: "New chat" });
   return newChat.parentElement as HTMLElement;

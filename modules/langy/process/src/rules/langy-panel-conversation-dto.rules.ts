@@ -13,6 +13,7 @@ export function toListItemDto(item: LangyConversationListItem): LangyConversatio
     isShared: item.isShared,
     isOwn: item.isOwn,
     origin: item.origin,
+    visibility: item.visibility,
     access: item.access,
     messageCount: item.messageCount,
     lastActivityAtMs: item.lastActivityAt.epochMilliseconds,

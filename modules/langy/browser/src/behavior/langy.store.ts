@@ -19,11 +19,13 @@ import {
   stopDispatched as reduceStopDispatched,
   seedLangyTurnProjection,
   type TurnPhaseState,
+  LANGY_CONVERSATION_VISIBILITY,
   LANGY_DOCK_WIDTH_PX,
   LANGY_STORE_SLICE,
   type LangyAttachedContext,
   type LangyChatStart,
   type LangyContextChip,
+  type LangyConversationVisibility,
   type LangyPanelMode,
   type LangySliceSurface,
 } from "@langwatch/langy-contract";
@@ -238,6 +240,12 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   // Composer
   draft: string;
   setDraft: (draft: string) => void;
+  /**
+   * The kind the person picked for the new conversation they are about to start, or null for
+   * the default. Read it through `selectDraftVisibility`, which knows whether team is on offer.
+   */
+  draftVisibility: LangyConversationVisibility | null;
+  setDraftVisibility: (visibility: LangyConversationVisibility) => void;
   /** Per-session model override for the next send. "" = use the project default. */
   modelOverride: string;
   /**
@@ -464,6 +472,8 @@ const emptyConversationState = () => ({
   pendingPromptContinues: false as boolean,
   pendingKickoff: null as LangyKickoffBrief | null,
   chatStart: null as LangyChatOpening | null,
+  // A pick of team or private belongs to the one new chat it was made for.
+  draftVisibility: null as LangyConversationVisibility | null,
   // A conversation change also drops the id a panel-open warm minted: the
   // pending id belongs to the fresh chat the warm was fired for, and the warm
   // hook re-warms (and re-mints) for whatever the panel points at next.
@@ -1021,6 +1031,8 @@ export const useLangyStore = defineSlice<LangyState>({
 
     draft: "",
     setDraft: (draft) => set({ draft }),
+    draftVisibility: null,
+    setDraftVisibility: (draftVisibility) => set({ draftVisibility }),
     modelOverride: "",
     setModelOverride: (modelOverride) => set({ modelOverride, isModelPickedByUser: false }),
     pickModel: (modelOverride) => set({ modelOverride, isModelPickedByUser: true }),
@@ -1196,6 +1208,18 @@ export const useLangyStore = defineSlice<LangyState>({
     }),
   },
 });
+
+/**
+ * What the next new conversation asks to be: the person's pick where team is on offer, team by
+ * default (ADR-232, decision 1), and always private where `canTeam` is false.
+ */
+export function selectDraftVisibility(
+  s: Pick<LangyState, "draftVisibility">,
+  { canTeam }: { canTeam: boolean },
+): LangyConversationVisibility {
+  if (!canTeam) return LANGY_CONVERSATION_VISIBILITY.PRIVATE;
+  return s.draftVisibility ?? LANGY_CONVERSATION_VISIBILITY.TEAM;
+}
 
 /** The candidates the user has actually chosen — what the composer shows and
  *  what the turn carries. */

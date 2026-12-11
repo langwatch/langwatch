@@ -1,5 +1,7 @@
 import { ValidationError } from "@langwatch/handled-error";
 import {
+  type LangyConversationVisibility,
+  type LangyTeamAccessDto,
   LANGY_CONVERSATION_STATUS,
   langyMessageRoleSchema,
   LangyRateLimitedError,
@@ -27,6 +29,7 @@ import {
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import type { PresenceApi } from "@langwatch/presence-contract";
+import { AggregateProjectIsReadOnlyError } from "@langwatch/project-contract";
 import type { z } from "zod";
 
 import type { LangyRateLimitRepository } from "../../../repositories/langy-rate-limit.repository.ts";
@@ -35,6 +38,7 @@ import {
   toDetailDto,
   toListItemDto,
 } from "../../../rules/langy-panel-conversation-dto.rules.ts";
+import type { LangyTeamAccessService } from "../../../services/langy-team-access.service.ts";
 import type { LangyTeamReadGateService } from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyService } from "../../../services/langy.service.ts";
 import { LangyConversationUpdateStreamService } from "../../conversation/services/langy-conversation-update-stream.service.ts";
@@ -46,6 +50,7 @@ import { LangyPanelAccessService } from "./langy-panel-access.service.ts";
 const logger = createLogger("langwatch:langy:panel");
 
 const MESSAGES_PER_MINUTE = 30;
+const NO_TEAM: LangyTeamAccessDto = { canTeam: false, members: [] };
 const WARMS_PER_MINUTE = 60;
 
 type Frame = z.infer<typeof langyConversationUpdateFrameSchema>;
@@ -78,6 +83,8 @@ export type LangyPanelConversationMembers = Readonly<{
   uiActions: Pick<LangyUiActionPageService, "claim" | "complete">;
   /** Asked live for each team conversation's update (ADR-232); absent, no team row exists. */
   teamGate?: Pick<LangyTeamReadGateService, "ask">;
+  /** Who is on the project's team, asked live (ADR-232); absent, nobody can start a team chat. */
+  teamAccess?: Pick<LangyTeamAccessService, "isTeamMember" | "findTeamMembers">;
 }>;
 
 /**
@@ -117,7 +124,6 @@ export class LangyPanelConversationService {
     });
   }
 
-  /** The open conversation's spine; empty while it is not visible or not projected yet. */
   /** The tab asking to run a published action; the conversation must be visible to it. */
   async claimUiAction(
     input: LangyPanelCall<typeof langyClaimUiActionInputSchema>,
@@ -209,6 +215,27 @@ export class LangyPanelConversationService {
     };
   }
 
+  /**
+   * Team only for a member where team Langy is released: a personal or aggregate project, a lite
+   * member and anyone off the team read as no team, so the browser never derives scope itself.
+   */
+  async getTeamAccess(
+    input: LangyPanelCall<typeof langyProjectInputSchema>,
+  ): Promise<LangyTeamAccessDto> {
+    await this.members.access.assertPanelAccess(input);
+    const { teamAccess } = this.members;
+    if (!teamAccess) return NO_TEAM;
+
+    const asked = { projectId: input.projectId, userId: input.caller.userId };
+    const isMember = await teamAccess.isTeamMember(asked).catch((error: unknown) => {
+      if (AggregateProjectIsReadOnlyError.is(error)) return false;
+      throw error;
+    });
+    if (!isMember) return NO_TEAM;
+
+    return { canTeam: true, members: await teamAccess.findTeamMembers(asked) };
+  }
+
   /** A shared conversation is visible but not the caller's to archive: `success: false`. */
   async archiveConversation(
     input: LangyPanelCall<typeof langyPanelConversationInputSchema>,
@@ -251,13 +278,17 @@ export class LangyPanelConversationService {
   createConversationTurn(
     input: LangyPanelCall<typeof langyPanelCreateConversationInputSchema>,
   ): Promise<{ conversationId: string; turnId: string }> {
-    return this.startTurn(input, Boolean(input.conversationId));
+    return this.startTurn({
+      input,
+      adoptConversationId: Boolean(input.conversationId),
+      visibility: input.visibility,
+    });
   }
 
   continueConversationTurn(
     input: LangyPanelCall<typeof langyContinueConversationInputSchema>,
   ): Promise<{ conversationId: string; turnId: string }> {
-    return this.startTurn(input, false);
+    return this.startTurn({ input, adoptConversationId: false });
   }
 
   /** Never throttled: a Stop must always land. Idempotent on a finished turn. */
@@ -386,12 +417,18 @@ export class LangyPanelConversationService {
     }
   }
 
-  private async startTurn(
+  /** `visibility` is asked for a new conversation only; the turn path decides what it gets. */
+  private async startTurn({
+    input,
+    adoptConversationId,
+    visibility,
+  }: {
     input:
       | LangyPanelCall<typeof langyContinueConversationInputSchema>
-      | LangyPanelCall<typeof langyPanelCreateConversationInputSchema>,
-    adoptConversationId: boolean,
-  ): Promise<{ conversationId: string; turnId: string }> {
+      | LangyPanelCall<typeof langyPanelCreateConversationInputSchema>;
+    adoptConversationId: boolean;
+    visibility?: LangyConversationVisibility;
+  }): Promise<{ conversationId: string; turnId: string }> {
     await this.members.access.assertPanelAccess(input);
     const budget = await this.members.rateLimits.check(
       `langy:rl:msg:${input.projectId}:${input.caller.userId}`,
@@ -417,6 +454,7 @@ export class LangyPanelConversationService {
       ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
       isRetry: input.trigger === "regenerate-message",
       turnContext: { pageContext: input.pageContext, skills: input.skills },
+      ...(visibility ? { visibility } : {}),
     });
   }
 
