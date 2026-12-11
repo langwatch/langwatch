@@ -167,6 +167,13 @@ Feature: The experiments list shows each experiment's result and opens it inline
     And the next row's runs are requested when one answers
 
   @integration
+  Scenario: An opened row waits in the same four slots, at the head of the line
+    Given four rows' runs are in flight and a fifth row is waiting
+    When I open the fifth row
+    Then no more than four runs calls are in flight
+    And the opened row is served as soon as one answers
+
+  @integration
   Scenario: A failed runs call leaves the row as the list drew it
     Given the runs of one experiment fail to load
     When I open the experiments list
@@ -249,6 +256,12 @@ Feature: The experiments list shows each experiment's result and opens it inline
   Scenario: A background refetch keeps the rows
     Given a loaded list that is fetched again in the background
     Then the rows, open panels included, stay and no placeholder rows replace them
+
+  @integration
+  Scenario: A failed background refetch keeps the rows
+    Given a Status filter is picked and the list loaded
+    When the next refresh of the list fails
+    Then the rows stay on screen
 
   @integration
   Scenario: An open panel waits for fresh runs before asking for items
@@ -349,3 +362,4 @@ Feature: The experiments list shows each experiment's result and opens it inline
   Scenario: Items count the cells over targets and repeats
     Given a run of 600 cells over 3 targets, once and repeated twice
     Then the first has 200 items and the second 100
+    And a run whose cells do not split evenly shows no item count

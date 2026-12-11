@@ -134,7 +134,11 @@ export function targetCountOfRun({ run }: { run: ExperimentRun | undefined }): n
 export function itemCountOfRun({ run }: { run: ExperimentRun | undefined }): number | undefined {
   const targets = targetCountOfRun({ run });
   if (!run?.total || !targets) return undefined;
-  return Math.round(run.total / (targets * Math.max(run.repeat ?? 1, 1)));
+  const cellsPerItem = targets * Math.max(run.repeat ?? 1, 1);
+  // Comparison or scoped cells break the even split; the count is then unknown, not guessed.
+  if (run.total % cellsPerItem !== 0) return undefined;
+  const items = run.total / cellsPerItem;
+  return items >= 1 ? items : undefined;
 }
 
 const RUNNING_WINDOW_MS = 5 * 60 * 1000;

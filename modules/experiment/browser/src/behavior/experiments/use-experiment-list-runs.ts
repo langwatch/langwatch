@@ -14,18 +14,20 @@ function useRunSlot({
   slots,
   id,
   wanted,
+  urgent,
   round,
 }: {
   slots: RunSlotQueue;
   id: string;
   wanted: boolean;
+  urgent: boolean;
   round: number;
 }): boolean {
   useEffect(() => {
     if (!wanted) return;
-    slots.request(id);
+    slots.request({ id, urgent });
     return () => slots.release(id);
-  }, [slots, id, wanted, round]);
+  }, [slots, id, wanted, urgent, round]);
   return useSyncExternalStore(
     slots.subscribe,
     () => slots.granted(id),
@@ -34,8 +36,8 @@ function useRunSlot({
 }
 
 /**
- * Every run of one list row, without items. A closed row waits for a slot, so few calls are in
- * flight; an open row (`urgent`) does not. Cached five minutes; a failure leaves the list's row.
+ * Every run of one list row, without items. Every row waits for a slot, so at most the
+ * limit are in flight; an open row (`urgent`) goes first. Cached five minutes; a failure leaves the list's row.
  * `requeue` sends a closed row back through the slots to fetch again.
  */
 export function useExperimentListRuns({
@@ -48,17 +50,17 @@ export function useExperimentListRuns({
   projectId: string;
   experimentId: string;
   enabled: boolean;
-  /** The row is open: its runs are wanted now. */
+  /** The row is open: it goes to the head of the line. */
   urgent: boolean;
   slots: RunSlotQueue;
 }) {
   const utils = experimentApi.useUtils();
   const [round, setRound] = useState(0);
-  const granted = useRunSlot({ slots, id: experimentId, wanted: enabled, round });
+  const granted = useRunSlot({ slots, id: experimentId, wanted: enabled, urgent, round });
   const query = experimentApi.experiments.getExperimentBatchEvaluationRuns.useQuery(
     { projectId, experimentId },
     {
-      enabled: enabled && (urgent || granted),
+      enabled: enabled && granted,
       refetchOnWindowFocus: false,
       staleTime: RUNS_CACHE_MS,
       gcTime: RUNS_CACHE_MS,
@@ -140,31 +142,26 @@ export function useWorkbenchDatasets({
 
 /**
  * Brings a row's cached runs up to what the list reports, once per change (its run count or its
- * newest run). An open row refetches at once; a closed one goes back through the slots.
+ * newest run). The row goes back through the slots, at the head of the line when it is open.
  */
 export function useRefetchWhenStale({
   active,
   stamp,
-  open,
-  refetch,
   requeue,
 }: {
   /** The row's cached runs no longer match the list. */
   active: boolean;
   /** Identifies what the list says now: acts once per distinct stamp. */
   stamp: string;
-  open: boolean;
-  refetch: () => unknown;
   requeue: () => unknown;
 }) {
   const handled = useRef<string | undefined>(undefined);
-  const latest = useRef({ open, refetch, requeue });
-  latest.current = { open, refetch, requeue };
+  const latest = useRef(requeue);
+  latest.current = requeue;
   useEffect(() => {
     if (!active || handled.current === stamp) return;
     handled.current = stamp;
-    const { open: isOpen, refetch: now, requeue: later } = latest.current;
-    void (isOpen ? now() : later());
+    void latest.current();
   }, [active, stamp]);
 }
 

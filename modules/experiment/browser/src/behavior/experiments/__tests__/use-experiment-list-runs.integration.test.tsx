@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  * @see modules/experiment/specs/experiment-list-page.feature
  */
+import * as react from "@tanstack/react-query";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
@@ -11,8 +12,7 @@ type Call = { id: string; settled: boolean; resolve: () => void; reject: () => v
 const server = vi.hoisted(() => ({ calls: [] as unknown[] }));
 const calls = () => server.calls as Call[];
 
-vi.mock("../../experiment-api.ts", async () => {
-  const react = await import("@tanstack/react-query");
+vi.mock("../../experiment-api.ts", () => {
   const keyOf = (experimentId: string) => ["runs", experimentId];
   return {
     experimentApi: {
@@ -69,9 +69,11 @@ const ids = (list: Call[]) => list.map((call) => call.id).toSorted();
 function Row({
   id,
   slots,
+  urgent = false,
   onRequeue,
 }: {
   id: string;
+  urgent?: boolean;
   slots: ReturnType<typeof createRunSlotQueue>;
   onRequeue?: (requeue: () => void) => void;
 }) {
@@ -79,7 +81,7 @@ function Row({
     projectId: "p",
     experimentId: id,
     enabled: true,
-    urgent: false,
+    urgent,
     slots,
   });
   onRequeue?.(runs.requeue);
@@ -133,6 +135,31 @@ describe("given a list whose rows call useExperimentListRuns", () => {
       }
       expect(answered).toBe(10);
       expect(new Set(calls().map((call) => call.id)).size).toBe(10);
+    });
+  });
+
+  describe("when a row is opened while four calls are in flight", () => {
+    /** @scenario An opened row waits in the same four slots, at the head of the line */
+    it("keeps at most four calls in flight and serves the opened row next", async () => {
+      const rowIds = ["e1", "e2", "e3", "e4", "e5", "e6"];
+      const { slots, wrap } = setup({ ids: rowIds });
+      function List() {
+        const [opened, setOpened] = useState(false);
+        return (
+          <>
+            <button onClick={() => setOpened(true)}>open</button>
+            {rowIds.map((id) => (
+              <Row key={id} id={id} slots={slots} urgent={opened && id === "e6"} />
+            ))}
+          </>
+        );
+      }
+      const view = render(wrap(<List />));
+      await flush();
+      await afterwards(() => view.getByText("open").click());
+      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+      await afterwards(() => inFlight()[0]!.resolve());
+      expect(ids(inFlight())).toEqual(["e2", "e3", "e4", "e6"]);
     });
   });
 

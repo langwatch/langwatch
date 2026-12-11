@@ -211,6 +211,9 @@ describe("given the targets a run recorded", () => {
     expect(itemCountOfRun({ run: runOf({ targets, total: 600, repeat: null }) })).toBe(200);
     expect(itemCountOfRun({ run: runOf({ targets, total: 600, repeat: 2 }) })).toBe(100);
     expect(itemCountOfRun({ run: runOf({ targets, total: 0 }) })).toBeUndefined();
+    // a scoped run (one cell of three targets) or cells that do not split evenly
+    expect(itemCountOfRun({ run: runOf({ targets, total: 1 }) })).toBeUndefined();
+    expect(itemCountOfRun({ run: runOf({ targets, total: 604 }) })).toBeUndefined();
     expect(itemCountOfRun({ run: undefined })).toBeUndefined();
   });
 

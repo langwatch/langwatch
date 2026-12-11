@@ -57,7 +57,8 @@ function experimentsPageState(
   experiments: ExperimentsListQuery,
 ): "loading" | "error" | "empty" | "list" {
   if (experiments.isLoading) return "loading";
-  if (experiments.isError) return "error";
+  // A failed background refetch keeps the rows it already has.
+  if (experiments.isError && !experiments.data) return "error";
   if (experiments.data?.experiments.length === 0) return "empty";
   return "list";
 }

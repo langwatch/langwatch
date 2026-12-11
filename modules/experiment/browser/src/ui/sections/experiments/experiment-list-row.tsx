@@ -155,8 +155,6 @@ export function ExperimentListRowSection({
   useRefetchWhenStale({
     active: hasRuns && !!fetchedRuns && !view.fresh,
     stamp: listStampOf(runsSummary),
-    open,
-    refetch: runsQuery.refetch,
     requeue: runsQuery.requeue,
   });
   const workbench = useWorkbenchDatasets({

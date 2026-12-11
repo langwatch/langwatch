@@ -292,11 +292,11 @@ describe("given the experiments list", () => {
     });
 
     /** @scenario An open panel refetches when the list has moved past its runs */
-    it("refetches an open panel whose cached runs the list has moved past", async () => {
+    it("requeues an open panel whose cached runs the list has moved past", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const view = renderWithDesignSystem(<ExperimentsPage />);
       await user.click(screen.getByTestId("experiment-row-e1"));
-      expect(runsRefetch).not.toHaveBeenCalled();
+      const before = runsInvalidate.mock.calls.length;
       server.list.data = {
         experiments: [
           listRow({
@@ -310,9 +310,9 @@ describe("given the experiments list", () => {
         totalHits: 1,
       };
       view.rerender(<ExperimentsPage />);
-      expect(runsRefetch).toHaveBeenCalledTimes(1);
+      expect(runsInvalidate).toHaveBeenCalledTimes(before + 1);
       view.rerender(<ExperimentsPage />);
-      expect(runsRefetch).toHaveBeenCalledTimes(1);
+      expect(runsInvalidate).toHaveBeenCalledTimes(before + 1);
     });
 
     /** @scenario The experiment's name leads to its page in the same tab */
@@ -924,6 +924,16 @@ describe("given the list refetches in the background", () => {
     const { container } = renderWithDesignSystem(<ExperimentsPage />);
     expect(screen.getByTestId("experiment-row-e1")).toBeTruthy();
     expect(container.querySelectorAll("[data-loading-row]").length).toBe(0);
+  });
+});
+
+describe("given a Status filter whose refresh fails after the list loaded", () => {
+  /** @scenario A failed background refetch keeps the rows */
+  it("keeps the rows and shows no error banner", () => {
+    server.list = { ...server.list, isError: true, isLoading: false };
+    renderWithDesignSystem(<ExperimentsPage />);
+    expect(screen.getByTestId("experiment-row-e1")).toBeTruthy();
+    expect(screen.queryByText(/couldn.t load experiments/i)).toBeNull();
   });
 });
 

@@ -3,7 +3,7 @@
  * only `limit` of those calls are in flight at once. A row gives its slot back when its call ends.
  */
 export type RunSlotQueue = {
-  request: (id: string) => void;
+  request: (args: { id: string; urgent?: boolean }) => void;
   release: (id: string) => void;
   granted: (id: string) => boolean;
   subscribe: (listener: () => void) => () => void;
@@ -20,9 +20,14 @@ export function createRunSlotQueue(limit: number): RunSlotQueue {
     while (active.size < limit && waiting.length > 0) active.add(waiting.shift()!);
   };
   return {
-    request: (id) => {
-      if (active.has(id) || waiting.includes(id)) return;
-      waiting.push(id);
+    request: ({ id, urgent = false }) => {
+      if (active.has(id)) return;
+      const queued = waiting.indexOf(id);
+      // An opened row moves to the head of the line; it never goes past the limit.
+      if (queued >= 0 && !(urgent && queued > 0)) return;
+      if (queued >= 0) waiting.splice(queued, 1);
+      if (urgent) waiting.unshift(id);
+      else waiting.push(id);
       promote();
       notify();
     },
