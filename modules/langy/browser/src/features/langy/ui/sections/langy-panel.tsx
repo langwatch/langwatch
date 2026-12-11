@@ -697,7 +697,7 @@ function LangyPanel({
                 onToggleDevDrawer={inspector.toggle}
               />
               {/* HISTORY IS A PLACE: the recents list takes the whole body, composer included. */}
-              {historyOpen ? (
+              {historyOpen && (
                 <RecentChatsView
                   conversations={list.items}
                   isLoading={list.isLoading}
@@ -709,14 +709,16 @@ function LangyPanel({
                   onBack={() => setHistoryOpen(false)}
                   compact={!floating}
                 />
-              ) : isClosed ? (
+              )}
+              {!historyOpen && isClosed && (
                 <LangyClosedTeamChat
                   floating={floating}
                   onStartPrivate={() =>
                     navigation.newChat({ visibility: LANGY_CONVERSATION_VISIBILITY.PRIVATE })
                   }
                 />
-              ) : (
+              )}
+              {!historyOpen && !isClosed && (
                 <>
                   <LangyConversationScroller
                     floating={floating}

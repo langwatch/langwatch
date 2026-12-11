@@ -7,10 +7,9 @@ import { api } from "../../../../behavior/langy-api.ts";
 import { useOrganizationTeamProject } from "../../../../behavior/use-organization-team-project.ts";
 
 /**
- * Whether the open conversation is a team one the reader is no longer on the team for (ADR-232,
- * decision 7). Its detail read decides once it answers, so access lost while the chat is open
- * shows on the next read; until then the list row already held decides, with no request at all.
- * Spec: specs/langy/team-conversation.feature (A team conversation shows as closed to someone who lost access)
+ * Lost team access closes a team chat (ADR-232): the detail read decides, the list row until then.
+ * Spec: specs/langy/team-conversation.feature
+ * (A team conversation shows as closed to someone who lost access)
  */
 export function useLangyConversationClosed({
   conversationId,

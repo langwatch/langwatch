@@ -1,8 +1,7 @@
 /**
- * A team conversation the reader is no longer on the team for opens closed: no messages, no
- * composer, the Team chip without faces, and a way on to a private conversation.
+ * Lost team access closes a team conversation: no messages, no composer, a way to private.
  * @vitest-environment jsdom
- * Spec: specs/langy/team-conversation.feature (Rule: Losing team membership closes team conversations)
+ * Spec: specs/langy/team-conversation.feature (Losing team membership closes team conversations)
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
@@ -84,7 +83,10 @@ const row = (
   lastActivityAtMs: 1_000,
 });
 
-/** What the list and the detail read answer, and every conversation the messages read was armed for. */
+/**
+ * What the list and the detail read answer, and every conversation the messages read was armed
+ * for.
+ */
 const fixture: {
   current: {
     conversations: ListRow[];

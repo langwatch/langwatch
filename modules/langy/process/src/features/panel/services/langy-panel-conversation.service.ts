@@ -29,7 +29,6 @@ import {
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import type { PresenceApi } from "@langwatch/presence-contract";
-import { AggregateProjectIsReadOnlyError } from "@langwatch/project-contract";
 import type { z } from "zod";
 
 import type { LangyRateLimitRepository } from "../../../repositories/langy-rate-limit.repository.ts";
@@ -45,12 +44,12 @@ import { LangyConversationUpdateStreamService } from "../../conversation/service
 import type { LangyDeleteConfirmationService } from "../../delete-confirmation/services/langy-delete-confirmation.service.ts";
 import type { LangyTurnsBoundsService } from "../../turn/services/langy-turns-bounds.service.ts";
 import type { LangyUiActionPageService } from "../../ui-action/services/langy-ui-action-page.service.ts";
+import { resolveLangyPanelTeamAccess } from "../rules/langy-panel-team-access-service.rules.ts";
 import { LangyPanelAccessService } from "./langy-panel-access.service.ts";
 
 const logger = createLogger("langwatch:langy:panel");
 
 const MESSAGES_PER_MINUTE = 30;
-const NO_TEAM: LangyTeamAccessDto = { canTeam: false, members: [] };
 const WARMS_PER_MINUTE = 60;
 
 type Frame = z.infer<typeof langyConversationUpdateFrameSchema>;
@@ -215,25 +214,12 @@ export class LangyPanelConversationService {
     };
   }
 
-  /**
-   * Team only for a member where team Langy is released: a personal or aggregate project, a lite
-   * member and anyone off the team read as no team, so the browser never derives scope itself.
-   */
+  /** Team access comes from resolveLangyPanelTeamAccess, which says who reads as no team. */
   async getTeamAccess(
     input: LangyPanelCall<typeof langyProjectInputSchema>,
   ): Promise<LangyTeamAccessDto> {
     await this.members.access.assertPanelAccess(input);
-    const { teamAccess } = this.members;
-    if (!teamAccess) return NO_TEAM;
-
-    const asked = { projectId: input.projectId, userId: input.caller.userId };
-    const isMember = await teamAccess.isTeamMember(asked).catch((error: unknown) => {
-      if (AggregateProjectIsReadOnlyError.is(error)) return false;
-      throw error;
-    });
-    if (!isMember) return NO_TEAM;
-
-    return { canTeam: true, members: await teamAccess.findTeamMembers(asked) };
+    return resolveLangyPanelTeamAccess({ teamAccess: this.members.teamAccess, input });
   }
 
   /** A shared conversation is visible but not the caller's to archive: `success: false`. */

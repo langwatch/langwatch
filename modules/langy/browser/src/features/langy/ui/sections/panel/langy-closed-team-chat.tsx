@@ -5,9 +5,9 @@ import { Lock } from "lucide-react";
 import { panelGutter } from "./langy-panel-chrome.ts";
 
 /**
- * The body of a team conversation the reader is no longer on the team for (ADR-232, decision 7):
- * none of its messages and no composer, only the way on to a private conversation.
- * Spec: specs/langy/team-conversation.feature (A team conversation shows as closed to someone who lost access)
+ * Body of a team chat the reader lost access to (ADR-232, decision 7): no messages, no composer.
+ * Spec: specs/langy/team-conversation.feature
+ * (A team conversation shows as closed to someone who lost access)
  */
 export function LangyClosedTeamChat({
   floating,
