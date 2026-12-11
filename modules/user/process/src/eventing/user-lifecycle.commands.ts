@@ -221,7 +221,7 @@ export class RecordUserErasedCommand implements CommandHandler<
   static getSpanAttributes = spanAttributes;
 }
 
-/** Records that an account's address was confirmed; once per user, however redelivered. */
+/** Records that an account's address is held confirmed; one per user key, however redelivered. */
 export class RecordUserEmailVerifiedCommand implements CommandHandler<
   Command<RecordUserLifecycleCommandData>,
   UserEmailVerifiedEvent

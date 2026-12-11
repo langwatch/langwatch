@@ -1088,7 +1088,6 @@ describe("given a person signing in through a connection for the first time", ()
       signsInThroughConnection({ users, userId: person.id });
       // Better Auth's link step confirmed the row when the provider asserted the address.
       users.signInMethods.confirmAddressAsIdentity({ userId: person.id });
-      const markEmailConfirmed = vi.spyOn(users.users, "markEmailConfirmed");
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
 
       await parts.service.admit({
@@ -1100,14 +1099,36 @@ describe("given a person signing in through a connection for the first time", ()
       });
 
       expect({
-        asked: markEmailConfirmed.mock.calls,
         admitted: parts.createMembership.mock.calls.length,
         facts: await users.signInMethods.emailVerifiedFactKeys({ userId: person.id }),
-      }).toEqual({
-        asked: [[{ userId: person.id, email: person.email }]],
-        admitted: 1,
-        facts: [`${person.id}:email_verified`],
+      }).toEqual({ admitted: 1, facts: [`${person.id}:email_verified`] });
+    });
+
+    /** @scenario "An SSO arrival at a confirmed account is admitted when its email verified restate fails" */
+    it("admits the arrival and keeps the address confirmed when the fact cannot be appended", async () => {
+      const users = usersOverMemory();
+      const person = {
+        ...USER,
+        id: (await users.users.create({ name: USER.name, email: USER.email })).id,
+      };
+      signsInThroughConnection({ users, userId: person.id });
+      users.signInMethods.confirmAddressAsIdentity({ userId: person.id });
+      users.refuseFactAppends();
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({
+        user: person,
+        assertedEmail: person.email,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
       });
+
+      expect({
+        admitted: parts.createMembership.mock.calls.length,
+        confirmed: (await users.users.findById({ id: person.id }))?.emailVerified,
+        facts: await users.signInMethods.emailVerifiedFactKeys({ userId: person.id }),
+      }).toEqual({ admitted: 1, confirmed: true, facts: [] });
     });
 
     /** @scenario "An SSO arrival whose adoption fails admits nobody" */

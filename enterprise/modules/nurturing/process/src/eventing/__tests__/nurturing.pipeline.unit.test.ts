@@ -550,7 +550,7 @@ describe("nurturing's userEmailVerified peer subscriber", () => {
   }
 
   describe("when user records a confirmed address, delivered twice", () => {
-    /** @scenario A confirmed address tells Customer.io email_verified once */
+    /** @scenario A redelivered email verified fact tells Customer.io email_verified once */
     it("tells Customer.io email_verified true once and PostHog nothing", async () => {
       const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(people.users);
 

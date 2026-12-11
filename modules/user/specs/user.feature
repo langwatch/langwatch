@@ -235,14 +235,25 @@ Feature: Canonical user lifecycle
     Then no "lw.user.email_verified" intent is committed
 
   # Identity's projection often flips the row first, so the fact cannot wait for user's own flip.
+  # The key dedupes only within the outbox retention: a later proof restates it, and Customer.io
+  # may hear email_verified true again; accounts confirmed before the fact existed gain a value.
   @integration
   @unit
-  Scenario: Confirming an address by a proof records user's email verified fact once
+  Scenario: Confirming an address by a proof records user's email verified fact
     Given an account holding the address
     When a password-reset adoption, a federated adoption or an SSO arrival confirms it (markEmailConfirmed)
     Then exactly one "lw.user.email_verified" intent is committed to user's fact outbox
     And it is committed whether user confirmed the address or identity's projection confirmed it first
-    And a repeat confirmation commits no second one, and an address the account does not hold commits none
+    And a repeat within the outbox retention commits no second one, and an address the account does not hold commits none
+
+  # Restating the fact for an address already confirmed is best-effort: a proof never fails on it.
+  @integration
+  @unit
+  Scenario: A restate whose email verified fact cannot be appended still answers already confirmed
+    Given an account whose address is already confirmed
+    When a proof confirms it again and appending the email verified fact fails
+    Then the confirmation answers already_confirmed
+    And the address stays confirmed and no intent is committed
 
   @integration
   Scenario: A confirmation whose email verified fact cannot be appended changes nothing

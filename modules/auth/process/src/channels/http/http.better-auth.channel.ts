@@ -1152,7 +1152,7 @@ async function adoptBySsoProof({
     vouchingLinkWritten: false,
   });
   if (adoption.outcome === "already_confirmed") {
-    // Better Auth may confirm the row before user does; user still records the verified fact once.
+    // Better Auth may confirm the row before user does; user restates the fact, best-effort.
     await users.markEmailConfirmed({ userId, email });
     return;
   }
@@ -1415,7 +1415,7 @@ async function adoptByReset({
   await sessions.revokeAllBrowserSessions({ userId: user.id });
   const adoption = await users.adoptByPasswordReset({ userId: user.id, email: user.email });
   if (adoption.outcome === "already_confirmed") {
-    // A row confirmed before user was asked still owes user's verified fact, recorded once.
+    // A row confirmed before user was asked: user restates its verified fact, best-effort.
     await users.markEmailConfirmed({ userId: user.id, email: user.email });
     return;
   }

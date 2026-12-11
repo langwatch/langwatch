@@ -506,7 +506,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
   });
 
   describe("when a proof confirms an address through markEmailConfirmed", () => {
-    /** @scenario "Confirming an address by a proof records user's email verified fact once" */
+    /** @scenario "Confirming an address by a proof records user's email verified fact" */
     it("commits one email verified intent, and none again, for a wrong address or a repeat", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });
       const userId = await seedAccount({
@@ -536,7 +536,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
   });
 
   describe("when identity's projection confirmed the address before markEmailConfirmed runs", () => {
-    /** @scenario "Confirming an address by a proof records user's email verified fact once" */
+    /** @scenario "Confirming an address by a proof records user's email verified fact" */
     it("answers already_confirmed and commits one email verified intent, and none again", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });
       const userId = await seedAccount({
@@ -583,6 +583,23 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
         emailVerified: false,
         signupConfirmationPending: true,
       });
+      await expect(emailVerifiedIntents(userId)).resolves.toEqual([]);
+    });
+
+    /** @scenario "A restate whose email verified fact cannot be appended still answers already confirmed" */
+    it("answers already_confirmed for a confirmed address, which stays confirmed", async () => {
+      const users = PrismaUserRepository.create({ prisma: refusingFactAppends() });
+      const userId = await seedAccount({
+        label: "restate-fails",
+        emailVerified: true,
+        signedIn: false,
+      });
+
+      await expect(
+        users.markEmailConfirmed({ id: userId, email: `restate-fails@${RUN}.test` }),
+      ).resolves.toBe("already_confirmed");
+
+      await expect(standing(userId)).resolves.toMatchObject({ emailVerified: true });
       await expect(emailVerifiedIntents(userId)).resolves.toEqual([]);
     });
   });

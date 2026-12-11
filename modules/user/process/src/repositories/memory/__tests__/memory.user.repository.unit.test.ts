@@ -59,7 +59,7 @@ describe("MemoryUserRepository", () => {
       });
     });
 
-    /** @scenario "Confirming an address by a proof records user's email verified fact once" */
+    /** @scenario "Confirming an address by a proof records user's email verified fact" */
     it("commits one email verified intent, and none for a wrong address or a repeat", async () => {
       const processStore = InMemoryProcessStore.createForTesting();
       const database = MemoryUserDatabase.create({ processStore });
@@ -86,7 +86,7 @@ describe("MemoryUserRepository", () => {
       ]);
     });
 
-    /** @scenario "Confirming an address by a proof records user's email verified fact once" */
+    /** @scenario "Confirming an address by a proof records user's email verified fact" */
     it("commits one email verified intent when identity's projection confirmed the address first", async () => {
       const processStore = InMemoryProcessStore.createForTesting();
       const database = MemoryUserDatabase.create({ processStore });
@@ -110,6 +110,23 @@ describe("MemoryUserRepository", () => {
         "already_confirmed",
       );
       expect(await emailVerifiedFacts({ processStore, id })).toEqual(once);
+    });
+
+    /** @scenario "A restate whose email verified fact cannot be appended still answers already confirmed" */
+    it("answers already_confirmed when the restate cannot be appended, the address still confirmed", async () => {
+      const { users, signInMethods, refuseFactAppends } = usersOverMemory();
+      const { id } = await users.create({ name: "Ada", email: "ada@example.com" });
+      signInMethods.confirmAddressAsIdentity({ userId: id });
+      refuseFactAppends();
+
+      await expect(
+        users.markEmailConfirmed({ userId: id, email: "ada@example.com" }),
+      ).resolves.toBe("already_confirmed");
+
+      expect({
+        confirmed: (await users.findById({ id }))?.emailVerified,
+        facts: await signInMethods.emailVerifiedFactKeys({ userId: id }),
+      }).toEqual({ confirmed: true, facts: [] });
     });
 
     /** @scenario "Confirming an address by any proof ends the sign-up's wait for its mailed link" */

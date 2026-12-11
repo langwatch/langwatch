@@ -1,4 +1,5 @@
 import type { LedgerActor } from "@langwatch/authorization";
+import { createLogger } from "@langwatch/observability";
 import {
   isUniqueConstraintError,
   PrismaRepository,
@@ -59,6 +60,8 @@ import type {
   FederatedProof,
 } from "../user.repository.ts";
 import { PrismaUserLifecycleOutboxStore } from "./prisma.user-lifecycle-outbox.store.ts";
+
+const logger = createLogger("langwatch:user:prisma-repository");
 
 /** Text a LIKE pattern matches literally: `\`, `%` and `_` escaped with `\`. */
 function likeLiteral(text: string): string {
@@ -643,8 +646,8 @@ export class PrismaUserRepository
 
   /**
    * Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7).
-   * The email verified fact commits whenever the address is held confirmed, even when identity
-   * flipped it first; its per-user key keeps it to one fact.
+   * The flip and its email verified fact commit together. An address already confirmed restates
+   * the fact best-effort in its own transaction: a failed append is logged, never thrown.
    */
   async markEmailConfirmed({
     id,
@@ -655,27 +658,33 @@ export class PrismaUserRepository
   }): Promise<EmailConfirmationOutcome> {
     const held = { id, email: { equals: email, mode: "insensitive" as const } };
     const occurredAt = nowInstant().epochMilliseconds;
-    return this.transaction<EmailConfirmationOutcome>(async (transaction) => {
+    const intents = [emailVerifiedIntent({ userId: id, occurredAt })];
+    const outcome = await this.transaction<EmailConfirmationOutcome>(async (transaction) => {
       const { count } = await transaction.user.updateMany({
         where: { ...held, emailVerified: false },
         data: { emailVerified: true, signupConfirmationPending: false },
       });
-      if (count === 0) {
-        const row = await transaction.user.findFirst({
-          where: held,
-          select: { emailVerified: true },
-        });
-        if (!row?.emailVerified) return "not_held";
+      if (count === 1) {
+        await this.#facts.append({ userId: id, transaction, now: occurredAt, intents });
+        return "confirmed";
       }
-      await this.#facts.append({
-        userId: id,
-        transaction,
-        now: occurredAt,
-        intents: [emailVerifiedIntent({ userId: id, occurredAt })],
+      const row = await transaction.user.findFirst({
+        where: held,
+        select: { emailVerified: true },
       });
 
-      return count === 1 ? "confirmed" : "already_confirmed";
+      return row?.emailVerified ? "already_confirmed" : "not_held";
     });
+    if (outcome !== "already_confirmed") return outcome;
+    try {
+      await this.transaction(async (transaction) => {
+        await this.#facts.append({ userId: id, transaction, now: occurredAt, intents });
+      });
+    } catch (err) {
+      logger.warn({ err, userId: id }, "email verified restate not recorded");
+    }
+
+    return outcome;
   }
 
   /** Serializable, as adoption is: a method added while this runs is seen here or retried. */

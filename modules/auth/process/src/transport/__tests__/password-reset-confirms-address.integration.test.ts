@@ -42,8 +42,11 @@ async function holder({
   identityFailures = 0,
   complete = true,
   identityConfirmsFirst = false,
+  factAppendsRefused = false,
 }: {
   addressConfirmed?: boolean;
+  /** User's fact outbox refuses every append made once the account is seeded. */
+  factAppendsRefused?: boolean;
   /** Identity's projection marks the address confirmed on the row as it verifies the proof. */
   identityConfirmsFirst?: boolean;
   fault?: Fault;
@@ -66,6 +69,7 @@ async function holder({
   });
   userModule.signInMethods.addPasskey({ userId });
   const github = userModule.signInMethods.linkProvider({ userId, provider: "github" });
+  if (factAppendsRefused) userModule.refuseFactAppends();
 
   const memory = MemoryAuthDatabase.create();
   memory.db.User.push({
@@ -447,6 +451,21 @@ describe("an account whose address is already confirmed", () => {
         status: (reset as Response).status,
         facts: await account.emailVerifiedFactKeys(),
       }).toEqual({ status: 200, facts: [`${account.userId}:email_verified`] });
+    });
+  });
+
+  describe("when the person completes a reset and user cannot append the email verified fact", () => {
+    /** @scenario "A password reset of a confirmed account succeeds when its email verified restate fails" */
+    it("succeeds with the address still confirmed and no fact recorded", async () => {
+      const account = await holder({ addressConfirmed: true, factAppendsRefused: true });
+
+      const reset = await account.completeReset();
+
+      expect({
+        status: (reset as Response).status,
+        confirmed: (await account.standing()).confirmed,
+        facts: await account.emailVerifiedFactKeys(),
+      }).toEqual({ status: 200, confirmed: true, facts: [] });
     });
   });
 });

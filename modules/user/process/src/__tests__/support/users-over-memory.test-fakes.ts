@@ -66,7 +66,12 @@ export type SeededSignInMethods = {
   emailVerifiedFactKeys: (input: { userId: string }) => Promise<string[]>;
 };
 
-export type UsersOverMemory = { users: UserApi; signInMethods: SeededSignInMethods };
+export type UsersOverMemory = {
+  users: UserApi;
+  signInMethods: SeededSignInMethods;
+  /** From now on every append to user's fact outbox is refused, as a failed outbox write. */
+  refuseFactAppends: () => void;
+};
 
 /**
  * `UserApi` as the user module answers it, over empty memory repositories. Given auth's Better Auth
@@ -74,7 +79,18 @@ export type UsersOverMemory = { users: UserApi; signInMethods: SeededSignInMetho
  */
 export function usersOverMemory({ tables }: { tables?: BetterAuthTables } = {}): UsersOverMemory {
   const processStore = InMemoryProcessStore.createForTesting();
-  const own = MemoryUserDatabase.create({ processStore });
+  let refusing = false;
+  const appendIntents = processStore.appendIntents.bind(processStore);
+  const outbox = new Proxy(processStore, {
+    get: (target, property, receiver) =>
+      property === "appendIntents"
+        ? (input: Parameters<InMemoryProcessStore["appendIntents"]>[0]) =>
+            refusing
+              ? Promise.reject(new Error("the outbox refused the append"))
+              : appendIntents(input)
+        : Reflect.get(target, property, receiver),
+  });
+  const own = MemoryUserDatabase.create({ processStore: outbox });
   const database = tables ? userDatabaseOverTables({ database: own, tables }) : own;
   const users = UserModule.createForTesting({
     repositories: memoryUserRepositoriesOver({ database }),
@@ -88,7 +104,13 @@ export function usersOverMemory({ tables }: { tables?: BetterAuthTables } = {}):
     },
   });
   users.connectLifecycle(acceptingLifecycle);
-  return { users, signInMethods: signInMethodsOver({ database, processStore }) };
+  return {
+    users,
+    signInMethods: signInMethodsOver({ database, processStore }),
+    refuseFactAppends: () => {
+      refusing = true;
+    },
+  };
 }
 
 /** Better Auth's own writes beside user's rows, on the same memory database user reads. */

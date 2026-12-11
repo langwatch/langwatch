@@ -60,6 +60,15 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then the reset succeeds
       And user's fact outbox holds exactly one email verified fact for the account
 
+    # The password is already replaced; restating a trait must not turn that into an error.
+    @integration
+    Scenario: A password reset of a confirmed account succeeds when its email verified restate fails
+      Given an account whose address is confirmed
+      And user's fact outbox refuses the email verified fact
+      When the person completes a password reset from the link mailed to that address
+      Then the reset succeeds
+      And the account's address stays confirmed
+
     # EC-22. The password is already replaced when the adoption runs, so a failure cannot be undone:
     # the reset answers an error, nothing is confirmed, and the person asks for a new link.
     @integration
@@ -107,6 +116,14 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       When the person arrives through the connection
       Then the arrival is admitted
       And user's fact outbox holds exactly one email verified fact for the account
+
+    @unit
+    Scenario: An SSO arrival at a confirmed account is admitted when its email verified restate fails
+      Given an account on a domain the connection's organization has verified, its address confirmed
+      And user's fact outbox refuses the email verified fact
+      When the person arrives through the connection
+      Then the arrival is admitted
+      And the account's address stays confirmed
 
     @unit
     Scenario: An SSO link to an account already confirmed records the email verified fact

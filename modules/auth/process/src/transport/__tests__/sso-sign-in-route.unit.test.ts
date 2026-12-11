@@ -194,7 +194,6 @@ describe("given identity decides whether an assertion may become a session", () 
   it("links an account confirmed before the adoption and records exactly one email verified fact", async () => {
     const account = await preRegisteredAccount({ email: "person@acme.test" });
     account.signInMethods.confirmAddressAsIdentity({ userId: account.userId });
-    const markEmailConfirmed = vi.spyOn(account.users, "markEmailConfirmed");
 
     await expect(
       resolveSsoUser({
@@ -206,13 +205,9 @@ describe("given identity decides whether an assertion may become a session", () 
       }),
     ).resolves.toEqual({ action: "link", userId: account.userId, profile: "preserve" });
 
-    expect({
-      asked: markEmailConfirmed.mock.calls,
-      facts: await account.signInMethods.emailVerifiedFactKeys({ userId: account.userId }),
-    }).toEqual({
-      asked: [[{ userId: account.userId, email: "person@acme.test" }]],
-      facts: [`${account.userId}:email_verified`],
-    });
+    expect(await account.signInMethods.emailVerifiedFactKeys({ userId: account.userId })).toEqual([
+      `${account.userId}:email_verified`,
+    ]);
   });
 
   it("refuses the sign-in and confirms nothing when ending the sessions fails", async () => {

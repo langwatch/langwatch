@@ -300,7 +300,7 @@ export function userCreatedSignal({
   };
 }
 
-/** A confirmed address, from user's email verified fact. Keyed by the person alone: once each. */
+/** A confirmed address, from user's email verified fact. Keyed by the person alone. */
 export function emailVerifiedSignal({
   data,
 }: {

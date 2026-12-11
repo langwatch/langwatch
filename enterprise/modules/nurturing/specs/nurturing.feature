@@ -298,10 +298,11 @@ Feature: Nurturing sends the signals its owners record
     When the fact is delivered
     Then Customer.io's identify carries email_verified true or false, read fresh from UserApi
 
+  # User may restate the fact after its retention; Customer.io is then told true again.
   @unit
-  Scenario: A confirmed address tells Customer.io email_verified once
-    Given user records "lw.user.email_verified" when an unconfirmed account's address is confirmed
-    When the fact is delivered, once or many times
+  Scenario: A redelivered email verified fact tells Customer.io email_verified once
+    Given user records "lw.user.email_verified" when a person's address is held confirmed
+    When the fact is delivered, once or many times within the delivered window
     Then Customer.io is told email_verified true for the person once
     And nothing is sent to PostHog
 

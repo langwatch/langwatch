@@ -1,5 +1,6 @@
 import type { LedgerActor } from "@langwatch/authorization";
 import { generate } from "@langwatch/ksuid";
+import { createLogger } from "@langwatch/observability";
 import { inboxOf } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 import {
@@ -51,6 +52,8 @@ import type {
   FederatedProof,
 } from "../user.repository.ts";
 import { type MemoryUserDatabase, type MemoryUserRow } from "./memory.user.database.ts";
+
+const logger = createLogger("langwatch:user:memory-repository");
 
 /** better-auth's own provider name for an email-and-password sign-in method. */
 const CREDENTIAL_PROVIDER = "credential";
@@ -385,16 +388,17 @@ export class MemoryUserRepository implements UserRepository {
     if (row.emailVerified) return "already_confirmed";
     if (row.lastLoginAt) return "signed_in";
 
+    const occurredAt = nowInstant().epochMilliseconds;
+    // The fact goes first: a refused append leaves the account as a rolled-back transaction would.
+    await this.#database.appendFacts({
+      userId: input.id,
+      intents: [emailVerifiedIntent({ userId: input.id, occurredAt })],
+    });
     for (const account of this.#database.accountsOf(input.id)) {
       this.#database.deleteAccount(account.id);
     }
     this.#database.deletePasskeysOf(input.id);
     this.#database.writeUser({ ...row, emailVerified: true, signupConfirmationPending: false });
-    const occurredAt = nowInstant().epochMilliseconds;
-    await this.#database.appendFacts({
-      userId: input.id,
-      intents: [emailVerifiedIntent({ userId: input.id, occurredAt })],
-    });
 
     return "adopted";
   }
@@ -410,12 +414,18 @@ export class MemoryUserRepository implements UserRepository {
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
     const confirmedAt = nowInstant();
     const occurredAt = confirmedAt.epochMilliseconds;
+    const fact = { userId: id, intents: [emailVerifiedIntent({ userId: id, occurredAt })] };
+    if (row.emailVerified) {
+      try {
+        await this.#database.appendFacts(fact);
+      } catch (err) {
+        logger.warn({ err, userId: id }, "email verified restate not recorded");
+      }
+
+      return "already_confirmed";
+    }
     // The fact goes first, so a refused append leaves the row as a rolled-back transaction would.
-    await this.#database.appendFacts({
-      userId: id,
-      intents: [emailVerifiedIntent({ userId: id, occurredAt })],
-    });
-    if (row.emailVerified) return "already_confirmed";
+    await this.#database.appendFacts(fact);
     this.#database.writeUser({
       ...row,
       emailVerified: true,

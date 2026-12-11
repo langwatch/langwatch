@@ -12,8 +12,9 @@ export const USER_REGISTERED_EVENT_TYPE = "lw.user.registered" as const;
 /** Every account, however it was minted: a sign-up, a directory or SCIM mint, a seed. */
 export const USER_CREATED_EVENT_TYPE = "lw.user.created" as const;
 /**
- * An account's address confirmed; recorded once per user, when an adoption or a proof first
- * finds the address it holds confirmed, whether user or identity's projection flipped it.
+ * An account's address held confirmed: recorded when it is confirmed, restated best-effort when a
+ * later proof finds it already confirmed. At most one per user within the outbox retention, so
+ * a peer may see it again later; the restate also covers accounts confirmed before it existed.
  */
 export const USER_EMAIL_VERIFIED_EVENT_TYPE = "lw.user.email_verified" as const;
 /** An account erased on request; the row and its sign-in methods are gone. */

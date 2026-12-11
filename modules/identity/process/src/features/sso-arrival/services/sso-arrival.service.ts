@@ -279,7 +279,7 @@ export class SsoArrivalService {
       }
       const adoption = await this.deps.addresses.adoptByFederatedSignIn(proof);
       if (adoption.outcome === "already_confirmed") {
-        // Better Auth may confirm the row as it links; user still records the verified fact once.
+        // Better Auth may confirm the row as it links; user restates the fact, best-effort.
         await this.deps.addresses.markEmailConfirmed({ userId: user.id, email: user.email });
         return true;
       }
