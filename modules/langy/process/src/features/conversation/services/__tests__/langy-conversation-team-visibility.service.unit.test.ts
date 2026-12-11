@@ -264,6 +264,7 @@ describe("given a team conversation in the project", () => {
 
   describe("when a member who is not on the team asks for it by id", () => {
     /** @scenario "A member who is not on the team cannot read a team conversation" */
+    /** @scenario "Someone off the team who never took part in a team conversation sees none" */
     it("answers exactly as for a conversation that does not exist", async () => {
       const { conversations, messages } = await setup();
 
@@ -339,6 +340,7 @@ describe("given a team conversation in the project", () => {
       expect(dispatch).not.toHaveBeenCalled();
     });
 
+    /** @scenario "A team member who did not start a team conversation cannot post in it yet" */
     it("still refuses a team member who did not start it, until teammates can post", async () => {
       const { conversations } = await setup();
 
@@ -418,6 +420,7 @@ describe("given a team conversation in the project", () => {
 
   describe("when its starter is no longer a team member", () => {
     /** @scenario "A closed team conversation is read without its messages" */
+    /** @scenario "A team conversation shows as closed to someone who lost access" */
     it("lists it as closed with its title only and refuses its messages", async () => {
       const { conversations, messages, team } = await setup();
       team.delete(STARTER);

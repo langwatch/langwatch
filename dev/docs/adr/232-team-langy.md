@@ -54,7 +54,8 @@ Each decision carries one label, or none:
    governance project, or a personal project (`team.isPersonal`, which holds coding agents). An
    aggregate project is read-only (`isAggregateProjectKind`) and gets no team Langy.
 3. **A conversation is team or private.** A team conversation belongs to its scope: every team
-   member reads it, writes in it and sees replies live. A private conversation is its owner's
+   member reads it, writes in it (for now only the starter writes; d9, Assumed interim) and
+   sees replies live. A private conversation is its owner's
    alone, and works as today except for what its turns may reach (decision 13). A personal
    project has private conversations only.
    - **Proposed: a team conversation is never shared.** A request to

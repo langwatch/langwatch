@@ -588,17 +588,28 @@ describe("given team is on offer in the project", () => {
   });
 
   /** @scenario "A question asked from a page starts a team conversation where team is on offer" */
-  it("sends the page question as a new chat whose first send asks for a team conversation", async () => {
+  it("creates the page question's conversation as a team conversation", async () => {
+    // The engine hands the question to the panel's real transport, as it does on a send.
+    chatSend.sendMessage.mockImplementation(async (message: { parts: unknown[] }) => {
+      await transportRef.current!.sendMessages({
+        trigger: "submit-message",
+        chatId: "chat-1",
+        messageId: undefined,
+        abortSignal: undefined,
+        messages: [{ id: "message-1", role: "user", parts: message.parts as never }],
+      });
+    });
     renderPanel({ host: new TeamMemberHost() });
     await openingSettled();
 
     act(() => useLangyStore.getState().askLangy("why did this trace fail?", "trace-page"));
 
-    await waitFor(() => expect(chatSend.sendMessage).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(mutation).toHaveBeenCalledWith("langy.createConversation", expect.anything()),
+    );
+    expect(createInput()).toMatchObject({ visibility: "team" });
     expect(chatSend.sendMessage.mock.calls[0]?.[0]).toMatchObject({
       parts: [{ text: "why did this trace fail?" }],
     });
-    await sendFirstMessage();
-    expect(createInput()).toMatchObject({ visibility: "team" });
   });
 });

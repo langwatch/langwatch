@@ -88,6 +88,7 @@ Feature: Team and private Langy conversations
       When they open Langy in the project in a new browser session
       Then the panel shows the project's most recent team conversation
 
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
     @unit @integration @pending-signoff
     Scenario: A reload in the same browser session keeps the chosen conversation
       Given a team member picked a conversation in this browser session
@@ -128,6 +129,14 @@ Feature: Team and private Langy conversations
       Then it is sent at once in a plain new chat with no Team marker
       And a later answer that team is on offer does not swap that chat away
 
+    # ADR-232 d9, Assumed interim (langwatch/tasks#1420)
+    @unit @pending-signoff
+    Scenario: A team member who did not start a team conversation cannot post in it yet
+      Given a team conversation a teammate started
+      When a team member who did not start it sends a message in it
+      Then the message is refused as not owned
+      And no turn starts
+
     # Only its starter posts until phase 4 (ADR-232 d9, Assumed interim).
     # Tracked as langwatch/tasks#1420.
     @integration @pending-signoff
@@ -154,6 +163,7 @@ Feature: Team and private Langy conversations
       Then the composer is there at once
       And no team check is made for that conversation
 
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
     @integration @pending-signoff
     Scenario: Before the server answers, Langy draws no Team chrome and opens nothing
       Given the server has not answered whether team is on offer
@@ -185,7 +195,7 @@ Feature: Team and private Langy conversations
     @integration @pending-signoff
     Scenario: A question asked from a page starts a team conversation where team is on offer
       Given team is on offer in the project
-      When a team member asks Langy a question from a page, or from the command bar
+      When a team member asks Langy a question from a page
       Then it starts a team conversation, the way a new chat does
 
     @integration
@@ -246,12 +256,27 @@ Feature: Team and private Langy conversations
 
   Rule: Recent chats has a Team group and a Private group
 
-    @integration @pending-signoff
+    @integration
     Scenario: Recent chats lists team and private conversations apart
       Given a team member has team conversations and private conversations
       When they open Recent chats
       Then team conversations are listed under Team and private ones under Private
       And each group keeps the date headings
+
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
+    @integration @pending-signoff
+    Scenario: Empty groups in Recent chats are hidden
+      Given a team member whose conversations are all team ones, or whose search matches one group only
+      When they open Recent chats
+      Then a group with no conversation shows no heading
+
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
+    @integration @pending-signoff
+    Scenario: Closed rows in Recent chats have no rename or delete
+      Given a former team member with a closed team conversation in Recent chats
+      When they look at its row
+      Then the row is marked closed and can be opened
+      And it offers no rename or delete
 
     # Deferred: a scheduled run starts a private conversation today
     # (langy-conversation-scope.rules.ts); tracked in langwatch/tasks#1415.
@@ -441,6 +466,7 @@ Feature: Team and private Langy conversations
       Then neither its messages nor the composer show yet
 
     # Today "wrote in" means "started" (ADR-232 d9, Assumed interim).
+    # Under a Team group: ADR-232 d10 default (langwatch/tasks#1422).
     @integration @pending-signoff
     Scenario: Recent chats shows closed team conversations and keeps private ones
       Given a former team member who wrote in some team conversations
@@ -491,6 +517,7 @@ Feature: Team and private Langy conversations
       When a read-only turn such as a CI follow-up runs in that conversation
       Then the turn runs on a worker started with the read-only key
 
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
     @unit @pending-signoff
     Scenario: A read-only team turn keeps the read-only key
       When a read-only turn runs in a team conversation
@@ -744,6 +771,7 @@ Feature: Team and private Langy conversations
       When they open Recent chats
       Then the conversations keep their date headings with no Team or Private group
 
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
     @integration @pending-signoff
     Scenario: No team chrome shows while Langy checks whether team is on offer
       Given a person opens Langy in their personal project

@@ -624,8 +624,24 @@ describe("given a team member opens Langy in a project", () => {
       await waitFor(() => expect(openChat()).toBe("team-latest"));
     });
 
+    /** @scenario A failed team access read leaves the opening to the next try */
+    it("keeps a listed private chat the member picked open when team access answers later", async () => {
+      fixture.update({ conversations: [row("private-picked", "private", 1_000)] });
+      renderPanel();
+      await screen.findByRole("button", { name: "New chat" });
+      act(() => useLangyStore.getState().selectConversation("private-picked"));
+      expect(openChat()).toBe("private-picked");
+
+      act(() => fixture.update({ teamAccess: teamAnswer("team-latest") }));
+      await act(async () => {});
+
+      expect(openChat()).toBe("private-picked");
+      expect(teamMarker()).toBeNull();
+    });
+
     // This half proves the panel sends at once and swaps nothing; the transport's private
     // visibility is bound in langy-panel-private-only.
+    /** @scenario A failed team access read leaves the opening to the next try */
     /** @scenario "A first message sent after a failed team access read starts a plain private chat" */
     it("sends a first message at once as a plain new chat, and a later answer never swaps it away", async () => {
       // The mocked engine never reaches the transport, so it names the chat as the server does:

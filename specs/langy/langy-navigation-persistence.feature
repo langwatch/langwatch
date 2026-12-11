@@ -30,7 +30,8 @@ Feature: Langy persists across in-project navigation
   # A reload should put me back where I was, not merely leave the panel open on
   # an empty thread. What persists is the panel's own state and WHICH
   # conversation was open — never the working state around it.
-  @unit
+  # Assumed in ADR-232, decision 10 (langwatch/tasks#1422): a reload keeps the chat.
+  @unit @pending-signoff
   Scenario: A full page reload restores the panel exactly as I left it
     Given the Langy panel is open in the floating layout on a conversation
     When I reload the window in the same browser session, on the same day
@@ -67,7 +68,8 @@ Feature: Langy persists across in-project navigation
     And it does not report that conversation's failure
     And it does not say Langy is working
 
-  @unit
+  # Assumed in ADR-232, decision 10 (langwatch/tasks#1422): a reload keeps the chat.
+  @unit @pending-signoff
   Scenario: Starting a new chat is what I come back to
     Given I had a conversation open and then started a new chat
     When I reload the window in the same browser session, on the same day

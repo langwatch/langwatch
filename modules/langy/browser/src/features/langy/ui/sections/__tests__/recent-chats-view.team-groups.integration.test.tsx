@@ -153,6 +153,7 @@ describe("Recent chats in Team and Private groups", () => {
     expect(listOrder().slice(0, 3)).toEqual(["group:Team", "day:Today", "chat:Daily insights"]);
   });
 
+  /** @scenario "Empty groups in Recent chats are hidden" */
   it("hides the Private group when every conversation is a team one", () => {
     renderRecentChats([
       conversation({ id: "c1", title: "Why refunds escalate", visibility: "team" }),
@@ -217,6 +218,7 @@ describe("Recent chats in Team and Private groups", () => {
     ]);
   });
 
+  /** @scenario "Empty groups in Recent chats are hidden" */
   it("drops a group the search empties", async () => {
     const user = userEvent.setup();
     renderRecentChats(
@@ -260,7 +262,7 @@ describe("Closed team conversations in Recent chats", () => {
   });
 
   /** @scenario "Recent chats shows closed team conversations and keeps private ones" */
-  it("shows a former member the closed chat under Team, closed, openable and with no row actions", async () => {
+  it("shows a former member the closed chat under Team, closed and openable", async () => {
     const user = userEvent.setup();
     renderRecentChats(
       [closedChat, conversation({ id: "c2", title: "Explain trace filters" })],
@@ -277,15 +279,28 @@ describe("Closed team conversations in Recent chats", () => {
     ]);
     const closedRow = rowOf(/^Why refunds escalate, closed, Today$/);
     expect(within(closedRow).getByText("Closed")).toBeTruthy();
-    expect(within(closedRow).queryByRole("button", { name: "Conversation actions" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /^Why refunds escalate, closed/ }));
+    expect(onSelect).toHaveBeenCalledWith("closed-1");
+  });
+
+  /** @scenario "Closed rows in Recent chats have no rename or delete" */
+  it("gives a closed row no conversation actions while an open row keeps them", () => {
+    renderRecentChats(
+      [closedChat, conversation({ id: "c2", title: "Explain trace filters" })],
+      NO_TEAM,
+    );
+
+    expect(
+      within(rowOf(/^Why refunds escalate, closed, Today$/)).queryByRole("button", {
+        name: "Conversation actions",
+      }),
+    ).toBeNull();
     expect(
       within(rowOf(/^Explain trace filters, Today$/)).getByRole("button", {
         name: "Conversation actions",
       }),
     ).toBeTruthy();
-
-    await user.click(screen.getByRole("button", { name: /^Why refunds escalate, closed/ }));
-    expect(onSelect).toHaveBeenCalledWith("closed-1");
   });
 });
 

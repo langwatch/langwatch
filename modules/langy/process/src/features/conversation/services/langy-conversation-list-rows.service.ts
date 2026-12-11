@@ -96,7 +96,8 @@ export class LangyConversationListRowsService {
       projectId,
       userId,
     });
-    if (ownership === "owned_team" || ownership === "other_team") {
+    // Only the reader's own rows steer the cursor: any other id resumes as an unknown one does.
+    if (ownership === "owned_team") {
       // No id sorts below "": every own row at this time was listed before the closed one.
       return { open: { lastActivityAtMs: at, id: "" }, closed: { createdAtMs: at, id: cursor.id } };
     }
