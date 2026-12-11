@@ -9,6 +9,7 @@ import {
   type ScenarioApi,
   type ScenarioLaunchModels,
 } from "@langwatch/scenario-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { ScenarioRunLaunchService } from "../scenario-run-launch.service.ts";
@@ -22,10 +23,9 @@ const NAMED: ScenarioLaunchModels = {
 /** The launcher over steps whose prefetch resolves models with the real chain. */
 function launch(models?: ScenarioLaunchModels) {
   const queued: QueueSimulationRunInput[] = [];
-  const steps: Pick<
-    ScenarioApi,
-    "resolveRunParameters" | "prefetchExecution" | "queueSimulationRun"
-  > = {
+  const steps = createApiFixture<
+    Pick<ScenarioApi, "resolveRunParameters" | "prefetchExecution" | "queueSimulationRun">
+  >({
     resolveRunParameters: async () => ({
       parameters: {},
       secretParameters: {},
@@ -44,7 +44,7 @@ function launch(models?: ScenarioLaunchModels) {
     queueSimulationRun: async (input) => {
       queued.push(input);
     },
-  };
+  });
   const run = ScenarioRunLaunchService.create({ steps }).launch({
     projectId: "project_1",
     scenarioId: "scenario_1",
