@@ -791,7 +791,9 @@ Feature: Team and private Langy conversations
 
   Rule: Lite members get private Langy only
 
-    @integration @unimplemented
+    # The lite role holds no Langy permission today (roles.ts): waits for the product owner
+    # to decide whether lite members get Langy.
+    @integration @unimplemented @pending-signoff
     Scenario: A lite member can chat privately with Langy
       Given a lite member of the project
       When they open Langy
