@@ -320,6 +320,31 @@ describe("given text that leads into a printed tool turn", () => {
   });
 
   /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
+  it.each([
+    [
+      "Messages:\n[\n  {\n    role: 'assistant',\n    tool_calls: [ { id: 'c1', function: { name: 'pay', arguments: '{\"acct\":\"" +
+        SECRET +
+        "\"}' } } ]\n  }\n]",
+      "Messages:\n" + P,
+    ],
+    [
+      "[ { role: 'assistant', tool_calls: [ { id: 'c1', function: { name: 'pay', arguments: '{\"acct\":\"" +
+        SECRET +
+        "\"}' } } ] } ]",
+      P,
+    ],
+  ])("hides the call arguments in Node's printed assistant turn %#", (text, expected) => {
+    expect(hide(text)).toBe(expected);
+  });
+
+  /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
+  it("hides an earlier bracketed line when the printed turn opens no bracket, failing closed", () => {
+    const text = `See [docs](http://x).\nrole: 'tool', content: '${SECRET}'`;
+
+    expect(hide(text)).toBe(P);
+  });
+
+  /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
   it("hides an earlier line whose bracket pair holds a quote, failing closed", () => {
     const text = `Read this (see "x") first.\nThen: {"role": "tool", "content": "${SECRET}"}`;
 

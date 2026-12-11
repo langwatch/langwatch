@@ -53,7 +53,7 @@ const STRONG_TOOL_TURN_MARKER = new RegExp(
     String.raw`\\{0,3}['"]tool_calls\\{0,3}['"]\s*:|\btool_calls\s*=\s*\[`,
     String.raw`\\{0,3}['"]function(Call|Response)\\{0,3}['"]\s*:`,
     String.raw`\bfunction_(call|response)\s*\{|\brole:\s*"(tool|function)"`,
-    String.raw`\brole:\s*'(tool|function)'|\btool_call_id:\s*'`,
+    String.raw`\btool_calls:\s*\[|\brole:\s*'(tool|function)'|\btool_call_id:\s*'`,
   ].join("|"),
   "i",
 );

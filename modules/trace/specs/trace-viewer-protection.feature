@@ -230,6 +230,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the text reads the placeholder from the line where the printed turn opens
     And the lines before it stay visible
     And a line before it whose brackets hold a quote, such as (see "x"), is hidden too
+    And any earlier bracketed line is hidden too when the printed turn has no bracket open around it
 
   @unit
   Scenario: A failed tool call's error text is hidden on the span and on the trace
