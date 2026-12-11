@@ -1,0 +1,86 @@
+/**
+ * The per-project release flags a LangWatchQL run reads: on for a run only when on for every
+ * project it reads, and off, with one warning, when the lookup fails or does not answer in time.
+ * @see specs/lwql/dedup-floor.feature
+ */
+import { createLogger } from "@langwatch/observability";
+
+const logger = createLogger("langwatch:analytics:lwql");
+
+/** The release flags a LangWatchQL run reads. */
+export const LWQL_KEYED_FLOOR_FLAG = "release_lwql_keyed_floor";
+export type LangWatchQLReleaseFlag = typeof LWQL_KEYED_FLOOR_FLAG;
+
+/** Whether `flag` is on for one project; the app answers it from its feature flags. */
+export type LangWatchQLFlagLookup = (input: {
+  flag: LangWatchQLReleaseFlag;
+  projectId: string;
+}) => Promise<boolean>;
+
+/** Settles with `fallback` after `ms`, so a lookup that never answers cannot hold a run. */
+function timeout<T>(ms: number, fallback: T): { promise: Promise<T>; clear: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const promise = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+    timer.unref?.();
+  });
+  return { promise, clear: () => clearTimeout(timer) };
+}
+
+const TIMED_OUT = Symbol("timed out");
+
+export class LangWatchQLReleaseFlagsService {
+  /** How long one run waits for its flags before reading them as off. */
+  static readonly DEFAULT_TIMEOUT_MS = 1_000;
+
+  static create({
+    isEnabled,
+    timeoutMs = LangWatchQLReleaseFlagsService.DEFAULT_TIMEOUT_MS,
+  }: {
+    /** Absent: every flag is off, as on a deployment that never wired one. */
+    isEnabled?: LangWatchQLFlagLookup;
+    timeoutMs?: number;
+  }): LangWatchQLReleaseFlagsService {
+    return new LangWatchQLReleaseFlagsService(isEnabled, timeoutMs);
+  }
+
+  private constructor(
+    private readonly isEnabled: LangWatchQLFlagLookup | undefined,
+    private readonly timeoutMs: number,
+  ) {}
+
+  /** Whether `flag` is on for every one of `projectIds`; never throws. */
+  async isOnForEvery({
+    flag,
+    projectIds,
+  }: {
+    flag: LangWatchQLReleaseFlag;
+    projectIds: readonly string[];
+  }): Promise<boolean> {
+    const { isEnabled } = this;
+    if (!isEnabled || projectIds.length === 0) return false;
+    const limit = timeout(this.timeoutMs, TIMED_OUT);
+    try {
+      const answers = await Promise.race([
+        Promise.all(projectIds.map((projectId) => isEnabled({ flag, projectId }))),
+        limit.promise,
+      ]);
+      if (answers === TIMED_OUT) {
+        logger.warn(
+          { flag, projectCount: projectIds.length, timeoutMs: this.timeoutMs },
+          "LangWatchQL release flag lookup timed out; read as off",
+        );
+        return false;
+      }
+      return answers.every((isOn) => isOn);
+    } catch (error) {
+      logger.warn(
+        { flag, projectCount: projectIds.length, error: String(error) },
+        "LangWatchQL release flag lookup failed; read as off",
+      );
+      return false;
+    } finally {
+      limit.clear();
+    }
+  }
+}

@@ -27,10 +27,15 @@ import {
   langWatchQLRowLimitedSql,
   type ValidatedLangWatchQL,
 } from "../rules/langwatch-ql-validation-shape.rules.ts";
+import { namesKeyedFloorView } from "../rules/lwql-dedup-floor.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLDiagnosticsService } from "./langwatch-ql-diagnostics.service.ts";
 import type { LangWatchQLExtractionService } from "./langwatch-ql-extraction.service.ts";
 import { LangWatchQLFlooredReadService } from "./langwatch-ql-floored-read.service.ts";
+import {
+  LWQL_KEYED_FLOOR_FLAG,
+  type LangWatchQLReleaseFlagsService,
+} from "./langwatch-ql-release-flags.service.ts";
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import type { LangWatchQLGranularityResolution } from "./langwatch-ql-time-window.service.ts";
 
@@ -50,6 +55,8 @@ type LangWatchQLExecutionDependencies = {
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
   /** When a run earns the `SLOW_QUERY` note; the shipped thresholds unless a test lowers them. */
   readonly slowQueryThresholds?: LangWatchQLSlowQueryThresholds;
+  /** The per-project release flags a run reads, such as the keyed floor's. */
+  readonly releaseFlags: Pick<LangWatchQLReleaseFlagsService, "isOnForEvery">;
 };
 
 type LangWatchQLExecutionInput = {
@@ -212,7 +219,20 @@ export class LangWatchQLExecutionService {
       tenantCapability,
       projectIds: projects.map(({ id }) => id),
     };
-    const execution = await flooredRead.execute({ executor, request, database, views });
+    // Asked only when the flag can change the statement, so other runs never wait on the store.
+    const keyedFloor =
+      namesKeyedFloorView({ sql: scoped, views }) &&
+      (await this.deps.releaseFlags.isOnForEvery({
+        flag: LWQL_KEYED_FLOOR_FLAG,
+        projectIds: request.projectIds,
+      }));
+    const execution = await flooredRead.execute({
+      executor,
+      request,
+      database,
+      views,
+      keyedFloor,
+    });
     // Refused rather than cut: a body that looks whole but is missing its tail is the worse
     // failure for an analytics caller. The row count is already bounded by the LIMIT above.
     this.assertResultWithinByteCeiling({ rows: execution.rows });

@@ -116,6 +116,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   Scenario: A read bounded below on traces.OccurredAt or evaluations.ScheduledAt keeps the whole-history dedup
     Given a statement that reads traces bounded below on OccurredAt, or evaluations bounded below on ScheduledAt
     And a newer version of a row in either can carry an earlier value of that column than an older one
+    And release_lwql_keyed_floor is off for the run
     When the executor sends it, as a stock query or as a saved widget's own read
     Then it reads the view as written, with no floored twin
 
@@ -124,7 +125,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given trace_metrics, which declares a floor column
     When its floored twin is provisioned
     Then the twin reads its source table from the bound before it keeps one version per key
-    And a latest-in-order view that declares no floor column, such as traces, evaluations or simulations, gets no twin
+    And a latest-in-order view that declares no floor column, such as evaluations or simulations, gets no twin
 
   @integration
   Scenario: Every stock read of evaluations bounded below on ScheduledAt reads the view as written and returns its rows
@@ -153,3 +154,79 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given every catalog view whose dedup strategy, the shipped default included, is not none
     Then each declares a floor column and provisions exactly one floored twin, or is listed with the reason it takes none
     And the list names only deduplicated views that declare no floor column
+
+  # Keyed floor (analytics ADR-006, amendment 2026-12-11): traces.OccurredAt can fall between
+  # versions, so its twin keeps every version of each key with any version from the bound.
+
+  @unit
+  Scenario: The keyed floored twin of traces keeps every version of each key with a version from the bound
+    Given traces, whose dedup declares a keyed floor on OccurredAt
+    When its floored twin is provisioned
+    Then the twin keeps, before LIMIT 1 BY, the keys whose sipHash128 of the tenant and the trace is among those with a version at or after the bound
+    And the tenant column leads every hash
+    And a keyed floor on a view whose tenant column is not a dedup key is refused at provisioning, naming the view
+
+  @unit
+  Scenario: A bounded traces read reads its keyed floored twin when the keyed floor is on
+    Given a statement that reads traces bounded below on OccurredAt
+    And release_lwql_keyed_floor is on for the run
+    When the executor sends it
+    Then it reads traces__floor from that bound, each reference of a self-join from its own bound
+    And a read of evaluations bounded on ScheduledAt is still sent as written
+
+  @integration
+  Scenario: The keyed floored twin of traces returns the rows the view returns for every window
+    Given traces whose newer version carries an earlier anchor, whose anchor moves back then forward, whose only version at or after a floor is the middle one, and whose tied versions straddle a floor
+    When the keyed twin and the view are read with the same bound, before, between, equal to and after those anchors, with >= and with >
+    Then both return the expected number of rows and EXCEPT ALL is empty both ways
+    And the twin returns each key's latest version, never the newer-looking version the floor let in
+    And a self-join with a bound on each side returns the view's rows
+    And FINAL, printed beside, is not the reference: its partition pruning drops a newer version an anchor moved back
+
+  @integration
+  Scenario: The keyed floored twin of traces returns only the calling tenant's rows
+    Given two tenants holding the same TraceId, tenant A's versions all before the window and tenant B's inside it
+    When each reads the keyed twin as the restricted identity
+    Then tenant A gets the view's rows and none of tenant B's, and nothing for a window only tenant B reaches
+    And tenant B gets its own version and none of tenant A's
+    And a key reading both tenants gets the union the view gives it
+    And tenant A's read reads no more bytes when tenant B's history grows tenfold
+
+  @unit
+  Scenario: The keyed floor follows release_lwql_keyed_floor for every project a run reads
+    Given a bounded traces read
+    When the flag is on for every project the run reads
+    Then the read is sent to traces__floor
+    And with no flag lookup wired, with the flag off, or with it off for one project of a fan-out, the read is sent as written
+    And a run that reads no view with a keyed floor never asks for the flag
+
+  @unit
+  Scenario: A flag lookup that fails leaves the keyed floor off and warns once
+    Given a bounded traces read
+    When the flag lookup throws, or does not answer within one second
+    Then the read is sent as written and answers
+    And one warning is logged
+
+  @unit
+  Scenario: A request cannot supply, declare or assign a twin's own parameter
+    Given a request that supplies lwql_floor or lwql_trace_ids in its parameters, declares either, or assigns either by alias, WITH or SET
+    When it runs, with the release flags off or on
+    Then it is refused as lwql_reserved_parameter_supplied, HTTP 400, naming the parameter
+    And the executor receives no statement
+
+  # One window rule: the floor rewrite and the window report read the same lower-bound recogniser.
+
+  @unit
+  Scenario: The walk records each block's scan-usable lower bounds and key equalities
+    Given a SELECT block's WHERE and PREWHERE
+    When the walk records the block
+    Then a column bounded below by a query constant is recorded as written, its qualifier kept
+    And a bound inside a function, an upper bound only, a bound under OR, a bound that reads a column, a bound in HAVING only, or one on a SELECT alias of the column's name is not
+    And an equality of a column with a literal or a parameter is recorded as a key equality, and a membership test is not
+
+  @unit
+  Scenario: Each view read says whether its window reaches the scan
+    Given a statement's reads of catalogued views with a time column
+    When the window rule reads them
+    Then each read reports none, not-usable, after-dedup or reaches-scan, and the wide columns its block references
+    And a bound on another table's column of the same name does not bound the read

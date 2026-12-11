@@ -57,13 +57,15 @@ const TRACES: UngatedViewDefinition = {
   timeColumn: "OccurredAt",
   freshness: PROJECTION_FRESHNESS,
   // Not grouped on `OccurredAt`: a row folded before the anchor froze (ADR-071) may have moved
-  // it, and the view keeps one row per trace (analytics ADR-006). No floor: a newer version may
-  // carry an earlier anchor (analytics ADR-006, amendment 2026-11-16).
+  // it, and the view keeps one row per trace (analytics ADR-006). A newer version may carry an
+  // earlier anchor, so the floor is keyed, not stable (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "TraceId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "OccurredAt",
+    floorKind: "keyed",
   },
   columns: [
     {
@@ -2558,11 +2560,15 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 };
 
 /**
- * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`).
- * One aggregation and a plain join, so a session filter reaches it. A prompt hook's set starts
- * at the newest prompt within 30 s, if no earlier declaration followed it.
+ * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`); a
+ * prompt hook's set starts at the newest prompt within 30 s, if no earlier declaration followed it.
+ * Given a floored twin's bound: only sessions with a row from it, over all their history (ADR-005).
  */
-function attributeDeclarationsSql(table: string): string {
+function attributeDeclarationsSql(table: string, floor?: string): string {
+  const windowSessions =
+    floor === undefined
+      ? ""
+      : `\n    AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM ${table} WHERE TimeUnixMs >= ${floor})`;
   return `SELECT TenantId, SessionId,
   arrayMap(
     (declared, i) -> if(
@@ -2579,7 +2585,7 @@ FROM (
     arraySort(declared -> declared.1, groupArrayIf(
       (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
   FROM ${table}
-  WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')
+  WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')${windowSessions}
   GROUP BY TenantId, SessionId
 )`;
 }
@@ -2601,6 +2607,7 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "SessionId", "TimeUnixMs", "RecordId"],
     versionColumn: "UpdatedAt",
+    floorColumn: "TimeUnixMs",
   },
   join: {
     table: "coding_agent_session_events",

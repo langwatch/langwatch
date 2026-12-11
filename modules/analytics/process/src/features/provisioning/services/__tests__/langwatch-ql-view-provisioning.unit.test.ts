@@ -535,7 +535,7 @@ describe("given the views pinned to latest-in-order", () => {
   });
 
   /** @scenario "A floored twin of a latest-in-order view reads the source from its bound before LIMIT 1 BY" */
-  it.each(["traces", "evaluations", "simulations"])(
+  it.each(["evaluations", "simulations"])(
     "provisions no twin for %s, a latest-in-order view that declares no floor column",
     (name) => {
       const view = pickLwqlViewByName(name);

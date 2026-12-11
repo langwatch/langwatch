@@ -63,6 +63,14 @@ export interface LangWatchQLQueryBlock {
    * are the positions that bound what a read touches.
    */
   readonly filteredColumns: readonly string[];
+  /**
+   * Columns this block's `WHERE` or `PREWHERE` bounds below with one value for the whole query,
+   * as written and lowercased (`occurredat`, `t.occurredat`): the bounds a scan can use. The
+   * qualifier is kept, so another table's same-named column bounds nothing here (ADR-006).
+   */
+  readonly lowerBoundedColumns: readonly string[];
+  /** Columns this block's `WHERE` or `PREWHERE` equates with a query constant, as written. */
+  readonly keyEqualities: readonly string[];
   /** Whether the block carries `GROUP BY`, in any of its spellings. */
   readonly hasGroupBy: boolean;
   /**
@@ -160,6 +168,8 @@ export interface BlockAccumulator {
   readonly tables: LangWatchQLTableReference[];
   readonly joins: LangWatchQLJoinEdge[];
   readonly filteredColumns: string[];
+  readonly lowerBoundedColumns: readonly string[];
+  readonly keyEqualities: readonly string[];
   readonly groupByColumns: string[];
   readonly referencedColumns: string[];
   readonly columnSetQualifiers: string[];

@@ -256,6 +256,13 @@ export const FEATURE_FLAGS = [
       "Gates the whole LangWatchQL surface: the Custom query workbench UI, the analytics.lwql tRPC endpoints and building widgets on a dashboard. Off by default on LangWatch Cloud, where targeting rules and the operator store roll it out. On by default on a self-hosted install; an operator switches it off per project or organization with a targeting rule. An install whose LangWatchQL backend is not provisioned refuses each query by name (lwql_not_provisioned) instead of running it.",
   },
   {
+    key: "release_lwql_keyed_floor",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Sends a LangWatchQL read of traces bounded below on OccurredAt to its keyed floored twin, which reads only the traces with a version from that bound instead of the project's whole history (analytics ADR-006, amendment 2026-12-11). On for a run only when on for every project it reads; a lookup that fails or takes over a second reads as off. Off: every read of traces is sent as written, as before.",
+  },
+  {
     key: "release_langwatch_models_api",
     scope: "PRODUCT",
     defaultValue: false,

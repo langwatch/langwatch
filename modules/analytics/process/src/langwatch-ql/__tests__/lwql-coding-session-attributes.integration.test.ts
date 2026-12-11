@@ -9,11 +9,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
+import { flooredViewName, floorLangWatchQLDedup } from "../../rules/lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import {
   type LangWatchQLClickHouseHarness,
   type LangWatchQLPostgresHarness,
   mapPostgresIntoClickHouse,
+  measureQuery,
   selectRows,
   startLangWatchQLClickHouse,
   startLangWatchQLPostgres,
@@ -88,6 +90,23 @@ const LATE_ROWS: [string, number, string, Record<string, string>][] = [
   ["call-f1", T0 + 61_000, "model_call", {}],
 ];
 
+/** A dashboard window opening after turn a's declaration and before its second model call. */
+const WINDOW_START = T0 + 3_000;
+/** Older sessions with prompts and declarations only, weeks before the window. */
+const HISTORY_SESSIONS = 400;
+const HISTORY_ROWS_PER_SESSION = 100;
+const HISTORY_ROWS = HISTORY_SESSIONS * HISTORY_ROWS_PER_SESSION;
+const HISTORY_AT = NOW - 21 * 86_400_000;
+
+/** A widget's read of every session's prompts and calls, bounded below as a dashboard bounds it. */
+const windowQuery = (database: string) => `
+  SELECT trimRight(RecordId, '0') AS RecordId, Attributes
+  FROM ${database}.coding_session_events AS events
+  WHERE events.TimeUnixMs >= toDateTime64('${at(WINDOW_START)}', 3)
+    AND EventKind IN ('user_prompt', 'model_call')
+  ORDER BY TimeUnixMs, RecordId
+`;
+
 describe("given one session that talks in a Kanban conversation and a Laze channel", () => {
   let harness: LangWatchQLClickHouseHarness;
   let postgres: LangWatchQLPostgresHarness;
@@ -145,6 +164,17 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       ...LATE_ROWS.map(([record, atMs, kind, attributes]) =>
         row(a, record, atMs, kind, { attributes, sessionId: LATE_SESSION_ID }),
       ),
+    ]);
+
+    await harness.applyAsAdmin([
+      `INSERT INTO ${facts}.coding_agent_session_events ` +
+        `(TenantId, SessionId, TimeUnixMs, RecordId, EventKind, Agent, UpdatedAt, Attributes) ` +
+        `SELECT '${a}', concat('history-', leftPad(toString(intDiv(number, ${HISTORY_ROWS_PER_SESSION})), 4, '0')), ` +
+        `toDateTime64('${at(HISTORY_AT)}', 3) + toIntervalMillisecond(number), ` +
+        `toFixedString(concat('history-', toString(number)), 64), ` +
+        `if(number % 2 = 0, 'user_prompt', 'prompt_attributes_declared'), 'claude_code', ` +
+        `toDateTime64('${at(NOW)}', 3), map('agent.name', 'history') ` +
+        `FROM numbers(${HISTORY_ROWS})`,
     ]);
 
     await mapPostgresIntoClickHouse({ harness, postgres });
@@ -241,5 +271,49 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       { source: "other", cost: 0.25, calls: 2 },
       { source: "laze: late", cost: 0.125, calls: 1 },
     ]);
+  });
+
+  const flooredWindowQuery = () =>
+    floorLangWatchQLDedup({ sql: windowQuery(database), database, views: LWQL_VIEW_CATALOG });
+
+  /** @scenario A windowed read keeps the set declared before the window */
+  it("gives the window's rows the sets the whole-history view gives them", async () => {
+    const a = harness.tenantA.tenantId;
+    const wholeHistory = await selectRows<Record<string, unknown>>(tenantA, windowQuery(database));
+    const windowed = await selectRows<Record<string, unknown>>(tenantA, flooredWindowQuery());
+
+    expect(windowed).toEqual(wholeHistory);
+    expect(windowed).toEqual([
+      { RecordId: `${a}-call-a2`, Attributes: OTTER },
+      { RecordId: `${a}-call-e2`, Attributes: { "laze.channel": "late" } },
+      { RecordId: `${a}-prompt-b`, Attributes: DEPLOYS },
+      { RecordId: `${a}-prompt-f`, Attributes: { "laze.channel": "late" } },
+      { RecordId: `${a}-call-b1`, Attributes: DEPLOYS },
+      { RecordId: `${a}-call-f1`, Attributes: { "laze.channel": "handover" } },
+      { RecordId: `${a}-prompt-c`, Attributes: {} },
+      { RecordId: `${a}-call-c1`, Attributes: {} },
+      { RecordId: `${a}-call-c2`, Attributes: {} },
+      { RecordId: `${a}-call-d1`, Attributes: { "laze.channel": "late" } },
+    ]);
+  });
+
+  /** @scenario A windowed read reads only the declarations of the window's sessions */
+  it("reads none of the declarations of sessions with no rows in the window", async () => {
+    const floored = flooredWindowQuery();
+    expect(floored).toContain(`${flooredViewName("coding_session_events")}(lwql_floor = `);
+
+    const wholeHistory = await measureQuery({
+      harness,
+      client: tenantA,
+      query: windowQuery(database),
+    });
+    const windowed = await measureQuery({ harness, client: tenantA, query: floored });
+    console.table({ wholeHistory, windowed });
+
+    expect(wholeHistory.rowsRead).toBeGreaterThanOrEqual(HISTORY_ROWS);
+    expect(
+      windowed.rowsRead,
+      `the windowed read read ${windowed.rowsRead} rows, the whole-history one ${wholeHistory.rowsRead}`,
+    ).toBeLessThan(HISTORY_ROWS / 2);
   });
 });

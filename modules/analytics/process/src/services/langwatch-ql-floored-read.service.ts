@@ -52,14 +52,17 @@ export class LangWatchQLFlooredReadService {
     request,
     database,
     views,
+    keyedFloor = false,
   }: {
     executor: LangWatchQLExecutorRepository;
     request: LangWatchQLExecutionRequest;
     /** Where unqualified view names resolve. */
     database: string;
     views: readonly LangWatchQLViewDefinition[];
+    /** Whether `release_lwql_keyed_floor` is on for every project the run reads. */
+    keyedFloor?: boolean;
   }): Promise<LangWatchQLExecutionResult> {
-    const floored = floorLangWatchQLDedup({ sql: request.sql, database, views });
+    const floored = floorLangWatchQLDedup({ sql: request.sql, database, views, keyedFloor });
     if (floored === request.sql) return executor.execute(request);
     return executor.execute({ ...request, sql: floored }).catch((error: unknown) => {
       if (!isTwinNotReady(error)) throw error;

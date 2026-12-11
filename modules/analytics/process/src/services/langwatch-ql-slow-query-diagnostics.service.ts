@@ -13,25 +13,11 @@ import {
 
 import {
   type LangWatchQLDiagnosticsInput,
+  isWideColumn,
   resolveTableReferences,
-  unboundedTimeReads,
+  timeWindowReads,
 } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
-import type {
-  LangWatchQLViewColumn,
-  LangWatchQLViewDefinition,
-} from "./langwatch-ql-catalog-shapes.service.ts";
-
-/**
- * Source columns that hold a whole map or captured text. Reading any key of a map reads the
- * map for every row the read touches, so a view column built on one of these is the heavy part.
- */
-const WIDE_SOURCE_COLUMNS: ReadonlySet<string> = new Set([
-  "SpanAttributes",
-  "ResourceAttributes",
-  "Attributes",
-  "ComputedInput",
-  "ComputedOutput",
-]);
+import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 
 /** A view with a narrower twin: its columns without the maps, over the period its replay covers. */
 const NARROWER_VIEW: Readonly<Record<string, string>> = {
@@ -43,13 +29,6 @@ const NARROWER_VIEW: Readonly<Record<string, string>> = {
 interface HeavyColumn {
   readonly view: string;
   readonly column: string;
-}
-
-function isWideColumn(column: LangWatchQLViewColumn): boolean {
-  return (
-    column.type.includes("Map(") ||
-    column.sourceColumns.some((source) => WIDE_SOURCE_COLUMNS.has(source))
-  );
 }
 
 /** What the statement reads, in the terms the advice is written in. */
@@ -131,9 +110,13 @@ function readShape({ validation, database, views }: LangWatchQLDiagnosticsInput)
   return {
     views: [...tally.read],
     heavyColumns: [...tally.heavy.values()],
-    unboundedTime: unboundedTimeReads({ validation, database, views }).map(
-      ({ view, timeColumn }) => ({ view: view.name, timeColumn }),
-    ),
+    unboundedTime: [
+      ...new Map(
+        timeWindowReads({ validation, database, views })
+          .filter(({ window }) => window === "none")
+          .map(({ view, timeColumn }) => [view.name, { view: view.name, timeColumn }]),
+      ).values(),
+    ],
     narrower: [...tally.narrower.values()],
     returnsRawRows,
   };

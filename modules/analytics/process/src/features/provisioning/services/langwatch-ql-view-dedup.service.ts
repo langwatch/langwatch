@@ -4,6 +4,7 @@
  * grouping of the settled form (analytics ADR-005, ADR-006, ADR-007).
  */
 import { LWQL_TRACE_ID_COLUMN } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import { TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import {
   LangWatchQLCatalogShapesService,
@@ -122,9 +123,44 @@ export class LangWatchQLViewDedupService {
     floor?: string;
     column?: (name: string) => string;
   }): string | undefined {
-    const { floorColumn } = view.dedup;
+    const { floorColumn, floorKind } = view.dedup;
     if (floor === undefined || floorColumn === undefined) return undefined;
+    if (floorKind === "keyed") {
+      throw new Error(
+        `LangWatchQL view ${view.name} declares a keyed floor, which only latest-in-order renders`,
+      );
+    }
     return `${column(catalogShapes.physicalColumn(view, floorColumn))} >= ${floor}`;
+  }
+
+  /**
+   * A keyed floored twin's condition (analytics ADR-006, amendment 2026-12-11): every version of
+   * each `LIMIT 1 BY` key with any version from the bound, by ADR-005's 16-byte hash. The tenant
+   * leads the hash, so one tenant's key never admits another's; a view without it is refused.
+   */
+  private keyedFloorCondition({
+    view,
+    relation,
+    keyColumns,
+    floor,
+  }: {
+    view: LangWatchQLViewDefinition;
+    relation: string;
+    /** The `LIMIT 1 BY` keys, quoted. */
+    keyColumns: readonly string[];
+    floor: string;
+  }): string {
+    const { floorColumn } = view.dedup;
+    const tenant = sqlText.quotedColumn(view.tenantColumn ?? TENANT_COLUMN);
+    if (floorColumn === undefined || !keyColumns.includes(tenant)) {
+      throw new Error(
+        `LangWatchQL view ${view.name} cannot take a keyed floor: it needs a floor column and its ` +
+          `tenant column among its dedup keys, or one tenant's key set would admit another's rows`,
+      );
+    }
+    const key = `sipHash128(${[tenant, ...keyColumns.filter((column) => column !== tenant)].join(", ")})`;
+    const time = sqlText.quotedColumn(catalogShapes.physicalColumn(view, floorColumn));
+    return `${key} IN (SELECT ${key} FROM ${relation} WHERE ${time} >= ${floor})`;
   }
 
   /**
@@ -172,7 +208,11 @@ export class LangWatchQLViewDedupService {
       traceIds === undefined
         ? undefined
         : `${sqlText.quotedColumn(catalogShapes.physicalColumn(view, LWQL_TRACE_ID_COLUMN))} IN (${traceIds})`;
-    const conditions = [this.floorCondition({ view, floor }), traceCondition].filter(
+    const floorCondition =
+      floor !== undefined && view.dedup.floorKind === "keyed"
+        ? this.keyedFloorCondition({ view, relation, keyColumns, floor })
+        : this.floorCondition({ view, floor });
+    const conditions = [floorCondition, traceCondition].filter(
       (condition) => condition !== undefined,
     );
     const where = conditions.length === 0 ? "" : `  WHERE ${conditions.join(" AND ")}\n`;

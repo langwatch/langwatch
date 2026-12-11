@@ -73,3 +73,17 @@ Feature: Custom session attributes on coding agent cost
     Given model calls of one session in turns declared for different Kanban conversations and Laze channels
     When a widget groups CostUsd by Attributes['kanban.conversation'] and Attributes['laze.channel']
     Then each conversation and channel gets the cost of its own turns
+
+  @integration
+  Scenario: A windowed read keeps the set declared before the window
+    Given a session declared a set before a dashboard's window and made a model call inside it
+    When coding_session_events is read bounded below on TimeUnixMs to the window
+    Then the call inside the window carries the set declared before it
+    And every row carries the set the whole-history view gives it
+
+  @unit @integration
+  Scenario: A windowed read reads only the declarations of the window's sessions
+    Given many sessions whose rows and declarations are all older than the window
+    When coding_session_events is read bounded below on TimeUnixMs to the window
+    Then the executor sends it to coding_session_events__floor from that bound
+    And it reads fewer rows than the older sessions hold

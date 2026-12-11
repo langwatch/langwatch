@@ -797,6 +797,8 @@ export class AnalyticsModule
       hydration,
       judging: setup.channels.judge,
       runTelemetry,
+      releaseFlags: ({ flag, projectId }) =>
+        setup.dependencies.featureFlags.isEnabled(flag, { kind: "project", projectId }),
     });
     setup.resources.own("Analytics LangWatchQL identity", () => langWatchQL.close());
     const app = new AnalyticsModule(

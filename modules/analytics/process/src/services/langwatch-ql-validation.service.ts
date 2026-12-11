@@ -82,6 +82,8 @@ export class LangWatchQLValidationService {
         tables: [...block.tables],
         joins: [...block.joins],
         filteredColumns: [...block.filteredColumns],
+        lowerBoundedColumns: [...block.lowerBoundedColumns],
+        keyEqualities: [...block.keyEqualities],
         groupByColumns: [...block.groupByColumns],
         referencedColumns: [...block.referencedColumns],
         columnSetQualifiers: [...block.columnSetQualifiers],

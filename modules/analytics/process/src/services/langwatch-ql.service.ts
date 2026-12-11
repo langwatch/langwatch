@@ -40,7 +40,10 @@ import {
   assertNoUnsupportedTableModifiers,
   readableMemberWindows,
 } from "../rules/langwatch-ql-query-scope.rules.ts";
-import { assertNoReservedNameAssigned } from "../rules/langwatch-ql-reserved-names.rules.ts";
+import {
+  assertNoReservedNameAssigned,
+  assertNoTwinParameterNamed,
+} from "../rules/langwatch-ql-reserved-names.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
 import { resolveRunSources } from "../rules/langwatch-ql-run-params.rules.ts";
 import { withRunNotes } from "../rules/langwatch-ql-run-result.rules.ts";
@@ -58,6 +61,10 @@ import { LangWatchQLExtractionService } from "./langwatch-ql-extraction.service.
 import { LangWatchQLPassRunService } from "./langwatch-ql-pass-run.service.ts";
 import type { LangWatchQLPlacementGateService } from "./langwatch-ql-placement-gate.service.ts";
 import { LangWatchQLPolicyValidationService } from "./langwatch-ql-policy-validation.service.ts";
+import {
+  type LangWatchQLFlagLookup,
+  LangWatchQLReleaseFlagsService,
+} from "./langwatch-ql-release-flags.service.ts";
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLSchemaService } from "./langwatch-ql-schema.service.ts";
 import { LangWatchQLTimeWindowService } from "./langwatch-ql-time-window.service.ts";
@@ -103,6 +110,8 @@ export interface LangWatchQLServiceDependencies {
   readonly slowQueryThresholds?: LangWatchQLSlowQueryThresholds;
   /** Counts each answered run: the instance the app's doors count refused runs on. */
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
+  /** Per-project release flags (`release_lwql_keyed_floor`); absent, every one is off. */
+  readonly releaseFlags?: LangWatchQLFlagLookup;
 }
 
 export class LangWatchQLService {
@@ -134,6 +143,9 @@ export class LangWatchQLService {
       }),
       runTelemetry: deps.runTelemetry,
       ...(deps.slowQueryThresholds ? { slowQueryThresholds: deps.slowQueryThresholds } : {}),
+      releaseFlags: LangWatchQLReleaseFlagsService.create(
+        deps.releaseFlags ? { isEnabled: deps.releaseFlags } : {},
+      ),
     });
   }
 
@@ -209,6 +221,7 @@ export class LangWatchQLService {
      */
     readonly database?: string;
   }): ValidatedLangWatchQL {
+    assertNoTwinParameterNamed({ sql, ...(parameters ? { parameters } : {}) });
     assertNoReservedNameAssigned(sql);
     const validation = this.policyValidation.validate({
       projectId,

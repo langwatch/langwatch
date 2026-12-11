@@ -8,7 +8,7 @@ import type { LangWatchQLSlowQueryThresholds } from "@langwatch/analytics-contra
 
 import {
   type LangWatchQLDiagnosticsInput,
-  unboundedTimeReads,
+  timeWindowReads,
 } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import { LangWatchQLBucketDiagnosticsService } from "./langwatch-ql-bucket-diagnostics.service.ts";
 import { LangWatchQLFanoutDiagnosticsService } from "./langwatch-ql-fanout-diagnostics.service.ts";
@@ -101,7 +101,12 @@ function appFunctionDiagnostics({
 function unboundedTimeRangeDiagnostics(
   input: LangWatchQLDiagnosticsInput,
 ): LangWatchQLDiagnostic[] {
-  return unboundedTimeReads(input).map(({ viewName, timeColumn }) => ({
+  const unbounded = new Map(
+    timeWindowReads(input)
+      .filter(({ window }) => window === "none")
+      .map((read) => [read.viewName, read]),
+  );
+  return [...unbounded.values()].map(({ viewName, timeColumn }) => ({
     code: "UNBOUNDED_TIME_RANGE",
     message:
       `${bareViewName(viewName)} was read with no condition on ${timeColumn}, so the read ` +

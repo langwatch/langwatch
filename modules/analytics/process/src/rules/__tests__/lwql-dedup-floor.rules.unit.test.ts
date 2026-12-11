@@ -291,7 +291,6 @@ describe("given a statement that reads a latest-in-order view", () => {
 const UNFLOORED: Readonly<Record<string, string>> = {
   // FINAL keeps the caller's WHERE on the table read, so partitions prune without a twin.
   spans: "FINAL: the caller's bound reaches the read",
-  coding_session_events: "FINAL: the caller's bound reaches the read",
   coding_tool_results: "FINAL: the caller's bound reaches the read",
   judgments: "FINAL: the caller's bound reaches the read",
   // Rollups group on their key and supersede no version, so there is no dedup to floor.
@@ -302,7 +301,6 @@ const UNFLOORED: Readonly<Record<string, string>> = {
   simulation_metric_rollups: "aggregating rollup: no version to floor",
   simulations: "StartedAt falls between versions: a run's queued row is stamped at fold time",
   coding_sessions: "StartedAt is the minimum of the session's signals, so it falls (ADR-071)",
-  traces: "OccurredAt can fall when a fold misses its row (trace-summary.projection.ts:144,222)",
   evaluations: "ScheduledAt can fall: a fold that misses or reads stale restamps it (ADR-006)",
   // A floor on these would be exact (time column in the dedup key, or the version itself).
   experiment_items: "follow-up: floor on OccurredAt, the version column",
@@ -392,6 +390,20 @@ describe("given every view the catalog deduplicates", () => {
   });
 });
 
+describe("given a statement that reads coding_session_events Attributes over a window", () => {
+  /** @scenario A windowed read reads only the declarations of the window's sessions */
+  it("reads coding_session_events__floor from the bound on TimeUnixMs", () => {
+    expect(
+      send(
+        `SELECT Attributes['agent.name'] FROM coding_session_events WHERE TimeUnixMs >= ${START} AND TimeUnixMs < ${END}`,
+      ),
+    ).toBe(
+      `SELECT Attributes['agent.name'] FROM coding_session_events__floor(lwql_floor = ${floorOf(START)}) AS coding_session_events ` +
+        `WHERE TimeUnixMs >= ${START} AND TimeUnixMs < ${END}`,
+    );
+  });
+});
+
 describe("given a statement that reads a settled view over trace_evaluation_analytics", () => {
   /** @scenario "A read bounded below on OccurredAt reads the settled view's floored twin" */
   it("reads trace_evaluation_checks__floor from the bound on OccurredAt", () => {
@@ -435,5 +447,73 @@ describe("given the stock queries that read the trace evaluations", () => {
         label,
       ).toHaveLength(reads.length);
     }
+  });
+});
+
+describe("given a statement that reads traces bounded below on OccurredAt", () => {
+  const sendKeyed = (sql: string) =>
+    floorLangWatchQLDedup({ sql, database: "lwql", views: LWQL_VIEW_CATALOG, keyedFloor: true });
+
+  /** @scenario "A bounded traces read reads its keyed floored twin when the keyed floor is on" */
+  it("reads traces__floor from the bound on OccurredAt when the keyed floor is on", () => {
+    const where = `WHERE OccurredAt >= ${START} AND OccurredAt < ${END}`;
+
+    expect(sendKeyed(`SELECT TraceId FROM traces ${where}`)).toBe(
+      `SELECT TraceId FROM traces__floor(lwql_floor = ${floorOf(START)}) AS traces ${where}`,
+    );
+  });
+
+  /** @scenario "A bounded traces read reads its keyed floored twin when the keyed floor is on" */
+  it("floors each reference of a self-join by its own bound", () => {
+    const sent = sendKeyed(
+      `SELECT a.TraceId FROM traces AS a INNER JOIN traces AS b ON b.TraceId = a.TraceId ` +
+        `WHERE a.OccurredAt >= ${START} AND b.OccurredAt > subtractDays(${START}, 7)`,
+    );
+
+    expect(sent).toContain(`traces__floor(lwql_floor = ${floorOf(START)}) AS a`);
+    expect(sent).toContain(
+      `traces__floor(lwql_floor = ${floorOf(`subtractDays(${START}, 7)`)}) AS b`,
+    );
+  });
+
+  /** @scenario "A bounded traces read reads its keyed floored twin when the keyed floor is on" */
+  it("still sends evaluations as written when the keyed floor is on", () => {
+    const sql = `SELECT TraceId FROM evaluations WHERE ScheduledAt >= ${START}`;
+
+    expect(sendKeyed(sql)).toBe(sql);
+  });
+});
+
+describe("given the keyed floored twin of traces", () => {
+  const twinStatements = LangWatchQLViewTwinStatementsService.create();
+  const traces = LWQL_VIEW_CATALOG.find((view) => view.name === "traces");
+  if (!traces) throw new Error("the catalog has no traces view");
+  const twinOf = (view: typeof traces) =>
+    twinStatements.flooredViewStatements({
+      names: NAMES,
+      sourceDatabase: "langwatch",
+      view,
+      dedup: SHIPPED_LWQL_DEDUP,
+    });
+
+  /** @scenario "The keyed floored twin of traces keeps every version of each key with a version from the bound" */
+  it("keeps the keys with a version from the bound, hashed with the tenant first, before LIMIT 1 BY", () => {
+    const [statement = ""] = twinOf(traces);
+    const hashed = "sipHash128(`TenantId`, `TraceId`)";
+
+    expect(statement).toContain(
+      `  WHERE ${hashed} IN (SELECT ${hashed} FROM langwatch.trace_summaries ` +
+        "WHERE `OccurredAt` >= {lwql_floor:DateTime64(3)})\n" +
+        "  ORDER BY `TenantId`, `TraceId`, `UpdatedAt` DESC, `Version` DESC\n" +
+        "  LIMIT 1 BY `TenantId`, `TraceId`\n",
+    );
+    expect(statement.match(/sipHash128\((?!`TenantId`)/g) ?? []).toEqual([]);
+  });
+
+  /** @scenario "The keyed floored twin of traces keeps every version of each key with a version from the bound" */
+  it("refuses to provision a keyed floor whose tenant column is not a dedup key, naming the view", () => {
+    const withoutTenantKey = { ...traces, dedup: { ...traces.dedup, keyColumns: ["TraceId"] } };
+
+    expect(() => twinOf(withoutTenantKey)).toThrow(/traces.*tenant/);
   });
 });

@@ -7,7 +7,11 @@ import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog
 import { clickHouseSqlParser, type SqlAstNode } from "./langwatch-ql-parser.rules.ts";
 import { qualifyTableName } from "./langwatch-ql-policy.rules.ts";
 import { METADATA_FIELDS } from "./langwatch-ql-validation-shape.rules.ts";
-import { FLOORED_DEDUP_STRATEGIES } from "./lwql-view-dedup-shape.rules.ts";
+import { conjuncts, lowerBoundsOf, nodesOf } from "./lwql-lower-bound.rules.ts";
+import {
+  FLOORED_DEDUP_STRATEGIES,
+  type LangWatchQLDedupStrategy,
+} from "./lwql-view-dedup-shape.rules.ts";
 
 /** The parameter a floored view takes its lower bound in. */
 export const LWQL_FLOOR_PARAMETER = "lwql_floor";
@@ -29,66 +33,76 @@ export function baseViewName(relation: string): string {
   return isFlooredViewName(relation) ? relation.slice(0, -FLOOR_SUFFIX.length) : relation;
 }
 
-/** The views whose twin is provisioned: those of a floored strategy that declare a floor column. */
-function floorableViews(
-  views: readonly LangWatchQLViewDefinition[],
-): { name: string; floorColumn: string }[] {
-  return views.flatMap(({ name, dedup }) =>
-    dedup.strategy !== undefined &&
-    FLOORED_DEDUP_STRATEGIES.has(dedup.strategy) &&
-    dedup.floorColumn !== undefined
-      ? [{ name, floorColumn: dedup.floorColumn }]
+/**
+ * Whether a view read under `strategy` gets a floored twin: it declares a floor column, and its
+ * dedup or its join's derived relation reads the bound (analytics ADR-005, amendment 2026-12-11).
+ * A keyed floor is rendered by latest-in-order alone (analytics ADR-006, amendment 2026-12-11).
+ */
+export function hasFlooredTwin({
+  view,
+  strategy,
+}: {
+  view: LangWatchQLViewDefinition;
+  strategy: LangWatchQLDedupStrategy | undefined;
+}): boolean {
+  if (view.dedup.floorColumn === undefined) return false;
+  if (view.dedup.floorKind === "keyed") return strategy === "latest-in-order";
+  const isFlooredDedup = strategy !== undefined && FLOORED_DEDUP_STRATEGIES.has(strategy);
+  return isFlooredDedup || view.join?.select !== undefined;
+}
+
+/**
+ * Whether a bounded read of `view` is sent to its floored twin: it has one, by the strategy its
+ * catalog entry pins, and a keyed twin only while `release_lwql_keyed_floor` is on for the run.
+ */
+export function isFloorable({
+  view,
+  keyedFloor,
+}: {
+  view: LangWatchQLViewDefinition;
+  keyedFloor: boolean;
+}): boolean {
+  if (view.dedup.floorKind === "keyed" && !keyedFloor) return false;
+  return hasFlooredTwin({ view, strategy: view.dedup.strategy });
+}
+
+function floorableViews({
+  views,
+  keyedFloor,
+}: {
+  views: readonly LangWatchQLViewDefinition[];
+  keyedFloor: boolean;
+}): { name: string; floorColumn: string }[] {
+  return views.flatMap((view) =>
+    view.dedup.floorColumn !== undefined && isFloorable({ view, keyedFloor })
+      ? [{ name: view.name, floorColumn: view.dedup.floorColumn }]
       : [],
   );
 }
 
-/** The floored twins `views` provision: one per floorable view that declares a floor column. */
+/** Whether `sql` names a view with a keyed floor, so the run's keyed-floor flag can matter. */
+export function namesKeyedFloorView({
+  sql,
+  views,
+}: {
+  sql: string;
+  views: readonly LangWatchQLViewDefinition[];
+}): boolean {
+  const lowered = sql.toLowerCase();
+  return views.some(
+    (view) => view.dedup.floorKind === "keyed" && lowered.includes(view.name.toLowerCase()),
+  );
+}
+
+/** The floored twins `views` provision, keyed ones included whatever a run's flag says. */
 export function flooredViewNames(views: readonly LangWatchQLViewDefinition[]): string[] {
-  return floorableViews(views).map(({ name }) => flooredViewName(name));
+  return floorableViews({ views, keyedFloor: true }).map(({ name }) => flooredViewName(name));
 }
 
 /** The joins that keep every row of every side they join, so a WHERE bound filters it first. */
 const INNER_JOINS = ["INNER", "COMMA", "CROSS"];
 /** The leftmost table of these keeps its own rows; only its matches change. */
 const LEFT_PRESERVING_JOINS = [...INNER_JOINS, "LEFT"];
-/** Which argument of a comparison is the column when the other is a lower bound on it. */
-const LOWER_BOUND_COLUMN: Readonly<Record<string, 0 | 1>> = {
-  greaterOrEquals: 0,
-  greater: 0,
-  lessOrEquals: 1,
-  less: 1,
-};
-/**
- * The functions a bound may call: each is one value for the whole query, so the twin's argument
- * and the statement's own WHERE agree. Lower-cased; anything else keeps the whole-history dedup.
- */
-const QUERY_CONSTANT_FUNCTIONS: ReadonlySet<string> = new Set([
-  "now",
-  "now64",
-  "today",
-  "yesterday",
-  "todate",
-  "todate32",
-  "todatetime",
-  "todatetime64",
-  "cast",
-  "plus",
-  "minus",
-  "multiply",
-  "intdiv",
-  "datediff",
-  "least",
-  "greatest",
-  "fromunixtimestamp",
-  "fromunixtimestamp64milli",
-  ...["second", "minute", "hour", "day", "week", "month", "quarter", "year"].flatMap((unit) => [
-    `tointerval${unit}`,
-    `add${unit}s`,
-    `subtract${unit}s`,
-  ]),
-  ...["minute", "hour", "day", "week", "month"].map((unit) => `tostartof${unit}`),
-  "tostartofinterval",
-]);
 
 type Span = { readonly start: number; readonly end: number };
 type FloorableView = { readonly name: string; readonly floorColumn: string };
@@ -101,15 +115,6 @@ type StatementFacts = {
   readonly withNames: ReadonlySet<string>;
   readonly aliases: ReadonlySet<string>;
 };
-
-/** `value` as a tree node, in a list of none or one. */
-export function nodesOf(value: unknown): SqlAstNode[] {
-  return typeof value === "object" &&
-    value !== null &&
-    typeof (value as SqlAstNode).type === "string"
-    ? [value as SqlAstNode]
-    : [];
-}
 
 /** Where a node sits in the statement; every node the parser returns carries it. */
 export function getSpan(node: SqlAstNode): Span {
@@ -140,44 +145,6 @@ export function collectNodes(
         .filter(([field]) => !METADATA_FIELDS.includes(field))
         .flatMap(([, child]) => collectNodes(child, keep, enter)),
     ]);
-}
-
-function conjuncts(value: unknown): SqlAstNode[] {
-  return nodesOf(value).flatMap((node) =>
-    node.type === "Function" && node.name === "and" && Array.isArray(node.arguments)
-      ? node.arguments.flatMap(conjuncts)
-      : [node],
-  );
-}
-
-/** A non-NULL literal, a query parameter, or an allowed function of those: no column, no query. */
-function isQueryConstant(node: SqlAstNode): boolean {
-  if (node.type === "Literal") return node.value_type !== "Null";
-  if (node.type === "QueryParameter") return true;
-  if (node.type !== "Function" || typeof node.name !== "string") return false;
-  if (!QUERY_CONSTANT_FUNCTIONS.has(node.name.toLowerCase())) return false;
-  const args = [
-    ...(Array.isArray(node.arguments) ? node.arguments : []),
-    ...(Array.isArray(node.parameters) ? node.parameters : []),
-  ];
-  return args.every((argument) => nodesOf(argument).some(isQueryConstant));
-}
-
-/** The bound of a `column >= bound` conjunct (either way round) on the column `isColumn` names. */
-function lowerBoundsOf({
-  conjunct,
-  isColumn,
-}: {
-  conjunct: SqlAstNode;
-  isColumn: (identifier: SqlAstNode) => boolean;
-}): SqlAstNode[] {
-  const side = typeof conjunct.name === "string" ? LOWER_BOUND_COLUMN[conjunct.name] : undefined;
-  if (conjunct.type !== "Function" || side === undefined || !Array.isArray(conjunct.arguments)) {
-    return [];
-  }
-  const columns = nodesOf(conjunct.arguments[side]);
-  const isOnColumn = columns.some((node) => node.type === "Identifier" && isColumn(node));
-  return isOnColumn ? nodesOf(conjunct.arguments[1 - side]).filter(isQueryConstant) : [];
 }
 
 /** Whether a WHERE bound on the table at `index` holds before the FROM joins it to the rest. */
@@ -286,13 +253,16 @@ export function floorLangWatchQLDedup({
   sql,
   database,
   views,
+  keyedFloor = false,
 }: {
   sql: string;
   /** Where unqualified view names resolve. */
   database: string;
   views: readonly LangWatchQLViewDefinition[];
+  /** Whether `release_lwql_keyed_floor` is on for every project the run reads. */
+  keyedFloor?: boolean;
 }): string {
-  const candidates = floorableViews(views);
+  const candidates = floorableViews({ views, keyedFloor });
   const lowered = sql.toLowerCase();
   const isNamed = candidates.some(({ name }) => lowered.includes(name.toLowerCase()));
   if (!isNamed) return sql;

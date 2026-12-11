@@ -5,35 +5,60 @@ import {
 
 import { clickHouseSqlParser, type SqlAstNode } from "./langwatch-ql-parser.rules.ts";
 import { METADATA_FIELDS } from "./langwatch-ql-validation-shape.rules.ts";
+import { LWQL_FLOOR_PARAMETER } from "./lwql-dedup-floor.rules.ts";
+import { LWQL_TRACE_IDS_PARAMETER } from "./lwql-dedup-trace-ids.rules.ts";
 
 const MENTIONS_RESERVED_NAME = /dashboard_context_(?:sources|projects)/i;
+const MENTIONS_TWIN_PARAMETER = /lwql_(?:floor|trace_ids)/i;
+/** The parameters the floored and trace-ids twins take their argument in (ADR-005, ADR-006). */
+const TWIN_PARAMETERS: readonly string[] = [LWQL_FLOOR_PARAMETER, LWQL_TRACE_IDS_PARAMETER];
 
-const isReservedList = (name: unknown): name is string =>
+type IsReserved = (name: unknown) => name is string;
+
+const isReservedList: IsReserved = (name): name is string =>
   typeof name === "string" &&
   (LWQL_LIST_PARAMETERS as readonly string[]).includes(name.toLowerCase());
 
+const isTwinParameter: IsReserved = (name): name is string =>
+  typeof name === "string" && TWIN_PARAMETERS.includes(name.toLowerCase());
+
 /** The reserved names a node assigns by its own fields: an alias, a `WITH` name or a `SET`. */
-function assignedBy(node: SqlAstNode): string[] {
+function assignedBy(node: SqlAstNode, isReserved: IsReserved): string[] {
   const names: unknown[] = [node.alias];
   if (node.type === "WithElement") names.push(node.name);
   if (node.type === "Settings" && typeof node.changes === "object" && node.changes !== null) {
     names.push(...Object.keys(node.changes).map((key) => key.replace(/^param_/i, "")));
   }
 
-  return names.filter(isReservedList).map((name) => name.toLowerCase());
+  return names.filter(isReserved).map((name) => name.toLowerCase());
 }
 
-/** The reserved list names a parsed tree gives a value to. */
-function collectAssigned(value: unknown, found: Set<string>): void {
+/** The reserved names a parsed tree gives a value to, and with `declared`, declares. */
+function collectNamed({
+  value,
+  found,
+  isReserved,
+  declared = false,
+}: {
+  value: unknown;
+  found: Set<string>;
+  isReserved: IsReserved;
+  declared?: boolean;
+}): void {
   if (Array.isArray(value)) {
-    for (const item of value) collectAssigned(item, found);
+    for (const item of value) collectNamed({ value: item, found, isReserved, declared });
     return;
   }
   if (typeof value !== "object" || value === null) return;
   const node = value as SqlAstNode;
-  for (const name of assignedBy(node)) found.add(name);
+  for (const name of assignedBy(node, isReserved)) found.add(name);
+  if (declared && node.type === "QueryParameter" && isReserved(node.name)) {
+    found.add(node.name.toLowerCase());
+  }
   for (const [field, child] of Object.entries(node)) {
-    if (!METADATA_FIELDS.includes(field)) collectAssigned(child, found);
+    if (!METADATA_FIELDS.includes(field)) {
+      collectNamed({ value: child, found, isReserved, declared });
+    }
   }
 }
 
@@ -48,7 +73,37 @@ export function assertNoReservedNameAssigned(sql: string): void {
   // A statement that does not parse is the validator's to refuse.
   if (!parsed.ok) return;
   const assigned = new Set<string>();
-  collectAssigned(parsed.statements, assigned);
+  collectNamed({ value: parsed.statements, found: assigned, isReserved: isReservedList });
   if (assigned.size > 0)
     throw new LangWatchQLReservedParameterSuppliedError([...assigned].toSorted());
+}
+
+/**
+ * Refuses a request that supplies, declares or assigns a twin's own parameter (`lwql_floor`,
+ * `lwql_trace_ids`): only the service passes them, so nothing hangs on the server's choice
+ * between a view argument and a query parameter of the same name.
+ * @throws {LangWatchQLReservedParameterSuppliedError} naming the twin parameters used.
+ */
+export function assertNoTwinParameterNamed({
+  sql,
+  parameters,
+}: {
+  sql: string;
+  parameters?: Readonly<Record<string, unknown>>;
+}): void {
+  const named = new Set(
+    Object.keys(parameters ?? {})
+      .filter(isTwinParameter)
+      .map((name) => name.toLowerCase()),
+  );
+  const parsed = MENTIONS_TWIN_PARAMETER.test(sql) ? clickHouseSqlParser.parse(sql) : undefined;
+  if (parsed?.ok) {
+    collectNamed({
+      value: parsed.statements,
+      found: named,
+      isReserved: isTwinParameter,
+      declared: true,
+    });
+  }
+  if (named.size > 0) throw new LangWatchQLReservedParameterSuppliedError([...named].toSorted());
 }

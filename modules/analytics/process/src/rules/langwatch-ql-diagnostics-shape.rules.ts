@@ -6,11 +6,16 @@ import type { LangWatchQLColumn, LangWatchQLStatistics } from "@langwatch/analyt
  */
 import type { Instant } from "@langwatch/time";
 
-import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
+import type {
+  LangWatchQLViewColumn,
+  LangWatchQLViewDefinition,
+} from "../services/langwatch-ql-catalog-shapes.service.ts";
 import type {
   AcceptedLangWatchQL,
   LangWatchQLQueryBlock,
 } from "./langwatch-ql-validation-shape.rules.ts";
+import { isFloorable } from "./lwql-dedup-floor.rules.ts";
+import { FLOORED_DEDUP_STRATEGIES } from "./lwql-view-dedup-shape.rules.ts";
 
 /**
  * Every note this API can attach to a result. A code is here because a caller would *do
@@ -116,31 +121,99 @@ export function resolveTableReferences({
 
   return resolved;
 }
-/** A view a statement read with no condition on its time column. */
-export interface UnboundedTimeRead {
-  readonly viewName: string;
-  readonly view: LangWatchQLViewDefinition;
-  readonly timeColumn: string;
+/**
+ * Source columns that hold a whole map or captured text. Reading any key of a map reads the
+ * map for every row the read touches, so a view column built on one of these is the heavy part.
+ */
+const WIDE_SOURCE_COLUMNS: ReadonlySet<string> = new Set([
+  "SpanAttributes",
+  "ResourceAttributes",
+  "Attributes",
+  "ComputedInput",
+  "ComputedOutput",
+]);
+
+/** Whether a view column carries a map or captured text: what a read's cost grows with. */
+export function isWideColumn(column: LangWatchQLViewColumn): boolean {
+  return (
+    column.type.includes("Map(") ||
+    column.sourceColumns.some((source) => WIDE_SOURCE_COLUMNS.has(source))
+  );
 }
 
 /**
- * Every view the statement read with no condition on its time column, once each. A view with
- * no time column has nothing to bound a scan on, so it is never reported.
+ * How far a read's window on the view's time column reaches: no condition on it, a condition
+ * the scan cannot use, a bound the scan reads, or a bound applied only after a whole-history
+ * dedup or join (analytics ADR-005, ADR-006).
  */
-export function unboundedTimeReads({
+export type LangWatchQLTimeWindowReach = "none" | "not-usable" | "reaches-scan" | "after-dedup";
+
+/** One view read of a statement, and how far its window reaches. */
+export interface TimeWindowRead {
+  readonly viewName: string;
+  readonly view: LangWatchQLViewDefinition;
+  readonly timeColumn: string;
+  readonly window: LangWatchQLTimeWindowReach;
+  /** The view's wide columns this read's block references, never the view's whole list. */
+  readonly wideColumns: readonly string[];
+}
+
+/** Whether the view dedups or joins over every version before a caller's filter applies. */
+function readsHistoryFirst(view: LangWatchQLViewDefinition): boolean {
+  const { strategy } = view.dedup;
+  return (strategy !== undefined && FLOORED_DEDUP_STRATEGIES.has(strategy)) || !!view.join?.select;
+}
+
+/** How far one read's window reaches, given what its block filters and bounds. */
+function windowOf({
+  view,
+  isFiltered,
+  isUsable,
+  keyedFloor,
+}: {
+  view: LangWatchQLViewDefinition;
+  isFiltered: boolean;
+  isUsable: boolean;
+  keyedFloor: boolean;
+}): LangWatchQLTimeWindowReach {
+  if (!isFiltered) return "none";
+  if (!isUsable) return "not-usable";
+  if (readsHistoryFirst(view) && !isFloorable({ view, keyedFloor })) return "after-dedup";
+  return "reaches-scan";
+}
+
+/**
+ * The one window rule: every catalogued view read with a time column, per block, and how far
+ * its window reaches. A bound counts only on that read's own column: qualified by its name or
+ * alias, or bare in a block that reads one table. `keyedFloor`: the run's keyed-floor flag.
+ */
+export function timeWindowReads({
   validation,
   database,
   views,
-}: Pick<LangWatchQLDiagnosticsInput, "validation" | "database" | "views">): UnboundedTimeRead[] {
-  const reads = new Map<string, UnboundedTimeRead>();
-  for (const block of validation.blocks) {
+  keyedFloor = false,
+}: Pick<LangWatchQLDiagnosticsInput, "validation" | "database" | "views"> & {
+  keyedFloor?: boolean;
+}): TimeWindowRead[] {
+  return validation.blocks.flatMap((block) => {
     const filtered = new Set(block.filteredColumns);
-    for (const { viewName, view } of resolveTableReferences({ block, database, views })) {
-      const { timeColumn } = view;
-      if (!timeColumn || reads.has(viewName)) continue;
-      const bounded = filtered.has(timeColumn.toLowerCase());
-      if (!bounded) reads.set(viewName, { viewName, view, timeColumn });
-    }
-  }
-  return [...reads.values()];
+    const bounded = new Set(block.lowerBoundedColumns);
+    const referenced = new Set(block.referencedColumns);
+    return resolveTableReferences({ block, database, views }).flatMap(
+      ({ qualifier, viewName, view }) => {
+        const { timeColumn } = view;
+        if (!timeColumn) return [];
+        const column = timeColumn.toLowerCase();
+        const isUsable =
+          bounded.has(`${qualifier.toLowerCase()}.${column}`) ||
+          (block.tables.length === 1 && bounded.has(column));
+        const window = windowOf({ view, isFiltered: filtered.has(column), isUsable, keyedFloor });
+        const wideColumns = view.columns
+          .filter((candidate) => isWideColumn(candidate))
+          .filter((candidate) => referenced.has(candidate.name.toLowerCase()))
+          .map(({ name }) => name);
+        return [{ viewName, view, timeColumn, window, wideColumns }];
+      },
+    );
+  });
 }
