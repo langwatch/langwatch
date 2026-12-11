@@ -35,6 +35,7 @@ import {
 } from "@langwatch/user-contract";
 
 import { createdByOf } from "../../rules/user-created-by.rules.ts";
+import { emailVerifiedIntent } from "../../rules/user-lifecycle-outbox.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -392,12 +393,7 @@ export class MemoryUserRepository implements UserRepository {
     const occurredAt = nowInstant().epochMilliseconds;
     await this.#database.appendFacts({
       userId: input.id,
-      intents: [
-        {
-          type: "recordEmailVerified",
-          data: { tenantId: input.id, userId: input.id, occurredAt },
-        },
-      ],
+      intents: [emailVerifiedIntent({ userId: input.id, occurredAt })],
     });
 
     return "adopted";
@@ -412,18 +408,19 @@ export class MemoryUserRepository implements UserRepository {
   }): Promise<EmailConfirmationOutcome> {
     const [row] = this.#database.usersById([id]);
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
-    if (row.emailVerified) return "already_confirmed";
     const confirmedAt = nowInstant();
+    const occurredAt = confirmedAt.epochMilliseconds;
+    // The fact goes first, so a refused append leaves the row as a rolled-back transaction would.
+    await this.#database.appendFacts({
+      userId: id,
+      intents: [emailVerifiedIntent({ userId: id, occurredAt })],
+    });
+    if (row.emailVerified) return "already_confirmed";
     this.#database.writeUser({
       ...row,
       emailVerified: true,
       signupConfirmationPending: false,
       updatedAt: confirmedAt,
-    });
-    const occurredAt = confirmedAt.epochMilliseconds;
-    await this.#database.appendFacts({
-      userId: id,
-      intents: [{ type: "recordEmailVerified", data: { tenantId: id, userId: id, occurredAt } }],
     });
 
     return "confirmed";

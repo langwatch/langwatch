@@ -27,6 +27,20 @@ export type UserFactIntent =
   | Readonly<{ type: typeof USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT; data: UserLifecycleEventData }>
   | Readonly<{ type: typeof USER_FACTS_RECORD_ERASED_INTENT; data: UserErasedEventData }>;
 
+/** The email verified fact for one user, its own tenant. */
+export function emailVerifiedIntent({
+  userId,
+  occurredAt,
+}: {
+  userId: string;
+  occurredAt: number;
+}): UserFactIntent {
+  return {
+    type: USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
+    data: { tenantId: userId, userId, occurredAt },
+  };
+}
+
 type UserFactAppend = Omit<Parameters<ProcessStore["appendIntents"]>[0], "transaction">;
 
 /** The key a fact's intent and its event share: once per user and kind. */

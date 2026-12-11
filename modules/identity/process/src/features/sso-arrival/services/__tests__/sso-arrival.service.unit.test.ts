@@ -1051,6 +1051,33 @@ describe("given a person signing in through a connection for the first time", ()
       ]);
     });
 
+    /** @scenario "An SSO sign-in whose address identity confirmed first still records the email verified fact" */
+    it("records exactly one email verified fact when identity's projection confirmed it first", async () => {
+      const users = usersOverMemory();
+      const person = {
+        ...USER,
+        id: (await users.users.create({ name: USER.name, email: USER.email })).id,
+      };
+      signsInThroughConnection({ users, userId: person.id });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+      parts.verifyProvedAddress.mockImplementation(async ({ userId }) =>
+        users.signInMethods.confirmAddressAsIdentity({ userId }),
+      );
+
+      await parts.service.admit({
+        user: person,
+        assertedEmail: person.email,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
+
+      expect({
+        confirmed: (await users.users.findById({ id: person.id }))?.emailVerified,
+        facts: await users.signInMethods.emailVerifiedFactKeys({ userId: person.id }),
+      }).toEqual({ confirmed: true, facts: [`${person.id}:email_verified`] });
+    });
+
     /** @scenario "An SSO arrival whose adoption fails admits nobody" */
     it("admits nobody when the adoption itself fails, and says so", async () => {
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });

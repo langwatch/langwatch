@@ -85,6 +85,29 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     });
   }
 
+  /** The test client, but every transaction it opens refuses an outbox append. */
+  function refusingFactAppends(): PrismaConnection["client"] {
+    const client = connection.client;
+    const refusing = (transaction: object): object =>
+      new Proxy(transaction, {
+        get: (target, property) =>
+          property === "processManagerOutbox"
+            ? { createMany: () => Promise.reject(new Error("the outbox refused the append")) }
+            : Reflect.get(target, property),
+      });
+    const runTransaction = Reflect.get(client, "$transaction") as (
+      callback: (transaction: object) => Promise<unknown>,
+      options?: object,
+    ) => Promise<unknown>;
+    return new Proxy(client, {
+      get: (target, property) =>
+        property === "$transaction"
+          ? (callback: (transaction: object) => Promise<unknown>, options?: object) =>
+              runTransaction.call(target, (transaction) => callback(refusing(transaction)), options)
+          : Reflect.get(target, property),
+    });
+  }
+
   async function accountIdsBut({
     userId,
     keep,
@@ -509,6 +532,58 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
           payload: { tenantId: userId, userId, occurredAt: expect.any(Number) },
         },
       ]);
+    });
+  });
+
+  describe("when identity's projection confirmed the address before markEmailConfirmed runs", () => {
+    /** @scenario "Confirming an address by a proof records user's email verified fact once" */
+    it("answers already_confirmed and commits one email verified intent, and none again", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const userId = await seedAccount({
+        label: "identity-first",
+        emailVerified: false,
+        signedIn: false,
+      });
+      const email = `identity-first@${RUN}.test`;
+      // As identity's projection writes it: the row flipped, no fact recorded.
+      await connection.client.user.update({ where: { id: userId }, data: { emailVerified: true } });
+      const once = [
+        {
+          messageKey: `${userId}:email_verified`,
+          payload: { tenantId: userId, userId, occurredAt: expect.any(Number) },
+        },
+      ];
+
+      await expect(users.markEmailConfirmed({ id: userId, email })).resolves.toBe(
+        "already_confirmed",
+      );
+      await expect(emailVerifiedIntents(userId)).resolves.toEqual(once);
+      await expect(users.markEmailConfirmed({ id: userId, email })).resolves.toBe(
+        "already_confirmed",
+      );
+      await expect(emailVerifiedIntents(userId)).resolves.toEqual(once);
+    });
+  });
+
+  describe("when the email verified fact cannot be appended", () => {
+    /** @scenario "A confirmation whose email verified fact cannot be appended changes nothing" */
+    it("rejects and leaves the address unconfirmed", async () => {
+      const users = PrismaUserRepository.create({ prisma: refusingFactAppends() });
+      const userId = await seedAccount({
+        label: "append-fails",
+        emailVerified: false,
+        signedIn: false,
+      });
+
+      await expect(
+        users.markEmailConfirmed({ id: userId, email: `append-fails@${RUN}.test` }),
+      ).rejects.toThrow("the outbox refused the append");
+
+      await expect(standing(userId)).resolves.toMatchObject({
+        emailVerified: false,
+        signupConfirmationPending: true,
+      });
+      await expect(emailVerifiedIntents(userId)).resolves.toEqual([]);
     });
   });
 

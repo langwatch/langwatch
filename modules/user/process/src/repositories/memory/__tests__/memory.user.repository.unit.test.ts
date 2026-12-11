@@ -86,6 +86,32 @@ describe("MemoryUserRepository", () => {
       ]);
     });
 
+    /** @scenario "Confirming an address by a proof records user's email verified fact once" */
+    it("commits one email verified intent when identity's projection confirmed the address first", async () => {
+      const processStore = InMemoryProcessStore.createForTesting();
+      const database = MemoryUserDatabase.create({ processStore });
+      const repository = MemoryUserRepository.create({ database });
+      const { id } = await repository.create({ name: "Ada", email: "ada@example.com" });
+      const [row] = database.usersById([id]);
+      // As identity's projection writes it: the row flipped, no fact recorded.
+      if (row) database.writeUser({ ...row, emailVerified: true });
+      const once = [
+        {
+          type: "recordEmailVerified",
+          data: { tenantId: id, userId: id, occurredAt: expect.any(Number) },
+        },
+      ];
+
+      await expect(repository.markEmailConfirmed({ id, email: "ada@example.com" })).resolves.toBe(
+        "already_confirmed",
+      );
+      expect(await emailVerifiedFacts({ processStore, id })).toEqual(once);
+      await expect(repository.markEmailConfirmed({ id, email: "ada@example.com" })).resolves.toBe(
+        "already_confirmed",
+      );
+      expect(await emailVerifiedFacts({ processStore, id })).toEqual(once);
+    });
+
     /** @scenario "Confirming an address by any proof ends the sign-up's wait for its mailed link" */
     it("ends the wait on the User row Better Auth reads when both share its tables", async () => {
       const at = new Date(0);

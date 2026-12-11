@@ -41,8 +41,11 @@ async function holder({
   retired = 0,
   identityFailures = 0,
   complete = true,
+  identityConfirmsFirst = false,
 }: {
   addressConfirmed?: boolean;
+  /** Identity's projection marks the address confirmed on the row as it verifies the proof. */
+  identityConfirmsFirst?: boolean;
   fault?: Fault;
   /** How many ways in identity answers it retired. */
   retired?: number;
@@ -127,6 +130,7 @@ async function holder({
     },
     verifyProvedAddressAfterAdoption: async () => {
       asked.push("verifyProvedAddressAfterAdoption");
+      if (identityConfirmsFirst) userModule.signInMethods.confirmAddressAsIdentity({ userId });
     },
   };
 
@@ -193,6 +197,7 @@ async function holder({
     retirements,
     completeReset,
     standing,
+    emailVerifiedFactKeys: () => userModule.signInMethods.emailVerifiedFactKeys({ userId }),
   };
 }
 
@@ -251,6 +256,25 @@ describe("an account whose address is unconfirmed", () => {
           removedAccountIds: [account.githubAccountId],
         },
       ]);
+    });
+  });
+
+  describe("when identity's projection confirms the address before user is asked to", () => {
+    /** @scenario "A password reset whose address identity confirmed first still records the email verified fact" */
+    it("confirms the address and records exactly one email verified fact", async () => {
+      const account = await holder({ identityConfirmsFirst: true });
+
+      const reset = await account.completeReset();
+
+      expect({
+        status: (reset as Response).status,
+        confirmed: (await account.standing()).confirmed,
+        facts: await account.emailVerifiedFactKeys(),
+      }).toEqual({
+        status: 200,
+        confirmed: true,
+        facts: [`${account.userId}:email_verified`],
+      });
     });
   });
 

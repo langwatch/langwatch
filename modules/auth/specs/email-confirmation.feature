@@ -43,6 +43,15 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       And the account's address is confirmed
       And the session is ended before the address is confirmed
 
+    # Nurturing tells Customer.io the address is confirmed from user's fact, not from the row.
+    @integration
+    Scenario: A password reset whose address identity confirmed first still records the email verified fact
+      Given an account whose address is unconfirmed
+      And identity's projection marks the address confirmed before user is asked to confirm it
+      When the person completes a password reset from the link mailed to that address
+      Then the account's address is confirmed
+      And user's fact outbox holds exactly one email verified fact for the account
+
     # EC-22. The password is already replaced when the adoption runs, so a failure cannot be undone:
     # the reset answers an error, nothing is confirmed, and the person asks for a new link.
     @integration
@@ -73,6 +82,14 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Given an organization that has verified the domain of an address and signs it in through its SSO connection
       When a person with that address signs in through the connection for the first time
       Then the account's address is confirmed
+
+    @unit
+    Scenario: An SSO sign-in whose address identity confirmed first still records the email verified fact
+      Given an unconfirmed account on a domain the connection's organization has verified
+      And identity's projection marks the address confirmed before user is asked to confirm it
+      When the person signs in through the connection for the first time
+      Then the account's address is confirmed
+      And user's fact outbox holds exactly one email verified fact for the account
 
     # EC-06
     @unit

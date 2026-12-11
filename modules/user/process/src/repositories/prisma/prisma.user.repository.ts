@@ -5,7 +5,7 @@ import {
   skipTenantCheck,
 } from "@langwatch/prisma-client";
 import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
-import { fromDate, toDate, type Instant } from "@langwatch/time";
+import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 import {
   EmailAlreadyRegisteredError,
   UserNotFoundError,
@@ -43,6 +43,7 @@ import {
 } from "@langwatch/user-contract";
 
 import { createdByOf } from "../../rules/user-created-by.rules.ts";
+import { emailVerifiedIntent } from "../../rules/user-lifecycle-outbox.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -633,12 +634,7 @@ export class PrismaUserRepository
         userId: input.id,
         transaction,
         now: occurredAt,
-        intents: [
-          {
-            type: "recordEmailVerified",
-            data: { tenantId: input.id, userId: input.id, occurredAt },
-          },
-        ],
+        intents: [emailVerifiedIntent({ userId: input.id, occurredAt })],
       });
 
       return "adopted";
@@ -647,7 +643,8 @@ export class PrismaUserRepository
 
   /**
    * Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7).
-   * The email verified fact commits with the flip; its per-user key dedupes a second path.
+   * The email verified fact commits whenever the address is held confirmed, even when identity
+   * flipped it first; its per-user key keeps it to one fact.
    */
   async markEmailConfirmed({
     id,
@@ -657,34 +654,27 @@ export class PrismaUserRepository
     email: string;
   }): Promise<EmailConfirmationOutcome> {
     const held = { id, email: { equals: email, mode: "insensitive" as const } };
-    return this.serializableTransaction<EmailConfirmationOutcome>(async (transaction) => {
+    const occurredAt = nowInstant().epochMilliseconds;
+    return this.transaction<EmailConfirmationOutcome>(async (transaction) => {
       const { count } = await transaction.user.updateMany({
         where: { ...held, emailVerified: false },
         data: { emailVerified: true, signupConfirmationPending: false },
       });
-      if (count === 1) {
-        const { updatedAt } = await transaction.user.findUniqueOrThrow({
-          where: { id },
-          select: { updatedAt: true },
+      if (count === 0) {
+        const row = await transaction.user.findFirst({
+          where: held,
+          select: { emailVerified: true },
         });
-        const occurredAt = updatedAt.getTime();
-        await this.#facts.append({
-          userId: id,
-          transaction,
-          now: occurredAt,
-          intents: [
-            { type: "recordEmailVerified", data: { tenantId: id, userId: id, occurredAt } },
-          ],
-        });
-
-        return "confirmed";
+        if (!row?.emailVerified) return "not_held";
       }
-
-      const row = await transaction.user.findFirst({
-        where: held,
-        select: { emailVerified: true },
+      await this.#facts.append({
+        userId: id,
+        transaction,
+        now: occurredAt,
+        intents: [emailVerifiedIntent({ userId: id, occurredAt })],
       });
-      return row?.emailVerified ? "already_confirmed" : "not_held";
+
+      return count === 1 ? "confirmed" : "already_confirmed";
     });
   }
 

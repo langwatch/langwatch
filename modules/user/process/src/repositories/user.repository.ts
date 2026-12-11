@@ -116,7 +116,10 @@ export interface UserRepository {
    * is confirmed or signed into.
    */
   adoptUnconfirmed(input: { id: string }): Promise<AdoptUnconfirmedAccountOutcome>;
-  /** Confirms the address only while the row holds `email`, case aside; touches no other row. */
+  /**
+   * Confirms the address only while the row holds `email`, case aside; touches no other row.
+   * While the row holds it, the email verified fact commits with the read, once per user.
+   */
   markEmailConfirmed(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
   /** Drops every link, passkey and two-step enrolment but the credential, only while
    *  unconfirmed; confirms nothing. */
