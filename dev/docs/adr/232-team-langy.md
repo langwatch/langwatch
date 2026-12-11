@@ -123,6 +123,10 @@ Each decision carries one label, or none:
 9. **Every message in a team conversation names its author.** Two or more members can post in
    the same conversation; messages queue while Langy is busy. Typing @ suggests team members only,
    and the person mentioned is notified.
+
+   **Interim.** Until phase 4 delivers multi-author posting, only the member who started a team
+   conversation posts in it; teammates read it. For decision 7, "wrote in" means "started" until
+   then.
 10. **The panel opens on team.** In a scope that has team conversations, Langy opens on the
     scope's latest team conversation, marked Team with its members' faces. New chat offers a team
     conversation first and a private one second. Recent chats lists a Team group (schedule

@@ -126,6 +126,16 @@ Feature: Team and private Langy conversations
       Then it is sent at once in a plain new chat with no Team marker
       And a later answer that team is on offer does not swap that chat away
 
+    # Only its starter posts until phase 4 (langwatch/tasks#1414, rule "Several people").
+    @integration
+    Scenario: A team member reads a team conversation someone else started but cannot post in it yet
+      Given a team member's project has a team conversation a teammate started
+      When Langy opens on it
+      Then its messages show
+      And a notice says only the person who started the chat can post in it for now, with no composer
+      When they choose "New team conversation"
+      Then a new team conversation opens with a composer
+
     @integration
     Scenario: Without team on offer, Langy opens a plain new chat at once
       Given team conversations are not on offer in the project
@@ -237,7 +247,8 @@ Feature: Team and private Langy conversations
       Then team conversations are listed under Team and private ones under Private
       And each group keeps the date headings
 
-    # Deferred: a scheduled run starts a private conversation today (langy-conversation-scope.rules.ts).
+    # Deferred: a scheduled run starts a private conversation today
+    # (langy-conversation-scope.rules.ts); tracked in langwatch/tasks#1415.
     @integration @unimplemented
     Scenario: A schedule's conversation sits under Team
       Given the project has a Langy schedule that has run
@@ -247,14 +258,14 @@ Feature: Team and private Langy conversations
 
   Rule: Several people talk with Langy in one team conversation
 
-    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
+    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Interim).
     @integration @unimplemented
     Scenario: Every message shows who wrote it
       Given a team member asked Langy a question in a team conversation
       When the other team member opens the conversation
       Then they see the question with its author and Langy's answer
 
-    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
+    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Interim).
     @integration @unimplemented
     Scenario: A reply from a second member is answered for everyone
       Given two team members have the same team conversation open
@@ -262,7 +273,7 @@ Feature: Team and private Langy conversations
       Then both see the message with its author
       And both see Langy's answer as it streams
 
-    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
+    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Interim).
     @integration @unimplemented
     Scenario: A message sent while Langy is busy waits its turn
       Given Langy is answering a team member in a team conversation
@@ -423,7 +434,7 @@ Feature: Team and private Langy conversations
       When Langy is still asking whether that conversation is closed to them
       Then neither its messages nor the composer show yet
 
-    # Today "wrote in" means "started": only the starter may post (ADR-232 d9).
+    # Today "wrote in" means "started": only the starter may post (ADR-232 d9, Interim).
     @integration
     Scenario: Recent chats shows closed team conversations and keeps private ones
       Given a former team member who wrote in some team conversations

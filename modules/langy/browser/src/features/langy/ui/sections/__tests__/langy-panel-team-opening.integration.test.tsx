@@ -23,21 +23,46 @@ if (typeof window !== "undefined" && !window.ResizeObserver) {
   });
 }
 
-/** The chat engine's send: one spy for the file, so a test can see what started a turn. */
-const chat = vi.hoisted(() => ({ sendMessage: vi.fn(() => Promise.resolve()) }));
-
-vi.mock("@ai-sdk/react", () => ({
-  useChat: () => ({
-    messages: [],
-    sendMessage: chat.sendMessage,
-    stop: vi.fn(),
-    status: "ready",
-    setMessages: vi.fn(),
-    error: undefined,
-    clearError: vi.fn(),
-    regenerate: vi.fn(),
-  }),
+/**
+ * The chat engine: one send spy, and messages the panel applies through `setMessages` as the
+ * real engine holds them, so a test can see an opened conversation's transcript.
+ */
+const chat = vi.hoisted(() => ({
+  sendMessage: vi.fn(() => Promise.resolve()),
+  messages: [] as unknown[],
+  version: 0,
+  listeners: new Set<() => void>(),
 }));
+
+vi.mock("@ai-sdk/react", async () => {
+  const React = await import("react");
+  return {
+    useChat: () => {
+      React.useSyncExternalStore(
+        (notify: () => void) => {
+          chat.listeners.add(notify);
+          return () => chat.listeners.delete(notify);
+        },
+        () => chat.version,
+        () => chat.version,
+      );
+      return {
+        messages: chat.messages,
+        sendMessage: chat.sendMessage,
+        stop: vi.fn(),
+        status: "ready",
+        setMessages: (messages: unknown[]) => {
+          chat.messages = messages;
+          chat.version++;
+          chat.listeners.forEach((notify) => notify());
+        },
+        error: undefined,
+        clearError: vi.fn(),
+        regenerate: vi.fn(),
+      };
+    },
+  };
+});
 
 vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawer: () => ({
@@ -76,13 +101,14 @@ const row = (
   visibility: ListRow["visibility"],
   lastActivityAtMs: number,
   access: ListRow["access"] = "open",
+  isOwn = true,
 ): ListRow => ({
   id,
   title: `Chat ${id}`,
   visibility,
   access,
   isShared: false,
-  isOwn: true,
+  isOwn,
   messageCount: 2,
   lastActivityAtMs,
 });
@@ -120,6 +146,8 @@ interface Reads {
   conversations: ListRow[];
   /** Not asked yet, on its way, failed, or the server's answer. */
   teamAccess: TeamAnswer | "unanswered" | "loading" | "failed";
+  /** The text of the one message a conversation's history holds, by conversation id. */
+  history?: Record<string, string>;
   /** What the detail read answers for a conversation the list may not hold. */
   details?: Record<string, Pick<ListRow, "visibility" | "access">>;
   /** Answered for this project, another project's rows standing in, or not fetched yet. */
@@ -211,7 +239,35 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
         useQuery: () => ({ data: { modelsAllowed: null }, isLoading: false, isError: false }),
       },
       messages: {
-        useQuery: () => ({ data: undefined, isLoading: false, isFetching: false, isError: false }),
+        useQuery: ({ conversationId }: { conversationId: string }) => {
+          const text = useReads().history?.[conversationId];
+          const data = text
+            ? {
+                messages: [
+                  {
+                    id: "m1",
+                    role: "user" as const,
+                    parts: [{ type: "text", text }],
+                    createdAtMs: 0,
+                  },
+                ],
+                lastError: null,
+                isTurnInFlight: false,
+                inFlightTurnId: null,
+                shouldAskFeedback: false,
+                eventCursor: null,
+                currentTurnId: null,
+              }
+            : undefined;
+          return {
+            data,
+            isLoading: false,
+            isFetching: false,
+            isError: false,
+            isSuccess: !!data,
+            isFetched: !!data,
+          };
+        },
       },
       onConversationUpdate: { useSubscription: () => undefined },
     }),
@@ -308,6 +364,7 @@ beforeEach(() => {
   arriveInProject();
   useLangyMessageQueue.setState({ messages: [], held: {} });
   chat.sendMessage.mockClear();
+  chat.messages = [];
 });
 
 afterEach(() => {
@@ -567,7 +624,9 @@ describe("given a team member opens Langy in a project", () => {
       await waitFor(() => expect(openChat()).toBe("team-latest"));
     });
 
-    // The mocked engine hides the transport's visibility; langy-panel-private-only binds that half.
+    // This half proves the panel sends at once and swaps nothing; the transport's private
+    // visibility is bound in langy-panel-private-only.
+    /** @scenario "A first message sent after a failed team access read starts a plain private chat" */
     it("sends a first message at once as a plain new chat, and a later answer never swaps it away", async () => {
       // The mocked engine never reaches the transport, so it names the chat as the server does:
       // a private one, sent while team access had failed.
@@ -596,6 +655,41 @@ describe("given a team member opens Langy in a project", () => {
       expect(openChat()).toBe(startedChat);
       expect(sentTexts()).toEqual(["why do refunds escalate?"]);
     });
+  });
+});
+
+describe("given a team member opens on a team conversation a teammate started", () => {
+  beforeEach(() => {
+    fixture.current = {
+      list: "settled",
+      teamAccess: teamAnswer("team-theirs"),
+      teamReleased: true,
+      conversations: [row("team-theirs", "team", 3_000, "open", false)],
+      history: { "team-theirs": "why do refunds escalate?" },
+    };
+  });
+
+  // Only its starter can post until phase 4 (langwatch/tasks#1414, ADR-232 d9, Interim).
+  /** @scenario A team member reads a team conversation someone else started but cannot post in it yet */
+  it("shows its messages and a notice instead of a composer, and offers their own team chat", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    await waitFor(() => expect(openChat()).toBe("team-theirs"));
+    await waitFor(() => expect(document.body.textContent).toContain("why do refunds escalate?"));
+    expect(
+      await screen.findByText("Only the person who started this chat can post in it for now."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "New team conversation" }));
+
+    expect(openChat()).toBeNull();
+    expect(useLangyStore.getState().draftVisibility).toBe("team");
+    expect(await screen.findByRole("textbox")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Only the person who started this chat can post in it for now."),
+    ).toBeNull();
   });
 });
 

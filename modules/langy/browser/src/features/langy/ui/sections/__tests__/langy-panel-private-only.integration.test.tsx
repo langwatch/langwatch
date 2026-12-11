@@ -56,8 +56,11 @@ vi.mock("../../elements/langy-model-pill.tsx", () => ({
   LangyModelPill: () => <div data-testid="model-pill" />,
 }));
 
+/** Every flag is off unless a describe turns the release on; the beforeEach below resets it. */
+const flags = vi.hoisted(() => ({ released: false }));
+
 vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+  useFeatureFlag: () => ({ enabled: flags.released, isLoading: false }),
 }));
 
 const listRef = vi.hoisted(() => ({ items: [] as LangyConversationListItemDto[] }));
@@ -383,6 +386,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  flags.released = false;
 });
 
 describe("given a person opens Langy in their personal project", () => {
@@ -489,6 +493,7 @@ describe("given a person off the team opens Langy in a team project", () => {
 
 describe("given a team member whose team read fails", () => {
   beforeEach(() => {
+    flags.released = true;
     teamAccess.fail();
     listRef.items = [
       listedChat({ id: "t1", title: "Refund triage", visibility: "team" }),

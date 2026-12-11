@@ -16,6 +16,8 @@ export interface LangyConversationClosed {
   closure: LangyConversationClosure;
   /** What the detail read says the chat is; null until it answers or when it is not asked. */
   detailVisibility: LangyConversationVisibility | null;
+  /** Whether the reader started the open chat; null while neither the list nor detail knows. */
+  isOwn: boolean | null;
 }
 
 /**
@@ -29,7 +31,10 @@ export function useLangyConversationClosed({
   isReleased,
 }: {
   conversationId: string | null;
-  conversations: readonly Pick<LangyConversationListItemDto, "id" | "access" | "visibility">[];
+  conversations: readonly Pick<
+    LangyConversationListItemDto,
+    "id" | "access" | "visibility" | "isOwn"
+  >[];
   /** Release, not membership: a former member still needs the closed view. */
   isReleased: boolean;
 }): LangyConversationClosed {
@@ -44,10 +49,12 @@ export function useLangyConversationClosed({
     { enabled: asks },
   );
   const detailVisibility = detail.data?.visibility ?? null;
-  if (!conversationId || !isReleased) return { closure: "open", detailVisibility: null };
+  const isOwn = listed?.isOwn ?? detail.data?.isOwn ?? null;
+  if (!conversationId || !isReleased) return { closure: "open", detailVisibility: null, isOwn };
 
   const access = detail.data?.access ?? listed?.access;
-  if (access === LANGY_CONVERSATION_ACCESS.CLOSED) return { closure: "closed", detailVisibility };
-  if (asks && !listed && detail.isLoading) return { closure: "undecided", detailVisibility };
-  return { closure: "open", detailVisibility };
+  if (access === LANGY_CONVERSATION_ACCESS.CLOSED)
+    return { closure: "closed", detailVisibility, isOwn };
+  if (asks && !listed && detail.isLoading) return { closure: "undecided", detailVisibility, isOwn };
+  return { closure: "open", detailVisibility, isOwn };
 }
