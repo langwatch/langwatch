@@ -68,7 +68,7 @@ async function seedRunTargetPrompt({ handle }: { handle: string }): Promise<void
   }
 }
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 describe("Langy via HTTP wrapper", () => {
   beforeAll(async () => {

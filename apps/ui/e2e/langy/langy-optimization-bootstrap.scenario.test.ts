@@ -14,7 +14,7 @@ import { runBootstrapScenario, seedWithoutEvaluator } from "./optimization-boots
 import { runScenarioAndLog } from "./scenario-logger";
 import { getWorkbenchState } from "./seed-optimization-workbench";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 describe("Langy prompt optimization: bootstrapping the missing pieces", () => {
   describe("when there is a prompt but no data", () => {

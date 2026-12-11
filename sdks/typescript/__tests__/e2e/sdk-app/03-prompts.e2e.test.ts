@@ -30,7 +30,7 @@ describe("given an application that manages its prompts through the SDK", () => 
       const prompt = await langwatch.prompts.create({
         handle,
         scope: "PROJECT",
-        model: "openai/gpt-5-mini",
+        model: "openai/gpt-6-luna",
         messages: [
           { role: "system", content: "You answer about {{subject}}." },
           { role: "user", content: "{{question}}" },
