@@ -41,6 +41,12 @@ Before its verdict, the judge fetches every trace the conversation produced, one
 
 The fetch filters out infrastructure spans from the call plumbing itself. The judge cites spans in its reasoning, and the run detail links each turn to its trace, so you can open exactly what the judge read.
 
+## Privacy and the judge
+
+On platform runs against HTTP and connected agents, the judge reads its own run's trace as an Admin of the project sees it. Content restricted to Admins or to all members reaches the judge, and content restricted to no one, or only to other roles or groups, stays hidden. No API key unlocks Restricted content, because the read goes through LangWatch's worker rather than through a key. A verdict can therefore quote content that only Admins can see, to whoever started the run.
+
+After the run, the evaluators attached to the scenario read the run's traces as the person or credential that reported the run sees them. A trace the reporter did not name, and a run with no single reporter, is read as the public sees it. While system instructions or tool calls are hidden from the reader, whether the judge or grading, the whole conversation, input and output, is treated as hidden. If the privacy settings cannot be loaded, grading retries and then records a failed result for each evaluator, with the reason, rather than no result. See [Data privacy](/platform/data-privacy) for how to restrict content.
+
 ## How long the verdict waits
 
 Traces arrive with ingest delay, so the verdict waits for them, bounded. The wait ends as soon as the trace is complete: every agent span's parent is present, which is how the fetch tells a fully ingested trace from one that is still arriving. The platform sizes the maximum wait from the project's own ingest speed over the last 7 days, between 10 and 30 seconds, and uses 30 seconds when the project has few recent traces.
