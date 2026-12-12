@@ -205,6 +205,8 @@ type StripeWebhookComposition = Readonly<{
   licenses: Pick<LicensingApi, "removeLicense" | "getLicenseStatus">;
   /** Failed payment recovery's mail and links; absent, a failed renewal opens no case. */
   recovery?: PaymentRecoveryComposition;
+  /** How long a handler waits for Stripe to read its own writes; absent, Stripe's own delay. */
+  stripeConsistencyDelayMs?: number;
 }>;
 
 type PaymentRecoveryComposition = Readonly<{
@@ -1050,6 +1052,9 @@ export class BillingModule
       ...(overPlan ? { overPlan } : {}),
       ...(duplicates ? { duplicates } : {}),
       ...(seatPurchases ? { seatPurchases } : {}),
+      ...(webhook.stripeConsistencyDelayMs === undefined
+        ? {}
+        : { stripeConsistencyDelayMs: webhook.stripeConsistencyDelayMs }),
     });
     return StripeWebhookReceiptService.create({
       dispatchesEvents: () => isSaas,

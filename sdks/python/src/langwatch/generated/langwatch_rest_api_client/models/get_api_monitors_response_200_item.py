@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
 from ..models.get_api_monitors_response_200_item_execution_mode import GetApiMonitorsResponse200ItemExecutionMode
+from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.get_api_monitors_response_200_item_end_rule_type_0 import GetApiMonitorsResponse200ItemEndRuleType0
+    from ..models.get_api_monitors_response_200_item_match_plan_type_0 import (
+        GetApiMonitorsResponse200ItemMatchPlanType0,
+    )
+    from ..models.get_api_monitors_response_200_item_schedule_type_0 import GetApiMonitorsResponse200ItemScheduleType0
+
 
 T = TypeVar("T", bound="GetApiMonitorsResponse200Item")
 
@@ -35,6 +44,12 @@ class GetApiMonitorsResponse200Item:
         created_by_id (None | str): The user who created the monitor, when recorded.
         updated_by_id (None | str): The user who changed the monitor last.
         platform_url (str):
+        query (None | str | Unset): The LangWatchQL statement, where the project has the query fields.
+        end_rule (GetApiMonitorsResponse200ItemEndRuleType0 | None | Unset):
+        schedule (GetApiMonitorsResponse200ItemScheduleType0 | None | Unset):
+        daily_cap_usd (float | None | Unset):
+        match_plan (GetApiMonitorsResponse200ItemMatchPlanType0 | None | Unset): Which conditions run on the arriving
+            trace and which need the conversation or the window.
     """
 
     id: str
@@ -58,8 +73,23 @@ class GetApiMonitorsResponse200Item:
     created_by_id: None | str
     updated_by_id: None | str
     platform_url: str
+    query: None | str | Unset = UNSET
+    end_rule: GetApiMonitorsResponse200ItemEndRuleType0 | None | Unset = UNSET
+    schedule: GetApiMonitorsResponse200ItemScheduleType0 | None | Unset = UNSET
+    daily_cap_usd: float | None | Unset = UNSET
+    match_plan: GetApiMonitorsResponse200ItemMatchPlanType0 | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.get_api_monitors_response_200_item_end_rule_type_0 import (
+            GetApiMonitorsResponse200ItemEndRuleType0,
+        )
+        from ..models.get_api_monitors_response_200_item_match_plan_type_0 import (
+            GetApiMonitorsResponse200ItemMatchPlanType0,
+        )
+        from ..models.get_api_monitors_response_200_item_schedule_type_0 import (
+            GetApiMonitorsResponse200ItemScheduleType0,
+        )
+
         id = self.id
 
         name = self.name
@@ -110,6 +140,42 @@ class GetApiMonitorsResponse200Item:
 
         platform_url = self.platform_url
 
+        query: None | str | Unset
+        if isinstance(self.query, Unset):
+            query = UNSET
+        else:
+            query = self.query
+
+        end_rule: dict[str, Any] | None | Unset
+        if isinstance(self.end_rule, Unset):
+            end_rule = UNSET
+        elif isinstance(self.end_rule, GetApiMonitorsResponse200ItemEndRuleType0):
+            end_rule = self.end_rule.to_dict()
+        else:
+            end_rule = self.end_rule
+
+        schedule: dict[str, Any] | None | Unset
+        if isinstance(self.schedule, Unset):
+            schedule = UNSET
+        elif isinstance(self.schedule, GetApiMonitorsResponse200ItemScheduleType0):
+            schedule = self.schedule.to_dict()
+        else:
+            schedule = self.schedule
+
+        daily_cap_usd: float | None | Unset
+        if isinstance(self.daily_cap_usd, Unset):
+            daily_cap_usd = UNSET
+        else:
+            daily_cap_usd = self.daily_cap_usd
+
+        match_plan: dict[str, Any] | None | Unset
+        if isinstance(self.match_plan, Unset):
+            match_plan = UNSET
+        elif isinstance(self.match_plan, GetApiMonitorsResponse200ItemMatchPlanType0):
+            match_plan = self.match_plan.to_dict()
+        else:
+            match_plan = self.match_plan
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -137,11 +203,31 @@ class GetApiMonitorsResponse200Item:
                 "platformUrl": platform_url,
             }
         )
+        if query is not UNSET:
+            field_dict["query"] = query
+        if end_rule is not UNSET:
+            field_dict["endRule"] = end_rule
+        if schedule is not UNSET:
+            field_dict["schedule"] = schedule
+        if daily_cap_usd is not UNSET:
+            field_dict["dailyCapUsd"] = daily_cap_usd
+        if match_plan is not UNSET:
+            field_dict["matchPlan"] = match_plan
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.get_api_monitors_response_200_item_end_rule_type_0 import (
+            GetApiMonitorsResponse200ItemEndRuleType0,
+        )
+        from ..models.get_api_monitors_response_200_item_match_plan_type_0 import (
+            GetApiMonitorsResponse200ItemMatchPlanType0,
+        )
+        from ..models.get_api_monitors_response_200_item_schedule_type_0 import (
+            GetApiMonitorsResponse200ItemScheduleType0,
+        )
+
         d = dict(src_dict)
         id = d.pop("id")
 
@@ -225,6 +311,75 @@ class GetApiMonitorsResponse200Item:
 
         platform_url = d.pop("platformUrl")
 
+        def _parse_query(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        query = _parse_query(d.pop("query", UNSET))
+
+        def _parse_end_rule(data: object) -> GetApiMonitorsResponse200ItemEndRuleType0 | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                end_rule_type_0 = GetApiMonitorsResponse200ItemEndRuleType0.from_dict(data)
+
+                return end_rule_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GetApiMonitorsResponse200ItemEndRuleType0 | None | Unset, data)
+
+        end_rule = _parse_end_rule(d.pop("endRule", UNSET))
+
+        def _parse_schedule(data: object) -> GetApiMonitorsResponse200ItemScheduleType0 | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                schedule_type_0 = GetApiMonitorsResponse200ItemScheduleType0.from_dict(data)
+
+                return schedule_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GetApiMonitorsResponse200ItemScheduleType0 | None | Unset, data)
+
+        schedule = _parse_schedule(d.pop("schedule", UNSET))
+
+        def _parse_daily_cap_usd(data: object) -> float | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(float | None | Unset, data)
+
+        daily_cap_usd = _parse_daily_cap_usd(d.pop("dailyCapUsd", UNSET))
+
+        def _parse_match_plan(data: object) -> GetApiMonitorsResponse200ItemMatchPlanType0 | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                match_plan_type_0 = GetApiMonitorsResponse200ItemMatchPlanType0.from_dict(data)
+
+                return match_plan_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GetApiMonitorsResponse200ItemMatchPlanType0 | None | Unset, data)
+
+        match_plan = _parse_match_plan(d.pop("matchPlan", UNSET))
+
         get_api_monitors_response_200_item = cls(
             id=id,
             name=name,
@@ -247,6 +402,11 @@ class GetApiMonitorsResponse200Item:
             created_by_id=created_by_id,
             updated_by_id=updated_by_id,
             platform_url=platform_url,
+            query=query,
+            end_rule=end_rule,
+            schedule=schedule,
+            daily_cap_usd=daily_cap_usd,
+            match_plan=match_plan,
         )
 
         return get_api_monitors_response_200_item

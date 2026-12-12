@@ -391,7 +391,7 @@ Answers at `/api/evaluators/:evaluatorId/versions`, `/api/v1/evaluators/:evaluat
 interface Params {
   evaluatorId: string;
 }
-type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contract/src/evaluator-rest.schemas.ts:264
+type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contract/src/evaluator-rest.schemas.ts:265
 ```
 
 #### `PUT /:evaluatorId/labels/:label` · `putApiEvaluatorsLabel`
@@ -412,7 +412,7 @@ interface Params {
 interface Body {
   version: number;
 }
-// Response: evaluatorLabelResponseSchema, ../contract/src/evaluator-rest.schemas.ts:275
+// Response: evaluatorLabelResponseSchema, ../contract/src/evaluator-rest.schemas.ts:276
 interface Response {
   label: string;
   version: number;
@@ -430,7 +430,7 @@ Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:ev
 
 ```typescript
 type Params = z.infer<typeof evaluatorLabelRestParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:245
-// Response: evaluatorLabelRemovedSchema, ../contract/src/evaluator-rest.schemas.ts:285
+// Response: evaluatorLabelRemovedSchema, ../contract/src/evaluator-rest.schemas.ts:286
 interface Response {
   label: string;
   removed: true;
@@ -500,7 +500,7 @@ interface Input {
   config: Record<string, unknown>;
   workflowId?: string;
 }
-type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:69
+type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:73
 
 // evaluators.update
 // Input: evaluatorApiUpdateInputSchema, ../contract/src/evaluator.schemas.ts:77
@@ -513,7 +513,7 @@ interface Input {
   workflowId?: string | null;
   commitMessage?: string;
 }
-type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:69
+type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:73
 
 // evaluators.getRelatedEntities
 type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:35
@@ -543,7 +543,7 @@ type Output = z.infer<typeof evaluatorCascadeArchiveSchema>; // ../contract/src/
 
 // evaluators.delete
 type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:35
-type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:69
+type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:73
 
 // evaluators.getWorkflowFields
 type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:35
@@ -571,7 +571,7 @@ interface Input {
   sourceProjectId: string;
   newEvaluatorId?: string;
 }
-type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:69
+type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:73
 
 // evaluators.pushToCopies
 // Input: evaluatorApiPushToCopiesInputSchema, ../contract/src/evaluator.schemas.ts:88
@@ -626,22 +626,22 @@ interface Input {
 type Output = z.infer<typeof evaluatorWorkflowSwitchedSchema>; // ../contract/src/evaluator.schemas.ts:269
 
 // evaluators.listVersions
-// Input: evaluatorVersionsInputSchema, ../contract/src/evaluator-version.ts:155
+// Input: evaluatorVersionsInputSchema, ../contract/src/evaluator-version.ts:158
 interface Input {
   projectId: string;
   evaluatorId: string;
 }
-type Output = z.infer<typeof evaluatorVersionsSchema>; // ../contract/src/evaluator-version.ts:132
+type Output = z.infer<typeof evaluatorVersionsSchema>; // ../contract/src/evaluator-version.ts:135
 
 // evaluators.assignLabel
-// Input: assignEvaluatorLabelInputSchema, ../contract/src/evaluator-version.ts:167
+// Input: assignEvaluatorLabelInputSchema, ../contract/src/evaluator-version.ts:170
 interface Input {
   projectId: string;
   evaluatorId: string;
   label: string;
   version: number;
 }
-// Output: evaluatorLabelSchema, ../contract/src/evaluator-version.ts:122
+// Output: evaluatorLabelSchema, ../contract/src/evaluator-version.ts:125
 interface Output {
   label: string;
   versionId: string;
@@ -651,7 +651,7 @@ interface Output {
 }
 
 // evaluators.removeLabel
-// Input: removeEvaluatorLabelInputSchema, ../contract/src/evaluator-version.ts:179
+// Input: removeEvaluatorLabelInputSchema, ../contract/src/evaluator-version.ts:182
 interface Input {
   projectId: string;
   evaluatorId: string;

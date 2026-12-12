@@ -6,6 +6,7 @@
  */
 
 import type { LangWatchQLRunTelemetry } from "@langwatch/analytics-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 import {
   counter,
@@ -17,6 +18,7 @@ import {
 import {
   langWatchQLFailureLevel,
   langWatchQLFailureOutcome,
+  langWatchQLFailureReads,
   langWatchQLTelemetryCaller,
   langWatchQLTelemetryFields,
   type LangWatchQLRunOutcome,
@@ -116,6 +118,15 @@ export class LangWatchQLRunTelemetryService {
       queryHashKey: this.queryHashKey,
       projectIds,
     });
-    logger[langWatchQLFailureLevel(error)]({ ...fields, outcome }, "LangWatchQL failed");
+    const reads = langWatchQLFailureReads(error);
+    logger[langWatchQLFailureLevel(error)](
+      {
+        ...fields,
+        outcome,
+        ...(error instanceof HandledError ? { code: error.code } : {}),
+        ...(reads.length > 0 ? { reads } : {}),
+      },
+      "LangWatchQL failed",
+    );
   }
 }

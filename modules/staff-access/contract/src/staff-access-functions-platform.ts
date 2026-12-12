@@ -237,8 +237,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     title: "The TriggerSent prune's last runs and the sent-alert rows past 90 days still kept",
     scope: "platform",
     answers:
-      "Whether the daily TriggerSent prune runs: its last wake and next one, its runs of the " +
-      "last week by delivery state, and every sent-alert row with those past retention, split " +
+      "Whether the daily TriggerSent prune runs: its last wake and next one, its runs still in " +
+      "the outbox by delivery state (delivered runs are swept after 24 hours), and every sent-alert row with those past retention, split " +
       "into what the prune would delete now and what its rules keep (open or latest incidents).",
     input: z.object({}).strict(),
     output: z

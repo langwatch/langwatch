@@ -1,5 +1,9 @@
 import type { EvaluationCost, EvaluationResultColumns } from "@langwatch/evaluation-contract";
-import { isCodeEvaluatorCheckType, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import {
+  isCodeEvaluatorCheckType,
+  isLlmJudgeEvaluator,
+  type EvaluatorEngine,
+} from "@langwatch/evaluator-contract";
 
 /**
  * The engine an evaluator type runs on. Workflow and SDK-reported (`custom/`) evaluators record
@@ -10,6 +14,12 @@ function engineColumn(evaluatorType: string): Pick<EvaluationResultColumns, "eng
   if (isLlmJudgeEvaluator(evaluatorType)) return { engine: "llm_judge" };
   if (isCodeEvaluatorCheckType(evaluatorType)) return { engine: "code" };
   return { engine: "specialised" };
+}
+
+/** The resolved version's engine; a workflow is the customer's own and records none. */
+function engineColumnOf(engine: EvaluatorEngine): Pick<EvaluationResultColumns, "engine"> {
+  if (engine.kind === "code" && engine.source === "workflow") return { engine: null };
+  return { engine: engine.kind };
 }
 
 /** A run's cost in US dollars; a cost in another currency records none. */
@@ -24,18 +34,20 @@ function costUsdColumn(cost: EvaluationCost | undefined): Pick<EvaluationResultC
  */
 export function onlineEvaluationResultColumns({
   evaluatorType,
+  engine,
   threadId,
   judged,
   cost,
 }: {
   evaluatorType: string;
+  engine?: EvaluatorEngine | null | undefined;
   threadId: string | undefined;
   judged: boolean;
   cost?: EvaluationCost | undefined;
 }): EvaluationResultColumns {
   return {
     origin: "online",
-    ...engineColumn(evaluatorType),
+    ...(engine ? engineColumnOf(engine) : engineColumn(evaluatorType)),
     judgedOn: judged ? "text" : null,
     reason: null,
     conversationId: threadId || null,

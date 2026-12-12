@@ -44,6 +44,7 @@ import {
   type WalkContext,
 } from "./langwatch-ql-validation-shape.rules.ts";
 import { DEFAULT_VIOLATION_HINTS, echoIdentifier } from "./langwatch-ql-violations.rules.ts";
+import { keyEqualitiesOf, lowerBoundedColumnsOf } from "./lwql-lower-bound.rules.ts";
 
 /** The frame the outermost statement is walked in. */
 export const ROOT_FRAME: Frame = {
@@ -1008,9 +1009,12 @@ function enterSelectQuery({ node, frame, ctx }: NodeArgs): Frame {
   const isOutermostSelect = frame.isRootSelect === true;
   const { aliases, positions } = appFunctionColumns(node.select);
   const block: BlockAccumulator = {
+    select: node,
     tables: [],
     joins: [],
     filteredColumns: [],
+    lowerBoundedColumns: lowerBoundedColumnsOf(node),
+    keyEqualities: keyEqualitiesOf(node),
     groupByColumns: [],
     referencedColumns: [],
     columnSetQualifiers: [],

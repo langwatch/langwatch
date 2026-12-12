@@ -11,13 +11,14 @@ export const TRIGGER_SENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 export const TRIGGER_SENT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** One statement deletes at most this many rows, so no run holds a long lock. */
 export const TRIGGER_SENT_PRUNE_BATCH_SIZE = 5_000;
-/** A run stops here; the next day's wake carries on with the rest. */
-export const TRIGGER_SENT_PRUNE_MAX_ROWS_PER_RUN = 200_000;
+/** A run stops here; the next day's wake carries on, so a backlog of millions drains in days. */
+export const TRIGGER_SENT_PRUNE_MAX_ROWS_PER_RUN = 1_000_000;
+/** A run also stops at this wall-clock budget, well inside its lease. */
+export const TRIGGER_SENT_PRUNE_DEADLINE_MS = 10 * 60 * 1000;
+/** Pause between full batches, leaving the database room for the writers it shares. */
+export const TRIGGER_SENT_PRUNE_BATCH_PAUSE_MS = 100;
 export const TRIGGER_SENT_PRUNE_MAX_ATTEMPTS = 8;
-/** A full run of batches fits inside one lease. */
-export const TRIGGER_SENT_PRUNE_LEASE_MS = 300_000;
-/** The prune's own delivered outbox rows are kept a week for diagnosis. */
-export const TRIGGER_SENT_PRUNE_ROW_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+export const TRIGGER_SENT_PRUNE_LEASE_MS = 15 * 60 * 1000;
 
 export const triggerSentPruneSchema = z.object({ scheduledFor: z.number().int() });
 export const triggerSentRetentionStateSchema = z.object({ lastPruneAt: z.number().nullable() });

@@ -90,3 +90,34 @@ version moved past the window's end would become the latest.
 - It is not in the catalogue, so the validator's table allow-list refuses every caller reference to
   it (by name, quoted, qualified, aliased, nested, joined, in a union); a call with arguments is
   refused as a table function. Only the executor's rewrite reaches it.
+
+## Amendment 2026-12-11: a join's derived relation takes the floor too
+
+`coding_session_events` reads its `Attributes` through a `LEFT JOIN` to a derived relation
+(`join.select`) that groups every prompt and declaration of the tenant per session, with no time
+bound. The caller's window cannot reach it, so reading `Attributes` over even one minute ran out of
+memory (code 241) on a tenant with long history. The view's `FINAL` dedup needs no floor.
+
+1. `join.select` takes the twin's bound as a second argument. Given one, the derived relation may
+   read only what the primary's rows at or after it join to.
+2. A view gets a floored twin when it declares `dedup.floorColumn` and either its dedup strategy is
+   floored (as before) or it has a `join.select`. `coding_session_events` declares `TimeUnixMs`,
+   which is in its dedup key, so no version of a row moves across the bound.
+3. Its derived relation keeps the sessions with a row at or after the bound:
+   `(TenantId, SessionId) IN (SELECT TenantId, SessionId FROM <table> WHERE TimeUnixMs >= bound)`.
+   It still reads each such session's declarations from all time, so a set declared before the
+   window still governs the rows inside it, and every row at or after the bound carries the set the
+   view gives it. The twin does not cut rows before the bound; the caller's own bound, which the
+   rewrite requires (decision 4), drops them. The sessions are read from the bound on, not to the
+   window's end: a lower bound is all the twin is given, and the extra sessions only cost their own
+   declarations.
+
+## Amendment 2026-12-11: a keyed floor reuses the hashed set
+
+A view whose floor column can fall between versions (`traces`, `evaluations`, `simulations`,
+`coding_sessions`) takes a keyed floor instead of this ADR's stable one: the same 16-byte
+`sipHash128` set, cut on the tenant and the dedup keys (the `LIMIT 1 BY` keys, or the in-tuple
+grain) rather than on the grain and version. Decision 2's monotonicity is not needed there.
+`traces` is behind `release_lwql_keyed_floor`; the other three are behind
+`release_lwql_keyed_floor_more_views`, off until a memory measurement. Reasoning and
+measurements: ADR-006, amendment 2026-12-11.

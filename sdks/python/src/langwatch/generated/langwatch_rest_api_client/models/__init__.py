@@ -2792,10 +2792,84 @@ from .get_api_model_providers_response_401 import GetApiModelProvidersResponse40
 from .get_api_model_providers_response_422 import GetApiModelProvidersResponse422
 from .get_api_model_providers_response_500 import GetApiModelProvidersResponse500
 from .get_api_monitors_by_id_response_200 import GetApiMonitorsByIdResponse200
+from .get_api_monitors_by_id_response_200_end_rule_type_0 import GetApiMonitorsByIdResponse200EndRuleType0
 from .get_api_monitors_by_id_response_200_execution_mode import GetApiMonitorsByIdResponse200ExecutionMode
+from .get_api_monitors_by_id_response_200_match_plan_type_0 import GetApiMonitorsByIdResponse200MatchPlanType0
+from .get_api_monitors_by_id_response_200_match_plan_type_0_conditions_item import (
+    GetApiMonitorsByIdResponse200MatchPlanType0ConditionsItem,
+)
+from .get_api_monitors_by_id_response_200_match_plan_type_0_conditions_item_kind import (
+    GetApiMonitorsByIdResponse200MatchPlanType0ConditionsItemKind,
+)
+from .get_api_monitors_by_id_response_200_match_plan_type_0_conditions_item_reads_item import (
+    GetApiMonitorsByIdResponse200MatchPlanType0ConditionsItemReadsItem,
+)
+from .get_api_monitors_by_id_response_200_match_plan_type_0_conditions_item_runs_on import (
+    GetApiMonitorsByIdResponse200MatchPlanType0ConditionsItemRunsOn,
+)
+from .get_api_monitors_by_id_response_200_match_plan_type_0_end_type_0 import (
+    GetApiMonitorsByIdResponse200MatchPlanType0EndType0,
+)
+from .get_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item import (
+    GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItem,
+)
+from .get_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item_kind import (
+    GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemKind,
+)
+from .get_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item_reads_item import (
+    GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemReadsItem,
+)
+from .get_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item_runs_on import (
+    GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemRunsOn,
+)
+from .get_api_monitors_by_id_response_200_match_plan_type_0_mode import GetApiMonitorsByIdResponse200MatchPlanType0Mode
+from .get_api_monitors_by_id_response_200_match_plan_type_0_reads_item import (
+    GetApiMonitorsByIdResponse200MatchPlanType0ReadsItem,
+)
+from .get_api_monitors_by_id_response_200_match_plan_type_0_variables_item import (
+    GetApiMonitorsByIdResponse200MatchPlanType0VariablesItem,
+)
+from .get_api_monitors_by_id_response_200_schedule_type_0 import GetApiMonitorsByIdResponse200ScheduleType0
 from .get_api_monitors_by_id_response_404 import GetApiMonitorsByIdResponse404
 from .get_api_monitors_response_200_item import GetApiMonitorsResponse200Item
+from .get_api_monitors_response_200_item_end_rule_type_0 import GetApiMonitorsResponse200ItemEndRuleType0
 from .get_api_monitors_response_200_item_execution_mode import GetApiMonitorsResponse200ItemExecutionMode
+from .get_api_monitors_response_200_item_match_plan_type_0 import GetApiMonitorsResponse200ItemMatchPlanType0
+from .get_api_monitors_response_200_item_match_plan_type_0_conditions_item import (
+    GetApiMonitorsResponse200ItemMatchPlanType0ConditionsItem,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_conditions_item_kind import (
+    GetApiMonitorsResponse200ItemMatchPlanType0ConditionsItemKind,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_conditions_item_reads_item import (
+    GetApiMonitorsResponse200ItemMatchPlanType0ConditionsItemReadsItem,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_conditions_item_runs_on import (
+    GetApiMonitorsResponse200ItemMatchPlanType0ConditionsItemRunsOn,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_end_type_0 import (
+    GetApiMonitorsResponse200ItemMatchPlanType0EndType0,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_end_type_0_conditions_item import (
+    GetApiMonitorsResponse200ItemMatchPlanType0EndType0ConditionsItem,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_end_type_0_conditions_item_kind import (
+    GetApiMonitorsResponse200ItemMatchPlanType0EndType0ConditionsItemKind,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_end_type_0_conditions_item_reads_item import (
+    GetApiMonitorsResponse200ItemMatchPlanType0EndType0ConditionsItemReadsItem,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_end_type_0_conditions_item_runs_on import (
+    GetApiMonitorsResponse200ItemMatchPlanType0EndType0ConditionsItemRunsOn,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_mode import GetApiMonitorsResponse200ItemMatchPlanType0Mode
+from .get_api_monitors_response_200_item_match_plan_type_0_reads_item import (
+    GetApiMonitorsResponse200ItemMatchPlanType0ReadsItem,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_variables_item import (
+    GetApiMonitorsResponse200ItemMatchPlanType0VariablesItem,
+)
+from .get_api_monitors_response_200_item_schedule_type_0 import GetApiMonitorsResponse200ItemScheduleType0
 from .get_api_prompts_by_id_response_200 import GetApiPromptsByIdResponse200
 from .get_api_prompts_by_id_response_200_demonstrations import GetApiPromptsByIdResponse200Demonstrations
 from .get_api_prompts_by_id_response_200_demonstrations_inline import GetApiPromptsByIdResponse200DemonstrationsInline
@@ -5113,13 +5187,54 @@ from .patch_api_graphs_by_id_response_200_graph import PatchApiGraphsByIdRespons
 from .patch_api_groups_by_id_body import PatchApiGroupsByIdBody
 from .patch_api_groups_by_id_response_200 import PatchApiGroupsByIdResponse200
 from .patch_api_monitors_by_id_body import PatchApiMonitorsByIdBody
+from .patch_api_monitors_by_id_body_end_rule_type_0 import PatchApiMonitorsByIdBodyEndRuleType0
 from .patch_api_monitors_by_id_body_execution_mode import PatchApiMonitorsByIdBodyExecutionMode
 from .patch_api_monitors_by_id_body_level import PatchApiMonitorsByIdBodyLevel
 from .patch_api_monitors_by_id_body_mappings_type_0 import PatchApiMonitorsByIdBodyMappingsType0
 from .patch_api_monitors_by_id_body_mappings_type_0_mapping import PatchApiMonitorsByIdBodyMappingsType0Mapping
 from .patch_api_monitors_by_id_body_parameters import PatchApiMonitorsByIdBodyParameters
+from .patch_api_monitors_by_id_body_schedule_type_0 import PatchApiMonitorsByIdBodyScheduleType0
 from .patch_api_monitors_by_id_response_200 import PatchApiMonitorsByIdResponse200
+from .patch_api_monitors_by_id_response_200_end_rule_type_0 import PatchApiMonitorsByIdResponse200EndRuleType0
 from .patch_api_monitors_by_id_response_200_execution_mode import PatchApiMonitorsByIdResponse200ExecutionMode
+from .patch_api_monitors_by_id_response_200_match_plan_type_0 import PatchApiMonitorsByIdResponse200MatchPlanType0
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_conditions_item import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0ConditionsItem,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_conditions_item_kind import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0ConditionsItemKind,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_conditions_item_reads_item import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0ConditionsItemReadsItem,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_conditions_item_runs_on import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0ConditionsItemRunsOn,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_end_type_0 import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0EndType0,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItem,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item_kind import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemKind,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item_reads_item import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemReadsItem,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item_runs_on import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemRunsOn,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_mode import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0Mode,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_reads_item import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0ReadsItem,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_variables_item import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0VariablesItem,
+)
+from .patch_api_monitors_by_id_response_200_schedule_type_0 import PatchApiMonitorsByIdResponse200ScheduleType0
 from .patch_api_monitors_by_id_response_404 import PatchApiMonitorsByIdResponse404
 from .patch_api_scenarios_by_id_body import PatchApiScenariosByIdBody
 from .patch_api_scenarios_by_id_body_fields import PatchApiScenariosByIdBodyFields
@@ -8424,16 +8539,55 @@ from .post_api_model_defaults_response_401 import PostApiModelDefaultsResponse40
 from .post_api_model_defaults_response_422 import PostApiModelDefaultsResponse422
 from .post_api_model_defaults_response_500 import PostApiModelDefaultsResponse500
 from .post_api_monitors_body import PostApiMonitorsBody
+from .post_api_monitors_body_end_rule_type_0 import PostApiMonitorsBodyEndRuleType0
 from .post_api_monitors_body_execution_mode import PostApiMonitorsBodyExecutionMode
 from .post_api_monitors_body_level import PostApiMonitorsBodyLevel
 from .post_api_monitors_body_mappings_type_0 import PostApiMonitorsBodyMappingsType0
 from .post_api_monitors_body_mappings_type_0_mapping import PostApiMonitorsBodyMappingsType0Mapping
 from .post_api_monitors_body_parameters import PostApiMonitorsBodyParameters
+from .post_api_monitors_body_schedule_type_0 import PostApiMonitorsBodyScheduleType0
 from .post_api_monitors_by_id_toggle_body import PostApiMonitorsByIdToggleBody
 from .post_api_monitors_by_id_toggle_response_200 import PostApiMonitorsByIdToggleResponse200
 from .post_api_monitors_by_id_toggle_response_404 import PostApiMonitorsByIdToggleResponse404
 from .post_api_monitors_response_201 import PostApiMonitorsResponse201
+from .post_api_monitors_response_201_end_rule_type_0 import PostApiMonitorsResponse201EndRuleType0
 from .post_api_monitors_response_201_execution_mode import PostApiMonitorsResponse201ExecutionMode
+from .post_api_monitors_response_201_match_plan_type_0 import PostApiMonitorsResponse201MatchPlanType0
+from .post_api_monitors_response_201_match_plan_type_0_conditions_item import (
+    PostApiMonitorsResponse201MatchPlanType0ConditionsItem,
+)
+from .post_api_monitors_response_201_match_plan_type_0_conditions_item_kind import (
+    PostApiMonitorsResponse201MatchPlanType0ConditionsItemKind,
+)
+from .post_api_monitors_response_201_match_plan_type_0_conditions_item_reads_item import (
+    PostApiMonitorsResponse201MatchPlanType0ConditionsItemReadsItem,
+)
+from .post_api_monitors_response_201_match_plan_type_0_conditions_item_runs_on import (
+    PostApiMonitorsResponse201MatchPlanType0ConditionsItemRunsOn,
+)
+from .post_api_monitors_response_201_match_plan_type_0_end_type_0 import (
+    PostApiMonitorsResponse201MatchPlanType0EndType0,
+)
+from .post_api_monitors_response_201_match_plan_type_0_end_type_0_conditions_item import (
+    PostApiMonitorsResponse201MatchPlanType0EndType0ConditionsItem,
+)
+from .post_api_monitors_response_201_match_plan_type_0_end_type_0_conditions_item_kind import (
+    PostApiMonitorsResponse201MatchPlanType0EndType0ConditionsItemKind,
+)
+from .post_api_monitors_response_201_match_plan_type_0_end_type_0_conditions_item_reads_item import (
+    PostApiMonitorsResponse201MatchPlanType0EndType0ConditionsItemReadsItem,
+)
+from .post_api_monitors_response_201_match_plan_type_0_end_type_0_conditions_item_runs_on import (
+    PostApiMonitorsResponse201MatchPlanType0EndType0ConditionsItemRunsOn,
+)
+from .post_api_monitors_response_201_match_plan_type_0_mode import PostApiMonitorsResponse201MatchPlanType0Mode
+from .post_api_monitors_response_201_match_plan_type_0_reads_item import (
+    PostApiMonitorsResponse201MatchPlanType0ReadsItem,
+)
+from .post_api_monitors_response_201_match_plan_type_0_variables_item import (
+    PostApiMonitorsResponse201MatchPlanType0VariablesItem,
+)
+from .post_api_monitors_response_201_schedule_type_0 import PostApiMonitorsResponse201ScheduleType0
 from .post_api_optimization_by_workflow_id_by_version_id_body import PostApiOptimizationByWorkflowIdByVersionIdBody
 from .post_api_optimization_by_workflow_id_by_version_id_response_200 import (
     PostApiOptimizationByWorkflowIdByVersionIdResponse200,
@@ -13376,10 +13530,40 @@ __all__ = (
     "GetApiModelProvidersResponse422",
     "GetApiModelProvidersResponse500",
     "GetApiMonitorsByIdResponse200",
+    "GetApiMonitorsByIdResponse200EndRuleType0",
     "GetApiMonitorsByIdResponse200ExecutionMode",
+    "GetApiMonitorsByIdResponse200MatchPlanType0",
+    "GetApiMonitorsByIdResponse200MatchPlanType0ConditionsItem",
+    "GetApiMonitorsByIdResponse200MatchPlanType0ConditionsItemKind",
+    "GetApiMonitorsByIdResponse200MatchPlanType0ConditionsItemReadsItem",
+    "GetApiMonitorsByIdResponse200MatchPlanType0ConditionsItemRunsOn",
+    "GetApiMonitorsByIdResponse200MatchPlanType0EndType0",
+    "GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItem",
+    "GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemKind",
+    "GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemReadsItem",
+    "GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemRunsOn",
+    "GetApiMonitorsByIdResponse200MatchPlanType0Mode",
+    "GetApiMonitorsByIdResponse200MatchPlanType0ReadsItem",
+    "GetApiMonitorsByIdResponse200MatchPlanType0VariablesItem",
+    "GetApiMonitorsByIdResponse200ScheduleType0",
     "GetApiMonitorsByIdResponse404",
     "GetApiMonitorsResponse200Item",
+    "GetApiMonitorsResponse200ItemEndRuleType0",
     "GetApiMonitorsResponse200ItemExecutionMode",
+    "GetApiMonitorsResponse200ItemMatchPlanType0",
+    "GetApiMonitorsResponse200ItemMatchPlanType0ConditionsItem",
+    "GetApiMonitorsResponse200ItemMatchPlanType0ConditionsItemKind",
+    "GetApiMonitorsResponse200ItemMatchPlanType0ConditionsItemReadsItem",
+    "GetApiMonitorsResponse200ItemMatchPlanType0ConditionsItemRunsOn",
+    "GetApiMonitorsResponse200ItemMatchPlanType0EndType0",
+    "GetApiMonitorsResponse200ItemMatchPlanType0EndType0ConditionsItem",
+    "GetApiMonitorsResponse200ItemMatchPlanType0EndType0ConditionsItemKind",
+    "GetApiMonitorsResponse200ItemMatchPlanType0EndType0ConditionsItemReadsItem",
+    "GetApiMonitorsResponse200ItemMatchPlanType0EndType0ConditionsItemRunsOn",
+    "GetApiMonitorsResponse200ItemMatchPlanType0Mode",
+    "GetApiMonitorsResponse200ItemMatchPlanType0ReadsItem",
+    "GetApiMonitorsResponse200ItemMatchPlanType0VariablesItem",
+    "GetApiMonitorsResponse200ItemScheduleType0",
     "GetApiPromptsByIdResponse200",
     "GetApiPromptsByIdResponse200Demonstrations",
     "GetApiPromptsByIdResponse200DemonstrationsInline",
@@ -14565,13 +14749,30 @@ __all__ = (
     "PatchApiGroupsByIdBody",
     "PatchApiGroupsByIdResponse200",
     "PatchApiMonitorsByIdBody",
+    "PatchApiMonitorsByIdBodyEndRuleType0",
     "PatchApiMonitorsByIdBodyExecutionMode",
     "PatchApiMonitorsByIdBodyLevel",
     "PatchApiMonitorsByIdBodyMappingsType0",
     "PatchApiMonitorsByIdBodyMappingsType0Mapping",
     "PatchApiMonitorsByIdBodyParameters",
+    "PatchApiMonitorsByIdBodyScheduleType0",
     "PatchApiMonitorsByIdResponse200",
+    "PatchApiMonitorsByIdResponse200EndRuleType0",
     "PatchApiMonitorsByIdResponse200ExecutionMode",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0ConditionsItem",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0ConditionsItemKind",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0ConditionsItemReadsItem",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0ConditionsItemRunsOn",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0EndType0",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItem",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemKind",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemReadsItem",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemRunsOn",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0Mode",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0ReadsItem",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0VariablesItem",
+    "PatchApiMonitorsByIdResponse200ScheduleType0",
     "PatchApiMonitorsByIdResponse404",
     "PatchApiScenariosByIdBody",
     "PatchApiScenariosByIdBodyFields",
@@ -16060,16 +16261,33 @@ __all__ = (
     "PostApiModelDefaultsResponse422",
     "PostApiModelDefaultsResponse500",
     "PostApiMonitorsBody",
+    "PostApiMonitorsBodyEndRuleType0",
     "PostApiMonitorsBodyExecutionMode",
     "PostApiMonitorsBodyLevel",
     "PostApiMonitorsBodyMappingsType0",
     "PostApiMonitorsBodyMappingsType0Mapping",
     "PostApiMonitorsBodyParameters",
+    "PostApiMonitorsBodyScheduleType0",
     "PostApiMonitorsByIdToggleBody",
     "PostApiMonitorsByIdToggleResponse200",
     "PostApiMonitorsByIdToggleResponse404",
     "PostApiMonitorsResponse201",
+    "PostApiMonitorsResponse201EndRuleType0",
     "PostApiMonitorsResponse201ExecutionMode",
+    "PostApiMonitorsResponse201MatchPlanType0",
+    "PostApiMonitorsResponse201MatchPlanType0ConditionsItem",
+    "PostApiMonitorsResponse201MatchPlanType0ConditionsItemKind",
+    "PostApiMonitorsResponse201MatchPlanType0ConditionsItemReadsItem",
+    "PostApiMonitorsResponse201MatchPlanType0ConditionsItemRunsOn",
+    "PostApiMonitorsResponse201MatchPlanType0EndType0",
+    "PostApiMonitorsResponse201MatchPlanType0EndType0ConditionsItem",
+    "PostApiMonitorsResponse201MatchPlanType0EndType0ConditionsItemKind",
+    "PostApiMonitorsResponse201MatchPlanType0EndType0ConditionsItemReadsItem",
+    "PostApiMonitorsResponse201MatchPlanType0EndType0ConditionsItemRunsOn",
+    "PostApiMonitorsResponse201MatchPlanType0Mode",
+    "PostApiMonitorsResponse201MatchPlanType0ReadsItem",
+    "PostApiMonitorsResponse201MatchPlanType0VariablesItem",
+    "PostApiMonitorsResponse201ScheduleType0",
     "PostApiOptimizationByWorkflowIdByVersionIdBody",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200Error",

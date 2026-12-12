@@ -772,6 +772,11 @@ export interface LwqlPrismaRows {
     readonly evaluatorLabel: "String?";
     readonly createdById: "String?";
     readonly updatedById: "String?";
+    readonly query: "String?";
+    readonly endRule: "Json?";
+    readonly schedule: "Json?";
+    readonly dailyCapUsd: "Float?";
+    readonly matchPlan: "Json?";
   };
   readonly Cost: {
     readonly id: "String";
@@ -1837,6 +1842,7 @@ export interface LwqlPrismaRows {
     readonly slug: "String?";
     readonly type: "String";
     readonly config: "Json";
+    readonly engine: "Json?";
     readonly workflowId: "String?";
     readonly copiedFromEvaluatorId: "String?";
     readonly archivedAt: "DateTime?";
@@ -1853,6 +1859,7 @@ export interface LwqlPrismaRows {
     readonly name: "String";
     readonly type: "String";
     readonly config: "Json";
+    readonly engine: "Json?";
     readonly workflowId: "String?";
     readonly commitMessage: "String?";
     readonly authorId: "String?";
