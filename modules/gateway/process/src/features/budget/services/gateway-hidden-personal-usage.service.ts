@@ -1,14 +1,19 @@
 /**
  * What analytics leaves out of an organization's gateway spend for one reader, and what the spend
- * event list leaves out (gateway-budget-service.feature). A failed lookup throws, so spend is never
+ * screens leave out (gateway-budget-service.feature). A failed lookup throws, so spend is never
  * read unfiltered.
  */
-import type { GatewayBudgetReader, GatewayHiddenPersonalUsage } from "@langwatch/gateway-contract";
+import {
+  VirtualKeyNotFoundError,
+  type GatewayBudgetReader,
+  type GatewayHiddenPersonalUsage,
+} from "@langwatch/gateway-contract";
 
 import type { GatewayBudgetRepository } from "../../../repositories/gateway-budget.repository.ts";
 import {
   isPersonalRow,
   isReader,
+  mayHideRow,
   opensFor,
 } from "../../../rules/gateway-budget-visibility.rules.ts";
 import {
@@ -27,7 +32,10 @@ type Dependencies = Readonly<{
   readers: Pick<GatewayPersonalKeyReaderService, "seesOthers" | "goneCreators">;
   budgets: Pick<
     GatewayBudgetRepository,
-    "findOrganizationKeyOwnerships" | "findPersonalScopeBudgets"
+    | "findOrganizationKeyOwnerships"
+    | "findPersonalScopeBudgets"
+    | "findScopeKeyOwnership"
+    | "findScopeKeyOwnerships"
   >;
 }>;
 
@@ -42,16 +50,16 @@ export class GatewayHiddenPersonalUsageService {
   private constructor(private readonly dependencies: Dependencies) {}
 
   /**
-   * Each key a budget's detail would hide from `reader`, each budget it could not open or on such
-   * a key (archived ones included), and whether other members' GROUP buckets are hidden too.
-   * Nothing for a reader who sees other members' personal keys, the system among them.
+   * For analytics: others' personal keys, budgets on another member or such a key (archived
+   * included) and whether others' GROUP buckets are hidden. Everyone, an admin included, is
+   * filtered and no permission is asked; only the system, a job no person runs, sees everything.
    */
   async getHiddenUsage({
     organizationId,
     reader,
   }: HiddenUsageRead): Promise<GatewayHiddenPersonalUsage> {
-    const { readers, budgets } = this.dependencies;
-    if (await readers.seesOthers({ organizationId, reader })) return SEES_EVERYTHING;
+    if (reader.kind === "system") return SEES_EVERYTHING;
+    const { budgets } = this.dependencies;
     const [owners, scoped] = await Promise.all([
       budgets.findOrganizationKeyOwnerships({ organizationId }),
       budgets.findPersonalScopeBudgets({ organizationId }),
@@ -75,6 +83,43 @@ export class GatewayHiddenPersonalUsageService {
     if (await readers.seesOthers({ organizationId, reader })) return [];
     const owners = await budgets.findOrganizationKeyOwnerships({ organizationId });
     return this.othersKeys({ owners, reader });
+  }
+
+  /**
+   * `virtualKeyIds` less the keys whose spend `reader` may not read; only those keys are looked
+   * up. A key the organization lacks is kept, for the read that loads it to answer.
+   */
+  async withoutHiddenKeys({
+    organizationId,
+    reader,
+    virtualKeyIds,
+  }: HiddenUsageRead & { virtualKeyIds: readonly string[] }): Promise<string[]> {
+    const { readers, budgets } = this.dependencies;
+    if (virtualKeyIds.length === 0) return [];
+    if (await readers.seesOthers({ organizationId, reader })) return [...virtualKeyIds];
+    const owners = await budgets.findScopeKeyOwnerships({ organizationId, virtualKeyIds });
+    const hidden = new Set(await this.othersKeys({ owners, reader }));
+    return virtualKeyIds.filter((id) => !hidden.has(id));
+  }
+
+  /**
+   * Seeing a key is not seeing its spend: another member's personal key whose spend `reader` may
+   * not read answers as a key that does not exist. Reads that one key alone, and asks the
+   * permission only when the key would be hidden without it.
+   */
+  async assertSpendReadable({
+    organizationId,
+    reader,
+    virtualKeyId,
+  }: HiddenUsageRead & { virtualKeyId: string }): Promise<void> {
+    const { readers, budgets } = this.dependencies;
+    const owner = await budgets.findScopeKeyOwnership({ organizationId, virtualKeyId });
+    if (!owner || !mayHideRow({ owner, reader })) return;
+    if (await readers.seesOthers({ organizationId, reader })) return;
+    const gone = await readers.goneCreators({ owners: [owner] });
+    if (isPersonalRow({ owner, gone }) && !isReader({ userId: owner.principalUserId, reader })) {
+      throw new VirtualKeyNotFoundError();
+    }
   }
 
   /** The personal keys of `owners` not the reader's; their creators are asked in one lookup. */

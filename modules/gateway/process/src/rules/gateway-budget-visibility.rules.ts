@@ -8,7 +8,7 @@ import type {
   GatewayBudgetPageInput,
   GatewayBudgetPageWithHealth,
   GatewayBudgetReader,
-  GatewayOpenedBudgetPage,
+  GatewaySealedBudgetPage,
 } from "@langwatch/gateway-contract";
 
 import {
@@ -60,8 +60,8 @@ export function joinedPages({
   first: GatewayBudgetPageWithHealth;
   pages: readonly GatewayBudgetPageWithHealth[];
   budgets: GatewayBudgetPageWithHealth["budgets"];
-  nextCursor: GatewayBudgetPageInput["cursor"];
-}): GatewayOpenedBudgetPage {
+  nextCursor: string | null;
+}): GatewaySealedBudgetPage {
   return {
     budgets,
     spendAvailable: pages.every((page) => page.spendAvailable),

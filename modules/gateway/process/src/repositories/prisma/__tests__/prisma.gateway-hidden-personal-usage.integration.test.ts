@@ -171,6 +171,21 @@ function hiddenUsage(): GatewayHiddenPersonalUsageService {
 
 const sorted = (ids: readonly string[]) => ids.toSorted((left, right) => left.localeCompare(right));
 
+/** What a member holding no personal key is told: every personal key and budget. */
+const HIDDEN_FROM_KEYLESS = {
+  seesOthers: false,
+  virtualKeyIds: sorted([KEYS.marked.id, KEYS.principalOnly.id, KEYS.orphaned.id, KEYS.revoked.id]),
+  budgetIds: sorted([
+    BUDGETS.marked.id,
+    BUDGETS.markedEndUsers.id,
+    BUDGETS.principalOnly.id,
+    BUDGETS.orphaned.id,
+    BUDGETS.revoked.id,
+    BUDGETS.owner.id,
+    BUDGETS.ownerArchived.id,
+  ]),
+};
+
 async function hiddenFor(userId: string) {
   const reader: GatewayBudgetReader = { kind: "member", userId };
   const hidden = await hiddenUsage().getHiddenUsage({ organizationId: ORG_ID, reader });
@@ -313,38 +328,12 @@ describe.skipIf(!databaseUrl)("the gateway's hidden personal usage, off stored r
     });
   });
 
-  describe("given a holder of virtualKeys:viewOtherPersonal at the organization", () => {
-    /** @scenario "The gateway names the personal keys and budgets whose spend analytics leaves out for a reader" */
-    it("names nothing", async () => {
-      expect(await hiddenFor(ORG_HOLDER_ID)).toEqual({
-        seesOthers: true,
-        virtualKeyIds: [],
-        budgetIds: [],
-      });
-    });
-  });
-
-  describe("given a holder of virtualKeys:viewOtherPersonal on one team only", () => {
+  describe("given a holder of virtualKeys:viewOtherPersonal at the organization or on one team only", () => {
     /** @scenario "The gateway names the personal keys and budgets whose spend analytics leaves out for a reader" */
     it("is not exempt, and is told every personal key and budget", async () => {
-      expect(await hiddenFor(TEAM_HOLDER_ID)).toEqual({
-        seesOthers: false,
-        virtualKeyIds: sorted([
-          KEYS.marked.id,
-          KEYS.principalOnly.id,
-          KEYS.orphaned.id,
-          KEYS.revoked.id,
-        ]),
-        budgetIds: sorted([
-          BUDGETS.marked.id,
-          BUDGETS.markedEndUsers.id,
-          BUDGETS.principalOnly.id,
-          BUDGETS.orphaned.id,
-          BUDGETS.revoked.id,
-          BUDGETS.owner.id,
-          BUDGETS.ownerArchived.id,
-        ]),
-      });
+      for (const holder of [ORG_HOLDER_ID, TEAM_HOLDER_ID]) {
+        expect(await hiddenFor(holder)).toEqual(HIDDEN_FROM_KEYLESS);
+      }
     });
   });
 

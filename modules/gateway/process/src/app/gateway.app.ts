@@ -146,7 +146,7 @@ import {
   type GatewayBudgetScopeReachResult,
   type GatewayBudgetHealth,
   type GatewayBudgetListWithHealth,
-  type GatewayOpenedBudgetPage,
+  type GatewaySealedBudgetPage,
   type GatewayPricedSpend,
   type GatewayProviderUsage,
   type GatewayProviderUsageResult,
@@ -222,6 +222,7 @@ import type { GatewayTraceErasurePipeline } from "../eventing/gateway-trace-eras
 import { GatewayApplicableBudgetsService } from "../features/budget/services/gateway-applicable-budgets.service.ts";
 import { GatewayBudgetChangeDedupeService } from "../features/budget/services/gateway-budget-change-dedupe.service.ts";
 import { GatewayBudgetCrossingService } from "../features/budget/services/gateway-budget-crossing.service.ts";
+import { GatewayBudgetCursorService } from "../features/budget/services/gateway-budget-cursor.service.ts";
 import { GatewayBudgetLedgerService } from "../features/budget/services/gateway-budget-ledger.service.ts";
 import { BudgetOverviewService } from "../features/budget/services/gateway-budget-overview.service.ts";
 import { GatewayBudgetVisibilityService } from "../features/budget/services/gateway-budget-visibility.service.ts";
@@ -551,7 +552,7 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
   budgetDecisions: GatewayService;
   /** Every budget read and write for a reader: a person's budget and rows only where allowed. */
   budgetVisibility: GatewayBudgetVisibilityService;
-  /** What analytics and the spend event list leave out of gateway spend for a reader. */
+  /** What analytics and the spend screens leave out of gateway spend for a reader. */
   hiddenUsage: GatewayHiddenPersonalUsageService;
   /** The Billing events screen's page, kept to what its reader may see. */
   spendEventsPage: GatewaySpendEventsPageService;
@@ -941,6 +942,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     readers,
     budgets: repositories.budgets,
     store: budgetDecisions,
+    cursors: GatewayBudgetCursorService.create({ cipher: repositories.cursorCipher }),
   });
   const hiddenUsage = GatewayHiddenPersonalUsageService.create({
     readers,
@@ -2259,8 +2261,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   }
 
   listBudgetPageWithHealth(
-    input: GatewayBudgetPageInput & { reader: GatewayBudgetReader },
-  ): Promise<GatewayOpenedBudgetPage> {
+    input: Omit<GatewayBudgetPageInput, "cursor"> & {
+      cursor: string | null;
+      reader: GatewayBudgetReader;
+    },
+  ): Promise<GatewaySealedBudgetPage> {
     return this.#dependencies.budgetVisibility.openPage(input);
   }
 
@@ -2460,13 +2465,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     virtualKeyIds: string[];
     window: UsageWindow;
   }): Promise<GatewayUsageSummary> {
-    const hidden = new Set(
-      await this.#dependencies.hiddenUsage.getHiddenKeys({
-        organizationId: input.organizationId,
-        reader,
-      }),
-    );
-    const virtualKeyIds = input.virtualKeyIds.filter((id) => !hidden.has(id));
+    const virtualKeyIds = await this.#dependencies.hiddenUsage.withoutHiddenKeys({
+      organizationId: input.organizationId,
+      reader,
+      virtualKeyIds: input.virtualKeyIds,
+    });
     return this.#dependencies.usage.summary({ ...input, virtualKeyIds });
   }
 
@@ -2480,25 +2483,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     window: UsageWindow;
     model?: string;
   }): Promise<GatewayVirtualKeyUsageSummary> {
-    await this.#assertSpendReadable({ ...input, reader });
+    await this.#dependencies.hiddenUsage.assertSpendReadable({ ...input, reader });
     return this.#dependencies.usage.summaryForVirtualKey(input);
-  }
-
-  /**
-   * Seeing a key is not seeing its spend: another member's personal key whose spend `reader` may
-   * not read answers as a key that does not exist (gateway-budget-service.feature).
-   */
-  async #assertSpendReadable({
-    organizationId,
-    reader,
-    virtualKeyId,
-  }: {
-    organizationId: string;
-    reader: GatewayBudgetReader;
-    virtualKeyId: string;
-  }): Promise<void> {
-    const hidden = await this.#dependencies.hiddenUsage.getHiddenKeys({ organizationId, reader });
-    if (hidden.includes(virtualKeyId)) throw new VirtualKeyNotFoundError();
   }
 
   async findPiiRedactionSpendDays(input: {
@@ -2818,16 +2804,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   }): Promise<VirtualKeySpendThisMonth> {
     if (!this.isSpendSourceAvailable()) throw new GatewaySpendSourceUnavailableError();
 
-    const [visible, hiddenKeys] = await Promise.all([
-      this.listVisibleVirtualKeys(input),
-      this.#dependencies.hiddenUsage.getHiddenKeys({
+    const visible = await this.listVisibleVirtualKeys(input);
+    // A key whose spend is hidden is left out, never listed at $0; the screen shows it as n/a.
+    const readable = new Set(
+      await this.#dependencies.hiddenUsage.withoutHiddenKeys({
         organizationId: input.organizationId,
         reader: { kind: "member", userId: input.userId },
+        virtualKeyIds: visible.map((key) => key.id),
       }),
-    ]);
-    // A key whose spend is hidden is left out, never listed at $0; the screen shows it as n/a.
-    const hidden = new Set(hiddenKeys);
-    const keys = visible.filter((key) => !hidden.has(key.id));
+    );
+    const keys = visible.filter((key) => readable.has(key.id));
     const now = nowInstant();
     const virtualKeyIds = keys.map((k) => k.id);
     const [spend, directBudgets] = await Promise.all([
@@ -3027,7 +3013,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     virtualKeyId: string;
     window: { fromDate: Instant; toDate: Instant };
   }): Promise<{ spentUsd: string; requests: number }> {
-    await this.#assertSpendReadable({ ...input, reader });
+    await this.#dependencies.hiddenUsage.assertSpendReadable({ ...input, reader });
     if (!this.isSpendSourceAvailable()) throw new GatewaySpendSourceUnavailableError();
     const spend = await this.spendByVirtualKey({
       organizationId: input.organizationId,

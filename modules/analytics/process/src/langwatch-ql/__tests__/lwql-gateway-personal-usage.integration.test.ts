@@ -98,16 +98,17 @@ function scopeOf({ budgetId, id }: { budgetId: string; id: string }) {
 
 /**
  * What the gateway leaves out for each member: ana and ben each hold a personal key with its own
- * budget, carl holds none, and dora holds virtualKeys:viewOtherPersonal at the organization.
+ * budget, carl holds none. Ben is an organization admin holding virtualKeys:viewOtherPersonal, and
+ * is filtered like anyone else.
  */
 const HIDDEN_FROM: Readonly<Record<string, GatewayHiddenPersonalUsage>> = {
   "usr-ana": { seesOthers: false, virtualKeyIds: ["vk-ben"], budgetIds: ["bdg-ben"] },
+  "usr-ben": { seesOthers: false, virtualKeyIds: ["vk-ana"], budgetIds: ["bdg-ana"] },
   "usr-carl": {
     seesOthers: false,
     virtualKeyIds: ["vk-ana", "vk-ben"],
     budgetIds: ["bdg-ana", "bdg-ben"],
   },
-  "usr-dora": { seesOthers: true, virtualKeyIds: [], budgetIds: [] },
 };
 
 /** What the gateway leaves out for a reader naming no person: every personal key and budget. */
@@ -122,10 +123,10 @@ const UNOWNED_KEY_ID = "key-unowned";
 /** An API key acting for no user, holding virtualKeys:viewOtherPersonal at the organization. */
 const GRANTED_KEY_ID = "key-granted";
 
-/** What the gateway leaves out for each API key acting for no user, by its grant. */
+/** What the gateway leaves out for each API key acting for no user: the same, grant or not. */
 const HIDDEN_FROM_KEY: Readonly<Record<string, GatewayHiddenPersonalUsage>> = {
   [UNOWNED_KEY_ID]: HIDDEN_FROM_NO_ONE,
-  [GRANTED_KEY_ID]: { seesOthers: true, virtualKeyIds: [], budgetIds: [] },
+  [GRANTED_KEY_ID]: HIDDEN_FROM_NO_ONE,
 };
 
 /** The stub gateway's answer for `reader`: by its person, else its key, else no one's. */
@@ -462,46 +463,51 @@ describe("given a project's gateway spend through a shared key and two members' 
     });
   });
 
-  describe("when dora, holding virtualKeys:viewOtherPersonal at the organization, reads", () => {
-    /** @scenario "A member holding virtualKeys:viewOtherPersonal at the organization reads all gateway spend" */
-    it("reads every request", async () => {
-      expect(await readAs({ userId: "usr-dora", sql: READ.requests })).toEqual([
-        "req-ana",
+  describe("when ben, an organization admin holding virtualKeys:viewOtherPersonal, reads", () => {
+    /** @scenario "An organization admin's LangWatchQL run leaves out another member's personal key" */
+    it("reads his own and the shared key's requests, not ana's", async () => {
+      expect(await readAs({ userId: "usr-ben", sql: READ.requests })).toEqual([
         "req-ben",
         "req-shared",
       ]);
     });
 
-    /** @scenario "A member holding virtualKeys:viewOtherPersonal at the organization reads all gateway spend" */
-    it("reads every ledger row", async () => {
-      expect(await readAs({ userId: "usr-dora", sql: READ.ledger })).toEqual([
-        "bdg-ana/vk-ana",
+    /** @scenario "An organization admin's LangWatchQL run leaves out another member's personal key" */
+    it("reads his own and the shared key's ledger rows, none on ana's key or budget", async () => {
+      expect(await readAs({ userId: "usr-ben", sql: READ.ledger })).toEqual([
         "bdg-ben/vk-ben",
-        "bdg-group/vk-ana",
         "bdg-group/vk-ben",
-        "bdg-group/vk-shared",
-        "bdg-org/vk-ana",
         "bdg-org/vk-ben",
         "bdg-org/vk-shared",
       ]);
     });
 
-    /** @scenario "A member holding virtualKeys:viewOtherPersonal at the organization reads all gateway spend" */
-    it("reads every budget total", async () => {
-      expect(await readAs({ userId: "usr-dora", sql: READ.totals })).toEqual([
-        "bdg-ana",
+    /** @scenario "An organization admin's LangWatchQL run leaves out another member's personal key" */
+    it("reads his own budgets' and the shared budget's totals, not ana's", async () => {
+      expect(await readAs({ userId: "usr-ben", sql: READ.totals })).toEqual([
         "bdg-ben",
         "bdg-group",
         "bdg-org",
       ]);
     });
 
-    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
-    it("reads every member's GROUP bucket", async () => {
-      const buckets = ["grp-1", "grp-1:usr-ana", "grp-1:usr-ben|provider:openai", "grp-1:usr-erin"];
+    /** @scenario "An organization admin's LangWatchQL run leaves out another member's personal key" */
+    it("asks the gateway as ben, at the project's organization", async () => {
+      asked = [];
 
-      expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.ledger })).toEqual(buckets);
-      expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.totals })).toEqual(buckets);
+      await readAs({ userId: "usr-ben", sql: READ.requests });
+
+      expect(asked).toEqual([
+        { organizationId: "org-gateway", reader: { kind: "member", userId: "usr-ben" } },
+      ]);
+    });
+
+    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
+    it("reads his own GROUP bucket and not ana's or erin's", async () => {
+      const own = ["grp-1:usr-ben|provider:openai"];
+
+      expect(await readAs({ userId: "usr-ben", sql: GROUP_BUCKETS.ledger })).toEqual(own);
+      expect(await readAs({ userId: "usr-ben", sql: GROUP_BUCKETS.totals })).toEqual(own);
     });
   });
 
@@ -533,40 +539,17 @@ describe("given a project's gateway spend through a shared key and two members' 
   });
 
   describe("when an API key acting for no user, holding virtualKeys:viewOtherPersonal, reads", () => {
-    /** @scenario "An API key acting for no user that holds virtualKeys:viewOtherPersonal reads all gateway spend" */
-    it("reads every request, ledger row, budget total and GROUP bucket", async () => {
+    /** @scenario "A run with no person behind it reads only shared-key gateway spend" */
+    it("reads only the shared key's requests, ledger rows and budget totals, and no GROUP bucket", async () => {
       const protections = await keyProtections({ apiKeyId: GRANTED_KEY_ID });
 
-      expect(await readWith({ protections, sql: READ.requests })).toEqual([
-        "req-ana",
-        "req-ben",
-        "req-shared",
-      ]);
-      expect(await readWith({ protections, sql: READ.ledger })).toEqual([
-        "bdg-ana/vk-ana",
-        "bdg-ben/vk-ben",
-        "bdg-group/vk-ana",
-        "bdg-group/vk-ben",
-        "bdg-group/vk-shared",
-        "bdg-org/vk-ana",
-        "bdg-org/vk-ben",
-        "bdg-org/vk-shared",
-      ]);
-      expect(await readWith({ protections, sql: READ.totals })).toEqual([
-        "bdg-ana",
-        "bdg-ben",
-        "bdg-group",
-        "bdg-org",
-      ]);
-      expect(await readWith({ protections, sql: GROUP_BUCKETS.totals })).toEqual([
-        "grp-1",
-        "grp-1:usr-ana",
-        "grp-1:usr-ben|provider:openai",
-        "grp-1:usr-erin",
-      ]);
+      expect(await readWith({ protections, sql: READ.requests })).toEqual(["req-shared"]);
+      expect(await readWith({ protections, sql: READ.ledger })).toEqual(["bdg-org/vk-shared"]);
+      expect(await readWith({ protections, sql: READ.totals })).toEqual(["bdg-org"]);
+      expect(await readWith({ protections, sql: GROUP_BUCKETS.totals })).toEqual([]);
     });
 
-    /** @scenario "An API key acting for no user that holds virtualKeys:viewOtherPersonal reads all gateway spend" */
+    /** @scenario "A run with no person behind it reads only shared-key gateway spend" */
     it("asks the gateway as that key, acting for no one", async () => {
       const protections = await keyProtections({ apiKeyId: GRANTED_KEY_ID });
       asked = [];
@@ -584,25 +567,21 @@ describe("given a project's gateway spend through a shared key and two members' 
 
   describe("given a GROUP bucket whose ScopeId names no member", () => {
     /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
-    it("is read by no API key acting for no user without the permission", async () => {
-      const protections = await keyProtections({ apiKeyId: UNOWNED_KEY_ID });
+    it("is read by no API key acting for no user, with the permission or without", async () => {
+      for (const apiKeyId of [UNOWNED_KEY_ID, GRANTED_KEY_ID]) {
+        const protections = await keyProtections({ apiKeyId });
 
-      expect(await readWith({ protections, sql: GROUP_BUCKETS.ledger })).toEqual([]);
-      expect(await readWith({ protections, sql: GROUP_BUCKETS.totals })).toEqual([]);
-    });
-
-    /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
-    it("is read by no member without the permission", async () => {
-      for (const userId of ["usr-carl", "usr-ana"]) {
-        expect(await readAs({ userId, sql: GROUP_BUCKETS.ledger })).not.toContain("grp-1");
-        expect(await readAs({ userId, sql: GROUP_BUCKETS.totals })).not.toContain("grp-1");
+        expect(await readWith({ protections, sql: GROUP_BUCKETS.ledger })).toEqual([]);
+        expect(await readWith({ protections, sql: GROUP_BUCKETS.totals })).toEqual([]);
       }
     });
 
     /** @scenario "A GROUP budget's per-member rows show only the reader's own" */
-    it("is read by dora, who holds virtualKeys:viewOtherPersonal at the organization", async () => {
-      expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.ledger })).toContain("grp-1");
-      expect(await readAs({ userId: "usr-dora", sql: GROUP_BUCKETS.totals })).toContain("grp-1");
+    it("is read by no member, an organization admin included", async () => {
+      for (const userId of ["usr-carl", "usr-ana", "usr-ben"]) {
+        expect(await readAs({ userId, sql: GROUP_BUCKETS.ledger })).not.toContain("grp-1");
+        expect(await readAs({ userId, sql: GROUP_BUCKETS.totals })).not.toContain("grp-1");
+      }
     });
   });
 

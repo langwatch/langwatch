@@ -20,11 +20,11 @@ import type {
   GatewayHiddenPersonalUsage,
   GatewayBudgetWriteAs,
   GatewayBudgetListWithHealth,
-  GatewayOpenedBudgetPage,
   GatewayBudgetResolutionTarget,
   GatewayBudgetResource,
   GatewayBudgetScopeTarget,
   GatewayResolvedBudget,
+  GatewaySealedBudgetPage,
   ResetGatewayBudgetInput,
   UpdateGatewayBudgetInput,
   GatewayApplicableBudget,
@@ -777,8 +777,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewayBudgetListWithHealth>;
   /**
    * What analytics leaves out of the organization's spend for `reader`: others' personal keys,
-   * budgets `reader` could not open or on such keys, and whether other members' GROUP buckets are
-   * left out. Nothing for the permission there or the system; a failed lookup throws.
+   * budgets on another member or on such keys, and whether others' GROUP buckets are left out.
+   * Everyone, an admin included, is filtered; only the system sees all. A failed lookup throws.
    */
   getHiddenPersonalUsage(input: {
     organizationId: string;
@@ -816,18 +816,19 @@ export interface GatewayApi extends GatewayInternalProtocol {
   ): Promise<GatewayBudgetResource>;
   resetBudget(input: GatewayBudgetWriteAs<ResetGatewayBudgetInput>): Promise<GatewayBudgetResource>;
   /**
-   * A cursor page of an organization's budgets, with live health, for the credentialed listing.
-   * Personal budgets `reader` could not open are left out; the page fills to `limit` within a
-   * bounded number of reads, else comes back short with `nextCursor` after the last row read.
+   * A page of an organization's budgets with live health, less the personal ones `reader` could
+   * not open; it fills to `limit` within bounded reads, else comes back short. `nextCursor` is
+   * sealed, naming no budget left out; a cursor this list did not seal throws invalid_cursor.
    */
   listBudgetPageWithHealth(input: {
     organizationId: string;
     reader: GatewayBudgetReader;
     limit: number;
-    cursor: { createdAt: Instant; id: string } | null;
+    /** The `nextCursor` an earlier page handed out, or null for the first page. */
+    cursor: string | null;
     scopeTypes?: readonly string[] | undefined;
     externalId?: string | undefined;
-  }): Promise<GatewayOpenedBudgetPage>;
+  }): Promise<GatewaySealedBudgetPage>;
   /**
    * One budget with live health, opened for `reader` as `getBudgetDetail` does; throws
    * `budget_not_found` outside this organization or when it does not open.

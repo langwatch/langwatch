@@ -17,9 +17,9 @@ import {
   type GatewayBudgetPageWithHealth,
   type GatewayBudgetReader,
   type GatewayBudgetResource,
-  type GatewayOpenedBudgetPage,
   type GatewayBudgetScope,
   type GatewayBudgetWriteAs,
+  type GatewaySealedBudgetPage,
   type ResetGatewayBudgetInput,
   type UpdateGatewayBudgetInput,
 } from "@langwatch/gateway-contract";
@@ -42,6 +42,7 @@ import {
   withoutOwner,
 } from "../../../rules/gateway-budget-visibility.rules.ts";
 import { isPersonalScopeType, scopeNamesKey } from "../../../rules/gateway-personal-key.rules.ts";
+import type { GatewayBudgetCursorService } from "./gateway-budget-cursor.service.ts";
 import type {
   GatewayPersonalKeyReaderService,
   KnownAccounts,
@@ -88,8 +89,11 @@ type BudgetStore = Readonly<{
   reset(input: ResetGatewayBudgetInput): Promise<GatewayBudgetResource>;
 }>;
 
-/** A cursor page of an organization's budgets, read for `reader`. */
-type PageRead = GatewayBudgetPageInput & { reader: GatewayBudgetReader };
+/** A cursor page of an organization's budgets, read for `reader` after a sealed cursor. */
+type PageRead = Omit<GatewayBudgetPageInput, "cursor"> & {
+  cursor: string | null;
+  reader: GatewayBudgetReader;
+};
 
 /** What a listed budget is opened by: its scope, typed as loosely as the lists carry it. */
 type ListedBudget = Readonly<{ scopeType: string; scopeId: string }>;
@@ -109,6 +113,7 @@ type Dependencies = Readonly<{
     "getScopeOwnership" | "findScopeKeyOwnership" | "findScopeKeyOwnerships"
   >;
   store: BudgetStore;
+  cursors: Pick<GatewayBudgetCursorService, "seal" | "open">;
 }>;
 
 export class GatewayBudgetVisibilityService {
@@ -299,25 +304,28 @@ export class GatewayBudgetVisibilityService {
 
   /**
    * A page of the organization's budgets less those {@link openBudgets} leaves out, read on past
-   * them so the page fills to its limit; after {@link MAX_PAGE_READS} reads it comes back short,
-   * its cursor after the last page read, so no budget is skipped and no read is unbounded.
+   * them to fill; after {@link MAX_PAGE_READS} reads it comes back short, its sealed cursor after
+   * the last page read, so no budget is skipped, none left out is named, no read is unbounded.
    */
-  async openPage({ reader, ...input }: PageRead): Promise<GatewayOpenedBudgetPage> {
+  async openPage({ reader, cursor: sealed, ...rest }: PageRead): Promise<GatewaySealedBudgetPage> {
+    const { cursors, store } = this.dependencies;
+    const input = { ...rest, cursor: sealed === null ? null : cursors.open({ sealed }) };
     const { organizationId, limit } = input;
     const widens = this.permissionWidens({ organizationId, reader });
     const open = (page: GatewayBudgetPageWithHealth) =>
       this.openBudgets({ organizationId, reader, budgets: page.budgets, widens });
-    const first = await this.dependencies.store.listPageWithHealth(input);
+    const first = await store.listPageWithHealth(input);
     const pages = [first];
     const shown = await open(first);
     let cursor = cursorAfter({ page: first, limit });
     while (cursor && shown.length < limit && pages.length < MAX_PAGE_READS) {
-      const page = await this.dependencies.store.listPageWithHealth({ ...input, cursor });
+      const page = await store.listPageWithHealth({ ...input, cursor });
       pages.push(page);
       shown.push(...(await open(page)));
       cursor = cursorAfter({ page, limit });
     }
-    const nextCursor = openedPageCursor({ shown, limit, readTo: cursor });
+    const after = openedPageCursor({ shown, limit, readTo: cursor });
+    const nextCursor = after === null ? null : cursors.seal({ cursor: after });
     return joinedPages({ first, pages, budgets: shown.slice(0, limit), nextCursor });
   }
 

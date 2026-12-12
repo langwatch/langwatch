@@ -322,6 +322,36 @@ function interleavedBudgets(): { budgets: GatewayBudget[]; shared: string[] } {
   return { budgets, shared };
 }
 
+/** Seven of `usr_owner`'s own budgets, newest first, then a shared one older than them all. */
+function crowdedByOwnBudgets(): { own: GatewayBudget[]; shared: GatewayBudget } {
+  const at = (minutes: number) =>
+    Temporal.Instant.from("2026-03-01T00:00:00Z").subtract({ minutes }).toString();
+  const own = Array.from({ length: 7 }, (_, index) =>
+    budgetOf({
+      scopeType: "PRINCIPAL",
+      scopeId: "usr_owner",
+      id: `bdg_cap_own_${index}`,
+      createdAt: at(index),
+    }),
+  );
+  const shared = budgetOf({
+    scopeType: "ORGANIZATION",
+    scopeId: ORG_ID,
+    id: "bdg_cap_shared",
+    createdAt: at(own.length),
+  });
+  return { own, shared };
+}
+
+/** Every text `cursor` reads as: itself, and each part of it decoded as base64url, then as hex. */
+function readingsOf(cursor: string): string[] {
+  const decoded = cursor.split(".").map((part) => Buffer.from(part, "base64url").toString("utf8"));
+  const hex = decoded.flatMap((text) =>
+    text.split(":").map((part) => Buffer.from(part, "hex").toString("utf8")),
+  );
+  return [cursor, ...decoded, ...hex];
+}
+
 describe("GET /budgets, beside personal budgets of one member", () => {
   /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
   it("lists every budget to a key acting for that member", async () => {
@@ -359,27 +389,82 @@ describe("GET /budgets, beside personal budgets of one member", () => {
 
   /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
   it("answers a short page with a cursor once five page reads found only left-out budgets", async () => {
-    const at = (minutes: number) =>
-      Temporal.Instant.from("2026-03-01T00:00:00Z").subtract({ minutes }).toString();
-    const own = Array.from({ length: 7 }, (_, index) =>
-      budgetOf({
-        scopeType: "PRINCIPAL",
-        scopeId: "usr_owner",
-        id: `bdg_cap_own_${index}`,
-        createdAt: at(index),
-      }),
-    );
-    const shared = budgetOf({
-      scopeType: "ORGANIZATION",
-      scopeId: ORG_ID,
-      id: "bdg_cap_shared",
-      createdAt: at(own.length),
-    });
+    const { own, shared } = crowdedByOwnBudgets();
 
     const pages = await pagesListedBy({ caller: "ak_viewer", limit: 1, others: [...own, shared] });
 
     // Five reads of one left-out budget each end the first page empty, its cursor after them.
     expect(pages).toEqual([[], ["bdg_cap_shared"], []]);
+  });
+});
+
+describe("GET /budgets, a cursor handed out past budgets its reader may not see", () => {
+  /** `ak_viewer`'s first page of one, read past the owner's own budgets, and a send to read on. */
+  async function firstPageAfterLeftOut() {
+    const { own, shared } = crowdedByOwnBudgets();
+    const send = await platformAs({ caller: "ak_viewer", others: [...own, shared] });
+    const page = (await send({ method: "GET", path: "/budgets?limit=1" })).body as BudgetPage;
+    if (page.next_cursor === null) throw new Error("the first page handed out no cursor");
+    return { send, own, rows: page.data, cursor: page.next_cursor };
+  }
+
+  /** The page after `cursor`, of one budget, as `send` reads it. */
+  function pageAfter({
+    send,
+    cursor,
+  }: {
+    send: Awaited<ReturnType<typeof platformAs>>;
+    cursor: string;
+  }) {
+    return send({ method: "GET", path: `/budgets?limit=1&cursor=${encodeURIComponent(cursor)}` });
+  }
+
+  /** @scenario "A budget list's cursor names no budget its reader was not served" */
+  it("names no left-out budget's id or creation time, however it is decoded", async () => {
+    const { own, rows, cursor } = await firstPageAfterLeftOut();
+
+    expect(rows).toEqual([]);
+    for (const reading of readingsOf(cursor)) {
+      for (const budget of own) {
+        expect(reading).not.toContain(budget.id);
+        expect(reading).not.toContain(String(budget.createdAt.epochMilliseconds));
+        expect(reading).not.toContain(budget.createdAt.toString());
+      }
+    }
+  });
+
+  /** @scenario "A budget list's cursor names no budget its reader was not served" */
+  it("still pages on to the shared budget past the left-out ones", async () => {
+    const { send, cursor } = await firstPageAfterLeftOut();
+
+    const next = (await pageAfter({ send, cursor })).body as BudgetPage;
+
+    expect(next.data.map(({ id }) => id)).toEqual(["bdg_cap_shared"]);
+  });
+
+  /** @scenario "A budget list's cursor names no budget its reader was not served" */
+  it("refuses a cursor altered after it was handed out as an invalid cursor", async () => {
+    const { send, cursor } = await firstPageAfterLeftOut();
+    const flipped = cursor.at(-2) === "A" ? "B" : "A";
+    const altered = `${cursor.slice(0, -2)}${flipped}${cursor.slice(-1)}`;
+
+    const answer = await pageAfter({ send, cursor: altered });
+
+    expect(answer).toMatchObject({ status: 400, body: { code: "invalid_cursor" } });
+  });
+
+  /** @scenario "A budget list's cursor names no budget its reader was not served" */
+  it("refuses a cursor sealed under another key, or one naming a budget in the clear", async () => {
+    const { send } = await firstPageAfterLeftOut();
+    const { cursor: foreign } = await firstPageAfterLeftOut();
+    const keyset = `${Date.now()}\x00bdg_cap_shared`;
+    const inTheClear = Buffer.from(keyset, "utf8").toString("base64url");
+
+    for (const cursor of [foreign, inTheClear]) {
+      const answer = await pageAfter({ send, cursor });
+
+      expect(answer).toMatchObject({ status: 400, body: { code: "invalid_cursor" } });
+    }
   });
 });
 

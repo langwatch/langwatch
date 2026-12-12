@@ -276,11 +276,10 @@ export type GatewayBudgetPageWithHealth = GatewayBudgetListWithHealth & { total:
 
 /**
  * A page opened for one reader, and where the next one starts: a page may come back short with a
- * cursor when the budgets it read past were all left out; null once the walk is exhausted.
+ * cursor when the budgets it read past were all left out; null once the walk is exhausted. The
+ * cursor is sealed, so it names no budget the page left out.
  */
-export type GatewayOpenedBudgetPage = GatewayBudgetPageWithHealth & {
-  nextCursor: GatewayBudgetPageInput["cursor"];
-};
+export type GatewaySealedBudgetPage = GatewayBudgetPageWithHealth & { nextCursor: string | null };
 
 export type GatewayBudgetDetail = {
   budget: GatewayBudgetWithSeats;

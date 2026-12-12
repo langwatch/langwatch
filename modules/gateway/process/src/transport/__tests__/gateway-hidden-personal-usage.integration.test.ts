@@ -106,14 +106,24 @@ describe("getHiddenPersonalUsage, what analytics leaves out of gateway spend", (
     });
   });
 
-  describe("given a member holding virtualKeys:viewOtherPersonal at the organization", () => {
+  describe("given an organization admin, or a member holding virtualKeys:viewOtherPersonal at the organization", () => {
     /** @scenario "The gateway names the personal keys and budgets whose spend analytics leaves out for a reader" */
-    it("leaves nothing out and looks up no creator's account", async () => {
-      for (const caller of ["usr_auditor", "usr_admin"] as const) {
-        const { hidden, lookedUp } = await hiddenFrom(caller);
+    it("leaves out another member's personal key and its budgets, as for any member", async () => {
+      for (const caller of ["usr_admin", "usr_auditor"] as const) {
+        const { hidden } = await hiddenFrom(caller);
 
-        expect(hidden).toEqual(NOTHING_HIDDEN);
-        expect(lookedUp).toEqual([]);
+        expect(hidden).toEqual(HIDDEN_FROM_NO_ONE);
+      }
+    });
+
+    /** @scenario "The gateway names the personal keys and budgets whose spend analytics leaves out for a reader" */
+    it("never asks virtualKeys:viewOtherPersonal", async () => {
+      for (const caller of ["usr_admin", "usr_auditor"] as const) {
+        const gateway = await gatewayFor({ caller, budget: ON_ORGANIZATION, others: BUDGETS });
+
+        await gateway.hiddenUsage();
+
+        expect(gateway.asked).toEqual([]);
       }
     });
   });
@@ -163,11 +173,11 @@ describe("getHiddenPersonalUsage, what analytics leaves out of gateway spend", (
       expect(await hiddenFromReader(reader)).toEqual(HIDDEN_FROM_NO_ONE);
     });
 
-    /** @scenario "An API key acting for no user that holds virtualKeys:viewOtherPersonal reads all gateway spend" */
-    it("hides nothing from an API key acting for no user that holds the permission", async () => {
+    /** @scenario "A run with no person behind it reads only shared-key gateway spend" */
+    it("hides every personal key and budget from an API key acting for no user that holds the permission", async () => {
       const reader = { kind: "apiKey", apiKeyId: "ak_service_granted", userId: null } as const;
 
-      expect(await hiddenFromReader(reader)).toEqual(NOTHING_HIDDEN);
+      expect(await hiddenFromReader(reader)).toEqual(HIDDEN_FROM_NO_ONE);
     });
   });
 

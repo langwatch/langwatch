@@ -84,6 +84,7 @@ export class LiveGatewayRepositories {
       }),
       budgetChangeDedupe: RedisGatewayBudgetChangeDedupeRepository.create(redis),
       internalNonces: RedisGatewayInternalNonceRepository.create(redis),
+      cursorCipher: encryption,
     };
   }
 }

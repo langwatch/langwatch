@@ -15,7 +15,8 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
   are kept per member, so the rows of every member other than the reader are left out too: the
   filter keeps only the reader's own buckets. The hidden ids and the reader are bound as
   parameters, never written into the statement, so a large organization's lists do not grow the
-  statement. A reader holding virtualKeys:viewOtherPersonal at the organization gets no filter.
+  statement. Everyone, an admin included, reads non-personal keys plus their own personal keys:
+  virtualKeys:viewOtherPersonal opens nothing more here, and another member's personal key is never read.
   A run with no person behind it, such as a project credential's, reads only shared keys' spend.
   If the gateway cannot answer, the run is refused; it never reads the datasets unfiltered.
   Budget totals of a shared budget still sum every key charged to it, personal keys included.
@@ -39,22 +40,17 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
     And none of ben's
 
   @integration
-  Scenario: A member holding virtualKeys:viewOtherPersonal at the organization reads all gateway spend
-    When dora, who holds virtualKeys:viewOtherPersonal at the organization, reads each of the three datasets
-    Then she reads every request, ledger row and budget total
+  Scenario: An organization admin's LangWatchQL run leaves out another member's personal key
+    When ben, an organization admin holding virtualKeys:viewOtherPersonal at the organization, reads each of the three datasets
+    Then he reads his own key's requests, ledger rows and budget totals beside the shared ones
+    And none of ana's, as for everyone, an admin included
+    And the gateway is asked as ben, at the project's organization
 
   @unit @integration
   Scenario: A run with no person behind it reads only shared-key gateway spend
-    When an API key acting for no user, without virtualKeys:viewOtherPersonal, reads each of the three datasets
+    When an API key acting for no user, with or without virtualKeys:viewOtherPersonal, reads each of the three datasets
     Then it reads the shared key's requests, its ledger rows and the shared budget's totals
-    And none of ana's or ben's personal-key requests, ledger rows or budget totals
-    And the gateway is asked as that key, acting for no one
-
-  @integration
-  Scenario: An API key acting for no user that holds virtualKeys:viewOtherPersonal reads all gateway spend
-    When an API key acting for no user, holding virtualKeys:viewOtherPersonal at the organization, reads each of the three datasets
-    Then it reads every request, ledger row and budget total, ana's and ben's personal-key spend included
-    And every member's GROUP bucket
+    And none of ana's or ben's personal-key requests, ledger rows or budget totals, and no member's GROUP bucket
     And the gateway is asked as that key, acting for no one
 
   @unit @integration
@@ -132,9 +128,9 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
     Then he reads no member's bucket, erin's included, though no hidden list names her
     When ana reads them
     Then she reads her own bucket and not ben's
-    When dora, who holds virtualKeys:viewOtherPersonal at the organization, reads them
-    Then she reads every member's bucket
-    And a bucket whose id names no member is read only by her, never by a member or a key without the permission
+    When ben, an organization admin holding virtualKeys:viewOtherPersonal, reads them
+    Then he reads his own bucket and not ana's or erin's
+    And a bucket whose id names no member is read by no member and no key, an admin included
 
   @unit @integration
   Scenario: A pass over gateway spend reads only what the run may see
@@ -151,7 +147,7 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
 
   @unit
   Scenario: A reader who sees every key's spend gets no filter
-    Given the gateway hides nothing from the reader, as for the system or a holder of virtualKeys:viewOtherPersonal
+    Given the gateway answers that it hides nothing from the reader, as it does only for the system
     Then no dataset is filtered and no list is bound
     And the statement runs as written
 

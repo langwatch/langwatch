@@ -59,7 +59,8 @@ import {
   buildNextPageCursor,
   decodeCacheRuleCursor,
   decodeCreatedAtIdCursor,
-  encodeCreatedAtIdCursor,
+  decodeSealedCursor,
+  encodeSealedCursor,
 } from "../rules/gateway-wire-pagination.rules.ts";
 
 /**
@@ -698,7 +699,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       organizationId,
       reader: budgetReaderOf(caller),
       limit: input.limit,
-      cursor: input.cursor === undefined ? null : decodeCreatedAtIdCursor(input.cursor),
+      cursor: input.cursor === undefined ? null : decodeSealedCursor(input.cursor),
       scopeTypes: input.scope_type?.map((t) => toStoredEnum(t)),
       externalId: input.external_id,
     });
@@ -713,7 +714,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
         }),
       ),
       // A page short of the limit may still carry a cursor: left-out budgets crowded it out.
-      next_cursor: encodeCreatedAtIdCursor(nextCursor),
+      next_cursor: nextCursor ? encodeSealedCursor(nextCursor) : null,
     };
   })
 

@@ -114,6 +114,14 @@ Feature: Gateway budget decision service
     And a project's budget list holds only organization, team and project budgets, none of them one person's
 
   @integration
+  Scenario: A budget list's cursor names no budget its reader was not served
+    Given more of a member's own budgets than five page reads of one hold, then a shared budget
+    When a key acting for another member lists the organization's budgets one at a time over the REST API
+    Then the first page comes back empty with a cursor that names none of the member's budgets, neither their ids nor when they were made
+    And that cursor still pages on to the shared budget
+    And a cursor altered after it was handed out, sealed under another key, or naming a budget in the clear is refused as an invalid cursor
+
+  @integration
   Scenario: The gateway names the personal keys and budgets whose spend analytics leaves out for a reader
     Given a shared key, a key made for a project, a member's personal key, and an unmarked key whose creator's account is gone
     And budgets on the organization, on the member, and on each key, and one capping each end user of the member's personal key
@@ -125,13 +133,11 @@ Feature: Gateway budget decision service
     And every creator's account is looked up in one call
     When the personal key's owner asks
     Then only the key whose creator is gone and the budget on it are left out, and other members' GROUP buckets
-    When a member holding virtualKeys:viewOtherPersonal at the organization asks
-    Then nothing is left out, and no creator's account is looked up
-    And holding it on one team only counts for nothing
-    When a project key, or an API key acting for no user without that permission, asks
+    When an organization admin, or a member holding virtualKeys:viewOtherPersonal at the organization or on one team, asks
+    Then they are answered as any other member: everyone, an admin included, reads shared keys and only their own personal keys
+    And virtualKeys:viewOtherPersonal is never asked
+    When a project key, or an API key acting for no user, with or without that permission, asks
     Then every personal key and every budget on a member or a personal key is left out
-    When an API key acting for no user but holding that permission at the organization asks
-    Then nothing is left out
     When a creator's account cannot be looked up
     Then the answer fails rather than leaving any key in
     And the keys and budgets are read only in the organization asked about, archived budgets and revoked keys included
