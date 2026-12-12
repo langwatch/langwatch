@@ -3,7 +3,11 @@ import { Button, HStack, Text, Textarea, VStack } from "@langwatch/design-system
 import { type KeyboardEvent, type RefObject, useState } from "react";
 import { LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
-import { type FeedbackEntry, ownFeedbackOf } from "../../../model/result-feedback.ts";
+import {
+  type FeedbackEntry,
+  isPendingEntry,
+  ownFeedbackOf,
+} from "../../../model/result-feedback.ts";
 
 /** The longest comment the server accepts. */
 const COMMENT_MAX_LENGTH = 2000;
@@ -56,11 +60,13 @@ export function FeedbackPanel({
   entries: readonly FeedbackEntry[];
   canEdit: boolean;
   commentRef?: RefObject<HTMLTextAreaElement | null>;
-  onSave: (comment: string) => void;
+  /** Resolves once the save is settled; the box stays open, with its text, until then. */
+  onSave: (comment: string) => void | Promise<void>;
   onRemove: () => void;
 }) {
   const own = ownFeedbackOf(entries);
   const [draft, setDraft] = useState(own?.comment ?? "");
+  const [isSaving, setIsSaving] = useState(false);
   const colleagues = entries.filter((entry) => !entry.isOwn);
 
   return (
@@ -78,10 +84,27 @@ export function FeedbackPanel({
             onChange={(event) => setDraft(event.target.value)}
           />
           <HStack justify="space-between">
-            <Button size="xs" variant="ghost" disabled={!own} onClick={onRemove}>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={!own || isPendingEntry(own)}
+              onClick={onRemove}
+            >
               Remove
             </Button>
-            <Button size="xs" colorPalette="blue" onClick={() => onSave(draft)}>
+            <Button
+              size="xs"
+              colorPalette="blue"
+              disabled={isSaving}
+              onClick={async () => {
+                setIsSaving(true);
+                try {
+                  await onSave(draft);
+                } finally {
+                  setIsSaving(false);
+                }
+              }}
+            >
               Save
             </Button>
           </HStack>

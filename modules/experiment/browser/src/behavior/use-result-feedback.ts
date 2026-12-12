@@ -10,7 +10,7 @@ import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { nowEpochMs } from "@langwatch/time";
 import { WORKFLOW_HOST_SLICE, type WorkflowHostSlice } from "@langwatch/workflow-contract";
 import { keepPreviousData } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { type RefObject, useCallback, useMemo, useRef } from "react";
 
 import {
   EMPTY_FEEDBACK_INDEX,
@@ -18,6 +18,8 @@ import {
   type FeedbackEntry,
   type FeedbackIndex,
   indexFeedback,
+  isPendingEntry,
+  PENDING_ID_PREFIX,
   RESULT_FEEDBACK_PERMISSION,
 } from "../model/result-feedback.ts";
 import { experimentApi } from "./experiment-api.ts";
@@ -46,7 +48,8 @@ export type ResultFeedbackHandle = Readonly<{
   /** Verdicts by cell; empty until the list answers. */
   index: FeedbackIndex;
   mayRate: boolean;
-  rate: (request: RateRequest) => Promise<void>;
+  /** Resolves to whether the server kept the verdict. */
+  rate: (request: RateRequest) => Promise<boolean>;
   remove: (entry: FeedbackEntry) => Promise<void>;
 }>;
 
@@ -60,18 +63,23 @@ const withoutId = (entries: readonly FeedbackEntry[], id: string): FeedbackEntry
 
 type ListUtils = ReturnType<typeof experimentApi.useUtils>["experiments"]["listResultFeedback"];
 
-/** Rewrites the cached list; a list not loaded yet starts empty. */
+/**
+ * Rewrites the cached list. A list not loaded yet starts from what is on screen (the previous
+ * run's verdicts), so rating during a load does not blank the other verdicts.
+ */
 const rewrite = ({
   list,
   input,
+  onScreen,
   change,
 }: {
   list: ListUtils;
   input: ListInput;
+  onScreen: RefObject<readonly FeedbackEntry[]>;
   change: (entries: FeedbackEntry[]) => FeedbackEntry[];
 }) =>
   list.setData(input, (old) => ({
-    entries: change(old?.entries ?? []),
+    entries: change(old ? old.entries : [...onScreen.current]),
     isTruncated: old?.isTruncated ?? false,
   }));
 
@@ -97,13 +105,13 @@ const optimisticEntryOf = ({
   const { cell, verdict, comment } = request;
   const now = nowEpochMs();
   return {
-    id: own?.id ?? `pending:${cell.targetId}:${cell.rowIndex}`,
+    id: own?.id ?? `${PENDING_ID_PREFIX}${cell.targetId}:${cell.rowIndex}`,
     rowIndex: cell.rowIndex,
     targetId: cell.targetId,
     traceId: cell.traceId ? cell.traceId : null,
     runId: input.runId,
     verdict,
-    comment: comment?.trim() ? comment.trim() : null,
+    comment: comment === undefined ? (own?.comment ?? null) : comment.trim() || null,
     author: { id: user.id, name: user.name ?? null },
     createdAt: own?.createdAt ?? now,
     updatedAt: now,
@@ -130,14 +138,16 @@ const writeOptimistically = async ({
   settle: () => Promise<void>;
   rollback: () => void;
   failureTitle: string;
-}): Promise<void> => {
+}): Promise<boolean> => {
   await list.cancel(input);
   apply();
   try {
     await settle();
+    return true;
   } catch (error) {
     rollback();
     showErrorToast({ error, fallbackTitle: failureTitle });
+    return false;
   } finally {
     void list.invalidate(input);
   }
@@ -145,86 +155,130 @@ const writeOptimistically = async ({
 
 type ListInputOrNull = ListInput | null;
 
-/** The run's list of verdicts, indexed by cell. */
+/** What a handle's writes need from the hook: the run's list and the entries on screen. */
+type WriteContext = Readonly<{
+  input: ListInputOrNull;
+  onScreen: RefObject<readonly FeedbackEntry[]>;
+}>;
+
+/** The run's list of verdicts, indexed by cell; `onScreen` follows what the table shows. */
 function useFeedbackIndex({
   input,
   storedOnly,
+  onScreen,
 }: {
   input: ListInputOrNull;
   storedOnly: boolean;
+  onScreen: { current: readonly FeedbackEntry[] };
 }): FeedbackIndex {
   const query = experimentApi.experiments.listResultFeedback.useQuery(
     input ?? { projectId: "", experimentId: "", runId: "" },
     { enabled: input !== null, placeholderData: keepPreviousData },
   );
   const entries = query.data?.entries;
+  onScreen.current = entries ?? [];
   return useMemo(
     () => (entries ? indexFeedback({ entries, storedOnly }) : EMPTY_FEEDBACK_INDEX),
     [entries, storedOnly],
   );
 }
 
-/** Saving a verdict: shown at once, asked again while the run has not stored the cell. */
-function useRate(input: ListInputOrNull): ResultFeedbackHandle["rate"] {
+const cellKeyOf = (cell: FeedbackCellRef): string =>
+  `${cell.targetId}:${cell.rowIndex}:${cell.traceId ?? ""}`;
+
+/** Puts an entry in the list, replacing the one it was shown as and any with the same id. */
+const withEntry = ({
+  all,
+  entry,
+  replacing,
+}: {
+  all: readonly FeedbackEntry[];
+  entry: FeedbackEntry;
+  replacing: string;
+}): FeedbackEntry[] => [entry, ...withoutId(withoutId(all, replacing), entry.id)];
+
+/**
+ * Saving a verdict: shown at once, asked again while the run has not stored the cell. Writes to
+ * one cell run in order, so a later one sees the id the earlier one was given.
+ */
+function useRate({ input, onScreen }: WriteContext): ResultFeedbackHandle["rate"] {
   const { user } = useSession();
   const list = experimentApi.useUtils().experiments.listResultFeedback;
+  const queues = useRef(new Map<string, Promise<unknown>>());
   const setFeedback = experimentApi.experiments.setResultFeedback.useMutation({
     retry: (failureCount, error) => failureCount < NOT_STORED_RETRIES && isNotStored(error),
     retryDelay: NOT_STORED_RETRY_DELAY_MS,
   });
   return useCallback(
-    async (request: RateRequest) => {
-      if (!input || !user) return;
+    (request: RateRequest) => {
+      if (!input || !user) return Promise.resolve(false);
       const { cell, verdict, comment } = request;
-      const own = list
-        .getData(input)
-        ?.entries.find(
+      const key = cellKeyOf(cell);
+      const run = async (): Promise<boolean> => {
+        const shown = list.getData(input)?.entries ?? onScreen.current;
+        const own = shown.find(
           (entry) =>
             entry.isOwn && entry.targetId === cell.targetId && matchesCell({ entry, cell }),
         );
-      const optimistic = optimisticEntryOf({ request, input, user, own });
-      const put = (entry: FeedbackEntry) =>
-        rewrite({ list, input, change: (all) => [entry, ...withoutId(all, optimistic.id)] });
-      await writeOptimistically({
-        list,
-        input,
-        apply: () => put(optimistic),
-        settle: async () => {
-          put(
-            await setFeedback.mutateAsync({
+        const optimistic = optimisticEntryOf({ request, input, user, own });
+        return writeOptimistically({
+          list,
+          input,
+          apply: () =>
+            rewrite({
+              list,
+              input,
+              onScreen,
+              change: (all) => withEntry({ all, entry: optimistic, replacing: optimistic.id }),
+            }),
+          settle: async () => {
+            const saved = await setFeedback.mutateAsync({
               ...input,
               rowIndex: cell.rowIndex,
               targetId: cell.targetId,
               traceId: cell.traceId ? cell.traceId : null,
               verdict,
               ...(comment === undefined ? {} : { comment }),
+            });
+            rewrite({
+              list,
+              input,
+              onScreen,
+              change: (all) => withEntry({ all, entry: saved, replacing: optimistic.id }),
+            });
+          },
+          rollback: () =>
+            rewrite({
+              list,
+              input,
+              onScreen,
+              change: (all) => [...withoutId(all, optimistic.id), ...(own ? [own] : [])],
             }),
-          );
-        },
-        rollback: () =>
-          rewrite({
-            list,
-            input,
-            change: (all) => [...withoutId(all, optimistic.id), ...(own ? [own] : [])],
-          }),
-        failureTitle: "Couldn't save your feedback",
-      });
+          failureTitle: "Couldn't save your feedback",
+        });
+      };
+      const result = (queues.current.get(key) ?? Promise.resolve()).then(run);
+      queues.current.set(
+        key,
+        result.catch(() => false),
+      );
+      return result;
     },
-    [input, user, list, setFeedback],
+    [input, onScreen, user, list, setFeedback],
   );
 }
 
 /** Taking back one's own verdict. */
-function useRemove(input: ListInputOrNull): ResultFeedbackHandle["remove"] {
+function useRemove({ input, onScreen }: WriteContext): ResultFeedbackHandle["remove"] {
   const list = experimentApi.useUtils().experiments.listResultFeedback;
   const removeFeedback = experimentApi.experiments.removeResultFeedback.useMutation();
   return useCallback(
     async (entry: FeedbackEntry) => {
-      if (!input) return;
+      if (!input || isPendingEntry(entry)) return;
       await writeOptimistically({
         list,
         input,
-        apply: () => rewrite({ list, input, change: (all) => withoutId(all, entry.id) }),
+        apply: () => rewrite({ list, input, onScreen, change: (all) => withoutId(all, entry.id) }),
         settle: async () => {
           await removeFeedback.mutateAsync({
             projectId: input.projectId,
@@ -233,11 +287,16 @@ function useRemove(input: ListInputOrNull): ResultFeedbackHandle["remove"] {
           });
         },
         rollback: () =>
-          rewrite({ list, input, change: (all) => [entry, ...withoutId(all, entry.id)] }),
+          rewrite({
+            list,
+            input,
+            onScreen,
+            change: (all) => [entry, ...withoutId(all, entry.id)],
+          }),
         failureTitle: "Couldn't remove your feedback",
       });
     },
-    [input, list, removeFeedback],
+    [input, onScreen, list, removeFeedback],
   );
 }
 
@@ -262,10 +321,12 @@ export function useResultFeedback({
     () => (projectId && experimentId && runId ? { projectId, experimentId, runId } : null),
     [projectId, experimentId, runId],
   );
+  const onScreen = useRef<readonly FeedbackEntry[]>([]);
+  const context = useMemo(() => ({ input, onScreen }), [input]);
   return {
-    index: useFeedbackIndex({ input, storedOnly }),
+    index: useFeedbackIndex({ input, storedOnly, onScreen }),
     mayRate: useMayRateResults(),
-    rate: useRate(input),
-    remove: useRemove(input),
+    rate: useRate(context),
+    remove: useRemove(context),
   };
 }

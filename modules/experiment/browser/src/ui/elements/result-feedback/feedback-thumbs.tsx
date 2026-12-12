@@ -5,6 +5,7 @@ import { LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
 import { type FeedbackEntry, ownFeedbackOf } from "../../../model/result-feedback.ts";
 import { FeedbackPanel } from "./feedback-panel.tsx";
+import { useReportClosed } from "./use-report-closed.ts";
 
 type Verdict = FeedbackEntry["verdict"];
 
@@ -13,7 +14,8 @@ export type FeedbackThumbsProps = {
   targetId: string;
   /** Every verdict on this cell. */
   entries: readonly FeedbackEntry[];
-  onRate: (input: { verdict: Verdict; comment: string | undefined }) => void;
+  /** Resolving to false means the server refused, and the comment box stays open. */
+  onRate: (input: { verdict: Verdict; comment: string | undefined }) => void | Promise<boolean>;
   onRemove: (entry: FeedbackEntry) => void;
   /** Tells the cell a popover is open, so Escape closes the popover and not the cell. */
   onOpenChange?: (isOpen: boolean) => void;
@@ -36,6 +38,7 @@ export function FeedbackThumbs({
   // The thumb last pressed, for a save that lands before the saved verdict is listed.
   const pressed = useRef<Verdict>("up");
   const own = ownFeedbackOf(entries);
+  useReportClosed({ isOpen, onOpenChange });
 
   const setOpen = (open: boolean) => {
     setIsOpen(open);
@@ -95,13 +98,12 @@ export function FeedbackThumbs({
       <Popover.Content width="360px" maxWidth="calc(100vw - 32px)">
         <Popover.Body maxHeight="min(60vh, 420px)" overflowY="auto">
           <FeedbackPanel
-            key={own?.id ?? "unsaved"}
             entries={entries}
             canEdit
             commentRef={commentRef}
-            onSave={(comment) => {
-              onRate({ verdict: own?.verdict ?? pressed.current, comment });
-              close();
+            onSave={async (comment) => {
+              const isKept = await onRate({ verdict: own?.verdict ?? pressed.current, comment });
+              if (isKept !== false) close();
             }}
             onRemove={() => {
               if (own) onRemove(own);

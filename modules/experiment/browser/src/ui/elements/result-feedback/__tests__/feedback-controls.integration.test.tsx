@@ -4,8 +4,9 @@
  * @vitest-environment jsdom
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
@@ -150,6 +151,100 @@ describe("FeedbackThumbs", () => {
   });
 });
 
+/** Entries and presence the test changes from outside, like the cell's list does. */
+function ChangingThumbs({
+  onRate,
+  onOpenChange,
+}: {
+  onRate: () => void | Promise<boolean>;
+  onOpenChange?: (isOpen: boolean) => void;
+}) {
+  const [entries, setEntries] = useState<FeedbackEntry[]>([]);
+  const [isShown, setIsShown] = useState(true);
+  return (
+    <>
+      <button onClick={() => setEntries([entry({ id: "fb-server", comment: null })])}>
+        server answers
+      </button>
+      <button onClick={() => setEntries([entry({ id: "pending:target-a:0" })])}>pending</button>
+      <button onClick={() => setIsShown(false)}>remove control</button>
+      {isShown && (
+        <FeedbackThumbs
+          targetId="target-a"
+          entries={entries}
+          onRate={onRate}
+          onRemove={vi.fn()}
+          onOpenChange={onOpenChange}
+        />
+      )}
+    </>
+  );
+}
+
+describe("FeedbackThumbs while a save is in flight", () => {
+  afterEach(cleanup);
+
+  /** @scenario A comment being typed survives the server answering the first save */
+  it("keeps the typed comment and the focus when the pending verdict gets its server id", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(<ChangingThumbs onRate={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: /thumbs up/i }));
+    const box = await screen.findByRole("textbox", { name: /comment/i });
+    fireEvent.click(screen.getByRole("button", { name: "pending" }));
+    await user.type(box, "Too long");
+
+    fireEvent.click(screen.getByRole("button", { name: "server answers" }));
+
+    const after = screen.getByRole("textbox", { name: /comment/i });
+    expect(after).toBe(box);
+    expect(after).toHaveValue("Too long");
+  });
+
+  it("does not offer Remove for a verdict the server has not answered for", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(<ChangingThumbs onRate={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "pending" }));
+    await user.click(screen.getByRole("button", { name: /thumbs up/i }));
+
+    expect(await screen.findByRole("button", { name: "Remove" })).toBeDisabled();
+  });
+
+  /** @scenario A refused comment save keeps the box open with the typed text */
+  it("stays open with the text when the save is refused and closes once it is kept", async () => {
+    const user = userEvent.setup();
+    const onRate = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    renderWithDesignSystem(
+      <FeedbackThumbs
+        targetId="target-a"
+        entries={[entry({ verdict: "up" })]}
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /thumbs up/i }));
+    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "Needs work");
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("textbox", { name: /comment/i })).toHaveValue("Needs work");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+  });
+
+  /** @scenario A control that goes away with its box open frees the cell's Escape */
+  it("tells the cell the box is closed when the thumbs unmount while it is open", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderWithDesignSystem(<ChangingThumbs onRate={vi.fn()} onOpenChange={onOpenChange} />);
+    await user.click(screen.getByRole("button", { name: /thumbs up/i }));
+    await screen.findByRole("textbox", { name: /comment/i });
+
+    fireEvent.click(screen.getByRole("button", { name: "remove control" }));
+
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+});
+
 describe("FeedbackMarker", () => {
   afterEach(cleanup);
 
@@ -188,5 +283,38 @@ describe("FeedbackMarker", () => {
     expect(screen.getByText("Deleted user")).toBeVisible();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+});
+
+describe("FeedbackMarker whose entries go away while open", () => {
+  afterEach(cleanup);
+
+  /** @scenario A control that goes away with its box open frees the cell's Escape */
+  it("tells the cell the box is closed when its last entry is removed", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const Host = () => {
+      const [entries, setEntries] = useState([entry({ isOwn: false })]);
+      return (
+        <>
+          <button onClick={() => setEntries([])}>empty</button>
+          <FeedbackMarker
+            targetId="target-a"
+            entries={entries}
+            mayRate={false}
+            onRate={vi.fn()}
+            onRemove={vi.fn()}
+            onOpenChange={onOpenChange}
+          />
+        </>
+      );
+    };
+    renderWithDesignSystem(<Host />);
+    await user.click(screen.getByTestId("feedback-marker-target-a"));
+    await screen.findByTestId("feedback-panel");
+
+    fireEvent.click(screen.getByRole("button", { name: "empty" }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenLastCalledWith(false));
   });
 });

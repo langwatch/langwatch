@@ -1,6 +1,6 @@
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, HStack, Text } from "@langwatch/design-system/primitives";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LuMessageSquare, LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
 import {
@@ -9,6 +9,7 @@ import {
   summariseFeedback,
 } from "../../../model/result-feedback.ts";
 import { FeedbackPanel } from "./feedback-panel.tsx";
+import { useReportClosed } from "./use-report-closed.ts";
 
 /** How the marker reads aloud: "Feedback: 1 up, 2 down, with comments". */
 const markerLabelOf = (entries: readonly FeedbackEntry[]): string => {
@@ -32,12 +33,22 @@ export function FeedbackMarker({
   targetId: string;
   entries: readonly FeedbackEntry[];
   mayRate: boolean;
-  onRate: (input: { verdict: FeedbackEntry["verdict"]; comment: string | undefined }) => void;
+  onRate: (input: {
+    verdict: FeedbackEntry["verdict"];
+    comment: string | undefined;
+  }) => void | Promise<boolean>;
   onRemove: (entry: FeedbackEntry) => void;
   onOpenChange?: (isOpen: boolean) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  if (entries.length === 0) return null;
+  const isGone = entries.length === 0;
+  // A marker that empties while open closes with its last entry.
+  const isShown = isOpen && !isGone;
+  useReportClosed({ isOpen: isShown, onOpenChange });
+  useEffect(() => {
+    if (isGone) setIsOpen(false);
+  }, [isGone]);
+  if (isGone) return null;
   const { up, down, hasComment } = summariseFeedback(entries);
   const own = ownFeedbackOf(entries);
   const setOpen = (open: boolean) => {
@@ -47,7 +58,7 @@ export function FeedbackMarker({
 
   return (
     <Popover.Root
-      open={isOpen}
+      open={isShown}
       onOpenChange={({ open }) => setOpen(open)}
       positioning={{ placement: "bottom-start" }}
       lazyMount
@@ -57,6 +68,7 @@ export function FeedbackMarker({
         <Button
           size="2xs"
           variant="ghost"
+          alignSelf="flex-start"
           color="fg.muted"
           aria-label={markerLabelOf(entries)}
           onClick={(event) => event.stopPropagation()}
@@ -84,9 +96,9 @@ export function FeedbackMarker({
           <FeedbackPanel
             entries={entries}
             canEdit={mayRate && own !== undefined}
-            onSave={(comment) => {
-              if (own) onRate({ verdict: own.verdict, comment });
-              setOpen(false);
+            onSave={async (comment) => {
+              const isKept = own ? await onRate({ verdict: own.verdict, comment }) : true;
+              if (isKept !== false) setOpen(false);
             }}
             onRemove={() => {
               if (own) onRemove(own);

@@ -963,4 +963,45 @@ describe("TargetCellContent feedback", () => {
 
     await waitFor(() => expect(screen.queryByTestId("expanded-cell-backdrop")).toBeNull());
   });
+
+  /** @scenario A control that goes away with its box open frees the cell's Escape */
+  it("closes the expanded cell on the first Escape when the thumbs left with their box open", async () => {
+    Element.prototype.getBoundingClientRect = vi.fn(() => ({
+      top: 100,
+      left: 200,
+      width: 300,
+      height: 150,
+      bottom: 250,
+      right: 500,
+      x: 200,
+      y: 100,
+      toJSON: () => {},
+    }));
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 200,
+    });
+    const user = userEvent.setup();
+    const cell = (mayRate: boolean) => (
+      <TargetCellContent
+        target={createTarget()}
+        output="This is some content that would overflow"
+        evaluatorResults={{}}
+        row={0}
+        feedback={feedbackOf({ mayRate, entries: [own] })}
+      />
+    );
+    const { rerender } = renderWithDesignSystem(cell(true));
+    await user.click(screen.getByText(/This is some content/));
+    await waitFor(() => expect(screen.getByTestId("expanded-cell-backdrop")).toBeInTheDocument());
+    const thumbs = screen.getAllByTestId("feedback-up-target-1");
+    await user.click(thumbs[thumbs.length - 1]!);
+    await screen.findByRole("textbox", { name: /comment/i });
+
+    rerender(cell(false));
+    await waitFor(() => expect(screen.queryByTestId("feedback-up-target-1")).toBeNull());
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByTestId("expanded-cell-backdrop")).toBeNull());
+  });
 });

@@ -201,7 +201,7 @@ export const TargetCellFromMeta = ({
               }),
               mayRate: feedbackHandle.mayRate,
               onRate: ({ verdict, comment }) =>
-                void feedbackHandle.rate({
+                feedbackHandle.rate({
                   cell: { rowIndex, targetId, traceId: data?.traceId },
                   verdict,
                   comment,

@@ -7,6 +7,13 @@ import type { ExperimentApiOutputs } from "./experiment-api-map.ts";
 export type FeedbackEntry =
   ExperimentApiOutputs["experiments"]["listResultFeedback"]["entries"][number];
 
+/** What an entry's id starts with while the server has not answered for it yet. */
+export const PENDING_ID_PREFIX = "pending:";
+
+/** An entry shown under a made-up id; the server knows nothing of it yet. */
+export const isPendingEntry = (entry: Pick<FeedbackEntry, "id">): boolean =>
+  entry.id.startsWith(PENDING_ID_PREFIX);
+
 /** The grant that lets a person rate an output; the server decides again. */
 export const RESULT_FEEDBACK_PERMISSION = "annotations:create";
 
@@ -102,6 +109,9 @@ export function isRatableCell({
 export type CellFeedback = Readonly<{
   entries: readonly FeedbackEntry[];
   mayRate: boolean;
-  onRate: (input: { verdict: FeedbackEntry["verdict"]; comment: string | undefined }) => void;
+  onRate: (input: {
+    verdict: FeedbackEntry["verdict"];
+    comment: string | undefined;
+  }) => Promise<boolean>;
   onRemove: (entry: FeedbackEntry) => void;
 }>;

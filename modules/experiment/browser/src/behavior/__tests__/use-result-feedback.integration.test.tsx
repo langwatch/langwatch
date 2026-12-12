@@ -49,8 +49,8 @@ function fakeServer({
   set,
   remove,
 }: {
-  list: (input: Record<string, unknown>) => FeedbackEntry[];
-  set?: (input: Record<string, unknown>, attempt: number) => Response;
+  list: (input: Record<string, unknown>) => FeedbackEntry[] | Promise<FeedbackEntry[]>;
+  set?: (input: Record<string, unknown>, attempt: number) => Response | Promise<Response>;
   remove?: () => Response;
 }) {
   const calls: Call[] = [];
@@ -62,7 +62,9 @@ function fakeServer({
       body ?? JSON.parse(url.searchParams.get("input") ?? "{}");
     calls.push({ path, input });
     if (path === "experiments.listResultFeedback") {
-      return Response.json({ result: { data: { entries: list(input), isTruncated: false } } });
+      return Response.json({
+        result: { data: { entries: await list(input), isTruncated: false } },
+      });
     }
     if (path === "experiments.setResultFeedback" && set) {
       const attempt = calls.filter((call) => call.path === path).length;
@@ -256,5 +258,114 @@ describe("useResultFeedback", () => {
     });
     expect(results.result.current.index.size).toBe(0);
     expect(ownVerdictOf(results.result)).toBeUndefined();
+  });
+
+  /** @scenario Writes to one cell run in order and leave one entry */
+  it("sends writes to one cell in order and leaves one entry", async () => {
+    let releaseFirst: () => void = () => {};
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const saved = entry({ id: "fb-server", comment: "Too curt" });
+    let stored: FeedbackEntry[] = [];
+    const server = fakeServer({
+      list: () => stored,
+      set: async (_input, attempt) => {
+        if (attempt === 1) await firstGate;
+        stored = [saved];
+        return answered(saved);
+      },
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(server.calls).toHaveLength(1));
+
+    let both: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      const first = result.current.rate({ cell: CELL, verdict: "up", comment: undefined });
+      const second = result.current.rate({ cell: CELL, verdict: "up", comment: "Too curt" });
+      both = Promise.all([first, second]);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const writesBefore = server.calls.filter((c) => c.path === "experiments.setResultFeedback");
+    expect(writesBefore).toHaveLength(1);
+
+    releaseFirst();
+    await act(async () => {
+      await both;
+    });
+
+    const writes = server.calls.filter((c) => c.path === "experiments.setResultFeedback");
+    expect(writes.map((write) => write.input.comment)).toEqual([undefined, "Too curt"]);
+    expect(feedbackOfCell({ index: result.current.index, cell: CELL })).toHaveLength(1);
+  });
+
+  /** @scenario A rating sent without a comment keeps the saved comment */
+  it("shows the saved comment on a rating sent without one", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const earlier = entry({ id: "fb-earlier", verdict: "up", comment: "Good" });
+    const server = fakeServer({
+      list: () => [earlier],
+      set: async () => {
+        await gate;
+        return answered({ ...earlier, verdict: "down" });
+      },
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(ownVerdictOf(result)?.id).toBe("fb-earlier"));
+
+    let pending: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      pending = result.current.rate({ cell: CELL, verdict: "down", comment: undefined });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(ownVerdictOf(result)).toMatchObject({ verdict: "down", comment: "Good" });
+    release();
+    await act(async () => {
+      await pending;
+    });
+  });
+
+  /** @scenario Rating while the next run's list loads keeps the other verdicts on screen */
+  it("keeps the other verdicts on screen when a rating lands while the new list loads", async () => {
+    const other = entry({ id: "fb-other", targetId: "target-b", traceId: "trace-9" });
+    const carried = entry({ id: "fb-carried" });
+    const never = new Promise<FeedbackEntry[]>(() => {});
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const server = fakeServer({
+      list: (input) => (input.runId === "run-1" ? [carried, other] : never),
+      set: async () => {
+        await gate;
+        return answered(entry({ id: "fb-new", targetId: "target-c", traceId: "trace-5" }));
+      },
+    });
+    const { result, rerender } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(result.current.index.size).toBe(2));
+
+    rerender({ runId: "run-2" });
+    let pending: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      pending = result.current.rate({
+        cell: { rowIndex: 0, targetId: "target-c", traceId: "trace-5" },
+        verdict: "up",
+        comment: undefined,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current.index.size).toBe(3);
+    release();
+    await act(async () => {
+      await pending;
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(result.current.index.size).toBe(3);
   });
 });

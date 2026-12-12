@@ -17,7 +17,7 @@ const ResultsCellFeedback: RenderResultFeedback = ({
   const cell = { rowIndex, targetId: targetOutput.targetId, traceId: targetOutput.traceId };
   const entries = feedbackOfCell({ index: handle.index, cell });
   const onRate = ({ verdict, comment }: { verdict: "up" | "down"; comment: string | undefined }) =>
-    void handle.rate({ cell, verdict, comment });
+    handle.rate({ cell, verdict, comment });
   const onRemove = (entry: Parameters<typeof handle.remove>[0]) => void handle.remove(entry);
 
   if (part === "marker") {
