@@ -44834,7 +44834,9 @@ From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION
 
 These views keep each row's latest version, or join in a session's declarations, over the project's whole history before your filter applies: `traces`, `trace_metrics`, `evaluations`, `simulations`, `experiment_run_results`, `experiment_items`, `simulation_trace_metrics`, `gateway_request_spend` and `coding_session_events`.
 
-A read of one of them reads only a window when the `SELECT` that reads the view has a lower bound on its time column (`OccurredAt`, `StartedAt` or `TimeUnixMs`, as the schema lists it). On `traces`, the bound narrows what is deduplicated only where the keyed floor is switched on for your project. On `evaluations`, `simulations` and `coding_sessions`, it does so only where a separate keyed floor for those views is switched on, which stays off until its memory saving is measured. Elsewhere the bound applies after the whole-history read.
+A read of one of them reads only a window when the `SELECT` that reads the view has a lower bound on its time column (`OccurredAt`, `StartedAt` or `TimeUnixMs`, as the schema lists it).
+
+On `traces`, the bound narrows what is deduplicated only where the keyed floor is switched on for your project. On `evaluations`, `simulations` and `coding_sessions`, it does so only where a separate keyed floor for those views is switched on, which stays off until its memory saving is measured. Elsewhere the bound applies after the whole-history read.
 
 Write the bound bare, on the column itself, in `WHERE` of the `SELECT` that reads the view. In a `SELECT` that joins views, qualify it with the view's alias, such as `t.OccurredAt`: an unqualified bound does not count there. A bound in `PREWHERE` counts as a bound, but only one in `WHERE` narrows what the view deduplicates:
 
