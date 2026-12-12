@@ -126,6 +126,38 @@ export class MemoryExperimentRunRepository extends ExperimentRunRepository {
       }));
   }
 
+  async findCellOfTrace({
+    tenantId,
+    experimentId,
+    traceId,
+    targetId,
+  }: {
+    tenantId: string;
+    experimentId: string;
+    traceId: string;
+    targetId: string;
+  }): Promise<{ runId: string; cell: StoredResultCell } | null> {
+    const item = this.findEveryItem().find(
+      (candidate) =>
+        candidate.TenantId === tenantId &&
+        candidate.ExperimentId === experimentId &&
+        candidate.ResultType === "target" &&
+        candidate.TraceId === traceId &&
+        candidate.TargetId === targetId,
+    );
+    if (!item) return null;
+    return {
+      runId: item.RunId,
+      cell: {
+        rowIndex: item.RowIndex,
+        targetId: item.TargetId,
+        traceId: item.TraceId ? item.TraceId : null,
+        entry: parseRecord(item.DatasetEntry) ?? {},
+        predicted: parseRecord(item.Predicted) ?? null,
+      },
+    };
+  }
+
   findAll(): Promise<Record<string, ExperimentRun[]>> {
     return Promise.resolve({});
   }

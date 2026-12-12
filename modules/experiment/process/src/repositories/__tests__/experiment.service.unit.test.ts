@@ -302,6 +302,9 @@ class MemoryExperimentRunRepository extends ExperimentRunRepository {
   }
   async eraseVerdicts() {}
   async eraseTraces() {}
+  async findCellOfTrace() {
+    return null;
+  }
   async findStoredCells() {
     return [];
   }

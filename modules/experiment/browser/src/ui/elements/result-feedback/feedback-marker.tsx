@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { LuMessageSquare, LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
 import {
+  type FeedbackActions,
   type FeedbackEntry,
   ownFeedbackOf,
   summariseFeedback,
@@ -29,16 +30,10 @@ export function FeedbackMarker({
   onRate,
   onRemove,
   onOpenChange,
-}: {
+}: FeedbackActions & {
   targetId: string;
   entries: readonly FeedbackEntry[];
   mayRate: boolean;
-  onRate: (input: {
-    verdict: FeedbackEntry["verdict"];
-    comment: string | undefined;
-  }) => void | Promise<boolean>;
-  onRemove: (entry: FeedbackEntry) => void;
-  onOpenChange?: (isOpen: boolean) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const isGone = entries.length === 0;

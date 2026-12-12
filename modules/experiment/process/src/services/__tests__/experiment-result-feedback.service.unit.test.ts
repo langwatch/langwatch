@@ -40,11 +40,24 @@ function build(initial: Record<string, StoredResultCell[]> = {}) {
           (item.traceId !== null && input.traceIds.includes(item.traceId)),
       ),
   );
+  const foreign = new Map<string, StoredResultCell[]>();
+  const findCellOfTrace = vi.fn(
+    async (input: { experimentId: string; traceId: string; targetId: string }) => {
+      const book = input.experimentId === EXPERIMENT ? stored : foreign;
+      for (const [runId, cells] of book) {
+        const found = cells.find(
+          (item) => item.traceId === input.traceId && item.targetId === input.targetId,
+        );
+        if (found && input.experimentId === EXPERIMENT) return { runId, cell: found };
+      }
+      return null;
+    },
+  );
   const feedback = MemoryExperimentResultFeedbackRepository.create();
   let next = 0;
   const service = ExperimentResultFeedbackService.create({
     feedback,
-    runs: { findStoredCells },
+    runs: { findStoredCells, findCellOfTrace },
     experiments: { getById: async () => ({}) as never },
     people: {
       namesOf: async (ids) =>
@@ -52,7 +65,7 @@ function build(initial: Record<string, StoredResultCell[]> = {}) {
     },
     newId: () => `feedback_${++next}`,
   });
-  return { service, feedback, findStoredCells, stored };
+  return { service, feedback, findStoredCells, stored, foreign };
 }
 
 const rate = (
@@ -150,6 +163,24 @@ describe("ExperimentResultFeedbackService", () => {
 
     expect(refusal).toBeInstanceOf(ExperimentResultNotStoredError);
     expect((refusal as ExperimentResultNotStoredError).retryable).toBe(true);
+  });
+
+  /** @scenario "An output stored by another run of the experiment is rated in that run" */
+  it("rates a traced output stored by another run and keeps that run's id", async () => {
+    const { service, feedback } = build({ run_1: [], run_0: [cell()] });
+
+    const saved = await rate(service, ANA);
+
+    expect(saved).toMatchObject({ runId: "run_0", traceId: "trace_1" });
+    expect(feedback.findEvery()).toHaveLength(1);
+  });
+
+  /** @scenario "A trace of another experiment is still refused" */
+  it("refuses a trace that only another experiment stored", async () => {
+    const { service, foreign } = build({ run_1: [] });
+    foreign.set("run_9", [cell()]);
+
+    await expect(rate(service, ANA)).rejects.toBeInstanceOf(ExperimentResultNotStoredError);
   });
 
   /** @scenario "A traceless rating of a cell that now has a trace is refused as changed" */

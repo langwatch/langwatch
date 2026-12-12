@@ -38,6 +38,17 @@ export abstract class ExperimentRunRepository {
     traceIds: readonly string[];
   }): Promise<StoredResultCell[]>;
 
+  /**
+   * The newest stored target result of this experiment that carries this trace for this target,
+   * with the run that holds it. Another experiment's trace is never found.
+   */
+  abstract findCellOfTrace(input: {
+    tenantId: string;
+    experimentId: string;
+    traceId: string;
+    targetId: string;
+  }): Promise<{ runId: string; cell: StoredResultCell } | null>;
+
   abstract findAll(input: ExperimentRunListInput): Promise<Record<string, ExperimentRun[]>>;
   abstract findAggregates(
     input: ExperimentRunListInput,

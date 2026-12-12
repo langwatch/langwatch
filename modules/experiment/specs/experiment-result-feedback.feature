@@ -75,6 +75,18 @@ Feature: People rate a stored output with a thumb and a comment
     Then the answer is a retryable not-stored refusal
 
   @unit
+  Scenario: An output stored by another run of the experiment is rated in that run
+    Given a board that names a later run which never stored the cell
+    When a person rates the output by its trace
+    Then the verdict is saved against the run that stored it
+
+  @unit
+  Scenario: A trace of another experiment is still refused
+    Given a trace stored only by another experiment
+    When a person rates it
+    Then the answer is a retryable not-stored refusal
+
+  @unit
   Scenario: A traceless rating of a cell that now has a trace is refused as changed
     Given a stored cell with a trace
     When a person rates it as traceless
@@ -151,6 +163,18 @@ Feature: People rate a stored output with a thumb and a comment
     Given a stored run in ClickHouse
     When its cells are read by row numbers and trace ids
     Then only the target results asked for come back
+
+  @integration
+  Scenario: A rerun that replaces a cell reads back only the newest version
+    Given a stored cell that a rerun wrote again under a new trace
+    When the run's cells are read
+    Then one cell comes back, the newest
+
+  @integration
+  Scenario: A cell is found by its trace across the experiment's runs
+    Given a trace stored by one run of an experiment
+    When the cell is read by trace and target
+    Then the cell comes back with its run and another experiment's trace finds nothing
 
   @integration
   Scenario: Erasing a trace deletes the verdicts given on it
@@ -265,3 +289,21 @@ Feature: People rate a stored output with a thumb and a comment
     Given an open comment box
     When the control is removed from the cell
     Then the cell is told the box is closed
+
+  @integration
+  Scenario: A saved comment that lists late is shown and kept by Save
+    Given a thumb pressed before the list loaded and the comment box open
+    When the person's saved comment arrives and they press Save without typing
+    Then the box shows the saved comment and the save sends no comment
+
+  @integration
+  Scenario: A verdict matched by row stays with its run while another run loads
+    Given an untraced verdict shown from the previous run and the new run's list still loading
+    When the cell of the new run is read
+    Then the previous run's untraced verdict is not shown on it and a traced one is
+
+  @integration
+  Scenario: A removal waits for the write queued on the same cell
+    Given a save on a cell that is still waiting for the server
+    When the person removes the verdict on that cell
+    Then the removal is sent after the save

@@ -105,13 +105,20 @@ export function isRatableCell({
   return hasOutput && !hasError && !isRunning;
 }
 
+/** What the controls of one cell may do; resolving to false means the server refused the save. */
+export type FeedbackActions = Readonly<{
+  onRate: (input: {
+    verdict: FeedbackEntry["verdict"];
+    comment: string | undefined;
+  }) => void | Promise<boolean>;
+  onRemove: (entry: FeedbackEntry) => void;
+  /** Tells the cell a popover is open, so Escape closes the popover and not the cell. */
+  onOpenChange?: (isOpen: boolean) => void;
+}>;
+
 /** What a cell needs to show its verdicts and change them. */
 export type CellFeedback = Readonly<{
   entries: readonly FeedbackEntry[];
   mayRate: boolean;
-  onRate: (input: {
-    verdict: FeedbackEntry["verdict"];
-    comment: string | undefined;
-  }) => Promise<boolean>;
-  onRemove: (entry: FeedbackEntry) => void;
-}>;
+}> &
+  Pick<FeedbackActions, "onRate" | "onRemove">;

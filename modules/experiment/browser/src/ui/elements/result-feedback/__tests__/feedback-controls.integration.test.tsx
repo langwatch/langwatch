@@ -102,13 +102,13 @@ describe("FeedbackThumbs", () => {
     expect(onRemove).not.toHaveBeenCalled();
   });
 
-  it("keeps the comment when the person switches thumb", async () => {
+  it("sends no comment when the person switches thumb, so the saved one stays", async () => {
     const user = userEvent.setup();
     const { onRate } = renderThumbs([entry({ verdict: "up", comment: "Good" })]);
 
     await user.click(screen.getByRole("button", { name: /thumbs down/i }));
 
-    expect(onRate).toHaveBeenCalledWith({ verdict: "down", comment: "Good" });
+    expect(onRate).toHaveBeenCalledWith({ verdict: "down", comment: undefined });
   });
 
   it("saves the typed comment and closes the box, returning focus to the thumb", async () => {
@@ -123,6 +123,24 @@ describe("FeedbackThumbs", () => {
     expect(onRate).toHaveBeenCalledWith({ verdict: "up", comment: "Too long" });
     await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: /thumbs up/i })).toHaveFocus();
+  });
+
+  /** @scenario A saved comment that lists late is shown and kept by Save */
+  it("shows a saved comment that arrives after the box opened and does not wipe it on Save", async () => {
+    const user = userEvent.setup();
+    const onRate = vi.fn();
+    const ui = (entries: FeedbackEntry[]) => (
+      <FeedbackThumbs targetId="target-a" entries={entries} onRate={onRate} onRemove={vi.fn()} />
+    );
+    const { rerender } = renderWithDesignSystem(ui([]));
+    await user.click(screen.getByRole("button", { name: /thumbs up/i }));
+    await screen.findByRole("textbox", { name: /comment/i });
+
+    rerender(ui([entry({ comment: "saved earlier" })]));
+
+    expect(screen.getByRole("textbox", { name: /comment/i })).toHaveValue("saved earlier");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onRate).toHaveBeenLastCalledWith({ verdict: "up", comment: undefined });
   });
 
   /** @scenario Removing a verdict is a button in the comment box */

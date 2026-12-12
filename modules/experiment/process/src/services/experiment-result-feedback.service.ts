@@ -29,7 +29,7 @@ export const RESULT_FEEDBACK_READ_LIMIT = 5000;
 
 export type ExperimentResultFeedbackServiceOptions = Readonly<{
   feedback: ExperimentResultFeedbackRepository;
-  runs: Pick<ExperimentRunRepository, "findStoredCells">;
+  runs: Pick<ExperimentRunRepository, "findStoredCells" | "findCellOfTrace">;
   experiments: Pick<ExperimentService, "getById">;
   people: Pick<ExperimentPeopleRepository, "namesOf">;
   newId: () => string;
@@ -52,7 +52,7 @@ export class ExperimentResultFeedbackService {
   async set(input: SetResultFeedbackInput, by: Author): Promise<ResultFeedbackEntry> {
     const { projectId, experimentId, runId } = input;
     await this.options.experiments.getById({ projectId, id: experimentId });
-    const cell = await this.#storedCellOf(input);
+    const { cell, runId: storedRunId } = await this.#storedCellOf(input);
     if (!hasOutput(cell)) {
       throw new ExperimentResultNotStoredError({ runId, rowIndex: input.rowIndex });
     }
@@ -63,7 +63,7 @@ export class ExperimentResultFeedbackService {
       projectId,
       experimentId,
       resultKey: getResultKey(cell),
-      runId,
+      runId: storedRunId,
       rowIndex: cell.rowIndex,
       targetId: cell.targetId,
       traceId: getTraceId(cell) || null,
@@ -122,8 +122,10 @@ export class ExperimentResultFeedbackService {
   }
 
   /** The cell the person rated, read from the run as stored now. */
-  async #storedCellOf(input: SetResultFeedbackInput): Promise<StoredResultCell> {
-    const { projectId, experimentId, runId, rowIndex, targetId, traceId } = input;
+  async #storedCellOf(
+    input: SetResultFeedbackInput,
+  ): Promise<{ cell: StoredResultCell; runId: string }> {
+    const { projectId, experimentId, runId, rowIndex, traceId } = input;
     const wanted = traceId ? traceId : null;
     const cells = await this.options.runs.findStoredCells({
       tenantId: projectId,
@@ -132,20 +134,21 @@ export class ExperimentResultFeedbackService {
       rowIndices: wanted ? [] : [rowIndex],
       traceIds: wanted ? [wanted] : [],
     });
-    const found = cells.filter(
-      (cell) => cell.targetId === targetId && (wanted ? getTraceId(cell) === wanted : true),
-    );
-    const fitting = wanted ? found : found.filter((cell) => cell.rowIndex === rowIndex);
-    const preferred = fitting.filter((cell) => cell.rowIndex === rowIndex);
-    const cell = preferred[0] ?? (fitting.length === 1 ? fitting[0] : undefined);
-    if (!cell) {
-      if (fitting.length > 1) throw new ExperimentResultChangedError({ runId, rowIndex });
-      throw new ExperimentResultNotStoredError({ runId, rowIndex });
-    }
-    if (!wanted && getTraceId(cell) !== "") {
-      throw new ExperimentResultChangedError({ runId, rowIndex });
-    }
-    return cell;
+    const pick = pickCell({ cells, input });
+    if (pick.kind === "found") return { cell: pick.cell, runId };
+    if (pick.kind === "ambiguous") throw new ExperimentResultChangedError({ runId, rowIndex });
+    // Overlapping runs: the board names the last run started, which may not hold this output.
+    const elsewhere = wanted ? await this.#cellOfTrace({ ...input, traceId: wanted }) : null;
+    if (elsewhere) return elsewhere;
+    throw new ExperimentResultNotStoredError({ runId, rowIndex });
+  }
+
+  async #cellOfTrace(
+    input: Pick<SetResultFeedbackInput, "projectId" | "experimentId" | "targetId"> & {
+      traceId: string;
+    },
+  ): Promise<{ cell: StoredResultCell; runId: string } | null> {
+    return this.options.runs.findCellOfTrace({ ...input, tenantId: input.projectId });
   }
 
   async #namesOf(rows: readonly ResultFeedbackRow[]): Promise<Map<string, string | null>> {
@@ -153,6 +156,29 @@ export class ExperimentResultFeedbackService {
     const people = await this.options.people.namesOf(ids);
     return new Map(people.map((person) => [person.id, person.name]));
   }
+}
+
+/** The one cell a request means among those a run stored; never one of another row's. */
+function pickCell({
+  cells,
+  input,
+}: {
+  cells: readonly StoredResultCell[];
+  input: SetResultFeedbackInput;
+}): { kind: "found"; cell: StoredResultCell } | { kind: "absent" | "ambiguous" } {
+  const { rowIndex, targetId, runId } = input;
+  const wanted = input.traceId ? input.traceId : null;
+  const found = cells.filter(
+    (cell) => cell.targetId === targetId && (wanted ? getTraceId(cell) === wanted : true),
+  );
+  const fitting = wanted ? found : found.filter((cell) => cell.rowIndex === rowIndex);
+  const preferred = fitting.filter((cell) => cell.rowIndex === rowIndex);
+  const cell = preferred[0] ?? (fitting.length === 1 ? fitting[0] : undefined);
+  if (!cell) return { kind: fitting.length > 1 ? "ambiguous" : "absent" };
+  // A traceless request must not rate a cell that has since been given a trace.
+  if (!wanted && getTraceId(cell) !== "")
+    throw new ExperimentResultChangedError({ runId, rowIndex });
+  return { kind: "found", cell };
 }
 
 function entryOf({

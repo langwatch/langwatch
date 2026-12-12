@@ -3,22 +3,21 @@ import { Button, HStack } from "@langwatch/design-system/primitives";
 import { useRef, useState } from "react";
 import { LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
-import { type FeedbackEntry, ownFeedbackOf } from "../../../model/result-feedback.ts";
+import {
+  type FeedbackActions,
+  type FeedbackEntry,
+  ownFeedbackOf,
+} from "../../../model/result-feedback.ts";
 import { FeedbackPanel } from "./feedback-panel.tsx";
 import { useReportClosed } from "./use-report-closed.ts";
 
 type Verdict = FeedbackEntry["verdict"];
 
-export type FeedbackThumbsProps = {
+export type FeedbackThumbsProps = FeedbackActions & {
   /** What this cell's id is called in test ids. */
   targetId: string;
   /** Every verdict on this cell. */
   entries: readonly FeedbackEntry[];
-  /** Resolving to false means the server refused, and the comment box stays open. */
-  onRate: (input: { verdict: Verdict; comment: string | undefined }) => void | Promise<boolean>;
-  onRemove: (entry: FeedbackEntry) => void;
-  /** Tells the cell a popover is open, so Escape closes the popover and not the cell. */
-  onOpenChange?: (isOpen: boolean) => void;
 };
 
 /**
@@ -50,7 +49,8 @@ export function FeedbackThumbs({
   };
   const press = (verdict: Verdict) => {
     pressed.current = verdict;
-    if (own?.verdict !== verdict) onRate({ verdict, comment: own?.comment ?? undefined });
+    // Only the verdict changes here; the saved comment stays as the server has it.
+    if (own?.verdict !== verdict) onRate({ verdict, comment: undefined });
     setOpen(true);
   };
 

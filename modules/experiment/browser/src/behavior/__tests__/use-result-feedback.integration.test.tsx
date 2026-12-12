@@ -368,4 +368,69 @@ describe("useResultFeedback", () => {
     });
     expect(result.current.index.size).toBe(3);
   });
+
+  /** @scenario A verdict matched by row stays with its run while another run loads */
+  it("does not show the previous run's untraced verdict on the next run while it loads", async () => {
+    const untraced = entry({ id: "fb-row", traceId: null });
+    const traced = entry({ id: "fb-traced", targetId: "target-b", traceId: "trace-7" });
+    const never = new Promise<FeedbackEntry[]>(() => {});
+    const server = fakeServer({
+      list: (input) => (input.runId === "run-1" ? [untraced, traced] : never),
+    });
+    const { result, rerender } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(result.current.index.size).toBe(2));
+
+    rerender({ runId: "run-2" });
+
+    const untracedCell = { rowIndex: 0, targetId: "target-a", traceId: null };
+    expect(feedbackOfCell({ index: result.current.index, cell: untracedCell })).toEqual([]);
+    expect(
+      feedbackOfCell({
+        index: result.current.index,
+        cell: { rowIndex: 3, targetId: "target-b", traceId: "trace-7" },
+      }),
+    ).toHaveLength(1);
+  });
+
+  /** @scenario A removal waits for the write queued on the same cell */
+  it("sends a removal after the save already queued on its cell", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const saved = entry({ id: "fb-own" });
+    let stored: FeedbackEntry[] = [saved];
+    const server = fakeServer({
+      list: () => stored,
+      set: async () => {
+        await gate;
+        return answered(saved);
+      },
+      remove: () => {
+        stored = [];
+        return answered({ id: "fb-own" });
+      },
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(result.current.index.size).toBe(1));
+
+    let removal: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      void result.current.rate({ cell: CELL, verdict: "down", comment: undefined });
+      removal = result.current.remove(saved);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(server.calls.some((call) => call.path === "experiments.removeResultFeedback")).toBe(
+      false,
+    );
+    release();
+    await act(async () => {
+      await removal;
+    });
+
+    const order = server.calls
+      .map((call) => call.path)
+      .filter((path) => path !== "experiments.listResultFeedback");
+    expect(order).toEqual(["experiments.setResultFeedback", "experiments.removeResultFeedback"]);
+  });
 });

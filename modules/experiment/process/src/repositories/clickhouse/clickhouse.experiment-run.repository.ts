@@ -129,6 +129,10 @@ type StoredCellRow = Pick<
 >;
 /** Row numbers and trace ids a stored-cell read names at once; they travel in the query text. */
 const CELLS_PER_LOOKUP = 500;
+/** One page of stored cells; a lookup pages on until a short page, so none is cut silently. */
+const STORED_CELLS_PAGE = 10_000;
+/** How many of an experiment's newest runs a trace lookup searches. */
+const TRACE_LOOKUP_RUNS = 50;
 const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
   for (let at = 0; at < values.length; at += size) chunks.push(values.slice(at, at + size));
@@ -596,8 +600,10 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
     ];
     const cells = new Map<string, StoredResultCell>();
     for (const lookup of lookups) {
-      const result = await client.query({
-        query: `
+      let isLastPage = false;
+      for (let offset = 0; !isLastPage; offset += STORED_CELLS_PAGE) {
+        const result = await client.query({
+          query: `
           SELECT RowIndex, TargetId, TraceId, DatasetEntry, Predicted
           FROM experiment_run_items
           ${buildDedupedRunItemsWhere({
@@ -606,24 +612,88 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
               "(RowIndex IN {rowIndices:Array(UInt32)} OR (TraceId IS NOT NULL AND TraceId IN {traceIds:Array(String)}))",
             ],
           })}
-          LIMIT 10000
+          ORDER BY RowIndex ASC, TargetId ASC
+          LIMIT ${STORED_CELLS_PAGE} OFFSET ${offset}
         `,
-        query_params: {
-          tenantId: input.tenantId,
-          runPairs: [this.options.tupleParam([input.experimentId, input.runId])],
-          minOccurredAt: range.minOccurredAt,
-          maxOccurredAt: range.maxOccurredAt,
-          rowIndices: lookup.rows,
-          traceIds: lookup.traces,
-        },
-        format: "JSONEachRow",
-      });
-      for (const item of await result.json<StoredCellRow>()) {
-        const cell = storedCellOf(item);
-        cells.set(`${cell.rowIndex}\n${cell.targetId}`, cell);
+          query_params: {
+            tenantId: input.tenantId,
+            runPairs: [this.options.tupleParam([input.experimentId, input.runId])],
+            minOccurredAt: range.minOccurredAt,
+            maxOccurredAt: range.maxOccurredAt,
+            rowIndices: lookup.rows,
+            traceIds: lookup.traces,
+          },
+          format: "JSONEachRow",
+        });
+        const page = await result.json<StoredCellRow>();
+        for (const item of page) {
+          const cell = storedCellOf(item);
+          cells.set(`${cell.rowIndex}\n${cell.targetId}`, cell);
+        }
+        isLastPage = page.length < STORED_CELLS_PAGE;
       }
     }
     return [...cells.values()];
+  }
+
+  async findCellOfTrace(input: {
+    tenantId: string;
+    experimentId: string;
+    traceId: string;
+    targetId: string;
+  }): Promise<{ runId: string; cell: StoredResultCell } | null> {
+    const client = await this.options.resolveClient(input.tenantId);
+    if (!client) return null;
+    const runsResult = await client.query({
+      query: `
+        SELECT RunId, min(CreatedAt) AS FirstCreatedAt, max(UpdatedAt) AS LastUpdatedAt
+        FROM experiment_runs
+        WHERE TenantId = {tenantId:String}
+          AND ExperimentId IN ({experimentIds:Array(String)})
+          {{idBound:experiment_runs.ExperimentId:experimentIds}}
+        GROUP BY RunId
+        ORDER BY LastUpdatedAt DESC
+        LIMIT ${TRACE_LOOKUP_RUNS}
+      `,
+      query_params: { tenantId: input.tenantId, experimentIds: [input.experimentId] },
+      format: "JSONEachRow",
+      idBound: { fallback: "unbounded" },
+    });
+    const runs = await runsResult.json<{
+      RunId: string;
+      FirstCreatedAt: string;
+      LastUpdatedAt: string;
+    }>();
+    if (runs.length === 0) return null;
+    const range = computeOccurredAtRangeForRuns(
+      runs.map((run) => ({ CreatedAt: run.FirstCreatedAt, UpdatedAt: run.LastUpdatedAt })),
+    );
+    const result = await client.query({
+      query: `
+        SELECT RunId, RowIndex, TargetId, TraceId, DatasetEntry, Predicted
+        FROM experiment_run_items
+        ${buildDedupedRunItemsWhere({
+          extraFilters: [
+            "ResultType = 'target'",
+            "TraceId = {traceId:String}",
+            "TargetId = {targetId:String}",
+          ],
+        })}
+        ORDER BY OccurredAt DESC
+        LIMIT 1
+      `,
+      query_params: {
+        tenantId: input.tenantId,
+        runPairs: runs.map((run) => this.options.tupleParam([input.experimentId, run.RunId])),
+        minOccurredAt: range.minOccurredAt,
+        maxOccurredAt: range.maxOccurredAt,
+        traceId: input.traceId,
+        targetId: input.targetId,
+      },
+      format: "JSONEachRow",
+    });
+    const item = (await result.json<StoredCellRow & { RunId: string }>())[0];
+    return item ? { runId: item.RunId, cell: storedCellOf(item) } : null;
   }
 
   private async requireClient(projectId: string): Promise<ExperimentClickHouseClient> {

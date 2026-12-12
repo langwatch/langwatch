@@ -61,11 +61,12 @@ export function FeedbackPanel({
   canEdit: boolean;
   commentRef?: RefObject<HTMLTextAreaElement | null>;
   /** Resolves once the save is settled; the box stays open, with its text, until then. */
-  onSave: (comment: string) => void | Promise<void>;
+  onSave: (comment: string | undefined) => void | Promise<void>;
   onRemove: () => void;
 }) {
   const own = ownFeedbackOf(entries);
-  const [draft, setDraft] = useState(own?.comment ?? "");
+  // Null until the person types, so a saved comment that arrives late is shown and kept.
+  const [typed, setTyped] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const colleagues = entries.filter((entry) => !entry.isOwn);
 
@@ -77,11 +78,11 @@ export function FeedbackPanel({
             ref={commentRef}
             size="sm"
             rows={3}
-            value={draft}
+            value={typed ?? own?.comment ?? ""}
             maxLength={COMMENT_MAX_LENGTH}
             placeholder="Add a comment (optional)"
             aria-label="Comment on this output"
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => setTyped(event.target.value)}
           />
           <HStack justify="space-between">
             <Button
@@ -99,7 +100,7 @@ export function FeedbackPanel({
               onClick={async () => {
                 setIsSaving(true);
                 try {
-                  await onSave(draft);
+                  await onSave(typed ?? undefined);
                 } finally {
                   setIsSaving(false);
                 }

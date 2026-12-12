@@ -159,7 +159,51 @@ type ListInputOrNull = ListInput | null;
 type WriteContext = Readonly<{
   input: ListInputOrNull;
   onScreen: RefObject<readonly FeedbackEntry[]>;
+  /** The tail of each cell's writes, so a rating and a removal on one cell run in order. */
+  queues: RefObject<Map<string, Promise<unknown>>>;
 }>;
+
+/** Runs `task` after the earlier writes to the same cell, and records it as the new tail. */
+function enqueue<T>({
+  queues,
+  key,
+  task,
+}: {
+  queues: WriteContext["queues"];
+  key: string;
+  task: () => Promise<T>;
+}): Promise<T> {
+  const result = (queues.current.get(key) ?? Promise.resolve()).then(task);
+  queues.current.set(
+    key,
+    result.catch(() => false),
+  );
+  return result;
+}
+
+/**
+ * What stays on screen while another run's list loads: traced verdicts of the same experiment,
+ * which are matched by their trace. A row-matched verdict belongs to its run and goes.
+ */
+function carriedEntriesOf({
+  entries,
+  isPlaceholder,
+  from,
+  to,
+}: {
+  entries: readonly FeedbackEntry[] | undefined;
+  isPlaceholder: boolean;
+  from: ListInput | null;
+  to: ListInputOrNull;
+}): readonly FeedbackEntry[] | undefined {
+  if (!entries || !isPlaceholder) return entries;
+  const isSameExperiment =
+    from !== null &&
+    to !== null &&
+    from.projectId === to.projectId &&
+    from.experimentId === to.experimentId;
+  return isSameExperiment ? entries.filter((entry) => entry.traceId) : [];
+}
 
 /** The run's list of verdicts, indexed by cell; `onScreen` follows what the table shows. */
 function useFeedbackIndex({
@@ -175,7 +219,14 @@ function useFeedbackIndex({
     input ?? { projectId: "", experimentId: "", runId: "" },
     { enabled: input !== null, placeholderData: keepPreviousData },
   );
-  const entries = query.data?.entries;
+  const shownFor = useRef<ListInput | null>(null);
+  if (input && query.data && !query.isPlaceholderData) shownFor.current = input;
+  const entries = carriedEntriesOf({
+    entries: query.data?.entries,
+    isPlaceholder: query.isPlaceholderData,
+    from: shownFor.current,
+    to: input,
+  });
   onScreen.current = entries ?? [];
   return useMemo(
     () => (entries ? indexFeedback({ entries, storedOnly }) : EMPTY_FEEDBACK_INDEX),
@@ -207,7 +258,7 @@ async function rateCell({
   user,
   request,
   setFeedback,
-}: WriteContext & {
+}: Omit<WriteContext, "queues"> & {
   input: ListInput;
   list: ListUtils;
   user: { id: string; name?: string | null };
@@ -246,10 +297,9 @@ async function rateCell({
  * Saving a verdict: shown at once, asked again while the run has not stored the cell. Writes to
  * one cell run in order, so a later one sees the id the earlier one was given.
  */
-function useRate({ input, onScreen }: WriteContext): ResultFeedbackHandle["rate"] {
+function useRate({ input, onScreen, queues }: WriteContext): ResultFeedbackHandle["rate"] {
   const { user } = useSession();
   const list = experimentApi.useUtils().experiments.listResultFeedback;
-  const queues = useRef(new Map<string, Promise<unknown>>());
   const setFeedback = experimentApi.experiments.setResultFeedback.useMutation({
     retry: (failureCount, error) => failureCount < NOT_STORED_RETRIES && isNotStored(error),
     retryDelay: NOT_STORED_RETRY_DELAY_MS,
@@ -257,56 +307,58 @@ function useRate({ input, onScreen }: WriteContext): ResultFeedbackHandle["rate"
   return useCallback(
     (request: RateRequest) => {
       if (!input || !user) return Promise.resolve(false);
-      const key = cellKeyOf(request.cell);
-      const result = (queues.current.get(key) ?? Promise.resolve()).then(() =>
-        rateCell({ list, input, onScreen, user, request, setFeedback }),
-      );
-      queues.current.set(
-        key,
-        result.catch(() => false),
-      );
-      return result;
+      return enqueue({
+        queues,
+        key: cellKeyOf(request.cell),
+        task: () => rateCell({ list, input, onScreen, user, request, setFeedback }),
+      });
     },
-    [input, onScreen, user, list, setFeedback],
+    [input, onScreen, queues, user, list, setFeedback],
   );
 }
 
 /** Taking back one's own verdict. */
-function useRemove({ input, onScreen }: WriteContext): ResultFeedbackHandle["remove"] {
+function useRemove({ input, onScreen, queues }: WriteContext): ResultFeedbackHandle["remove"] {
   const list = experimentApi.useUtils().experiments.listResultFeedback;
   const removeFeedback = experimentApi.experiments.removeResultFeedback.useMutation();
   return useCallback(
     async (entry: FeedbackEntry) => {
       if (!input || isPendingEntry(entry)) return;
-      await writeOptimistically({
-        list,
-        input,
-        apply: () => rewrite({ list, input, onScreen, change: (all) => withoutId(all, entry.id) }),
-        settle: async () => {
-          await removeFeedback.mutateAsync({
-            projectId: input.projectId,
-            experimentId: input.experimentId,
-            id: entry.id,
-          });
-        },
-        rollback: () =>
-          rewrite({
+      await enqueue({
+        queues,
+        key: cellKeyOf(entry),
+        task: () =>
+          writeOptimistically({
             list,
             input,
-            onScreen,
-            change: (all) => [entry, ...withoutId(all, entry.id)],
+            apply: () =>
+              rewrite({ list, input, onScreen, change: (all) => withoutId(all, entry.id) }),
+            settle: async () => {
+              await removeFeedback.mutateAsync({
+                projectId: input.projectId,
+                experimentId: input.experimentId,
+                id: entry.id,
+              });
+            },
+            rollback: () =>
+              rewrite({
+                list,
+                input,
+                onScreen,
+                change: (all) => [entry, ...withoutId(all, entry.id)],
+              }),
+            failureTitle: "Couldn't remove your feedback",
           }),
-        failureTitle: "Couldn't remove your feedback",
       });
     },
-    [input, onScreen, list, removeFeedback],
+    [input, onScreen, queues, list, removeFeedback],
   );
 }
 
 /**
  * The list of one run's verdicts, and the writes that change it. Without a project, experiment
- * and run there is nothing to read and every handle call is a no-op. The previous run's list stays
- * while the next loads: a verdict is matched by its trace, so a carried one is still right.
+ * and run there is nothing to read and every handle call is a no-op. While the next run's list
+ * loads, the previous traced verdicts stay (see carriedEntriesOf).
  */
 export function useResultFeedback({
   projectId,
@@ -325,7 +377,8 @@ export function useResultFeedback({
     [projectId, experimentId, runId],
   );
   const onScreen = useRef<readonly FeedbackEntry[]>([]);
-  const context = useMemo(() => ({ input, onScreen }), [input]);
+  const queues = useRef(new Map<string, Promise<unknown>>());
+  const context = useMemo(() => ({ input, onScreen, queues }), [input]);
   return {
     index: useFeedbackIndex({ input, storedOnly, onScreen }),
     mayRate: useMayRateResults(),

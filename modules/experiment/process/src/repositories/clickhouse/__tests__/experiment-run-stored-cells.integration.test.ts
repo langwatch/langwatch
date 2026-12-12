@@ -153,4 +153,52 @@ describe.skipIf(!clickHouseUrl)("reading a run's stored cells (real ClickHouse)"
 
     expect(cells.filter((cell) => cell.targetId === "target_bulk")).toHaveLength(rows.length);
   });
+
+  /** @scenario "A rerun that replaces a cell reads back only the newest version" */
+  it("returns one cell, the newest, when a rerun wrote the same cell again", async () => {
+    const older = new Date(Date.now() - 2000).toISOString().replace("T", " ").replace("Z", "");
+    await clickHouse.insert({
+      table: "experiment_run_items",
+      values: [
+        target({
+          RowIndex: 40,
+          TraceId: "trace_old",
+          Predicted: '{"output":"Old"}',
+          OccurredAt: older,
+        }),
+        target({ RowIndex: 40, TraceId: "trace_new", Predicted: '{"output":"New"}' }),
+      ],
+      format: "JSONEachRow",
+    });
+
+    const cells = await repository.findStoredCells({
+      tenantId,
+      experimentId,
+      runId,
+      rowIndices: [40],
+      traceIds: [],
+    });
+
+    expect(cells).toHaveLength(1);
+    expect(cells[0]).toMatchObject({ traceId: "trace_new", predicted: { output: "New" } });
+  });
+
+  /** @scenario "A cell is found by its trace across the experiment's runs" */
+  it("finds a cell by trace and target with its run, and never in another experiment", async () => {
+    const found = await repository.findCellOfTrace({
+      tenantId,
+      experimentId,
+      traceId: "trace_2",
+      targetId: "target_b",
+    });
+    const foreign = await repository.findCellOfTrace({
+      tenantId,
+      experimentId: "another_experiment",
+      traceId: "trace_2",
+      targetId: "target_b",
+    });
+
+    expect(found).toMatchObject({ runId, cell: { rowIndex: 2, traceId: "trace_2" } });
+    expect(foreign).toBeNull();
+  });
 });
