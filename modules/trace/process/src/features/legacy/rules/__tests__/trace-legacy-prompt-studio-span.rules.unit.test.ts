@@ -1,3 +1,4 @@
+import type { Protections } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import type { StoredTraceSpan } from "../../../../repositories/span-storage.repository.ts";
@@ -34,11 +35,15 @@ function row({
 
 const llm = { "langwatch.span.type": "llm" };
 
+/** A viewer who may read the whole conversation; the gate is covered by the spans transport. */
+const VISIBLE: Protections = { canSeeCapturedInput: true, canSeeCapturedOutput: true };
+
 describe("derivePromptStudioSpan()", () => {
   describe("when the requested span is not in the trace", () => {
     it("returns undefined", () => {
       expect(
         derivePromptStudioSpan({
+          protections: VISIBLE,
           rows: [row({ spanId: "a", startTime: 1, attributes: llm })],
           spanId: "missing",
         }),
@@ -49,6 +54,7 @@ describe("derivePromptStudioSpan()", () => {
   describe("when the requested span is not an llm span", () => {
     it("loads its closest descendant llm before a later sibling", () => {
       const result = derivePromptStudioSpan({
+        protections: VISIBLE,
         rows: [
           row({ spanId: "root", startTime: 0 }),
           row({ spanId: "compile", parentSpanId: "root", startTime: 1 }),
@@ -74,6 +80,7 @@ describe("derivePromptStudioSpan()", () => {
 
     it("skips a sibling llm that started before it and falls back to the earliest llm", () => {
       const result = derivePromptStudioSpan({
+        protections: VISIBLE,
         rows: [
           row({ spanId: "earlier-llm", startTime: 1, attributes: llm }),
           row({ spanId: "compile", startTime: 5 }),
@@ -94,6 +101,7 @@ describe("derivePromptStudioSpan()", () => {
   describe("when the llm span carries no prompt reference", () => {
     it("takes the reference from the span that compiled the prompt before it", () => {
       const result = derivePromptStudioSpan({
+        protections: VISIBLE,
         rows: [
           row({ spanId: "root", startTime: 0 }),
           row({
@@ -154,6 +162,7 @@ describe("promptStudioRowFromStoredSpan()", () => {
 
     it("hands the stored strings on to the llm config", () => {
       const result = derivePromptStudioSpan({
+        protections: VISIBLE,
         rows: [promptStudioRowFromStoredSpan(stored)],
         spanId: "llm-1",
       });

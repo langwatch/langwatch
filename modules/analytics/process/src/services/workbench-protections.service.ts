@@ -111,10 +111,21 @@ export class WorkbenchProtectionsService {
     ]);
     const canSeeCosts = holdsCostView(catalogue);
     if (!policy) {
-      return { canSeeCosts, canSeeCapturedInput: false, canSeeCapturedOutput: false, catalogue };
+      return {
+        canSeeCosts,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        // Named, not left out: an unnamed category reads as visible.
+        contentCategories: { tools: { canSee: false } },
+        catalogue,
+      };
     }
 
-    const restrictions = [policy.categories.input, policy.categories.output];
+    const restrictions = [
+      policy.categories.input,
+      policy.categories.output,
+      policy.categories.tools,
+    ];
     const others = policyProjectIds.filter((id) => id !== projectId);
     const [heldElsewhere, isProjectOwner, groupIds] = await Promise.all([
       restrictions.some(needsRoleEverywhere) ? Promise.all(others.map(askAt)) : Promise.resolve([]),
@@ -131,6 +142,7 @@ export class WorkbenchProtectionsService {
       canSeeCosts,
       canSeeCapturedInput: visible("input"),
       canSeeCapturedOutput: visible("output"),
+      contentCategories: { tools: { canSee: visible("tools") } },
       catalogue,
     };
   }
@@ -245,10 +257,17 @@ export class WorkbenchProtectionsService {
     const canSeeCosts = holdsCostView(catalogue);
     const policy = await this.policyFor([projectId]);
     if (!policy) {
-      return { canSeeCosts, canSeeCapturedInput: false, canSeeCapturedOutput: false, catalogue };
+      return {
+        canSeeCosts,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        // Named, not left out: an unnamed category reads as visible.
+        contentCategories: { tools: { canSee: false } },
+        catalogue,
+      };
     }
 
-    const canSee = (category: "input" | "output") =>
+    const canSee = (category: "input" | "output" | "tools") =>
       apiKeyId === undefined
         ? isContentVisibleToPublic(policy.categories[category])
         : isContentVisibleToKey(policy.categories[category], { apiKeyId });
@@ -256,6 +275,7 @@ export class WorkbenchProtectionsService {
       canSeeCosts,
       canSeeCapturedInput: canSee("input"),
       canSeeCapturedOutput: canSee("output"),
+      contentCategories: { tools: { canSee: canSee("tools") } },
       catalogue,
     };
   }
@@ -315,8 +335,10 @@ export class WorkbenchProtectionsService {
     userId: string;
     scope: ProjectScope;
   }): Promise<string[]> {
-    const { input, output } = policy.categories;
-    if (input.audience.groupIds.length === 0 && output.audience.groupIds.length === 0) return [];
+    const { input, output, tools } = policy.categories;
+    if ([input, output, tools].every((category) => category.audience.groupIds.length === 0)) {
+      return [];
+    }
     try {
       const breakdown = await this.dependencies.authz.getAccessBreakdown({
         organizationId: scope.organizationId,

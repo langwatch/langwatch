@@ -64,6 +64,8 @@ const sessionGroupDtoSchemaDefinition = z.object({
    * when the rollup named none.
    */
   lastTraceId: z.string().nullable(),
+  /** Latest trace's root span type: a `tool` root makes the previews a tool call's content. */
+  rootSpanType: z.string().nullable(),
   /** Latest trace's computed input/output previews for the row label. */
   input: z.string().nullable(),
   output: z.string().nullable(),

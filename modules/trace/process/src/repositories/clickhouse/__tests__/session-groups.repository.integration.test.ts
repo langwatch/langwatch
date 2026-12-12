@@ -381,6 +381,31 @@ describe.skipIf(!clickHouseConfigured)("given two sessions with several traces e
     expect(beta.lastTraceId).toBe(`${tag}-beta-2`);
   });
 
+  /** @scenario The rollup carries the root span type of each session's latest trace */
+  it("carries the latest trace's root span type beside its previews", async () => {
+    const sessionId = `${tag}-sess-tool-root`;
+    await insertTraceSummaries([
+      {
+        ...sessionTrace({
+          sessionId,
+          traceId: `${tag}-tool-root-1`,
+          occurredAtMs: baseMs - 10_000,
+          cost: 0,
+          promptTokens: 0,
+          completionTokens: 0,
+          computedInput: '{"account":"ACCT-4471"}',
+        }),
+        RootSpanType: "tool",
+      },
+    ]);
+
+    const page = await repository.listSessionGroups(query());
+    const row = page.rows.find((candidate) => candidate.conversationId === sessionId)!;
+
+    expect(row.rootSpanType).toBe("tool");
+    expect(row.input).toBe('{"account":"ACCT-4471"}');
+  });
+
   /** @scenario A re-projected trace is only counted once in its session rollup */
   it("counts the latest version only", async () => {
     const sessionId = `${tag}-sess-reproj`;

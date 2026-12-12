@@ -1905,6 +1905,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   async findSpanForPromptStudio({
     projectId,
     spanId,
+    protections,
   }: {
     projectId: string;
     spanId: string;
@@ -1950,7 +1951,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           });
 
           const rows = promptStudioSpanRowsSchema.parse(await queryResult.json());
-          return derivePromptStudioSpan({ rows, spanId }) ?? null;
+          return derivePromptStudioSpan({ rows, spanId, protections }) ?? null;
         } catch (error) {
           if (HandledError.isHandled(error)) throw error;
           this.logger.warn(
@@ -2312,6 +2313,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             ts.TokensEstimated AS ts_TokensEstimated,
             ts.TotalPromptTokenCount AS ts_TotalPromptTokenCount,
             ts.TotalCompletionTokenCount AS ts_TotalCompletionTokenCount,
+            ts.RootSpanType AS ts_RootSpanType,
             ts.TopicId AS ts_TopicId,
             ts.SubTopicId AS ts_SubTopicId,
             ts.HasAnnotation AS ts_HasAnnotation,
@@ -2634,7 +2636,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
       outputFromRootSpan: row.ts_OutputFromRootSpan ?? false,
       outputSpanEndTimeMs: row.ts_OutputSpanEndTimeMs ?? 0,
       blockedByGuardrail: false,
-      rootSpanType: null,
+      rootSpanType: row.ts_RootSpanType,
       containsAi: false,
       containsPrompt: false,
       selectedPromptId: null,
@@ -2995,6 +2997,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           TokensEstimated AS ts_TokensEstimated,
           TotalPromptTokenCount AS ts_TotalPromptTokenCount,
           TotalCompletionTokenCount AS ts_TotalCompletionTokenCount,
+          RootSpanType AS ts_RootSpanType,
           TopicId AS ts_TopicId,
           SubTopicId AS ts_SubTopicId,
           HasAnnotation AS ts_HasAnnotation,
@@ -3171,7 +3174,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
       outputFromRootSpan: row.ts_OutputFromRootSpan ?? false,
       outputSpanEndTimeMs: row.ts_OutputSpanEndTimeMs ?? 0,
       blockedByGuardrail: false,
-      rootSpanType: null,
+      rootSpanType: row.ts_RootSpanType,
       containsAi: false,
       containsPrompt: false,
       selectedPromptId: null,
@@ -3365,6 +3368,8 @@ const traceSummaryRowSchema = z.looseObject({
   ts_TotalCompletionTokenCount: chNumber.nullable(),
   ts_OutputFromRootSpan: chBoolean.optional(),
   ts_OutputSpanEndTimeMs: chNumber.optional(),
+  // Required: both summary queries must select it, or a span-less read loses tool-root hiding.
+  ts_RootSpanType: chString.nullable(),
   ts_TopicId: chString.nullable(),
   ts_SubTopicId: chString.nullable(),
   ts_HasAnnotation: chBoolean.nullable(),

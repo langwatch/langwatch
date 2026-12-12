@@ -12,6 +12,11 @@ interface HiddenMatcher extends CompiledAttributeMatcher {
 
 type RedactionResult = { value: Record<string, unknown>; changed: boolean };
 
+/** The text that stands in for a value hidden from the viewer, naming who can read it. */
+export function redactedPlaceholder(visibleTo: string): string {
+  return `[REDACTED] (visible to ${visibleTo})`;
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
@@ -39,7 +44,7 @@ function redactNode({
     const path = prefix ? `${prefix}.${key}` : key;
     const hiddenBy = matchers.find((matcher) => matcher.regex.test(path));
     if (hiddenBy) {
-      next[key] = `[REDACTED] (visible to ${hiddenBy.visibleTo})`;
+      next[key] = redactedPlaceholder(hiddenBy.visibleTo);
       changed = true;
       continue;
     }
@@ -130,16 +135,38 @@ export function hiddenContentCategoryRules({
   protections: CategoryProtections;
   contentKeyCatalog: Readonly<Record<ContentCategory, readonly string[]>>;
 }): { pattern: string; visibleTo: string }[] {
-  const categories = categoryVisibility(protections);
+  return CONTENT_CATEGORIES.flatMap((category) => {
+    const audience = hiddenCategoryAudience({ protections, category });
 
-  return CONTENT_CATEGORIES.flatMap((category) =>
-    categories[category].canSee
-      ? []
-      : contentKeyCatalog[category].map((pattern) => ({
-          pattern,
-          // No restrict label means the content is hidden by membership (or a fail-closed policy
-          // read), not by an audience rule.
-          visibleTo: categories[category].visibleTo ?? "members of this project",
-        })),
-  );
+    return audience.hidden
+      ? contentKeyCatalog[category].map((pattern) => ({ pattern, visibleTo: audience.visibleTo }))
+      : [];
+  });
+}
+
+/** A span's recorded error text: on a tool call it can repeat the call's arguments or result. */
+export const TOOL_ERROR_KEYS: readonly string[] = [
+  "exception.message",
+  "exception.stacktrace",
+  "error.message",
+];
+
+/**
+ * Whether a category is hidden from this viewer and, if so, who may read it for the placeholder.
+ * No restrict label means the content is hidden by membership (or a fail-closed policy read),
+ * not by an audience rule.
+ */
+export function hiddenCategoryAudience({
+  protections,
+  category,
+}: {
+  protections: CategoryProtections;
+  category: ContentCategory;
+}): { hidden: false } | { hidden: true; visibleTo: string } {
+  const visibility = categoryVisibility(protections)[category];
+  if (visibility.canSee) {
+    return { hidden: false };
+  }
+
+  return { hidden: true, visibleTo: visibility.visibleTo ?? "members of this project" };
 }

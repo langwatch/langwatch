@@ -23,6 +23,8 @@ const SAFETY_OMISSIONS: Readonly<Record<string, readonly string[]>> = {
 /** Gates the catalogue added for safety on top of the derivation's, by view and source column. */
 const SAFETY_GATES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
   ingestion_templates: { ottlRules: ["aiTools:manage"] }, // organization configuration
+  batch_evaluations: { details: ["tools"] }, // may quote the run's tool calls
+  langy_conversation_turn_projections: { toolCalls: ["tools"] }, // tool calls and their results
 };
 
 type Exposure = readonly (string | readonly string[] | undefined)[];

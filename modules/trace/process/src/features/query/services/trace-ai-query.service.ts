@@ -12,6 +12,7 @@ import {
   type AiQueryResult,
   AiQueryProviderError,
   type InstantEvalQuestionResult,
+  type Protections,
   type TraceApi,
 } from "@langwatch/trace-contract";
 import type { z } from "zod";
@@ -275,18 +276,24 @@ export class TraceAiQueryService {
     );
   }
 
-  /** `allSettled`: one failing facet drops that field's examples, never the catalogue. */
+  /**
+   * `allSettled`: one failing facet drops that field's examples, never the catalogue. The
+   * viewer's protections go to the read, so a facet they may not list samples no values.
+   */
   private async buildFieldsBlock({
     authorization,
+    protections,
     timeRange,
   }: {
     authorization: Authorization;
+    protections?: Protections;
     timeRange: { from: number; to: number };
   }): Promise<string> {
     const results = await Promise.allSettled(
       CATEGORICAL_FACET_KEYS.map((facetKey) =>
         this.facets.readFacetValues({
           authorization,
+          protections,
           timeRange,
           facetKey,
           limit: DYNAMIC_VALUES_LIMIT,

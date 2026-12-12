@@ -43,11 +43,13 @@ const EVERYTHING: LangWatchQLProtections = {
   canSeeCosts: true,
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
+  contentCategories: { tools: { canSee: true } },
 };
 const NO_CONTENT: LangWatchQLProtections = {
   ...EVERYTHING,
   canSeeCapturedInput: false,
   canSeeCapturedOutput: false,
+  contentCategories: { tools: { canSee: false } },
 };
 
 describe("given the stock widgets of the catalogue", () => {

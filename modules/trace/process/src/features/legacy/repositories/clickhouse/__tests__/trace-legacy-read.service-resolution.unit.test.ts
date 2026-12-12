@@ -87,6 +87,7 @@ function makeSummaryRow(traceId: string) {
     ts_TokensEstimated: false,
     ts_TotalPromptTokenCount: 0,
     ts_TotalCompletionTokenCount: 0,
+    ts_RootSpanType: null,
     ts_TopicId: null,
     ts_SubTopicId: null,
     ts_HasAnnotation: null,

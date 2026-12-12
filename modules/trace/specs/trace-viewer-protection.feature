@@ -167,3 +167,202 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a custom attribute rule hides another attribute from "dave"
     When "dave" opens the trace
     Then the reserved input media-reference attribute is still absent
+
+  # The tools category covers a tool call's arguments and result, and the tool definitions sent
+  # with a model request, wherever the trace read shows them: the tool-call span's own input and
+  # output, tool turns inside conversations, and the trace input and output of a tool-rooted trace.
+
+  @unit
+  Scenario: Hidden tool calls are redacted on the tool-call span
+    Given "dave" can see input and output but not tool calls, which are restricted to "Admins"
+    When "dave" opens a trace with a tool-call span
+    Then the tool-call span's input and output read "[REDACTED] (visible to Admins)"
+    And the tool-call span's argument and result attributes read the same placeholder
+    And its name, timings, status and model are still visible to "dave"
+
+  @unit
+  Scenario: A tool result quoted in a later model call is hidden
+    Given "dave" cannot see tool calls
+    And a later model call's conversation quotes a tool call's result as a tool turn
+    When "dave" opens the trace
+    Then that tool turn reads the placeholder for "dave"
+    And other messages that share a word with the tool call stay visible
+
+  @unit
+  Scenario: Hidden tool calls inside model messages are redacted
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a trace whose model call carries tool calls and tool results
+    Then each tool-call argument and tool result reads "[REDACTED] (visible to Admins)"
+    And the rest of each message is still visible to "dave"
+    And the attribute carrying that conversation hides the same tool turns
+
+  @unit
+  Scenario: Visible tool calls are left as captured
+    Given "dave" can see input, output and tool calls
+    When "dave" opens a trace with a tool-call span
+    Then the tool-call span's input and output are still visible to "dave"
+
+  @unit
+  Scenario: Input or output stays hidden on its own while tool calls are visible
+    Given "dave" can see tool calls but not one side, input or output, of a span
+    When "dave" opens a trace with a tool-call span
+    Then the tool-call span's hidden side is redacted and the other is still visible to "dave"
+
+  @unit
+  Scenario: A tool turn of an unrecognised shape is hidden except its name and id
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a trace whose model call carries tool turns in any provider's shape
+    Then every field of each tool turn other than its type, name and id reads "[REDACTED] (visible to Admins)"
+
+  @unit
+  Scenario: Tool definitions keep only each definition's name
+    Given "dave" cannot see tool calls
+    When "dave" opens a model call whose request lists the tools it may call
+    Then each tool definition's description and schema read the placeholder
+    And each definition's name and the request's messages stay visible
+    And the same holds for OpenTelemetry's "gen_ai.tool.definitions" attribute, flat or unflattened
+    And a viewer who can see tool calls reads every definition as captured
+
+  # Failing closed: a line that prints a tool turn is hidden even when a user pasted it as code.
+  # Quotes in prose and reprs are inconsistent, so only a quote-free pair on one line counts as closed.
+  @unit
+  Scenario: A tool turn printed inside text is hidden from the line where it opens
+    Given "dave" cannot see tool calls
+    When "dave" opens a message whose text prints a tool turn, as JSON, a repr, a protobuf dump or a Node printed object
+    Then the text reads the placeholder from the line where the printed turn opens
+    And the lines before it stay visible
+    And a line before it whose brackets hold a quote, such as (see "x"), is hidden too
+    And any earlier bracketed line is hidden too when the printed turn has no bracket open around it
+
+  @unit
+  Scenario: A failed tool call's error text is hidden on the span and on the trace
+    Given "dave" cannot see tool calls
+    When "dave" opens a trace whose tool call failed
+    Then the tool span's error message, stacktrace and exception attributes read the placeholder
+    And the trace's error text reads the placeholder unless the trace has no tool call
+    And the error-message facet lists no values for "dave"
+    And that the span and the trace failed is still shown
+
+  @unit
+  Scenario: Hidden tool calls on coding-agent log records are redacted
+    Given "dave" can see input, output and system instructions but not tool calls, which are restricted to "Admins"
+    When "dave" opens a coding-agent trace whose log records carry tool runs and a prompt
+    Then each tool run's arguments and result are withheld, naming "Admins" as the audience
+    And the tool's name is still visible to "dave"
+    And the user's prompt is still visible to "dave"
+
+  @unit
+  Scenario: Hidden tool calls are redacted on every V2 read
+    Given "dave" can see input and output but not tool calls, which are restricted to "Admins"
+    When "dave" reads a span whose conversation and attributes carry tool calls and tool results
+    Then each tool-call argument and tool result reads "[REDACTED] (visible to Admins)"
+    And the message text, tool names and ids are still visible to "dave"
+
+  @unit
+  Scenario: Hidden tool calls in span events are redacted
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a span whose events carry tool messages and tool calls
+    Then each tool message's content and each tool call's arguments read "[REDACTED] (visible to Admins)"
+
+  # The trace-level event read does not know each event's span type, so every exception event
+  # fails closed: it may be a tool call's error, which can repeat the call's arguments or result.
+  @unit
+  Scenario: Hidden tool calls in trace-level span events are redacted
+    Given "dave" can see input and output but not tool calls, which are restricted to "Admins"
+    When "dave" opens the trace's event timeline in the drawer or on its share page
+    Then each exception event's message and stacktrace read "[REDACTED] (visible to Admins)"
+    And each tool message's content and each tool call's arguments read the same placeholder
+    And the other content of each event and its name, span and time are still visible to "dave"
+    And a viewer who can see tool calls reads every event as captured
+
+  @unit
+  Scenario: A trace whose root is a tool call hides its input and output
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a trace whose root span is a tool call
+    Then the trace input and output are hidden and visible to "Admins"
+
+  @unit
+  Scenario: A corrected tool call is withheld like a captured one
+    Given "dave" cannot see tool calls
+    When "dave" reads a correction to a tool span and to a model call's conversation
+    Then the tool span's corrected content is withheld and the conversation's tool turns are hidden
+    And when the read cannot tell which spans are tool calls, every corrected span content is withheld
+
+  @unit
+  Scenario: Content joined from coding-agent logs passes the same protections
+    Given "dave" cannot see captured input or tool calls
+    When "dave" reads a coding-agent trace whose span content is joined from its log records
+    Then the joined content is redacted exactly as captured content would be
+
+  @unit
+  Scenario: A trace search without spans hides a tool-rooted trace's input and output
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" searches traces without asking for spans and a result's root span is a tool call
+    Then that result's input and output read "[REDACTED] (visible to Admins)"
+
+  @unit
+  Scenario: A session whose latest trace is rooted at a tool call hides its previews
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads the Sessions lens and a session's latest trace has a tool call at its root
+    Then that session row's input and output previews are hidden and visible to "Admins"
+    And a session whose latest trace is rooted elsewhere keeps its previews
+    And a viewer who can see tool calls reads the previews as captured
+
+  @unit
+  Scenario: Tool input and result keys are hidden on a span of any type
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a span not typed as a tool call whose content carries "tool_input", "tool_output", "tool_parameters" or "function_args" keys
+    Then each of those values reads "[REDACTED] (visible to Admins)"
+    And the span's other content is still visible to "dave"
+    And a viewer who can see tool calls reads those values as captured
+
+  @unit
+  Scenario: Facet values of tool-call content are withheld
+    Given "dave" cannot see tool calls
+    When "dave" asks for the values of a tool-call attribute or a captured input or output attribute
+    Then the values are withheld
+    And the values of other attributes are still offered
+
+  @unit
+  Scenario: A user's own words are not hidden because a tool was asked the same thing
+    Given "dave" cannot see tool calls
+    When "dave" opens a trace whose search tool was called with the question the user typed
+    Then the user's input and the trace output are still visible to "dave"
+
+  @unit
+  Scenario: An evaluation's inputs and details are withheld from a viewer who cannot see tool calls
+    Given "dave" may read input and output but cannot see tool calls
+    When "dave" opens the evaluations recorded against a trace
+    Then each evaluation's inputs, details and error text are withheld, since they can quote a tool call
+    And its score, verdict and label are still shown
+
+  @unit
+  Scenario: Every trace read withholds evaluation content from a viewer who cannot see tool calls
+    Given "dave" may read input and output but cannot see tool calls
+    When "dave" reads a trace's evaluations over REST, in a search, an export, a share or the drawer
+    Then each evaluation's inputs, details, error text and last attempt error are withheld
+    And its score, verdict and label are still shown
+    And a viewer who can see tool calls still reads all of them
+
+  @unit
+  Scenario: Evaluation span events withhold their content from a viewer who cannot see tool calls
+    Given "dave" may read input and output but cannot see tool calls
+    When "dave" opens the trace's event timeline in the drawer or on its share page, or a span's detail
+    Then each evaluation event's inputs, details, explanation and error text are withheld
+    And its name, score, verdict and label, and the event's span and time, are still shown
+    And a viewer who can see tool calls reads every evaluation event in full
+
+  @unit
+  Scenario: The prompt-studio span read hides tool calls from a viewer who cannot see them
+    Given "dave" may read input and output but not tool calls, which are restricted to "Admins"
+    When "dave" opens a model call in the prompt studio, from a link naming its trace or its span
+    Then each tool-call argument and tool result reads "[REDACTED] (visible to Admins)"
+    And the span's error text reads the same placeholder
+    And a viewer who can see tool calls reads the conversation as captured
+
+  @unit
+  Scenario: The prompt-studio span read withholds the conversation from a viewer who cannot read it
+    Given "dave" cannot read captured input
+    When "dave" opens a model call in the prompt studio
+    Then its messages, system prompt, prompt variables and error text are withheld
+    And its model and settings are still shown

@@ -18,17 +18,10 @@ import {
   traceSpansBatchResolverMisalignedError,
 } from "#rules/trace-spans-batch-resolver-contract-error.rules";
 
-import {
-  mapClickHouseEvaluationToTraceEvaluation,
-  mapTraceEvaluationsToLegacyEvaluations,
-  type ClickHouseEvaluationRunRow,
-} from "../../../rules/trace-evaluation-mapping.rules.ts";
+import { gateLegacyEvaluationsByTrace } from "../../../rules/evaluation-content-gate.rules.ts";
+import { mapTraceEvaluationsToLegacyEvaluations } from "../../../rules/trace-evaluation-mapping.rules.ts";
 import type { ResolvedTraceSpans } from "../../../services/trace-offload-resolution.service.ts";
-import {
-  applyEventProtections,
-  applyTraceProtections,
-  extractRedactionsForObject,
-} from "../../read/rules/trace-read-redaction.rules.ts";
+import { applyTraceProtections } from "../../read/rules/trace-read-redaction.rules.ts";
 import type {
   ResolveTraceSpansBatchFn,
   ResolveTraceSpansFn,
@@ -38,6 +31,10 @@ import type {
 } from "../repositories/trace-legacy-read.repository.ts";
 import { mapNormalizedSpansToSpans } from "../rules/trace-legacy-span-mapping.rules.ts";
 import { mapTraceSummaryToTrace } from "../rules/trace-legacy-summary-mapping.rules.ts";
+import {
+  attachProtectedEvents,
+  groupEvaluationsByTrace,
+} from "./legacy-trace-page-attachments.service.ts";
 
 type OccurredAtRange = { from: number; to: number };
 
@@ -237,9 +234,12 @@ export class LegacyTraceMappingService {
     const traceChecks =
       traceIds.length === 0
         ? {}
-        : mapTraceEvaluationsToLegacyEvaluations(
-            groupEvaluationsByTrace({ traceIds, evalRows: evaluations }),
-          );
+        : gateLegacyEvaluationsByTrace({
+            evaluationsByTrace: mapTraceEvaluationsToLegacyEvaluations(
+              groupEvaluationsByTrace({ traceIds, evalRows: evaluations }),
+            ),
+            protections,
+          });
 
     // The compiled projector reads trace.events / trace.projectedAnnotations off these objects.
     const pageTraces: ProjectableTrace[] = groups.flat();
@@ -382,6 +382,7 @@ export class LegacyTraceMappingService {
         ...(recomputedOutput !== null ? { output: { value: recomputedOutput.text } } : {}),
       },
       protections,
+      { rootSpanType: summary.rootSpanType },
     );
   }
 
@@ -449,51 +450,12 @@ function groupTraces(traces: Trace[], groupBy?: string): Trace[][] {
     let key: string | null = null;
     if (groupBy === "user_id") key = trace.metadata.user_id ?? null;
     else if (groupBy === "thread_id") key = trace.metadata.thread_id ?? null;
-    // No grouping key: each trace is its own group.
     if (key) groups.set(key, [...(groups.get(key) ?? []), trace]);
-    else groups.set(trace.trace_id, [trace]);
+    else groups.set(trace.trace_id, [trace]); // No grouping key: each trace is its own group.
   }
   return Array.from(groups.values());
 }
 
 function withGuardrails(traces: Trace[]): TraceWithGuardrail[] {
   return traces.map((trace) => ({ ...trace, lastGuardrail: void 0, annotations: void 0 }));
-}
-
-function groupEvaluationsByTrace({
-  traceIds,
-  evalRows,
-}: {
-  traceIds: string[];
-  evalRows: ClickHouseEvaluationRunRow[];
-}): Record<string, ReturnType<typeof mapClickHouseEvaluationToTraceEvaluation>[]> {
-  const grouped: Record<string, ReturnType<typeof mapClickHouseEvaluationToTraceEvaluation>[]> = {};
-  for (const id of traceIds) grouped[id] = [];
-  for (const row of evalRows) {
-    if (row.TraceId && grouped[row.TraceId]) {
-      grouped[row.TraceId]!.push(mapClickHouseEvaluationToTraceEvaluation(row));
-    }
-  }
-  return grouped;
-}
-
-/** Events attach after the trace's protections ran, so they get the same blanking and scrubbing. */
-function attachProtectedEvents({
-  traces,
-  events,
-  protections,
-}: {
-  traces: ProjectableTrace[];
-  events: Map<string, NonNullable<ProjectableTrace["events"]>>;
-  protections: Protections;
-}): void {
-  for (const trace of traces) {
-    const redactions = new Set<string>([
-      ...(!protections.canSeeCapturedInput ? extractRedactionsForObject(trace.input?.value) : []),
-      ...(!protections.canSeeCapturedOutput ? extractRedactionsForObject(trace.output?.value) : []),
-    ]);
-    trace.events = (events.get(trace.trace_id) ?? []).map((event) =>
-      applyEventProtections(event, protections, redactions),
-    );
-  }
 }

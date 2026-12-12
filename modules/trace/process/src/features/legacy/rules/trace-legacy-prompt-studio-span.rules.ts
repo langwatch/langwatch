@@ -3,13 +3,22 @@ import {
   LLM_PARAMETER_MAP,
   parsePromptTraceReference,
 } from "@langwatch/prompt-contract";
-import type { PromptStudioSpanResult } from "@langwatch/trace-contract";
+import {
+  canReadCapturedContent,
+  type PromptStudioSpanResult,
+  type Protections,
+} from "@langwatch/trace-contract";
 
 import type { StoredTraceSpan } from "../../../repositories/span-storage.repository.ts";
+import {
+  hiddenCategoryAudience,
+  redactedPlaceholder,
+} from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   parseLLMSpanMessages,
   systemPromptFieldOfLlmSpan,
 } from "../../conversation/rules/trace-llm-span-messages.rules.ts";
+import { hideToolTurns } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
 
 /**
  * One span of a trace as the prompt playground reads it: the stored row's
@@ -48,15 +57,17 @@ export function promptStudioRowFromStoredSpan(span: StoredTraceSpan): PromptStud
 }
 
 /**
- * The playground's view of one span, given every span of its trace. Undefined when
- * the span is not in the trace, or is not llm and the trace holds no llm span.
+ * The playground's view of one span, given every span of its trace, as this viewer may read it.
+ * Undefined when the span is not in the trace, or is not llm and the trace holds no llm span.
  */
 export function derivePromptStudioSpan({
   rows,
   spanId,
+  protections,
 }: {
   rows: PromptStudioSpanRow[];
   spanId: string;
+  protections: Protections;
 }): PromptStudioSpanResult | undefined {
   const requestedRow = rows.find((r) => r.SpanId === spanId);
   if (!requestedRow) {
@@ -77,7 +88,50 @@ export function derivePromptStudioSpan({
     applyAncestorPromptReference({ result, row, rows });
   }
 
-  return result;
+  return protectPromptStudioSpan({ span: result, protections });
+}
+
+/**
+ * The span as the viewer may read it. Messages, system prompt, prompt variables and error text
+ * quote the conversation, so they need both input and output; with tool calls hidden, tool
+ * turns and the error text (which can repeat a result) read the audience placeholder.
+ */
+function protectPromptStudioSpan({
+  span,
+  protections,
+}: {
+  span: PromptStudioSpanResult;
+  protections: Protections;
+}): PromptStudioSpanResult {
+  if (!canReadCapturedContent(protections)) {
+    const { systemPrompt: _systemPrompt, ...llmConfig } = span.llmConfig;
+    return {
+      ...span,
+      messages: [],
+      llmConfig,
+      promptVariables: null,
+      error: withheldError({ error: span.error, placeholder: "[REDACTED]" }),
+    };
+  }
+  const tools = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!tools.hidden) return span;
+  const placeholder = redactedPlaceholder(tools.visibleTo);
+  return {
+    ...span,
+    messages: hideToolTurns(span.messages, placeholder) as PromptStudioSpanResult["messages"],
+    llmConfig: hideToolTurns(span.llmConfig, placeholder) as PromptStudioSpanResult["llmConfig"],
+    error: withheldError({ error: span.error, placeholder }),
+  };
+}
+
+function withheldError({
+  error,
+  placeholder,
+}: {
+  error: PromptStudioSpanResult["error"];
+  placeholder: string;
+}): PromptStudioSpanResult["error"] {
+  return error ? { ...error, message: placeholder, stacktrace: [] } : error;
 }
 
 /** The prompt reference keys the ancestor walk reads off each span. */

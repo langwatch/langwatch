@@ -931,6 +931,7 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     authorization: Authorization;
     timeRange: { from: number; to: number; live?: boolean };
   }): Promise<DiscoverResult>;
+  /** With `protections`, a facet the viewer may not list answers no values. */
   readFacetValues(params: {
     authorization: Authorization;
     timeRange: { from: number; to: number };
@@ -938,11 +939,13 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     prefix?: string;
     limit: number;
     offset: number;
+    protections?: Protections;
   }): Promise<FacetValuesResult>;
   /** A sentence to a trace query, on the project's `traces.ai_search` model. */
   aiQuery(input: {
     projectId: string;
     authorization: Authorization;
+    protections?: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiQueryResult>;
@@ -950,12 +953,13 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   aiAction(input: {
     projectId: string;
     authorization: Authorization;
+    protections?: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiActionResult>;
   /** Enter on a sentence: a filter, a judgement, a phrase or the assistant. */
   routeSearch(
-    input: RouteSearchInput & { authorization: Authorization },
+    input: RouteSearchInput & { authorization: Authorization; protections?: Protections },
   ): Promise<RouteSearchResult>;
   /** The proof narrowed to the member holding the trace; an unreadable member is not found. */
   authorizationForTrace(input: {

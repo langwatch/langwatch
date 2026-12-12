@@ -198,6 +198,7 @@ describe("given an API key that reaches several projects of its organization", (
         canSeeCosts: false,
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
+        contentCategories: { tools: { canSee: false } },
         catalogue: { permissions: [] },
       },
     });
@@ -217,6 +218,7 @@ describe("given an API key that reaches several projects of its organization", (
       canSeeCosts: true,
       canSeeCapturedInput: false,
       canSeeCapturedOutput: true,
+      contentCategories: { tools: { canSee: true } },
       catalogue: { permissions: ["analytics:view", "cost:view"] },
     });
   });

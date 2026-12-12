@@ -14,8 +14,15 @@ Feature: AI search turns plain words into a trace query
   Scenario: The AI search procedures hand the viewer's proof to the trace module
     Given a viewer with `traces:view` on the project
     When they ask AI, compose a query or press Enter on a sentence
-    Then the trace module answers each with the viewer's proof and time window
+    Then the trace module answers each with the viewer's proof, protections and time window
     And the procedure returns its answer unchanged
+
+  @unit
+  Scenario: AI search never shows the model a facet value the viewer may not list
+    Given a failed tool call whose error text is a trace's error message
+    When a viewer who cannot see tool calls asks AI or composes a query
+    Then the model's prompt holds no sample of that error text
+    And for a viewer who can see tool calls the prompt still samples it
 
   @unit
   Scenario: A process composed without a model refuses AI search by name

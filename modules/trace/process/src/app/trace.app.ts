@@ -398,6 +398,7 @@ import { TraceQueryEvaluationService } from "../features/query/services/trace-qu
 import { TraceQueryFieldsService } from "../features/query/services/trace-query-fields.service.ts";
 import { TraceQueryTranslationService } from "../features/query/services/trace-query-translation.service.ts";
 import { TraceSearchRouterService } from "../features/query/services/trace-search-router.service.ts";
+import { traceToolCallFacts } from "../features/read/rules/trace-read-redaction.rules.ts";
 import {
   TraceBraidDetailService,
   type TraceBraidDirectory,
@@ -467,6 +468,7 @@ import {
 import type { TraceUsageCountRepository } from "../repositories/trace-usage-count.repository.ts";
 import type { TraceRepositories } from "../repositories/trace.repositories.ts";
 import { gateEvaluationContent } from "../rules/evaluation-content-gate.rules.ts";
+import { hiddenCategoryAudience } from "../rules/trace-attribute-redaction.rules.ts";
 import { mapTraceEvaluationsToLegacyEvaluations } from "../rules/trace-evaluation-mapping.rules.ts";
 import {
   andFilterConditions,
@@ -638,6 +640,9 @@ type TraceFacetValuesReadParams = {
   limit: number;
   offset: number;
 };
+
+/** A facet read on behalf of a viewer, whose protections decide whether values are listed. */
+type TraceViewerFacetValuesReadParams = TraceFacetValuesReadParams & { protections?: Protections };
 
 export type TracesListReader = Readonly<{
   getList(params: TraceListReadParams): Promise<TraceListPage>;
@@ -1951,6 +1956,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   aiQuery(input: {
     projectId: string;
     authorization: Authorization;
+    protections?: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiQueryResult> {
@@ -1961,6 +1967,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   aiAction(input: {
     projectId: string;
     authorization: Authorization;
+    protections?: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiActionResult> {
@@ -1969,7 +1976,7 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   /** Enter on a sentence: a filter, a judgement, a phrase or the assistant. */
   routeSearch(
-    input: RouteSearchInput & { authorization: Authorization },
+    input: RouteSearchInput & { authorization: Authorization; protections?: Protections },
   ): Promise<RouteSearchResult> {
     if (!this.#searchRouter) throw new TraceAiQueryUnavailableError();
     return this.#searchRouter.route(input);
@@ -2476,16 +2483,19 @@ export class TraceModule implements TraceApi, CollectorApp {
       from: startDate === undefined ? now - FACETS_DAY_MS : facetWindowBound(startDate),
       to: endDate === undefined ? now : facetWindowBound(endDate),
     };
-    if (field === undefined) {
-      return discoverResultSchema.parse(
-        await this.readDiscover({ authorization: input.authorization, timeRange }),
-      );
-    }
     const protections = await this.resolveApiKeyProtections({
       projectId: input.projectId,
       principal: input.principal,
       authorization: input.authorization,
     });
+    if (field === undefined) {
+      return discoverResultSchema.parse(
+        TraceFacetValuesService.withholdFacetTopValues({
+          result: await this.readDiscover({ authorization: input.authorization, timeRange }),
+          protections,
+        }),
+      );
+    }
     const facetKey = this.#dependencies.traces.list.resolveFacetKey({ field, protections });
     const result = await this.readFacetValues({
       authorization: input.authorization,
@@ -2512,7 +2522,16 @@ export class TraceModule implements TraceApi, CollectorApp {
     protections?: Protections;
   }): Promise<DiscoverResult> {
     if (input.query === null || input.query === undefined) {
-      return this.readDiscover({ authorization: input.authorization, timeRange: input.timeRange });
+      const discovered = await this.readDiscover({
+        authorization: input.authorization,
+        timeRange: input.timeRange,
+      });
+      return input.protections
+        ? TraceFacetValuesService.withholdFacetTopValues({
+            result: discovered,
+            protections: input.protections,
+          })
+        : discovered;
     }
     return this.readFilteredFacets({
       projectId: input.projectId,
@@ -2568,14 +2587,20 @@ export class TraceModule implements TraceApi, CollectorApp {
     };
   }): Promise<unknown> {
     if (input.trace !== undefined) {
+      const { authorization, protections } = await this.#readTraceMember({
+        ...input.trace,
+        projectId: input.projectId,
+        viewerUserId: input.viewerUserId,
+      });
       const spans = await this.#spanReads.read("findStoredSpansByTraceId", {
-        authorization: await this.authorizationForTrace(input.trace),
+        authorization,
         traceId: input.trace.traceId,
         ...occurredAtHint(input.trace.occurredAtMs),
       });
       const span = derivePromptStudioSpan({
         rows: spans.map(promptStudioRowFromStoredSpan),
         spanId: input.spanId,
+        protections,
       });
       if (!span) throw new SpanNotFoundError(input.spanId);
       return span;
@@ -2609,7 +2634,17 @@ export class TraceModule implements TraceApi, CollectorApp {
       traceId: input.traceId,
       visibilityCutoffMs: protections.visibilityCutoffMs,
     });
-    return { protections, isWindowRedacted };
+    // Which spans are tool calls matters only while tool calls are hidden from this viewer.
+    const toolCalls = hiddenCategoryAudience({ protections, category: "tools" }).hidden
+      ? traceToolCallFacts({
+          spans: await this.readOrderedSpansForTrace({
+            projectId: input.projectId,
+            traceId: input.traceId,
+            protections,
+          }),
+        })
+      : void 0;
+    return { protections, isWindowRedacted, toolCalls };
   }
 
   async readTraceEditOverlayForViewer(input: {
@@ -3400,7 +3435,10 @@ export class TraceModule implements TraceApi, CollectorApp {
       ]),
     });
 
-    return { facets, pending: false };
+    const result = { facets, pending: false };
+    return input.protections
+      ? TraceFacetValuesService.withholdFacetTopValues({ result, protections: input.protections })
+      : result;
   }
 
   /** How many traces have arrived since the grid last painted. */
@@ -3418,8 +3456,17 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.list.getDiscover(params);
   }
 
-  /** One facet's values, paged. */
-  readFacetValues(params: TraceFacetValuesReadParams): Promise<FacetValuesResult> {
+  /** One facet's values, paged; none for a facet the viewer's protections withhold. */
+  readFacetValues({
+    protections,
+    ...params
+  }: TraceViewerFacetValuesReadParams): Promise<FacetValuesResult> {
+    if (
+      protections &&
+      TraceFacetValuesService.withholdsFacetValues({ facetKey: params.facetKey, protections })
+    ) {
+      return Promise.resolve({ values: [], totalDistinct: 0 });
+    }
     return this.#dependencies.traces.list.getFacetValues(params);
   }
 

@@ -20,7 +20,7 @@ const CATEGORY_GATE: Record<ContentCategory, LwqlGate> = {
   input: "input",
   output: "output",
   system: "input",
-  tools: "input",
+  tools: "tools",
 };
 
 /**

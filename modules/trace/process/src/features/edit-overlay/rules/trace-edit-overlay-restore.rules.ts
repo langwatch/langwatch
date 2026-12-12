@@ -7,8 +7,11 @@ import {
   type TraceEditSpanPatch,
 } from "@langwatch/trace-contract";
 
-import { redactPatchForViewer } from "./trace-edit-overlay-redaction.rules.ts";
-import { type TraceMetadataEdits } from "./trace-edit-overlay-redaction.rules.ts";
+import {
+  redactPatchForViewer,
+  type TraceMetadataEdits,
+  type TraceToolCallFacts,
+} from "./trace-edit-overlay-redaction.rules.ts";
 
 /**
  * Span fields the stored correction holds that this viewer never received
@@ -224,11 +227,13 @@ export function restoreWithheldEdits({
   stored,
   protections,
   isWindowRedacted,
+  toolCalls,
 }: {
   incoming: TraceEditOverlayPatch;
   stored: TraceEditOverlayPatch | null | undefined;
   protections: Protections;
   isWindowRedacted?: boolean;
+  toolCalls?: TraceToolCallFacts;
 }): TraceEditOverlayPatch {
   if (!stored) {
     return incoming;
@@ -238,6 +243,7 @@ export function restoreWithheldEdits({
     patch: stored,
     protections,
     isWindowRedacted,
+    toolCalls,
   });
   if (readable === stored) {
     return incoming;

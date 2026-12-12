@@ -234,6 +234,15 @@ Rule: A conversation row opens its most recent trace
     When session groups are queried
     Then the session row carries the trace id of its latest trace
 
+  # The previews are the latest trace's input and output, so the row also
+  # carries that trace's root span type: a tool-rooted trace's previews are a
+  # tool call's arguments and result, hidden from a viewer without tool access.
+  @integration
+  Scenario: The rollup carries the root span type of each session's latest trace
+    Given a session whose latest trace has a tool call at its root
+    When session groups are queried
+    Then the session row carries that trace's root span type beside its previews
+
   @unit
   Scenario: The session read carries the latest trace id onto the row
     Given a session group row naming its latest trace

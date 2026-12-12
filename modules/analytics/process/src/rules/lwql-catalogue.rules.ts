@@ -25,12 +25,12 @@ type Permissions = readonly [AuthzPermission, ...AuthzPermission[]];
 export type LwqlAccess = Readonly<{ allOf: Permissions }> | Readonly<{ anyOf: Permissions }>;
 
 /** Captured content: the project's data-privacy policy decides it, not a grant. */
-export type LwqlContent = "input" | "output";
+export type LwqlContent = "input" | "output" | "tools";
 
-/** A column carrying both contents is readable only by a caller who may see both. */
+/** A column carrying several contents is readable only by a caller who may see them all. */
 type LwqlGate = Readonly<{
   access?: LwqlAccess;
-  content?: LwqlContent | readonly ["input", "output"];
+  content?: LwqlContent | readonly [LwqlContent, LwqlContent, ...LwqlContent[]];
 }>;
 
 /**
