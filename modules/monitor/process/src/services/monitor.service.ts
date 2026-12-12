@@ -41,6 +41,7 @@ import { createLogger } from "@langwatch/observability";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
+import type { MonitorStoredQuerySetting } from "../rules/monitor-query.rules.ts";
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -202,6 +203,13 @@ export class MonitorService {
 
   getAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]> {
     return this.options.repository.findAllByIds(input);
+  }
+
+  findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]> {
+    return this.options.repository.findUnreadableQuerySettings(input);
   }
 
   async toggle(input: MonitorToggleInput): Promise<{ success: true }> {

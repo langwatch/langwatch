@@ -27,6 +27,10 @@ import {
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
+import {
+  type MonitorStoredQuerySetting,
+  unreadableQuerySettings,
+} from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on clears a pause it recorded itself. */
@@ -141,6 +145,16 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return this.#rows
       .filter((row) => row.projectId === input.projectId && row.slug === input.slug)
       .map((row) => this.#withEvaluator(row));
+  }
+
+  async findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]> {
+    const row = this.#rows.find((r) => r.id === input.id && r.projectId === input.projectId);
+    return row
+      ? unreadableQuerySettings({ endRule: row.endRule ?? null, schedule: row.schedule ?? null })
+      : [];
   }
 
   async findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]> {

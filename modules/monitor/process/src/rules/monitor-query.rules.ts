@@ -6,6 +6,8 @@
 import type { LangWatchQLStatementDescription } from "@langwatch/analytics-contract";
 import {
   MONITOR_PERIOD_PARAMETERS,
+  monitorEndRuleSchema,
+  monitorScheduleSchema,
   type Monitor,
   type MonitorEndRule,
   type MonitorQueryIssue,
@@ -119,6 +121,25 @@ export function monitorStatementIssues(input: {
     });
   }
   return issues;
+}
+
+/** A stored JSON query setting a later release may have written in a shape this one cannot read. */
+export type MonitorStoredQuerySetting = "endRule" | "schedule";
+
+/** The query settings that are stored JSON, each with the schema this release reads it with. */
+export const MONITOR_STORED_QUERY_SETTINGS = [
+  { field: "endRule", schema: monitorEndRuleSchema },
+  { field: "schedule", schema: monitorScheduleSchema },
+] as const;
+
+/** Which stored settings are set but not readable by this release. */
+export function unreadableQuerySettings(
+  stored: Readonly<Record<MonitorStoredQuerySetting, unknown>>,
+): MonitorStoredQuerySetting[] {
+  return MONITOR_STORED_QUERY_SETTINGS.filter(
+    ({ field, schema }) =>
+      stored[field] !== null && stored[field] !== undefined && !schema.validate(stored[field]),
+  ).map(({ field }) => field);
 }
 
 /** The statement an end rule's condition is checked as: one condition over traces. */

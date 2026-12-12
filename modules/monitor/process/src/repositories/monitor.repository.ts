@@ -15,6 +15,8 @@ import type {
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { MonitorStoredQuerySetting } from "../rules/monitor-query.rules.ts";
+
 /** The rows a monitor is stored in, as the feature reads and writes them. */
 export interface MonitorRepository {
   findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
@@ -23,6 +25,11 @@ export interface MonitorRepository {
   findById(input: { id: string; projectId: string }): Promise<MonitorWithEvaluator | undefined>;
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
   findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]>;
+  /** The stored query settings this release cannot read (and so reads as unset). */
+  findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]>;
   /** The monitor already holding this name in the project, if one does. */
   findIdByName(input: { projectId: string; name: string }): Promise<string | undefined>;
   /** Switches it on or off; switching it on clears a pause the monitor recorded itself. */

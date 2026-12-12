@@ -238,14 +238,15 @@ export class MonitorModule implements MonitorApi {
   }
 
   async update(input: MonitorUpdateInput): Promise<Monitor> {
-    const [existing] = await this.#monitors.getAllByIds({
-      monitorIds: [input.id],
-      projectId: input.projectId,
-    });
+    const [[existing], unreadable] = await Promise.all([
+      this.#monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
+      this.#monitors.findUnreadableQuerySettings({ id: input.id, projectId: input.projectId }),
+    ]);
     const columns = await this.#queries.columnsFor({
       projectId: input.projectId,
       write: input,
       existing,
+      unreadable,
     });
     return this.#asReaderSees(await this.#monitors.update({ ...input, ...columns }));
   }

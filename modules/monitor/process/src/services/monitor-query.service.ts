@@ -28,6 +28,7 @@ import {
   monitorQuerySettingIssues,
   monitorStatementIssues,
   type MonitorQueryState,
+  type MonitorStoredQuerySetting,
 } from "../rules/monitor-query.rules.ts";
 
 export const ONLINE_EVALUATIONS_FOUNDATIONS_FLAG = "release_online_evaluations_foundations";
@@ -127,6 +128,8 @@ export class MonitorQueryService {
     projectId: string;
     write: MonitorWriteQueryFields;
     existing?: Pick<Monitor, "level" | MonitorQueryStateField> | undefined;
+    /** Stored settings this release reads as unset; a new plan cannot be derived without them. */
+    unreadable?: readonly MonitorStoredQuerySetting[];
   }): Promise<MonitorQueryColumns> {
     const { projectId, write, existing } = input;
     const touched = WRITE_FIELDS.filter((field) => write[field] !== undefined);
@@ -139,25 +142,12 @@ export class MonitorQueryService {
       existing !== undefined && monitorQueryLevelOf(existing.level) !== state.level;
     const hasQueryFields = WRITE_FIELDS.some((field) => state[field] !== null);
     if (touched.length === 0 && (!hasQueryFields || !levelChanged)) return {};
+    const unknown = (input.unreadable ?? []).filter((field) => write[field] === undefined);
+    if (unknown.length > 0) throw new MonitorQueryInvalidError(unknown.map(unreadableIssue));
 
     const planned = await this.plan({ projectId, state });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
-    const quietSeconds =
-      state.level === "conversation" &&
-      state.endRule?.quietMinutes &&
-      write.threadIdleTimeout === undefined
-        ? { threadIdleTimeout: state.endRule.quietMinutes * 60 }
-        : {};
-    // Only the fields the write names: one left out stays as stored, even a shape this
-    // release reads as unset.
-    return {
-      ...(touched.includes("query") ? { query: state.query } : {}),
-      ...(touched.includes("endRule") ? { endRule: state.endRule } : {}),
-      ...(touched.includes("schedule") ? { schedule: state.schedule } : {}),
-      ...(touched.includes("dailyCapUsd") ? { dailyCapUsd: state.dailyCapUsd } : {}),
-      matchPlan: planned.matchPlan,
-      ...quietSeconds,
-    };
+    return { ...writtenColumns({ touched, state, write }), matchPlan: planned.matchPlan };
   }
 
   /**
@@ -229,6 +219,36 @@ export class MonitorQueryService {
 }
 
 type MonitorQueryStateField = (typeof WRITE_FIELDS)[number];
+
+/**
+ * Only the fields the write names, so one it leaves out stays as stored; and the idle timeout an
+ * end rule's quiet minutes imply when the write does not set one.
+ */
+function writtenColumns(input: {
+  touched: readonly MonitorQueryStateField[];
+  state: MonitorQueryState;
+  write: MonitorWriteQueryFields;
+}): MonitorQueryColumns {
+  const { touched, state, write } = input;
+  const quietMinutes = state.level === "conversation" ? state.endRule?.quietMinutes : null;
+  return {
+    ...(touched.includes("query") ? { query: state.query } : {}),
+    ...(touched.includes("endRule") ? { endRule: state.endRule } : {}),
+    ...(touched.includes("schedule") ? { schedule: state.schedule } : {}),
+    ...(touched.includes("dailyCapUsd") ? { dailyCapUsd: state.dailyCapUsd } : {}),
+    ...(quietMinutes && write.threadIdleTimeout === undefined
+      ? { threadIdleTimeout: quietMinutes * 60 }
+      : {}),
+  };
+}
+
+function unreadableIssue(field: MonitorStoredQuerySetting): MonitorQueryIssue {
+  return {
+    field,
+    code: "query_setting_unreadable",
+    message: `This online evaluation's ${field} was saved by a newer release. Send it again to edit the query fields.`,
+  };
+}
 
 function unavailable(field: MonitorQueryIssue["field"]): MonitorQueryIssue {
   return {

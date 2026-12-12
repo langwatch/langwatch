@@ -26,6 +26,10 @@ import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
 import { Prisma } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
+import {
+  type MonitorStoredQuerySetting,
+  unreadableQuerySettings,
+} from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
 /** A write that named a row this project does not hold, said by name. */
@@ -210,6 +214,17 @@ export class PrismaMonitorRepository
     });
 
     return row ? [mapMonitorWithEvaluator(row)] : [];
+  }
+
+  async findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]> {
+    const row = await this.prisma.monitor.findFirst({
+      where: { id: input.id, projectId: input.projectId },
+      select: { endRule: true, schedule: true },
+    });
+    return row ? unreadableQuerySettings(row) : [];
   }
 
   async findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]> {

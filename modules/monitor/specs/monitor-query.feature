@@ -107,10 +107,17 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the query and its match plan stay as they were
 
   @unit
-  Scenario: A write keeps a stored setting it leaves out, even one this release cannot read
-    Given a monitor whose stored end rule this release reads as unset
+  Scenario: A write stores only the query settings it sends
+    Given a conversation monitor with an end rule
     When it is updated with only a new daily cap
     Then the write leaves the stored end rule as it is
+
+  @unit
+  Scenario: An edit that would re-plan without a stored setting this release cannot read is refused
+    Given a conversation monitor with a query whose stored end rule this release cannot read
+    When it is updated with only a new daily cap
+    Then the save is refused with query_setting_unreadable on endRule, so the plan never drops the end rule
+    And the same edit is accepted once it sends the end rule again
 
   @unit
   Scenario: A schedule must be a five-field cron with every field in range

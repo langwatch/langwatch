@@ -610,6 +610,9 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       const read = await repository.findById({ id: written.id, projectId });
       expect(read?.endRule).toBeNull();
       expect(read?.matchPlan).toBeNull();
+      await expect(
+        repository.findUnreadableQuerySettings({ id: written.id, projectId }),
+      ).resolves.toEqual(["endRule"]);
     });
   });
 
