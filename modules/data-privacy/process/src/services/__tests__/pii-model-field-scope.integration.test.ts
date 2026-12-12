@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { AuthzApi } from "@langwatch/authz-contract";
 /**
  * @vitest-environment node
  * A Strict rule with model fields stored in Postgres, resolved and applied to a span at
@@ -17,14 +18,17 @@ import {
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
+import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { PrismaDataPrivacyPolicyRepository } from "../../repositories/prisma/prisma.data-privacy.repository.ts";
 import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { DataPrivacyResolutionService } from "../data-privacy-resolution.service.ts";
+import { DataPrivacyService } from "../data-privacy.service.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../pii-redaction-policy.service.ts";
 
@@ -139,6 +143,53 @@ describe.skipIf(!databaseUrl)("given a Strict rule with model fields stored in P
         `Classify: ${JSON.stringify({ ...TRANSACTION, counterparty: "[PERSON]", user_name: "[PERSON]" })}`,
       );
       expect(attr(span, "gen_ai.system_instructions")).toBe(SYSTEM_PROMPT);
+    });
+  });
+
+  describe("when a staff session writes a model scope", () => {
+    /** @scenario "A staff model scope write is stored in Postgres, and a refused one stores nothing" */
+    it("stores the scope on the Strict rule and leaves a rule below Strict as it was", async () => {
+      const repository = PrismaDataPrivacyPolicyRepository.create({ prisma: database() });
+      const service = DataPrivacyService.create({
+        repository,
+        scopes: DataPrivacyProjectScopeService.create({
+          repository: MemoryDataPrivacyProjectScopeRepository.create({
+            projects: [
+              { projectId, organizationId, teamId: "team", isPersonal: false, departmentId: null },
+            ],
+          }),
+        }),
+        lineage: createApiFixture<AuthzApi>({}),
+        departments: MemoryDataPrivacyDirectoryRepository.create({ scopeOrganizationId: null }),
+        apiKeys: { listAll: async () => [] },
+      });
+      await repository.upsertForScope({
+        organizationId,
+        scope: { scopeType: "ORGANIZATION", scopeId: organizationId },
+        personalOnly: false,
+        config: { pii: { level: "strict", exceptPatterns: ["ORD-1"] } },
+      });
+      await repository.upsertForScope({
+        organizationId,
+        scope: { scopeType: "PROJECT", scopeId: projectId },
+        personalOnly: false,
+        config: { categories: { input: { disposition: "drop" } } },
+      });
+      const write = { organizationId, projectId, fields: ["user_name"], skipCategories: [] };
+
+      const answer = await service.setPiiModelScope({ ...write, scopeType: "ORGANIZATION" });
+      await expect(
+        service.setPiiModelScope({ ...write, scopeType: "PROJECT" }),
+      ).rejects.toMatchObject({ code: "data_privacy_pii_model_scope_needs_strict" });
+
+      const rules = await repository.findAllInOrganization({ organizationId });
+      const configAt = (scopeType: string) =>
+        rules.find((rule) => rule.scopeType === scopeType)?.config;
+      expect(configAt("ORGANIZATION")).toEqual({
+        pii: { level: "strict", exceptPatterns: ["ORD-1"], fields: ["user_name"] },
+      });
+      expect(configAt("PROJECT")).toEqual({ categories: { input: { disposition: "drop" } } });
+      expect(answer).toMatchObject({ fields: ["user_name"], setAt: "ORGANIZATION" });
     });
   });
 });

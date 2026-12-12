@@ -9,9 +9,13 @@ import {
   type DataPrivacyPiiRedactionLevel,
   type DataPrivacyPolicy,
   type DataPrivacyScope,
+  type DataPrivacyScopeFacts,
+  type PiiModelScope,
+  type PiiModelScopeWrite,
   type PrivacyPolicyRequestMemo,
   type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
+import { ProjectNotFoundError } from "@langwatch/project-contract";
 import { overBroadSecretPatternProbe } from "@langwatch/redaction";
 import { type Instant, nowInstant } from "@langwatch/time";
 import safe from "safe-regex2";
@@ -25,6 +29,11 @@ import {
   namesKeysWithoutAdmins,
   restrictedCategoriesDisagreeOnKeys,
 } from "../rules/audience-api-keys.rules.ts";
+import {
+  piiModelScopeOf,
+  piiModelScopeTargetOf,
+  withPiiModelScope,
+} from "../rules/pii-model-scope-target.rules.ts";
 import {
   publicPiiRedactionLevel,
   withPiiRedactionLevel,
@@ -168,6 +177,44 @@ export class DataPrivacyService {
       merge: (config) => this.validated(withPiiRedactionLevel({ config, level: input.level })),
     });
     this.cache.clear();
+  }
+
+  /** @throws {ProjectNotFoundError} for a project of another organization, as for none */
+  async getPiiModelScope(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<PiiModelScope> {
+    const facts = await this.projectFactsIn(input);
+    const [rules, resolved] = await Promise.all([
+      this.resolution.listOrganizationRules({ organizationId: facts.organizationId }),
+      this.resolution.getResolvedForProject({ projectId: facts.projectId }),
+    ]);
+    return piiModelScopeOf({ facts, rules, resolved });
+  }
+
+  /**
+   * Writes the scope into the one rule named, inside its read so a level changed meanwhile is
+   * seen; a rule with no Strict or Custom level is refused, never created.
+   */
+  async setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope> {
+    const facts = await this.projectFactsIn(input);
+    await this.repository.mergeConfigForScope({
+      organizationId: facts.organizationId,
+      scope: piiModelScopeTargetOf({ facts, scopeType: input.scopeType }),
+      personalOnly: false,
+      merge: (config) => this.validated(withPiiModelScope({ ...input, config })),
+    });
+    this.cache.clear();
+    return this.getPiiModelScope(input);
+  }
+
+  private async projectFactsIn(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<DataPrivacyScopeFacts> {
+    const facts = await this.scopes.getScopeFacts({ projectId: input.projectId });
+    if (facts.organizationId !== input.organizationId) throw new ProjectNotFoundError();
+    return facts;
   }
 
   async removeForScope(input: {

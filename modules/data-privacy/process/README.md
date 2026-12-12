@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:69`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:70`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -72,6 +72,22 @@ Writes the level into the project's own rule, keeping every other field it sets.
 
 ```typescript
 setPiiRedactionLevel(input: { projectId: string; level: DataPrivacyPiiRedactionLevel; }): Promise<void>;
+```
+
+#### `getPiiModelScope`
+
+The project's resolved model scope, for a staff session of its organization (ADR-202).
+
+```typescript
+getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<PiiModelScope>;
+```
+
+#### `setPiiModelScope`
+
+Sets the model fields and skipped categories on one existing Strict or Custom rule above the project, keeping every other field, and answers the project's scope after (ADR-202).
+
+```typescript
+setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope>;
 ```
 
 #### `getSnapshot`
@@ -251,10 +267,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:157`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:159`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:160`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:161`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:159`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:161`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:162`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:163`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:11` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:16` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:18` |

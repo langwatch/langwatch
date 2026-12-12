@@ -231,3 +231,43 @@ Feature: Sending only chosen fields to the PII redaction model
     And the drawer says 50 fields is the most a rule holds
     And a repeated name counts once toward the limit
     And a rule with more than 50 distinct names is not saved
+
+  @integration
+  Scenario: A staff model scope write is stored in Postgres, and a refused one stores nothing
+    Given an organization rule at the Strict level and a project rule that sets no PII level, stored in Postgres
+    When a staff session sets fields on the organization rule, then on the project rule
+    Then the organization rule holds the fields beside its exception pattern
+    And the project rule is unchanged
+
+  @unit
+  Scenario: Staff set the model scope on the rule that sets Strict
+    Given an organization rule at the Strict level with an exception pattern
+    When a staff session sets the fields "user_name", "user_name" and "counterparty" and skips "system" on the organization rule for a project
+    Then the organization rule lists "user_name" and "counterparty" once each and skips "system"
+    And it keeps its level and its exception pattern
+    And the answer is the project's scope, naming the organization as the tier that sets it
+
+  @unit
+  Scenario: Staff clear the model scope with empty lists
+    Given a project rule at the Strict level that lists fields and skips a category
+    When a staff session sets no fields and no skipped category on the project rule
+    Then the stored rule lists no fields and skips no category
+
+  @unit
+  Scenario: Staff cannot set a model scope on a rule below Strict, or on no rule
+    Given a project rule at the Essential level and no team rule
+    When a staff session sets fields on the project rule or on the team rule
+    Then each is refused with "data_privacy_pii_model_scope_needs_strict"
+    And no rule is written or created
+
+  @unit
+  Scenario: Staff cannot read or set the model scope of another organization's project
+    When a staff session of one organization reads or sets the model scope of another organization's project
+    Then it is refused with "project_not_found" and no rule is written
+
+  @unit
+  Scenario: Staff cannot set more than 50 distinct field names
+    Given an organization rule at the Strict level
+    When a staff session sets 51 distinct field names
+    Then it is refused with "data_privacy_config_invalid" and the rule is unchanged
+    And 50 distinct names with repeats are accepted

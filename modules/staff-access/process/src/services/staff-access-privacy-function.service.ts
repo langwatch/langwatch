@@ -1,0 +1,89 @@
+/**
+ * The privacy ops functions (ADR-202): each project's PII model scope, and the write that sets it
+ * on one Strict rule, both through data-privacy's `*Api` (§3) for the approved organization only.
+ * Spec: modules/staff-access/specs/staff-access-functions-privacy.feature
+ */
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { pMapLimited } from "@langwatch/eventing";
+import type { ProjectApi } from "@langwatch/project-contract";
+import type {
+  STAFF_ACCESS_PRIVACY_FUNCTIONS,
+  StaffAccessFunctionInput,
+  StaffAccessFunctionOutput,
+} from "@langwatch/staff-access-contract";
+
+import {
+  pageInputOf,
+  pageOf,
+  PROJECT_READS_IN_FLIGHT,
+  type StaffAccessCalledFunctionRuns,
+} from "../rules/staff-access-function.rules.ts";
+
+type PrivacyFunctionDeps = Readonly<{
+  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  dataPrivacy: Pick<DataPrivacyApi, "getPiiModelScope" | "setPiiModelScope">;
+}>;
+
+/** Data privacy refuses a project of another organization as not found, read or write. */
+export class StaffAccessPrivacyFunctionService {
+  readonly reads: StaffAccessCalledFunctionRuns<keyof typeof STAFF_ACCESS_PRIVACY_FUNCTIONS>;
+
+  private constructor(private readonly deps: PrivacyFunctionDeps) {
+    this.reads = {
+      "privacy.pii_model_scope": (call) => this.piiModelScope(call),
+      "privacy.set_pii_model_scope": (call) => this.setPiiModelScope(call),
+    };
+  }
+
+  static create(deps: PrivacyFunctionDeps): StaffAccessPrivacyFunctionService {
+    return new StaffAccessPrivacyFunctionService(deps);
+  }
+
+  /** Pages the organization's projects first, so data privacy resolves the page's only. */
+  private async piiModelScope({
+    input,
+    organizationId,
+  }: {
+    input: StaffAccessFunctionInput<"privacy.pii_model_scope">;
+    organizationId: string;
+  }): Promise<StaffAccessFunctionOutput<"privacy.pii_model_scope">> {
+    const projectIds =
+      input.projectId === undefined
+        ? await this.deps.projects.listIdsByOrganization({ organizationId })
+        : [input.projectId];
+    const page = pageOf({
+      rows: projectIds,
+      keyOf: (projectId) => projectId,
+      name: "privacy.pii_model_scope",
+      ...pageInputOf(input),
+    });
+    const scopes = new Map<string, StaffAccessFunctionOutput<"privacy.set_pii_model_scope">>();
+    await pMapLimited({
+      items: [...page.items],
+      concurrency: PROJECT_READS_IN_FLIGHT,
+      fn: async (projectId) => {
+        scopes.set(
+          projectId,
+          await this.deps.dataPrivacy.getPiiModelScope({ organizationId, projectId }),
+        );
+      },
+    });
+    return { ...page, items: page.items.flatMap((projectId) => scopes.get(projectId) ?? []) };
+  }
+
+  private setPiiModelScope({
+    input,
+    organizationId,
+  }: {
+    input: StaffAccessFunctionInput<"privacy.set_pii_model_scope">;
+    organizationId: string;
+  }): Promise<StaffAccessFunctionOutput<"privacy.set_pii_model_scope">> {
+    return this.deps.dataPrivacy.setPiiModelScope({
+      organizationId,
+      projectId: input.projectId,
+      scopeType: input.scopeType,
+      fields: input.fields,
+      skipCategories: input.skipCategories,
+    });
+  }
+}

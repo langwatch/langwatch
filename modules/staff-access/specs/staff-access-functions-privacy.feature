@@ -1,0 +1,67 @@
+Feature: The PII model scope ops functions
+  An organization on Strict can name the JSON fields whose values alone reach the PII redaction
+  model, and the content categories the model never reads. Support configures it for a customer
+  through an approved staff session: privacy.pii_model_scope reads each project's level, fields,
+  skipped categories and the tier whose rule sets them; privacy.set_pii_model_scope writes the
+  fields and skipped categories on one existing Strict or Custom rule through data privacy. The
+  write is reached only by an "org:support" approval, and the organization's audit log names the
+  staff principal, the approver and the reason before data privacy is asked. ADR-202.
+
+  Background:
+    Given cloud ops is on and the system flag "ops_agent_access_enabled" is on
+    And Olivia holds the platform-operator grant and has a passkey
+    And the organization "ACME" exists with a project "acme-support"
+
+  @integration
+  Scenario: privacy.pii_model_scope answers each project's model scope and the rule that sets it
+    Given a redeemed "org:metadata" session on ACME naming "privacy.pii_model_scope"
+    When the agent calls it with no project, then for one project
+    Then data privacy is asked for ACME's projects only, and each answers its level, fields, skipped categories and tier
+
+  @integration
+  Scenario: privacy.set_pii_model_scope writes the scope through data privacy after the audit row
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_scope", approved with the name typed
+    When the agent sets the fields "user_name" and "counterparty" and skips "system" on ACME's organization rule for "acme-support"
+    Then data privacy is asked to write that scope for ACME's project
+    And a "staffAccess.write" row naming the function, Olivia and the reason is in ACME's audit log before data privacy is asked
+    And it answers the project's scope after the write
+
+  @integration
+  Scenario: privacy.set_pii_model_scope passes on the refusal for a project of another organization
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_scope"
+    When the agent names a project of Globex
+    Then it is refused with "project_not_found"
+    And the trail row records the refusal
+
+  @integration
+  Scenario: privacy.set_pii_model_scope passes on the refusal for a rule below Strict
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_scope"
+    When the agent sets fields on a rule at the Essential level
+    Then it is refused with "data_privacy_pii_model_scope_needs_strict"
+
+  @integration
+  Scenario: privacy.set_pii_model_scope refuses bad field names before anything is written
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_scope"
+    When the agent calls it with a blank field name, an unknown category, a department tier or an extra field
+    Then each call is refused with "staff_function_bad_input"
+    And data privacy is asked nothing and no audit row is written
+
+  @integration
+  Scenario: privacy.set_pii_model_scope writes nothing when the audit row cannot be written
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_scope"
+    And ACME's audit log refuses writes
+    When the agent sets a scope
+    Then it is refused with "staff_access_audit_unavailable"
+    And data privacy is asked nothing
+
+  @integration
+  Scenario: privacy.set_pii_model_scope is reached only by an org:support approval
+    When an agent asks for "org:metadata" or "org:content" on ACME naming "privacy.set_pii_model_scope"
+    Then each request is refused with "staff_function_scope_mismatch"
+
+  @integration
+  Scenario: privacy.set_pii_model_scope cannot run on a request nobody approved
+    Given a pending "org:support" request on ACME naming "privacy.set_pii_model_scope" that Olivia has not approved
+    When the agent tries to redeem it
+    Then it is refused with "request_not_approved"
+    And data privacy is asked nothing
