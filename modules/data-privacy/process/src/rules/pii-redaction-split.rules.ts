@@ -259,9 +259,18 @@ export function isBlankText(text: string): boolean {
   return skipSpaces({ text, from: 0 }) === text.length;
 }
 
-export function skipSpaces({ text, from }: { text: string; from: number }): number {
+/** The first non-space at or after `from`, or `to` (the text's end by default) when none is. */
+export function skipSpaces({
+  text,
+  from,
+  to = text.length,
+}: {
+  text: string;
+  from: number;
+  to?: number;
+}): number {
   let at = from;
-  while (at < text.length && isPythonSpace(text[at])) at++;
+  while (at < to && isPythonSpace(text[at])) at++;
   return at;
 }
 

@@ -137,7 +137,12 @@ describe("given a multi-line system prompt the model answered", () => {
       expect(process.single.calls).toHaveLength(1);
       expect(secondCleared).toEqual(firstCleared);
       expect(firstCleared[0]).toContain("[PERSON]");
-      expect(process.usage.at(-1)).toMatchObject({ outcome: "held", held: 1 });
+      expect(process.usage.at(-1)).toMatchObject({
+        outcome: "held",
+        held: 1,
+        texts: 0,
+        characters: 0,
+      });
       expect(process.priced.map((fact) => fact.characters)).toEqual([short.length, short.length]);
     });
   });

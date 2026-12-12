@@ -3,13 +3,16 @@ import { redactionMarkerRanges } from "@langwatch/redaction";
 import { describe, expect, it } from "vitest";
 
 import {
+  agreedLineAnswers,
   clearPlannedBatch,
-  findHeldLines,
+  withoutNestedMarkers,
+} from "../pii-line-answers.rules.ts";
+import {
   layoutOf,
   PII_LINE_ANSWER_MIN_CHARACTERS,
-  planBatch,
   skippedRangesOf,
-} from "../pii-line-answers.rules.ts";
+} from "../pii-line-layout.rules.ts";
+import { findHeldLines, planBatch } from "../pii-line-plan.rules.ts";
 import type { PieceAnswer, SplitPiece } from "../pii-redaction-split.rules.ts";
 
 const line = (words: string) => words.padEnd(PII_LINE_ANSWER_MIN_CHARACTERS + 5, ".");
@@ -34,6 +37,16 @@ describe("layoutOf", () => {
 
       expect(layoutOf(text).segments.map((s) => s.kind)).toEqual(["cacheable", "short", "inert"]);
     });
+  });
+});
+
+describe("layoutOf, given a long run of blank lines", () => {
+  it("finds only the lines around it", () => {
+    const text = `first line\n${" \n".repeat(5_000)}last line`;
+
+    const lines = layoutOf(text).segments.map((s) => text.slice(s.start, s.end));
+
+    expect(lines).toEqual(["first line", "last line"]);
   });
 });
 
@@ -252,5 +265,32 @@ describe("clearPlannedBatch", () => {
         ],
       });
     });
+  });
+
+  describe("given a line the model answered differently in two places of one batch", () => {
+    /** @scenario "A line answered differently in two places of one batch is not kept" */
+    it("keeps no answer for it, and one answer for a line answered the same twice", () => {
+      const name = { entity_type: "PERSON", start: 0, end: 3, score: 0.9 };
+      const lines = [
+        { text: "Ana asked about the plan again today, twice", findings: [name] },
+        { text: "Ana asked about the plan again today, twice", findings: [] },
+        { text: "The same line answered alike in both places", findings: [] },
+        { text: "The same line answered alike in both places", findings: [] },
+      ];
+
+      expect(agreedLineAnswers(lines)).toEqual([
+        { text: "The same line answered alike in both places", findings: [] },
+      ]);
+    });
+  });
+});
+
+describe("withoutNestedMarkers", () => {
+  /** @scenario "A mask never lands on a redaction marker already in the text" */
+  it("keeps a wrapped marker the text already held and unwraps one the model added", () => {
+    const text = 'say "<[PERSON]>" to [PERSON]';
+    const cleared = 'say "<[PERSON]>" to <[PERSON]>';
+
+    expect(withoutNestedMarkers({ text, cleared })).toBe('say "<[PERSON]>" to [PERSON]');
   });
 });

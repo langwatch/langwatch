@@ -13,12 +13,9 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import { nowInstant } from "@langwatch/time";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
-import {
-  clearPlannedBatch,
-  layoutOf,
-  planBatch,
-  sentCharactersOf,
-} from "../rules/pii-line-answers.rules.ts";
+import { clearPlannedBatch } from "../rules/pii-line-answers.rules.ts";
+import { layoutOf } from "../rules/pii-line-layout.rules.ts";
+import { planBatch, sentCharactersOf } from "../rules/pii-line-plan.rules.ts";
 import type { PieceAnswerScope } from "../rules/pii-piece-answers.rules.ts";
 import {
   batchCharactersOf,
@@ -128,7 +125,6 @@ export class PiiRedactionModelService {
   private readonly splitCalls: PiiRedactionSplitCallsService;
   /** Where each project's batches go: the model, priced or not, or Presidio. */
   private readonly routing: PiiRedactionModelRoutingService;
-  /** The model's earlier answers, by line for redaction (ADR-207 decision 16). */
   /** Line answers kept for a day (ADR-207 decision 16). */
   private readonly lineAnswers: PiiLineAnswersService;
   private readonly featureFlags: FeatureFlagApi;
@@ -272,7 +268,7 @@ export class PiiRedactionModelService {
       const cleared = clearOf([]);
       if ("unplaceable" in cleared) return this.#fellBack({ call, outcome: "unplaceable" });
       this.metrics.modelRepeatsHeld(heldTexts);
-      const line = { ...call, held: heldTexts || undefined };
+      const line = { ...call, texts: 0, characters: 0, held: heldTexts || undefined };
       this.usage.unsent({ line, outcome: heldTexts > 0 ? "held" : "ok" });
       await record([]);
       return cleared.texts;

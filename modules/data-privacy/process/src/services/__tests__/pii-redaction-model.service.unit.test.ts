@@ -465,9 +465,9 @@ describe("PiiRedactionModelService", () => {
       ).toEqual([
         ["ok", 2, undefined],
         ["ok", 1, 1],
-        ["held", 1, 1],
+        ["held", 0, 1],
       ]);
-      expect(usage[2]?.fields).toMatchObject({ characters: prompt.length, durationMs: 0 });
+      expect(usage[2]?.fields).toMatchObject({ characters: 0, durationMs: 0 });
       expect(held).toEqual([0, 1, 1]);
       expect(clearedBatches).toEqual(["ok", "ok", "held"]);
     });

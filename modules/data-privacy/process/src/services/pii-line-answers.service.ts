@@ -2,12 +2,9 @@
  * The model's answers per line, kept for a day and shared by every process (ADR-207 decision 16).
  * Spec: modules/data-privacy/specs/pii-line-answer-reuse.feature
  */
-import {
-  findHeldLines,
-  type HeldLine,
-  PII_LINE_ANSWER_TTL_MS,
-  type TextLayout,
-} from "../rules/pii-line-answers.rules.ts";
+import { PII_LINE_ANSWER_TTL_MS } from "../rules/pii-line-answers.rules.ts";
+import type { TextLayout } from "../rules/pii-line-layout.rules.ts";
+import { findHeldLines, type HeldLine } from "../rules/pii-line-plan.rules.ts";
 import type { PieceAnswerScope } from "../rules/pii-piece-answers.rules.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 

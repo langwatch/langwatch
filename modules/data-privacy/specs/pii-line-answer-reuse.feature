@@ -19,6 +19,7 @@ Feature: Strict redaction sends the PII model only the lines it has not answered
     Given a multi-line system prompt the model answered
     When the same prompt comes again in another span
     Then the model is not called, the span's usage line is marked held, and the span is priced
+    And the usage line counts no text and no character as sent
 
   @unit
   Scenario: Only the changed lines of a text are sent, together with their new neighbours
@@ -50,6 +51,12 @@ Feature: Strict redaction sends the PII model only the lines it has not answered
     Then the key is a keyed hash, the value holds only the entity, offsets and score, and it is kept for 24 hours
 
   @unit
+  Scenario: A line answered differently in two places of one batch is not kept
+    Given a batch holding the same line twice
+    When the model finds a name in one place and none in the other
+    Then no answer is kept for that line and it is sent again next time
+
+  @unit
   Scenario: A line the model would read as JSON sends its text as before lines
     Given a text whose only line reads as JSON with escapes
     Then the text is sent whole and keeps the model's own masked text
@@ -59,6 +66,7 @@ Feature: Strict redaction sends the PII model only the lines it has not answered
     Given a text holding [PERSON] and <PERSON> markers
     When the model reports the word PERSON as a name
     Then the markers stay as they were and no marker is wrapped in another
+    And a wrapped marker the text already held stays wrapped
 
   @unit
   Scenario: Base64, long hex runs and random tokens are never sent and never masked

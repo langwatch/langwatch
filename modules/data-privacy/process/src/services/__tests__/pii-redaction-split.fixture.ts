@@ -2,7 +2,8 @@ import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evalua
 import { formatPiiMarker } from "@langwatch/redaction";
 
 import type { PresidioChannel } from "../../channels/presidio.channel.ts";
-import { clearPlannedBatch, layoutOf } from "../../rules/pii-line-answers.rules.ts";
+import { clearPlannedBatch } from "../../rules/pii-line-answers.rules.ts";
+import { layoutOf } from "../../rules/pii-line-layout.rules.ts";
 import type { PieceAnswer } from "../../rules/pii-redaction-split.rules.ts";
 
 /** A value the fake model finds wherever it appears in the content it is sent. */

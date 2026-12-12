@@ -242,20 +242,26 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     24 hours; a read waits 250 ms at most, then every line is sent.
     - A text with nothing held and nothing skipped is sent as before (whole up to 8,000, cut above
       it), and its sent findings, clipped to each line, become that line's answer.
+    - A text that holds escaped JSON is read by lines even with nothing held, so its lines can be
+      kept: sent whole, the model unfolds the escapes and its findings no longer place on the lines.
     - Otherwise only runs of consecutive unanswered lines are sent, one run up to a piece (4,000
       when the span splits, else 8,000), never across a skipped token. A run that would read as
-      JSON on its own is sent line by line; a line that still would sends the span to Presidio as
-      `unplaceable`. An escaped JSON text of 8,000 or less with nothing held stays whole, so the
-      model still sees it unfolded.
+      JSON on its own is sent line by line. When one line still would, the text is sent as before
+      lines, whole or cut, its held lines and skipped tokens included: the model reads it with all
+      its context, which Presidio would not match.
     - A text is masked from the placed findings of its sent runs plus its held lines. A name found
       anywhere in a text is masked in all of it, held lines included (decision 7).
     - **Markers are never masked again.** Ranges of known `[ENTITY]` and `<ENTITY>` markers, and
       their wrapping bracket (`<[PERSON]>`), are cut out of every finding.
-    - **Skipped tokens are never sent and never masked:** a data URI's base64 payload, a hex run of
+    - **Skipped tokens are not sent and never masked:** a data URI's base64 payload of 16 or more
+      characters (a shorter run after `;base64,` costs nothing to send), a hex run of
       32 or more with a letter and a digit, and a token of 64 or more `[A-Za-z0-9+/_-]` with mixed
       case and a digit, under 30% vowels and entropy of 4.5 bits or more a character.
     - Billing is unchanged: the span is priced on all its characters, held lines included
-      (ADR-201). Usage `characters` counts what was sent; `held` counts texts with nothing sent.
+      (ADR-201). Usage `characters` counts the characters of text sent, an overlap of cut pieces
+      once, and is 0 when nothing is sent; `held` counts texts with nothing sent.
+    - A line answered with different findings in two places of one batch is not kept: keeping
+      either would drop a name the model found in only one of them.
     - Only an answered span keeps lines; a span that falls back keeps none.
       **Trade-off, needs human review (masking):** a held line was answered with the context of the
       text it first came in. A name the model finds only from context (a first name alone, a
