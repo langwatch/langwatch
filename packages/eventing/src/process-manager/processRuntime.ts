@@ -541,7 +541,9 @@ export class ProcessRuntime {
       })
       .then((existing) => {
         const armed = existing?.nextWakeAt;
-        if (armed !== null && armed !== undefined && armed <= now + everyMs) return;
+        // The clock after the read: a wake another worker re-armed meanwhile counts as armed.
+        const readAt = nowInstant().epochMilliseconds;
+        if (armed !== null && armed !== undefined && armed <= readAt + everyMs) return;
         return registered.manager.handleEvent({
           envelope: {
             eventId: `schedule-arm:${day}`,

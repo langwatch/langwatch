@@ -633,6 +633,24 @@ describe("ProcessRuntime", () => {
       expect((await store.findByRef({ ref }))?.revision).toBe(2);
     });
 
+    /** @scenario "A worker boot keeps an already armed schedule" */
+    it("keeps a wake another worker re-armed while the boot was reading it", async () => {
+      const store = InMemoryProcessStore.createForTesting();
+      const rearmedAt = Date.now() + DAY_MS + 10;
+      await seed({ store, nextWakeAt: rearmedAt });
+      const read = store.findByRef.bind(store);
+      store.findByRef = async (input) => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return read(input);
+      };
+
+      await bootAndSettle(store, () => new Promise((resolve) => setTimeout(resolve, 60)));
+
+      const instance = await read({ ref });
+      expect(instance?.nextWakeAt).toBe(rearmedAt);
+      expect(instance?.revision).toBe(1);
+    });
+
     /** @scenario "A worker boot arms a schedule that lost its wake" */
     it("arms a schedule whose wake is missing", async () => {
       const store = InMemoryProcessStore.createForTesting();

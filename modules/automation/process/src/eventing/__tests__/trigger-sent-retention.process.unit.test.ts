@@ -4,13 +4,14 @@
  * Spec: modules/automation/specs/trigger-sent-retention.feature.
  */
 import { buildIntentAccessor } from "@langwatch/eventing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { automationProcessDefinition } from "../../__tests__/fixtures/pipeline-test-harness.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerSentRetentionRepository } from "../../repositories/memory/memory.trigger-sent-retention.repository.ts";
-import { TriggerSentRetentionRepository } from "../../repositories/trigger-sent-retention.repository.ts";
+import type { TriggerSentRetentionRepository } from "../../repositories/trigger-sent-retention.repository.ts";
 import { pruneTriggerSent } from "../trigger-sent-retention.intent.ts";
 import {
   TRIGGER_SENT_PRUNE_BATCH_SIZE,
@@ -83,31 +84,29 @@ function remaining(memory: MemoryAutomationStore): string[] {
 }
 
 /** A table with more expired rows than any run reaches: every batch comes back full. */
-class EndlessExpiredRows extends TriggerSentRetentionRepository {
-  readonly limits: number[] = [];
-
-  constructor(private readonly onDelete: () => void = () => {}) {
-    super();
-  }
-
-  async deleteExpiredBatch({ limit }: { limit: number }): Promise<number> {
-    this.onDelete();
-    this.limits.push(limit);
-    return limit;
-  }
+function endlessExpiredRows(onDelete: () => void = () => {}) {
+  const limits: number[] = [];
+  const table = createApiFixture<TriggerSentRetentionRepository>({
+    deleteExpiredBatch: async ({ limit }) => {
+      onDelete();
+      limits.push(limit);
+      return limit;
+    },
+  });
+  return { table, limits };
 }
 
 /** A table holding a fixed number of expired rows, each delete taking what is left. */
-class FiniteExpiredRows extends TriggerSentRetentionRepository {
-  constructor(public left: number) {
-    super();
-  }
-
-  async deleteExpiredBatch({ limit }: { limit: number }): Promise<number> {
-    const deleted = Math.min(limit, this.left);
-    this.left -= deleted;
-    return deleted;
-  }
+function finiteExpiredRows(rows: number) {
+  let left = rows;
+  const table = createApiFixture<TriggerSentRetentionRepository>({
+    deleteExpiredBatch: async ({ limit }) => {
+      const deleted = Math.min(limit, left);
+      left -= deleted;
+      return deleted;
+    },
+  });
+  return { table, left: () => left };
 }
 
 /** Wakes the registered process manager and runs the intent it emits, as the outbox would. */
@@ -211,7 +210,7 @@ describe("the TriggerSent retention process manager", () => {
   describe("given a table with more expired rows than the registered cap", () => {
     /** @scenario "The trigger-sent prune deletes in bounded batches up to a cap per run" */
     it("asks five thousand rows a statement and one million in all", async () => {
-      const table = new EndlessExpiredRows();
+      const { table, limits } = endlessExpiredRows();
 
       await pruneTriggerSent({ triggerSent: table, sleep: async () => {} })({
         scheduledFor: WAKE_AT,
@@ -219,22 +218,22 @@ describe("the TriggerSent retention process manager", () => {
 
       expect(TRIGGER_SENT_PRUNE_BATCH_SIZE).toBe(5_000);
       expect(TRIGGER_SENT_PRUNE_MAX_ROWS_PER_RUN).toBe(1_000_000);
-      expect(Math.max(...table.limits)).toBe(5_000);
-      expect(table.limits.reduce((sum, limit) => sum + limit, 0)).toBe(1_000_000);
+      expect(Math.max(...limits)).toBe(5_000);
+      expect(limits.reduce((sum, limit) => sum + limit, 0)).toBe(1_000_000);
     });
   });
 
   describe("given a backlog of 1,600,000 expired rows", () => {
     /** @scenario "A backlog of one and a half million expired rows drains within two daily runs" */
     it("drains it within two daily runs at the registered batch size and cap", async () => {
-      const table = new FiniteExpiredRows(1_600_000);
+      const { table, left } = finiteExpiredRows(1_600_000);
       const run = pruneTriggerSent({ triggerSent: table, sleep: async () => {} });
 
       await run({ scheduledFor: WAKE_AT });
-      expect(table.left).toBe(600_000);
+      expect(left()).toBe(600_000);
 
       await run({ scheduledFor: WAKE_AT + DAY_MS });
-      expect(table.left).toBe(0);
+      expect(left()).toBe(0);
     });
   });
 
@@ -242,7 +241,7 @@ describe("the TriggerSent retention process manager", () => {
     /** @scenario "The trigger-sent prune stops at its wall-clock budget" */
     it("stops issuing deletes once the ten minute budget is spent", async () => {
       let clock = 0;
-      const table = new EndlessExpiredRows(() => {
+      const { table, limits } = endlessExpiredRows(() => {
         clock += 4 * 60 * 1000;
       });
 
@@ -251,7 +250,7 @@ describe("the TriggerSent retention process manager", () => {
       });
 
       expect(TRIGGER_SENT_PRUNE_DEADLINE_MS).toBe(10 * 60 * 1000);
-      expect(table.limits).toHaveLength(3);
+      expect(limits).toHaveLength(3);
     });
   });
 
