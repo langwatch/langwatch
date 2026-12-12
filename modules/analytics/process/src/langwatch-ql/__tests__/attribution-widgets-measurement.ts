@@ -104,7 +104,7 @@ export async function readQueryLogRun({
 }): Promise<Run> {
   return vi.waitFor(
     async () => {
-      await harness.applyAsAdmin(["SYSTEM FLUSH LOGS"]);
+      await harness.applyAsAdmin(["SYSTEM FLUSH LOGS query_log"]);
       const [entry] = await selectRows<{
         type: string;
         memory_usage: string;

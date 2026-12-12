@@ -43,7 +43,7 @@ func Weigh(runs [][]Measurement, previous map[string]float64) map[string]float64
 
 // ParseWeights reads a weights file: `<package>  <seconds>` per line, `#`
 // comments and blank lines ignored. A line of any other shape is skipped; the
-// file is only a fallback here, and run-package-suites.ts is what refuses it.
+// file is only a fallback here, and cmd/packagesuites is what refuses it.
 func ParseWeights(source string) map[string]float64 {
 	weights := map[string]float64{}
 	for _, raw := range strings.Split(source, "\n") {
@@ -99,7 +99,7 @@ func wholeScripts(run []Measurement) []Measurement {
 }
 
 // ScriptWeights is the weight of each split script on its own, the median of its runs
-// with its parts summed, so run-package-suites.ts can weigh each part a share of it.
+// with its parts summed, so cmd/packagesuites can weigh each part a share of it.
 func ScriptWeights(runs [][]Measurement, split []Script) map[Script]float64 {
 	ran, replayed := byScript(runs)
 	weights := map[Script]float64{}
@@ -125,7 +125,7 @@ func median(values []float64) float64 {
 }
 
 // MinListedSeconds is the lightest package the file names. Below it a package
-// costs DEFAULT_WEIGHT_SECONDS in run-package-suites.ts, which is what the
+// costs DefaultWeightSeconds in cmd/packagesuites, which is what the
 // small contract packages measure, so listing them would only lengthen the file.
 const MinListedSeconds = 10
 
@@ -138,7 +138,7 @@ func joinIDs(runIDs []int64) string {
 }
 
 const fileHeader = `# How long each workspace package's suites take in the package-suites job, in
-# seconds, so ` + "`.github/scripts/run-package-suites.ts`" + ` can split them over the
+# seconds, so ` + "`cmd/packagesuites`" + ` can split them over the
 # shards by weight instead of by count. One package per line: ` + "`<package>  <seconds>`" + `;
 # a script .github/package-suites.split divides also gets ` + "`<package>  <script>  <seconds>`" + `.
 #

@@ -780,18 +780,15 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
       [asking, SEEDED_PROMPT_ID],
       [other, `${other.id}-prompt`],
     ] as const) {
-      for (const statement of postgresTenantSeedStatements({
-        tenantId: tenant.id,
-        traceIds: annotatedTraceIds(tenant.id),
-        thumbsUp: ANNOTATION_THUMBS,
-        scores: EXPERIMENT_RUN_SCORES,
-        promptId,
-      })) {
-        const result = await postgres.asAdmin(statement);
-        if (result.exitCode !== 0) {
-          throw new Error(result.stderr);
-        }
-      }
+      await postgres.applyAsAdmin(
+        postgresTenantSeedStatements({
+          tenantId: tenant.id,
+          traceIds: annotatedTraceIds(tenant.id),
+          thumbsUp: ANNOTATION_THUMBS,
+          scores: EXPERIMENT_RUN_SCORES,
+          promptId,
+        }),
+      );
     }
 
     service = shippedService();

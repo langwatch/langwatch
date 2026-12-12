@@ -6,7 +6,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import IORedis, { type Redis } from "ioredis";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, type TestContext } from "vitest";
 
 import type { GroupQueueContext, GroupQueueContextMetadata } from "../contracts.ts";
 import { GroupQueueError, NonRetryableGroupQueueError } from "../errors.ts";
@@ -34,13 +34,9 @@ async function refusalOf(run: Promise<unknown>): Promise<unknown> {
   );
 }
 
-describe("GroupQueueProcessor - a listed run's record", () => {
+// Every test runs on a queue of its own, so the tests run at once.
+describe.concurrent("GroupQueueProcessor - a listed run's record", () => {
   let redis: Redis;
-  let queues: GroupQueueProcessor<TestPayload>[];
-  let queueName: string;
-  let context: TestQueueContext;
-  let processed: string[];
-  let processedCount: number;
 
   beforeAll(() => {
     redis = new IORedis(process.env.REDIS_URL ?? "redis://localhost:6379", {
@@ -48,54 +44,58 @@ describe("GroupQueueProcessor - a listed run's record", () => {
     });
   });
 
-  beforeEach(() => {
-    queues = [];
-    processed = [];
-    processedCount = 0;
-    queueName = `{test/gqlistmem/${crypto.randomUUID().slice(0, 8)}}`;
-    context = new TestQueueContext();
-  });
-
-  afterEach(async () => {
-    await Promise.all(queues.map((queue) => queue.close().catch(() => {})));
-    // Scoped to this suite's own namespace, never flushdb().
-    const keys = await redis.keys("{test/gqlistmem/*");
-    for (let start = 0; start < keys.length; start += 1_000) {
-      await redis.del(...keys.slice(start, start + 1_000));
-    }
-  });
-
   afterAll(async () => {
     await redis.quit();
   });
 
-  function createQueue({ listed }: { listed: boolean }): GroupQueueProcessor<TestPayload> {
-    const queue: GroupQueueProcessor<TestPayload> = new GroupQueueProcessor<TestPayload>(
-      {
-        name: queueName,
-        process: async (payload) => {
-          if (payload.fails) throw new NonRetryableGroupQueueError(`${payload.id} refused`);
-          if (payload.takesMs) await new Promise((resolve) => setTimeout(resolve, payload.takesMs));
-          processedCount++;
-          if (processedCount <= 100) processed.push(payload.id);
-        },
-        groupKey: (payload) => payload.groupId,
-        identify: (payload) => payload.id,
-        score: () => Date.now(),
-        options: { globalConcurrency: 200 },
-      },
-      redis,
-      { consumerEnabled: listed, context, ...(listed ? { dispatchListed: true } : {}) },
-    );
-    queues.push(queue);
-    return queue;
-  }
+  /** One test's queue, its consumers and what they processed, removed when the test ends. */
+  function world({ onTestFinished }: Pick<TestContext, "onTestFinished">) {
+    const queues: GroupQueueProcessor<TestPayload>[] = [];
+    const processed: string[] = [];
+    const counted = { processed: 0 };
+    const queueName = `{test/gqlistmem/${crypto.randomUUID().slice(0, 8)}}`;
+    const context = new TestQueueContext();
 
-  async function startQueues(): Promise<GroupQueueProcessor<TestPayload>> {
-    const sender = createQueue({ listed: false });
-    await sender.waitUntilReady();
-    await createQueue({ listed: true }).waitUntilReady();
-    return sender;
+    onTestFinished(async () => {
+      await Promise.all(queues.map((queue) => queue.close().catch(() => {})));
+      // Scoped to this test's own queue, never flushdb().
+      const keys = await redis.keys(`${queueName}*`);
+      for (let start = 0; start < keys.length; start += 1_000) {
+        await redis.del(...keys.slice(start, start + 1_000));
+      }
+    });
+
+    function createQueue({ listed }: { listed: boolean }): GroupQueueProcessor<TestPayload> {
+      const queue: GroupQueueProcessor<TestPayload> = new GroupQueueProcessor<TestPayload>(
+        {
+          name: queueName,
+          process: async (payload) => {
+            if (payload.fails) throw new NonRetryableGroupQueueError(`${payload.id} refused`);
+            if (payload.takesMs)
+              await new Promise((resolve) => setTimeout(resolve, payload.takesMs));
+            counted.processed++;
+            if (counted.processed <= 100) processed.push(payload.id);
+          },
+          groupKey: (payload) => payload.groupId,
+          identify: (payload) => payload.id,
+          score: () => Date.now(),
+          options: { globalConcurrency: 200 },
+        },
+        redis,
+        { consumerEnabled: listed, context, ...(listed ? { dispatchListed: true } : {}) },
+      );
+      queues.push(queue);
+      return queue;
+    }
+
+    async function startQueues(): Promise<GroupQueueProcessor<TestPayload>> {
+      const sender = createQueue({ listed: false });
+      await sender.waitUntilReady();
+      await createQueue({ listed: true }).waitUntilReady();
+      return sender;
+    }
+
+    return { processed, counted, queueName, startQueues };
   }
 
   /** How many groups each of the run's per-group keys holds right now. */
@@ -125,7 +125,13 @@ describe("GroupQueueProcessor - a listed run's record", () => {
     return [inSet === 1, inBaseline === 1, score !== null];
   }
 
-  async function remainingKeys(listKey: string): Promise<number> {
+  async function remainingKeys({
+    listKey,
+    queueName,
+  }: {
+    listKey: string;
+    queueName: string;
+  }): Promise<number> {
     const suffixes = ["", ":baseline", ":candidates", ":registrations", ":live"];
     const counts = await Promise.all(suffixes.map((suffix) => redis.exists(`${listKey}${suffix}`)));
     const open = await redis.zscore(`${queueName}:gq:listed`, listKey);
@@ -134,7 +140,10 @@ describe("GroupQueueProcessor - a listed run's record", () => {
 
   describe("given a run over 100,000 groups that each finish", () => {
     /** @scenario "A listed run over a hundred thousand groups keeps only its outstanding groups" */
-    it("never holds more groups than its outstanding jobs, settles, and leaves no key behind", async () => {
+    it("never holds more groups than its outstanding jobs, settles, and leaves no key behind", async ({
+      onTestFinished,
+    }) => {
+      const { counted, queueName, startQueues } = world({ onTestFinished });
       const sender = await startQueues();
       const name = "upgrade-step:memory:run-1";
       const listKey = `${queueName}:gq:listed:${name}`;
@@ -165,14 +174,17 @@ describe("GroupQueueProcessor - a listed run's record", () => {
 
       expect(peak).toBeGreaterThan(0);
       expect(peak).toBeLessThanOrEqual(maxOutstanding);
-      expect(processedCount).toBe(groups);
-      expect(await remainingKeys(listKey)).toBe(0);
+      expect(counted.processed).toBe(groups);
+      expect(await remainingKeys({ listKey, queueName })).toBe(0);
     }, 600_000);
   });
 
   describe("given a run whose group finished and was forgotten", () => {
     /** @scenario "A group that gets new work after it finished is waited on again" */
-    it("records the group again when it gets new work and returns only once that work ran", async () => {
+    it("records the group again when it gets new work and returns only once that work ran", async ({
+      onTestFinished,
+    }) => {
+      const { processed, queueName, startQueues } = world({ onTestFinished });
       const sender = await startQueues();
       const name = "upgrade-step:memory:again";
       const listKey = `${queueName}:gq:listed:${name}`;
@@ -195,11 +207,12 @@ describe("GroupQueueProcessor - a listed run's record", () => {
       expect(forgotten).toEqual([false, false, false]);
       expect(recordedAgain).toEqual([true, true, true]);
       expect(processed).toEqual(["first", "second"]);
-      expect(await remainingKeys(listKey)).toBe(0);
+      expect(await remainingKeys({ listKey, queueName })).toBe(0);
     }, 30_000);
 
     /** @scenario "A forgotten group that fails on new work still fails the run" */
-    it("refuses the run naming the group when its new work fails", async () => {
+    it("refuses the run naming the group when its new work fails", async ({ onTestFinished }) => {
+      const { processed, queueName, startQueues } = world({ onTestFinished });
       const sender = await startQueues();
       const name = "upgrade-step:memory:fails";
       const listKey = `${queueName}:gq:listed:${name}`;
@@ -222,7 +235,7 @@ describe("GroupQueueProcessor - a listed run's record", () => {
       expect(refusal).toMatchObject({ operation: "runListedWork" });
       expect(String((refusal as Error).message)).toContain(groupId);
       expect(processed).toEqual(["fine"]);
-      expect(await remainingKeys(listKey)).toBe(0);
+      expect(await remainingKeys({ listKey, queueName })).toBe(0);
     }, 30_000);
   });
 });

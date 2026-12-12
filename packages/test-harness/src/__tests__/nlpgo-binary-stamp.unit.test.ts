@@ -1,10 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  buildOnce,
   cachedBinaryIsUsable,
   digestGoSources,
   readStamp,
@@ -231,5 +233,225 @@ describe("nlpgo test binary stamp", () => {
         digestGoSources({ watchDirs, watchFiles, root }),
       );
     });
+  });
+});
+
+describe("building the nlpgo test binary once", () => {
+  let dir: string;
+  let lockPath: string;
+  let builtMarker: string;
+  let builds: number;
+
+  const isBuilt = () => existsSync(builtMarker);
+  const build = () => {
+    builds += 1;
+    writeFileSync(builtMarker, "binary");
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "nlpgo-build-once-"));
+    lockPath = path.join(dir, "nlpgo-test.lock");
+    builtMarker = path.join(dir, "nlpgo-test");
+    builds = 0;
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe("given another process is compiling the binary", () => {
+    /** @scenario "A test waits for a compile already running and reuses its binary" */
+    it("waits for that compile and does not compile again", async () => {
+      // A real second process holds the lock, as a sibling vitest worker would.
+      const holder = spawn(
+        process.execPath,
+        [
+          "-e",
+          [
+            "const fs = require('node:fs');",
+            "const [lock, built] = process.argv.slice(1);",
+            "fs.mkdirSync(lock);",
+            "fs.writeFileSync(lock + '/pid', String(process.pid));",
+            "setTimeout(() => { fs.writeFileSync(built, 'binary'); fs.rmSync(lock, { recursive: true }); }, 1500);",
+          ].join(""),
+          lockPath,
+          builtMarker,
+        ],
+        { stdio: "ignore" },
+      );
+      const exited = new Promise((resolve) => holder.once("exit", resolve));
+      while (!existsSync(path.join(lockPath, "pid"))) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+
+      buildOnce({ lockPath, isBuilt, build, timeoutMs: 30_000, pollMs: 50 });
+      await exited;
+
+      expect(builds).toBe(0);
+      expect(isBuilt()).toBe(true);
+    });
+  });
+
+  describe("given a lock left by a process that died mid-compile", () => {
+    /** @scenario "A compile left behind by a test that died does not block the next one" */
+    it("takes the lock over and compiles", async () => {
+      const dead = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+      await new Promise((resolve) => dead.once("exit", resolve));
+      mkdirSync(lockPath);
+      writeFileSync(path.join(lockPath, "pid"), String(dead.pid));
+
+      buildOnce({ lockPath, isBuilt, build, timeoutMs: 5_000, pollMs: 50 });
+
+      expect(builds).toBe(1);
+      expect(existsSync(lockPath)).toBe(false);
+    });
+  });
+
+  describe("given nothing is compiling and no binary exists", () => {
+    /** @scenario "A change to anything the service is built from rebuilds it" */
+    it("compiles once and reuses the result on the next ask", () => {
+      buildOnce({ lockPath, isBuilt, build, timeoutMs: 5_000 });
+      buildOnce({ lockPath, isBuilt, build, timeoutMs: 5_000 });
+
+      expect(builds).toBe(1);
+      expect(existsSync(lockPath)).toBe(false);
+    });
+  });
+});
+
+describe("the build lock nlpgo tests share", () => {
+  let dir: string;
+  let lockPath: string;
+  let builtMarker: string;
+  let builds: number;
+
+  const isBuilt = () => existsSync(builtMarker);
+  const build = () => {
+    builds += 1;
+    writeFileSync(builtMarker, "binary");
+  };
+  const holdLock = (owner: string) => {
+    mkdirSync(lockPath);
+    writeFileSync(path.join(lockPath, "pid"), owner);
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "nlpgo-build-lock-"));
+    lockPath = path.join(dir, "nlpgo-test.lock");
+    builtMarker = path.join(dir, "nlpgo-test");
+    builds = 0;
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe.each([
+    ["empty", ""],
+    ["unparsable", "not-a-pid"],
+  ])("given a fresh lock whose owner record is %s", (_label, owner) => {
+    /** @scenario "A lock whose owner is not on record yet is left alone while fresh" */
+    it("waits instead of taking it over", () => {
+      holdLock(owner);
+
+      expect(() =>
+        buildOnce({ lockPath, isBuilt, build, timeoutMs: 200, pollMs: 20, graceMs: 60_000 }),
+      ).toThrow(expect.objectContaining({ code: "build_lock_timeout" }));
+      expect(builds).toBe(0);
+      expect(existsSync(lockPath)).toBe(true);
+    });
+
+    /** @scenario "A compile left behind by a test that died does not block the next one" */
+    it("takes it over once it is older than the grace", () => {
+      holdLock(owner);
+      const past = new Date(Date.now() - 120_000);
+      utimesSync(lockPath, past, past);
+
+      buildOnce({ lockPath, isBuilt, build, timeoutMs: 5_000, pollMs: 20, graceMs: 60_000 });
+
+      expect(builds).toBe(1);
+    });
+  });
+
+  describe("given an old lock whose owner record exists but cannot be read", () => {
+    /** @scenario "A lock whose owner record cannot be read is never taken over" */
+    it("waits instead of taking it over", () => {
+      mkdirSync(path.join(lockPath, "pid"), { recursive: true });
+      const past = new Date(Date.now() - 120_000);
+      utimesSync(lockPath, past, past);
+
+      expect(() =>
+        buildOnce({ lockPath, isBuilt, build, timeoutMs: 200, pollMs: 20, graceMs: 60_000 }),
+      ).toThrow(expect.objectContaining({ code: "build_lock_timeout" }));
+      expect(builds).toBe(0);
+      expect(existsSync(lockPath)).toBe(true);
+    });
+  });
+
+  describe("given an abandoned lock another waiter is already reclaiming", () => {
+    /** @scenario "Only one test takes over an abandoned lock" */
+    it("leaves the reclaim to that waiter and does not remove the lock itself", async () => {
+      const dead = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+      await new Promise((resolve) => dead.once("exit", resolve));
+      holdLock(String(dead.pid));
+      mkdirSync(`${lockPath}.reap`);
+
+      expect(() =>
+        buildOnce({ lockPath, isBuilt, build, timeoutMs: 200, pollMs: 20, graceMs: 60_000 }),
+      ).toThrow(expect.objectContaining({ code: "build_lock_timeout" }));
+      expect(builds).toBe(0);
+      expect(existsSync(lockPath)).toBe(true);
+    });
+  });
+
+  describe("given the lock was taken over while this process compiled", () => {
+    /** @scenario "A test releases only the lock it holds" */
+    it("leaves the new owner's lock in place", () => {
+      buildOnce({
+        lockPath,
+        isBuilt,
+        timeoutMs: 5_000,
+        build: () => {
+          rmSync(lockPath, { recursive: true, force: true });
+          holdLock(`${process.pid}:someone-else`);
+          build();
+        },
+      });
+
+      expect(builds).toBe(1);
+      expect(existsSync(path.join(lockPath, "pid"))).toBe(true);
+    });
+  });
+});
+
+describe("the digest of what the binary embeds", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), "nlpgo-embed-"));
+    mkdirSync(path.join(root, "services", "nlpgo", "codeblock"), { recursive: true });
+    writeFileSync(
+      path.join(root, "services", "nlpgo", "codeblock", "block.go"),
+      "package codeblock\n",
+    );
+    writeFileSync(path.join(root, "services", "nlpgo", "codeblock", "runner.py"), "print(1)\n");
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** @scenario "A change to anything the service is built from rebuilds it" */
+  it("changes when an embedded file changes", () => {
+    const digest = () =>
+      digestGoSources({
+        watchDirs: [path.join(root, "services", "nlpgo")],
+        embedDirs: [path.join(root, "services", "nlpgo", "codeblock")],
+        root,
+      });
+    const before = digest();
+    writeFileSync(path.join(root, "services", "nlpgo", "codeblock", "runner.py"), "print(2)\n");
+
+    expect(digest()).not.toBe(before);
   });
 });

@@ -9,11 +9,7 @@
  * Spec: specs/governance/governance-cost-screen.feature
  */
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
-import {
-  migrateTestClickHouseOnce,
-  startTestClickHouseEndpoints,
-} from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 import { Temporal } from "@langwatch/time";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -94,31 +90,10 @@ describe.skipIf(!enabled)("the seat read against a real ClickHouse", () => {
   const tenants = { pool: `gov-pool-${run}`, twice: `gov-twice-${run}` };
 
   beforeAll(async () => {
-    const [endpoint] = await startTestClickHouseEndpoints({
+    const endpoint = await startMigratedTestClickHouse({
       suite: "governance-seat-reports",
-      names: ["seats"],
+      name: "seats",
       environment: process.env,
-    });
-    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned for the seat suite");
-
-    await migrateTestClickHouseOnce({
-      url: endpoint.url,
-      migrate: async () => {
-        // CLICKHOUSE_CLUSTER switches every engine to a Replicated form no test server can run.
-        const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-        delete process.env.CLICKHOUSE_CLUSTER;
-        try {
-          await ClickHouseMigrateTask.createFromConfig({
-            config: {
-              buildTime: false,
-              sharedUrl: endpoint.url,
-              privateEndpoints: [],
-            },
-          }).execute();
-        } finally {
-          if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-        }
-      },
     });
 
     client = createClient({

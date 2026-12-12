@@ -17,6 +17,7 @@ import {
   type TasksConfig,
 } from "./config.ts";
 import { openTasksDatabase } from "./database.ts";
+import type { DeclaredCodeSteps } from "./upgrade.ts";
 
 type TaskRun = (input: TaskInput) => Promise<void>;
 
@@ -39,6 +40,13 @@ const tasks = new Map<string, () => Promise<TaskRun>>([
   ["upgrade-ledger-seed", async () => (await import("./upgrade-ledger-seed.ts")).upgradeLedgerSeed],
   ["upgrade", async () => (await import("./upgrade.ts")).upgrade],
 ]);
+
+/**
+ * The module tree loads only for `upgrade status|plan`; the run and lwql-provision
+ * never boot it.
+ */
+const installedCodeSteps: DeclaredCodeSteps = async (use) =>
+  (await import("./module-task.ts")).installedCodeSteps(use);
 
 /** Tasks that take no upgrade lease here: their own leases, or no database at all. */
 const LOCK_FREE_TASKS = new Set([
@@ -63,7 +71,11 @@ function refuseUnrunnable(argv: readonly string[]): void {
 export async function runTasks(argv: readonly string[], input: TaskInput): Promise<void> {
   if (argv[0] === "upgrade" && argv.length > 1) {
     const { runUpgradeCommand } = await import("./upgrade.ts");
-    const exitCode = await runUpgradeCommand({ args: argv.slice(1), input });
+    const exitCode = await runUpgradeCommand({
+      args: argv.slice(1),
+      input,
+      codeSteps: installedCodeSteps,
+    });
     if (exitCode !== 0) process.exitCode = exitCode;
     return;
   }

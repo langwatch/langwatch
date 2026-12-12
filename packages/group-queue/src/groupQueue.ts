@@ -712,6 +712,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         listedGroupsKeys: this.dispatchListed
           ? () => this.scripts.findOpenGroupLists(nowEpochMs())
           : undefined,
+        listedSignalKey: this.dispatchListed ? this.scripts.getListedSignalKey() : undefined,
         groupBatch: () => this.groupBatching(),
         claimGuardWorkerId: () => this.claimGuardWorkerId(),
         workerId: this.workerId,

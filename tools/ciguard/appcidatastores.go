@@ -33,7 +33,7 @@ var detachedContainer = regexp.MustCompile(`\bdocker\s+run\b[^\n]*?\s(?:-d|--det
 
 // readsDatastores matches a step that migrates or runs suites against the job's datastores.
 var readsDatastores = regexp.MustCompile(
-	`\bpnpm\b[^\n]*\b(task\s+upgrade|start:prepare:db|test(:[\w-]+)?)\b|run-package-suites`)
+	`\bpnpm\b[^\n]*\b(task\s+upgrade|start:prepare:db|test(:[\w-]+)?)\b|cmd/packagesuites`)
 
 // AppCIDatastores reports a `services:` block in the app CI workflows (the runner pulls and
 // health-waits its containers before the first step, and stops them after the last with no

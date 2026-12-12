@@ -464,10 +464,6 @@ jobs:
         if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' }}
         run: bash .github/scripts/__tests__/notify-slack-release.test.sh
 
-      - name: Test run-package-suites.ts
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' }}
-        run: node --test --experimental-strip-types .github/scripts/run-package-suites.test.ts
-
       - name: Test check-test-reads.ts
         if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' }}
         run: node --test --experimental-strip-types .github/scripts/check-test-reads.test.ts
@@ -1174,7 +1170,7 @@ jobs:
       actions: write
       id-token: write # assume the Nx cache role (nx-remote-cache action)
     # Bounded within a leg: PACKAGE_SUITES_CONCURRENCY suites at once, a heavy
-    # suite alone, integration and browser suites one at a time (run-package-suites.ts).
+    # suite alone, integration and browser suites one at a time (cmd/packagesuites).
     # Parallel across legs: over two hundred package suites run one after
     # another take well past two hours, so the list is split by measured weight
     # (PACKAGE_SUITES_SHARD, .github/package-suites.weights) over separate runners.
@@ -1281,6 +1277,19 @@ jobs:
       - name: Wait for Postgres and Redis
         timeout-minutes: 5
         run: go run ./cmd/waitcontainers -start-log "$RUNNER_TEMP/datastores.log" -timeout 240s postgres redis
+
+      # The suites that boot the real nlpgo service compile `./cmd/service` into
+      # .vitest-tmp/ first, a cold Go build of two to three minutes per shard. The
+      # binary carries a stamp of the sources it was built from and is reused when
+      # they match (specs/ci/nlpgo-test-binary-reuse.feature), so it only has to
+      # survive between runs. The key hashes a superset of what the stamp digests
+      # (packages/test-harness/src/nlpgo-subprocess.ts): an equal key always means
+      # a usable binary, and a change to any of them builds and saves a new one.
+      - name: Cache the compiled nlpgo test binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vitest-tmp
+          key: ${{ runner.os }}-${{ runner.arch }}-nlpgo-testbin-${{ hashFiles('services/nlpgo/**', 'services/aigateway/**', 'services/langyagent/**', 'cmd/service/**', 'pkg/**', 'sdks/go/**', 'services/go.mod', 'services/go.sum', 'cmd/go.mod', 'cmd/go.sum', 'go.work', 'go.work.sum') }}
 
       # BUILD_TIME is set job-wide and the ClickHouse migrator returns early
       # under it, so the whole upgrade runs here with it unset, once.
@@ -1397,7 +1406,7 @@ jobs:
           TEST_READS_OUT: ${{ runner.temp }}/test-reads
         run: |
           export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require $GITHUB_WORKSPACE/dev/nx/test-reads-hook.cjs"
-          node --experimental-strip-types .github/scripts/run-package-suites.ts
+          go run ./cmd/packagesuites
 
       # The suites that walk the whole tree, uncached and on every change (ADR-150).
       - name: Run the repo-scanning suites
