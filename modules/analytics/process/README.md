@@ -394,7 +394,7 @@ Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:179`, router `src
 interface Input {
   projectId: string;
 }
-// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:547
+// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:551
 interface Output {
   available: boolean;
   reason?: "disabled" | "unprovisioned";
