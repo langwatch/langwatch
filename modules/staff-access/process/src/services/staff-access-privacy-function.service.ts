@@ -89,6 +89,7 @@ export class StaffAccessPrivacyFunctionService {
       organizationId,
       projectId: input.projectId,
       scopeType: input.scopeType,
+      personalOnly: input.personalOnly ?? false,
       fields: input.fields,
       skipCategories: input.skipCategories,
     });

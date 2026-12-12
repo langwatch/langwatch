@@ -176,7 +176,13 @@ describe.skipIf(!databaseUrl)("given a Strict rule with model fields stored in P
         personalOnly: false,
         config: { categories: { input: { disposition: "drop" } } },
       });
-      const write = { organizationId, projectId, fields: ["user_name"], skipCategories: [] };
+      const write = {
+        organizationId,
+        projectId,
+        personalOnly: false,
+        fields: ["user_name"],
+        skipCategories: [],
+      };
 
       const answer = await service.setPiiModelScope({ ...write, scopeType: "ORGANIZATION" });
       await expect(

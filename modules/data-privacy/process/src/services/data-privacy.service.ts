@@ -199,8 +199,8 @@ export class DataPrivacyService {
     const facts = await this.projectFactsIn(input);
     await this.repository.mergeConfigForScope({
       organizationId: facts.organizationId,
-      scope: piiModelScopeTargetOf({ facts, scopeType: input.scopeType }),
-      personalOnly: false,
+      scope: piiModelScopeTargetOf({ facts, ...input }),
+      personalOnly: input.personalOnly,
       merge: (config) => this.validated(withPiiModelScope({ ...input, config })),
     });
     this.cache.clear();

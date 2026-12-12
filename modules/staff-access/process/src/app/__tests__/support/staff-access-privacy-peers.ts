@@ -43,6 +43,7 @@ export function privacyPeer({
         fields: [],
         skipCategories: [],
         setAt: "ORGANIZATION" as const,
+        personalOnly: false,
       }
     );
   };
@@ -55,12 +56,15 @@ export function privacyPeer({
       state.writes.push({ ...input, auditRowsBefore: audit.length });
       const current = scopeOf(input);
       if (input.scopeType !== "ORGANIZATION") {
-        throw new PiiModelScopeNeedsStrictError({ scopeType: input.scopeType });
+        throw new PiiModelScopeNeedsStrictError({
+          scopeType: input.scopeType,
+          personalOnly: input.personalOnly,
+        });
       }
       const written = {
         ...current,
-        fields: [...new Set(input.fields)],
-        skipCategories: [...new Set(input.skipCategories)],
+        fields: [...input.fields],
+        skipCategories: [...input.skipCategories],
       };
       state.scopes.set(input.projectId, written);
       return written;

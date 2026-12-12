@@ -130,6 +130,8 @@ const piiModelScopeRow = z
     skipCategories: z.array(contentCategorySchema),
     /** The tier whose rule sets the level; null when the platform default applies. */
     setAt: scopeTierSchema.nullable(),
+    /** Whether that rule is the tier's personal-projects-only rule. */
+    personalOnly: z.boolean(),
   })
   .strict();
 
@@ -151,13 +153,16 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
     answers:
       "Cuts what a project's Strict pass sends to the PII redaction model: writes the JSON keys " +
       "whose values alone reach it, and the content categories it never reads, on the project's " +
-      "own rule, its team's or its organization's. The rule must already be at the Strict or " +
+      "own rule, its team's or its organization's (pass personalOnly when the read named a " +
+      "personal-only rule). The rule must already be at the Strict or " +
       "Custom level; its other settings are kept. Empty lists send every text whole again.",
     input: z
       .object({
         projectId: projectIdInput,
         /** The rule written, relative to the project. */
         scopeType: z.enum(["PROJECT", "TEAM", "ORGANIZATION"]),
+        /** The tier's personal-projects-only rule, when the read named it; false by default. */
+        personalOnly: z.boolean().optional(),
         fields: z.array(z.string().trim().min(1).max(128)).max(100),
         skipCategories: z.array(contentCategorySchema).max(4),
       })

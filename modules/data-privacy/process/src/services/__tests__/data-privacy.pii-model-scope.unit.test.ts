@@ -11,8 +11,10 @@ import { describe, expect, it } from "vitest";
 import {
   createDataPrivacyTestScopes,
   dataPrivacyTestGraph,
+  dataPrivacyTestPlacement,
 } from "../../app/__tests__/data-privacy.fixture.ts";
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
+import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyPolicyRepository } from "../../repositories/memory/memory.data-privacy.repository.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { DataPrivacyService } from "../data-privacy.service.ts";
@@ -20,23 +22,32 @@ import { DataPrivacyService } from "../data-privacy.service.ts";
 const { organizationId, projectId, teamId } = dataPrivacyTestGraph;
 const ORGANIZATION: DataPrivacyScope = { scopeType: "ORGANIZATION", scopeId: organizationId };
 const PROJECT: DataPrivacyScope = { scopeType: "PROJECT", scopeId: projectId };
+const TEAM: DataPrivacyScope = { scopeType: "TEAM", scopeId: teamId };
 
-async function withRules(rules: readonly { scope: DataPrivacyScope; config: DataPrivacyConfig }[]) {
+type StoredRule = { scope: DataPrivacyScope; config: DataPrivacyConfig; personalOnly?: boolean };
+
+async function withRules(rules: readonly StoredRule[], { personal = false } = {}) {
   const repository = MemoryDataPrivacyPolicyRepository.create();
   const service = DataPrivacyService.create({
     repository,
-    scopes: DataPrivacyProjectScopeService.create({ repository: createDataPrivacyTestScopes() }),
+    scopes: DataPrivacyProjectScopeService.create({
+      repository: personal
+        ? MemoryDataPrivacyProjectScopeRepository.create({
+            projects: [dataPrivacyTestPlacement({ isPersonal: true })],
+          })
+        : createDataPrivacyTestScopes(),
+    }),
     lineage: createApiFixture<AuthzApi>({
       checkScopeLineage: async () => ({ kind: "consistent" }),
     }),
     departments: MemoryDataPrivacyDirectoryRepository.create({ scopeOrganizationId: null }),
     apiKeys: createApiFixture<ApiKeyApi>({}),
   });
-  for (const { scope, config } of rules) {
+  for (const { scope, config, personalOnly = false } of rules) {
     await service.setForScope({
       organizationId,
       scope,
-      personalOnly: false,
+      personalOnly,
       config,
       mayNameNewKeys: false,
     });
@@ -45,9 +56,12 @@ async function withRules(rules: readonly { scope: DataPrivacyScope; config: Data
   /** Stores a rule without the service, so its policy cache is not cleared. */
   const storeQuietly = (scope: DataPrivacyScope, config: DataPrivacyConfig) =>
     repository.upsertForScope({ organizationId, scope, personalOnly: false, config });
-  const configAt = async (scope: DataPrivacyScope) =>
+  const configAt = async (scope: DataPrivacyScope, personalOnly = false) =>
     (await stored()).find(
-      (rule) => rule.scopeType === scope.scopeType && rule.scopeId === scope.scopeId,
+      (rule) =>
+        rule.scopeType === scope.scopeType &&
+        rule.scopeId === scope.scopeId &&
+        rule.personalOnly === personalOnly,
     )?.config;
   return { service, stored, configAt, storeQuietly };
 }
@@ -70,6 +84,7 @@ describe("DataPrivacyService model scope for staff", () => {
         organizationId,
         projectId,
         scopeType: "ORGANIZATION",
+        personalOnly: false,
         fields: ["user_name", " user_name ", "counterparty"],
         skipCategories: ["system", "system"],
       });
@@ -88,6 +103,7 @@ describe("DataPrivacyService model scope for staff", () => {
         fields: ["user_name", "counterparty"],
         skipCategories: ["system"],
         setAt: "ORGANIZATION",
+        personalOnly: false,
       });
     });
 
@@ -104,6 +120,7 @@ describe("DataPrivacyService model scope for staff", () => {
             organizationId,
             projectId,
             scopeType: "ORGANIZATION",
+            personalOnly: false,
             fields: names,
             skipCategories: [],
           }),
@@ -116,6 +133,7 @@ describe("DataPrivacyService model scope for staff", () => {
         organizationId,
         projectId,
         scopeType: "ORGANIZATION",
+        personalOnly: false,
         fields: [...fifty, ...fifty],
         skipCategories: [],
       });
@@ -140,7 +158,114 @@ describe("DataPrivacyService model scope for staff", () => {
         fields: ["user_name"],
         skipCategories: [],
         setAt: "PROJECT",
+        personalOnly: false,
       });
+    });
+  });
+
+  describe("given a Strict team rule", () => {
+    /** @scenario "Staff set the model scope on the project's team rule" */
+    it("writes the team rule, keeps its other keys, and answers setAt TEAM", async () => {
+      const { service, configAt } = await withRules([
+        { scope: ORGANIZATION, config: { pii: { level: "essential" } } },
+        {
+          scope: TEAM,
+          config: {
+            categories: { output: { disposition: "drop" } },
+            pii: { level: "custom", entities: ["PERSON"] },
+          },
+        },
+      ]);
+
+      const answer = await service.setPiiModelScope({
+        organizationId,
+        projectId,
+        scopeType: "TEAM",
+        personalOnly: false,
+        fields: ["user_name"],
+        skipCategories: ["tools"],
+      });
+
+      expect(await configAt(TEAM)).toEqual({
+        categories: { output: { disposition: "drop" } },
+        pii: {
+          level: "custom",
+          entities: ["PERSON"],
+          fields: ["user_name"],
+          skipCategories: ["tools"],
+        },
+      });
+      expect(await configAt(ORGANIZATION)).toEqual({ pii: { level: "essential" } });
+      expect(answer).toEqual({
+        projectId,
+        level: "custom",
+        fields: ["user_name"],
+        skipCategories: ["tools"],
+        setAt: "TEAM",
+        personalOnly: false,
+      });
+    });
+  });
+
+  describe("given a personal project held at Strict by a personal-only organization rule", () => {
+    const rules: StoredRule[] = [
+      { scope: ORGANIZATION, config: { pii: { level: "essential" } } },
+      { scope: ORGANIZATION, personalOnly: true, config: { pii: { level: "strict" } } },
+    ];
+
+    /** @scenario "Staff set the model scope on the personal-only rule the read names" */
+    it("reads the personal-only rule and writes exactly that rule", async () => {
+      const { service, configAt } = await withRules(rules, { personal: true });
+
+      await expect(service.getPiiModelScope({ organizationId, projectId })).resolves.toMatchObject({
+        level: "strict",
+        setAt: "ORGANIZATION",
+        personalOnly: true,
+      });
+      const answer = await service.setPiiModelScope({
+        organizationId,
+        projectId,
+        scopeType: "ORGANIZATION",
+        personalOnly: true,
+        fields: ["user_name"],
+        skipCategories: [],
+      });
+
+      expect(await configAt(ORGANIZATION, true)).toEqual({
+        pii: { level: "strict", fields: ["user_name"] },
+      });
+      expect(await configAt(ORGANIZATION)).toEqual({ pii: { level: "essential" } });
+      expect(answer).toMatchObject({ fields: ["user_name"], personalOnly: true });
+    });
+
+    /** @scenario "Staff cannot write a rule the project's policy does not read" */
+    it("refuses the shared rule for the personal project and the personal-only rule for a shared one", async () => {
+      const personal = await withRules(rules, { personal: true });
+      const shared = await withRules(rules);
+      const write = { organizationId, projectId, scopeType: "ORGANIZATION" as const };
+
+      await expect(
+        codeOf(
+          personal.service.setPiiModelScope({
+            ...write,
+            personalOnly: false,
+            fields: ["user_name"],
+            skipCategories: [],
+          }),
+        ),
+      ).resolves.toBe("data_privacy_pii_model_scope_needs_strict");
+      await expect(
+        codeOf(
+          shared.service.setPiiModelScope({
+            ...write,
+            personalOnly: true,
+            fields: ["user_name"],
+            skipCategories: [],
+          }),
+        ),
+      ).resolves.toBe("data_privacy_pii_model_scope_needs_strict");
+      expect(await personal.configAt(ORGANIZATION, true)).toEqual({ pii: { level: "strict" } });
+      expect(await shared.configAt(ORGANIZATION, true)).toEqual({ pii: { level: "strict" } });
     });
   });
 
@@ -158,6 +283,7 @@ describe("DataPrivacyService model scope for staff", () => {
         organizationId,
         projectId,
         scopeType: "PROJECT",
+        personalOnly: false,
         fields: [],
         skipCategories: [],
       });
@@ -182,6 +308,7 @@ describe("DataPrivacyService model scope for staff", () => {
               organizationId,
               projectId,
               scopeType,
+              personalOnly: false,
               fields: ["user_name"],
               skipCategories: [],
             }),
@@ -208,6 +335,7 @@ describe("DataPrivacyService model scope for staff", () => {
           service.setPiiModelScope({
             ...other,
             scopeType: "ORGANIZATION",
+            personalOnly: false,
             fields: ["user_name"],
             skipCategories: [],
           }),

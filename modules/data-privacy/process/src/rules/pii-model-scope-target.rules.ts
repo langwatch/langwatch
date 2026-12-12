@@ -15,17 +15,25 @@ import {
   type PiiModelScopeTarget,
 } from "@langwatch/data-privacy-contract";
 
-/** The rule a target names for this project. */
+/**
+ * The rule a target names in this project's own chain, the one its policy reads; a personal-only
+ * rule names none for a project that is not personal.
+ * @throws {PiiModelScopeNeedsStrictError} when the project's policy never reads that rule
+ */
 export function piiModelScopeTargetOf({
   facts,
   scopeType,
+  personalOnly,
 }: {
   facts: DataPrivacyScopeFacts;
   scopeType: PiiModelScopeTarget;
+  personalOnly: boolean;
 }): DataPrivacyScope {
-  if (scopeType === "PROJECT") return { scopeType, scopeId: facts.projectId };
-  if (scopeType === "TEAM") return { scopeType, scopeId: facts.teamId };
-  return { scopeType, scopeId: facts.organizationId };
+  const target = buildDataPrivacyChain(facts).find(
+    (candidate) => candidate.scopeType === scopeType && candidate.personalOnly === personalOnly,
+  );
+  if (!target) throw new PiiModelScopeNeedsStrictError({ scopeType, personalOnly });
+  return { scopeType: target.scopeType, scopeId: target.scopeId };
 }
 
 /**
@@ -55,6 +63,7 @@ export function piiModelScopeOf({
     fields: resolved.pii.fields ?? [],
     skipCategories: resolved.pii.skipCategories ?? [],
     setAt: setter?.scopeType ?? null,
+    personalOnly: setter?.personalOnly ?? false,
   };
 }
 
@@ -66,17 +75,19 @@ export function piiModelScopeOf({
 export function withPiiModelScope({
   config,
   scopeType,
+  personalOnly,
   fields,
   skipCategories,
 }: {
   config: DataPrivacyConfig | undefined;
   scopeType: PiiModelScopeTarget;
+  personalOnly: boolean;
   fields: readonly string[];
   skipCategories: readonly ContentCategory[];
 }): DataPrivacyConfig {
   const pii = config?.pii;
   if (!pii || (pii.level !== "strict" && pii.level !== "custom")) {
-    throw new PiiModelScopeNeedsStrictError({ scopeType });
+    throw new PiiModelScopeNeedsStrictError({ scopeType, personalOnly });
   }
   const distinctFields = [...new Set(fields.map((field) => field.trim()))];
   const distinctSkipped = [...new Set(skipCategories)];

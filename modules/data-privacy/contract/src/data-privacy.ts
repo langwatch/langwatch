@@ -376,6 +376,8 @@ const piiModelScopeSchemaDefinition = z
     skipCategories: z.array(z.enum(CONTENT_CATEGORIES)),
     /** Null when no rule sets PII and the platform default applies. */
     setAt: z.enum(DATA_PRIVACY_SCOPE_TYPES).nullable(),
+    /** Whether that rule is the tier's personal-projects-only rule. */
+    personalOnly: z.boolean(),
   })
   .strict();
 export interface PiiModelScopeSchema extends Named<typeof piiModelScopeSchemaDefinition> {}
@@ -387,6 +389,8 @@ export type PiiModelScopeWrite = Readonly<{
   projectId: string;
   /** The rule written: the project's own, its team's or its organization's. */
   scopeType: PiiModelScopeTarget;
+  /** The tier's personal-projects-only rule, as the read names it for a personal project. */
+  personalOnly: boolean;
   /** Empty clears the field rule, so every text goes to the model whole again. */
   fields: readonly string[];
   skipCategories: readonly ContentCategory[];

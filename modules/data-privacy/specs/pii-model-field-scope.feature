@@ -254,6 +254,28 @@ Feature: Sending only chosen fields to the PII redaction model
     Then the staff read answers the Strict level set at the project tier
 
   @unit
+  Scenario: Staff set the model scope on the project's team rule
+    Given an organization rule at the Essential level and a team rule at the Custom level
+    When a staff session sets fields on the team rule for a project of that team
+    Then the team rule holds the fields beside its other settings
+    And the organization rule is unchanged
+    And the answer names the team as the tier that sets the level
+
+  @unit
+  Scenario: Staff set the model scope on the personal-only rule the read names
+    Given a personal project whose Strict level comes from the organization's personal-only rule
+    When a staff session reads the project's scope and writes the personal-only organization rule
+    Then the read names the organization tier and the personal-only rule
+    And only the personal-only rule holds the fields
+
+  @unit
+  Scenario: Staff cannot write a rule the project's policy does not read
+    Given an organization rule at the Essential level and a personal-only organization rule at Strict
+    When a staff session writes the shared rule for a personal project, or the personal-only rule for a shared project
+    Then each is refused with "data_privacy_pii_model_scope_needs_strict"
+    And no rule changes
+
+  @unit
   Scenario: Staff clear the model scope with empty lists
     Given a project rule at the Strict level that lists fields and skips a category
     When a staff session sets no fields and no skipped category on the project rule

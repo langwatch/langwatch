@@ -78,6 +78,7 @@ describe("the PII model scope ops functions", () => {
         fields: [],
         skipCategories: [],
         setAt: "ORGANIZATION",
+        personalOnly: false,
       };
       expect(all.output).toEqual({ items: [scope], total: 1, truncated: false, nextCursor: null });
       expect(one.output).toEqual(all.output);
@@ -113,10 +114,16 @@ describe("the PII model scope ops functions", () => {
         fields: ["user_name", "counterparty"],
         skipCategories: ["system"],
         setAt: "ORGANIZATION",
+        personalOnly: false,
       });
       const [asked] = w.state.privacy.writes;
       expect(w.state.privacy.writes).toEqual([
-        { organizationId: ACME.id, ...SCOPE_INPUT, auditRowsBefore: asked?.auditRowsBefore },
+        {
+          organizationId: ACME.id,
+          ...SCOPE_INPUT,
+          personalOnly: false,
+          auditRowsBefore: asked?.auditRowsBefore,
+        },
       ]);
       const writes = writesOf(w);
       expect(writes).toHaveLength(1);
