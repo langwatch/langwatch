@@ -3,7 +3,9 @@
  * project it reads, and off, with one warning, when the lookup fails or does not answer in time.
  * @see specs/lwql/dedup-floor.feature
  */
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
+import type { ProjectApi } from "@langwatch/project-contract";
 
 import { namesKeyedFloorView } from "../rules/lwql-dedup-floor.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
@@ -51,6 +53,23 @@ export class LangWatchQLReleaseFlagsService {
     timeoutMs?: number;
   }): LangWatchQLReleaseFlagsService {
     return new LangWatchQLReleaseFlagsService({ isEnabled, timeoutMs });
+  }
+
+  /**
+   * The lookup over the feature-flag store, targeting the project inside its organisation so an
+   * organisation-wide rollout of the flag reaches it as a project's own rule does.
+   */
+  static lookupOver({
+    featureFlags,
+    projects,
+  }: {
+    featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+    projects: Pick<ProjectApi, "getOrganizationId">;
+  }): LangWatchQLFlagLookup {
+    return async ({ flag, projectId }) => {
+      const organizationId = await projects.getOrganizationId(projectId);
+      return featureFlags.isEnabled(flag, { kind: "project", projectId, organizationId });
+    };
   }
 
   private readonly isEnabled: LangWatchQLFlagLookup | undefined;

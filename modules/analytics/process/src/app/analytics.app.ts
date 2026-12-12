@@ -140,7 +140,6 @@ import {
   keyReachProjectIds,
   keyRunTelemetry,
 } from "../rules/langwatch-ql-key-caller.rules.ts";
-import { lookupOver } from "../rules/langwatch-ql-release-flags.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
 import {
   langWatchQLQueryHashKey,
@@ -196,6 +195,7 @@ import {
   type LangWatchQLQueryScope,
 } from "../services/langwatch-ql-query-scope.service.ts";
 import { LangWatchQLReadableProjectsService } from "../services/langwatch-ql-readable-projects.service.ts";
+import { LangWatchQLReleaseFlagsService } from "../services/langwatch-ql-release-flags.service.ts";
 import { LangWatchQLRunScopeService } from "../services/langwatch-ql-run-scope.service.ts";
 import { LangWatchQLRunTelemetryService } from "../services/langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLValidationReportService } from "../services/langwatch-ql-validation-report.service.ts";
@@ -798,7 +798,7 @@ export class AnalyticsModule
       hydration,
       judging: setup.channels.judge,
       runTelemetry,
-      releaseFlags: lookupOver({
+      releaseFlags: LangWatchQLReleaseFlagsService.lookupOver({
         featureFlags: setup.dependencies.featureFlags,
         projects: setup.dependencies.projects,
       }),

@@ -13,10 +13,13 @@ import {
 } from "./langwatch-ql-diagnostics-shape.rules.ts";
 import { DEFAULT_VIOLATION_HINTS } from "./langwatch-ql-violations.rules.ts";
 
-/** One view read as a refusal reports it: catalog names only, never SQL or a twin's name. */
+/**
+ * One view read as a refusal reports it: catalog names only, never SQL or a twin's name, and the
+ * time column only when the caller may see it.
+ */
 export interface LangWatchQLReadReport {
   readonly view: string;
-  readonly timeColumn: string;
+  readonly timeColumn?: string;
   readonly window: LangWatchQLTimeWindowReach;
   readonly wideColumns: readonly string[];
 }
@@ -34,11 +37,29 @@ export function lowerBoundRewrite(timeColumn: string): string {
   );
 }
 
+/** Whether the caller may see `column`: not one of the columns withheld from them. */
+function isVisibleColumn({
+  column,
+  gatedColumns,
+}: {
+  column: string;
+  gatedColumns: readonly string[];
+}): boolean {
+  const name = column.toLowerCase();
+  return !gatedColumns.some((gated) => gated.toLowerCase() === name);
+}
+
 /** Each read, as `meta.reads` on a limit refusal carries it. */
-export function readReports(reads: readonly TimeWindowRead[]): LangWatchQLReadReport[] {
+export function readReports({
+  reads,
+  gatedColumns,
+}: {
+  reads: readonly TimeWindowRead[];
+  gatedColumns: readonly string[];
+}): LangWatchQLReadReport[] {
   return reads.map(({ viewName, timeColumn, window, wideColumns }) => ({
     view: bareViewName(viewName),
-    timeColumn,
+    ...(isVisibleColumn({ column: timeColumn, gatedColumns }) ? { timeColumn } : {}),
     window,
     wideColumns: [...wideColumns],
   }));
@@ -52,16 +73,23 @@ function isUnbounded({ window }: Pick<LangWatchQLReadReport, "window">): boolean
 /** The hints for one read, by how far its window reached: one, or none when no cause is known. */
 export function readHints(read: LangWatchQLReadReport): string[] {
   const { view, timeColumn, window, wideColumns } = read;
+  const column = timeColumn ?? "its time column";
   if (window === "none") {
     return [
-      `${view} was read with no lower bound on ${timeColumn}, so it read the project's whole ` +
-        `history. Add one in the SELECT that reads it: ${lowerBoundRewrite(timeColumn)}.`,
+      `${view} was read with no lower bound on ${column}, so it read the project's whole ` +
+        `history. ` +
+        (timeColumn
+          ? `Add one in the SELECT that reads it: ${lowerBoundRewrite(timeColumn)}.`
+          : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED),
     ];
   }
   if (window === "not-usable") {
     return [
-      `${view}'s condition on ${timeColumn} is one the scan cannot use, so it read the ` +
-        `project's whole history. Write a bare lower bound: ${lowerBoundRewrite(timeColumn)}.`,
+      `${view}'s condition on ${column} is one the scan cannot use, so it read the ` +
+        `project's whole history. ` +
+        (timeColumn
+          ? `Write a bare lower bound: ${lowerBoundRewrite(timeColumn)}.`
+          : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED),
     ];
   }
   if (wideColumns.length === 0) return [];
@@ -95,12 +123,11 @@ export function timeRangeRequiredViolations({
   reads: readonly TimeWindowRead[];
   gatedColumns: readonly string[];
 }): LangWatchQLViolation[] {
-  const gated = new Set(gatedColumns.map((column) => column.toLowerCase()));
   return reads
     .filter((read) => requiresTimeWindow(read.view) && isUnbounded(read))
     .map(({ viewName, timeColumn }) => {
       const view = bareViewName(viewName);
-      const isVisible = !gated.has(timeColumn.toLowerCase());
+      const isVisible = isVisibleColumn({ column: timeColumn, gatedColumns });
       return {
         code: "TIME_RANGE_REQUIRED",
         clause: "filter",

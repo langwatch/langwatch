@@ -80,7 +80,6 @@ function canEditQuery(audience: WidgetLimitAudience | undefined): boolean {
 export function widgetServerHint({
   meta,
 }: {
-  code: string;
   meta: Readonly<Record<string, unknown>>;
 }): string | undefined {
   if (typeof meta.hint === "string") return meta.hint;

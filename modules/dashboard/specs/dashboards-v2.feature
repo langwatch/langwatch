@@ -3034,6 +3034,13 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Then the skill says to read the result's completeness and points to the widget standard
     And it no longer tells a widget to render its own error, loading and empty branches
 
+  @unit
+  Scenario: AC265e Langy widgets: every number opens its traces over the dashboard period, and a ranked list is a Leaderboard whose rows open theirs
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then the skill says every number opens its traces
+    And it says a ranked list is a Leaderboard, never a table
+    And each Leaderboard row's link passes the dashboard period as startDate and endDate
+
   # ---------------------------------------------------------------------------
   # Guard rails
   # ---------------------------------------------------------------------------

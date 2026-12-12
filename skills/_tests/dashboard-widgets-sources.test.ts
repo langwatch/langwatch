@@ -136,6 +136,17 @@ describe("the dashboard-widgets skill on time bounds, design and completeness", 
     expect(rendered).not.toContain("Always render all three branches");
     expect(rendered).not.toContain("CartesianGrid");
   });
+
+  /** @scenario "AC265e Langy widgets: every number opens its traces over the dashboard period, and a ranked list is a Leaderboard whose rows open theirs" */
+  it("opens every number's traces, and a Leaderboard row's traces over the dashboard period", () => {
+    const rendered = renderedSkill();
+
+    expect(rendered).toContain("Every number opens its traces");
+    expect(rendered).toContain(
+      "A ranked list (say, traces by model) is a `Leaderboard`, never a table",
+    );
+    expect(rendered).toContain("startDate: timeWindow.start, endDate: timeWindow.end");
+  });
 });
 
 describe("the dashboard-widgets skill on a broad question", () => {

@@ -108,7 +108,7 @@ export class LangWatchQLTimeBoundService {
     if (!isRequired) return;
     logger.info(
       { projectIds, violations: violations.map(({ code }) => code) },
-      "LangWatchQL refused by policy",
+      "LangWatchQL refused: time window required",
     );
     throw new LangWatchQLNotPermittedError(violations);
   }

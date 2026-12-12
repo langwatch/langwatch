@@ -92,6 +92,18 @@ const LATE_ROWS: [string, number, string, Record<string, string>][] = [
 
 /** A dashboard window opening after turn a's declaration and before its second model call. */
 const WINDOW_START = T0 + 3_000;
+
+const M6 = { "agent.name": "m6" };
+/** One session declared only after the window opens, and one wholly before the window. */
+const M6_ROWS: [string, number, string, string][] = [
+  // Prompt before the window, its first call inside it, its only declaration after both.
+  ["m6-prompt", T0, "user_prompt", "m6-declared-late"],
+  ["m6-call", WINDOW_START + 200, "model_call", "m6-declared-late"],
+  ["m6-declare", WINDOW_START + 500, "prompt_attributes_declared", "m6-declared-late"],
+  // A session with rows before the window and none inside it.
+  ["m6-old-prompt", T0 - 5_000, "user_prompt", "m6-before-only"],
+  ["m6-old-declare", T0 - 4_500, "prompt_attributes_declared", "m6-before-only"],
+];
 /** Older sessions with prompts and declarations only, weeks before the window. */
 const HISTORY_SESSIONS = 400;
 const HISTORY_ROWS_PER_SESSION = 100;
@@ -163,6 +175,12 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       }),
       ...LATE_ROWS.map(([record, atMs, kind, attributes]) =>
         row(a, record, atMs, kind, { attributes, sessionId: LATE_SESSION_ID }),
+      ),
+      ...M6_ROWS.map(([record, atMs, kind, sessionId]) =>
+        row(a, record, atMs, kind, {
+          attributes: kind === "prompt_attributes_declared" ? M6 : {},
+          sessionId,
+        }),
       ),
     ]);
 
@@ -284,6 +302,7 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
 
     expect(windowed).toEqual(wholeHistory);
     expect(windowed).toEqual([
+      { RecordId: `${a}-m6-call`, Attributes: M6 },
       { RecordId: `${a}-call-a2`, Attributes: OTTER },
       { RecordId: `${a}-call-e2`, Attributes: { "laze.channel": "late" } },
       { RecordId: `${a}-prompt-b`, Attributes: DEPLOYS },
@@ -308,7 +327,6 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       query: windowQuery(database),
     });
     const windowed = await measureQuery({ harness, client: tenantA, query: floored });
-    console.table({ wholeHistory, windowed });
 
     expect(wholeHistory.rowsRead).toBeGreaterThanOrEqual(HISTORY_ROWS);
     expect(
@@ -316,35 +334,10 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       `the windowed read read ${windowed.rowsRead} rows, the whole-history one ${wholeHistory.rowsRead}`,
     ).toBeLessThan(HISTORY_ROWS / 2);
   });
+
   /** @scenario A windowed read keeps the set declared before the window */
   it("matches the whole-history view for a turn declared after the window opens and a session wholly before it", async () => {
     const a = harness.tenantA.tenantId;
-    const M6 = { "agent.name": "m6" };
-    const m6Row = (record: string, atMs: number, kind: string, sessionId: string) => ({
-      TenantId: a,
-      SessionId: sessionId,
-      TimeUnixMs: at(atMs),
-      RecordId: `${a}-${record}`.padEnd(64, "0"),
-      EventKind: kind,
-      Agent: "claude_code",
-      Model: "",
-      CostUsd: 0,
-      UpdatedAt: at(NOW),
-      Attributes: kind === "user_prompt" || kind === "model_call" ? {} : M6,
-    });
-    await harness.admin.insert({
-      table: `${harness.factDatabase}.coding_agent_session_events`,
-      format: "JSONEachRow",
-      values: [
-        // Prompt before the window, its first call inside it, its only declaration after both.
-        m6Row("m6-prompt", T0, "user_prompt", "m6-declared-late"),
-        m6Row("m6-call", WINDOW_START + 200, "model_call", "m6-declared-late"),
-        m6Row("m6-declare", WINDOW_START + 500, "prompt_attributes_declared", "m6-declared-late"),
-        // A session with rows before the window and none inside it.
-        m6Row("m6-old-prompt", T0 - 5_000, "user_prompt", "m6-before-only"),
-        m6Row("m6-old-declare", T0 - 4_500, "prompt_attributes_declared", "m6-before-only"),
-      ],
-    });
     const query = `
       SELECT trimRight(RecordId, '0') AS RecordId, Attributes
       FROM ${database}.coding_session_events AS events

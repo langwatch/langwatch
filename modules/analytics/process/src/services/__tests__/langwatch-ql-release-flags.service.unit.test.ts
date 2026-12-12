@@ -8,7 +8,6 @@ import type { FeatureFlagTarget } from "@langwatch/feature-flag-contract";
 import type * as Observability from "@langwatch/observability";
 import { describe, expect, it, vi } from "vitest";
 
-import { lookupOver } from "../../rules/langwatch-ql-release-flags.rules.ts";
 import { LangWatchQLReleaseFlagsService } from "../langwatch-ql-release-flags.service.ts";
 
 const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
@@ -70,7 +69,7 @@ describe("given a release flag lookup", () => {
 
 describe("given a release flag rolled out to an organisation", () => {
   /** An in-memory flag store holding one organisation rule, and the project directory. */
-  const lookup = lookupOver({
+  const lookup = LangWatchQLReleaseFlagsService.lookupOver({
     featureFlags: {
       isEnabled: async (_flag: string, target: FeatureFlagTarget) =>
         target.kind === "project" && target.organizationId === "org-on",

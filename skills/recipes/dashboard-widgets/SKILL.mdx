@@ -100,7 +100,7 @@ For code outside a component (or when you need a raw promise instead of hook sem
 - At most 5 series; group the rest as "Other".
 - Sorted horizontal bars to compare, lines for trends, never a pie or donut for more than 3 parts.
 - Tables only behind a click.
-- No gridlines, and no legend that repeats the axis: label lines and bars directly. Bars start at zero.
+- Light horizontal gridlines only, as the kit draws them; no vertical ones, and no legend that repeats the axis: label lines and bars directly. Bars start at zero.
 - A comparison is a second query over the same-length window just before the period (the reserved period names, shifted back by the period's length), or a baseline row in the same query.
 - Plain words and real names: "85% → 63%", model names, never codes or "-22.3 pts". No money headline unless the project set values.
 - Every number opens its traces (`LW.navigate("traces", ...)`, or `navigateTo` on `Leaderboard`). A widget that flags problems says "All clear" when there are none.
@@ -142,7 +142,7 @@ GROUP BY bucket ORDER BY bucket
 
 Nine chart primitives, prebuilt and themed, so most widgets don't need to hand-roll a Recharts layout: `MetricStat`, `Sparkline`, `AreaTimeseries`, `StackedBars`, `GroupedBars`, `ProjectionBars`, `Donut`, `Leaderboard`, `Heatmap`. Plus `LwqlChart`, an auto-picker that infers a chart type (area / bars / donut / leaderboard) from a query's row shape: pass it `data`, and optionally `kind` to force one. Never pass `kind="table"` for a card face.
 
-Map the kit to the Design rules: `MetricStat` or `Sparkline` for the headline, `AreaTimeseries` for a trend, `Leaderboard` for sorted bars. A ranked list (say, traces by model) is a `Leaderboard` with `navigateTo` so each row opens that row's traces, never a table.
+Map the kit to the Design rules: `MetricStat` or `Sparkline` for the headline, `AreaTimeseries` for a trend, `Leaderboard` for sorted bars. A ranked list (say, traces by model) is a `Leaderboard`, never a table, and each row opens its traces over the dashboard period: `navigateTo={{ target: "traces", params: (row) => ({ "spans.model": row.model, startDate: timeWindow.start, endDate: timeWindow.end }) }}`, with `timeWindow` from `LW.useDashboardContext()`.
 
 Every component consumes `LW.useChartQuery` rows directly, themes itself and fills its card when you pass no `height` — no color or style props needed.
 

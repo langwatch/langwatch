@@ -32,7 +32,10 @@ import {
   langWatchQLRowLimitedSql,
   type ValidatedLangWatchQL,
 } from "../rules/langwatch-ql-validation-shape.rules.ts";
-import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
+import {
+  LangWatchQLCatalogShapesService,
+  type LangWatchQLViewDefinition,
+} from "./langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLDiagnosticsService } from "./langwatch-ql-diagnostics.service.ts";
 import type { LangWatchQLExtractionService } from "./langwatch-ql-extraction.service.ts";
 import { LangWatchQLFlooredReadService } from "./langwatch-ql-floored-read.service.ts";
@@ -40,6 +43,7 @@ import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetr
 import type { LangWatchQLGranularityResolution } from "./langwatch-ql-time-window.service.ts";
 
 const flooredRead = LangWatchQLFlooredReadService.create();
+const catalogShapes = LangWatchQLCatalogShapesService.create();
 
 const logger = createLogger("langwatch:analytics:lwql");
 
@@ -107,7 +111,7 @@ export class LangWatchQLExecutionService {
     const { database, validation, granularity, memberWindows, keyedFloor = false } = run;
     const execution = await this.runRestricted({ ...run, projects, keyedFloor }).catch(
       (error: unknown) => {
-        throw this.withReads({ error, validation, database, keyedFloor });
+        throw this.withReads({ error, validation, database, keyedFloor, protections });
       },
     );
     const hydrationStartedMs = this.deps.stopwatch();
@@ -247,20 +251,24 @@ export class LangWatchQLExecutionService {
     validation,
     database,
     keyedFloor,
+    protections,
   }: {
     error: unknown;
     validation: ValidatedLangWatchQL;
     database: string;
     keyedFloor: boolean;
+    protections: LangWatchQLProtections;
   }): unknown {
     const isLimit =
       error instanceof QueryMemoryExceededError ||
       error instanceof QueryScanLimitExceededError ||
       error instanceof QueryTimeoutError;
     if (!isLimit) return error;
-    const reads = readReports(
-      timeWindowReads({ validation, database, views: this.deps.views, keyedFloor }),
-    );
+    const { views } = this.deps;
+    const reads = readReports({
+      reads: timeWindowReads({ validation, database, views, keyedFloor }),
+      gatedColumns: catalogShapes.gatedColumns({ protections, views }),
+    });
     const [hint] = hintsByLikelihood(reads);
     const options = { reasons: error.reasons, meta: { reads }, ...(hint ? { hint } : {}) };
     if (error instanceof QueryMemoryExceededError) return new QueryMemoryExceededError(options);

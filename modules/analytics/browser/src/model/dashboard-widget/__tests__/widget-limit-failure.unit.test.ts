@@ -216,9 +216,7 @@ describe("widgetLimitWords", () => {
 describe("widgetServerHint", () => {
   /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
   it("reads the hint a limit refusal carries", () => {
-    expect(
-      widgetServerHint({ code: "query_memory_exceeded", meta: { hint: "Read fewer columns." } }),
-    ).toBe("Read fewer columns.");
+    expect(widgetServerHint({ meta: { hint: "Read fewer columns." } })).toBe("Read fewer columns.");
   });
 
   /** @scenario "A saved widget with no time window shows its editor the view and the rewrite" */
@@ -239,18 +237,12 @@ describe("widgetServerHint", () => {
         },
       ],
     };
-    expect(widgetServerHint({ code: "lwql_not_permitted", meta })).toBe(
-      "Add a lower bound on traces.OccurredAt.",
-    );
+    expect(widgetServerHint({ meta })).toBe("Add a lower bound on traces.OccurredAt.");
   });
 
   /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
   it("has none for any other refusal", () => {
-    expect(
-      widgetServerHint({ code: "lwql_not_permitted", meta: { violations: [] } }),
-    ).toBeUndefined();
-    expect(
-      widgetServerHint({ code: "lwql_unknown_identifier", meta: { hint: 3 } }),
-    ).toBeUndefined();
+    expect(widgetServerHint({ meta: { violations: [] } })).toBeUndefined();
+    expect(widgetServerHint({ meta: { hint: 3 } })).toBeUndefined();
   });
 });
