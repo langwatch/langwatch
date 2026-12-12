@@ -43,7 +43,7 @@ Feature: Small LangWatchQL reads over a long history
     And the statement sent reads traces__floor, and reads fewer bytes than the read sent as written, under half for the Attributes read
     And at twice the history each peaks within 1.25 times, or 8 MiB above, the first project's, and reads no more extra bytes than the added history's TenantId, TraceId and OccurredAt hold, plus 10%
 
-  @integration
+  @integration @regression
   Scenario: A 30-day Attributes read on traces the view cannot answer at the cap answers through the keyed floor
     Given a project whose traces history is four times the shared seed's
     When a 30-day read of one Attributes key runs on traces as written and through the keyed floor, three times each

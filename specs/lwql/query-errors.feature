@@ -204,6 +204,12 @@ Feature: A query error tells the caller how to fix it
       And the ClickHouse error stays in reasons, as before
 
     @unit
+    Scenario: A limit refusal leaves out a time column the caller may not see
+      Given a refused run by a caller from whom the view's time column is withheld
+      Then meta.reads leaves out the time column
+      And the leading hint says "its time column" and does not name the column
+
+    @unit
     Scenario: A memory refusal is classified from the server's structured code, never its text
       Given a ClickHouse 241 refusal, whether its text says "(total)" or a statement quotes that text
       Then it is query_memory_exceeded at 422 with the per-query tips, as on main

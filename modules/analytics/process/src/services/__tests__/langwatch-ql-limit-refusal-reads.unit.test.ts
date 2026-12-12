@@ -20,12 +20,15 @@ import {
   ADMIT_EVERY_PLACEMENT,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
+import { GATED_DATASET } from "../../langwatch-ql/__tests__/gatedDatasetFixture.ts";
 import { translateClickHouseQueryError } from "../../repositories/clickhouse/clickhouse.query-error-translation.mapper.ts";
 import {
   LangWatchQLExecutorRepository,
   type LangWatchQLExecutionRequest,
   type LangWatchQLExecutionResult,
 } from "../../repositories/langwatch-ql-executor.repository.ts";
+import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
+import type { LangWatchQLViewDefinition } from "../langwatch-ql-catalog-shapes.service.ts";
 import type { LangWatchQLFlagLookup } from "../langwatch-ql-release-flags.service.ts";
 import { LangWatchQLRunTelemetryService } from "../langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLService } from "../langwatch-ql.service.ts";
@@ -80,10 +83,14 @@ async function refusalOf({
   sql,
   refusal = () => new QueryMemoryExceededError({ reasons: [new Error(SERVER_TEXT)] }),
   releaseFlags,
+  protections = EVERYTHING,
+  views,
 }: {
   sql: string;
   refusal?: () => Error;
   releaseFlags?: LangWatchQLFlagLookup;
+  protections?: LangWatchQLProtections;
+  views?: readonly LangWatchQLViewDefinition[];
 }): Promise<HandledError> {
   const service = LangWatchQLService.create({
     runTelemetry: TEST_RUN_TELEMETRY,
@@ -91,11 +98,12 @@ async function refusalOf({
     executor: new RejectingExecutor(refusal),
     database: "analytics",
     ...(releaseFlags ? { releaseFlags } : {}),
+    ...(views ? { views } : {}),
   });
   const error = await service
     .executeForProjects({
       projects: [{ id: "project-1", lwqlKey: "key-project-1" }],
-      protections: EVERYTHING,
+      protections,
       sql,
     })
     .then(
@@ -204,6 +212,46 @@ describe("given a run refused on its memory limit", () => {
       expect(shown).not.toContain(secret);
     }
     expect(error.reasons.map(({ message }) => message)).toEqual([SERVER_TEXT]);
+  });
+
+  describe("when the caller may not see the view's time column", () => {
+    /**
+     * A column is withheld by name across every view, so a captured-input dataset with its own
+     * OccurredAt withholds traces' time column from a caller who may not see captured input.
+     */
+    const withSharedGatedTimeColumn: readonly LangWatchQLViewDefinition[] = [
+      ...LWQL_VIEW_CATALOG,
+      {
+        ...GATED_DATASET,
+        columns: [
+          ...GATED_DATASET.columns,
+          {
+            name: "OccurredAt",
+            type: "DateTime64(3)",
+            description: "When it was said.",
+            gates: [],
+            sourceColumns: ["OccurredAt"],
+          },
+        ],
+      },
+    ];
+    const withoutCapturedInput: LangWatchQLProtections = {
+      ...EVERYTHING,
+      canSeeCapturedInput: false,
+    };
+
+    /** @scenario "A limit refusal leaves out a time column the caller may not see" */
+    it("leaves the column out of the reads and the leading hint", async () => {
+      const error = await refusalOf({
+        sql: "SELECT count() AS n FROM traces",
+        protections: withoutCapturedInput,
+        views: withSharedGatedTimeColumn,
+      });
+
+      expect(error.meta.reads).toEqual([{ view: "traces", window: "none", wideColumns: [] }]);
+      expect(error.tips[0]).toContain("its time column");
+      expect(error.tips[0]).not.toContain("OccurredAt");
+    });
   });
 });
 

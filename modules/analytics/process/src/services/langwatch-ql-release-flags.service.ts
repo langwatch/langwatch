@@ -4,13 +4,13 @@
  * @see specs/lwql/dedup-floor.feature
  */
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import { namesKeyedFloorView } from "../rules/lwql-dedup-floor.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 
-const logger = createLogger("langwatch:analytics:lwql");
+const defaultLogger = createLogger("langwatch:analytics:lwql");
 
 /** The release flags a LangWatchQL run reads. */
 export const LWQL_KEYED_FLOOR_FLAG = "release_lwql_keyed_floor";
@@ -47,12 +47,14 @@ export class LangWatchQLReleaseFlagsService {
   static create({
     isEnabled,
     timeoutMs = LangWatchQLReleaseFlagsService.DEFAULT_TIMEOUT_MS,
+    logger = defaultLogger,
   }: {
     /** Absent: every flag is off, as on a deployment that never wired one. */
     isEnabled?: LangWatchQLFlagLookup;
     timeoutMs?: number;
+    logger?: Pick<Logger, "warn">;
   }): LangWatchQLReleaseFlagsService {
-    return new LangWatchQLReleaseFlagsService({ isEnabled, timeoutMs });
+    return new LangWatchQLReleaseFlagsService({ isEnabled, timeoutMs, logger });
   }
 
   /**
@@ -74,16 +76,20 @@ export class LangWatchQLReleaseFlagsService {
 
   private readonly isEnabled: LangWatchQLFlagLookup | undefined;
   private readonly timeoutMs: number;
+  private readonly logger: Pick<Logger, "warn">;
 
   private constructor({
     isEnabled,
     timeoutMs,
+    logger,
   }: {
     isEnabled: LangWatchQLFlagLookup | undefined;
     timeoutMs: number;
+    logger: Pick<Logger, "warn">;
   }) {
     this.isEnabled = isEnabled;
     this.timeoutMs = timeoutMs;
+    this.logger = logger;
   }
 
   /**
@@ -120,7 +126,7 @@ export class LangWatchQLReleaseFlagsService {
         limit.promise,
       ]);
       if (answers === TIMED_OUT) {
-        logger.warn(
+        this.logger.warn(
           { flag, projectCount: projectIds.length, timeoutMs: this.timeoutMs },
           "LangWatchQL release flag lookup timed out; read as off",
         );
@@ -128,7 +134,7 @@ export class LangWatchQLReleaseFlagsService {
       }
       return answers.every((isOn) => isOn);
     } catch (error) {
-      logger.warn(
+      this.logger.warn(
         { flag, projectCount: projectIds.length, error: String(error) },
         "LangWatchQL release flag lookup failed; read as off",
       );

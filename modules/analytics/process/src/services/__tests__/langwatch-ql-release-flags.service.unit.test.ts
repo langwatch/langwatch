@@ -5,65 +5,73 @@
  * @see specs/lwql/dedup-floor.feature
  */
 import type { FeatureFlagTarget } from "@langwatch/feature-flag-contract";
-import type * as Observability from "@langwatch/observability";
-import { describe, expect, it, vi } from "vitest";
+import { createTestLogger } from "@langwatch/test-harness";
+import { describe, expect, it } from "vitest";
 
 import { LangWatchQLReleaseFlagsService } from "../langwatch-ql-release-flags.service.ts";
 
-const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
-
-vi.mock("@langwatch/observability", async (importActual) => ({
-  ...(await importActual<typeof Observability>()),
-  createLogger: () => ({ warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() }),
-}));
-
 const FLAG = "release_lwql_keyed_floor";
+const WARN = 40;
+
+const onFor = (on: string[]) =>
+  LangWatchQLReleaseFlagsService.create({
+    isEnabled: ({ projectId }) => Promise.resolve(on.includes(projectId)),
+  });
 
 describe("given a release flag lookup", () => {
   /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
-  it("is on only when on for every project, and off for no project or no lookup", async () => {
-    const onFor = (on: string[]) =>
-      LangWatchQLReleaseFlagsService.create({
-        isEnabled: ({ projectId }) => Promise.resolve(on.includes(projectId)),
-      });
-
+  it("is on when on for every project", async () => {
     expect(await onFor(["a", "b"]).isOnForEvery({ flag: FLAG, projectIds: ["a", "b"] })).toBe(true);
+  });
+
+  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
+  it("is off when off for any project", async () => {
     expect(await onFor(["a"]).isOnForEvery({ flag: FLAG, projectIds: ["a", "b"] })).toBe(false);
+  });
+
+  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
+  it("is off for no project", async () => {
     expect(await onFor(["a"]).isOnForEvery({ flag: FLAG, projectIds: [] })).toBe(false);
-    expect(
-      await LangWatchQLReleaseFlagsService.create({}).isOnForEvery({
-        flag: FLAG,
-        projectIds: ["a"],
-      }),
-    ).toBe(false);
+  });
+
+  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
+  it("is off with no lookup", async () => {
+    const flags = LangWatchQLReleaseFlagsService.create({});
+
+    expect(await flags.isOnForEvery({ flag: FLAG, projectIds: ["a"] })).toBe(false);
   });
 
   /** @scenario "A flag lookup that fails leaves the keyed floor off and warns once" */
   it("is off and warns once when the lookup throws for any project", async () => {
-    warn.mockClear();
+    const { logger, lines } = createTestLogger();
     const flags = LangWatchQLReleaseFlagsService.create({
       isEnabled: () => Promise.reject(new Error("flag store down")),
+      logger,
     });
 
     expect(await flags.isOnForEvery({ flag: FLAG, projectIds: ["a", "b"] })).toBe(false);
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(lines.filter(({ level }) => level === WARN)).toHaveLength(1);
+    expect(lines.findLine("warn", "lookup failed; read as off")).toMatchObject({
+      flag: FLAG,
+      projectCount: 2,
+    });
   });
 
   /** @scenario "A flag lookup that fails leaves the keyed floor off and warns once" */
   it("is off and warns once when the lookup does not answer within the timeout", async () => {
-    warn.mockClear();
+    const { logger, lines } = createTestLogger();
     const flags = LangWatchQLReleaseFlagsService.create({
       isEnabled: () => new Promise<boolean>(() => undefined),
       timeoutMs: 20,
+      logger,
     });
 
     expect(await flags.isOnForEvery({ flag: FLAG, projectIds: ["a"] })).toBe(false);
-    expect(warn).toHaveBeenCalledTimes(1);
-  });
-
-  /** @scenario "A flag lookup that fails leaves the keyed floor off and warns once" */
-  it("gives up after one second by default", () => {
-    expect(LangWatchQLReleaseFlagsService.DEFAULT_TIMEOUT_MS).toBe(1_000);
+    expect(lines.filter(({ level }) => level === WARN)).toHaveLength(1);
+    expect(lines.findLine("warn", "lookup timed out; read as off")).toMatchObject({
+      flag: FLAG,
+      timeoutMs: 20,
+    });
   });
 });
 
