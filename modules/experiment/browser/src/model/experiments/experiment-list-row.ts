@@ -127,20 +127,6 @@ export function targetCountOfRun({ run }: { run: ExperimentRun | undefined }): n
   return count > 0 ? count : undefined;
 }
 
-/**
- * Items of a workbench run: its cells over the targets and repeats. Undefined when the run
- * recorded no targets, so nothing is guessed.
- */
-export function itemCountOfRun({ run }: { run: ExperimentRun | undefined }): number | undefined {
-  const targets = targetCountOfRun({ run });
-  if (!run?.total || !targets) return undefined;
-  const cellsPerItem = targets * Math.max(run.repeat ?? 1, 1);
-  // Comparison or scoped cells break the even split; the count is then unknown, not guessed.
-  if (run.total % cellsPerItem !== 0) return undefined;
-  const items = run.total / cellsPerItem;
-  return items >= 1 ? items : undefined;
-}
-
 const RUNNING_WINDOW_MS = 5 * 60 * 1000;
 
 /**

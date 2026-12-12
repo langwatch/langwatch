@@ -2,11 +2,11 @@ import type { ExperimentRun } from "@langwatch/experiment-contract";
 /** @see modules/experiment/specs/experiment-list-page.feature */
 import { describe, expect, it } from "vitest";
 
+import * as rowModule from "../experiment-list-row.ts";
 import {
   datasetNameOf,
   experimentPathOf,
   experimentTypeLabel,
-  itemCountOfRun,
   lastRunStartedOf,
   listedSummaryOf,
   runStatusOf,
@@ -198,23 +198,16 @@ describe("given the targets a run recorded", () => {
     expect(targetCountOfRun({ run: three })).toBe(3);
     const bare = runOf({ total: 600 });
     expect(targetCountOfRun({ run: bare })).toBeUndefined();
-    expect(itemCountOfRun({ run: bare })).toBeUndefined();
     expect(targetCountOfRun({ run: runOf({ targets: [] }) })).toBeUndefined();
     expect(targetCountOfRun({ run: runOf({ targets: null }) })).toBeUndefined();
     expect(targetCountOfRun({ run: undefined })).toBeUndefined();
   });
 
-  /** @scenario Items count the cells over targets and repeats */
-  it("counts items as cells over targets, and over the repeats when the run repeated", () => {
-    const targets = [targetOf("a"), targetOf("b"), targetOf("c")];
-    expect(itemCountOfRun({ run: runOf({ targets, total: 600 }) })).toBe(200);
-    expect(itemCountOfRun({ run: runOf({ targets, total: 600, repeat: null }) })).toBe(200);
-    expect(itemCountOfRun({ run: runOf({ targets, total: 600, repeat: 2 }) })).toBe(100);
-    expect(itemCountOfRun({ run: runOf({ targets, total: 0 }) })).toBeUndefined();
-    // a scoped run (one cell of three targets) or cells that do not split evenly
-    expect(itemCountOfRun({ run: runOf({ targets, total: 1 }) })).toBeUndefined();
-    expect(itemCountOfRun({ run: runOf({ targets, total: 604 }) })).toBeUndefined();
-    expect(itemCountOfRun({ run: undefined })).toBeUndefined();
+  /** @scenario A closed row shows no item count */
+  it("has no item count helper: cells also hold comparison and scoped work", () => {
+    const targets = [targetOf("a"), targetOf("b")];
+    expect(targetCountOfRun({ run: runOf({ targets, total: 30 }) })).toBe(2);
+    expect("itemCountOfRun" in rowModule).toBe(false);
   });
 
   it("says Finished, not Completed, for a run that ended", () => {

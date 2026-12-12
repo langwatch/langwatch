@@ -82,7 +82,7 @@ describe("given a list that says running and runs that finished since", () => {
 
 describe("given a list row", () => {
   describe("when its runs have come and match the list", () => {
-    it("completes the row: change, history, cost, targets and items", () => {
+    it("completes the row: change, history, cost and targets", () => {
       const result = view();
       expect(result.headline?.value).toBe(80);
       expect(result.change).toMatchObject({ text: "10.0 pt better", against: 2 });
@@ -90,17 +90,6 @@ describe("given a list row", () => {
       expect(result.cost).toBe(0.5);
       expect(result.targets).toBe(2);
       expect(result.status).toBe("completed");
-    });
-
-    it("counts items from the run's cells over the targets, for a workbench row only", () => {
-      const withCells = runs.map((entry) => ({ ...entry, total: 1600 }));
-      expect(view({ runs: withCells }).items).toBe(800);
-      expect(
-        view({
-          runs: withCells,
-          experiment: row({ type: "BATCH_EVALUATION_V2", workbenchState: null }),
-        }).items,
-      ).toBeUndefined();
     });
   });
 

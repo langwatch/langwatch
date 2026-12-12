@@ -216,11 +216,7 @@ export function ExperimentListRowSection({
             />
           </Table.Cell>
           <Table.Cell width="10%" {...CELL}>
-            <ExperimentRunsCell
-              runs={runsSummary.count}
-              items={view.items}
-              targets={view.targetCount}
-            />
+            <ExperimentRunsCell runs={runsSummary.count} targets={view.targetCount} />
           </Table.Cell>
           <Table.Cell width="9%" textAlign="end" {...CELL}>
             <CostCell cost={view.cost} waiting={view.state === "loading"} />

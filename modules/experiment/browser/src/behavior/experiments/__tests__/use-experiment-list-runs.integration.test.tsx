@@ -163,6 +163,31 @@ describe("given a list whose rows call useExperimentListRuns", () => {
     });
   });
 
+  describe("when a row whose call is in flight is opened, closed or requeued", () => {
+    /** @scenario An opened row waits in the same four slots, at the head of the line */
+    it("keeps its slot, so no fifth call starts", async () => {
+      const rowIds = ["e1", "e2", "e3", "e4", "e5"];
+      const { slots, wrap } = setup({ ids: rowIds });
+      function List() {
+        const [opened, setOpened] = useState(false);
+        return (
+          <>
+            <button onClick={() => setOpened((current) => !current)}>toggle</button>
+            {rowIds.map((id) => (
+              <Row key={id} id={id} slots={slots} urgent={opened && id === "e1"} />
+            ))}
+          </>
+        );
+      }
+      const view = render(wrap(<List />));
+      await flush();
+      await afterwards(() => view.getByText("toggle").click());
+      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+      await afterwards(() => view.getByText("toggle").click());
+      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+    });
+  });
+
   describe("when a call fails", () => {
     /** @scenario A row gives its slot back when its call fails or the row goes away */
     it("gives the slot to the next row", async () => {

@@ -359,7 +359,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then the row shows no target count and no item count
 
   @unit
-  Scenario: Items count the cells over targets and repeats
-    Given a run of 600 cells over 3 targets, once and repeated twice
-    Then the first has 200 items and the second 100
-    And a run whose cells do not split evenly shows no item count
+  Scenario: A closed row shows no item count
+    Given a workbench run of 10 items over 2 targets with a pairwise comparison, so 30 cells
+    Then the closed row shows 2 targets and no item count
+    And the opened row reads its items from the run itself

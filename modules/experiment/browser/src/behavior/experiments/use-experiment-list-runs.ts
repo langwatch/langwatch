@@ -7,8 +7,8 @@ import type { RunSlotQueue } from "./run-slot-queue.ts";
 const RUNS_CACHE_MS = 5 * 60 * 1000;
 
 /**
- * Waits for a slot while `wanted`, and gives it back when the row goes away. A new `round` asks
- * for a slot again, which is how a settled row gets back in line.
+ * Waits for a slot while `wanted`, and gives it back only when the row stops wanting one or goes
+ * away. `urgent` and a new `round` just ask again: a row holding a slot keeps it mid-call.
  */
 function useRunSlot({
   slots,
@@ -25,8 +25,10 @@ function useRunSlot({
 }): boolean {
   useEffect(() => {
     if (!wanted) return;
-    slots.request({ id, urgent });
     return () => slots.release(id);
+  }, [slots, id, wanted]);
+  useEffect(() => {
+    if (wanted) slots.request({ id, urgent });
   }, [slots, id, wanted, urgent, round]);
   return useSyncExternalStore(
     slots.subscribe,

@@ -20,7 +20,6 @@ import {
   type ResultHeadline,
 } from "./experiment-list-metrics.ts";
 import {
-  itemCountOfRun,
   listedSummaryOf,
   opensInWorkbench,
   runStatusOf,
@@ -52,7 +51,6 @@ export type RowView = {
   /** Targets of a workbench experiment, when there is more than one. */
   targets: number | undefined;
   targetCount: number | undefined;
-  items: number | undefined;
   cost: number | undefined;
   status: RunStatus;
   progress: CellProgress | undefined;
@@ -140,7 +138,6 @@ export function rowViewOf({
     sparkline: shown ? sparklineOf({ runs: known, metric: shown }) : [],
     targets: targetCount && targetCount > 1 ? targetCount : undefined,
     targetCount,
-    items: workbench ? itemCountOfRun({ run: latest }) : undefined,
     cost: latest ? runCost(latest) : undefined,
     status,
     progress:

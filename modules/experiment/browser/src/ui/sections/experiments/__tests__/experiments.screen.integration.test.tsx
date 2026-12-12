@@ -1325,14 +1325,15 @@ describe("given a workbench row whose latest run recorded its targets", () => {
   ];
 
   /** @scenario A closed row draws from the list first and is completed by its runs */
-  it("reads the targets and items from that run, over the repeats", () => {
+  it("reads the targets from that run, and shows no item count", () => {
     server.list.data = { experiments: [listRow({ type: "EVALUATIONS_V3" })], totalHits: 1 };
     server.runs = {
       e1: workbenchRuns({ targets: [targetOf("a"), targetOf("b")], total: 800, repeat: 2 }),
     };
     renderWithDesignSystem(<ExperimentsPage />);
     const row = screen.getByTestId("experiment-row-e1");
-    expect(within(row).getByText("200 items · 2 targets")).toBeTruthy();
+    expect(within(row).getByText("2 targets")).toBeTruthy();
+    expect(within(row).queryByText(/items/)).toBeNull();
     expect(within(row).getByText(/avg of 2 targets/)).toBeTruthy();
   });
 
