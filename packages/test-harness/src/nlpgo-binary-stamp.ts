@@ -134,6 +134,11 @@ export function cachedBinaryIsUsable({
   return readStamp(stampPath) === currentDigest;
 }
 
+/** Thrown when another process held the build lock past the timeout. */
+export class BuildLockTimeoutError extends Error {
+  readonly code = "build_lock_timeout";
+}
+
 /** How long a lock or reap marker with no live owner on record may sit before it is abandoned. */
 const UNOWNED_LOCK_GRACE_MS = 10_000;
 
@@ -158,20 +163,24 @@ function processIsAlive(pid: number): boolean {
   }
 }
 
-function readOwner(lockPath: string): string {
+/** The lock's owner record, "" when it is missing, or null when it exists but cannot be read. */
+function readOwner(lockPath: string): string | null {
   try {
     return fs.readFileSync(path.join(lockPath, "pid"), "utf8").trim();
-  } catch {
-    return "";
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "" : null;
   }
 }
 
 /**
- * Whether the lock is abandoned: its owner pid is dead, or no pid can be read
- * (not yet written, empty, garbage) and the lock is older than the grace.
+ * Whether the lock is abandoned: its owner pid is dead, or the record is
+ * missing or malformed and the lock is older than the grace. A record that
+ * exists but cannot be read is inconclusive and never reclaimed.
  */
 function lockIsStale(lockPath: string, graceMs: number): boolean {
-  const pid = Number(readOwner(lockPath).split(":")[0]);
+  const owner = readOwner(lockPath);
+  if (owner === null) return false;
+  const pid = Number(owner.split(":")[0]);
   if (!Number.isInteger(pid) || pid <= 0) return isOlderThan(lockPath, graceMs);
   return !processIsAlive(pid);
 }
@@ -256,7 +265,9 @@ export function buildOnce({
     }
     if (reapIfStale(lockPath, graceMs)) continue;
     if (nowInstant().epochMilliseconds > deadline) {
-      throw new Error(`gave up after ${timeoutMs}ms waiting for the build lock at ${lockPath}`);
+      throw new BuildLockTimeoutError(
+        `gave up after ${timeoutMs}ms waiting for the build lock at ${lockPath}`,
+      );
     }
     sleepSync(pollMs);
   }

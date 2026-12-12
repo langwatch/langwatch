@@ -109,6 +109,12 @@ Feature: The compiled nlpgo test binary survives between CI runs
       Then it waits rather than taking the lock over
 
     @unit
+    Scenario: A lock whose owner record cannot be read is never taken over
+      Given an old compile lock whose owner record exists but cannot be read
+      When a test asks for the nlpgo service
+      Then it waits rather than taking the lock over
+
+    @unit
     Scenario: Only one test takes over an abandoned lock
       Given a test died while compiling the service
       And another test is already taking its lock over

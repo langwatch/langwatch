@@ -356,7 +356,7 @@ describe("the build lock nlpgo tests share", () => {
 
       expect(() =>
         buildOnce({ lockPath, isBuilt, build, timeoutMs: 200, pollMs: 20, graceMs: 60_000 }),
-      ).toThrow(/gave up/);
+      ).toThrow(expect.objectContaining({ code: "build_lock_timeout" }));
       expect(builds).toBe(0);
       expect(existsSync(lockPath)).toBe(true);
     });
@@ -373,6 +373,21 @@ describe("the build lock nlpgo tests share", () => {
     });
   });
 
+  describe("given an old lock whose owner record exists but cannot be read", () => {
+    /** @scenario "A lock whose owner record cannot be read is never taken over" */
+    it("waits instead of taking it over", () => {
+      mkdirSync(path.join(lockPath, "pid"), { recursive: true });
+      const past = new Date(Date.now() - 120_000);
+      utimesSync(lockPath, past, past);
+
+      expect(() =>
+        buildOnce({ lockPath, isBuilt, build, timeoutMs: 200, pollMs: 20, graceMs: 60_000 }),
+      ).toThrow(expect.objectContaining({ code: "build_lock_timeout" }));
+      expect(builds).toBe(0);
+      expect(existsSync(lockPath)).toBe(true);
+    });
+  });
+
   describe("given an abandoned lock another waiter is already reclaiming", () => {
     /** @scenario "Only one test takes over an abandoned lock" */
     it("leaves the reclaim to that waiter and does not remove the lock itself", async () => {
@@ -383,7 +398,7 @@ describe("the build lock nlpgo tests share", () => {
 
       expect(() =>
         buildOnce({ lockPath, isBuilt, build, timeoutMs: 200, pollMs: 20, graceMs: 60_000 }),
-      ).toThrow(/gave up/);
+      ).toThrow(expect.objectContaining({ code: "build_lock_timeout" }));
       expect(builds).toBe(0);
       expect(existsSync(lockPath)).toBe(true);
     });
