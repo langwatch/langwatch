@@ -551,7 +551,7 @@ countUsage(input: { projectIds: readonly string[] }): Promise<DashboardUsageCoun
 
 List dashboards
 
-Permission `analytics:view`. Declared at `src/transport/board-project.rest.ts:129`.
+Permission `analytics:view`. Credential `project`. Declared at `src/transport/board-project.rest.ts:129`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboards`.
 
@@ -567,7 +567,7 @@ type Response = z.infer<typeof boardListSchema>; // ../contract/src/board-rest.s
 
 Get a dashboard
 
-Permission `analytics:view`. Declared at `src/transport/board-project.rest.ts:141`.
+Permission `analytics:view`. Credential `project`. Declared at `src/transport/board-project.rest.ts:141`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboards/:dashboardId`.
 
@@ -594,7 +594,7 @@ interface Response {
 
 List dashboards
 
-Permission `analytics:view`. Deprecated. Declared at `src/transport/board-project.rest.ts:153`.
+Permission `analytics:view`. Credential `project`. Deprecated. Declared at `src/transport/board-project.rest.ts:153`.
 
 Answers at `/api/v1/projects/:projectId/analytics/boards`.
 
@@ -607,7 +607,7 @@ type Response = z.infer<typeof boardListSchema>; // ../contract/src/board-rest.s
 
 Get a dashboard
 
-Permission `analytics:view`. Deprecated. Declared at `src/transport/board-project.rest.ts:163`.
+Permission `analytics:view`. Credential `project`. Deprecated. Declared at `src/transport/board-project.rest.ts:163`.
 
 Answers at `/api/v1/projects/:projectId/analytics/boards/:dashboardId`.
 
@@ -630,7 +630,7 @@ type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-re
 
 List dashboards
 
-Permission `analytics:view`. Declared at `src/transport/board.rest.ts:95`.
+Permission `analytics:view`. Credential `project`. Declared at `src/transport/board.rest.ts:95`.
 
 Answers at `/api/dashboards`, `/api/v1/dashboards`; also, undocumented, `/api/dashboards/2026-10-26`, `/api/v1/dashboards/2026-10-26`, `/api/dashboards/latest`, `/api/v1/dashboards/latest`.
 
@@ -642,7 +642,7 @@ type Response = z.infer<typeof boardListSchema>; // ../contract/src/board-rest.s
 
 Create a dashboard
 
-Permission `analytics:create`. Declared at `src/transport/board.rest.ts:122`.
+Permission `analytics:create`. Credential `project`. Declared at `src/transport/board.rest.ts:122`.
 
 Answers at `/api/dashboards`, `/api/v1/dashboards`; also, undocumented, `/api/dashboards/2026-10-26`, `/api/v1/dashboards/2026-10-26`, `/api/dashboards/latest`, `/api/v1/dashboards/latest`.
 
@@ -658,7 +658,7 @@ type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-re
 
 Get a dashboard
 
-Permission `analytics:view`. Declared at `src/transport/board.rest.ts:150`.
+Permission `analytics:view`. Credential `project`. Declared at `src/transport/board.rest.ts:150`.
 
 Answers at `/api/dashboards/:dashboardId`, `/api/v1/dashboards/:dashboardId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId`, `/api/v1/dashboards/2026-10-26/:dashboardId`, `/api/dashboards/latest/:dashboardId`, `/api/v1/dashboards/latest/:dashboardId`.
 
@@ -674,7 +674,7 @@ type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-re
 
 Update a dashboard
 
-Permission `analytics:update`. Declared at `src/transport/board.rest.ts:178`.
+Permission `analytics:update`. Credential `project`. Declared at `src/transport/board.rest.ts:178`.
 
 Answers at `/api/dashboards/:dashboardId`, `/api/v1/dashboards/:dashboardId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId`, `/api/v1/dashboards/2026-10-26/:dashboardId`, `/api/dashboards/latest/:dashboardId`, `/api/v1/dashboards/latest/:dashboardId`.
 
@@ -692,7 +692,7 @@ type Response = z.infer<typeof boardResourceSchema>; // ../contract/src/board-re
 
 Delete a dashboard
 
-Permission `analytics:delete`. Declared at `src/transport/board.rest.ts:212`.
+Permission `analytics:delete`. Credential `project`. Declared at `src/transport/board.rest.ts:212`.
 
 Answers at `/api/dashboards/:dashboardId`, `/api/v1/dashboards/:dashboardId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId`, `/api/v1/dashboards/2026-10-26/:dashboardId`, `/api/dashboards/latest/:dashboardId`, `/api/v1/dashboards/latest/:dashboardId`.
 
@@ -709,7 +709,7 @@ interface Response {
 
 List a dashboard's widgets
 
-Permission `analytics:view`. Declared at `src/transport/board.rest.ts:251`.
+Permission `analytics:view`. Credential `project`. Declared at `src/transport/board.rest.ts:251`.
 
 Answers at `/api/dashboards/:dashboardId/widgets`, `/api/v1/dashboards/:dashboardId/widgets`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId/widgets`, `/api/v1/dashboards/2026-10-26/:dashboardId/widgets`, `/api/dashboards/latest/:dashboardId/widgets`, `/api/v1/dashboards/latest/:dashboardId/widgets`.
 
@@ -722,7 +722,7 @@ type Response = z.infer<typeof dashboardWidgetListSchema>; // ../contract/src/da
 
 Create a widget on a dashboard
 
-Permission `analytics:create`. Declared at `src/transport/board.rest.ts:278`.
+Permission `analytics:create`. Credential `project`. Declared at `src/transport/board.rest.ts:278`.
 
 Answers at `/api/dashboards/:dashboardId/widgets`, `/api/v1/dashboards/:dashboardId/widgets`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId/widgets`, `/api/v1/dashboards/2026-10-26/:dashboardId/widgets`, `/api/dashboards/latest/:dashboardId/widgets`, `/api/v1/dashboards/latest/:dashboardId/widgets`.
 
@@ -736,7 +736,7 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Get a widget on a dashboard
 
-Permission `analytics:view`. Declared at `src/transport/board.rest.ts:316`.
+Permission `analytics:view`. Credential `project`. Declared at `src/transport/board.rest.ts:316`.
 
 Answers at `/api/dashboards/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/:dashboardId/widgets/:widgetId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/dashboards/latest/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/latest/:dashboardId/widgets/:widgetId`.
 
@@ -753,7 +753,7 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Update a widget on a dashboard
 
-Permission `analytics:update`. Declared at `src/transport/board.rest.ts:344`.
+Permission `analytics:update`. Credential `project`. Declared at `src/transport/board.rest.ts:344`.
 
 Answers at `/api/dashboards/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/:dashboardId/widgets/:widgetId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/dashboards/latest/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/latest/:dashboardId/widgets/:widgetId`.
 
@@ -767,7 +767,7 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Delete a widget on a dashboard
 
-Permission `analytics:delete`. Declared at `src/transport/board.rest.ts:382`.
+Permission `analytics:delete`. Credential `project`. Declared at `src/transport/board.rest.ts:382`.
 
 Answers at `/api/dashboards/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/:dashboardId/widgets/:widgetId`; also, undocumented, `/api/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/2026-10-26/:dashboardId/widgets/:widgetId`, `/api/dashboards/latest/:dashboardId/widgets/:widgetId`, `/api/v1/dashboards/latest/:dashboardId/widgets/:widgetId`.
 
@@ -790,7 +790,7 @@ type Response = unknown;
 
 List dashboard widgets
 
-Permission `analytics:view`. Declared at `src/transport/dashboard-widget.rest.ts:131`.
+Permission `analytics:view`. Credential `project`. Declared at `src/transport/dashboard-widget.rest.ts:131`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets`.
 
@@ -806,7 +806,7 @@ type Response = z.infer<typeof dashboardWidgetListSchema>; // ../contract/src/da
 
 Create a dashboard widget
 
-Permission `analytics:create`. Declared at `src/transport/dashboard-widget.rest.ts:161`.
+Permission `analytics:create`. Credential `project`. Declared at `src/transport/dashboard-widget.rest.ts:161`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets`.
 
@@ -820,7 +820,7 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Get a dashboard widget
 
-Permission `analytics:view`. Declared at `src/transport/dashboard-widget.rest.ts:202`.
+Permission `analytics:view`. Credential `project`. Declared at `src/transport/dashboard-widget.rest.ts:202`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets/:widgetId`.
 
@@ -837,7 +837,7 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Update a dashboard widget
 
-Permission `analytics:update`. Declared at `src/transport/dashboard-widget.rest.ts:234`.
+Permission `analytics:update`. Credential `project`. Declared at `src/transport/dashboard-widget.rest.ts:234`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets/:widgetId`.
 
@@ -851,7 +851,7 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Add a dashboard widget to a dashboard
 
-Permission `analytics:update`. Declared at `src/transport/dashboard-widget.rest.ts:276`.
+Permission `analytics:update`. Credential `project`. Declared at `src/transport/dashboard-widget.rest.ts:276`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets/:widgetId/dashboard`.
 
@@ -868,7 +868,7 @@ type Response = z.infer<typeof dashboardWidgetResourceSchema>; // ../contract/sr
 
 Delete a dashboard widget
 
-Permission `analytics:delete`. Declared at `src/transport/dashboard-widget.rest.ts:312`.
+Permission `analytics:delete`. Credential `project`. Declared at `src/transport/dashboard-widget.rest.ts:312`.
 
 Answers at `/api/v1/projects/:projectId/analytics/dashboard-widgets/:widgetId`.
 
