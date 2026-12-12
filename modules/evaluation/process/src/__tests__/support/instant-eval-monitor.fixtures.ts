@@ -6,11 +6,11 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluationProcessingEvent } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import {
-  INSTANT_EVAL_JUDGE_MODEL_ID,
-  type InstantEvalJudgeApi,
-  type InstantEvalJudgeCall,
+import type {
+  InstantEvalJudgeApi,
+  InstantEvalJudgeCall,
 } from "@langwatch/instant-eval-judge-contract";
+import { LANGWATCH_EVALS_MODEL_ID } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
@@ -135,7 +135,7 @@ export function buildInstantEvalMonitor({
   const deps = buildExecutionDeps({
     monitor: buildMonitor({
       checkType: "langevals/llm_boolean",
-      parameters: { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt: "is the reply polite?" },
+      parameters: { model: LANGWATCH_EVALS_MODEL_ID, prompt: "is the reply polite?" },
       level,
     }),
   });

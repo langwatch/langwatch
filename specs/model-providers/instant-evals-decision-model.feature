@@ -514,12 +514,19 @@ Feature: Instant Evals decision model column in Default models
     And it reads the same with the router flag off
 
   @integration
-  Scenario: An LLM judge is offered one LangWatch model, named by the judge router flag
+  Scenario: An LLM judge may pick LangWatch Evals (preview) or LangWatch Instant (preview) where routing is on
     Given LangWatch's hosted model is released for my project
     When I open an LLM judge's model picker with the judge router flag on
-    Then only "LangWatch Evals (preview)" is listed of LangWatch's models, described as "Optimized for evals"
-    And with the router flag off only "LangWatch Instant (preview)" is listed
-    And either one saves the judge as "langwatch/instant-evals", the id the previous release reads
+    Then "LangWatch Evals (preview)", described as "Optimized for evals", and "LangWatch Instant (preview)" are listed, in that order, before any own decision model
+    And picking "LangWatch Evals (preview)" saves the judge as "langwatch/evals-preview"
+    And picking "LangWatch Instant (preview)" saves the judge as "langwatch/instant-preview", which is never routed
+
+  @integration
+  Scenario: An LLM judge is offered only LangWatch Instant (preview) where routing is off
+    Given LangWatch's hosted model is released for my project
+    When I open an LLM judge's model picker with the judge router flag off
+    Then "LangWatch Instant (preview)" is the only LangWatch model listed
+    And picking it saves the judge as "langwatch/instant-preview"
 
   @integration
   Scenario: An evaluator Instant Evals does not answer is offered no decision model
@@ -550,8 +557,8 @@ Feature: Instant Evals decision model column in Default models
   # --- Model ids ---
   # LangWatch's models share a -preview suffix: langwatch/instant-preview (the decision model
   # alone), langwatch/evals-preview (the judge router) and langwatch/judge-preview. Expand then
-  # contract (ADR-182, 2026-11-23): every id is read, and writes keep langwatch/instant-evals, the
-  # one id the previous release reads, so a rollback never strands a judge or a config.
+  # contract (ADR-182): every id is read, and since every running release reads the -preview ids,
+  # writes store them. A value stored as langwatch/instant-evals keeps running as it did.
 
   @unit
   Scenario: Picking LangWatch Instant (preview) by its id finds the hosted model
@@ -574,14 +581,14 @@ Feature: Instant Evals decision model column in Default models
     And the coming-soon ids "langwatch/search-preview" and "langwatch/scenario-judge-preview", never stored, are not decision models
 
   @unit
-  Scenario: Saving a config stores LangWatch's model under the id the previous release reads
+  Scenario: Saving a config stores LangWatch's model under its -preview id
     Given a Default models config that sends "langwatch/instant-preview" or "langwatch/instant-evals" for the Instant Evals column
     When it is saved, as a whole config or as one default
-    Then the config stores "langwatch/instant-evals"
+    Then the config stores "langwatch/instant-preview"
     And an own decision model is stored as it was sent
 
   @integration
-  Scenario: Default models names the written id LangWatch Instant (preview)
+  Scenario: Default models names the earlier id LangWatch Instant (preview)
     Given a config row that stores "langwatch/instant-evals" for the Instant Evals column or its "instant_eval.judge" feature
     When I open Settings > Model Providers > Default models, or edit that config row
     Then the table cell and the drawer's role and feature pickers read "LangWatch Instant (preview)", checked in the picker
@@ -630,22 +637,15 @@ Feature: Instant Evals decision model column in Default models
     Then it reads "LangWatch Instant (preview)", since that judge is never routed
 
   @integration
+  Scenario: Re-picking the row a judge already shows keeps its stored id
+    Given an evaluator whose model is stored as "langwatch/instant-evals"
+    And the judge router flag is on for my organization, so it shows as "LangWatch Evals (preview)"
+    When I pick "LangWatch Evals (preview)" again and save
+    Then the judge's model is still stored as "langwatch/instant-evals"
+    And picking "LangWatch Instant (preview)" instead stores "langwatch/instant-preview"
+
+  @integration
   Scenario: The judge picker waits for the judge router flag before naming a model
     Given an evaluator whose model is stored as "langwatch/evals-preview"
     When its model picker is shown while the judge router flag is still loading
     Then a placeholder is shown, never "Update needed"
-
-  # --- Planned: contract, once no release older than this one runs ---
-
-  @unimplemented
-  Scenario: Writes switch to the -preview ids
-    Given no release older than the one that reads the -preview ids is running
-    When Default models or an LLM judge saves a LangWatch model
-    Then it stores "langwatch/instant-preview" or "langwatch/evals-preview"
-
-  @unimplemented
-  Scenario: An LLM judge may pick LangWatch Instant (preview) beside LangWatch Evals (preview) where routing is on
-    Given writes store the -preview ids
-    When I open an LLM judge's model picker with the judge router flag on
-    Then "LangWatch Instant (preview)" and "LangWatch Evals (preview)" are both listed
-    And a judge on LangWatch Instant (preview) is never routed

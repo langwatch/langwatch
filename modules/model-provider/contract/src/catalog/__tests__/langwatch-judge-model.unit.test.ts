@@ -11,11 +11,11 @@ import {
 } from "../../model-options.ts";
 import { isModelAllowedAsRoleDefault, isModelAllowedForFeature } from "../codex-restrictions.ts";
 import {
+  canonicalModelId,
   isLangWatchModelFillingRole,
   LANGWATCH_DECISION_PREVIEWS,
   LANGWATCH_JUDGE_MODEL_ID,
   picksLangWatchJudgeModel,
-  writtenModelId,
 } from "../decision-models.ts";
 import { allFeatures, MODEL_ROLES } from "../model-feature-registry.ts";
 
@@ -43,7 +43,7 @@ describe("LangWatch Judge (preview) in the catalogue", () => {
   });
 
   it("is stored under its own id, never rewritten to the decision model's", () => {
-    expect(writtenModelId(LANGWATCH_JUDGE_MODEL_ID)).toBe("langwatch/judge-preview");
+    expect(canonicalModelId(LANGWATCH_JUDGE_MODEL_ID)).toBe("langwatch/judge-preview");
   });
 });
 

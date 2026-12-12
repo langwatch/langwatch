@@ -6,7 +6,7 @@
 
 import type { ModelRole } from "./model-feature-registry.ts";
 
-/** The hosted default's current id, the decision model alone; writes store the written id. */
+/** LangWatch Instant (preview): the hosted decision model alone, never routed. */
 export const LANGWATCH_DECISION_MODEL_ID = "langwatch/instant-preview";
 
 /** The hosted judge router (ADR-190): an LLM judge picks it where the router flag is on. */
@@ -41,15 +41,15 @@ export function picksLangWatchJudgeModel({
 }
 
 /**
- * The id every LangWatch hosted pick is written as, in Default models and judge settings: the one
- * the previous release reads (expand then contract, ADR-182 amendment 2026-11-23). Where the
- * router flag is on, a judge on it is routed. Writing the -preview ids is a planned follow-up.
+ * The earlier id of LangWatch's hosted model, written until every release read the -preview ids
+ * (ADR-182). Still read: it names LangWatch Instant (preview), and an LLM judge on it is routed
+ * where the router flag is on, as before the split. Nothing writes it.
  */
-export const LANGWATCH_WRITTEN_MODEL_ID = "langwatch/instant-evals";
+export const LEGACY_LANGWATCH_MODEL_ID = "langwatch/instant-evals";
 
 /** The earlier public id, read wherever a stored or sent id is read. Pickers never list it. */
 export const LEGACY_LANGWATCH_MODEL_IDS: Readonly<Record<string, string>> = {
-  [LANGWATCH_WRITTEN_MODEL_ID]: LANGWATCH_DECISION_MODEL_ID,
+  [LEGACY_LANGWATCH_MODEL_ID]: LANGWATCH_DECISION_MODEL_ID,
 };
 
 /** The current id of a model: a legacy LangWatch id reads as its new one, any other id as is. */
@@ -57,23 +57,18 @@ export function canonicalModelId(id: string): string {
   return Object.hasOwn(LEGACY_LANGWATCH_MODEL_IDS, id) ? LEGACY_LANGWATCH_MODEL_IDS[id]! : id;
 }
 
-/** The id a write stores: any LangWatch hosted id as the written one, any other id as is. */
-export function writtenModelId(id: string): string {
-  return isLangWatchDecisionModelId(id) ? LANGWATCH_WRITTEN_MODEL_ID : id;
-}
-
 /**
  * Whether an LLM judge naming this id goes through the judge router where its flag is on: Evals
- * Preview, and the written id, which was routed before LangWatch Instant (preview) split from it.
+ * Preview, and the earlier id, which was routed before LangWatch Instant (preview) split from it.
  */
 export function isJudgeRoutedModelId(id: string): boolean {
-  return id === LANGWATCH_EVALS_MODEL_ID || id === LANGWATCH_WRITTEN_MODEL_ID;
+  return id === LANGWATCH_EVALS_MODEL_ID || id === LEGACY_LANGWATCH_MODEL_ID;
 }
 
 /**
- * The id an LLM judge's picker shows for a stored one. A hosted id reads as the written id the
- * picker offers (LangWatch Evals where the router flag is on, else LangWatch Instant), except
- * LangWatch Instant itself where the flag is on: it is never routed, so it keeps its own name.
+ * The picker row an LLM judge's stored hosted id shows as: the hosted model it picks. A routed
+ * id reads as LangWatch Evals (preview) where the router flag is on; every other hosted id, and
+ * any hosted id where the flag is off, as LangWatch Instant (preview). Other ids show as they are.
  */
 export function judgeShownModelIdOf({
   id,
@@ -83,8 +78,9 @@ export function judgeShownModelIdOf({
   isJudgeRouted: boolean;
 }): string {
   if (!isLangWatchDecisionModelId(id)) return id;
-  if (isJudgeRouted && !isJudgeRoutedModelId(id)) return LANGWATCH_DECISION_MODEL_ID;
-  return LANGWATCH_WRITTEN_MODEL_ID;
+  return isJudgeRouted && isJudgeRoutedModelId(id)
+    ? LANGWATCH_EVALS_MODEL_ID
+    : LANGWATCH_DECISION_MODEL_ID;
 }
 
 /** Whether a LangWatch hosted model may fill this Default models column, from its `fills`. */

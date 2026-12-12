@@ -7,10 +7,8 @@
  */
 import type { EvaluationApi, GuardrailCheckOutcome } from "@langwatch/evaluation-contract";
 import { instantEvalGuardrailCheckOver } from "@langwatch/evaluation-process/testing";
-import {
-  INSTANT_EVAL_JUDGE_MODEL_ID,
-  type InstantEvalJudgeApi,
-} from "@langwatch/instant-eval-judge-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
+import { LANGWATCH_EVALS_MODEL_ID } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
@@ -38,7 +36,7 @@ function gatewayOverEvaluation() {
           id: "mon-polite",
           evaluatorId: "ev-polite",
           checkType: "langevals/llm_boolean",
-          parameters: { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt: "is the reply polite?" },
+          parameters: { model: LANGWATCH_EVALS_MODEL_ID, prompt: "is the reply polite?" },
         },
       ],
     }),

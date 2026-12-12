@@ -3,8 +3,9 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { findDecisionModel } from "@langwatch/model-provider-contract";
+import { findDecisionModel, judgeShownModelIdOf } from "@langwatch/model-provider-contract";
 import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -62,6 +63,17 @@ function reasonShown(): string {
   const mark = screen.getByText(/Update needed/i).closest("[data-tooltip]");
 
   return mark?.getAttribute("data-tooltip") ?? "";
+}
+
+/** Opens the picker and picks the row titled `label`, the way a member does. */
+async function pickRow(label: string): Promise<void> {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("combobox"));
+  const row = (await screen.findAllByRole("option")).find((option) =>
+    option.textContent?.includes(label),
+  );
+  if (!row) throw new Error(`no row titled ${label}`);
+  await user.click(row);
 }
 
 describe("<ModelSelector/>", () => {
@@ -238,17 +250,61 @@ describe("<LLMModelDisplay/>", () => {
     });
   });
 
-  describe("given the judge picker's one hosted model on the written id", () => {
-    const ROUTER_OFF = [{ value: "langwatch/instant-evals", label: "LangWatch Instant (preview)" }];
-    const ROUTER_ON = [
-      { value: "langwatch/instant-evals", label: "LangWatch Evals (preview)" },
+  describe("given the judge picker's hosted models and the row a stored id shows as", () => {
+    const ROUTER_OFF = [
       { value: "langwatch/instant-preview", label: "LangWatch Instant (preview)" },
     ];
+    const ROUTER_ON = [
+      { value: "langwatch/evals-preview", label: "LangWatch Evals (preview)" },
+      { value: "langwatch/instant-preview", label: "LangWatch Instant (preview)" },
+    ];
+    const shown = ({ id, isJudgeRouted }: { id: string; isJudgeRouted: boolean }) =>
+      judgeShownModelIdOf({ id, isJudgeRouted });
+
+    /** @scenario "An LLM judge may pick LangWatch Evals (preview) or LangWatch Instant (preview) where routing is on" */
+    it.each([
+      ["LangWatch Evals (preview)", "langwatch/evals-preview"],
+      ["LangWatch Instant (preview)", "langwatch/instant-preview"],
+    ])("hands back %s's own id, %s, when that row is picked", async (label, id) => {
+      const onChange = vi.fn();
+      renderWithDesignSystem(
+        <ModelSelector
+          model=""
+          options={["openai/gpt-5-mini"]}
+          onChange={onChange}
+          builtInModels={ROUTER_ON}
+        />,
+      );
+
+      await pickRow(label);
+
+      expect(onChange).toHaveBeenCalledWith(id);
+    });
+
+    /** @scenario "Re-picking the row a judge already shows keeps its stored id" */
+    it("hands back the shown row's id when a judge on langwatch/instant-evals picks LangWatch Instant (preview)", async () => {
+      const onChange = vi.fn();
+      renderWithDesignSystem(
+        <ModelSelector
+          model={shown({ id: "langwatch/instant-evals", isJudgeRouted: true })}
+          options={["openai/gpt-5-mini"]}
+          onChange={onChange}
+          builtInModels={ROUTER_ON}
+        />,
+      );
+
+      await pickRow("LangWatch Instant (preview)");
+
+      expect(onChange).toHaveBeenCalledWith("langwatch/instant-preview");
+    });
 
     /** @scenario "A judge stored with the earlier id shows as LangWatch Instant (preview) where routing is off" */
     it("names a judge on langwatch/instant-evals LangWatch Instant (preview) with the router flag off", async () => {
       renderWithDesignSystem(
-        <LLMModelDisplay model="langwatch/instant-evals" builtInModels={ROUTER_OFF} />,
+        <LLMModelDisplay
+          model={shown({ id: "langwatch/instant-evals", isJudgeRouted: false })}
+          builtInModels={ROUTER_OFF}
+        />,
       );
 
       expect(await screen.findByText("LangWatch Instant (preview)")).toBeInTheDocument();
@@ -258,7 +314,10 @@ describe("<LLMModelDisplay/>", () => {
     /** @scenario "A judge saved on the old id shows LangWatch Evals (preview) where routing is on" */
     it("names a judge on langwatch/instant-evals LangWatch Evals (preview) with the router flag on", async () => {
       renderWithDesignSystem(
-        <LLMModelDisplay model="langwatch/instant-evals" builtInModels={ROUTER_ON} />,
+        <LLMModelDisplay
+          model={shown({ id: "langwatch/instant-evals", isJudgeRouted: true })}
+          builtInModels={ROUTER_ON}
+        />,
       );
 
       expect(await screen.findByText("LangWatch Evals (preview)")).toBeInTheDocument();
@@ -268,7 +327,10 @@ describe("<LLMModelDisplay/>", () => {
     /** @scenario "A judge on the LangWatch Instant (preview) id keeps its name where routing is on" */
     it("names a judge on langwatch/instant-preview LangWatch Instant (preview) with the router flag on", async () => {
       renderWithDesignSystem(
-        <LLMModelDisplay model="langwatch/instant-preview" builtInModels={ROUTER_ON} />,
+        <LLMModelDisplay
+          model={shown({ id: "langwatch/instant-preview", isJudgeRouted: true })}
+          builtInModels={ROUTER_ON}
+        />,
       );
 
       expect(await screen.findByText("LangWatch Instant (preview)")).toBeInTheDocument();

@@ -6,10 +6,9 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluationCostRecord } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
-import {
-  INSTANT_EVAL_JUDGE_MODEL_ID,
-  type InstantEvalJudgeApi,
-  type InstantEvalJudgeCall,
+import type {
+  InstantEvalJudgeApi,
+  InstantEvalJudgeCall,
 } from "@langwatch/instant-eval-judge-contract";
 import {
   LANGWATCH_EVALS_MODEL_ID,
@@ -29,7 +28,7 @@ import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.s
 
 const PROJECT_ID = "proj-1";
 const PRICE_USD = 0.00042;
-const BOOLEAN_SETTINGS = { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt: "is the answer polite?" };
+const BOOLEAN_SETTINGS = { model: LANGWATCH_EVALS_MODEL_ID, prompt: "is the answer polite?" };
 
 type Judge = InstantEvalJudgeApi["judge"];
 
@@ -524,7 +523,7 @@ describe("EvaluationExecutionService with the judge router", () => {
   });
 
   describe("given the router flag is on and the judge was saved as langwatch/instant-evals", () => {
-    /** @scenario "A judge saved on langwatch/instant-evals, the id the picker writes, is routed" */
+    /** @scenario "A judge saved on langwatch/instant-evals, the id the picker used to write, is routed" */
     it("sends the llm_judge route", async () => {
       const { service, calls } = buildService({ isRouted: true });
 
