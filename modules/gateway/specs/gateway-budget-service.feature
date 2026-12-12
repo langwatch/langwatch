@@ -191,6 +191,7 @@ Feature: Gateway budget decision service
     When a key acting for another member, a project key, or an API key acting for no user reads that key's spend over the REST API
     Then each is answered virtual_key_not_found, as for a key that does not exist, and no spend is read
     And a key acting for the member, or holding virtualKeys:viewOtherPersonal at the organization, reads its spend
+    And a project-bound access token reads only its own person's keys, whatever its person holds at the organization
 
   @integration
   Scenario: A draft key's applicable budgets leave out another member's own budgets
