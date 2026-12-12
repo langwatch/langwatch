@@ -95,6 +95,30 @@ describe("FeedbackThumbs", () => {
     expect(onRate.mock.calls.map(([call]) => call.verdict)).toEqual(["up", "down", "up"]);
   });
 
+  /** @scenario A quick change of mind saves the last thumb pressed */
+  it("does not resend the last thumb when an earlier write settles first", async () => {
+    const settle: Array<() => void> = [];
+    const onRate = vi
+      .fn()
+      .mockImplementation(() => new Promise<void>((resolve) => settle.push(resolve)));
+    const thumbs = (entries: FeedbackEntry[]) => (
+      <FeedbackThumbs targetId="target-a" entries={entries} onRate={onRate} onRemove={vi.fn()} />
+    );
+    const { rerender } = renderWithDesignSystem(thumbs([]));
+    const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+    press(/thumbs up/i);
+    rerender(thumbs([entry({ verdict: "down" })]));
+    press(/thumbs down/i);
+    press(/thumbs up/i);
+    settle[0]?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    press(/thumbs up/i);
+
+    expect(onRate.mock.calls.map(([call]) => call.verdict)).toEqual(["up", "down", "up"]);
+  });
+
   it("names the action and marks the person's own thumb as pressed", () => {
     renderThumbs([entry({ verdict: "up" })]);
 

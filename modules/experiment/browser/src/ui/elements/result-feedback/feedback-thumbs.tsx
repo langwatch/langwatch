@@ -38,6 +38,8 @@ export function FeedbackThumbs({
   const pressed = useRef<Verdict>("up");
   // The verdict last sent while its write is open, since the list on screen lags behind it.
   const requested = useRef<Verdict | null>(null);
+  // Counts presses, so only the newest write may clear `requested`.
+  const writes = useRef(0);
   const own = ownFeedbackOf(entries);
   const {
     draftRef,
@@ -66,8 +68,10 @@ export function FeedbackThumbs({
     // Only the verdict changes here; the saved comment stays as the server has it.
     if ((requested.current ?? own?.verdict) !== verdict) {
       requested.current = verdict;
+      writes.current += 1;
+      const write = writes.current;
       void Promise.resolve(onRate({ verdict, comment: undefined })).finally(() => {
-        if (requested.current === verdict) requested.current = null;
+        if (writes.current === write) requested.current = null;
       });
     }
     setOpen(true);
