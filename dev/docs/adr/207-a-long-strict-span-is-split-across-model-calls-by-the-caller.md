@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-25
 
-**Status:** Accepted (v12: a text of 8,000 characters or less goes whole in a split span, so a repeated one is held)
+**Status:** Accepted (v13: the model's answers are kept per line in Redis for a day and only unanswered lines are sent; masking change pending human review)
 
 > One line: a Strict span batch of **more than 8,000 characters** is cut by data-privacy into
 > **pieces of about 4,000** that the model answers in **parallel calls, 8 at a time per
@@ -189,7 +189,7 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     off the model).
 12. **One usage line per span**, with a new `calls` count; fallback reasons gain `busy` and `unplaceable`.
 13. **One-off, not shared.** The planner and merge live in data-privacy rules; no shared package.
-14. **Repeated long texts are held per process (v4).** A process keeps the model's clearing of each
+14. **Superseded by decision 16 (v13).** Repeated long texts were held per process (v4). A process keeps the model's clearing of each
     text of 2,000 characters or more for ten minutes (256 entries and 8,000,000 characters of
     masked text, oldest dropped first), keyed by organisation, level, entities in force (none given
     means the level's own, never an empty list), spared flag and the text's SHA-256. The whole span
@@ -233,6 +233,40 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     A longer one is read in requests one after another (four or five for
     1,000,000 characters) and leaves for DLP at the first that fails, so a split span reaches it
     after 20 minutes at most, and after 16 when Presidio is down.
+16. **Answers are kept per line, for a day (v13).** Every Strict redaction batch, below 8,000
+    characters too, is read as lines: real breaks and JSON-escaped ones (`\n`, `\r`, `\u000a`
+    with an odd count of backslashes before them), cut again around skipped tokens. A line of 40
+    characters or more (after trimming) is looked up in the app's Redis under an HMAC of the piece
+    cache's scope (ADR-213 v3: model, project, level, entities, threshold) and the line's text.
+    The value is `[entity, start, end, score]` in the line's code points; no text is stored. TTL
+    24 hours; a read waits 250 ms at most, then every line is sent.
+    - A text with nothing held and nothing skipped is sent as before (whole up to 8,000, cut above
+      it), and its sent findings, clipped to each line, become that line's answer.
+    - Otherwise only runs of consecutive unanswered lines are sent, one run up to a piece (4,000
+      when the span splits, else 8,000), never across a skipped token. A run that would read as
+      JSON on its own is sent line by line; a line that still would sends the span to Presidio as
+      `unplaceable`. An escaped JSON text of 8,000 or less with nothing held stays whole, so the
+      model still sees it unfolded.
+    - A text is masked from the placed findings of its sent runs plus its held lines. A name found
+      anywhere in a text is masked in all of it, held lines included (decision 7).
+    - **Markers are never masked again.** Ranges of known `[ENTITY]` and `<ENTITY>` markers, and
+      their wrapping bracket (`<[PERSON]>`), are cut out of every finding.
+    - **Skipped tokens are never sent and never masked:** a data URI's base64 payload, a hex run of
+      32 or more with a letter and a digit, and a token of 64 or more `[A-Za-z0-9+/_-]` with mixed
+      case and a digit, under 30% vowels and entropy of 4.5 bits or more a character.
+    - Billing is unchanged: the span is priced on all its characters, held lines included
+      (ADR-201). Usage `characters` counts what was sent; `held` counts texts with nothing sent.
+    - Only an answered span keeps lines; a span that falls back keeps none.
+      **Trade-off, needs human review (masking):** a held line was answered with the context of the
+      text it first came in. A name the model finds only from context (a first name alone, a
+      nickname next to a surname on another line) can be missed when the same line returns in a new
+      text, except where the new text's own sent lines name it (decision 7 masks it there too). The
+      same context loss applies to lines sent as runs instead of the whole text. Lines under 40
+      characters are always sent with their neighbours, so short name lines keep their context. A
+      skipped token is stored as it came; a name hidden inside base64 or a random-looking token is not
+      masked, as Presidio would not mask it either.
+      Rejected: per-process holding of whole texts (decision 14: misses a prompt at a new offset and
+      every other process); per-piece keys for redaction (a piece's cut moves with the text before it).
 
 ## The span deadline
 
@@ -375,6 +409,9 @@ through the outage and 5 minutes after it, 8 seeds each:
 | `PII_EVALUATION_PIECE_CHARACTERS`          | 1,000                                                                                                                                                                                                                                                                                                                                                                                                    | most characters in one call of an evaluator check (ADR-213) |
 | piece overlap                              | 200                                                                                                                                                                                                                                                                                                                                                                                                      | characters a piece repeats from the previous one            |
 | aborted call slot hold                     | 60,000 ms from start                                                                                                                                                                                                                                                                                                                                                                                     | the model's 55 s deadline + 5 s stop grace                  |
+| `PII_LINE_ANSWER_MIN_CHARACTERS`           | 40                                                                                                                                                                                                                                                                                                                                                                                                       | shortest trimmed line whose answer is kept (v13)            |
+| `PII_LINE_ANSWER_TTL_MS`                   | 86,400,000 ms                                                                                                                                                                                                                                                                                                                                                                                            | how long a line's answer is kept in Redis (v13)             |
+| skipped tokens                             | hex 32, token 64, entropy 4.5, vowels under 0.3                                                                                                                                                                                                                                                                                                                                                          | never sent, never masked (v13)                              |
 | `MODEL_CALL_RULES`                         | `single`: 50 s a call, unlimited, 1 timeout opens its breaker for 2 minutes; `split`: 50 s a call, 8 slots per process, queued, 8 timeouts or throttles in a row open its breaker for 1 minute; `check`: as `split`, with 40 slots, and throttles do not count                                                                                                                                           | the time, slots and breaker of each context, in one table   |
 
 ## Invariants
@@ -391,6 +428,9 @@ through the outage and 5 minutes after it, 8 seeds each:
 | short spans unharmed by long ones | a split call's throttle never opens the single-call breaker                                                                                                                                                                                                                                                                                                  | split-only breaker; unit test                                                                                      |
 | a full model is not a down model  | a throttle never makes another short batch skip the model, nor opens or extends a cool-down of the single-call breaker or of the checks' breaker; it never uses up a try of a piece, so a check throttled to the end fails at its caller's deadline, and a redaction span waits on, so such a span leaves the model for its throttles only at its 15 minutes | decisions 11 and 15; unit tests, and a simulated model with a hard concurrency cap                                 |
 | matches the unsplit call          | a name found in one piece is masked wherever one unsplit call would mask it in that text, but for the differences decision 7 lists                                                                                                                                                                                                                           | decision 7; the cases of the model's own name rule tests, and unit tests of each listed difference that has a rule |
+
+| markers stay markers | a mask never lands inside, over or around a known redaction marker (v13) | decision 16; marker range unit tests |
+| a held line is no less masked | a line cleared from its kept answer gets the masks its first text gave it, plus any name its new text names elsewhere; the context loss is decision 16's trade-off | decision 16; line reuse unit tests |
 
 ## Assumptions
 
@@ -411,6 +451,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 | shared reserve of 300 (decision 9 trade-off) | yes                                    | large (short spans of every Strict org) | R3 load test on the Cloud dev Lambda, before the split flag leaves one organisation. Pass: short-span p95 unchanged with split on, and long spans of mixed sizes answered with no fallback at the expected rate. Run once on 2026-12-07 (see "The load test on the real model"); v9 also ran at a cap of 30 with no fallback. Before the flag widens, production's most calls at once and its throttles are compared with the cap |
 | split on for one organisation                | yes                                    | small (one organisation)                | the existing per-organisation flag (`feature-flag.ts:55`, new key `release_pii_redaction_model_split_enabled`, off by default); no env var, column or allowlist                                                                                                                                                                                                                                                                   |
 | held texts (decision 14)                     | yes                                    | large (every Strict org on the model)   | unit tests: size ranges on the whole span before holding (8,001 held with split off goes to Presidio, priced for nobody), every long text of a split span sent whole and held (v12), scope keys, ten minutes and 256 entries; human review of the PR                                                                                                                                                                              |
+| line answers (decision 16)                   | no: a missed mask stores customer text | large (every Strict org on the model)   | human review of the PR; unit tests of layout, plan, markers, skipped tokens, held-line names, Redis down and slow, failed spans; Redis integration test of the day TTL                                                                                                                                                                                                                                                            |
 | G1 one channel, no new setting               | yes                                    | small                                   | review: `PII_REDACTION_MODEL_ENDPOINT` is read once; no second channel; split calls use `detect(request, { context })`                                                                                                                                                                                                                                                                                                            |
 | G2 context rules in one table                | yes                                    | small                                   | typecheck: `MODEL_CALL_RULES` is a `Record<ModelCallContext, ModelCallRules>`; grep: no `context === "split"` outside it                                                                                                                                                                                                                                                                                                          |
 | G3 "can split" is the channel's              | yes                                    | small                                   | typecheck: only `SplittingPresidioChannel` (the Lambda channel) accepts `split`; a split call on the HTTP channel fails to compile                                                                                                                                                                                                                                                                                                |
@@ -542,6 +583,15 @@ through the outage and 5 minutes after it, 8 seeds each:
   sharing a 6,000-character prompt send 258,170 characters instead of 314,190 (the prompt once
   instead of 20 pieces). A whole call of up to 8,000 takes up to about twice a piece's 10 to 12 s,
   as a single call of that size does today, within the 50 s timeout.
+
+- v13, 2026-12-12: one paid organisation sent about 157 MB of span text a day of which 3.6% was
+  distinct lines: the same system prompt in its own attribute and inside the message list, at a
+  new offset every span. Decision 14 held only whole texts in one process, so most of it was sent
+  again. Decision 16 keeps answers per line in Redis for a day and sends only unanswered lines,
+  for every batch size; decision 14 is removed. Markers already in a text are never masked again,
+  and base64, long hex and random tokens are skipped. In the fixture of
+  `pii-line-answers.reuse.unit.test.ts` (a 150-line prompt, 25,139 characters a span) the second
+  span sends 157 characters instead of the whole span. The masking change needs human review.
 
 ## References
 

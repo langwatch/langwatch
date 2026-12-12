@@ -13,12 +13,21 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import { nowInstant } from "@langwatch/time";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
-import { presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
+import {
+  clearPlannedBatch,
+  type HeldLine,
+  findHeldLines,
+  layoutOf,
+  PII_LINE_ANSWER_TTL_MS,
+  planBatch,
+  sentCharactersOf,
+  type TextLayout,
+} from "../rules/pii-line-answers.rules.ts";
+import type { PieceAnswerScope } from "../rules/pii-piece-answers.rules.ts";
 import {
   batchCharactersOf,
   errorDetailOf,
   failureName,
-  narrowedToPending,
   PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
   PII_REDACTION_MODEL_SPLIT_FLAG,
   retryFieldsOf,
@@ -28,13 +37,13 @@ import {
   usageCallOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
-  clearSplitSpan,
   isBlankText,
   isTooLongForModel,
+  packCalls,
+  type PieceAnswer,
   piecePlacementOf,
   pieceTextOf,
-  planSpan,
-  type SplitCall,
+  type SplitPiece,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
@@ -49,7 +58,6 @@ import {
   type UsageLogger,
   PiiRedactionModelUsageService,
 } from "./pii-redaction-model-usage.service.ts";
-import { PiiRedactionRepeatsService } from "./pii-redaction-repeats.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
@@ -58,6 +66,14 @@ const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
 
 /** A batch that went to Presidio, as its count and usage line name it. */
 type Fallback = Parameters<PiiRedactionModelUsageService["fellBack"]>[0];
+
+/** A batch's pieces as the model answered them, and the usage line of their calls. */
+type SentPieces = Readonly<{
+  answers: readonly PieceAnswer[];
+  callDurationsMs: number[];
+  durationMs: number;
+  line: UsageCall;
+}>;
 
 /** One strict-analysis batch, as the redaction pass hands it to Presidio. */
 type ModelClearInput = {
@@ -72,8 +88,6 @@ type ModelClearInput = {
   spareNamesAndPlaces?: readonly boolean[] | undefined;
   /** The record's trace and span, when it has them; its spend request id is derived from it. */
   recordKey?: string | undefined;
-  /** The whole batch, when only part of it is sent: price and request id stay the batch's. */
-  batchTexts?: readonly string[] | undefined;
 };
 
 /**
@@ -117,8 +131,8 @@ export class PiiRedactionModelService {
   private readonly splitCalls: PiiRedactionSplitCallsService;
   /** Where each project's batches go: the model, priced or not, or Presidio. */
   private readonly routing: PiiRedactionModelRoutingService;
-  /** Long texts this process cleared lately, so a repeated one is not sent again. */
-  private readonly repeats: PiiRedactionRepeatsService;
+  /** The model's earlier answers, by line for redaction (ADR-207 decision 16). */
+  private readonly pieceAnswers: PiiPieceAnswersService | undefined;
   private readonly featureFlags: FeatureFlagApi;
   private readonly spend: PiiRedactionSpendService;
   private readonly metrics: PiiModelMetrics;
@@ -150,7 +164,7 @@ export class PiiRedactionModelService {
       pieceAnswers: input.pieceAnswers,
     });
     this.routing = PiiRedactionModelRoutingService.create(input);
-    this.repeats = PiiRedactionRepeatsService.create({ now: input.now });
+    this.pieceAnswers = input.pieceAnswers;
     this.featureFlags = input.featureFlags;
     this.spend = input.spend;
     this.metrics = input.metrics;
@@ -190,7 +204,7 @@ export class PiiRedactionModelService {
     if (!routing) return null;
     const { organizationId, priced } = routing;
     const call = usageCallOf({ organizationId, projectId, texts: input.texts.length, characters });
-    // The whole batch passes the size gates first; holding repeats only shrinks what is sent.
+    // The whole batch passes the size gates first; held lines only shrink what is sent.
     const splitting =
       characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
       (await this.#isSplitting({ organizationId, projectId }));
@@ -204,43 +218,102 @@ export class PiiRedactionModelService {
       this.usage.unsent({ line: { ...call, calls: 0 }, outcome: "ok" });
       return input.texts.map(() => null);
     }
-    const scope = {
-      organizationId,
+    return this.#clearByLines({ input, organizationId, projectId, priced, splitting, call });
+  }
+
+  /**
+   * A routed batch by lines (ADR-207 decision 16): lines answered in the last day are cleared from
+   * those answers, the rest sent in one call or split, and the new lines' answers kept.
+   */
+  async #clearByLines({
+    input,
+    organizationId,
+    projectId,
+    priced,
+    splitting,
+    call,
+  }: {
+    input: ModelClearInput;
+    organizationId: string;
+    projectId: string;
+    priced: boolean;
+    splitting: boolean;
+    call: UsageCall;
+  }): Promise<(string | null)[] | null> {
+    const scope: PieceAnswerScope = {
+      projectId,
       piiRedactionLevel: input.piiRedactionLevel,
-      // Keyed on the entities in force: none given means the level's own, never "none".
-      entities: presidioEntitiesFor(input.piiRedactionLevel, input.entities),
-      spareNamesAndPlaces: input.spareNamesAndPlaces,
+      entities: input.entities,
     };
-    const recall = this.repeats.recall({ scope, texts: input.texts });
-    const sent = narrowedToPending({ input, pending: recall.pending });
-    const held = input.texts.length - sent.texts.length || undefined;
-    if (sent.texts.length === 0) {
-      // Every text is held: priced as the batch, with no call of ours to cost.
-      this.metrics.modelRepeatsHeld(input.texts.length);
-      this.usage.unsent({ line: { ...call, held }, outcome: "held" });
-      await this.spend.record({
+    const layouts = input.texts.map(layoutOf);
+    const held = await this.#heldLines({ scope, texts: input.texts, layouts });
+    const plan = planBatch({ texts: input.texts, layouts, held, splitting });
+    const sentTexts = new Set(plan.pieces.map((piece) => piece.text));
+    const heldTexts = plan.texts.filter(
+      (text, index) => text.kind === "lines" && text.held.length > 0 && !sentTexts.has(index),
+    ).length;
+    const clearOf = (answers: readonly PieceAnswer[]) =>
+      clearPlannedBatch({
+        texts: input.texts,
+        layouts,
+        plan,
+        answers,
+        spareNamesAndPlaces: input.spareNamesAndPlaces,
+      });
+    const record = (callDurationsMs: number[]) =>
+      this.spend.record({
         organizationId,
         projectId,
         texts: input.texts,
         recordKey: input.recordKey,
-        callDurationsMs: [],
+        callDurationsMs,
         priced,
       });
-      return recall.merge([]);
+    if (plan.pieces.length === 0) {
+      // Every line held, or nothing worth sending: priced as the batch, with no call to cost.
+      const cleared = clearOf([]);
+      if ("unplaceable" in cleared) return this.#fellBack({ call, outcome: "unplaceable" });
+      this.metrics.modelRepeatsHeld(heldTexts);
+      const line = { ...call, held: heldTexts || undefined };
+      this.usage.unsent({ line, outcome: heldTexts > 0 ? "held" : "ok" });
+      await record([]);
+      return cleared.texts;
     }
-    const cleared = await this.#clearRouted({
-      input: sent,
-      organizationId,
-      priced,
-      projectId,
-      splitting,
-      call: { ...call, texts: sent.texts.length, characters: batchCharactersOf(sent.texts), held },
+    const sentCall = {
+      ...call,
+      texts: sentTexts.size,
+      characters: sentCharactersOf({ texts: input.texts, plan }),
+      held: heldTexts || undefined,
+    };
+    const sent = splitting
+      ? await this.#sendSplit({ input, pieces: plan.pieces, call: sentCall })
+      : await this.#sendSingle({ input, pieces: plan.pieces, projectId, call: sentCall });
+    if (!sent) return null;
+    const cleared = clearOf(sent.answers);
+    if ("unplaceable" in cleared) {
+      return this.#fellBack({
+        call: sent.line,
+        outcome: "unplaceable",
+        durationMs: sent.durationMs,
+        detail: cleared.unplaceable,
+        level: "warn",
+      });
+    }
+    this.usage.answered({
+      line: sent.line,
+      findings: cleared.findings,
+      durationMs: sent.durationMs,
     });
-    if (!cleared) return null;
-    this.metrics.modelRepeatsHeld(input.texts.length - sent.texts.length);
-    const sentScope = { ...scope, spareNamesAndPlaces: sent.spareNamesAndPlaces };
-    this.repeats.remember({ scope: sentScope, texts: sent.texts, cleared });
-    return recall.merge(cleared);
+    this.metrics.modelRepeatsHeld(heldTexts);
+    await record(sent.callDurationsMs);
+    if (cleared.lines.length > 0) {
+      void this.pieceAnswers?.rememberLines({
+        scope,
+        lines: cleared.lines,
+        ttlMs: PII_LINE_ANSWER_TTL_MS,
+      });
+    }
+    return cleared.texts;
   }
 
   /** One evaluator or guardrail text on the model (ADR-213); see `PiiEvaluationModelService`. */
@@ -274,52 +347,55 @@ export class PiiRedactionModelService {
     return null;
   }
 
-  /** The batch less the texts the process holds, sized by the whole batch: one call or split. */
-  async #clearRouted({
-    input,
-    organizationId,
-    priced,
-    projectId,
-    splitting,
-    call,
+  /**
+   * Each text's lines the model answered in the last day (ADR-207 decision 16), per segment of
+   * its layout; none where no answer is kept, and none when the answers cannot be read.
+   */
+  async #heldLines({
+    scope,
+    texts,
+    layouts,
   }: {
-    input: ModelClearInput;
-    organizationId: string;
-    priced: boolean;
-    projectId: string;
-    splitting: boolean;
-    call: UsageCall;
-  }): Promise<(string | null)[] | null> {
-    const plan = planSpan({ texts: input.texts, splitting });
-    if (plan.kind === "too_long") return null;
-    if (plan.kind === "split") {
-      return this.#clearSplit({
-        input,
-        organizationId,
-        priced,
-        projectId,
-        call,
-        calls: plan.calls,
-      });
-    }
-    return this.#clearSingle({ input, organizationId, priced, projectId, call });
+    scope: PieceAnswerScope;
+    texts: readonly string[];
+    layouts: readonly TextLayout[];
+  }): Promise<(HeldLine | undefined)[][]> {
+    const held = layouts.map((layout) =>
+      layout.segments.map((): HeldLine | undefined => undefined),
+    );
+    const asked = layouts.flatMap((layout, text) =>
+      layout.segments.flatMap((segment, at) =>
+        segment.kind === "cacheable" ? [{ text, at, segment }] : [],
+      ),
+    );
+    if (!this.pieceAnswers || asked.length === 0) return held;
+    const recalled = await this.pieceAnswers.recall({
+      scope,
+      texts: asked.map(({ text, segment }) =>
+        (texts[text] ?? "").slice(segment.start, segment.end),
+      ),
+    });
+    asked.forEach(({ text, at, segment }, index) => {
+      const answer = recalled[index];
+      const row = held[text];
+      if (!answer || !row) return;
+      [row[at]] = findHeldLines({ text: texts[text] ?? "", segment, findings: answer.findings });
+    });
+    return held;
   }
 
   /** A batch of 8,000 characters or less: one call and its further tries (ADR-207 decision 15). */
-  async #clearSingle({
+  async #sendSingle({
     input,
-    organizationId,
-    priced,
+    pieces,
     projectId,
     call,
   }: {
     input: ModelClearInput;
-    organizationId: string;
-    /** As routing priced the batch; never read again after the call. */
-    priced: boolean;
+    pieces: readonly SplitPiece[];
     projectId: string;
     call: UsageCall;
-  }): Promise<(string | null)[] | null> {
+  }): Promise<SentPieces | null> {
     const admission = this.breakers.admit("single");
     if (admission === "refused") return this.#fellBack({ call, outcome: "breaker_open" });
 
@@ -328,7 +404,14 @@ export class PiiRedactionModelService {
       kind: "single",
       admission,
       rules: SINGLE_CALL_RULES.redaction,
-      attempt: () => this.model.clearAttempt(input),
+      attempt: () =>
+        this.model.answersAttempt({
+          pieces,
+          textOf: (piece) => pieceTextOf({ texts: input.texts, piece }),
+          piiRedactionLevel: input.piiRedactionLevel,
+          entities: input.entities,
+          projectId,
+        }),
     });
     const { result } = tried;
     const durationMs = elapsedSince(startedAt);
@@ -345,39 +428,23 @@ export class PiiRedactionModelService {
         error,
       });
     }
-    const { cleared, findings } = result;
-    this.usage.answered({ line, findings, durationMs });
-    await this.spend.record({
-      organizationId,
-      projectId,
-      texts: input.batchTexts ?? input.texts,
-      recordKey: input.recordKey,
-      callDurationsMs: [result.durationMs],
-      priced,
-    });
-    return cleared;
+    return { answers: result.answers, callDurationsMs: [result.durationMs], durationMs, line };
   }
 
   /**
    * A long batch through split calls to the model (ADR-207): its waits and calls within one 15
    * minute deadline, a failed piece tried again on its own; else the whole span goes to Presidio.
    */
-  async #clearSplit({
+  async #sendSplit({
     input,
-    organizationId,
-    priced,
-    projectId,
+    pieces,
     call,
-    calls,
   }: {
     input: ModelClearInput;
-    organizationId: string;
-    /** As routing priced the batch; never read again after the calls. */
-    priced: boolean;
-    projectId: string;
+    pieces: readonly SplitPiece[];
     call: UsageCall;
-    calls: readonly SplitCall[];
-  }): Promise<(string | null)[] | null> {
+  }): Promise<SentPieces | null> {
+    const calls = packCalls(pieces);
     const spanCall = { ...call, calls: calls.length };
     const fallBack = (
       outcome: FallbackOutcome,
@@ -386,8 +453,7 @@ export class PiiRedactionModelService {
         ...how
       }: Pick<Fallback, "durationMs" | "detail" | "error"> & { line?: UsageCall } = {},
     ) => this.#fellBack({ call: line, outcome, level: "warn", ...how });
-    const refused = calls
-      .flatMap((c) => c.pieces)
+    const refused = pieces
       .filter((piece) => !piece.whole)
       .map((p) => piecePlacementOf(pieceTextOf({ texts: input.texts, piece: p })))
       .find((placement): placement is "pre_json" | "pre_space" => placement !== "placeable");
@@ -397,7 +463,13 @@ export class PiiRedactionModelService {
     const result = await withDeadline({
       ms: PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
       run: (deadline) =>
-        this.splitCalls.run({ input, calls, deadline, rules: SPLIT_RUN_RULES.redaction }),
+        this.splitCalls.run({
+          input,
+          calls,
+          deadline,
+          rules: SPLIT_RUN_RULES.redaction,
+          reuseAnswers: false,
+        }),
     });
     const durationMs = elapsedSince(startedAt);
     const line = { ...spanCall, ...splitRetryFieldsOf(result) };
@@ -406,24 +478,7 @@ export class PiiRedactionModelService {
       const detail = reason === "error" ? errorDetailOf(error) : undefined;
       return fallBack(reason, { line, durationMs, detail, error });
     }
-    const cleared = clearSplitSpan({
-      texts: input.texts,
-      answers: result.answers,
-      spareNamesAndPlaces: input.spareNamesAndPlaces,
-    });
-    if ("unplaceable" in cleared) {
-      return fallBack("unplaceable", { line, durationMs, detail: cleared.unplaceable });
-    }
-    this.usage.answered({ line, findings: cleared.findings, durationMs });
-    await this.spend.record({
-      organizationId,
-      projectId,
-      texts: input.batchTexts ?? input.texts,
-      recordKey: input.recordKey,
-      callDurationsMs: result.callDurationsMs,
-      priced,
-    });
-    return cleared.texts;
+    return { answers: result.answers, callDurationsMs: result.callDurationsMs, durationMs, line };
   }
 
   /** A fallback counted and logged in the one place, then the null that sends it to Presidio. */

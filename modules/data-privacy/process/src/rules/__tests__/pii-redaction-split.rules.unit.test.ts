@@ -1,9 +1,12 @@
 import { formatPiiMarker } from "@langwatch/redaction";
 import { describe, expect, it } from "vitest";
 
-import { filler, isPythonSpace } from "../../services/__tests__/pii-redaction-split.fixture.ts";
 import {
   clearSplitSpan,
+  filler,
+  isPythonSpace,
+} from "../../services/__tests__/pii-redaction-split.fixture.ts";
+import {
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
   type PieceAnswer,
   piecePlacementOf,

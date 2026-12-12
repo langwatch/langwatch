@@ -14,6 +14,8 @@ import type { PresidioFinding } from "../rules/pii-analysis.rules.ts";
 import {
   PII_PIECE_ANSWER_TTL_MS,
   type PieceAnswerBody,
+  type StoredPieceAnswer,
+  storedLineAnswerOf,
   type PieceAnswerScope,
   pieceAnswerKeyOf,
   pieceAnswerOfStored,
@@ -109,19 +111,61 @@ export class PiiPieceAnswersService {
     scope: PieceAnswerScope;
     answered: readonly Readonly<{ text: string; answer: PieceAnswerBody }>[];
   }): Promise<void> {
+    await this.#keep({
+      scope,
+      stored: answered.map(({ text, answer }) => ({
+        text,
+        stored: storedPieceAnswerOf({ text, answer }),
+      })),
+      ttlMs: PII_PIECE_ANSWER_TTL_MS,
+    });
+  }
+
+  /**
+   * Keeps each line's findings, in its own code points, for `ttlMs` (ADR-207 decision 16); a line
+   * kept twice in one batch is written once.
+   */
+  async rememberLines({
+    scope,
+    lines,
+    ttlMs,
+  }: {
+    scope: PieceAnswerScope;
+    lines: readonly Readonly<{ text: string; findings: readonly PresidioFinding[] }>[];
+    ttlMs: number;
+  }): Promise<void> {
+    const unique = [...new Map(lines.map((line) => [line.text, line])).values()];
+    await this.#keep({
+      scope,
+      stored: unique.map(({ text, findings }) => ({
+        text,
+        stored: storedLineAnswerOf({ text, findings }),
+      })),
+      ttlMs,
+    });
+  }
+
+  async #keep({
+    scope,
+    stored,
+    ttlMs,
+  }: {
+    scope: PieceAnswerScope;
+    stored: readonly Readonly<{ text: string; stored: StoredPieceAnswer }>[];
+    ttlMs: number;
+  }): Promise<void> {
     const key = this.key;
-    if (!key || answered.length === 0) return;
+    if (!key || stored.length === 0) return;
     const entries: KeptPieceAnswer[] = [];
-    for (const { text, answer } of answered) {
-      const stored = storedPieceAnswerOf({ text, answer });
-      if (stored.kind === "unkept") continue;
+    for (const { text, stored: value } of stored) {
+      if (value.kind === "unkept") continue;
       const entryKey = pieceAnswerKeyOf({ key, model: this.model, scope, text });
-      entries.push({ key: entryKey, value: stored.value });
+      entries.push({ key: entryKey, value: value.value });
     }
-    this.metrics.pieceAnswers("unkept", answered.length - entries.length);
+    this.metrics.pieceAnswers("unkept", stored.length - entries.length);
     if (entries.length === 0) return;
     try {
-      const written = await this.repository.setValues({ entries, ttlMs: PII_PIECE_ANSWER_TTL_MS });
+      const written = await this.repository.setValues({ entries, ttlMs });
       this.metrics.pieceAnswers("kept", written);
       this.metrics.pieceAnswers("unavailable", entries.length - written);
     } catch (error) {

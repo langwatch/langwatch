@@ -29,6 +29,8 @@ import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.cha
 import type { PresidioChannel } from "../../channels/presidio.channel.ts";
 import type { DataPrivacyProjectScopeRepository } from "../../repositories/data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
+import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
+import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import {
   MODEL_CALL_RULES,
   PII_REDACTION_MODEL_FREE_FLAG,
@@ -44,6 +46,7 @@ import type {
   PiiRedactionModelPressure,
 } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService } from "../pii-analysis.service.ts";
+import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionPolicyService } from "../pii-redaction-policy.service.ts";
@@ -289,6 +292,12 @@ function setup({
         timeoutMs: modelTimeoutMs,
         method: "pii_redaction_model",
       }),
+      pieceAnswers: PiiPieceAnswersService.create({
+        repository: MemoryPiiPieceAnswerRepository.create(),
+        key: piiPieceAnswerKey("test-key-pepper"),
+        model: "test-model",
+        metrics: { pieceAnswers: () => void 0 },
+      }),
       featureFlags,
       organizations,
       scopes: DataPrivacyProjectScopeService.create({ repository }),
@@ -396,21 +405,32 @@ function spanWith(value: string): OtlpSpan {
 }
 
 describe("PiiRedactionModelService", () => {
-  describe("when a long text comes back within ten minutes", () => {
+  describe("when a long text comes back within a day", () => {
     const prompt = `You help Ana Silva's team. ${"Answer politely and briefly. ".repeat(110)}`;
+    /** The model's answer for `texts`, each name a PERSON finding, masked as the model masks. */
     const answered = (...texts: string[]): PiiDetectionOutcome => ({
       kind: "detected",
-      results: texts.map((text) => ({ status: "processed", raw_response: { anonymized: text } })),
+      // The model reads each text trimmed, so its offsets and masked text are of the trimmed text.
+      results: texts.map((sent) => {
+        const text = sent.trim();
+        const findings = [...text.matchAll(/Ana Silva|Ana|Rui/g)].map((match) => ({
+          entity_type: "PERSON",
+          start: match.index,
+          end: match.index + match[0].length,
+          score: 0.9,
+        }));
+        const anonymized = text.replaceAll(/Ana Silva|Ana|Rui/g, "<PERSON>");
+        return { status: "processed", raw_response: { anonymized, results: findings } };
+      }),
     });
     const batch = (message: string) => ({ ...strictBatch(), texts: [prompt, message] });
 
     /** @scenario "A long text sent again is cleared from the first answer, not sent to the model again" */
     it("sends only the new text, clears the repeat as first answered and prices the whole span", async () => {
       const { analysis, memoryModel, sent, priced } = setup();
-      const clearedPrompt = prompt.replace("Ana Silva", "<PERSON>");
-      memoryModel.answerWith(answered(clearedPrompt, "call <PERSON>"));
+      memoryModel.answerWith(answered(prompt, "call Ana"));
       await analysis.clearPresidio(batch("call Ana"));
-      memoryModel.answerWith(answered("ask <PERSON>"));
+      memoryModel.answerWith(answered("ask Rui"));
 
       const second = await analysis.clearPresidio(batch("ask Rui"));
 
@@ -421,9 +441,9 @@ describe("PiiRedactionModelService", () => {
       ]);
       expect(second).toEqual([prompt.replace("Ana Silva", "[PERSON]"), "ask [PERSON]"]);
       expect(priced.map((fact) => fact.characters)).toEqual([prompt.length + 8, prompt.length + 7]);
-      memoryModel.answerWith(answered("ask <PERSON>"));
+      memoryModel.answerWith(answered("ask Rui"));
       await analysis.clearPresidio({ ...batch("ask Rui"), recordKey: "trace-1:span-1" });
-      memoryModel.answerWith(answered("ask <PERSON>"));
+      memoryModel.answerWith(answered("ask Rui"));
       await analysis.clearPresidio({ ...batch("ask Rui"), recordKey: "trace-1:span-1" });
       expect(priced).toHaveLength(4);
       const [, , run, retry] = priced;
@@ -434,9 +454,9 @@ describe("PiiRedactionModelService", () => {
     /** @scenario "A long text sent again is cleared from the first answer, not sent to the model again" */
     it("leaves one usage line per span, naming and counting the texts it held", async () => {
       const { analysis, memoryModel, held, clearedBatches, usage } = setup();
-      memoryModel.answerWith(answered(prompt, "call <PERSON>"));
+      memoryModel.answerWith(answered(prompt, "call Ana"));
       await analysis.clearPresidio(batch("call Ana"));
-      memoryModel.answerWith(answered("ask <PERSON>"));
+      memoryModel.answerWith(answered("ask Rui"));
       await analysis.clearPresidio(batch("ask Rui"));
       await analysis.clearPresidio({ ...strictBatch(), texts: [prompt] });
 
@@ -452,12 +472,18 @@ describe("PiiRedactionModelService", () => {
       expect(clearedBatches).toEqual(["ok", "ok", "held"]);
     });
 
-    /** @scenario "A held text is reused only in the same scope and for ten minutes" */
+    /** @scenario "A line's answer is reused only under the same project and settings" */
     it("never reuses a text cleared for no entities where the level's own entities apply", async () => {
       const { analysis, memoryModel, sent } = setup();
-      memoryModel.answerWith(answered(prompt, "call Ana"));
+      memoryModel.answerWith({
+        kind: "detected",
+        results: [prompt, "call Ana"].map((text) => ({
+          status: "processed",
+          raw_response: { anonymized: text, results: [] },
+        })),
+      });
       await analysis.clearPresidio({ ...batch("call Ana"), entities: [] });
-      memoryModel.answerWith(answered(prompt.replace("Ana Silva", "<PERSON>"), "ask <PERSON>"));
+      memoryModel.answerWith(answered(prompt, "ask Rui"));
 
       const second = await analysis.clearPresidio(batch("ask Rui"));
 

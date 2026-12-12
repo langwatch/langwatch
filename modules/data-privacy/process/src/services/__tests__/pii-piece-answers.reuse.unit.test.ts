@@ -178,10 +178,7 @@ describe("given a span of 20,000 characters one process cleared in pieces", () =
       expect(second).toEqual(first);
       expect(first[0]?.includes("[EMAIL_ADDRESS]")).toBe(true);
       expect(other.splitModel.calls).toHaveLength(0);
-      expect(other.usage.at(-1)).toMatchObject({
-        outcome: "ok",
-        heldCalls: one.splitModel.calls.length,
-      });
+      expect(other.usage.at(-1)).toMatchObject({ outcome: "held", held: 1 });
     });
   });
 });
