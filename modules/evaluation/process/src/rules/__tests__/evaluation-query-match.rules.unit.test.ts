@@ -68,6 +68,8 @@ describe("arrivingTracePlan", () => {
           condition('NOT (trace.attribute.metadata.channel:"api (x) AND y")'),
           condition("cost:>0.5"),
           condition('spanName:"issue_refund"'),
+          condition('trace.attribute.flags.NOT:"x"'),
+          condition('NOT (trace.attribute.AND-or.OR:"y")'),
         ],
       }),
     );

@@ -26,9 +26,10 @@ Feature: An online evaluation is defined by a LangWatchQL query
 
   @unit
   Scenario: Each vocabulary condition carries its trace filter
-    When a trace-level monitor is saved with conditions on a metadata attribute, the trace name, the cost, a model, a span name and another evaluation's label
+    When a trace-level monitor is saved with conditions on a metadata attribute, the trace name, the cost, a model and a span name
     Then each condition carries the same condition in the trace filter language
     And the plan's mode is streaming
+    And a condition on another evaluation's label carries its trace filter too, though it waits for the micro-batch
 
   @unit
   Scenario: A negated condition keeps a missing value out

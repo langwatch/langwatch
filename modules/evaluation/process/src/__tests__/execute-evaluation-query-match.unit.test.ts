@@ -184,22 +184,37 @@ describe("a trace-level monitor with a stored match plan", () => {
   });
 
   describe("when the plan cannot run on the arriving trace", () => {
+    const textSearch = call(
+      "greater",
+      call("positionCaseInsensitive", column("CapturedInput"), literal("refund")),
+      { kind: "literal", value: 0 },
+    );
+
     /** @scenario "A plan that needs the micro-batch judges nothing on the arriving trace" */
-    it("drops it for the micro-batch and reads no summary", async () => {
+    it("leaves it to the micro-batch, recording nothing and reading no summary", async () => {
       const harness = matchHarness();
-      const textSearch = call(
-        "greater",
-        call("positionCaseInsensitive", column("CapturedInput"), literal("refund")),
-        { kind: "literal", value: 0 },
-      );
+
+      const { deps, events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([textSearch]) }),
+        harness,
+        attempt: 1,
+      });
+
+      expect(events).toEqual([]);
+      expect(harness.traces.findSummary).not.toHaveBeenCalled();
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    it("ends a retry of a micro-batch plan as skipped, so the run stops retrying", async () => {
+      const harness = matchHarness();
 
       const { events } = await prepare({
         monitor: queryMonitor({ plan: planOf([textSearch]) }),
         harness,
+        attempt: 2,
       });
 
       expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.microbatch));
-      expect(harness.traces.findSummary).not.toHaveBeenCalled();
     });
 
     /** @scenario "A condition on another monitor's result waits for the micro-batch" */
@@ -209,9 +224,10 @@ describe("a trace-level monitor with a stored match plan", () => {
       const { events } = await prepare({
         monitor: queryMonitor({ plan: planOf([CHANNEL_WEB, LABELLED_REFUND]) }),
         harness,
+        attempt: 1,
       });
 
-      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.microbatch));
+      expect(events).toEqual([]);
       expect(harness.traces.findSummary).not.toHaveBeenCalled();
     });
 

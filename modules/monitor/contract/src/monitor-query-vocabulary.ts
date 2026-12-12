@@ -260,13 +260,13 @@ export function joinMonitorConditionFilters(filters: readonly string[]): string 
 
 /**
  * The nodes the trace filter language parses a translated filter into: one per tag (one colon
- * each, field names never hold one), per parenthesis, and per AND, OR or NOT, quotes skipped.
+ * each, field names never hold one), per parenthesis, and per AND, OR or NOT standing alone.
  */
 export function countMonitorFilterNodes(filter: string): number {
   const unquoted = filter.replace(/"(?:[^"\\]|\\.)*"/g, '""');
   const tags = (unquoted.match(/:/g) ?? []).length;
   const groups = (unquoted.match(/\(/g) ?? []).length;
-  const operators = (unquoted.match(/\b(?:AND|OR|NOT)\b/g) ?? []).length;
+  const operators = (unquoted.match(/(?:^|[\s(])(?:AND|OR|NOT)(?=[\s(])/g) ?? []).length;
   return tags + groups + operators;
 }
 

@@ -92,8 +92,9 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   @unit
   Scenario: A plan that needs the micro-batch judges nothing on the arriving trace
     Given a trace-level monitor whose plan mode is microbatch
-    When the evaluation is prepared
+    When the evaluation is prepared on its first attempt
     Then it is dropped because the plan waits for the micro-batch
+    And no result is recorded for it
     And no trace summary is read for the plan
 
   @unit

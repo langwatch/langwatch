@@ -235,6 +235,9 @@ describe("translateMonitorCondition", () => {
     it("counts tags, groups and operators, never what sits inside quotes", () => {
       expect(countMonitorFilterNodes('NOT (traceName:"a AND b (c:d)")')).toBe(3);
       expect(countMonitorFilterNodes('(evaluator:"x" AND evaluatorLabel:"y") AND cost:>1')).toBe(6);
+      expect(
+        countMonitorFilterNodes('trace.attribute.flags.NOT:"x" AND trace.attribute.OR-x:"y"'),
+      ).toBe(3);
     });
   });
 

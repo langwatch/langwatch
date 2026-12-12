@@ -51,8 +51,10 @@ language in memory on one folded trace, with evaluation fields and fail-closed s
 7. **Flag and scope.** Only with `release_online_evaluations_editor` on, a query and a plan, at
    trace level. Everything else, and an unreadable flag, runs on preconditions as before.
 8. **Plan version 2.** A version 1 plan, a condition without a filter or a variable without a
-   source is skipped as stale until the monitor is saved again. A micro-batch plan is skipped on
-   arrival; the micro-batch runtime runs it. The version is one literal list, so the OpenAPI
+   source is skipped as stale until the monitor is saved again. A micro-batch plan is left alone
+   on arrival: the first attempt drops it with no event and no run row, and the micro-batch
+   runtime runs it. Only a retry, after an attempt that failed before the plan was read, ends as
+   skipped, so that run stops retrying. The version is one literal list, so the OpenAPI
    document reads `enum: [1, 2]`.
 
 ## Rationale / Trade-offs
