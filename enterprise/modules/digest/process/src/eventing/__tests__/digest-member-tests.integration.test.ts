@@ -5,6 +5,7 @@
  * member alone, test-tagged, no send recorded, members only, five calls an hour per organization.
  * @see modules/staff-access/specs/staff-access-functions-digest.feature
  */
+import type { DigestTestTemplate } from "@langwatch/enterprise-digest-contract";
 import { Temporal } from "@langwatch/time";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -36,7 +37,7 @@ afterEach(async () => {
 
 const testsOf = (
   member: { userId: string } | { email: string },
-  templates: ("auto" | "every-row")[] = ["auto"],
+  templates: DigestTestTemplate[] = ["auto"],
 ) =>
   digest.sendMemberTests({
     organizationId: ORGANIZATION,
@@ -78,6 +79,39 @@ describe("a staff session sending a member test digests", () => {
         ["every-row", "sent"],
       ]);
       expect(digest.mail.map((mail) => mail.to)).toEqual([emailOf(MEMBER), emailOf(MEMBER)]);
+    });
+
+    /** @scenario "A staff session sends a member every version of their digest" */
+    it("mails the member both feed tests and the simple stats test, each marked [Test]", async () => {
+      const answer = await testsOf({ userId: MEMBER }, ["auto", "every-row", "stats"]);
+
+      expect(answer.tests).toEqual([
+        { template: "auto", outcome: "sent", templateId: "digest-week" },
+        { template: "every-row", outcome: "sent", templateId: "digest-week" },
+        { template: "stats", outcome: "sent", templateId: "digest-traces-week" },
+      ]);
+      expect(digest.mail.map((mail) => [mail.to, mail.templateId])).toEqual([
+        [emailOf(MEMBER), "digest-week"],
+        [emailOf(MEMBER), "digest-week"],
+        [emailOf(MEMBER), "digest-traces-week"],
+      ]);
+      expect(
+        digest.mail.every((mail) => mail.test && mail.email.subject.startsWith("[Test] ")),
+      ).toBe(true);
+    });
+  });
+
+  describe("when the member's projects had no traces", () => {
+    /** @scenario "A staff session's stats test where the member's projects had no traces is skipped" */
+    it("reports the stats test as skipped with no data for it and mails nothing", async () => {
+      digest.world.traceNumbers.delete(`${PROJECT}:${SENT_WEEK}`);
+
+      const answer = await testsOf({ userId: MEMBER }, ["stats"]);
+
+      expect(answer.tests).toEqual([
+        { template: "stats", outcome: "skipped", reason: "no_data_for_template" },
+      ]);
+      expect(digest.mail).toEqual([]);
     });
   });
 

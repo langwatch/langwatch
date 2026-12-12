@@ -893,6 +893,20 @@ Feature: Weekly digest emails
     Then the one with traces is sent as the simple stats email
     And the other is reported as skipped with no data for that version, never sent as the feed
 
+  @integration
+  Scenario: A staff session sends a member every version of their digest
+    Given an active member of the session's organization with a traced project
+    When the session sends the member the "auto", "every-row" and "stats" tests
+    Then the member receives two feed tests and one simple stats test at their own address
+    And each is marked [Test]
+
+  @integration
+  Scenario: A staff session's stats test where the member's projects had no traces is skipped
+    Given an active member of the session's organization whose projects had no traces
+    When the session sends the member the "stats" test
+    Then the test is reported as skipped with no data for that version
+    And no email is sent
+
   @unit
   Scenario: Every test version needs staff holding ops:manage
     Given a signed-in person who is not staff, and staff holding ops:view but not ops:manage
