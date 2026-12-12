@@ -15,6 +15,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./testing": {
+      "types": "./dist/migrated-test-clickhouse.d.ts",
+      "default": "./src/migrated-test-clickhouse.ts"
     }
   },
   "scripts": {

@@ -376,6 +376,12 @@ Feature: A package's integration suite runs in CI when it declares one
       Then the older template is dropped
       And databases that are not a version of that template stay
 
+    @integration
+    Scenario: A suite's migrated database is copied once and reused after
+      Given a suite whose database was copied from the migrated template
+      When the suite asks for its migrated database again
+      Then it gets the same database with the rows it wrote, without a new copy
+
   Rule: The api's suites that read only the test Postgres run where it is migrated
 
     # @langwatch/platform-api is in the excluded register because test-unit runs its suite, and
