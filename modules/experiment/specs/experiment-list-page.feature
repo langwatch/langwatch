@@ -254,9 +254,27 @@ Feature: The experiments list shows each experiment's result and opens it inline
 
   @integration
   Scenario: An open panel hides items that are behind the run while newer ones load
-    Given an opened row whose cached items are older than the list's latest run
+    Given an opened row whose cached items are older than the list's latest run, which has ended
     When the items are fetched again
     Then the panel shows its skeleton, not the old table
+
+  @integration
+  Scenario: An open panel keeps its items while a live run moves on
+    Given an opened row whose run is still going
+    When newer items are fetched
+    Then the table stays drawn until they land
+
+  @integration
+  Scenario: An open panel that sees the run end brings the row up to date
+    Given an opened row that still reads Running
+    When its items say the run has ended
+    Then the row's runs are asked for again, once
+
+  @integration
+  Scenario: A deleted experiment leaves the list at once
+    Given a search is active and an experiment is deleted
+    When I press Reset before the list has been read again
+    Then the deleted experiment is not drawn
 
   @integration
   Scenario: An open panel keeps items that are newer than the run and reads them once

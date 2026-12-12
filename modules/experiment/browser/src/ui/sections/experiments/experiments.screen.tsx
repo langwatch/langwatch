@@ -1,5 +1,3 @@
-import { isHandledByGlobalHandler } from "@langwatch/browser-host/errors";
-import { toaster } from "@langwatch/browser-host/toaster";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
 import { useRouter } from "@langwatch/browser-host/use-router";
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
@@ -20,6 +18,7 @@ import {
 } from "../../../behavior/experiments/run-slot-queue.ts";
 import { useCopyExperiment } from "../../../behavior/experiments/use-copy-experiment.ts";
 import { useCreateExperiment } from "../../../behavior/experiments/use-create-experiment.ts";
+import { useDeleteExperiment } from "../../../behavior/experiments/use-delete-experiment.ts";
 import {
   EVERY_EXPERIMENT,
   useExperimentListControls,
@@ -130,24 +129,7 @@ export function ExperimentsPage() {
   const loaded = experiments.data?.experiments;
   const { matching, shown, groups, page } = useVisibleExperiments({ rows: loaded, controls });
 
-  const utils = experimentApi.useUtils();
-  const deleteExperimentMutation = experimentApi.experiments.deleteExperiment.useMutation({
-    onSuccess: () => {
-      void utils.experiments.getAllForEvaluationsList.invalidate();
-      toaster.create({
-        title: "Experiment deleted",
-        type: "success",
-      });
-    },
-    onError: (error) => {
-      if (isHandledByGlobalHandler(error)) return;
-      toaster.create({
-        title: "Error deleting experiment",
-        description: "Please try again. If the problem persists, contact support.",
-        type: "error",
-      });
-    },
-  });
+  const deleteExperimentMutation = useDeleteExperiment({ projectId: project?.id ?? "" });
 
   /** Read per row, so an empty page never asks the host for permissions it will not use. */
   const permissionsOf = () => ({

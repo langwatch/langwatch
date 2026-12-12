@@ -40,12 +40,12 @@ afterEach(() => {
   server.itemsFetching = false;
 });
 
-const run = (updatedAt: number) =>
+const run = (updatedAt: number, finishedAt?: number) =>
   ({
     experimentId: "e1",
     runId: "r1",
     workflowVersion: null,
-    timestamps: { createdAt: 1, updatedAt },
+    timestamps: { createdAt: 1, updatedAt, finishedAt },
     summary: { evaluations: {} },
     dataset: [],
     evaluations: [],
@@ -120,8 +120,24 @@ describe("given an opened row whose cached items are older than the list's run",
   it("shows the skeleton instead of the old table while the items are fetched again", () => {
     server.items = run(3);
     server.itemsFetching = true;
-    show({ runs: [run(5)] });
+    show({ runs: [run(5, 5)] });
     expect(screen.getByText(/loading targets/i)).toBeTruthy();
+  });
+
+  /** @scenario An open panel keeps its items while a live run moves on */
+  it("keeps the items of a run that is still going drawn while newer ones load", () => {
+    server.items = run(3);
+    server.itemsFetching = true;
+    show({ runs: [run(5)] });
+    expect(screen.queryByText(/loading targets/i)).toBeNull();
+  });
+
+  /** @scenario An open panel that sees the run end brings the row up to date */
+  it("asks for the runs again once when the items say the run ended", () => {
+    const requeue = vi.fn();
+    server.items = run(9, 9);
+    show({ runs: [run(5)], runsQuery: runsQuery({ requeue }) });
+    expect(requeue).toHaveBeenCalledTimes(1);
   });
 
   /** @scenario An open panel hides items that are behind the run while newer ones load */

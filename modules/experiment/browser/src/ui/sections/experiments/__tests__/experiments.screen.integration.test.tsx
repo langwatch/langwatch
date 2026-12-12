@@ -64,7 +64,7 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
   experimentApi: {
     useUtils: () => ({
       experiments: {
-        getAllForEvaluationsList: { invalidate: listInvalidate },
+        getAllForEvaluationsList: { invalidate: listInvalidate, setQueriesData: vi.fn() },
         getExperimentBatchEvaluationRuns: {
           invalidate: runsInvalidate,
           fetch: () => Promise.resolve(),
@@ -126,9 +126,9 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
         },
       },
       deleteExperiment: {
-        useMutation: (options?: { onSuccess?: () => void }) => ({
-          mutate: (_input: unknown, call?: { onSettled?: () => void }) => {
-            options?.onSuccess?.();
+        useMutation: (options?: { onSuccess?: (data: unknown, input: unknown) => void }) => ({
+          mutate: (input: unknown, call?: { onSettled?: () => void }) => {
+            options?.onSuccess?.(undefined, input);
             call?.onSettled?.();
           },
           isPending: false,

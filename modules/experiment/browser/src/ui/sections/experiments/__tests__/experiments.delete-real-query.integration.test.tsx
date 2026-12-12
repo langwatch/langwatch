@@ -15,6 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   rows: [] as { id: string; name: string }[],
   client: undefined as QueryClient | undefined,
+  /** Set to hold every later list read on the wire. */
+  hold: undefined as Promise<void> | undefined,
 }));
 
 vi.mock("@langwatch/browser-host/use-router", () => ({
@@ -36,6 +38,8 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
         // Like tRPC's invalidate with no input: it marks every key of the procedure.
         getAllForEvaluationsList: {
           invalidate: () => db.client?.invalidateQueries({ queryKey: ["list"] }),
+          setQueriesData: (input: object, _filters: object, updater: (page: never) => never) =>
+            db.client?.setQueriesData({ queryKey: ["list", input] }, updater),
         },
         getExperimentBatchEvaluationRuns: { invalidate: vi.fn(), fetch: () => Promise.resolve() },
       },
@@ -47,6 +51,7 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
             ...options,
             queryKey: ["list", input],
             queryFn: async () => {
+              await db.hold;
               const page = input.pageSize === 25 || input.pageSize === undefined ? 25 : 10_000;
               return {
                 experiments: db.rows.slice(0, page).map((row) => ({
@@ -77,10 +82,12 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
       },
       getEvaluationsV3BySlug: { useQuery: () => ({ data: undefined }) },
       deleteExperiment: {
-        useMutation: (options?: { onSuccess?: () => void }) => ({
+        useMutation: (options?: {
+          onSuccess?: (data: unknown, input: { experimentId: string }) => void;
+        }) => ({
           mutate: (input: { experimentId: string }, call?: { onSettled?: () => void }) => {
             db.rows = db.rows.filter((row) => row.id !== input.experimentId);
-            options?.onSuccess?.();
+            options?.onSuccess?.(undefined, input);
             call?.onSettled?.();
           },
           isPending: false,
@@ -123,6 +130,7 @@ function Shell() {
 }
 
 beforeEach(() => {
+  db.hold = undefined;
   db.rows = [
     { id: "alpha", name: "Alpha tickets" },
     { id: "beta", name: "Beta tickets" },
@@ -131,7 +139,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-async function openAndDeleteAlpha() {
+async function openAndDeleteAlpha({ holdReads = false }: { holdReads?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 300_000 } } });
   db.client = client;
   const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -144,6 +152,7 @@ async function openAndDeleteAlpha() {
   await screen.findByText("Alpha tickets");
   await user.click(screen.getByRole("button", { name: "Actions for Alpha tickets" }));
   await user.click(await screen.findByText("Delete"));
+  if (holdReads) db.hold = new Promise(() => void 0);
   await user.click(await screen.findByRole("button", { name: "Delete" }));
   await waitFor(() => expect(screen.queryByText("Alpha tickets")).toBeNull());
   return user;
@@ -153,6 +162,14 @@ describe("given a search over a list held by a real query client", () => {
   /** @scenario Every row action keeps working */
   it("keeps a deleted row gone after Reset", async () => {
     const user = await openAndDeleteAlpha();
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(await screen.findByText("Beta tickets")).toBeTruthy();
+    expect(screen.queryByText("Alpha tickets")).toBeNull();
+  });
+
+  /** @scenario A deleted experiment leaves the list at once */
+  it("does not draw the deleted row while the list is still being read again", async () => {
+    const user = await openAndDeleteAlpha({ holdReads: true });
     await user.click(screen.getByRole("button", { name: "Reset" }));
     expect(await screen.findByText("Beta tickets")).toBeTruthy();
     expect(screen.queryByText("Alpha tickets")).toBeNull();

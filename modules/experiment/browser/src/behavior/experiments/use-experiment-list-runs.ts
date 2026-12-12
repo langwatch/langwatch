@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import type { WorkbenchDatasets } from "../../model/experiments/experiment-list-row.ts";
+import { LIVE_RUN_READ_META } from "../batch-evaluation-results/live-run-read.ts";
 import { experimentApi } from "../experiment-api.ts";
 import type { RunSlotQueue } from "./run-slot-queue.ts";
 
@@ -153,6 +154,9 @@ function runStampOf(timestamps: RunTimestamps | undefined): string | undefined {
   return [timestamps.updatedAt, timestamps.finishedAt, timestamps.stoppedAt].join(":");
 }
 
+const hasEnded = (timestamps: RunTimestamps | undefined) =>
+  timestamps?.finishedAt != null || timestamps?.stoppedAt != null;
+
 /** True when `items` show an earlier state of the run than `runs`; newer items are not behind. */
 export function itemsOlderThanRuns({
   items,
@@ -165,9 +169,7 @@ export function itemsOlderThanRuns({
   if (typeof items.updatedAt === "number" && typeof runs.updatedAt === "number") {
     if (items.updatedAt < runs.updatedAt) return true;
   }
-  const runsEnded = runs.finishedAt != null || runs.stoppedAt != null;
-  const itemsEnded = items.finishedAt != null || items.stoppedAt != null;
-  return runsEnded && !itemsEnded;
+  return hasEnded(runs) && !hasEnded(items);
 }
 
 /** One run with its items, fetched when a row is opened: the per-target numbers come from it. */
@@ -187,6 +189,7 @@ export function useExperimentRunItems({
   const query = experimentApi.experiments.getExperimentBatchEvaluationRun.useQuery(
     { projectId, experimentId, runId: runId ?? "" },
     {
+      meta: LIVE_RUN_READ_META,
       enabled: !!runId,
       refetchOnWindowFocus: false,
       staleTime: RUNS_CACHE_MS,
@@ -206,10 +209,15 @@ export function useExperimentRunItems({
     asked.current = stamp;
     void refetch();
   }, [runId, behindList, stamp, refetch, query.fetchStatus]);
-  // Older items that no read has been asked for yet are behind too, before the effect runs.
+  // Only an ended run hides its older items: a live one keeps them drawn until newer ones land.
+  // Items that no read has been asked for yet are behind too, before the effect runs.
   const itemsBehind =
-    behindList && ((!!runId && asked.current !== stamp) || query.fetchStatus === "fetching");
-  return { ...query, itemsBehind };
+    behindList &&
+    hasEnded(timestamps) &&
+    ((!!runId && asked.current !== stamp) || query.fetchStatus === "fetching");
+  // The items saw the run end before the list's runs did, so the row still reads Running.
+  const endedBeforeRuns = hasEnded(query.data?.timestamps) && !!timestamps && !hasEnded(timestamps);
+  return { ...query, itemsBehind, endedBeforeRuns };
 }
 
 /**

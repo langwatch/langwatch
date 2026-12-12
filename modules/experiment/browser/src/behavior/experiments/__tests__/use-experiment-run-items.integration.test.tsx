@@ -36,12 +36,12 @@ import { useExperimentRunItems } from "../use-experiment-list-runs.ts";
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 const flush = () => act(async () => void (await tick()));
 
-function Panel({ updatedAt }: { updatedAt: number }) {
+function Panel({ updatedAt, finishedAt }: { updatedAt: number; finishedAt?: number }) {
   const query = useExperimentRunItems({
     projectId: "p",
     experimentId: "e",
     runId: "r",
-    timestamps: { updatedAt },
+    timestamps: { updatedAt, finishedAt },
   });
   return (
     <span data-testid="items" data-behind={String(query.itemsBehind)}>
@@ -50,21 +50,21 @@ function Panel({ updatedAt }: { updatedAt: number }) {
   );
 }
 
-function List({ updatedAt }: { updatedAt: number }) {
+function List({ updatedAt, finishedAt }: { updatedAt: number; finishedAt?: number }) {
   const [open, setOpen] = useState(true);
   return (
     <>
       <button onClick={() => setOpen((current) => !current)}>toggle</button>
-      {open && <Panel updatedAt={updatedAt} />}
+      {open && <Panel updatedAt={updatedAt} finishedAt={finishedAt} />}
     </>
   );
 }
 
 async function openFresh() {
   const client = new QueryClient();
-  const wrap = (updatedAt: number) => (
+  const wrap = (updatedAt: number, finishedAt?: number) => (
     <QueryClientProvider client={client}>
-      <List updatedAt={updatedAt} />
+      <List updatedAt={updatedAt} finishedAt={finishedAt} />
     </QueryClientProvider>
   );
   const view = render(wrap(20));
@@ -102,7 +102,7 @@ describe("given a row opened while its run is going", () => {
       const { view, wrap } = await openFresh();
       expect(view.getByTestId("items").dataset.behind).toBe("false");
       await act(async () => view.getByText("toggle").click());
-      view.rerender(wrap(50));
+      view.rerender(wrap(50, 50));
       await act(async () => view.getByText("toggle").click());
       expect(view.getByTestId("items").dataset.behind).toBe("true");
     });
