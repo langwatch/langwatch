@@ -127,7 +127,9 @@ def sync_detailed(
 
      Aggregate spend and request count for one key over a window given in epoch milliseconds (default:
     current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse
-    spend source.
+    spend source. Another member's personal key answers virtual_key_not_found, as for a key that does
+    not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
+    organization.
 
     Args:
         id (str):
@@ -173,7 +175,9 @@ def sync(
 
      Aggregate spend and request count for one key over a window given in epoch milliseconds (default:
     current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse
-    spend source.
+    spend source. Another member's personal key answers virtual_key_not_found, as for a key that does
+    not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
+    organization.
 
     Args:
         id (str):
@@ -213,7 +217,9 @@ async def asyncio_detailed(
 
      Aggregate spend and request count for one key over a window given in epoch milliseconds (default:
     current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse
-    spend source.
+    spend source. Another member's personal key answers virtual_key_not_found, as for a key that does
+    not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
+    organization.
 
     Args:
         id (str):
@@ -257,7 +263,9 @@ async def asyncio(
 
      Aggregate spend and request count for one key over a window given in epoch milliseconds (default:
     current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse
-    spend source.
+    spend source. Another member's personal key answers virtual_key_not_found, as for a key that does
+    not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
+    organization.
 
     Args:
         id (str):
