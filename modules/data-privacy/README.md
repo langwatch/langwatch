@@ -139,12 +139,13 @@ organization.
   of their own, so a guardrail never waits for a long trace span. A model reached over HTTP takes one
   request at a time, so there a check is one call up to 8,000 characters, then pieces of 4,000 one
   after another. A check is billed once on its characters, and never goes to Presidio.
-- **Repeated long texts.** A process keeps the model's clearing of each text of 2,000 characters
-  or more for ten minutes, so a system prompt sent on every call is analysed once per process
-  (ADR-207 decision 14), also inside a split batch, where a text that fits one call goes whole and
-  is answered as it would be alone. The span is still billed on all its characters, its usage
-  line counts the held texts (outcome `held` when nothing was sent), and
-  `pii_redaction_model_repeats_held` counts them.
+- **Repeated lines.** Each text is read as lines, real or JSON-escaped. The model's answer for a
+  line of 40 characters or more is kept in Redis for a day, keyed by an HMAC of its scope and text,
+  and only lines with no kept answer are sent, neighbours together (ADR-207 decision 16). A system
+  prompt repeated at any place in a later span costs no model call. Redaction markers already in a
+  text are never masked again; base64, long hex runs and random tokens are never sent or masked.
+  The span is still billed on all its characters, its usage line counts the texts held whole
+  (outcome `held` when nothing was sent), and `pii_redaction_model_repeats_held` counts them.
 - **A full model.** When Lambda throttles a single call (`TooManyRequestsException`), the model has
   no room right now. A redaction batch waits 1 to 2 s and is sent again, the wait doubling up to 15
   to 30 s, until it is answered or has waited 2 minutes in all (`SINGLE_CALL_RULES`); then it goes

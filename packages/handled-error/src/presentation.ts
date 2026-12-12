@@ -536,7 +536,7 @@ const presentations = {
   },
   query_memory_exceeded: {
     title: "This search was too large",
-    describe: () => "Narrow the time range, add a filter, or select fewer fields.",
+    describe: () => "Narrow the search so it reads less, then try again.",
   },
   query_scan_limit_exceeded: {
     title: "This query read too much data",
@@ -1871,6 +1871,13 @@ const presentations = {
     title: "This model can't run this feature yet",
     describe: () =>
       "Codex models can't run this feature on this deployment yet. Pick a model from another provider for it in Default Models.",
+  },
+  model_input_unsupported: {
+    // The message carried an image or audio clip the chosen model cannot read; only another
+    // model or text-only input changes that.
+    title: "This model can't read this media",
+    describe: () =>
+      "The model doesn't accept images or audio of this kind. Pick a model that does, or judge the text instead.",
   },
   model_restricted_for_execution: {
     // The same licence as `model_restricted_for_feature`, hit at the other

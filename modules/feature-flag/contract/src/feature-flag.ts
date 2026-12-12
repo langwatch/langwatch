@@ -256,6 +256,27 @@ export const FEATURE_FLAGS = [
       "Gates the whole LangWatchQL surface: the Custom query workbench UI, the analytics.lwql tRPC endpoints and building widgets on a dashboard. Off by default on LangWatch Cloud, where targeting rules and the operator store roll it out. On by default on a self-hosted install; an operator switches it off per project or organization with a targeting rule. An install whose LangWatchQL backend is not provisioned refuses each query by name (lwql_not_provisioned) instead of running it.",
   },
   {
+    key: "release_lwql_keyed_floor",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Sends a LangWatchQL read of traces bounded below on OccurredAt to its keyed floored twin, which reads only the traces with a version from that bound instead of the project's whole history (analytics ADR-006, amendment 2026-12-11). On for a run only when on for every project it reads; a lookup that fails or takes over a second reads as off. Off: every read of traces is sent as written, as before.",
+  },
+  {
+    key: "release_lwql_keyed_floor_more_views",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Sends a LangWatchQL read of evaluations, simulations or coding_sessions bounded below on its time column to its keyed floored twin, which dedups only the keys with a version from that bound instead of the project's whole history; for coding_sessions it narrows the dedup set, not the outer scan. The memory saving is not yet measured, so keep it off until it is (analytics ADR-006, amendment 2026-12-11). On for a run only when on for every project it reads; a lookup that fails or takes over a second reads as off. Off: every read of them is sent as written, as before.",
+  },
+  {
+    key: "release_lwql_require_time_bound",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Refuses a LangWatchQL read of a view that dedups or joins over its whole history (traces, trace_metrics, evaluations, simulations, coding_session_events and the other latest-in-order views) when the SELECT that reads it has no lower bound on the view's time column the scan can use: HTTP 400 lwql_not_permitted with a TIME_RANGE_REQUIRED violation naming the view and the rewrite (analytics ADR-010). On for a run only when on for every project it reads; a lookup that fails or takes over a second reads as off. Off: such reads run as before and earn the UNBOUNDED_TIME_RANGE note.",
+  },
+  {
     key: "release_langwatch_models_api",
     scope: "PRODUCT",
     defaultValue: false,
