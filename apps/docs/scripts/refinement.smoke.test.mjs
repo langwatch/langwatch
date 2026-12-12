@@ -167,6 +167,10 @@ await it("reveals the final setup tab horizontally while preserving vertical scr
       try {
         const page = await context.newPage();
         await page.goto(base + "coding-agents/overview");
+        // Keys reach the tabs only once their island has run; it loads at the first idle moment.
+        await page
+          .locator('script[data-island="tabs"][data-loaded]')
+          .waitFor({ state: "attached" });
         const tabs = page.locator('#content [role="tablist"]').first();
         await tabs.scrollIntoViewIfNeeded();
         await tabs.getByRole("tab").first().focus();
