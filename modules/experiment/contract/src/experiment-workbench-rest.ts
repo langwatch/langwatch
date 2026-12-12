@@ -6,8 +6,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { resultFeedbackEntrySchema } from "./experiment-result-feedback.ts";
-import { experimentRunCompletenessSchema } from "./experiment-run.ts";
+import { experimentRunCompletenessSchema, resultFeedbackEntrySchema } from "./experiment-run.ts";
 import type { WorkbenchCredential } from "./experiment.api.ts";
 import type { EvaluationV3Event } from "./workbench/execution/types.ts";
 

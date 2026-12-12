@@ -24,13 +24,6 @@ import type {
 } from "./experiment-dspy.ts";
 import type { DSPyRunsSummary, LogBatchEvaluationInput } from "./experiment-legacy.ts";
 import type {
-  ListResultFeedbackInput,
-  RemoveResultFeedbackInput,
-  ResultFeedbackEntry,
-  ResultFeedbackList,
-  SetResultFeedbackInput,
-} from "./experiment-result-feedback.ts";
-import type {
   CompleteExperimentRunInput,
   ExperimentRun,
   ExperimentRunAggregate,
@@ -42,6 +35,11 @@ import type {
   RecordEvaluatorResultInput,
   RecordTargetResultInput,
   StartExperimentRunInput,
+  ListResultFeedbackInput,
+  RemoveResultFeedbackInput,
+  ResultFeedbackEntry,
+  ResultFeedbackList,
+  SetResultFeedbackInput,
 } from "./experiment-run.ts";
 import type { SavedRunAnswer, SavedRunRequest } from "./experiment-workbench-rest.ts";
 import type {

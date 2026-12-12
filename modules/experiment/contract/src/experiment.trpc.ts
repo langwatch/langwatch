@@ -9,13 +9,13 @@ import { z } from "zod";
 
 import { dSPyRunsSummarySchema, dSPyStepSchema } from "./experiment-legacy.ts";
 import {
+  experimentRunWithItemsSchema,
   listResultFeedbackInputSchema,
   removeResultFeedbackInputSchema,
   resultFeedbackOwnedListSchema,
   resultFeedbackSavedSchema,
   setResultFeedbackInputSchema,
-} from "./experiment-result-feedback.ts";
-import { experimentRunWithItemsSchema } from "./experiment-run.ts";
+} from "./experiment-run.ts";
 import { persistedEvaluationsV3StateSchema } from "./experiment-workbench-persistence.ts";
 import { workbenchSaveResultSchema } from "./experiment-workbench-version.ts";
 import {
