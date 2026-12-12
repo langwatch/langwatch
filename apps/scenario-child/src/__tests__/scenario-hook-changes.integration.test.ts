@@ -179,6 +179,7 @@ describe("reported changes", () => {
         role: "system",
         content: "Setup changed: Created account acc_1",
       });
+      expect(JSON.stringify(judge.seen)).not.toContain("Refunded order ord_7");
     });
   });
 });

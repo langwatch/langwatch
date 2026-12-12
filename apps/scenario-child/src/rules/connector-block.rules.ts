@@ -5,12 +5,10 @@
  */
 
 import {
+  checkChangesLimits,
   CONNECTOR_SECRET_NAMES_MAX,
   CONNECTOR_TIMEOUT_MIN_MS,
   CONNECTOR_SETUP_SECRETS_MAX_BYTES,
-  HOOK_CHANGE_MAX_LENGTH,
-  HOOK_CHANGES_MAX_BYTES,
-  HOOK_CHANGES_MAX_LINES,
   STATE_MAX_BYTES,
 } from "@langwatch/agent-contract";
 import { generate } from "@langwatch/ksuid";
@@ -274,28 +272,15 @@ function isChangeList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((line) => typeof line === "string");
 }
 
-/** Why a block's `changes` break their shape or a limit (ADR-234), naming no value. */
-function changesProblem({
-  kind,
-  changes,
-}: {
-  kind: ConnectorBlockKind;
-  changes: unknown;
-}): string | undefined {
+/**
+ * Why setup's `changes` break their shape or a limit (ADR-234), naming no value. Only setup fails
+ * on the shape: the setup check is new with `changes`, so no older setup block returns the field.
+ */
+function setupChangesProblem(changes: unknown): string | undefined {
   if (changes === undefined || changes === null) return undefined;
-  if (!isChangeList(changes)) {
-    return `The ${kind} block's changes must be a list of strings.`;
-  }
-  if (changes.length > HOOK_CHANGES_MAX_LINES) {
-    return `The ${kind} block returned ${changes.length} changes; at most ${HOOK_CHANGES_MAX_LINES} may be returned.`;
-  }
-  if (changes.some((line) => Array.from(line).length > HOOK_CHANGE_MAX_LENGTH)) {
-    return `A change the ${kind} block returned is over ${HOOK_CHANGE_MAX_LENGTH} characters.`;
-  }
-  if (byteLength(changes) > HOOK_CHANGES_MAX_BYTES) {
-    return `The ${kind} block's changes are over the ${HOOK_CHANGES_MAX_BYTES / 1024} KiB a hook may report.`;
-  }
-  return undefined;
+  if (!isChangeList(changes)) return "The setup block's changes must be a list of strings.";
+  const checked = checkChangesLimits({ subject: "setup block", changes });
+  return checked.ok ? undefined : checked.problem;
 }
 
 /**
@@ -312,8 +297,8 @@ export function connectorChanges({
 }): string[] | undefined {
   const { changes } = outputs;
   if (!isChangeList(changes)) return undefined;
-  const problem = changesProblem({ kind, changes });
-  if (problem) throw new ConnectorBlockError({ message: problem });
+  const checked = checkChangesLimits({ subject: `${kind} block`, changes });
+  if (!checked.ok) throw new ConnectorBlockError({ message: checked.problem });
   return changes;
 }
 
@@ -360,7 +345,7 @@ export function connectorSetupAnswer({
     setupProblem({
       unknownKeys: Object.keys(rest),
       state,
-      changesIssue: changesProblem({ kind: "setup", changes }),
+      changesIssue: setupChangesProblem(changes),
       isSecretMap,
       badNames,
       clashes,

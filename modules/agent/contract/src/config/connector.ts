@@ -7,18 +7,8 @@ import type { Named } from "@langwatch/module";
 import { SECRET_NAME_PATTERN } from "@langwatch/secret-contract";
 import { z } from "zod";
 
-import { MAX_CALL_TIMEOUT_MS } from "../connected-agent.constants.ts";
+import { MAX_CALL_TIMEOUT_MS, utf8ByteLength } from "../connected-agent.constants.ts";
 import { baseAgentConfigSchema } from "./code.ts";
-
-/** UTF-8 size without TextEncoder, which this isomorphic package's lib does not declare. */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const point = char.codePointAt(0) ?? 0;
-    bytes += 1 + Number(point >= 0x80) + Number(point >= 0x800) + Number(point >= 0x10000);
-  }
-  return bytes;
-}
 
 /** The languages the code runner offers for a block; JavaScript and TypeScript wait on ADR-183. */
 export const CONNECTOR_BLOCK_LANGUAGES = ["python"] as const;

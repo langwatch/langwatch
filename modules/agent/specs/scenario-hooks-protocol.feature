@@ -165,6 +165,13 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
     Then it reads the frame, its state included
     And a frame whose changes are not a list of strings is a result LangWatch cannot read
 
+  @unit
+  Scenario: The changes limits hold at their edges, counting characters and UTF-8 bytes
+    Given changes of exactly 50 lines, a line of exactly 500 characters, or exactly 16 KiB in all
+    When the run checks them against their limits
+    Then they pass, and one more line, character or byte fails naming the limit it broke
+    And a line of 500 emoji counts as 500 characters, while each emoji's 4 bytes count towards 16 KiB
+
   @integration
   Scenario: A setup whose changes break a limit fails, and teardown still gets its state
     Given a connected agent whose setup answers the state {"accountId": "acct_42"} and 51 changes

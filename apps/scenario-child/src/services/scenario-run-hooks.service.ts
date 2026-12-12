@@ -4,7 +4,7 @@
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
-import { type AgentHooks, changesSchema } from "@langwatch/agent-contract";
+import { type AgentHooks, checkChangesLimits } from "@langwatch/agent-contract";
 import {
   DEFAULT_HOOK_TIMEOUT_MS,
   type ScenarioCallChanges,
@@ -189,11 +189,8 @@ export class ScenarioRunHooksService {
       try {
         const answer = await caller.callHook({ kind, timeoutMs });
         // The caller kept setup's state already, so teardown still gets it.
-        const checked = changesSchema.safeParse(answer.changes);
-        if (!checked.success) {
-          const limit = checked.error.issues[0]?.message ?? "a limit";
-          throw new Error(`The ${kind} hook's changes break a limit: ${limit}.`);
-        }
+        const checked = checkChangesLimits({ subject: `${kind} hook`, changes: answer.changes });
+        if (!checked.ok) throw new Error(checked.problem);
         recordChangeEvents({ span, changes: answer.changes });
         return answeredResult({ kind, base: base("ok"), answer });
       } catch (error) {

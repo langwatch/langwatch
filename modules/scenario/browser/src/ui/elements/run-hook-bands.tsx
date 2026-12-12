@@ -4,12 +4,12 @@
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
-import { Banner } from "@langwatch/design-system/banner";
 import type { ChipTone } from "@langwatch/design-system/chip";
 import { FieldInfoTooltip } from "@langwatch/design-system/field-info-tooltip";
 import {
   Box,
   Button,
+  Code,
   Collapsible,
   HStack,
   Icon,
@@ -28,7 +28,7 @@ import {
   type LucideIcon,
   WifiOff,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 
 import {
   createdEntitiesOf,
@@ -86,36 +86,55 @@ export function ChangeList({ changes, testId }: { changes: readonly string[]; te
   );
 }
 
+const HANDOFF_STATE = "Handoff state";
+
 /** Setup's state when it also said what it changed: kept out of the way, opened on demand. */
-function HandoffState({ values }: { values: Record<string, unknown> }) {
+function FoldedHandoffState({ values }: { values: Record<string, unknown> }) {
   return (
     <Collapsible.Root lazyMount unmountOnExit>
-      <Collapsible.Trigger asChild>
-        <Button
-          size="2xs"
-          variant="plain"
-          color="fg.muted"
-          paddingX={0}
-          css={{ "&[data-state=open] svg": { transform: "rotate(90deg)" } }}
-        >
-          <Icon as={ChevronRight} boxSize={3} />
-          Handoff state
-        </Button>
-      </Collapsible.Trigger>
+      <HStack gap={1}>
+        <Collapsible.Trigger asChild>
+          <Button
+            size="2xs"
+            variant="plain"
+            color="fg.muted"
+            paddingX={0}
+            css={{ "&[data-state=open] svg": { transform: "rotate(90deg)" } }}
+          >
+            <Icon as={ChevronRight} boxSize={3} />
+            {HANDOFF_STATE}
+          </Button>
+        </Collapsible.Trigger>
+        <FieldInfoTooltip
+          description="Passed to each turn and to teardown. The judge and the simulated user do not see it."
+          trigger="hover"
+        />
+      </HStack>
       <Collapsible.Content>
-        <VStack align="stretch" gap={1} marginTop={1}>
-          <Note>
-            Passed to each turn and to teardown. The judge and the simulated user do not see it.
-          </Note>
+        <Box marginTop={1}>
           <JsonCopyBox
             value={values}
-            label="Handoff state"
+            label={HANDOFF_STATE}
             copyLabel="Copy handoff state"
             testId="hook-setup-state"
           />
-        </VStack>
+        </Box>
       </Collapsible.Content>
     </Collapsible.Root>
+  );
+}
+
+/** Asks an old-style setup for `changes`: quiet, but the first thing under the band's title. */
+function AsksForChanges() {
+  return (
+    <HStack align="start" gap={1.5} data-testid="hook-setup-asks-for-changes">
+      <Icon as={AlertTriangle} boxSize={3} color="orange.fg" marginTop={0.5} flexShrink={0} />
+      <Text fontSize="xs" color="fg">
+        Setup returned no changes, so the judge and the simulated user read this state. Return{" "}
+        <Code size="xs">changes</Code>, a list of what setup did, to keep the state out of their
+        prompts. From the next major release the judge stops reading it.
+      </Text>
+    </HStack>
   );
 }
 
@@ -209,7 +228,8 @@ function HookBand({
           </Button>
         )}
       </HStack>
-      {children && (
+      {/* Every part may be absent; an empty band draws no gap under its title. */}
+      {Children.toArray(children).length > 0 && (
         <VStack align="stretch" gap={2.5} marginTop={2}>
           {children}
         </VStack>
@@ -263,7 +283,10 @@ export function SetupBand({
 }) {
   const ok = result.status === "ok";
   const frame = SETUP_FRAME[result.status];
-  const created = createdEntitiesOf({ state: result.state });
+  // A setup that reports changes names what it did there, so its state is only handoff data.
+  const reportsChanges = result.changes !== undefined;
+  const foldsState = ok && reportsChanges && hasKeys(result.state);
+  const created = reportsChanges ? [] : createdEntitiesOf({ state: result.state });
   return (
     <HookBand
       phase="Setup"
@@ -274,19 +297,21 @@ export function SetupBand({
       onOpenTrace={onOpenTrace}
       testId="hook-band-setup"
     >
+      {setupAsksForChanges(result) && <AsksForChanges />}
       {hasChanges(result.changes) && (
         <Box>
           <BandLabel>Changed by setup</BandLabel>
           <ChangeList changes={result.changes} testId="hook-setup-changes" />
         </Box>
       )}
-      {created.length > 0 && <HookCreatedList entities={created} />}
-      {result.changes !== undefined && hasKeys(result.state) && (
-        <HandoffState values={result.state} />
+      {ok && reportsChanges && !hasChanges(result.changes) && (
+        <Note>Setup reported no changes.</Note>
       )}
-      {result.changes === undefined && hasKeys(result.state) && (
+      {created.length > 0 && <HookCreatedList entities={created} />}
+      {foldsState && <FoldedHandoffState values={result.state ?? {}} />}
+      {!foldsState && hasKeys(result.state) && (
         <HookStateBlock
-          label={ok ? "State at start" : "State before it stopped"}
+          label={ok ? HANDOFF_STATE : "State before it stopped"}
           info={
             ok
               ? "Your setup returned this. The simulated user and the judge see it, and each turn can change it."
@@ -296,16 +321,9 @@ export function SetupBand({
           testId="hook-setup-state"
         />
       )}
-      {setupAsksForChanges(result) && (
-        <Banner status="warning" data-testid="hook-setup-asks-for-changes">
-          The judge and the simulated user read this state because setup returned no changes. Return
-          changes, a list of what setup did, and the state stays with your turns. The judge stops
-          reading the state in the next major release.
-        </Banner>
-      )}
       {result.stateTooLarge && <TooLarge what="The state" />}
       {!ok && result.error && <HookError error={result.error} />}
-      {ok && result.changes === undefined && !hasKeys(result.state) && !result.stateTooLarge && (
+      {ok && !reportsChanges && !hasKeys(result.state) && !result.stateTooLarge && (
         <Note>No state returned.</Note>
       )}
     </HookBand>
@@ -354,6 +372,12 @@ export function TeardownBand({
       onOpenTrace={onOpenTrace}
       testId="hook-band-teardown"
     >
+      {hasChanges(result.changes) && (
+        <Box>
+          <BandLabel>Changed by teardown</BandLabel>
+          <ChangeList changes={result.changes} testId="hook-teardown-changes" />
+        </Box>
+      )}
       {summary && (
         <Text textStyle="xs" color="fg" data-testid="hook-teardown-summary">
           {summary}
@@ -366,12 +390,6 @@ export function TeardownBand({
           value={result.returned}
           testId="hook-teardown-returned"
         />
-      )}
-      {hasChanges(result.changes) && (
-        <Box>
-          <BandLabel>Changed by teardown</BandLabel>
-          <ChangeList changes={result.changes} testId="hook-teardown-changes" />
-        </Box>
       )}
       {result.returnedTooLarge && <TooLarge what="What teardown returned" />}
       {failed && hasKeys(result.state) && (

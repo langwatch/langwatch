@@ -695,7 +695,7 @@ describe("ScenarioConnectorService reporting what changed", () => {
     it.each([
       ["not a list", "Created account acc_1", "must be a list of strings"],
       ["a list holding a number", ["Created account acc_1", 42], "must be a list of strings"],
-      ["51 lines", Array.from({ length: 51 }, (_, line) => `Change ${line}`), "at most 50"],
+      ["51 lines", Array.from({ length: 51 }, (_, line) => `Change ${line}`), "At most 50 changes"],
     ])("fails setup on changes that are %s", async (_, changes, named) => {
       const { connector, hooks } = connectorWith({}, { setup: { changes, state: {} } });
 

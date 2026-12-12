@@ -156,7 +156,7 @@ A hook's keyword arguments join the agent's run parameters. A name declared with
 
 A hook returns a dict with the optional keys `changes` and `state`, or `None`. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
 
-The SDK reads that shape only when every key is `changes` or `state`, `changes` is `None` or a list, and `state` is `None` or a dict; any other dict is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown. A setup that returns `None` sends an empty state. A sync hook runs in a worker thread, like a sync agent function.
+The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, `None` or a list, and `state` is missing, `None` or a dict; any other dict is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown. A setup that returns `None` sends an empty state. A sync hook runs in a worker thread, like a sync agent function.
 
 ### `langwatch.agent.serve()`
 

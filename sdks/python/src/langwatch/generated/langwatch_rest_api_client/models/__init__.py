@@ -9042,6 +9042,7 @@ from .post_api_scenario_events_body_type_7 import PostApiScenarioEventsBodyType7
 from .post_api_scenario_events_body_type_8 import PostApiScenarioEventsBodyType8
 from .post_api_scenario_events_body_type_9 import PostApiScenarioEventsBodyType9
 from .post_api_scenario_events_body_type_9_hooks import PostApiScenarioEventsBodyType9Hooks
+from .post_api_scenario_events_body_type_9_hooks_calls_item import PostApiScenarioEventsBodyType9HooksCallsItem
 from .post_api_scenario_events_body_type_9_hooks_setup import PostApiScenarioEventsBodyType9HooksSetup
 from .post_api_scenario_events_body_type_9_hooks_setup_returned import PostApiScenarioEventsBodyType9HooksSetupReturned
 from .post_api_scenario_events_body_type_9_hooks_setup_state import PostApiScenarioEventsBodyType9HooksSetupState
@@ -16330,6 +16331,7 @@ __all__ = (
     "PostApiScenarioEventsBodyType8",
     "PostApiScenarioEventsBodyType9",
     "PostApiScenarioEventsBodyType9Hooks",
+    "PostApiScenarioEventsBodyType9HooksCallsItem",
     "PostApiScenarioEventsBodyType9HooksSetup",
     "PostApiScenarioEventsBodyType9HooksSetupReturned",
     "PostApiScenarioEventsBodyType9HooksSetupState",

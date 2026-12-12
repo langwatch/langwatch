@@ -5,6 +5,7 @@ import {
   HOOK_CHANGE_MAX_LENGTH,
   HOOK_CHANGES_MAX_BYTES,
   HOOK_CHANGES_MAX_LINES,
+  utf8ByteLength,
 } from "./connected-agent.constants.ts";
 
 /** Wire grammar is standalone for SDK parity; see ADR-128. */
@@ -93,16 +94,6 @@ const stateSchemaDefinition = z.record(z.string(), z.unknown()).nullable().optio
 export interface StateSchema extends Named<typeof stateSchemaDefinition> {}
 export const stateSchema: StateSchema = stateSchemaDefinition;
 
-/** UTF-8 size without TextEncoder, which this isomorphic package's lib does not declare. */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const point = char.codePointAt(0) ?? 0;
-    bytes += 1 + Number(point >= 0x80) + Number(point >= 0x800) + Number(point >= 0x10000);
-  }
-  return bytes;
-}
-
 /** What a hook says it changed, one plain sentence per line (ADR-234); each limit names itself. */
 const changesSchemaDefinition = z
   .array(
@@ -117,6 +108,26 @@ const changesSchemaDefinition = z
   .optional();
 export interface ChangesSchema extends Named<typeof changesSchemaDefinition> {}
 export const changesSchema: ChangesSchema = changesSchemaDefinition;
+
+/** Changes within every limit, or the one wording every caller shows for the limit they break. */
+export type ChangesLimitCheck = { ok: true } | { ok: false; problem: string };
+
+/**
+ * Checks a hook's or a block's changes against `changesSchema`; `subject` names who reported
+ * them in the problem, such as "setup hook".
+ */
+export function checkChangesLimits({
+  subject,
+  changes,
+}: {
+  subject: string;
+  changes: readonly string[] | undefined;
+}): ChangesLimitCheck {
+  const checked = changesSchema.safeParse(changes);
+  if (checked.success) return { ok: true };
+  const limit = checked.error.issues[0]?.message ?? "a limit";
+  return { ok: false, problem: `The ${subject}'s changes break a limit: ${limit}.` };
+}
 
 /**
  * Changes as they travel: their limits are judged where the run uses the answer, so a setup that

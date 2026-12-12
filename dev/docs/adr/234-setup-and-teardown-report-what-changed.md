@@ -34,8 +34,8 @@ On 2026-12-11 the flow for teams that keep their scenarios fully in code was agr
 > failed setup. A run tag catches what the agent made itself. The judge gets a short 'setup
 > changed' list, not raw ids."
 
-Its defaults: the Scenario SDK ships the per-test list helper, about 150 lines per language, and
-teardown finds records the agent made by run tag, plus a throwaway tenant where the API has one.
+Its defaults: the Scenario SDK will ship the per-test list helper, about 150 lines per language,
+and teardown finds records the agent made by run tag, plus a throwaway tenant where the API has one.
 "Teams fully in code" below records it.
 
 ## Context
@@ -76,21 +76,24 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
 | Setup (SDK, ADR-180)      | `{ changes?: string[], state?: {...} }`                           |
 | Connector setup (ADR-194) | `{ changes?, state?, secrets? }`                                  |
 | Call block (ADR-194)      | the reply and optional `state`, as today, plus optional `changes` |
-| Teardown                  | `{ changes?: string[] }`                                          |
+| Teardown                  | `{ changes?: string[], state?: {...} }`                           |
 
 - **`changes`** is a log of what the hook did: "Created account acct_42 with loyalty tier gold".
   Entries are plain strings: the judge reads prose, and objects can be accepted later without
   breaking anyone.
 - **`state`** stays handoff data, with the 64 KiB cap. It is no longer shown to the judge or the
   simulated user.
-- Limits on `changes`: 50 lines, 500 characters each, 16 KiB in all. The run (the scenario child)
-  checks them after the answer arrives, in the same order as the Scenario Connector. Over a limit,
-  the hook fails with a message that names the limit. Setup's state is kept, so teardown can still
-  clean up.
+- Limits on `changes`: 50 lines, 500 characters each, 16 KiB in all, counted in UTF-8 bytes. The
+  run (the scenario child) checks them after the answer arrives, with the one check the Scenario
+  Connector uses too (`changesSchema`). Over a limit, the hook fails with a message that names the
+  limit. Setup's state is kept, so teardown can still clean up.
 - A hook's answer is read as `{ changes?, state? }` only when it is an object with at least one
   key, every key is `changes` or `state`, `changes` is absent, null or a list, and `state` is
   absent, null or a plain object. Anything else is old-style state: the whole answer is the state.
-  A connector teardown may also return other keys beside `changes`; they are its returned object.
+- Teardown's `state`, or its whole answer when that is old-style, is its returned object, shown on
+  the run. A connector teardown may also return other keys beside `changes`; they are its returned
+  object. A `state` it returns alone, or beside `changes` only, is unwrapped: what the state holds
+  is the returned object.
 - A change that is not a string makes the SDK send an error result that still carries the state.
   A failed hook's state is handed back in the relay's error only for a failed setup, so teardown
   can still run. It is kept out of logs. The gap for other serialisers is tracked in
@@ -108,6 +111,10 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
   Setup changed: Created account acct_42 with loyalty tier gold; Added order ord_7
   ```
 
+- **A call block's `changes`** reach the run page, under their turn, and the turn's span as
+  `scenario.change` events. The judge and the simulated user are not shown them, in the note or in
+  the spans the judge reads (`ChangeBlindSpanCollector` filters the events out). They report the
+  agent's side effects, which the judge scores from the conversation, not from the test's account.
 - **The call block** sees parameters, state, the message and the history.
 - **Teardown** is given state and parameters. Its `changes` reach the run page only; the score
   never sees them, as before (ADR-180).
@@ -122,7 +129,7 @@ A team whose scenarios live in pytest or vitest needs no hooks and no connector:
   fill the rest, for example fishery in TypeScript, and polyfactory or factory_boy in Python.
   LangWatch fills in no data, as [ADR-230](./230-scenario-fixtures-are-dropped.md) set out when it
   dropped fixtures.
-- **A per-test list of created records, deleted in reverse.** The Scenario SDK ships a helper,
+- **A per-test list of created records, deleted in reverse.** The Scenario SDK will ship a helper,
   about 150 lines per language, that records each create on a list the test owns. Teardown deletes
   that list in reverse order. It runs even after a failed setup, so a setup that fails on its third
   create still has its first two deleted.
@@ -131,12 +138,12 @@ A team whose scenarios live in pytest or vitest needs no hooks and no connector:
   never sets, and teardown finds and deletes what carries it. Where the API offers a throwaway
   tenant, such as a test organisation or workspace, the test runs in one and teardown deletes it
   whole.
-- **The judge gets a short "setup changed" list, not raw ids.** The helper turns each create into
-  a plain sentence. The pytest plugin and vitest runner already report a test's setup and teardown
+- **The judge gets a short "setup changed" list, not raw ids.** The helper will turn each create
+  into a plain sentence. The pytest plugin and vitest runner already report a test's setup and teardown
   in the `SCENARIO_HOOKS_RECORDED` event, whose `hooks` accept `changes`
   (`modules/scenario/contract/src/schemas/event-schemas.ts`), so the run page needs no platform
   change to show them. The judge in code reads what the test hands `scenario.run`, today the state
-  with its ids, so the SDK hands it the list instead.
+  with its ids, so the SDK will hand it the list instead.
 
 ### Compatibility
 
@@ -152,7 +159,7 @@ Existing agents keep working.
 - `ScenarioHookResult` gains `changes`
   (`modules/scenario/contract/src/features/execution/scenario-hooks.ts`).
 - When setup returns no `changes`, the judge still sees the state as today, and the run page shows
-  a hint to return `changes`. The fallback is removed in a later major release.
+  a hint to return `changes`. The fallback is removed in the next major release.
 
 ### Telemetry
 
@@ -166,7 +173,8 @@ options:
   so there would be no spans to read. And it would make every user learn OTel to write a setup.
 - **(c) Chosen: return `changes`, and the platform records each as a `scenario.change` span
   event** (attribute `summary`) on the hook span, which it already opens
-  (`apps/scenario-child/src/services/scenario-run-hooks.service.ts`). The judge reads the return
+  (`apps/scenario-child/src/services/scenario-run-hooks.service.ts`), and a call block's on its
+  turn's span. The judge reads the return
   value, which is synchronous and needs no tracing. Traces get the same facts for free.
 
 Unverified: that hook spans are exported to the customer's own project. This is checked before
@@ -184,7 +192,12 @@ Two PRs:
 
 1. **langwatch**: this decision record and the platform side (the contract and scenario child:
    schemas, checks, the system note, span events; the Python and TypeScript `langwatch` SDK
-   return shapes; the run page), plus the docs, the cookbook and the skill.
+   return shapes; the run page), plus the hooks page and both agent reference pages. The scenarios
+   and connect-agent skills, the in-code and hybrid cookbooks, `test-data.mdx` (which will
+   document the run tag, factories and per-test list) and lines 85 and 87 of
+   `scenario-connector.mdx` are updated in this PR after langwatch/langwatch#10528 merges, because
+   that PR edits the same files. The in-app cookbook's "State at start" label, now "Handoff state",
+   is updated with them.
 2. **Scenario SDK**: the per-test list helper, which records each create and deletes in reverse
    even after a failed setup. It also reports the list as setup's and teardown's `changes` and
    hands the judge the "setup changed" list in place of the raw ids.
@@ -208,13 +221,14 @@ whom read prose, and an object form can be added later because the check can acc
 free-form `state` in the prompt gave the author power but no guidance; a log nudges them to say
 something useful, at the cost of one more thing to write.
 
-Keeping the old fallback for a release costs a small amount of code and a warning, and avoids
-breaking every agent that returns state today.
+Keeping the old fallback until the next major release costs a small amount of code and a warning,
+and avoids breaking every agent that returns state today.
 
 For teams fully in code, keeping factories in their own test code means one place for the
 test-data logic, in the language the team already tests in. A per-test list deleted in reverse is
-the smallest cleanup that survives a failed setup, small enough for the SDK to ship. The run tag and the throwaway tenant cover what the
-list cannot see, at the cost of a tag field the team's API must accept.
+the smallest cleanup that survives a failed setup, small enough for the SDK to ship. The run tag
+and the throwaway tenant cover what the list cannot see, at the cost of a tag field the team's API
+must accept.
 
 ## Consequences
 
@@ -224,8 +238,8 @@ list cannot see, at the cost of a tag field the team's API must accept.
 - The result frame, `ScenarioHookResult` and both SDKs change, additively.
 - Authors who relied on the judge reading `state` see a warning until they move the facts to
   `changes`.
-- Teams fully in code write their own factories and use the Scenario SDK's list helper for
-  cleanup; LangWatch ships no world modes and fills in no data for them.
+- Teams fully in code write their own factories and, once it ships, use the Scenario SDK's list
+  helper for cleanup; LangWatch ships no world modes and fills in no data for them.
 - ADR-180's statement that the simulated user and the judge see the current state on every turn is
   superseded by this one. ADR-194's setup return of `{ state, secrets? }` gains `changes`.
 

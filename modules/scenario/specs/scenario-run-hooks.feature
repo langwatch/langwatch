@@ -203,7 +203,7 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: Setup's state shows as JSON you can fold and copy
       Given a setup that returns the state { "project": { "id": "project_1", "name": "Langy test" }, "traces": ["trace_1", "trace_2"] }
       When the run is opened
-      Then "State at start" shows that state as indented JSON
+      Then "Handoff state" shows that state as indented JSON
       And every non-empty object and array in it has a fold toggle
       And folding "project" hides its fields
       And copying puts the state on the clipboard as JSON indented by two spaces
@@ -212,7 +212,7 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: A long string in the state shows in full
       Given a setup that returns a state holding a 250-character string
       When the run is opened
-      Then "State at start" shows all 250 characters of it
+      Then "Handoff state" shows all 250 characters of it
 
     @integration
     Scenario: Teardown's returned object shows as JSON you can fold and copy
@@ -444,7 +444,7 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: A setup that returns no changes still shows its state to the judge
       Given a setup that returned the state accountId "acct_42" and no changes
       When the simulated user and the judge are given a turn
-      Then both read "Current test state" with the state, as before ADR-234
+      Then both read "Current test state" with the state
       And the setup result has a state and no changes, which the run page reads as the hint to return changes
 
     @unit
@@ -461,9 +461,9 @@ Feature: Scenario run hooks: setup and teardown
 
     @unit
     Scenario: A connector block whose changes break their limits fails, naming the limit
-      Given a connector block whose changes are not a list of strings, are over 50 lines, have a line over 500 characters or are over 16 KiB in all
-      When the setup, call or teardown block runs
-      Then that block fails with a message naming the shape or the limit it broke
+      Given a connector setup block whose changes are not a list of strings, or any connector block whose changes are over 50 lines, have a line over 500 characters or are over 16 KiB in all
+      When that block runs
+      Then it fails with a message naming the shape or the limit it broke
 
     @unit
     Scenario: A connector block's changes are scrubbed of secrets
@@ -533,13 +533,20 @@ Feature: Scenario run hooks: setup and teardown
       When the run is opened
       Then the Setup band lists "Created account acct_42" and "Added order ord_7"
       And the state accountId "acct_42" is collapsed under "Handoff state" until it is opened
+      And the band shows no "Created" list, so each change is named once
 
     @unit
     Scenario: A setup that returns no changes shows its state and a hint to return changes
       Given a setup that returned the state accountId "acct_42" and no changes
       When the run is opened
-      Then the Setup band shows the state accountId "acct_42"
-      And it warns that the judge reads the state until setup returns changes
+      Then the Setup band shows, first under its title, a note that the judge and the simulated user read the state until setup returns changes
+      And it shows the state accountId "acct_42" under "Handoff state"
+
+    @unit
+    Scenario: A setup that returns an empty list of changes says so
+      Given a setup that returned an empty list of changes and no state
+      When the run is opened
+      Then the Setup band shows "Setup reported no changes."
 
     @unit
     Scenario: A call block's changes show under their turn
@@ -553,7 +560,7 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: A teardown's changes are shown on the run
       Given a teardown that returned the changes "Deleted account acct_42"
       When the run is opened
-      Then the Teardown band lists "Deleted account acct_42"
+      Then the Teardown band lists "Deleted account acct_42" first, above anything else teardown returned
 
   # Decided in ADR-194: a Scenario Connector agent's blocks are code LangWatch stores and runs.
   Rule: Scenario Connector agents

@@ -155,7 +155,7 @@ agent.scenario.teardown(async (run, state, params) => {
 
 Each hook returns `{ changes?, state? }`, or no value. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
 
-The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing or a list, and `state` is missing or an object; any other object is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown.
+The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object; any other object is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown.
 
 Declared before the process yields, the hooks are part of the first registration. Declared later, the SDK registers the agent again.
 

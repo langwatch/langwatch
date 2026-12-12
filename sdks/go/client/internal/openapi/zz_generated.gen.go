@@ -62689,7 +62689,13 @@ type PostApiScenarioEventsJSONBody8Type string
 type PostApiScenarioEventsJSONBody9 struct {
 	BatchRunId string `json:"batchRunId"`
 	Hooks      struct {
-		Setup *struct {
+		Calls *[]struct {
+			Changes []string `json:"changes"`
+			Turn    int      `json:"turn"`
+		} `json:"calls,omitempty"`
+		CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
+		Setup         *struct {
+			Changes          *[]string                                      `json:"changes,omitempty"`
 			DurationMs       float32                                        `json:"durationMs"`
 			Error            *string                                        `json:"error,omitempty"`
 			Refused          *bool                                          `json:"refused,omitempty"`
@@ -62701,6 +62707,7 @@ type PostApiScenarioEventsJSONBody9 struct {
 			TraceId          *string                                        `json:"traceId,omitempty"`
 		} `json:"setup,omitempty"`
 		Teardown *struct {
+			Changes          *[]string                                         `json:"changes,omitempty"`
 			DurationMs       float32                                           `json:"durationMs"`
 			Error            *string                                           `json:"error,omitempty"`
 			Refused          *bool                                             `json:"refused,omitempty"`

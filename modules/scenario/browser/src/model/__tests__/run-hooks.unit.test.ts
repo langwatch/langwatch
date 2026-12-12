@@ -140,6 +140,27 @@ describe("placeCallChanges()", () => {
       expect(placed.unplaced).toEqual([{ turn: 3, changes: ["Sent the receipt"] }]);
     });
   });
+
+  describe("given a turn whose reply is only tool calls", () => {
+    /** @scenario "A call block's changes show under their turn" */
+    it("keeps that turn's changes to show after the conversation", () => {
+      const placed = placeCallChanges({
+        parts: [
+          text("ask", "user"),
+          { kind: "tool", id: "refund", name: "refund", arguments: {}, traceId: "trace_1" },
+          text("thanks", "user"),
+          text("reply", "assistant"),
+        ],
+        calls: [
+          { turn: 0, changes: ["Refunded order ord_7"] },
+          { turn: 1, changes: ["Sent the receipt"] },
+        ],
+      });
+
+      expect([...placed.underPart]).toEqual([["reply", ["Sent the receipt"]]]);
+      expect(placed.unplaced).toEqual([{ turn: 0, changes: ["Refunded order ord_7"] }]);
+    });
+  });
 });
 
 describe("createdEntitiesOf()", () => {

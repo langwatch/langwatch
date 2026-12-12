@@ -9,6 +9,7 @@ import type { StreamingMessage } from "../../../behavior/use-simulation-streamin
 import { placeCallChanges } from "../../../model/run-hooks.ts";
 import type { NextSpeaker } from "../../elements/next-speaker.ts";
 import { ChangeList } from "../../elements/run-hook-bands.tsx";
+import { BandLabel } from "../../elements/run-hook-state.tsx";
 import { TypingBubble } from "../../elements/typing-bubble.tsx";
 import { MediaPart } from "../media-part.tsx";
 import { RunTurnSeparator } from "./run-turn-separator.tsx";
@@ -72,10 +73,8 @@ export function ScenarioMessageRenderer({
         }}
       />
       {placed.unplaced.map((call) => (
-        <VStack key={call.turn} align="stretch" gap={1} data-testid="turn-changes-unplaced">
-          <Text fontSize="xs" color="fg.muted">
-            Changed on turn {call.turn + 1}
-          </Text>
+        <VStack key={call.turn} align="stretch" gap={0} data-testid="turn-changes-unplaced">
+          <BandLabel>Changed on turn {call.turn + 1}</BandLabel>
           <ChangeList changes={call.changes} testId="turn-changes" />
         </VStack>
       ))}

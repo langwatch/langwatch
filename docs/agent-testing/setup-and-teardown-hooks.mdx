@@ -134,7 +134,7 @@ A hook answers with an object of two optional keys:
 | `changes` | A list of strings, one plain sentence per thing the hook did, such as `"Refunded order ord_7"`. |
 | `state` | A JSON object handed to your agent's turns and to teardown. Teardown's `state` is shown on the run. |
 
-LangWatch reads an answer this way only when every key is `changes` or `state`, `changes` is missing or a list, and `state` is missing or an object. So `{ state: { customerId } }` hands on the customer id. Any other object, such as one with a third key, a `changes` that is not a list or a `state` that is not an object, counts as the state itself, as hooks returned it before `changes` existed.
+LangWatch reads an answer this way only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object. So `{ state: { customerId } }` hands on the customer id. Any other object, such as one with a third key, a `changes` that is not a list or a `state` that is not an object, counts as the state itself, as hooks returned it before `changes` existed.
 
 Write each change as a sentence a reviewer would understand, with the ids in it, such as `"Created customer cus_42 with order ord_7"`. The judge reads setup's changes to tell a right answer from a wrong one, so keep secrets out of them.
 
@@ -142,7 +142,7 @@ The changes are capped: at most 50 of them, each at most 500 characters, and 16 
 
 In a Scenario Connector, only a `changes` that is a list of strings counts. A teardown or call block written before `changes` existed keeps working: its own `changes` field is shown as part of what teardown returned, or ignored in a call block.
 
-Each change is also recorded as a `scenario.change` event, with the change as its `summary`, on the hook's span. Setup and teardown each export their own trace, apart from the conversation's, which the hook's **Trace** button opens.
+LangWatch also records each change as a `scenario.change` event, with the change as its `summary`, on the hook's span.
 
 In Python, a hook's keyword arguments join the agent's run parameters. If the agent and a hook declare the same name with a different type or default, the SDK logs a `parameters_invalid` warning and does not register the agent. In TypeScript, the hooks receive the parameters you declare in `connectAgent`.
 
@@ -189,7 +189,7 @@ Open the run from **Agent Testing**, or from **Simulations > Runs** in the sideb
 
 | Band shows | Setup | Teardown |
 |---|---|---|
-| Only a duration | It succeeded. **Changed by setup** lists its changes, with its state folded under **Handoff state**. A setup that returned no changes shows its state under **State at start**. | It succeeded. Its changes show under **Changed by teardown**, and any other returned object under **Returned by teardown**. |
+| Only a duration | It succeeded. **Changed by setup** lists its changes, with its state folded under **Handoff state**. A setup that returned no changes shows its state under **Handoff state**, below a note asking for `changes`. | It succeeded. Its changes show under **Changed by teardown**, and any other returned object under **Returned by teardown**. |
 | **failed** | It threw an error, or no instance of the agent took the call. The band shows the error. | It threw an error or timed out. The band shows the error, **State given to teardown**, and "Test data may be left behind." |
 | **timed out** | It ran past 60 seconds. | Not used: a timed-out teardown shows as **failed**. |
 | **not run** | Not used. | LangWatch called teardown but no instance of the agent was online to take it. The band shows the error and "Test data may be left behind." |

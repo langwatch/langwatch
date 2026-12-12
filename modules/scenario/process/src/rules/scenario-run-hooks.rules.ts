@@ -5,7 +5,7 @@
 
 import { createHash } from "node:crypto";
 
-import { STATE_MAX_BYTES } from "@langwatch/agent-contract";
+import { HOOK_CALLS_MAX_BYTES, STATE_MAX_BYTES } from "@langwatch/agent-contract";
 import type {
   ScenarioCallChanges,
   ScenarioHookResult,
@@ -61,7 +61,7 @@ function capCalls(
   let bytes = 2; // the list's brackets
   for (const call of calls) {
     bytes += Buffer.byteLength(JSON.stringify(call), "utf8") + (kept.length > 0 ? 1 : 0);
-    if (bytes > STATE_MAX_BYTES) break;
+    if (bytes > HOOK_CALLS_MAX_BYTES) break;
     kept.push(call);
   }
   return {

@@ -28,6 +28,19 @@ export const HOOK_CHANGE_MAX_LENGTH = 500;
 /** What one hook or call block's changes may weigh in all, as JSON, in bytes. */
 export const HOOK_CHANGES_MAX_BYTES = 16 * 1024;
 
+/** What every call block's changes in one run may weigh together on the run record, in bytes. */
+export const HOOK_CALLS_MAX_BYTES = 64 * 1024;
+
+/** UTF-8 size without TextEncoder, which this isomorphic package's lib does not declare. */
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (const char of text) {
+    const point = char.codePointAt(0) ?? 0;
+    bytes += 1 + Number(point >= 0x80) + Number(point >= 0x800) + Number(point >= 0x10000);
+  }
+  return bytes;
+}
+
 /** An agent's registered input schema, serialized, in bytes (ADR-226, "Schema blow-up"). */
 export const INPUT_SCHEMA_MAX_BYTES = 64 * 1024;
 

@@ -128752,6 +128752,12 @@
                                 },
                                 "additionalProperties": {}
                               },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
                               "stateTooLarge": {
                                 "type": "boolean"
                               },
@@ -128804,6 +128810,12 @@
                                 },
                                 "additionalProperties": {}
                               },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
                               "stateTooLarge": {
                                 "type": "boolean"
                               },
@@ -128821,6 +128833,32 @@
                               "status",
                               "durationMs"
                             ]
+                          },
+                          "calls": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "turn": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "changes": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "turn",
+                                "changes"
+                              ]
+                            }
+                          },
+                          "callsTooLarge": {
+                            "type": "boolean"
                           }
                         }
                       }

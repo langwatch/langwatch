@@ -57,7 +57,7 @@ describe("<SetupBand/>", () => {
       const user = userEvent.setup();
       renderSetup({ status: "ok", durationMs: 400, state: STATE });
 
-      await user.click(screen.getByRole("button", { name: "Copy state at start" }));
+      await user.click(screen.getByRole("button", { name: "Copy handoff state" }));
 
       await waitFor(async () =>
         expect(await navigator.clipboard.readText()).toBe(JSON.stringify(STATE, null, 2)),
