@@ -73,7 +73,9 @@ For the conversation stored on the scenario run itself, see [Boundaries](/platfo
 | A call a member makes in the browser (**Call it myself**) | No judge | The member who finishes the call |
 | SDK run in your own process | Its local spans as recorded, unredacted; fetched traces as the SDK's LangWatch API key reads them, when trace fetching is on | Your key; a CLI access token reads as its person |
 
-**Run keys.** A platform run, other than **Call it myself**, reports with a run key LangWatch manages. Runs with the same starter (a person, an API key or the system), project and permissions can share one. Sharing a key does not widen grading: every trace a run's evaluators read, its own or another's, reads as the public. A privacy rule cannot name a key LangWatch manages, so a run key always reads as the public. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
+**Run keys.** A platform run, other than **Call it myself**, reports with a run key LangWatch manages. Runs with the same starter (a person, an API key or the system), project and permissions can share one.
+
+Sharing a key does not widen grading: every trace a run's evaluators read, its own or another's, reads as the public. A privacy rule cannot name a key LangWatch manages, so a run key always reads as the public. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
 
 A call a member makes in the browser with **Call it myself** reports as the member who finishes the call, so its evaluators read the traces as that member sees them, restricted content that member may read included. No judge scores it. A platform voice test, with a simulated caller, reports with its run key like any other platform run.
 
