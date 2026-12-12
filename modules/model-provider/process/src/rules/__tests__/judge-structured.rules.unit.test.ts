@@ -1,0 +1,89 @@
+/**
+ * The pure parts of a judge call: usage, price and the media check (ADR-236).
+ * @vitest-environment node
+ */
+import { getStaticModelCostRates } from "@langwatch/model-provider-contract";
+import { describe, expect, it } from "vitest";
+
+import { judgeCostOf, judgeUsageOf, unreadableMediaKindsOf } from "../judge-structured.rules.ts";
+
+const NO_USAGE = {
+  inputTokens: 0,
+  cacheReadInputTokens: 0,
+  cacheWriteInputTokens: 0,
+  outputTokens: 0,
+  reasoningTokens: 0,
+};
+
+const imageMessage = {
+  role: "user" as const,
+  content: [{ type: "image" as const, data: "aW1hZ2U=", mediaType: "image/png" }],
+};
+
+describe("judgeCostOf", () => {
+  it("has no price when the provider reported no usage, even for a priced model", () => {
+    expect(
+      judgeCostOf({
+        model: "openai/gpt-6-luna",
+        usage: NO_USAGE,
+        projectRates: [],
+        catalogueRates: getStaticModelCostRates(),
+      }),
+    ).toEqual({ priced: false, reason: "no_usage" });
+  });
+
+  it("prices a model only the project's rule names", () => {
+    expect(
+      judgeCostOf({
+        model: "acme/in-house-judge",
+        usage: { ...NO_USAGE, inputTokens: 100, outputTokens: 10 },
+        projectRates: [
+          {
+            model: "acme/in-house-judge",
+            regex: "^acme\\/in-house-judge$",
+            inputCostPerToken: 0.001,
+            outputCostPerToken: 0.002,
+          },
+        ],
+        catalogueRates: getStaticModelCostRates(),
+      }),
+    ).toEqual({ priced: true, usd: expect.closeTo(0.12, 10) });
+  });
+});
+
+describe("judgeUsageOf", () => {
+  it("keeps the total as input when the provider's cache split does not add up", () => {
+    expect(
+      judgeUsageOf({
+        inputTokens: 100,
+        inputTokenDetails: { noCacheTokens: undefined, cacheReadTokens: 150, cacheWriteTokens: 0 },
+        outputTokens: 5,
+        outputTokenDetails: { textTokens: 5, reasoningTokens: undefined },
+        totalTokens: 105,
+      }),
+    ).toEqual({ ...NO_USAGE, inputTokens: 100, outputTokens: 5 });
+  });
+});
+
+describe("unreadableMediaKindsOf", () => {
+  it("leaves a model the catalogue does not list to the provider", () => {
+    expect(
+      unreadableMediaKindsOf({ model: "acme/in-house-judge", messages: [imageMessage] }),
+    ).toEqual([]);
+  });
+
+  it("names audio for an image-only model", () => {
+    expect(
+      unreadableMediaKindsOf({
+        model: "openai/gpt-6-luna",
+        messages: [
+          imageMessage,
+          {
+            role: "user",
+            content: [{ type: "audio", data: "YXVkaW8=", mediaType: "audio/wav" }],
+          },
+        ],
+      }),
+    ).toEqual(["audio"]);
+  });
+});

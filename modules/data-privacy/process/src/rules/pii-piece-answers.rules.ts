@@ -76,12 +76,27 @@ const storedSchema = z.array(
 );
 
 /** What is kept of an answer, or `unkept` when it does not rebuild exactly from its findings. */
-type StoredPieceAnswer = Readonly<{ kind: "kept"; value: string }> | Readonly<{ kind: "unkept" }>;
+export type StoredPieceAnswer =
+  | Readonly<{ kind: "kept"; value: string }>
+  | Readonly<{ kind: "unkept" }>;
 
 /** A kept value read back, or `unreadable` when it does not read or fit the text. */
 type ReadPieceAnswer =
   | Readonly<{ kind: "answer"; findings: PresidioFinding[]; anonymized: string }>
   | Readonly<{ kind: "unreadable" }>;
+
+/** What is kept of a line's findings, in its code points, or `unkept` when one falls outside it. */
+export function storedLineAnswerOf({
+  text,
+  findings,
+}: {
+  text: string;
+  findings: readonly PresidioFinding[];
+}): StoredPieceAnswer {
+  if (rebuiltModelMask({ text, findings }).kind !== "rebuilt") return { kind: "unkept" };
+  const value = findings.map((f) => [f.entity_type, f.start, f.end, f.score]);
+  return { kind: "kept", value: JSON.stringify(value) };
+}
 
 /**
  * What is kept of an answer: each finding's entity, offsets and score, and only when the model's

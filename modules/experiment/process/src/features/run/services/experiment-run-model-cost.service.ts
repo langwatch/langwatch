@@ -1,18 +1,13 @@
 import {
+  cacheUsageAttributesOf,
+  customRateAttributesOf,
   getStaticModelCostRates,
+  modelCostRatesOf,
   type ModelCostRate,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
-import {
-  ATTR_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
-  ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
-} from "@opentelemetry/semantic-conventions/incubating";
 
-import {
-  customRateAttributesOf,
-  modelCostRatesOf,
-} from "../../../rules/experiment-model-cost.rules.ts";
 const logger = createLogger("langwatch:experiment:run-model-cost");
 
 /**
@@ -70,12 +65,7 @@ export class ExperimentRunModelCostService extends ExperimentModelCost {
     const priced = this.modelProviders.estimateCost({
       attrs: {
         ...customRates,
-        ...(cacheReadTokens > 0
-          ? { [ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS]: cacheReadTokens }
-          : {}),
-        ...(cacheCreationTokens > 0
-          ? { [ATTR_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS]: cacheCreationTokens }
-          : {}),
+        ...cacheUsageAttributesOf({ cacheReadTokens, cacheWriteTokens: cacheCreationTokens }),
       },
       model,
       promptTokens: fresh < 0 ? inputTokens : fresh,

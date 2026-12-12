@@ -60,6 +60,8 @@ import {
   type ModelProviderExecution,
   type ModelProviderExecutionParameters,
   type ModelProviderExecutionPrepareInput,
+  type ModelProviderJudgeStructuredInput,
+  type ModelProviderJudgeStructuredResult,
   type ModelProviderStructuredGenerationInput,
   type ModelProviderTextGenerationInput,
   type ModelProviderPlaygroundCompletion,
@@ -104,6 +106,7 @@ import {
   Secret,
   sessionSecret,
 } from "@langwatch/secrets";
+import type { z } from "zod";
 
 import type { ModelProviderCodexGatewayPing } from "../channels/model-provider-codex-gateway-ping.channel.ts";
 import {
@@ -152,6 +155,7 @@ import { AiCallFailureService } from "../services/ai-call-failure.service.ts";
 import { ManagedModelProviderGatewayService } from "../services/managed-model-provider-gateway.service.ts";
 import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
+import { ModelProviderJudgeStructuredService } from "../services/model-provider-judge-structured.service.ts";
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
 import { ModelProviderLangevalsExecutionService } from "../services/model-provider-langevals-execution.service.ts";
 import { ModelProviderOpsFactsService } from "../services/model-provider-ops-facts.service.ts";
@@ -521,6 +525,7 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
   readonly #langevalsExecution: ModelProviderLangevalsExecutionService;
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
+  readonly #judgeStructured: ModelProviderJudgeStructuredService;
   readonly #textGeneration: ModelProviderTextGenerationService;
   /** Staff investigation reads of the organization's provider rows (ADR-202). */
   readonly #opsFacts: ModelProviderOpsFactsService;
@@ -657,6 +662,11 @@ export class ModelProviderModule implements ModelProviderApi {
       execution,
       aiCallFailures: this.#aiCallFailures,
     });
+    this.#judgeStructured = ModelProviderJudgeStructuredService.create({
+      execution,
+      aiCallFailures: this.#aiCallFailures,
+      costRules: this.#modelProviders,
+    });
   }
 
   /** The platform-spend retry pipeline this module registers, built once in the constructor. */
@@ -725,6 +735,12 @@ export class ModelProviderModule implements ModelProviderApi {
 
   generateText(input: ModelProviderTextGenerationInput): Promise<{ text: string }> {
     return this.#textGeneration.generate(input);
+  }
+
+  judgeStructured<Schema extends z.ZodType>(
+    input: ModelProviderJudgeStructuredInput<Schema>,
+  ): Promise<ModelProviderJudgeStructuredResult<z.infer<Schema>>> {
+    return this.#judgeStructured.judge(input);
   }
 
   runPlaygroundCompletion(
