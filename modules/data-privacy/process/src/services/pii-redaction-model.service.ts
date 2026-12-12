@@ -15,13 +15,9 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import {
   clearPlannedBatch,
-  type HeldLine,
-  findHeldLines,
   layoutOf,
-  PII_LINE_ANSWER_TTL_MS,
   planBatch,
   sentCharactersOf,
-  type TextLayout,
 } from "../rules/pii-line-answers.rules.ts";
 import type { PieceAnswerScope } from "../rules/pii-piece-answers.rules.ts";
 import {
@@ -48,6 +44,7 @@ import {
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationModelService } from "./pii-evaluation-model.service.ts";
+import { PiiLineAnswersService } from "./pii-line-answers.service.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.service.ts";
@@ -132,7 +129,8 @@ export class PiiRedactionModelService {
   /** Where each project's batches go: the model, priced or not, or Presidio. */
   private readonly routing: PiiRedactionModelRoutingService;
   /** The model's earlier answers, by line for redaction (ADR-207 decision 16). */
-  private readonly pieceAnswers: PiiPieceAnswersService | undefined;
+  /** Line answers kept for a day (ADR-207 decision 16). */
+  private readonly lineAnswers: PiiLineAnswersService;
   private readonly featureFlags: FeatureFlagApi;
   private readonly spend: PiiRedactionSpendService;
   private readonly metrics: PiiModelMetrics;
@@ -164,7 +162,7 @@ export class PiiRedactionModelService {
       pieceAnswers: input.pieceAnswers,
     });
     this.routing = PiiRedactionModelRoutingService.create(input);
-    this.pieceAnswers = input.pieceAnswers;
+    this.lineAnswers = PiiLineAnswersService.create({ pieceAnswers: input.pieceAnswers });
     this.featureFlags = input.featureFlags;
     this.spend = input.spend;
     this.metrics = input.metrics;
@@ -246,7 +244,7 @@ export class PiiRedactionModelService {
       entities: input.entities,
     };
     const layouts = input.texts.map(layoutOf);
-    const held = await this.#heldLines({ scope, texts: input.texts, layouts });
+    const held = await this.lineAnswers.heldLines({ scope, texts: input.texts, layouts });
     const plan = planBatch({ texts: input.texts, layouts, held, splitting });
     const sentTexts = new Set(plan.pieces.map((piece) => piece.text));
     const heldTexts = plan.texts.filter(
@@ -306,13 +304,7 @@ export class PiiRedactionModelService {
     });
     this.metrics.modelRepeatsHeld(heldTexts);
     await record(sent.callDurationsMs);
-    if (cleared.lines.length > 0) {
-      void this.pieceAnswers?.rememberLines({
-        scope,
-        lines: cleared.lines,
-        ttlMs: PII_LINE_ANSWER_TTL_MS,
-      });
-    }
+    this.lineAnswers.remember({ scope, lines: cleared.lines });
     return cleared.texts;
   }
 
@@ -345,43 +337,6 @@ export class PiiRedactionModelService {
     const line = routing.kind !== "routing_error" && routing.firstInAMinute;
     this.usage.routingFellBack({ call, outcome: routing.kind, line });
     return null;
-  }
-
-  /**
-   * Each text's lines the model answered in the last day (ADR-207 decision 16), per segment of
-   * its layout; none where no answer is kept, and none when the answers cannot be read.
-   */
-  async #heldLines({
-    scope,
-    texts,
-    layouts,
-  }: {
-    scope: PieceAnswerScope;
-    texts: readonly string[];
-    layouts: readonly TextLayout[];
-  }): Promise<(HeldLine | undefined)[][]> {
-    const held = layouts.map((layout) =>
-      layout.segments.map((): HeldLine | undefined => undefined),
-    );
-    const asked = layouts.flatMap((layout, text) =>
-      layout.segments.flatMap((segment, at) =>
-        segment.kind === "cacheable" ? [{ text, at, segment }] : [],
-      ),
-    );
-    if (!this.pieceAnswers || asked.length === 0) return held;
-    const recalled = await this.pieceAnswers.recall({
-      scope,
-      texts: asked.map(({ text, segment }) =>
-        (texts[text] ?? "").slice(segment.start, segment.end),
-      ),
-    });
-    asked.forEach(({ text, at, segment }, index) => {
-      const answer = recalled[index];
-      const row = held[text];
-      if (!answer || !row) return;
-      [row[at]] = findHeldLines({ text: texts[text] ?? "", segment, findings: answer.findings });
-    });
-    return held;
   }
 
   /** A batch of 8,000 characters or less: one call and its further tries (ADR-207 decision 15). */
