@@ -30,6 +30,14 @@ describe("the dashboard-widgets skill", () => {
     expect(rendered).toContain("--sources application,langy");
     expect(rendered).not.toContain("--langy-traces");
   });
+
+  it("describes widget imports as the frame resolves them", () => {
+    const rendered = renderedSkill();
+
+    expect(rendered).not.toContain("Only React and Recharts are globals");
+    expect(rendered).not.toContain("refused at compile time");
+    expect(rendered).not.toContain("Cannot import");
+  });
 });
 
 describe("the dashboard-widgets skill on projects and params", () => {

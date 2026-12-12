@@ -73,7 +73,7 @@ Every query reads the dashboard's own period: bound the view's time column with 
 
 ## Step 3: Write the widget file
 
-One React/TSX file, default-exporting a component, with no build step (in-browser Babel compiles the file on load). **React and Recharts are globals** in the render iframe (`window.React`, `window.Recharts`), so you can use them bare, with no import. The chart kit is the global `LWCharts`, but its components, such as `Leaderboard`, are not bare names: import them from `"@langwatch/charts"`, which is the style the examples use. You may also `import` from `"react"`, `"react-dom"`, `"react-dom/client"` or `"recharts"`; importing anything else is refused at compile time.
+One React/TSX file, default-exporting a component, with no build step (in-browser Babel compiles the file on load). **React, Recharts and the chart kit are globals** in the render iframe (`window.React`, `window.Recharts`, `window.LWCharts`). Each is a namespace, not a set of bare names: write `Recharts.LineChart` or `LWCharts.Leaderboard`, or import a component by name from `"recharts"` or `"@langwatch/charts"`, which is the style the examples use. `"react"`, `"react-dom"`, `"react-dom/client"` and `"react/jsx-runtime"` also come from the frame itself. Any other bare package (say, `"date-fns"`) loads from esm.sh at runtime; prefer the built-ins, since an esm.sh package is a network fetch and can fail to load.
 
 Fetch data with the `LW.useChartQuery(name, params)` hook, where `name` matches an entry in the queries file. It returns the same shape as TanStack Query's `useQuery` — same field names, on purpose:
 
@@ -326,5 +326,5 @@ langwatch dashboard widget add <dashboardId> \
 - A save that succeeds but a blank or errored widget when opened — the SQL names a column that does not exist, or the component threw at render; re-read the schema (Step 1) and the error panel shown in the widget frame, then update.
 - `dashboard_widget_query_undeclared_param` (shows up in the hook's `error`) — the widget code passed a param the query's `parameters` array doesn't declare; add the declaration or stop passing it.
 - `dashboard_widget_query_reserved_param` (shows up in the hook's `error`) — the widget code passed `dashboard_context_period_start`, `dashboard_context_period_end`, `dashboard_context_granularity_seconds` or `dashboard_context_timezone` directly as a param; these are bound by the executor from the page window, never by the caller.
-- "Cannot import '\<specifier\>'" — the widget imported something other than `react`, `react-dom`, `react-dom/client`, `recharts`, or `@langwatch/charts`; use only those. React and Recharts may also be used as their globals; the chart kit's components come by import.
+- "Module URLs must use https:", or a widget that fails to load a package: an `http:` module URL is refused, and a package other than the built-ins loads from esm.sh at runtime, which can fail. Use an `https:` URL, or swap the package for React, Recharts or `@langwatch/charts`.
 - A query returning 0 rows over the dashboard's period: the project has no matching data in that window; the frame says so, so do not widen the window.
