@@ -1,0 +1,125 @@
+/**
+ * @see specs/experiment-result-feedback.feature
+ * @integration
+ * @vitest-environment node
+ */
+import { randomUUID } from "node:crypto";
+
+import type { ClickHouseClient } from "@clickhouse/client";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { startMigratedClickHouse } from "../../../__tests__/support/migrated-clickhouse.fixture.ts";
+import { MemoryExperimentWorkflowVersionRepository } from "../../memory/memory.experiment.repositories.ts";
+import { ClickHouseExperimentRunRepository } from "../clickhouse.experiment-run.repository.ts";
+
+const clickHouseUrl =
+  process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
+  process.env.TEST_CLICKHOUSE_URL ??
+  process.env.CI_CLICKHOUSE_URL;
+
+const tag = randomUUID();
+const tenantId = `test-stored-cells-${tag}`;
+const otherTenantId = `test-stored-cells-other-${tag}`;
+const experimentId = "experiment";
+const runId = "run";
+
+let clickHouse: ClickHouseClient;
+let repository: ClickHouseExperimentRunRepository;
+
+const now = () => new Date().toISOString().replace("T", " ").replace("Z", "");
+
+const target = (overrides: Record<string, unknown>) => ({
+  ProjectionId: randomUUID(),
+  TenantId: tenantId,
+  RunId: runId,
+  ExperimentId: experimentId,
+  RowIndex: 0,
+  TargetId: "target_a",
+  ResultType: "target",
+  DatasetEntry: '{"question":"Hi"}',
+  Predicted: '{"output":"Hello"}',
+  TraceId: null,
+  OccurredAt: now(),
+  ...overrides,
+});
+
+describe.skipIf(!clickHouseUrl)("reading a run's stored cells (real ClickHouse)", () => {
+  beforeAll(async () => {
+    clickHouse = await startMigratedClickHouse();
+    repository = ClickHouseExperimentRunRepository.create({
+      workflowVersions: MemoryExperimentWorkflowVersionRepository.create(),
+      resolveClient: async () => ({
+        query: (input) =>
+          clickHouse.query({
+            query: input.query.replace(/\{\{idBound:[^}]*\}\}/g, ""),
+            query_params: input.query_params,
+            format: "JSONEachRow",
+          }) as never,
+      }),
+      tupleParam: (values) => ClickHouseExperimentRunRepository.tupleParam(values),
+      telemetry: ClickHouseExperimentRunRepository.loggedTelemetry(),
+    });
+    await clickHouse.insert({
+      table: "experiment_runs",
+      values: [
+        {
+          TenantId: tenantId,
+          RunId: runId,
+          ExperimentId: experimentId,
+          Total: 3,
+          Progress: 3,
+          Targets: "[]",
+          CreatedAt: now(),
+          UpdatedAt: now(),
+        },
+      ],
+      format: "JSONEachRow",
+    });
+    await clickHouse.insert({
+      table: "experiment_run_items",
+      values: [
+        target({ RowIndex: 0, TraceId: "trace_0" }),
+        target({ RowIndex: 1 }),
+        target({ RowIndex: 2, TargetId: "target_b", TraceId: "trace_2" }),
+        target({ RowIndex: 1, ResultType: "evaluator", EvaluatorId: "judge", Predicted: null }),
+        target({ TenantId: otherTenantId, RowIndex: 1 }),
+      ],
+      format: "JSONEachRow",
+    });
+  });
+
+  afterAll(async () => {
+    for (const tenant of [tenantId, otherTenantId]) {
+      await clickHouse.command({
+        query: "ALTER TABLE experiment_run_items DELETE WHERE TenantId = {tenant:String}",
+        query_params: { tenant },
+      });
+      await clickHouse.command({
+        query: "ALTER TABLE experiment_runs DELETE WHERE TenantId = {tenant:String}",
+        query_params: { tenant },
+      });
+    }
+  });
+
+  /** @scenario "A run's stored cells are read by row and by trace" */
+  it("returns only the target results on the rows or traces asked for", async () => {
+    const cells = await repository.findStoredCells({
+      tenantId,
+      experimentId,
+      runId,
+      rowIndices: [1],
+      traceIds: ["trace_2", "trace_unknown"],
+    });
+
+    expect(
+      cells
+        .map((cell) => [cell.rowIndex, cell.targetId, cell.traceId])
+        .toSorted((a, b) => String(a).localeCompare(String(b))),
+    ).toEqual([
+      [1, "target_a", null],
+      [2, "target_b", "trace_2"],
+    ]);
+    expect(cells[0]?.predicted).toEqual({ output: "Hello" });
+    expect(cells[0]?.entry).toEqual({ question: "Hi" });
+  });
+});

@@ -33,6 +33,7 @@ function databaseRecording({ failOn }: { failOn?: string } = {}) {
   const state = { committed: false };
   const client: PrismaClient = prismaDouble({
     annotation: { updateMany: write("annotation.updateMany") },
+    experimentResultFeedback: { updateMany: write("experimentResultFeedback.updateMany") },
     shareLink: { updateMany: write("shareLink.updateMany") },
     workflow: { updateMany: write("workflow.updateMany") },
     workflowVersion: { deleteMany: write("workflowVersion.deleteMany") },

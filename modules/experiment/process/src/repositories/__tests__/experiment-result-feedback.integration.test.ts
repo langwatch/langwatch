@@ -1,0 +1,205 @@
+/**
+ * @see specs/experiment-result-feedback.feature
+ * @integration
+ * @vitest-environment node
+ */
+import { randomUUID } from "node:crypto";
+
+import { createLogger } from "@langwatch/observability";
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaQueryGuard,
+  type PrismaQueryContext,
+  type PrismaQueryExecutor,
+} from "@langwatch/prisma-client";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { cleanupTestRows } from "@langwatch/test-harness/prisma";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  getResultKey,
+  type StoredResultCell,
+} from "../../rules/experiment-result-feedback-key.rules.ts";
+import { PrismaExperimentResultFeedbackRepository } from "../prisma/prisma.experiment-result-feedback.repository.ts";
+
+class AllowTestQueries extends PrismaQueryGuard {
+  execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
+    return next(context.args);
+  }
+}
+
+const databaseUrl = process.env.DATABASE_URL;
+const connection = databaseUrl
+  ? PrismaConnectionService.create({
+      guard: new AllowTestQueries(),
+      logger: createLogger("experiment-result-feedback-integration"),
+    }).connect(PrismaConfigService.create().resolve({ databaseUrl, log: ["error"] }))
+  : null;
+const namespace = `result-feedback-${randomUUID()}`;
+let teamId = "";
+let organizationId = "";
+let projectId = "";
+let otherProjectId = "";
+
+const database = (): PrismaClient => {
+  if (!connection) throw new Error("DATABASE_URL is required for result feedback tests");
+  return connection.client;
+};
+
+const write = (
+  overrides: Partial<Parameters<PrismaExperimentResultFeedbackRepository["upsert"]>[0]>,
+) => ({
+  id: `feedback_${randomUUID()}`,
+  projectId,
+  experimentId: "experiment_1",
+  resultKey: "v1:key",
+  runId: "run_1",
+  rowIndex: 0,
+  targetId: "target_a",
+  traceId: "trace_1",
+  userId: "user_ana",
+  verdict: "down" as const,
+  comment: null,
+  ...overrides,
+});
+
+describe.skipIf(!databaseUrl)("Experiment result feedback persistence", () => {
+  beforeAll(async () => {
+    const db = database();
+    const organization = await db.organization.create({
+      data: { name: namespace, slug: namespace },
+    });
+    organizationId = organization.id;
+    const team = await db.team.create({
+      data: { name: namespace, slug: namespace, organizationId },
+    });
+    teamId = team.id;
+    const projects = await Promise.all(
+      ["main", "other"].map((suffix) =>
+        db.project.create({
+          data: {
+            name: `${namespace}-${suffix}`,
+            slug: `${namespace}-${suffix}`,
+            apiKey: `${namespace}-${suffix}`,
+            teamId,
+            language: "typescript",
+            framework: "other",
+          },
+        }),
+      ),
+    );
+    projectId = projects[0]!.id;
+    otherProjectId = projects[1]!.id;
+  });
+
+  beforeEach(async () => {
+    await cleanupTestRows(database(), [
+      ["experimentResultFeedback", { projectId: { in: [projectId, otherProjectId] } }],
+      ["experiment", { projectId: { in: [projectId, otherProjectId] } }],
+    ]);
+  });
+
+  afterAll(async () => {
+    try {
+      if (projectId) {
+        await cleanupTestRows(database(), [
+          ["experimentResultFeedback", { projectId: { in: [projectId, otherProjectId] } }],
+          ["experiment", { projectId: { in: [projectId, otherProjectId] } }],
+          ["project", { id: { in: [projectId, otherProjectId] } }],
+          ["team", { id: teamId }],
+          ["organization", { id: organizationId }],
+        ]);
+      }
+    } finally {
+      await connection?.closeOnce();
+    }
+  });
+
+  /** @scenario "Stored verdicts keep one row per person and stay inside their project" */
+  it("keeps one row per person per output, and nothing crosses a project", async () => {
+    const repository = PrismaExperimentResultFeedbackRepository.create({ prisma: database() });
+
+    const first = await repository.upsert(write({}));
+    const changed = await repository.upsert(write({ verdict: "up", comment: "better" }));
+    await repository.upsert(write({ userId: "user_ben" }));
+    await repository.upsert(write({ projectId: otherProjectId }));
+
+    expect(changed).toMatchObject({ id: first.id, verdict: "up", comment: "better" });
+    const mine = await repository.findOfExperiment({
+      projectId,
+      experimentId: "experiment_1",
+      limit: 10,
+    });
+    expect(
+      mine.map((row) => row.userId).toSorted((a, b) => String(a).localeCompare(String(b))),
+    ).toEqual(["user_ana", "user_ben"]);
+
+    const refused = await repository.removeOwn({
+      projectId: otherProjectId,
+      experimentId: "experiment_1",
+      id: first.id,
+      userId: "user_ana",
+    });
+    const wrongPerson = await repository.removeOwn({
+      projectId,
+      experimentId: "experiment_1",
+      id: first.id,
+      userId: "user_ben",
+    });
+    const removed = await repository.removeOwn({
+      projectId,
+      experimentId: "experiment_1",
+      id: first.id,
+      userId: "user_ana",
+    });
+
+    expect([refused, wrongPerson, removed]).toEqual([false, false, true]);
+  });
+
+  /** @scenario "Erasing a trace deletes the verdicts given on it" */
+  it("deletes the verdicts given on the erased traces only", async () => {
+    const repository = PrismaExperimentResultFeedbackRepository.create({ prisma: database() });
+    await repository.upsert(write({ resultKey: "v1:a", traceId: "trace_erased" }));
+    await repository.upsert(write({ resultKey: "v1:b", traceId: "trace_kept" }));
+    await repository.upsert(write({ resultKey: "v1:c", traceId: null }));
+
+    await repository.deleteOfTraces({ projectId, traceIds: ["trace_erased"] });
+
+    const left = await repository.findOfExperiment({
+      projectId,
+      experimentId: "experiment_1",
+      limit: 10,
+    });
+    expect(left.map((row) => row.resultKey).toSorted((a, b) => a.localeCompare(b))).toEqual([
+      "v1:b",
+      "v1:c",
+    ]);
+  });
+
+  /** @scenario "The key survives a real carry-over through the saved board" */
+  it("computes the same key from a cell after Postgres reordered its keys", async () => {
+    const stored: StoredResultCell = {
+      rowIndex: 2,
+      targetId: "target_a",
+      traceId: null,
+      entry: { question: "Zażółć", nested: { z: 1, a: [3, { b: 1, a: 2 }] }, n: 1.5 },
+      predicted: { output: "Réponse", usage: { total: 7, input: 3 }, list: ["b", "a"] },
+    };
+    const experiment = await database().experiment.create({
+      data: {
+        id: `experiment_${randomUUID()}`,
+        name: namespace,
+        slug: namespace,
+        type: "EVALUATIONS_V3",
+        projectId,
+        workbenchState: { cell: JSON.parse(JSON.stringify(stored)) },
+      },
+    });
+
+    const read = await database().experiment.findUniqueOrThrow({ where: { id: experiment.id } });
+    const carried = (read.workbenchState as { cell: StoredResultCell }).cell;
+
+    expect(getResultKey(carried)).toBe(getResultKey(stored));
+  });
+});

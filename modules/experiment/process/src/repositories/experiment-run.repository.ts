@@ -8,6 +8,7 @@ import type {
   ExperimentRunWithItems,
 } from "@langwatch/experiment-contract";
 
+import type { StoredResultCell } from "../rules/experiment-result-feedback-key.rules.ts";
 import type { ExperimentRunCell } from "../rules/experiment-run-erasure.rules.ts";
 
 /** The Experiment feature's historical-run read store. */
@@ -24,6 +25,18 @@ export abstract class ExperimentRunRepository {
   }): Promise<void>;
   /** Deletes the target results of these traces; their runs keep every other item (ADR-217). */
   abstract eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
+
+  /**
+   * The run's target results on these rows or carrying these traces, as stored now: the part a
+   * person's verdict is about. A run that is not found has none.
+   */
+  abstract findStoredCells(input: {
+    tenantId: string;
+    experimentId: string;
+    runId: string;
+    rowIndices: readonly number[];
+    traceIds: readonly string[];
+  }): Promise<StoredResultCell[]>;
 
   abstract findAll(input: ExperimentRunListInput): Promise<Record<string, ExperimentRun[]>>;
   abstract findAggregates(

@@ -20,6 +20,11 @@ import {
   ExperimentNotFoundError,
   type ExperimentCaller,
   type ExperimentRunLookupInput,
+  type ListResultFeedbackInput,
+  type RemoveResultFeedbackInput,
+  type ResultFeedbackEntry,
+  type ResultFeedbackList,
+  type SetResultFeedbackInput,
   type ExperimentUpdateFrame,
   type ExperimentWithRuns,
   type ExperimentWorkflowCopyInput,
@@ -91,7 +96,7 @@ import {
   type ExperimentWizardSaveInput,
   type TargetConfig,
 } from "@langwatch/experiment-contract";
-import { generate } from "@langwatch/ksuid";
+import { generate, KSUID_RESOURCES } from "@langwatch/ksuid";
 import { ModelProviderApi, type ModelCostRate } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -150,6 +155,7 @@ import { ExperimentDatasetEvaluationService } from "../services/experiment-datas
 import { ExperimentDspyRetentionService } from "../services/experiment-dspy-retention.service.ts";
 import { ExperimentFindOrCreateService } from "../services/experiment-find-or-create.service.ts";
 import { ExperimentListingService } from "../services/experiment-listing.service.ts";
+import { ExperimentResultFeedbackService } from "../services/experiment-result-feedback.service.ts";
 import { ExperimentTargetEntityNamesService } from "../services/experiment-target-entity-names.service.ts";
 import { ExperimentTraceErasureService } from "../services/experiment-trace-erasure.service.ts";
 import {
@@ -202,6 +208,8 @@ export interface ExperimentAppDependencies {
   runSizes?: Pick<ExperimentRunSizeService, "findKinds" | "readRunTotals" | "findRunSizes">;
   /** The SDK's dataset evaluation; absent where a suite builds none. */
   datasetEvaluation?: Pick<ExperimentDatasetEvaluationService, "evaluate">;
+  /** People's thumbs and comments on stored outputs; absent where a suite builds none. */
+  resultFeedback?: Pick<ExperimentResultFeedbackService, "set" | "remove" | "list">;
 }
 
 /** An experiment nobody has run yet. Defaulted here so no door decides it. */
@@ -279,7 +287,10 @@ export class ExperimentModule implements ExperimentApi {
     const runLookup = ExperimentFindOrCreateService.create(experiments);
 
     return new ExperimentModule({
-      traceErasure: ExperimentTraceErasureService.create({ rows: repositories.runHistory }),
+      traceErasure: ExperimentTraceErasureService.create({
+        rows: repositories.runHistory,
+        feedback: repositories.resultFeedback,
+      }),
       experiments,
       runLookup,
       slugify: slugifyExperimentName,
@@ -309,6 +320,13 @@ export class ExperimentModule implements ExperimentApi {
       datasetEvaluation: ExperimentDatasetEvaluationService.create({
         experiments,
         evaluation: dependencies.evaluation,
+      }),
+      resultFeedback: ExperimentResultFeedbackService.create({
+        feedback: repositories.resultFeedback,
+        runs: repositories.runHistory,
+        experiments,
+        people: repositories.people,
+        newId: () => generate(KSUID_RESOURCES.EXPERIMENT_RESULT_FEEDBACK).toString(),
       }),
     });
   }
@@ -545,6 +563,31 @@ export class ExperimentModule implements ExperimentApi {
   /** One run of one experiment. A missing run reads as null. */
   findRun(input: ExperimentRunLookup): Promise<ExperimentRunWithItems | null> {
     return this.#dependencies.experiments.findRun(input);
+  }
+
+  setResultFeedback(
+    input: SetResultFeedbackInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<ResultFeedbackEntry> {
+    return this.#resultFeedback().set(input, by);
+  }
+
+  removeResultFeedback(
+    input: RemoveResultFeedbackInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<void> {
+    return this.#resultFeedback().remove(input, by);
+  }
+
+  listResultFeedback(input: ListResultFeedbackInput): Promise<ResultFeedbackList> {
+    return this.#resultFeedback().list(input);
+  }
+
+  #resultFeedback(): NonNullable<ExperimentAppDependencies["resultFeedback"]> {
+    const resultFeedback = this.#dependencies.resultFeedback;
+    if (!resultFeedback) throw new Error("this experiment process composes no result feedback");
+
+    return resultFeedback;
   }
 
   /** The runs of each named experiment, keyed by experiment id, with their aggregate. */

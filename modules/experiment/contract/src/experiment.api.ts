@@ -24,6 +24,13 @@ import type {
 } from "./experiment-dspy.ts";
 import type { DSPyRunsSummary, LogBatchEvaluationInput } from "./experiment-legacy.ts";
 import type {
+  ListResultFeedbackInput,
+  RemoveResultFeedbackInput,
+  ResultFeedbackEntry,
+  ResultFeedbackList,
+  SetResultFeedbackInput,
+} from "./experiment-result-feedback.ts";
+import type {
   CompleteExperimentRunInput,
   ExperimentRun,
   ExperimentRunAggregate,
@@ -238,6 +245,18 @@ export interface ExperimentApi {
     runs: ExperimentRun[];
     totalHits: number;
   }>;
+  /** Gives or changes the caller's thumb and comment on one stored output. */
+  setResultFeedback(
+    input: SetResultFeedbackInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<ResultFeedbackEntry>;
+  /** Removes the caller's own verdict; anyone else's reads as not found. */
+  removeResultFeedback(
+    input: RemoveResultFeedbackInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<void>;
+  /** The verdicts on a run's outputs that still match what the run stored. */
+  listResultFeedback(input: ListResultFeedbackInput): Promise<ResultFeedbackList>;
   startExperimentRun(input: StartExperimentRunInput): Promise<void>;
   recordTargetResult(input: RecordTargetResultInput): Promise<void>;
   recordEvaluatorResult(input: RecordEvaluatorResultInput): Promise<void>;

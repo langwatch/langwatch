@@ -1,0 +1,165 @@
+Feature: People rate a stored output with a thumb and a comment
+  A person gives thumbs up or down, with an optional comment, on one target's output for one row.
+  Colleagues see it with the author and the time. People change or remove only their own. It
+  shows only while the run still holds the output that was judged. Pass rates, scores and CSV do
+  not change.
+
+  # Identity: "v1:" + sha256 of row, target, output and trace (or the dataset entry when the
+  # cell has no trace), computed on the server from the stored cell. A one-cell rerun gives every
+  # board cell a new run id, so the run id is information only and never part of the key.
+
+  @unit
+  Scenario: The same output reads as the same key whatever order its fields were stored in
+    Given a stored cell whose output and entry fields were saved in another order
+    When the key of the cell is computed
+    Then it equals the key of the same cell in the first order
+
+  @unit
+  Scenario: A traced cell is named by its trace and a traceless one by its dataset entry
+    Given a traced cell and a traceless cell with the same output
+    When their keys are computed
+    Then changing the entry changes only the traceless key
+
+  @unit
+  Scenario: The same text on another row, another target or another input is another output
+    Given a cell with an output
+    When the row, the target or the dataset entry differs
+    Then the key differs
+
+  @unit
+  Scenario: A cell with no output has no key
+    Given a cell that stored no prediction
+    When its key is computed
+    Then there is none
+
+  @unit
+  Scenario: A changed output under one trace is another output
+    Given two cells with the same trace and different outputs
+    When their keys are computed
+    Then the keys differ
+
+  @unit
+  Scenario: An empty trace id counts as no trace
+    Given a cell whose trace id is the empty string
+    When its key is computed
+    Then it equals the key of the same cell with no trace
+
+  @unit
+  Scenario: A person gives a thumb and a comment on a stored output
+    Given a stored output in a run of an experiment
+    When a person sets a thumb down with a comment
+    Then the verdict is stored with its author and the run lists it
+
+  @unit
+  Scenario: Setting again changes the same verdict and keeps one per person
+    Given a person who rated an output
+    When they rate it again
+    Then there is still one verdict of theirs and it holds the new thumb
+
+  @unit
+  Scenario: Two people rate the same output and both verdicts show
+    Given two people who rated the same output
+    When the run's feedback is listed
+    Then both verdicts are listed with their authors
+
+  @unit
+  Scenario: A person removes only their own verdict
+    Given a verdict written by someone else
+    When another person asks to remove it
+    Then it reads as not found and stays
+
+  @unit
+  Scenario: An output the run has not stored yet is refused as retryable
+    Given a run that stored no cell for the output yet
+    When a person rates it
+    Then the answer is a retryable not-stored refusal
+
+  @unit
+  Scenario: A traceless rating of a cell that now has a trace is refused as changed
+    Given a stored cell with a trace
+    When a person rates it as traceless
+    Then the answer says the output changed
+
+  @unit
+  Scenario: The server stores the row and trace it read, not the ones it was told
+    Given a traced output stored at another row than the request names
+    When a person rates it
+    Then the verdict holds the stored row
+
+  @unit
+  Scenario: A rerun of the cell hides its old verdict
+    Given a verdict on an output
+    When the cell is run again and stores a new output
+    Then the verdict is not listed for the new run
+
+  @unit
+  Scenario: Rerunning another cell or only an evaluator keeps the verdict
+    Given a verdict on an output
+    When a later run carries the same output over
+    Then the verdict is listed for that run
+
+  @unit
+  Scenario: A repeated run keeps one verdict per repetition
+    Given two repetitions with the same output text
+    When one is rated
+    Then the other has no verdict
+
+  @unit
+  Scenario: A traced verdict stays listed while its cell is still being stored
+    Given a traced verdict and a run that has not stored the cell yet
+    When the run's feedback is listed
+    Then the verdict is listed as not yet stored in the run
+
+  @unit
+  Scenario: An untraced verdict whose cell is not stored is not listed
+    Given a traceless verdict and a run that has not stored the cell
+    When the run's feedback is listed
+    Then nothing is listed
+
+  @unit
+  Scenario: With no feedback the run is not read at all
+    Given an experiment nobody has rated
+    When a run's feedback is listed
+    Then the run's cells are not read
+
+  @unit
+  Scenario: An erased author's verdict lists without a name
+    Given a verdict whose author was erased
+    When the run's feedback is listed
+    Then the author is absent
+
+  @integration
+  Scenario: Stored verdicts keep one row per person and stay inside their project
+    Given verdicts written by two people in two projects
+    When they are rated, changed and removed
+    Then each person has one row per output and no project sees another's
+
+  @integration
+  Scenario: The key survives a real carry-over through the saved board
+    Given a run's stored cells and the same cells carried through the board's saved JSON
+    When their keys are computed
+    Then the keys are equal
+
+  @integration
+  Scenario: A run's stored cells are read by row and by trace
+    Given a stored run in ClickHouse
+    When its cells are read by row numbers and trace ids
+    Then only the target results asked for come back
+
+  @integration
+  Scenario: Erasing a trace deletes the verdicts given on it
+    Given verdicts on a trace
+    When the trace is erased
+    Then those verdicts are deleted
+
+  @integration
+  Scenario: Rating needs the annotation permission and reading needs the view permission
+    Given the declared permissions of the feedback procedures
+    When they are read
+    Then set and remove need annotations create and list needs experiments view
+
+  @integration
+  Scenario: The REST read returns the run's verified verdicts
+    Given a run with a verdict
+    When the project's key asks for the run's feedback
+    Then the verdict is returned with its author

@@ -15,6 +15,7 @@ import {
   type ExperimentTraceRunsFoundEvent,
   experimentTraceRunsFoundEventSchema,
 } from "../eventing/experiment-trace-erasure.pipeline.ts";
+import type { ExperimentResultFeedbackRepository } from "../repositories/experiment-result-feedback.repository.ts";
 import type { ExperimentRunRepository } from "../repositories/experiment-run.repository.ts";
 import {
   cellsOfTraces,
@@ -48,14 +49,23 @@ export class ExperimentTraceErasureService {
   #runEvents: OwnEventStore | undefined;
   #erasureEvents: OwnEventStore | undefined;
 
-  private constructor(private readonly rows: RunItemRows) {
+  private constructor(
+    private readonly rows: RunItemRows,
+    private readonly feedback?: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">,
+  ) {
     this.pipeline = buildExperimentTraceErasurePipeline({
       eraseMarkedTraces: (input) => this.eraseMarkedTraces(input),
     });
   }
 
-  static create({ rows }: { rows: RunItemRows }): ExperimentTraceErasureService {
-    return new ExperimentTraceErasureService(rows);
+  static create({
+    rows,
+    feedback,
+  }: {
+    rows: RunItemRows;
+    feedback?: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">;
+  }): ExperimentTraceErasureService {
+    return new ExperimentTraceErasureService(rows, feedback);
   }
 
   /** The run pipeline's own event store, handed over when experiment_run_processing installs. */
@@ -135,6 +145,8 @@ export class ExperimentTraceErasureService {
       });
       await events.rebuild({ tenantId, aggregateIds });
     }
+    // Comments may quote the output; deleted before the rows, so a retry repeats it.
+    await this.feedback?.deleteOfTraces({ projectId: tenantId, traceIds });
     await this.rows.eraseTraces({ tenantId, traceIds });
   }
 

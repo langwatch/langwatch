@@ -3242,6 +3242,32 @@ model Experiment {
   @@index([projectId, archivedAt])
 }
 
+/// One person's verdict on one stored output of an experiment. Plain ids, no relations.
+model ExperimentResultFeedback {
+  id           String   @id
+  projectId    String
+  experimentId String
+  /// "v1:" + sha256 of the output judged; see experiment-result-feedback-key.rules.ts
+  resultKey    String
+  /// The run it was last given in; information only, not part of the identity.
+  runId        String
+  /// The run's row, not the board's.
+  rowIndex     Int
+  targetId     String
+  traceId      String?
+  /// Null once the author is erased.
+  userId       String?
+  /// "up" or "down", checked by Zod at the boundary.
+  verdict      String
+  comment      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  @@unique([projectId, experimentId, resultKey, userId], map: "ExperimentResultFeedback_result_author_key")
+  @@index([projectId, traceId])
+  @@index([userId])
+}
+
 // One snapshot of an experiment's workbench state, at one version.
 //
 // Ordinary typing in the workbench writes a single rolling row with

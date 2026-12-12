@@ -7,6 +7,7 @@ export * from "./experiment-workbench.ts";
 export * from "./experiment-workbench-persistence.ts";
 export * from "./experiment-workbench-version.ts";
 export * from "./experiment-run.ts";
+export * from "./experiment-result-feedback.ts";
 export * from "./experiment.responses.ts";
 export * from "./experiment.rest.ts";
 export * from "./experiment-workbench-rest.ts";

@@ -19,6 +19,7 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant, toEpochMs } from "@langwatch/time";
 import type { z } from "zod";
 
+import type { StoredResultCell } from "../../rules/experiment-result-feedback-key.rules.ts";
 import { deriveRunCompleteness } from "../../rules/experiment-run-completeness.rules.ts";
 import {
   COMPARISON_INPUT_FIELDS,
@@ -121,6 +122,17 @@ type ItemRow = {
   EvaluationCost: number | null;
   EvaluationInputs: string | null;
   EvaluationDurationMs: number | null;
+};
+type StoredCellRow = Pick<
+  ItemRow,
+  "RowIndex" | "TargetId" | "TraceId" | "DatasetEntry" | "Predicted"
+>;
+/** Row numbers and trace ids a stored-cell read names at once; they travel in the query text. */
+const CELLS_PER_LOOKUP = 500;
+const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
+  const chunks: T[][] = [];
+  for (let at = 0; at < values.length; at += size) chunks.push(values.slice(at, at + size));
+  return chunks;
 };
 type BreakdownRow = {
   ExperimentId: string;
@@ -546,6 +558,74 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
     );
   }
 
+  async findStoredCells(input: {
+    tenantId: string;
+    experimentId: string;
+    runId: string;
+    rowIndices: readonly number[];
+    traceIds: readonly string[];
+  }): Promise<StoredResultCell[]> {
+    if (input.rowIndices.length === 0 && input.traceIds.length === 0) return [];
+    const client = await this.options.resolveClient(input.tenantId);
+    if (!client) return [];
+    const runs = await client.query({
+      query: `
+        SELECT CreatedAt, UpdatedAt
+        FROM experiment_runs
+        WHERE TenantId = {tenantId:String}
+          AND ExperimentId = {experimentId:String}
+          AND RunId = {runId:String}
+          {{idBound:experiment_runs.RunId:runId}}
+        ORDER BY UpdatedAt DESC
+        LIMIT 1
+      `,
+      query_params: {
+        tenantId: input.tenantId,
+        experimentId: input.experimentId,
+        runId: input.runId,
+      },
+      format: "JSONEachRow",
+      idBound: { fallback: "unbounded" },
+    });
+    const run = (await runs.json<{ CreatedAt: string; UpdatedAt: string }>())[0];
+    if (!run) return [];
+    const range = computeOccurredAtRangeForRuns([run]);
+    const lookups = [
+      ...chunksOf(input.rowIndices, CELLS_PER_LOOKUP).map((rows) => ({ rows, traces: [] })),
+      ...chunksOf(input.traceIds, CELLS_PER_LOOKUP).map((traces) => ({ rows: [], traces })),
+    ];
+    const cells = new Map<string, StoredResultCell>();
+    for (const lookup of lookups) {
+      const result = await client.query({
+        query: `
+          SELECT RowIndex, TargetId, TraceId, DatasetEntry, Predicted
+          FROM experiment_run_items
+          ${buildDedupedRunItemsWhere({
+            extraFilters: [
+              "ResultType = 'target'",
+              "(RowIndex IN {rowIndices:Array(UInt32)} OR (TraceId IS NOT NULL AND TraceId IN {traceIds:Array(String)}))",
+            ],
+          })}
+          LIMIT 10000
+        `,
+        query_params: {
+          tenantId: input.tenantId,
+          runPairs: [this.options.tupleParam([input.experimentId, input.runId])],
+          minOccurredAt: range.minOccurredAt,
+          maxOccurredAt: range.maxOccurredAt,
+          rowIndices: lookup.rows,
+          traceIds: lookup.traces,
+        },
+        format: "JSONEachRow",
+      });
+      for (const item of await result.json<StoredCellRow>()) {
+        const cell = storedCellOf(item);
+        cells.set(`${cell.rowIndex}\n${cell.targetId}`, cell);
+      }
+    }
+    return [...cells.values()];
+  }
+
   private async requireClient(projectId: string): Promise<ExperimentClickHouseClient> {
     const client = await this.options.resolveClient(projectId);
     if (!client) throw new Error(`ClickHouse client unavailable for project ${projectId}`);
@@ -848,6 +928,16 @@ function datasetEntryOf(item: ItemRow): ExperimentRunWithItems["dataset"][number
     error: item.TargetError,
     ...(domainError.success ? { domainError: domainError.data } : {}),
     traceId: item.TraceId,
+  };
+}
+
+function storedCellOf(item: StoredCellRow): StoredResultCell {
+  return {
+    rowIndex: item.RowIndex,
+    targetId: item.TargetId,
+    traceId: item.TraceId ? item.TraceId : null,
+    entry: parseRecord(item.DatasetEntry) ?? {},
+    predicted: parseRecord(item.Predicted) ?? null,
   };
 }
 
