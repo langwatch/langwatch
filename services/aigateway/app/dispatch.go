@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/tidwall/gjson"
+	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/retry"
@@ -257,6 +258,9 @@ func (a *App) recordDispatch(ctx context.Context, call *pipeline.Call, creds []d
 	var previousSlot string
 	for _, e := range el.Events() {
 		a.metrics.RecordProviderAttempt(e.SlotID, string(e.Reason), provider, model, e.Duration.Seconds())
+		if e.Reason == retry.ReasonCredentialRejected {
+			a.recordRejectedCredential(findCredential(creds, e.SlotID), e.Err)
+		}
 		if e.Reason == retry.ReasonFallback && previousSlot != "" {
 			a.metrics.RecordFallback(previousSlot, e.SlotID)
 		}
@@ -354,7 +358,7 @@ func findCredential(creds []domain.Credential, id string) domain.Credential {
 
 func classifyProviderError(err error) retry.Reason {
 	// A forwarded upstream response classifies by its real HTTP status: a
-	// terminal client error (4xx other than 429/404) must NOT trigger
+	// terminal client error (4xx other than 401/403/404/429) must NOT trigger
 	// credential fallback — retrying a "credit balance too low" or "invalid
 	// request" on the next key is pointless and only delays the terminal
 	// error reaching the client. 404 IS fallback-eligible: in multi-provider
@@ -388,6 +392,8 @@ func classifyProviderError(err error) retry.Reason {
 	var ue *domain.UpstreamError
 	if errors.As(err, &ue) {
 		switch {
+		case isRejectedCredential(ue):
+			return retry.ReasonCredentialRejected
 		case ue.StatusCode == http.StatusTooManyRequests:
 			return retry.ReasonRateLimit
 		case ue.StatusCode == http.StatusNotFound:
@@ -410,19 +416,16 @@ func classifyProviderError(err error) retry.Reason {
 		// timeout. Distinct from the two codes below, which the slot answered.
 		return retry.ReasonNetwork
 	case herr.IsCode(err, domain.ErrProviderCredentialInvalid),
-		herr.IsCode(err, domain.ErrProviderCredentialRejected),
-		herr.IsCode(err, domain.ErrProviderConfigInvalid):
-		// A credential that cannot authenticate, or a slot that does not serve
-		// this model, fails identically on every attempt. Retrying spends the
-		// whole chain to arrive at the same answer more slowly, and — while
-		// these wore provider_timeout — recorded a breaker failure each time,
-		// pushing a healthy provider's circuit toward open.
-		//
-		// NotDialed rather than NonRetryable: nothing reached the upstream, so
-		// the outcome says nothing about the slot. NonRetryable is the answered
-		// terminal 4xx, which recordBreaker credits as proof the slot is alive;
-		// crediting that here would force an open breaker closed on a provider
-		// that is genuinely down.
+		herr.IsCode(err, domain.ErrProviderCredentialRejected):
+		// A dead credential row early in the chain must not fail every call
+		// while another credential later in the chain works. The skip is
+		// logged and counted per credential so the dead row stays visible.
+		return retry.ReasonCredentialRejected
+	case herr.IsCode(err, domain.ErrProviderConfigInvalid):
+		// A slot that does not serve this kind of request fails identically on
+		// every attempt. NotDialed rather than NonRetryable: nothing reached the
+		// upstream, so the outcome says nothing about the slot, and crediting a
+		// breaker success would force an open circuit closed.
 		return retry.ReasonNotDialed
 	case herr.IsCode(err, domain.ErrRequestAbandoned):
 		// The caller went away. Says nothing about the slot, so it neither
@@ -441,6 +444,49 @@ func classifyProviderError(err error) retry.Reason {
 	default:
 		return retry.ReasonNonRetryable
 	}
+}
+
+// credentialErrorCodes are the provider error codes that name the key itself
+// as the problem, whatever status they arrive with.
+var credentialErrorCodes = map[string]bool{
+	"invalid_api_key":   true,
+	"token_invalidated": true,
+	"token_expired":     true,
+}
+
+// isRejectedCredential reports whether the provider refused the credential
+// rather than the request: a 401, a 403, or an error code naming the key.
+// A request the client made invalid (400 validation) is not one.
+func isRejectedCredential(ue *domain.UpstreamError) bool {
+	switch ue.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return true
+	}
+	return credentialErrorCodes[ue.ErrorCode] || ue.ErrorType == "authentication_error"
+}
+
+// recordRejectedCredential logs and counts one credential the provider
+// refused, so a dead provider row the walk skips stays visible. It logs the
+// status and the provider's error code only: the provider's message can echo
+// part of the key.
+func (a *App) recordRejectedCredential(cred domain.Credential, err error) {
+	provider := string(cred.ProviderID)
+	a.metrics.RecordCredentialRejected(cred.ID, provider)
+	fields := []zap.Field{
+		zap.String("credential_id", cred.ID),
+		zap.String("provider", provider),
+	}
+	var ue *domain.UpstreamError
+	var he herr.E
+	switch {
+	case errors.As(err, &ue):
+		fields = append(fields,
+			zap.Int("upstream_status", ue.StatusCode),
+			zap.String("upstream_error_code", ue.ErrorCode))
+	case errors.As(err, &he):
+		fields = append(fields, zap.String("error_code", string(he.Code)))
+	}
+	a.logger.Warn("provider rejected the credential; the next credential in the chain, if any, is tried", fields...)
 }
 
 func countFallbacks(el *retry.EventLog) int {

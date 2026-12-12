@@ -113,6 +113,7 @@ type Recorder struct {
 	providerTime    *prometheus.HistogramVec
 	providerTries   *prometheus.CounterVec
 	fallbackEvents  *prometheus.CounterVec
+	credRejections  *prometheus.CounterVec
 	circuitState    *prometheus.GaugeVec
 	authHits        *prometheus.CounterVec
 	authMisses      *prometheus.CounterVec
@@ -190,13 +191,18 @@ func New() *Recorder {
 
 	r.providerTries = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "gateway_provider_attempts_total",
-		Help: "Dispatch attempts per credential by outcome (success, fallback_success, retryable_5xx, not_found, rate_limit, timeout, network, circuit_open, non_retryable, chain_exhausted, context_done).",
+		Help: "Dispatch attempts per credential by outcome (success, fallback_success, retryable_5xx, not_found, rate_limit, timeout, network, circuit_open, non_retryable, not_dialed, credential_rejected, chain_exhausted, context_done).",
 	}, []string{"credential_id", "outcome"})
 
 	r.fallbackEvents = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "gateway_fallback_events_total",
 		Help: "Successful failovers, labeled by the credential that failed and the credential that served the request.",
 	}, []string{"from_credential", "to_credential"})
+
+	r.credRejections = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "gateway_provider_credential_rejected_total",
+		Help: "Dispatch attempts the provider refused for the credential (401, 403, revoked or invalid key), by provider type and credential. The gateway skips to the next credential in the chain; a steady count names a provider row that needs a new key.",
+	}, []string{"provider", "credential_id"})
 
 	r.circuitState = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "gateway_circuit_state",
@@ -325,7 +331,7 @@ func New() *Recorder {
 		}, func() float64 { return float64(r.spendSpool.stats().DroppedOverflow) }),
 		r.httpRequests, r.httpDuration, r.inFlight,
 		r.streamingOpen, r.streamNoUsage,
-		r.providerTime, r.providerTries, r.fallbackEvents, r.circuitState,
+		r.providerTime, r.providerTries, r.fallbackEvents, r.credRejections, r.circuitState,
 		r.authHits, r.authMisses, r.authLookups, r.authRefusals, r.authStaleServes,
 		r.budgetBlocks, r.cacheHits, r.cacheRuleHits,
 		r.guardrails, r.internalRTT, r.controlPlane, r.rateLimits,
@@ -542,6 +548,16 @@ func (r *Recorder) RecordFallback(fromCredential, toCredential string) {
 		return
 	}
 	r.fallbackEvents.WithLabelValues(orUnknown(fromCredential), orUnknown(toCredential)).Inc()
+}
+
+// RecordCredentialRejected counts one attempt the provider refused for the
+// credential. Labels carry the provider type and credential id, never key
+// material.
+func (r *Recorder) RecordCredentialRejected(credentialID, provider string) {
+	if r == nil {
+		return
+	}
+	r.credRejections.WithLabelValues(orUnknown(provider), orUnknown(credentialID)).Inc()
 }
 
 // SetCircuitState publishes a credential's breaker state.

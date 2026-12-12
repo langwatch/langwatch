@@ -14,6 +14,7 @@ import (
 type mockBreaker struct {
 	blocked  map[string]bool
 	recorded map[string]string // last action: "success" or "failure"
+	released []string
 }
 
 func newMockBreaker() *mockBreaker {
@@ -26,6 +27,7 @@ func newMockBreaker() *mockBreaker {
 func (m *mockBreaker) Allow(id string) bool    { return !m.blocked[id] }
 func (m *mockBreaker) RecordSuccess(id string) { m.recorded[id] = "success" }
 func (m *mockBreaker) RecordFailure(id string) { m.recorded[id] = "failure" }
+func (m *mockBreaker) Release(id string)       { m.released = append(m.released, id) }
 
 // The breaker exists to answer "is this slot healthy", and only an outcome that
 // actually reached the slot can answer it. Crediting a success for a request
@@ -34,7 +36,7 @@ func (m *mockBreaker) RecordFailure(id string) { m.recorded[id] = "failure" }
 // being dialed. Faulting the slot instead would open a circuit on a provider
 // that did nothing wrong.
 func TestRecordBreakerIgnoresOutcomesThatNeverReachedTheSlot(t *testing.T) {
-	for _, reason := range []Reason{ReasonContextDone, ReasonNotDialed} {
+	for _, reason := range []Reason{ReasonContextDone, ReasonNotDialed, ReasonCredentialRejected} {
 		t.Run(string(reason), func(t *testing.T) {
 			breaker := newMockBreaker()
 
@@ -42,6 +44,10 @@ func TestRecordBreakerIgnoresOutcomesThatNeverReachedTheSlot(t *testing.T) {
 
 			if got, ok := breaker.recorded["slot-1"]; ok {
 				t.Fatalf("%s recorded %q on the breaker; it must record nothing", reason, got)
+			}
+			// A half-open probe that ends this way must still free its slot.
+			if len(breaker.released) != 1 || breaker.released[0] != "slot-1" {
+				t.Fatalf("%s did not release the slot's probe reservation: %v", reason, breaker.released)
 			}
 		})
 	}
@@ -69,6 +75,36 @@ func TestNotDialedNeitherRetriesNorOpensTheCircuit(t *testing.T) {
 	}
 	if breakerFailureReasons[ReasonNotDialed] {
 		t.Fatal("ReasonNotDialed must not count toward opening the circuit")
+	}
+}
+
+// A rejected credential walks on to the next slot, whose credential differs,
+// and leaves the breaker alone: an open circuit would hide the provider's own
+// answer once every credential in the chain is dead.
+func TestWalk_RejectedCredentialFallsThroughWithoutTouchingTheBreaker(t *testing.T) {
+	breaker := newMockBreaker()
+	rejected := errors.New("credential rejected")
+	classify := func(err error) Reason {
+		if errors.Is(err, rejected) {
+			return ReasonCredentialRejected
+		}
+		return ReasonNonRetryable
+	}
+
+	result, el, err := Walk(context.Background(), Options{Breaker: breaker}, []string{"stale", "fresh"},
+		func(_ context.Context, slot string) (string, error) {
+			if slot == "stale" {
+				return "", rejected
+			}
+			return "ok", nil
+		}, classify)
+	defer el.Release()
+
+	if err != nil || result != "ok" {
+		t.Fatalf("want the fresh slot to serve, got %q, %v", result, err)
+	}
+	if got, ok := breaker.recorded["stale"]; ok {
+		t.Fatalf("the rejected slot recorded %q on the breaker; it must record nothing", got)
 	}
 }
 
