@@ -141,6 +141,25 @@ Feature: Eventing framework boundary and pipeline authoring
     And waking re-enters the same typed process definition
 
   @unit @process-manager
+  Scenario: A worker boot keeps an already armed schedule
+    Given a scheduled process manager whose next wake is already armed within one interval
+    When a worker boots and arms the schedule again
+    Then the armed wake keeps its time and its revision
+    And a due wake still runs instead of being pushed a whole interval later
+
+  @unit @process-manager
+  Scenario: A worker boot arms a schedule that lost its wake
+    Given a scheduled process manager with no next wake
+    When a worker boots and arms the schedule
+    Then the next wake is set one interval from the boot
+
+  @unit @process-manager
+  Scenario: A worker boot pulls in a schedule armed too far out
+    Given a scheduled process manager whose next wake is armed more than one interval out
+    When a worker boots and arms the schedule
+    Then the next wake is set one interval from the boot
+
+  @unit @process-manager
   Scenario: An external signal advances an existing process synchronously
     Given an inline process manager declares a schema-validated signal
     And its process instance and current revision are durable

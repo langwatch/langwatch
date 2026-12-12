@@ -294,7 +294,7 @@ Feature: Platform ops functions
   Scenario: automation.trigger_sent_retention answers the prune's state and the rows past retention
     Given a redeemed "ops:read" session naming "automation.trigger_sent_retention"
     When the agent calls "automation.trigger_sent_retention"
-    Then it answers the prune's last and next wake, its runs of the last week by state and the last finished run
+    Then it answers the prune's last and next wake, its runs still in the outbox by state, with delivered runs swept after 24 hours, and the last finished run
     And every sent-alert row, those past 90 days and those the prune would delete now, with the oldest row's time
     And a prune that never woke or an empty table answers nulls
 
