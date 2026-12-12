@@ -73,6 +73,7 @@ export class MemoryBoardRepository implements BoardRepository {
     homeProduct?: DashboardHomeProduct;
     myDashboardOfUserId?: string | null;
     organizationId?: string | null;
+    createdByApiKeyId?: string | null;
   }): Promise<BoardRecord> {
     const board = boardSchema.parse({
       ...input,
@@ -83,6 +84,7 @@ export class MemoryBoardRepository implements BoardRepository {
       homeProduct: input.homeProduct ?? DEFAULT_DASHBOARD_HOME_PRODUCT,
       organizationId: input.organizationId ?? null,
       myDashboardOfUserId: input.myDashboardOfUserId ?? null,
+      createdByApiKeyId: input.createdByApiKeyId ?? null,
       createdAt: this.#database.now(),
       updatedAt: this.#database.now(),
     });

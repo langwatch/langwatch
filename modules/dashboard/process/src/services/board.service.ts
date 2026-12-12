@@ -23,7 +23,13 @@ import { generate } from "@langwatch/ksuid";
 import type { BoardRepository } from "../repositories/board.repository.ts";
 import type { DashboardAccessService } from "./dashboard-access.service.ts";
 
-type BoardRef = Readonly<{ projectId: string; dashboardId: string; viewer?: DashboardViewer }>;
+/** A board, and who asks for it: a member, or a key that names no person by its id. */
+type BoardRef = Readonly<{
+  projectId: string;
+  dashboardId: string;
+  viewer?: DashboardViewer;
+  apiKeyId?: string;
+}>;
 
 /**
  * The Dashboards area's boards (DashboardsV2): listing, opening, making, editing and deleting
@@ -50,10 +56,12 @@ export class BoardService {
   async findBoards(input: {
     projectId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
     includeOrganization?: boolean;
   }): Promise<BoardSummary[]> {
     const projectId = projectIdSchema.parse(input.projectId);
-    const listed = await this.#access.listBoards({ projectId, viewer: input.viewer });
+    const { viewer, apiKeyId } = input;
+    const listed = await this.#access.listBoards({ projectId, viewer, apiKeyId });
     const guests = input.includeOrganization === true ? listed.guests : [];
     const boards = await this.#access.homed([...listed.home, ...guests]);
     const sharedProjectIds = [...new Set(guests.map((board) => board.projectId))];
@@ -80,26 +88,29 @@ export class BoardService {
   /** The board the viewer may open here, at home or as the organization's guest. */
   async getBoard(input: BoardRef): Promise<Board> {
     const ref = boardRef(input);
-    const found = await this.#access.findReadable({ ...ref, viewer: input.viewer });
+    const found = await this.#access.findReadable({ ...ref, ...readerOf(input) });
     if (!found) throw new DashboardNotFoundError({ projectId: ref.projectId });
     return this.#access.homedOne(found.board);
   }
 
   /**
    * A new board at Project, homed in LLM Ops unless named; in a personal project an Only me Coding
-   * agents board, its owner's when no one is named. Starred for its maker when asked (ADR-003,
-   * decision 6) or when it is their My dashboard (AC160b, AC170). Refusals precede any write.
+   * agents board, its owner's when no one is named, recording the key that made it. Starred for
+   * its maker when asked (ADR-003, decision 6) or when it is their My dashboard (AC160b, AC170).
    */
   async createBoard(input: {
     projectId: string;
     name: string;
     createdById?: string;
+    /** The key naming no person that makes it: only it, and the owner, see it at Only me. */
+    createdByApiKeyId?: string;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
     starred?: boolean;
   }): Promise<Board> {
     const {
       createdById: named,
+      createdByApiKeyId,
       scope: asked,
       homeProduct: home,
       starred = false,
@@ -141,6 +152,8 @@ export class BoardService {
       projectId: parsed.projectId,
       name: parsed.name,
       createdById: createdById ?? null,
+      // A person's own key is that person: only a key naming nobody is recorded.
+      createdByApiKeyId: named === undefined ? (createdByApiKeyId ?? null) : null,
       scope,
       homeProduct,
       organizationId,
@@ -164,7 +177,7 @@ export class BoardService {
     const ref = boardRef(input);
     // Homed before the write, so a committed write is never reported as failed.
     const { homeProduct } = await this.#access.homedOne(
-      await this.#access.getWritable({ ...ref, viewer: input.viewer }),
+      await this.#access.getWritable({ ...ref, ...readerOf(input) }),
     );
     const details = dashboardDetailsUpdateSchema.parse({
       ...(input.name === undefined ? {} : { name: input.name }),
@@ -187,7 +200,7 @@ export class BoardService {
     const ref = boardRef(input);
     // Homed before the write, so a committed delete is never reported as failed.
     const { homeProduct } = await this.#access.homedOne(
-      await this.#access.getWritable({ ...ref, viewer: input.viewer }),
+      await this.#access.getWritable({ ...ref, ...readerOf(input) }),
     );
     return { ...(await this.#repository.deleteBoard(ref)), homeProduct };
   }
@@ -228,3 +241,5 @@ const boardRef = (input: { projectId: string; dashboardId: string }) => ({
   projectId: projectIdSchema.parse(input.projectId),
   dashboardId: dashboardIdSchema.parse(input.dashboardId),
 });
+
+const readerOf = ({ viewer, apiKeyId }: BoardRef) => ({ viewer, apiKeyId });

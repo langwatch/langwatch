@@ -21,8 +21,11 @@ import {
   DashboardApi,
 } from "@langwatch/dashboard-contract";
 
-import { viewerOfActor } from "../rules/dashboard-viewer.rules.ts";
+import { readerOfCaller } from "../rules/dashboard-viewer.rules.ts";
 import { boardResource } from "./board.rest.ts";
+
+/** What a handler reads of the key the door resolved: its id, none for a token or a legacy key. */
+type DoorKey = Readonly<{ apiKeyId: string | null }>;
 
 /** The tags every operation in this file carries in the published document. */
 const BOARD_TAGS = ["Analytics / LangWatchQL"];
@@ -77,9 +80,10 @@ async function listDashboards({
   app,
   scope,
   actor,
-}: Readonly<{ app: DashboardApi; scope: { id: string }; actor: Actor | null }>) {
+  key,
+}: Readonly<{ app: DashboardApi; scope: { id: string }; actor: Actor | null; key: DoorKey }>) {
   const projectId = scope.id;
-  const boards = await app.findBoards({ projectId, ...viewerOfActor({ actor }) });
+  const boards = await app.findBoards({ projectId, ...readerOfCaller({ actor, key }) });
   const links = await app.getBoardLinks({
     projectId,
     dashboardIds: boards.map((board) => board.id),
@@ -98,17 +102,19 @@ async function getDashboard({
   input,
   scope,
   actor,
+  key,
 }: Readonly<{
   app: DashboardApi;
   input: { dashboardId: string };
   scope: { id: string };
   actor: Actor | null;
+  key: DoorKey;
 }>) {
   const projectId = scope.id;
   const board = await app.getBoard({
     projectId,
     dashboardId: input.dashboardId,
-    ...viewerOfActor({ actor }),
+    ...readerOfCaller({ actor, key }),
   });
   const links = await app.getBoardLinks({ projectId, dashboardIds: [board.id] });
 
@@ -126,10 +132,11 @@ export const boardProjectRest = defineRestRouter(DashboardApi)
   )
   .withSharedPath(PROJECT_ANALYTICS)
   .withParams(boardProjectParamsSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:view")
   .withOutput(boardListSchema)
   .withDocs(listDocs)
-  .handle(({ app, scope, actor }) => listDashboards({ app, scope, actor }))
+  .handle(({ app, scope, actor, key }) => listDashboards({ app, scope, actor, key }))
 
   .get(
     "/api/v1/projects/:projectId/analytics/dashboards/:dashboardId",
@@ -137,19 +144,21 @@ export const boardProjectRest = defineRestRouter(DashboardApi)
   )
   .withSharedPath(PROJECT_ANALYTICS)
   .withParams(boardParamsSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:view")
   .withOutput(boardResourceSchema)
   .withDocs(getDocs)
-  .handle(({ app, input, scope, actor }) => getDashboard({ app, input, scope, actor }))
+  .handle(({ app, input, scope, actor, key }) => getDashboard({ app, input, scope, actor, key }))
 
   .get("/api/v1/projects/:projectId/analytics/boards", "getApiV1ProjectsByProjectIdAnalyticsBoards")
   .withSharedPath(PROJECT_ANALYTICS)
   .withDeprecated(DEPRECATED_BOARDS_PATH)
   .withParams(boardProjectParamsSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:view")
   .withOutput(boardListSchema)
   .withDocs(listDocs)
-  .handle(({ app, scope, actor }) => listDashboards({ app, scope, actor }))
+  .handle(({ app, scope, actor, key }) => listDashboards({ app, scope, actor, key }))
 
   .get(
     "/api/v1/projects/:projectId/analytics/boards/:dashboardId",
@@ -158,8 +167,9 @@ export const boardProjectRest = defineRestRouter(DashboardApi)
   .withSharedPath(PROJECT_ANALYTICS)
   .withDeprecated({ ...DEPRECATED_BOARDS_PATH, successor: `${DASHBOARDS_PATH}/{dashboardId}` })
   .withParams(boardParamsSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:view")
   .withOutput(boardResourceSchema)
   .withDocs(getDocs)
-  .handle(({ app, input, scope, actor }) => getDashboard({ app, input, scope, actor }))
+  .handle(({ app, input, scope, actor, key }) => getDashboard({ app, input, scope, actor, key }))
   .build();

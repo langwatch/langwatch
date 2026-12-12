@@ -27,6 +27,7 @@ const ACME = "organization-acme";
 const SHOP = "project-shop";
 const PERSONAL = "project-personal";
 const ME = "member-me";
+const KEY = "key-nobody";
 const WIDGET = {
   name: "Usage",
   code: "export default () => null;",
@@ -132,11 +133,20 @@ describe("a board stored in my personal project", () => {
       const { app, me } = world();
 
       const mine = await me.create({ projectId: PERSONAL, name: "Mine" });
-      const byKey = await app.createBoard({ projectId: PERSONAL, name: "By key" });
+      const byKey = await app.createBoard({
+        projectId: PERSONAL,
+        name: "By key",
+        createdByApiKeyId: KEY,
+      });
       const inShop = await me.create({ projectId: SHOP, name: "Shop board" });
 
-      expect([mine.scope, mine.createdById]).toEqual(["PRIVATE", ME]);
-      expect([byKey.scope, byKey.createdById, byKey.homeProduct]).toEqual(["PRIVATE", ME, "me"]);
+      expect([mine.scope, mine.createdById, mine.createdByApiKeyId]).toEqual(["PRIVATE", ME, null]);
+      expect(byKey).toMatchObject({
+        scope: "PRIVATE",
+        createdById: ME,
+        homeProduct: "me",
+        createdByApiKeyId: KEY,
+      });
       expect(inShop.scope).toBe("PROJECT");
     });
 
@@ -159,8 +169,12 @@ describe("a board stored in my personal project", () => {
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("lets a key that names nobody open the board it made and add a widget to it", async () => {
       const { app } = world();
-      const byKey = await app.createBoard({ projectId: PERSONAL, name: "By key" });
-      const onBoard = { projectId: PERSONAL, dashboardId: byKey.id };
+      const byKey = await app.createBoard({
+        projectId: PERSONAL,
+        name: "By key",
+        createdByApiKeyId: KEY,
+      });
+      const onBoard = { projectId: PERSONAL, dashboardId: byKey.id, apiKeyId: KEY };
 
       const opened = await app.getBoard(onBoard);
       const widget = await app.createDashboardWidget({ ...WIDGET, ...onBoard });
@@ -173,22 +187,27 @@ describe("a board stored in my personal project", () => {
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("lets that key rename and remove the widget it added", async () => {
       const { app } = world();
-      const byKey = await app.createBoard({ projectId: PERSONAL, name: "By key" });
+      const byKey = await app.createBoard({
+        projectId: PERSONAL,
+        name: "By key",
+        createdByApiKeyId: KEY,
+      });
       const widget = await app.createDashboardWidget({
         ...WIDGET,
         projectId: PERSONAL,
         dashboardId: byKey.id,
+        apiKeyId: KEY,
       });
-      const onWidget = { projectId: PERSONAL, id: widget.id };
+      const onWidget = { projectId: PERSONAL, id: widget.id, apiKeyId: KEY };
 
       const renamed = await app.updateDashboardWidget({ ...onWidget, name: "Spend" });
       await app.deleteDashboardWidget(onWidget);
 
       expect(renamed.name).toBe("Spend");
-      expect(await app.listDashboardWidgets({ projectId: PERSONAL })).toEqual([]);
+      expect(await app.listDashboardWidgets({ projectId: PERSONAL, apiKeyId: KEY })).toEqual([]);
     });
 
-    // The owner stands in for a key only in a personal project: a team's Only me stays hidden.
+    // A legacy key reads as the owner only in a personal project: a team's Only me stays hidden.
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("keeps a member's Only me board in a team project hidden from a key there", async () => {
       const { app } = world();

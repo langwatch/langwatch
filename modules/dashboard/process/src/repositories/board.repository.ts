@@ -22,7 +22,7 @@ export type BoardRecord = Board;
 
 /** The stored summary: `graphCount` is its widgets; stars and the owner are per reader. */
 export type BoardSummaryRecord = DashboardSummary &
-  Pick<Board, "homeProduct" | "myDashboardOfUserId" | "dataFrom">;
+  Pick<Board, "homeProduct" | "myDashboardOfUserId" | "dataFrom" | "createdByApiKeyId">;
 
 /** The editable fields of a stored board; an absent key is left as it is. */
 export type BoardUpdate = Readonly<{
@@ -90,6 +90,8 @@ export interface BoardRepository {
     myDashboardOfUserId?: string | null;
     /** Stamped on an Organization board, as setting that scope stamps it. */
     organizationId?: string | null;
+    /** The key naming no person that made it; null on every other board. */
+    createdByApiKeyId?: string | null;
   }): Promise<BoardRecord>;
   updateBoard(input: {
     projectId: string;

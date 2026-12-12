@@ -400,6 +400,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       homeProduct: "omit", // which product's sidebar lists the board; navigation only
       myDashboardOfUserId: "omit", // marks a member's own default board; navigation only
       dataFrom: "omit", // where the board's widgets read; read by the board, never queried
+      createdByApiKeyId: "omit", // the key naming no person that made the board; access only
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },

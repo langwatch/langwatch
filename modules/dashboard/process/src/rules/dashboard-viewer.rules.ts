@@ -1,12 +1,32 @@
 import type { Actor } from "@langwatch/authorization";
 import type { DashboardViewer } from "@langwatch/dashboard-contract";
 
+/** The key a door resolved, as the board rules read it: no id for a token or a legacy key. */
+type DoorKey = Readonly<{ apiKeyId: string | null }>;
+
 /**
- * Who a REST call authors a board as: the person behind the actor, as for `viewerOfActor`. A key
- * that names nobody authors nothing, so the board is left without a creator.
+ * Who a board REST call authors a board as: the person behind the actor, as for `viewerOfActor`,
+ * else the key itself when it names nobody, so only that key (and the owner) reach the board.
  */
-export function authorOfActor({ actor }: { actor: Actor | null }): { createdById?: string } {
-  return actor?.type === "user" ? { createdById: actor.id } : {};
+export function authorOfCaller({ actor, key }: { actor: Actor | null; key: DoorKey }): {
+  createdById?: string;
+  createdByApiKeyId?: string;
+} {
+  if (actor?.type === "user") return { createdById: actor.id };
+  return key.apiKeyId ? { createdByApiKeyId: key.apiKeyId } : {};
+}
+
+/**
+ * Who a board REST call reads as: the person behind the actor, else a key that names nobody by
+ * its id, which reaches only the Only me boards it made. A legacy project key names neither and
+ * reads as before. Spec: modules/dashboard/specs/dashboards-organization-area.feature.
+ */
+export function readerOfCaller({ actor, key }: { actor: Actor | null; key: DoorKey }): {
+  viewer?: DashboardViewer;
+  apiKeyId?: string;
+} {
+  if (actor?.type === "user") return viewerOfActor({ actor });
+  return key.apiKeyId ? { apiKeyId: key.apiKeyId } : {};
 }
 
 /**

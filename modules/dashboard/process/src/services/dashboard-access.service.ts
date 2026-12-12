@@ -28,8 +28,11 @@ export interface DashboardsRollout {
   isDashboardsEnabled(input: { projectId: string }): Promise<boolean>;
 }
 
-/** Who is reading, from which project; no viewer is a project credential. */
-type BoardReading = Readonly<{ projectId: string; viewer?: DashboardViewer }>;
+/**
+ * Who is reading, from which project; no viewer is a project credential. `apiKeyId` names a key
+ * that names no person: it reads the Only me boards it made, and no other.
+ */
+type BoardReading = Readonly<{ projectId: string; viewer?: DashboardViewer; apiKeyId?: string }>;
 
 /** What homing reads of a board: where it is stored and the home it was stored with. */
 type HomedBoard = Readonly<{ projectId: string; homeProduct: DashboardHomeProduct }>;
@@ -93,17 +96,17 @@ export class DashboardAccessService {
   async listBoards(
     input: BoardReading,
   ): Promise<{ home: BoardSummaryRecord[]; guests: BoardSummaryRecord[] }> {
-    const { viewer } = await this.#readerOf(input);
+    const { viewer, apiKeyId } = await this.#legacyKeyReader(input);
     const place = await this.placeOf(input);
     const boards = await this.#repository.findBoards(await this.#reachOf(place));
-    return dashboardsListedFor({ boards, viewer, place });
+    return dashboardsListedFor({ boards, viewer, apiKeyId, place });
   }
 
   /** The board when the reader may open it here: at home, or as the organization's guest. */
   async findReadable(
     asked: BoardReading & { dashboardId: string },
   ): Promise<ReadableBoard | undefined> {
-    const input = await this.#readerOf(asked);
+    const input = await this.#legacyKeyReader(asked);
     const atHome = await this.#findAtHome(input);
     if (atHome !== "elsewhere") return atHome;
 
@@ -114,7 +117,8 @@ export class DashboardAccessService {
     });
     if (!board) return undefined;
 
-    const standing = dashboardStanding({ board, viewer: input.viewer, place });
+    const { viewer, apiKeyId } = input;
+    const standing = dashboardStanding({ board, viewer, apiKeyId, place });
     return standing === "none" ? undefined : { board, standing };
   }
 
@@ -165,15 +169,17 @@ export class DashboardAccessService {
 
   /** Whether the project holds this board and the reader may not see it. */
   async isHidden(asked: BoardReading & { dashboardId: string }): Promise<boolean> {
-    return (await this.#findAtHome(await this.#readerOf(asked))) === undefined;
+    return (await this.#findAtHome(await this.#legacyKeyReader(asked))) === undefined;
   }
 
-  /** The project's own boards the reader may not see: another member's Only me boards. */
+  /** The project's own boards the reader may not see: Only me boards that are not theirs. */
   async findHiddenBoardIds(input: BoardReading): Promise<ReadonlySet<string>> {
-    const { viewer } = await this.#readerOf(input);
+    const { viewer, apiKeyId } = await this.#legacyKeyReader(input);
     const boards = await this.#repository.findBoards({ projectId: input.projectId });
     const place = { projectId: input.projectId, organizationId: void 0 };
-    const hidden = boards.filter((board) => dashboardStanding({ board, viewer, place }) === "none");
+    const hidden = boards.filter(
+      (board) => dashboardStanding({ board, viewer, apiKeyId, place }) === "none",
+    );
     return new Set(hidden.map((board) => board.id));
   }
 
@@ -253,18 +259,6 @@ export class DashboardAccessService {
     };
   }
 
-  /**
-   * Who a read is made for. A key that names nobody, in a personal project, reads as the project's
-   * owner: the one member there, whose space the key belongs to. Scope changes still ask for the
-   * author by name, so such a key never widens a board. Every other reader is as asked.
-   */
-  async #readerOf<Input extends BoardReading>(input: Input): Promise<Input> {
-    if (input.viewer !== void 0) return input;
-    const personal = await this.findPersonalOwner({ projectId: input.projectId });
-    const ownerUserId = personal?.ownerUserId;
-    return ownerUserId ? { ...input, viewer: { userId: ownerUserId } } : input;
-  }
-
   /** Read without asking the project peer: most reads and every write are of an own board. */
   async #findAtHome(
     input: BoardReading & { dashboardId: string },
@@ -276,7 +270,19 @@ export class DashboardAccessService {
     if (!board) return "elsewhere";
 
     const place = { projectId: input.projectId, organizationId: void 0 };
-    const visible = dashboardStanding({ board, viewer: input.viewer, place }) === "home";
+    const { viewer, apiKeyId } = input;
+    const visible = dashboardStanding({ board, viewer, apiKeyId, place }) === "home";
     return visible ? { board, standing: "home" } : undefined;
+  }
+
+  /**
+   * The reader for a legacy project key, naming no person and no key id: in a personal project,
+   * the owner, as before; an open question for the owner (ADR-002). Every other reader is as asked.
+   */
+  async #legacyKeyReader<Input extends BoardReading>(input: Input): Promise<Input> {
+    if (input.viewer !== void 0 || input.apiKeyId !== void 0) return input;
+    const personal = await this.findPersonalOwner({ projectId: input.projectId });
+    const ownerUserId = personal?.ownerUserId;
+    return ownerUserId ? { ...input, viewer: { userId: ownerUserId } } : input;
   }
 }

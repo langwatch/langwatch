@@ -503,6 +503,7 @@ export class DashboardModule implements DashboardApi {
   findBoards(input: {
     projectId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
     includeOrganization?: boolean;
   }): Promise<BoardSummary[]> {
     return this.#boards.findBoards(input);
@@ -538,6 +539,7 @@ export class DashboardModule implements DashboardApi {
     projectId: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<Board> {
     return this.#boards.getBoard(input);
   }
@@ -547,6 +549,7 @@ export class DashboardModule implements DashboardApi {
     projectId: string;
     name: string;
     createdById?: string;
+    createdByApiKeyId?: string;
     /** Made at this scope in the same write; the door asked what setting it later would. */
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
@@ -561,6 +564,7 @@ export class DashboardModule implements DashboardApi {
     projectId: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
     name?: string;
     description?: string | null;
   }): Promise<Board> {
@@ -573,6 +577,7 @@ export class DashboardModule implements DashboardApi {
     projectId: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
     return this.#boards.deleteBoard(input);
@@ -751,6 +756,7 @@ export class DashboardModule implements DashboardApi {
     projectId: string;
     dashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget[]> {
     return this.#widgets.getAll(input);
   }
@@ -761,6 +767,7 @@ export class DashboardModule implements DashboardApi {
     id: string;
     onDashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget> {
     return this.#widgets.getById(input);
   }
@@ -771,6 +778,7 @@ export class DashboardModule implements DashboardApi {
     id: string;
     onDashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget> {
     return this.#widgets.getDeletable(input);
   }
@@ -782,6 +790,7 @@ export class DashboardModule implements DashboardApi {
       dashboardId?: string;
       name: string;
       viewer?: DashboardViewer;
+      apiKeyId?: string;
       keyReach?: LangWatchQLKeyReach;
     } & DashboardWidgetDefinitionInput,
   ): Promise<DashboardWidget> {
@@ -797,6 +806,7 @@ export class DashboardModule implements DashboardApi {
         ...(input.source === undefined ? {} : { source: input.source }),
       },
       viewer: input.viewer,
+      apiKeyId: input.apiKeyId,
       keyReach: input.keyReach,
     });
   }
@@ -809,6 +819,7 @@ export class DashboardModule implements DashboardApi {
       onDashboardId?: string;
       name?: string;
       viewer?: DashboardViewer;
+      apiKeyId?: string;
       keyReach?: LangWatchQLKeyReach;
     } & Partial<DashboardWidgetDefinitionInput>,
   ): Promise<DashboardWidget> {
@@ -816,6 +827,7 @@ export class DashboardModule implements DashboardApi {
       projectId: input.projectId,
       id: input.id,
       viewer: input.viewer,
+      apiKeyId: input.apiKeyId,
       keyReach: input.keyReach,
       ...(input.onDashboardId === undefined ? {} : { onDashboardId: input.onDashboardId }),
       input: {
@@ -835,6 +847,7 @@ export class DashboardModule implements DashboardApi {
     id: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget> {
     return this.#widgets.assignToDashboard(input);
   }
@@ -845,6 +858,7 @@ export class DashboardModule implements DashboardApi {
     id: string;
     onDashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<void> {
     return this.#widgets.deleteWidget(input);
   }

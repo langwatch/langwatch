@@ -174,8 +174,30 @@ Feature: Organization-wide Dashboards area
     Then it is Only me, and I, the project's owner, am its author
     And a key that names nobody is refused any other scope with "dashboard_scope_author_only"
     And a key's board named "My dashboard" is neither marked my My dashboard nor starred for me
-    And that key opens the board and adds widgets to it, reading as me, the project's owner
+    And that key opens, renames and adds widgets to only the boards it made
     # Evidence: haven browser screenshots of the dialog, light and dark, and the quoted tRPC answer
+
+  # A key that names nobody is not me: it records itself on the boards it makes, and reaches my
+  # Only me boards only when it made them (owner, 2026-12-12). A legacy project key is as before.
+  @unit @integration
+  Scenario: A key that names nobody never reaches my Only me boards in my personal project
+    Given my personal project holds an Only me board I made in the app, with a widget on it
+    And an Organization board I made there
+    When a project key that names nobody lists my boards, opens, renames or deletes that Only me board, or adds, reads, renames or removes a widget on it
+    Then each answers as for a board that does not exist, and my board and its widget are unchanged
+    And the key still lists and opens the Organization board
+    And I still see in the app the boards that key made, as their author
+    And a legacy project key, which has no key id, still reads as me, the project's owner, as before
+    # Evidence: the quoted REST answers
+
+  @unit @integration
+  Scenario: A key that names nobody reaches only the boards it made, not another key's
+    Given two project keys in my personal project, each naming nobody
+    And the first key made a board there
+    When the second key lists my boards, opens, renames or deletes that board, or adds a widget to it
+    Then each answers as for a board that does not exist
+    And the first key still opens and renames that board, and adds, renames and removes its widgets
+    # Evidence: the quoted REST answers
 
   @integration
   Scenario: New dashboard says so when it cannot check where a board may be made

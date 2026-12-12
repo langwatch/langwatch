@@ -2636,6 +2636,9 @@ model DashboardsV2 {
   /// Where every widget reads (ADR-003, decision 5): a project, a member's coding agents,
   /// Gateway or Governance, as JSON; null on a board whose Data from was never picked.
   dataFrom        Json?
+  /// The API key naming no person that made the board; only it, and the author, see it while
+  /// Only me. Null on boards a member or a person's key made, and on rows written before it.
+  createdByApiKeyId String?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @default(now()) @updatedAt
 

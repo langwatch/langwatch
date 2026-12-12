@@ -43,6 +43,7 @@ import { graphRest } from "../graph.rest.ts";
 import { graphTrpcTransport } from "../graph.trpc.ts";
 import { savedWorkbenchChartRest, savedWorkbenchChartUrl } from "../saved-workbench-chart.rest.ts";
 import { savedWorkbenchChartTrpcTransport } from "../saved-workbench-chart.trpc.ts";
+import { projectKeyCredential } from "./project-key.fixture.ts";
 
 type Context = object;
 /** A procedure's input: always in one project, the rest as that procedure takes it. */
@@ -131,7 +132,9 @@ function credentialDoors(app: DashboardApi, projectId: string, actor: Actor | nu
   const caller = { actor, scope: { tier: "project" as const, id: projectId } };
   // The door states what it resolved, so a key that names nobody reads on its own project's proof.
   const admit = ({ request }: { request: Request }) => {
-    if (actor === NOBODY) recordProjectCredential(request, ownerlessKeyOf(projectId));
+    const key =
+      actor === NOBODY ? ownerlessKeyOf(projectId) : projectKeyCredential({ projectId, actor });
+    recordProjectCredential(request, key);
     return caller;
   };
   const runtime = createRestRuntime({

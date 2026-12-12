@@ -94,6 +94,7 @@ const boardRow = (row: DashboardsV2): BoardRecord =>
     homeProduct: homeProductOf(row.homeProduct),
     myDashboardOfUserId: row.myDashboardOfUserId,
     dataFrom: parseDataFrom(row.dataFrom),
+    createdByApiKeyId: row.createdByApiKeyId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   });
@@ -170,6 +171,7 @@ export class PrismaBoardRepository
     homeProduct?: DashboardHomeProduct;
     myDashboardOfUserId?: string | null;
     organizationId?: string | null;
+    createdByApiKeyId?: string | null;
   }): Promise<BoardRecord> {
     return boardRow(
       await this.prisma.dashboardsV2.create({

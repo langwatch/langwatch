@@ -196,6 +196,17 @@ DEFAULT 'llm-ops'`, added by migration
    refused there (`dashboard_home_needs_org_scope`), and so is a move out of
    Coding agents (`dashboard_personal_project_home`).
 
+   **Amended 2026-12-12.** A key that names nobody but has a key id (a service
+   key, a staff access key, a workflow-run key) no longer reads or writes as the
+   owner. A board it makes records the key (`createdByApiKeyId`) beside the
+   owner as its author, so the owner still sees it, and such a key reaches a
+   personal project's Only me boards, and their widgets, only when it made them:
+   never the owner's own, nor another key's. Organization boards there read as
+   before. The legacy project key, which has no key id, is left as before: it
+   still reads and writes a personal project as its owner, and a board it makes
+   is the owner's, which it can reopen. Whether it should is an open question
+   for the owner.
+
    **Kept by ADR-003, 2026-12-09.** Every board keeps one shared home. Stars, Add
    existing and Remove from <area> are per-member overlays on it, and the dialog's
    Create now stores the board at once.

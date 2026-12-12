@@ -98,10 +98,12 @@ export interface DashboardApi {
   /**
    * The Dashboards area's boards the viewer may see, with `isStarred`; no Only me board for a
    * project credential. `includeOrganization` adds the Organization boards with `ownerProject`.
+   * `apiKeyId` names a key that names no person: it also sees the Only me boards it made.
    */
   findBoards(input: {
     projectId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
     includeOrganization?: boolean;
   }): Promise<BoardSummary[]>;
   /**
@@ -137,6 +139,7 @@ export interface DashboardApi {
     projectId: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<Board>;
   /**
    * A Dashboards board at `scope` (else Project) in `homeProduct` (else LLM Ops), in one write;
@@ -147,6 +150,8 @@ export interface DashboardApi {
     projectId: string;
     name: string;
     createdById?: string;
+    /** The key naming no person that made it, recorded beside its author. */
+    createdByApiKeyId?: string;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
     /** Stars it for `createdById` as it is made (ADR-003, decision 6). */
@@ -160,6 +165,7 @@ export interface DashboardApi {
     projectId: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
     name?: string;
     description?: string | null;
   }): Promise<Board>;
@@ -171,6 +177,7 @@ export interface DashboardApi {
     projectId: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<Board>;
   /**
    * Rehomes a board in its own project. A Project board leaving LLM Ops becomes Only me, its
@@ -338,6 +345,7 @@ export interface DashboardApi {
     projectId: string;
     dashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget[]>;
   /** With `onDashboardId`, a widget on any other board, or on none, is not found. */
   getDashboardWidget(input: {
@@ -345,6 +353,7 @@ export interface DashboardApi {
     id: string;
     onDashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget>;
   /** As `getDashboardWidget`, but a From LangWatch widget, never deletable, is not found. */
   getDeletableDashboardWidget(input: {
@@ -352,6 +361,7 @@ export interface DashboardApi {
     id: string;
     onDashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget>;
   /** Placed on `dashboardId` when named, otherwise on the unplaced authoring grid. */
   createDashboardWidget(
@@ -360,6 +370,7 @@ export interface DashboardApi {
       dashboardId?: string;
       name: string;
       viewer?: DashboardViewer;
+      apiKeyId?: string;
       /** The API key writing: the projects a query names must be ones this key can run. */
       keyReach?: LangWatchQLKeyReach;
     } & DashboardWidgetDefinitionInput,
@@ -372,6 +383,7 @@ export interface DashboardApi {
       onDashboardId?: string;
       name?: string;
       viewer?: DashboardViewer;
+      apiKeyId?: string;
       keyReach?: LangWatchQLKeyReach;
     } & Partial<DashboardWidgetDefinitionInput>,
   ): Promise<DashboardWidget>;
@@ -380,6 +392,7 @@ export interface DashboardApi {
     id: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget>;
   /** With `onDashboardId`, a widget on any other board, or on none, is not found. */
   deleteDashboardWidget(input: {
@@ -387,6 +400,7 @@ export interface DashboardApi {
     id: string;
     onDashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<void>;
   /** Moves or resizes one widget; an id naming no widget here changes nothing. */
   updateDashboardWidgetLayout(input: {

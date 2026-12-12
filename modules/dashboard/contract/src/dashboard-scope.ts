@@ -13,17 +13,25 @@ import {
   type DashboardViewer,
 } from "./dashboard.ts";
 
-/** What the rules read of a board. */
+/** What the rules read of a board; only a Dashboards board records the key that made it. */
 export type ScopedDashboard = Pick<
   Dashboard,
   "scope" | "projectId" | "organizationId" | "createdById"
->;
+> &
+  Readonly<{ createdByApiKeyId?: string | null }>;
 
 /** Where a board is read from: the project in the address, and its organization when known. */
 export type DashboardPlace = Readonly<{ projectId: string; organizationId: string | undefined }>;
 
-/** The reader and where they stand; no viewer is a project credential. */
-type Reading = Readonly<{ viewer: DashboardViewer | undefined; place: DashboardPlace }>;
+/**
+ * The reader and where they stand; no viewer is a project credential. `apiKeyId` names a key
+ * that names no person, which also reads the Only me boards it made itself.
+ */
+type Reading = Readonly<{
+  viewer: DashboardViewer | undefined;
+  place: DashboardPlace;
+  apiKeyId?: string | undefined;
+}>;
 
 /**
  * How a reader stands to a board: "home" in the project that owns it, a "guest" where an
@@ -76,14 +84,26 @@ export function isDashboardAuthor({
   return viewer !== undefined && board.createdById !== null && board.createdById === viewer.userId;
 }
 
+/** Whether this key, naming no person, made the board: none is when no key is named. */
+export function isMadeByKey({
+  board,
+  apiKeyId,
+}: {
+  board: Pick<ScopedDashboard, "createdByApiKeyId">;
+  apiKeyId: string | undefined;
+}): boolean {
+  return apiKeyId !== undefined && board.createdByApiKeyId === apiKeyId;
+}
+
 export function dashboardStanding({
   board,
   viewer,
   place,
+  apiKeyId,
 }: Reading & { board: ScopedDashboard }): DashboardStanding {
   if (board.projectId === place.projectId) {
-    const hidden = board.scope === "PRIVATE" && !isDashboardAuthor({ board, viewer });
-    return hidden ? "none" : "home";
+    const isOwn = isDashboardAuthor({ board, viewer }) || isMadeByKey({ board, apiKeyId });
+    return board.scope === "PRIVATE" && !isOwn ? "none" : "home";
   }
 
   const shared =
@@ -101,8 +121,9 @@ export function dashboardsListedFor<Board extends ScopedDashboard>({
   boards,
   viewer,
   place,
+  apiKeyId,
 }: Reading & { boards: readonly Board[] }): { home: Board[]; guests: Board[] } {
-  const standing = (board: Board) => dashboardStanding({ board, viewer, place });
+  const standing = (board: Board) => dashboardStanding({ board, viewer, place, apiKeyId });
   return {
     home: boards.filter((board) => standing(board) === "home"),
     guests: boards.filter((board) => standing(board) === "guest"),

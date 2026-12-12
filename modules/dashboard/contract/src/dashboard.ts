@@ -193,6 +193,8 @@ const boardSchemaDefinition = z
     myDashboardOfUserId: z.string().nullish(),
     /** Where its widgets read; null or absent where Data from was never picked. */
     dataFrom: dashboardDataFromSchema.nullish(),
+    /** The key naming no person that made it; null or absent on every other board. */
+    createdByApiKeyId: z.string().nullish(),
   })
   .strict();
 export interface BoardSchema extends Named<typeof boardSchemaDefinition> {}
@@ -224,6 +226,8 @@ const boardSummarySchemaDefinition = z
     myDashboardOfUserId: z.string().nullish(),
     /** Where its widgets read; null or absent where Data from was never picked. */
     dataFrom: dashboardDataFromSchema.nullish(),
+    /** The key naming no person that made it; null or absent on every other board. */
+    createdByApiKeyId: z.string().nullish(),
     /** Whether the member reading the list has starred this board. */
     isStarred: z.boolean(),
     /** The project that owns an Organization board listed in another project; null at home. */
