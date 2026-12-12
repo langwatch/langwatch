@@ -2106,7 +2106,7 @@ The fetch filters out infrastructure spans from the call plumbing itself. The ju
 
 **Judge.** On platform runs against HTTP and connected agents, the judge reads its run's trace as the project's Admins see it. It sees content restricted to Admins or to all members. Content whose audience is no one, other roles or groups, or a custom attribute rule stays hidden. If system or tool content is hidden, the judge's whole view of the conversation is hidden, input and output included.
 
-If the judge cannot get the run's trace, it reads no trace. On these runs the judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. A verdict can quote Admin-only content, and anyone who can open that run's results can read it.
+If the judge cannot get the run's trace, it reads no trace. Some platform runs give the judge no trace from LangWatch; the judge then reads the conversation alone. On HTTP and connected agent runs, the judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. A verdict can quote Admin-only content, and anyone who can open that run's results can read it.
 
 **Evaluators.** The evaluators attached to the scenario's test suite, and to the run plan when the run belongs to one, grade the run after it ends. They read the run's traces as the person or credential that reported the run sees them. A trace the reporter did not name, or a run with no single reporter, is read as the public sees it.
 
@@ -2122,13 +2122,13 @@ For the conversation stored on the scenario run itself, see [Boundaries](/platfo
 
 | Run | Judge reads as | Evaluators read as |
 |---|---|---|
-| Platform run against an HTTP or connected agent | The project's Admins | The public, through a run key |
+| Platform run against an HTTP or connected agent | The project's Admins, when the judge gets the trace; otherwise no trace | The public, through a run key |
 | Platform run against a code, workflow, prompt or connector agent | No trace from LangWatch | The public, through a run key |
 | Platform voice test, with a simulated caller | No trace from LangWatch | The public, through a run key |
 | A call a member makes in the browser (**Call it myself**) | No judge | The member who finishes the call |
 | SDK run in your own process | Its local spans as recorded, unredacted; fetched traces as the SDK's LangWatch API key reads them, when trace fetching is on | Your key; a CLI access token reads as its person |
 
-**Run keys.** A platform run, other than **Call it myself**, reports with a run key LangWatch manages. Runs started by the same person with the same permissions can share one, but grading reads only the traces the run's own events named. A privacy rule cannot name a key LangWatch manages, so a run key always reads as the public. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
+**Run keys.** A platform run, other than **Call it myself**, reports with a run key LangWatch manages. Runs with the same starter (a person, an API key or the system), project and permissions can share one. Grading reads the traces a run's own messages named through its reporter's view, and any other trace id it finds as the public. A privacy rule cannot name a key LangWatch manages, so a run key always reads as the public. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
 
 A call a member makes in the browser with **Call it myself** reports as the member who finishes the call, so its evaluators read the traces as that member sees them, restricted content that member may read included. No judge scores it. A platform voice test, with a simulated caller, reports with its run key like any other platform run.
 
@@ -4121,7 +4121,7 @@ When your scenarios share test data in your own environment, such as a seeded ac
 
 Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan. The plan then starts that many runs only, and each next run once a run in flight finished.
 
-Set it to a whole number from 1 to 100. Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
+Set it to a whole number from 1 to 100. Set it to 1 to run the scenarios one at a time. The limit applies per batch: separate batches against the same test data can still overlap, so start the next batch only after the last one finishes. Leave it empty for no limit.
 
 The plan keeps the setting for its next runs until you remove the block or clear the field.
 
@@ -5378,7 +5378,7 @@ The evaluators attached to a suite run after every scenario run and report besid
 
 **Run suite**, in the rail menu or at the top of the table, opens the [run dialog](/agent-testing/run-plans#the-run-dialog). The run goes under the run plan named after the test suite and the agent, for example `Refunds checkout-prod`, so every run of the same test suite against the same agent joins one history on the Results tab.
 
-When scenarios can't each create their own [test data](/agent-testing/best-practices/test-data) and share records, set **Max parallel runs** to 1 so they run one at a time. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
+When scenarios can't each create their own [test data](/agent-testing/best-practices/test-data) and share records, set **Max parallel runs** to 1 so they run one at a time. The limit applies per batch and separate batches can still overlap, so start the next batch only after the last one finishes. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
 
 ## Move scenarios between test suites
 

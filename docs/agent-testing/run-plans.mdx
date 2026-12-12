@@ -112,7 +112,7 @@ When your scenarios share test data in your own environment, such as a seeded ac
 
 Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan. The plan then starts that many runs only, and each next run once a run in flight finished.
 
-Set it to a whole number from 1 to 100. Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
+Set it to a whole number from 1 to 100. Set it to 1 to run the scenarios one at a time. The limit applies per batch: separate batches against the same test data can still overlap, so start the next batch only after the last one finishes. Leave it empty for no limit.
 
 The plan keeps the setting for its next runs until you remove the block or clear the field.
 
