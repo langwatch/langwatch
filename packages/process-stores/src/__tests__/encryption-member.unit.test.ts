@@ -3,7 +3,12 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { describe, expect, it } from "vitest";
 
-import { aesEncryption, isSealedUnderAnotherKey, rotatingEncryption } from "../config-members.ts";
+import {
+  aesEncryption,
+  isSealedUnderAnotherKey,
+  MalformedSealedValueError,
+  rotatingEncryption,
+} from "../config-members.ts";
 import { storesOwner, type StoresConfig } from "../config-owner.ts";
 import { openStores } from "../open-stores.ts";
 import { PipelineParticipation } from "../pipeline-selection.ts";
@@ -240,6 +245,34 @@ describe("given the encryption member", () => {
 
     it("refuses an empty value", () => {
       expect(() => encryption.decrypt("")).toThrow(/encrypted value/);
+    });
+  });
+
+  describe("when a sealed value carries a stray character the decoder would drop", () => {
+    const sealed = encryption.encrypt(CREDENTIAL);
+    const [iv, body, tag] = sealed.split(":");
+
+    /** @scenario "A value in no known shape is refused without quoting it" */
+    it("refuses a hex tag with non-hex characters appended", () => {
+      expect(() => encryption.decrypt(`${iv}:${body}:${tag}zz`)).toThrow(MalformedSealedValueError);
+    });
+
+    /** @scenario "A value in no known shape is refused without quoting it" */
+    it("refuses a hex tag with one extra digit", () => {
+      expect(() => encryption.decrypt(`${iv}:${body}:${tag}0`)).toThrow(MalformedSealedValueError);
+    });
+
+    /** @scenario "A value in no known shape is refused without quoting it" */
+    it("refuses a base64url tag with a character outside the alphabet", () => {
+      const [dotIv, dotTag, dotBody] = branchDotSeal(CREDENTIAL, key).split(".");
+
+      expect(() => encryption.decrypt(`${dotIv}.${dotTag}!.${dotBody}`)).toThrow(
+        MalformedSealedValueError,
+      );
+    });
+
+    it("still opens the value unaltered", () => {
+      expect(encryption.decrypt(sealed)).toBe(CREDENTIAL);
     });
   });
 });
