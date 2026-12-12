@@ -285,7 +285,7 @@ function budgetReaderOf(caller: GatewayVirtualKeyCaller): GatewayBudgetReader {
     case "apiKey":
       return { kind: "apiKey", apiKeyId: caller.apiKeyId, userId: caller.userId };
     case "cliAccessToken":
-      return { kind: "member", userId: caller.userId };
+      return { kind: "cliAccessToken", userId: caller.userId };
     case "project":
       return { kind: "projectKey" };
   }

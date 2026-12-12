@@ -7,6 +7,7 @@ import {
   GatewayInvalidCursorError,
   type GatewayBudgetPageInput,
 } from "@langwatch/gateway-contract";
+import { isMalformedSealedValue, isSealedUnderAnotherKey } from "@langwatch/process-stores";
 
 import type { GatewayCipher } from "../../../repositories/gateway.repositories.ts";
 import {
@@ -31,6 +32,7 @@ export class GatewayBudgetCursorService {
   /**
    * Where a sealed cursor resumes the walk.
    * @throws {GatewayInvalidCursorError} when this list did not seal it, or it was altered.
+   * Any other cipher failure, such as a missing key, propagates as the server fault it is.
    */
   open({ sealed }: { sealed: string }): NonNullable<GatewayBudgetPageInput["cursor"]> {
     return decodeCreatedAtIdCursor(this.unsealed({ sealed }));
@@ -39,8 +41,11 @@ export class GatewayBudgetCursorService {
   private unsealed({ sealed }: { sealed: string }): string {
     try {
       return this.dependencies.cipher.decrypt(sealed);
-    } catch {
-      throw new GatewayInvalidCursorError();
+    } catch (error) {
+      if (isSealedUnderAnotherKey(error) || isMalformedSealedValue(error)) {
+        throw new GatewayInvalidCursorError();
+      }
+      throw error;
     }
   }
 }

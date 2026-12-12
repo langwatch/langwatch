@@ -27,7 +27,10 @@ export class GatewayPersonalKeyReaderService {
 
   private constructor(private readonly dependencies: Dependencies) {}
 
-  /** Whether the reader is the system or holds `virtualKeys:viewOtherPersonal` at the org. */
+  /**
+   * Whether the reader is the system or holds `virtualKeys:viewOtherPersonal` at the org. A
+   * project-bound access token is held to its one project, so an organization grant never counts.
+   */
   seesOthers({
     organizationId,
     reader,
@@ -52,6 +55,7 @@ export class GatewayPersonalKeyReaderService {
           permission,
           scope,
         });
+      case "cliAccessToken":
       case "projectKey":
         return Promise.resolve(false);
       case "system":

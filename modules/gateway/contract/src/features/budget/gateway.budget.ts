@@ -299,10 +299,12 @@ export type GatewayBudgetDetail = {
 
 /**
  * Who opens or lists a budget: a member, an API key acting for its user if it has one, a project
- * key, or the system itself (a job no person runs), which opens every budget.
+ * key, a project-bound access token (its person, never widened by an organization grant), or the
+ * system itself (a job no person runs), which opens every budget.
  */
 export type GatewayBudgetReader =
   | { kind: "member"; userId: string }
+  | { kind: "cliAccessToken"; userId: string }
   | { kind: "apiKey"; apiKeyId: string; userId: string | null }
   | { kind: "projectKey" }
   | { kind: "system" };

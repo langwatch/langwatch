@@ -44,6 +44,8 @@ const VIRTUAL_KEY_ATTRIBUTE = "langwatch.virtual_key_id";
 const OWNER = "usr_owner";
 /** The only API key holding virtualKeys:viewOtherPersonal at the organization. */
 const GRANTED_API_KEY = "ak_granted";
+/** The only member holding virtualKeys:viewOtherPersonal at the organization. */
+const GRANTED_MEMBER = "usr_granted";
 
 /** The project's own credential, which acts for no one: the caller unless a scenario names one. */
 const PROJECT_CALLER: GatewayVirtualKeyCaller = { kind: "project", projectId: PROJECT_ID };
@@ -138,7 +140,18 @@ async function mountedSpendRead({
     channels: MemoryGatewayChannels.create(),
     dependencies: {
       authz: createApiFixture<AuthzApi>({
-        hasPermission: async () => false,
+        hasPermission: async ({
+          userId,
+          permission,
+          organizationId,
+        }: {
+          userId: string;
+          permission: string;
+          organizationId?: string;
+        }) =>
+          userId === GRANTED_MEMBER &&
+          permission === "virtualKeys:viewOtherPersonal" &&
+          organizationId === ORGANIZATION_ID,
         hasApiKeyPermission: async ({ apiKeyId, scope, permission }) =>
           apiKeyId === GRANTED_API_KEY &&
           scope.type === "org" &&
@@ -340,6 +353,23 @@ describe("given another member's personal key with spend this month", () => {
     const { readSpendAnswer, findSpendByProjectAndValue } = await mountedSpendRead({
       costsByProject,
       caller: accessTokenCaller({ userId: "usr_viewer" }),
+      principalUserId: OWNER,
+    });
+
+    const answer = await readSpendAnswer();
+    const unknown = await readSpendAnswer({ id: "vk_does_not_exist" });
+
+    expect(answer).toMatchObject({ status: 404, body: { code: "virtual_key_not_found" } });
+    expect(answer.status).toBe(unknown.status);
+    expect(withoutTraceIds(answer.body)).toEqual(withoutTraceIds(unknown.body));
+    expect(findSpendByProjectAndValue).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A key's spend over REST answers another member's personal key exactly as a key that does not exist" */
+  it("answers a project-bound access token whose person holds the permission at the organization as not found", async () => {
+    const { readSpendAnswer, findSpendByProjectAndValue } = await mountedSpendRead({
+      costsByProject,
+      caller: accessTokenCaller({ userId: GRANTED_MEMBER }),
       principalUserId: OWNER,
     });
 

@@ -112,7 +112,7 @@ function refusal({ error }: { error: unknown }): LangWatchQLUnavailableError {
 
 /** The user `reader` acts for, or '' for no one: the only GROUP bucket owner it may see. */
 function personOf(reader: GatewayBudgetReader): string {
-  return reader.kind === "member" || reader.kind === "apiKey" ? (reader.userId ?? "") : "";
+  return reader.kind === "projectKey" || reader.kind === "system" ? "" : (reader.userId ?? "");
 }
 
 /** The gateway's reader for a run's: absent reads as a project key, which is no one. */
