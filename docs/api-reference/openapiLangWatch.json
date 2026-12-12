@@ -17031,7 +17031,9 @@
                               "SHARE_WINDOW_LIMITED",
                               "SOURCES_IGNORED",
                               "GRANULARITY_COARSENED",
-                              "SLOW_QUERY"
+                              "SLOW_QUERY",
+                              "SHARE_WINDOW_MISSING",
+                              "SHARED_ROWS_UNDER_LOWEST_PROJECT"
                             ]
                           },
                           "message": {

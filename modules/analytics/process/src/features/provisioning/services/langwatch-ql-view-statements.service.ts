@@ -109,18 +109,6 @@ function postgresTenantPredicate({
 }
 
 /**
- * Keeps one copy of a row the view repeats per project (tasks#1212); the row policy has already
- * dropped copies outside the caller's key set. The lowest project wins, so `TenantId` is stable
- * across reads. "" for a view with no fan-out.
- */
-function postgresFanOutCollapse(view: LangWatchQLViewDefinition): string {
-  const keys = view.postgres?.entityKeyColumns ?? [];
-  if (keys.length === 0) return "";
-  const byEntity = keys.map(sourceColumn).join(", ");
-  return `\nORDER BY ${byEntity}, ${sourceColumn(TENANT_COLUMN)}\nLIMIT 1 BY ${byEntity}`;
-}
-
-/**
  * One grain column as a `GROUP BY` key: a derived column groups by its expression, so the view
  * holds one row per published value rather than one per source value it maps from.
  */
@@ -397,7 +385,6 @@ export class LangWatchQLViewStatementsService {
       ? removedTraces.clause({ view, sourceDatabase, opened: `${where}${preFilter}` !== "" })
       : "";
     const grouping = groupingClause({ view, grouped, settled });
-    const collapse = postgres ? postgresFanOutCollapse(view) : "";
 
     const viewName = twinViewName({ view: view.name, floor, traceIds });
     return (
@@ -405,7 +392,7 @@ export class LangWatchQLViewStatementsService {
       `${sqlText.assertIdentifier(names.database, "database")}.${sqlText.assertIdentifier(viewName, "view")}\n` +
       `SQL SECURITY INVOKER\n` +
       `AS SELECT\n${projection}\n` +
-      `FROM ${from}${joinClause}${where}${preFilter}${removed}${grouping}${collapse}`
+      `FROM ${from}${joinClause}${where}${preFilter}${removed}${grouping}`
     );
   }
 

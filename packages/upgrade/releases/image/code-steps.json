@@ -23,6 +23,13 @@
     "description": "Fills LangWatchQL's key map with every project's key that it lacks."
   },
   {
+    "id": "analytics:reprovision-lwql-shared-row-views",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Makes an install run the upgrade, whose LangWatchQL reconciler re-provisions the views without the in-view shared-row collapse; reads now keep one copy of a team- or organization-level row across projects. Writes nothing itself."
+  },
+  {
     "id": "analytics:fill-id-indexes",
     "kind": "data",
     "mode": "background",

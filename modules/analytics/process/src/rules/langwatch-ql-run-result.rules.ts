@@ -17,6 +17,8 @@ export function withRunNotes({
   granularity,
   followedWindow,
   memberWindows,
+  projectIds,
+  collapsesSharedRows,
   sources,
 }: {
   result: LangWatchQLQueryResult;
@@ -24,6 +26,8 @@ export function withRunNotes({
   granularity: Parameters<typeof langWatchQLExecutionParameters>[0]["granularity"];
   followedWindow: LangWatchQLTimeWindow | undefined;
   memberWindows: Parameters<typeof runNotes>[0]["memberWindows"];
+  projectIds: Parameters<typeof runNotes>[0]["projectIds"];
+  collapsesSharedRows: Parameters<typeof runNotes>[0]["collapsesSharedRows"];
   sources: Parameters<typeof runNotes>[0]["sources"];
 }): LangWatchQLQueryResult {
   return {
@@ -36,6 +40,8 @@ export function withRunNotes({
       ...result.diagnostics,
       ...runNotes({
         memberWindows,
+        projectIds,
+        collapsesSharedRows,
         sources,
         followsSources: validation.followsSources,
         granularity,

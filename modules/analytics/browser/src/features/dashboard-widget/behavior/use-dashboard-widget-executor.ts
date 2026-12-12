@@ -42,7 +42,11 @@ import { runSources } from "../../dashboards/model/widget-sources.ts";
  * The diagnostics that say the server limited a run, shown on the card as one (i) line.
  * SOURCES_IGNORED is left to the sources line: its text is for the query's author.
  */
-const LIMIT_DIAGNOSTIC_CODES: readonly string[] = ["SHARE_WINDOW_LIMITED", "GRANULARITY_COARSENED"];
+const LIMIT_DIAGNOSTIC_CODES: readonly string[] = [
+  "SHARE_WINDOW_LIMITED",
+  "SHARE_WINDOW_MISSING",
+  "GRANULARITY_COARSENED",
+];
 
 /** The messages a card's (i) line shows for one run's diagnostics (dashboards-v2 AC213). */
 export function cardLimitMessages(
