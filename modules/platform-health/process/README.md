@@ -202,10 +202,11 @@ None: platform-health declares no pipeline, process manager, subscriber or task.
 
 ## Configuration
 
-| Kind   | Leaf            | Environment variable            | Declared at                                   |
-| ------ | --------------- | ------------------------------- | --------------------------------------------- |
-| secret | `probeApiKey`   | `PLATFORM_HEALTH_PROBE_API_KEY` | `src/app/platform-health.app.ts:70`           |
-| secret | `apiKey`        | `PLATFORM_HEALTH_API_KEY`       | `src/app/platform-health.app.ts:71`           |
-| config | `publicBaseUrl` | `BASE_HOST`                     | `../contract/src/platform-health.config.ts:4` |
+| Kind   | Leaf            | Environment variable            | Declared at                                    |
+| ------ | --------------- | ------------------------------- | ---------------------------------------------- |
+| secret | `probeApiKey`   | `PLATFORM_HEALTH_PROBE_API_KEY` | `src/app/platform-health.app.ts:70`            |
+| secret | `apiKey`        | `PLATFORM_HEALTH_API_KEY`       | `src/app/platform-health.app.ts:71`            |
+| config | `publicBaseUrl` | `BASE_HOST`                     | `../contract/src/platform-health.config.ts:9`  |
+| config | `probeModel`    | `PLATFORM_HEALTH_PROBE_MODEL`   | `../contract/src/platform-health.config.ts:11` |
 
 <!-- readme:generated:end -->

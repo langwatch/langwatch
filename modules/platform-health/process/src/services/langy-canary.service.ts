@@ -53,14 +53,17 @@ export class LangyCanaryService {
 
   private constructor(
     private readonly langy: LangyCanaryPeers,
+    private readonly model: string,
     private readonly clock: LangyCanaryClock,
   ) {}
 
+  /** `model` is the deployment's health probe model: every turn runs on it, never a stored one. */
   static create(options: {
     langy: LangyCanaryPeers;
+    model: string;
     clock?: LangyCanaryClock;
   }): LangyCanaryService {
-    return new LangyCanaryService(options.langy, options.clock ?? REAL_CLOCK);
+    return new LangyCanaryService(options.langy, options.model, options.clock ?? REAL_CLOCK);
   }
 
   async probe(key: LangyKeyCaller): Promise<Response> {
@@ -130,6 +133,7 @@ export class LangyCanaryService {
           session,
           requestedConversationId: null,
           messages: [{ role: "user", parts: [{ type: "text", text: LANGY_CANARY_GREETING }] }],
+          modelOverride: this.model,
           isRetry: false,
           turnContext: {},
         }),

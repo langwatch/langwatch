@@ -200,6 +200,30 @@ Feature: Simulation run model resolution per target type
     Then the update is rejected with a message asking for a provider/model id
 
   # ============================================================================
+  # A launch-time model pick from an in-process caller
+  # ============================================================================
+
+  # The health canary launches one run through the shared launcher and names
+  # its own model, so a retired model stored on the canary scenario cannot
+  # fail the probe. The pick travels as a plan's pick does: it wins the chain
+  # and is recorded on the queued run, so the executing child resolves it too.
+  # No wire input carries it.
+
+  @unit
+  Scenario: A launch that names its models runs on them over the scenario's own
+    Given a scenario whose simulator and judge models are set
+    When a run is launched naming a simulator and a judge model
+    Then the run resolves to the named models
+    And the queued run records them as its plan's picks
+
+  @unit
+  Scenario: A launch that names no models keeps the scenario's own
+    Given a scenario whose simulator and judge models are set
+    When a run is launched naming no models
+    Then the run resolves to the scenario's models
+    And the queued run records no plan pick
+
+  # ============================================================================
   # Rollout: the child-process job payload
   # ============================================================================
 

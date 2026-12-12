@@ -57,7 +57,7 @@ async function probes({ enabled }: { enabled: readonly string[] }) {
         isEnabled: async (flag) => enabled.includes(flag),
       }),
     },
-    config: { publicBaseUrl: undefined },
+    config: { publicBaseUrl: undefined, probeModel: "openai/gpt-6-luna" },
     resources: { own: () => void 0, ownService: () => void 0 },
     channels: { canaries },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),

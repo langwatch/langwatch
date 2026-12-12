@@ -12,6 +12,7 @@ import { SCENARIO_CANARY_TOTAL_BUDGET_MS } from "../../rules/scenario-canary.rul
 import { type CanaryClock, ScenarioCanaryService } from "../scenario-canary.service.ts";
 
 const PROJECT = "project-1";
+const PROBE_MODEL = "anthropic/claude-haiku-4-5";
 const NEVER = new Promise<never>(() => undefined);
 
 function runPlan(overrides: Partial<Suite> = {}): Suite {
@@ -110,6 +111,7 @@ function canary({
   });
   const service = ScenarioCanaryService.create({
     peers: { scenarios, suites: suiteApi },
+    model: PROBE_MODEL,
     clock,
   });
   return { service, launchRun, clock };
@@ -250,8 +252,9 @@ describe("ScenarioCanaryService, as the probe spec describes it", () => {
   });
 
   describe("when the run is launched", () => {
-    /** @scenario "The canary run uses the model configured on the canary scenario" */
-    it("queues the run with no model or parameter override", async () => {
+    /** @scenario "The canary run uses the health probe model, not the canary scenario's" */
+    /** @scenario "The scenario canary runs on the health probe model" */
+    it("queues the run on the health probe model as simulator and judge", async () => {
       const { service, launchRun } = canary({
         reads: [runData(ScenarioRunStatus.SUCCESS, Verdict.SUCCESS)],
       });
@@ -264,6 +267,7 @@ describe("ScenarioCanaryService, as the probe spec describes it", () => {
         target: { type: "prompt", referenceId: "prompt-1" },
         note: "scenario canary health check",
         actor: undefined,
+        models: { simulatorModel: PROBE_MODEL, judgeModel: PROBE_MODEL },
       });
     });
 

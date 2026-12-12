@@ -113,11 +113,11 @@ Feature: A scenario canary health check that fires a real run and says what brok
     And exactly one run was queued
 
   @unit
-  Scenario: The canary run uses the model configured on the canary scenario
-    Given the canary scenario is queued with no model override
+  Scenario: The canary run uses the health probe model, not the canary scenario's
+    Given the deployment's health probe model, PLATFORM_HEALTH_PROBE_MODEL
     When the probe runs the canary
-    Then the queued run carries no model override
-    And the run inherits the model configured on the canary scenario record
+    Then the queued run asks for that model as both its simulator and its judge
+    And it carries no parameter override
 
   @integration
   Scenario: A request with no project API key is refused before any run is queued

@@ -63,7 +63,7 @@ async function staffKeyProbes() {
       langy: createApiFixture<LangyApi>(),
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
     },
-    config: { publicBaseUrl: undefined },
+    config: { publicBaseUrl: undefined, probeModel: "openai/gpt-6-luna" },
     resources: { own: () => void 0, ownService: () => void 0 },
     channels: { canaries },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
