@@ -39,6 +39,7 @@
     "@langwatch/enterprise-governance-contract": "workspace:*",
     "@langwatch/eventing": "workspace:*",
     "@langwatch/github-contract": "workspace:*",
+    "@langwatch/group-queue": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/log-contract": "workspace:*",
     "@langwatch/metric-contract": "workspace:*",
@@ -62,7 +63,6 @@
   "devDependencies": {
     "@langwatch/clickhouse-migrations": "workspace:*",
     "@langwatch/data-privacy-contract": "workspace:*",
-    "@langwatch/group-queue": "workspace:*",
     "@langwatch/metric-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",

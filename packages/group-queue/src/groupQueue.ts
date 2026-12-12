@@ -224,6 +224,19 @@ export function getBackoffMs(attempt: number, random: () => number = Math.random
 }
 
 /**
+ * The longest one job's retries can run: every wait at its full rung, across the overload budget.
+ * For a dedup window that must outlive every re-run of a job; a handler-named delay longer than
+ * its rung (a few seconds, on the first rungs only) is not counted.
+ */
+export function longestRetryChainMs(): number {
+  let total = 0;
+  for (let attempt = 1; attempt < JOB_RETRY_CONFIG.maxOverloadedAttempts; attempt += 1) {
+    total += getBackoffMs(attempt, () => 1);
+  }
+  return total;
+}
+
+/**
  * TTL for retry-chain counter; must outlive the longest backoff interval,
  * derived from retry config to prevent fresh-delivery misreads on re-expire.
  */

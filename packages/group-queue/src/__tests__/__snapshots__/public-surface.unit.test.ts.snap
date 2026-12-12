@@ -16,6 +16,7 @@ exports[`group-queue public surface > given the package exports map > keeps the 
   "RunningGroupQueueConsumer": "function [close, pause, resume, setConcurrency, waitUntilReady]",
   "defineGroupQueue": "function",
   "isQueueStagingClosed": "function",
+  "longestRetryChainMs": "function",
   "readTenantClaimedGroups": "function",
   "refusesRetry": "function",
   "resolveGroupQueuePolicyFromEnv": "function",

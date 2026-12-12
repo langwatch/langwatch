@@ -73,6 +73,42 @@ Feature: Coding-agent cost, one formula on every surface
     Then both counters carry the model label "claude-opus-4-8"
     # Otherwise the per-model drift ratio reads the 1M-window share of calls as missing cost.
 
+  # Counted once per fact the session fold dedupes on (tenant:trace:span,
+  # tenant:record), never per event id. Its hashed key survives dispatch in the
+  # shared queue for twice the queue's longest retry chain (longestRetryChainMs,
+  # about 8.5h, so about 17h); only cost-bearing records hold one.
+
+  @unit
+  Scenario: A span contributed twice is counted once in computed cost
+    Given a model call's span contributed to its session
+    When the same span is contributed again under a new event
+    Then the computed-cost counter carries the call's cost once
+
+  @unit
+  Scenario: A log contributed twice is counted once in reported cost
+    Given an api_request log record contributed to its session
+    When the same record is contributed again under a new event
+    Then the reported-cost counter carries the record's cost once
+
+  @integration
+  Scenario: A span contributed again after the queue window is counted once
+    Given a model call's span whose cost-drift job has already run
+    When the same span is contributed again more than a minute later
+    Then the computed-cost counter carries the call's cost once
+
+  @integration
+  Scenario: A span contributed by two processes is counted once
+    Given two worker processes staging onto one shared queue
+    When each contributes the same span
+    Then the computed-cost counter carries the call's cost once
+
+  @unit
+  Scenario: A record with no cost queues no cost job
+    Given a span that is not a model call
+    And a log record that is not an api_request, or an api_request with no cost
+    When each is contributed to its session
+    Then no cost-drift job is queued for it, so it holds no long-lived dedup key
+
   @unit
   Scenario: A logs-only agent keeps its reported cost as the session cost
     Given an agent whose telemetry has no spans and reports cost on its api_request events
