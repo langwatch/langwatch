@@ -1,5 +1,7 @@
 import {
+  customRateAttributesOf,
   getStaticModelCostRates,
+  modelCostRatesOf,
   type ModelCostRate,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -9,10 +11,6 @@ import {
   ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
 } from "@opentelemetry/semantic-conventions/incubating";
 
-import {
-  customRateAttributesOf,
-  modelCostRatesOf,
-} from "../../../rules/experiment-model-cost.rules.ts";
 const logger = createLogger("langwatch:experiment:run-model-cost");
 
 /**

@@ -976,6 +976,25 @@ export class AiContentFilteredError extends HandledError {
   }
 }
 
+/**
+ * A judge message carries media the catalogue says the model cannot read. Refused before the
+ * call, so the provider never bills a prompt it would answer with an error or a guess.
+ */
+export class ModelInputUnsupportedError extends HandledError {
+  declare readonly code: "model_input_unsupported";
+
+  constructor({ model, kinds }: { model: string; kinds: readonly ("image" | "audio")[] }) {
+    super("model_input_unsupported", `"${model}" does not read ${kinds.join(" or ")} input.`, {
+      httpStatus: 400,
+      fault: "customer",
+      retryable: false,
+      meta: { model, kinds: [...kinds] },
+      ...remediation("model_input_unsupported"),
+    });
+    this.name = "ModelInputUnsupportedError";
+  }
+}
+
 /** An evaluator's model setting names a provider or model this project cannot run it with. */
 export class EvaluatorConfigError extends HandledError {
   declare readonly code: "evaluator_config_error";

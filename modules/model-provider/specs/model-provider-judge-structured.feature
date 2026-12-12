@@ -1,0 +1,73 @@
+Feature: A judge call answers a parsed verdict with the tokens it used and what it cost
+  An online evaluation judges a trace with a model (ADR-236). The evaluation module asks
+  model-provider for one structured answer through `ModelProviderApi.judgeStructured`: the
+  messages as content parts (text, image, audio), the schema the verdict must satisfy, the
+  feature asking and, when the evaluator names one, the model. The answer is the parsed object,
+  the token usage the provider reported, the resolved model and the cost in USD, priced by the
+  project's own cost rules ahead of the catalogue. Media bytes arrive already resolved; this
+  operation never reads storage. The call is metered to the spend ledger like every other
+  platform call (ADR-193).
+
+  Background:
+    Given a project whose provider serves the judge model
+
+  @unit
+  Scenario: A judge call answers the parsed object, its usage, its model and its catalogue cost
+    Given the catalogue prices the judge model per input and output token
+    When the evaluation module asks for a verdict on a text message
+    Then the answer carries the verdict parsed by the schema
+    And the usage carries the uncached input, cache read, cache write, output and reasoning tokens
+    And the answer names the model that ran
+    And the cost is the catalogue price of that usage
+
+  @integration
+  Scenario: A project's own cost rule prices the judge call ahead of the catalogue
+    Given the project stores a cost rule that matches the judge model
+    When the evaluation module asks for a verdict
+    Then the cost is priced at the project's rule, not the catalogue's
+
+  @unit
+  Scenario: Image and audio parts reach the model as content parts
+    Given a judge model the catalogue lists as reading images and audio
+    When the evaluation module asks for a verdict on a message with text, an image and an audio clip
+    Then the model receives the text, the image and the audio as separate parts of one message
+
+  @unit
+  Scenario: Media sent to a model the catalogue lists as text only is refused before the call
+    Given a judge model the catalogue lists as reading neither images nor audio
+    When the evaluation module asks for a verdict on a message with an image
+    Then the call is refused as model_input_unsupported naming the model and the image kind
+    And the provider is never called
+
+  @unit
+  Scenario: A judge model the catalogue does not price answers no cost rather than zero
+    Given a judge model no catalogue rate and no project rule prices
+    When the evaluation module asks for a verdict
+    Then the answer carries its usage and a null cost
+
+  @unit
+  Scenario: The evaluator's own model runs instead of the feature's default
+    When the evaluation module asks for a verdict naming a model
+    Then that model is resolved for the project, not the feature's default
+
+  @unit
+  Scenario: An answer that does not satisfy the schema is refused as a failed AI call
+    Given the model answers an object the schema rejects
+    When the evaluation module asks for a verdict
+    Then the call is refused as ai_call_failed
+    Given the model answers prose and never calls the verdict tool
+    When the evaluation module asks for a verdict
+    Then the call is refused as ai_call_failed
+
+  @unit
+  Scenario: The verdict schema reaches the model as a forced tool call
+    When the evaluation module asks for a verdict with its schema
+    Then the model is offered one verdict tool whose arguments are that schema
+    And the model is required to call it
+
+  @unit
+  Scenario: A provider failure is refused as a failed AI call and a missing model keeps its own refusal
+    When the provider fails the judge call
+    Then the call is refused as ai_call_failed
+    When the project has no model configured for the feature
+    Then the call is refused as model_not_configured

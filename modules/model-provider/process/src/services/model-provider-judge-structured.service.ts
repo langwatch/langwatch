@@ -1,0 +1,130 @@
+/**
+ * One structured judge call for online evaluations (ADR-236): the verdict parsed by the caller's
+ * schema, the usage, the model that ran and the cost.
+ * Spec: specs/model-provider-judge-structured.feature
+ */
+import {
+  findFeatureByKey,
+  getStaticModelCostRates,
+  judgeMessageSchema,
+  ModelInputUnsupportedError,
+  modelCostRatesOf,
+  type ModelCost,
+  type ModelCostRate,
+  type ModelProviderJudgeStructuredInput,
+  type ModelProviderJudgeStructuredResult,
+} from "@langwatch/model-provider-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
+import { generateText, tool } from "ai";
+import { z } from "zod";
+
+import {
+  judgeCostOf,
+  judgeModelMessagesOf,
+  judgeUsageOf,
+  unreadableMediaKindsOf,
+} from "../rules/judge-structured.rules.ts";
+import type { AiCallFailureService } from "./ai-call-failure.service.ts";
+import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
+
+const judgeMessagesSchema = z.array(judgeMessageSchema).min(1);
+const VERDICT_TOOL = "submit_verdict";
+const VERDICT_TOOL_DESCRIPTION = "Submit the judgement. Call it exactly once.";
+
+/** The project's stored cost rules, read to price the call ahead of the catalogue. */
+export interface JudgeCostRules {
+  listCosts(input: { projectId: string }): Promise<ModelCost[]>;
+}
+
+type JudgeStructuredDependencies = {
+  execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
+  aiCallFailures: AiCallFailureService;
+  costRules: JudgeCostRules;
+  logger: Logger;
+};
+
+export class ModelProviderJudgeStructuredService {
+  static create(
+    input: Omit<JudgeStructuredDependencies, "logger"> & { logger?: Logger },
+  ): ModelProviderJudgeStructuredService {
+    return new ModelProviderJudgeStructuredService({
+      ...input,
+      logger: input.logger ?? createLogger("langwatch:model-provider:judge-structured"),
+    });
+  }
+
+  private readonly execution: JudgeStructuredDependencies["execution"];
+  private readonly aiCallFailures: AiCallFailureService;
+  private readonly costRules: JudgeCostRules;
+  private readonly logger: Logger;
+
+  private constructor(dependencies: JudgeStructuredDependencies) {
+    this.execution = dependencies.execution;
+    this.aiCallFailures = dependencies.aiCallFailures;
+    this.costRules = dependencies.costRules;
+    this.logger = dependencies.logger;
+  }
+
+  async judge<Schema extends z.ZodType>(
+    input: ModelProviderJudgeStructuredInput<Schema>,
+  ): Promise<ModelProviderJudgeStructuredResult<z.infer<Schema>>> {
+    const feature = findFeatureByKey(input.featureKey)[0];
+    // A missing registry entry is a build-time mistake, not a customer-actionable cause.
+    if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
+    const messages = judgeMessagesSchema.parse(input.messages);
+
+    const answered = await this.aiCallFailures.wrapAiCall(feature, async () => {
+      const { handle, model } = await this.execution.resolveWithModel({
+        projectId: input.projectId,
+        featureKey: input.featureKey,
+        ...(input.model === undefined ? {} : { model: input.model }),
+      });
+      const kinds = unreadableMediaKindsOf({ model, messages });
+      if (kinds.length > 0) throw new ModelInputUnsupportedError({ model, kinds });
+
+      // A forced tool call carries the schema on every OpenAI-compatible wire; a JSON response
+      // format does not (the proxy handle drops it without structured outputs), see ADR-236.
+      const result = await generateText({
+        model: handle,
+        system: input.system,
+        messages: judgeModelMessagesOf(messages),
+        tools: {
+          [VERDICT_TOOL]: tool({
+            description: VERDICT_TOOL_DESCRIPTION,
+            inputSchema: input.schema,
+          }),
+        },
+        toolChoice: { type: "tool", toolName: VERDICT_TOOL },
+        abortSignal: AbortSignal.timeout(input.timeoutMs),
+        ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
+        ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
+      });
+      const verdict = result.toolCalls.find((call) => call.toolName === VERDICT_TOOL);
+      if (!verdict) throw new Error("The judge model answered without calling the verdict tool");
+      return { model, object: input.schema.parse(verdict.input), usage: result.usage };
+    });
+
+    const usage = judgeUsageOf(answered.usage);
+    const cost = judgeCostOf({
+      model: answered.model,
+      usage,
+      projectRates: await this.projectRates(input.projectId),
+      catalogueRates: getStaticModelCostRates(),
+    });
+    const costUsd = cost.priced ? cost.usd : null;
+    return { object: answered.object, model: answered.model, usage, costUsd };
+  }
+
+  /** An unreadable rule set prices from the catalogue alone: the verdict never fails on it. */
+  private async projectRates(projectId: string): Promise<ModelCostRate[]> {
+    try {
+      return modelCostRatesOf(await this.costRules.listCosts({ projectId }));
+    } catch (error) {
+      this.logger.warn(
+        { projectId, error },
+        "custom model costs unreadable; pricing from catalogue",
+      );
+      return [];
+    }
+  }
+}
