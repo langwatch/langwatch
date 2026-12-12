@@ -21,6 +21,9 @@ const OTHER_TENANT = `match-spans-other-${nanoid()}`;
 const TRACE = `trace-${nanoid()}`;
 const SIBLING_TRACE = `trace-${nanoid()}`;
 const FOREIGN_TRACE = `trace-${nanoid()}`;
+const LARGE_TRACE = `trace-${nanoid()}`;
+/** One row past the read's cap, `MAX_LIGHT_SPAN_READ_ROWS` in the repository. */
+const LARGE_TRACE_SPANS = 10_001;
 
 let ch: ClickHouseClient;
 let repository: ClickHouseTraceSpanRepository;
@@ -117,6 +120,22 @@ beforeAll(async () => {
     format: "JSONEachRow",
     clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
   });
+  await ch.insert({
+    table: "stored_spans",
+    values: Array.from({ length: LARGE_TRACE_SPANS }, (_, index) =>
+      spanRow({
+        tenantId: TENANT,
+        traceId: LARGE_TRACE,
+        spanId: `span-large-${index}`,
+        name: `step-${index}`,
+        type: null,
+        statusCode: 1,
+        startTime: start + index,
+      }),
+    ),
+    format: "JSONEachRow",
+    clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+  });
 });
 
 describe.skipIf(!clickHouseConfigured)(
@@ -129,10 +148,13 @@ describe.skipIf(!clickHouseConfigured)(
         traceId: TRACE,
       });
 
-      expect(spans).toEqual([
-        { name: "plan", statusCode: 1, attributes: { "langwatch.span.type": "agent" } },
-        { name: "issue_refund", statusCode: 2, attributes: { "langwatch.span.type": "tool" } },
-      ]);
+      expect(spans).toEqual({
+        spans: [
+          { name: "plan", statusCode: 1, attributes: { "langwatch.span.type": "agent" } },
+          { name: "issue_refund", statusCode: 2, attributes: { "langwatch.span.type": "tool" } },
+        ],
+        complete: true,
+      });
     });
 
     /** @scenario "The span read returns names, types and statuses of one trace only" */
@@ -142,7 +164,18 @@ describe.skipIf(!clickHouseConfigured)(
         traceId: FOREIGN_TRACE,
       });
 
-      expect(spans).toEqual([]);
+      expect(spans).toEqual({ spans: [], complete: true });
+    });
+
+    /** @scenario "A span read past its row cap says it is not the whole trace" */
+    it("says the read is not the whole trace when it hits its row cap", async () => {
+      const read = await repository.findEvaluationMatchSpans({
+        authorization: ownProof({ projectId: TENANT }),
+        traceId: LARGE_TRACE,
+      });
+
+      expect(read.complete).toBe(false);
+      expect(read.spans).toHaveLength(LARGE_TRACE_SPANS - 1);
     });
   },
 );

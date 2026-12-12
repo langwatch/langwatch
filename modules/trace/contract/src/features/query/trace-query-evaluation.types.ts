@@ -42,6 +42,12 @@ export interface TraceQuerySpanRow {
   attributes: Record<string, string>;
 }
 
+/** One trace's spans for matching; `complete` is false when the read hit its row cap. */
+export interface TraceMatchSpans {
+  spans: TraceQuerySpanRow[];
+  complete: boolean;
+}
+
 /**
  * Trace data available to field predicates. summary is always loaded;
  * auxiliary collections load lazily and return UNSUPPORTED if missing.

@@ -23,20 +23,24 @@ language in memory on one folded trace, with evaluation fields and fail-closed s
    condition, written by `monitorConditionFilter`: attribute, trace field, model, a span name, and
    another evaluator's verdict, label, status or score. A batch window bound is the empty filter.
    A condition the filter language cannot say exactly (text search, span kind or attributes,
-   several conditions on one span, a wildcard model, a negative number, an ordering on text) gets
+   several conditions on one span, a wildcard model, a negative number, an ordering on text, a
+   list of scores, two conditions on one result column) gets
    `null` and moves the plan to the micro-batch. Negations negate the whole equality, so a
    missing value stays out. Every text value is quoted.
 2. **Evaluation groups stay bound.** An evaluation condition is one parenthesised group, so a
-   label is read from the evaluator named next to it and no other.
+   label is read from the evaluator named next to it and no other. A group reads a repeated field
+   as alternatives, so a condition that would repeat one is left to the micro-batch.
 3. **Variables name their source.** Each variable gets `source` (trace input, trace output, trace
-   id, conversation id, or the LLM-readable trace). One without a source moves the plan to the
-   micro-batch. The runtime turns sources into the evaluator's mappings; a plan without variables
+   id, conversation id, or the LLM-readable trace without a token budget). One without a source
+   moves the plan to the micro-batch. The runtime turns sources into the evaluator's mappings; a plan without variables
    keeps the monitor's own mappings.
 4. **Checked at preparation.** After dedup, the delay and deterministic sampling (a hash of
    monitor id and trace id), the evaluation runtime reads the trace summary, reads spans
    (`TraceApi.getEvaluationMatchSpans`: name, type, status) and the trace's evaluation runs only
    when the plan reads them, and calls `TraceApi.matchesFilterQuery`. A match is ready to judge
    and skips the preconditions; a miss is dropped. Every read is bounded by tenant and trace id.
+   A span read that hits its row cap says so, and the trace is dropped rather than matched on
+   part of its spans.
 5. **Flag and scope.** Only with `release_online_evaluations_editor` on, a query and a plan, at
    trace level. Everything else, and an unreadable flag, runs on preconditions as before.
 6. **Plan version 2.** A version 1 plan, a condition without a filter or a variable without a
@@ -55,8 +59,10 @@ rather than approximated, so streaming never judges a trace the query would refu
 
 - With the flag on, a query monitor saved before this release skips until it is saved again.
 - Micro-batch plans judge nothing until the micro-batch runtime ships.
-- A span read is capped like the other light span reads; a trace with more spans than the cap can
-  miss a span condition.
+- A span read is capped like the other light span reads; a trace with more spans than the cap is
+  not judged by a plan that names spans.
+- The editor writes `llm_readable_trace` with a token budget, so such a variable runs on the
+  micro-batch until the arriving trace can render the digest under that budget.
 
 ## References
 

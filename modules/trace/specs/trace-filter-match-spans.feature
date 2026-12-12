@@ -28,3 +28,9 @@ Feature: A trace filter is matched in memory with the trace's own span names
     When the match spans of the first trace are read
     Then each of its spans comes back with its name, its span type and its status
     And no span of the other traces is returned
+
+  @integration
+  Scenario: A span read past its row cap says it is not the whole trace
+    Given a trace with more spans than the span read's row cap
+    When the match spans of that trace are read
+    Then the read says it is not the whole trace

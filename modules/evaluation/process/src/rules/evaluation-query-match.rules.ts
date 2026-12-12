@@ -15,6 +15,8 @@ export const QUERY_MATCH_SKIP = {
   microbatch: "The online evaluation's query runs in the one-minute micro-batch, not on arrival",
   stale: "The online evaluation was saved before trace matching; save it again to run it",
   noTrace: "The trace could not be read to match the online evaluation's query",
+  spansTruncated:
+    "The trace has too many spans to match the online evaluation's query on all of them",
 } as const;
 
 /** One trace's mapping entry, as opposed to a conversation's. */
@@ -50,12 +52,12 @@ type VariableMappings =
 
 function variableMappings(plan: MonitorMatchPlan): VariableMappings {
   if (plan.variables.length === 0) return { kind: "none" };
-  const mapping: MappingState["mapping"] = {};
+  const entries: [string, TraceMapping][] = [];
   for (const variable of plan.variables) {
     if (!variable.source) return { kind: "unsourced" };
-    mapping[variable.name] = { source: MAPPING_SOURCES[variable.source] };
+    entries.push([variable.name, { source: MAPPING_SOURCES[variable.source] }]);
   }
-  return { kind: "mapped", mappings: { mapping, expansions: [] } };
+  return { kind: "mapped", mappings: { mapping: Object.fromEntries(entries), expansions: [] } };
 }
 
 /** The filter and reads of a stored trace-level plan; a plan this release cannot run skips. */

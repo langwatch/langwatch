@@ -5,7 +5,7 @@ import type {
   EvaluationTraceSpan,
   SpanTreeCursor,
   SpanTreeNode,
-  TraceQuerySpanRow,
+  TraceMatchSpans,
 } from "@langwatch/trace-contract";
 
 /** A private read record; cost inputs never leave the Trace service. */
@@ -41,7 +41,7 @@ export abstract class TraceProjectedReadRepository {
     authorization: Authorization;
     traceId: string;
     occurredAtMs?: number;
-  }): Promise<TraceQuerySpanRow[]>;
+  }): Promise<TraceMatchSpans>;
 
   abstract findEvaluationEvents(input: {
     authorization: Authorization;

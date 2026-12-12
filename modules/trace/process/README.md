@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:214`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:215`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -136,7 +136,7 @@ getEvaluationEvents(input: EvaluationTraceReadInput): Promise<EvaluationTraceEve
 One trace's span names, types and statuses, for `matchesFilterQuery` (ADR-239).
 
 ```typescript
-getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceQuerySpanRow[]>;
+getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceMatchSpans>;
 ```
 
 #### `getById`

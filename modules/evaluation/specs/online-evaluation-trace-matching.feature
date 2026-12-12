@@ -69,6 +69,13 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     And it is ready to judge
 
   @unit
+  Scenario: A trace too large to read whole is not judged on part of its spans
+    Given a trace-level monitor whose plan needs a span condition
+    And the trace has more spans than the span read returns
+    When the evaluation is prepared
+    Then it is dropped because the trace's spans could not be read whole
+
+  @unit
   Scenario: A plan without span conditions reads no span names
     Given a trace-level monitor whose plan filters on a metadata attribute only
     When the evaluation is prepared

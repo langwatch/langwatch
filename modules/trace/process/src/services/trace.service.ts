@@ -38,7 +38,7 @@ import {
   type TraceFullReadInput,
   type TraceFullRecord,
   type TraceFullThreadReadInput,
-  type TraceQuerySpanRow,
+  type TraceMatchSpans,
 } from "@langwatch/trace-contract";
 
 import type { TraceQueryFieldValuesRepository } from "../features/query/repositories/query-field-values.repository.ts";
@@ -137,7 +137,7 @@ export class TraceService {
     });
   }
 
-  async getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceQuerySpanRow[]> {
+  async getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceMatchSpans> {
     const { tenantId, ...read } = evaluationTraceReadInputSchema.parse(input);
 
     return this.composition.repository.findEvaluationMatchSpans({

@@ -1,5 +1,5 @@
 import type { Authorization } from "@langwatch/authorization";
-import type { SpanTreeNode, TraceFullRecord } from "@langwatch/trace-contract";
+import type { SpanTreeNode, TraceFullRecord, TraceMatchSpans } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
@@ -60,8 +60,8 @@ class FakeTraceRepository extends TraceProjectedReadRepository {
     return Promise.resolve([]);
   }
 
-  findEvaluationMatchSpans(): Promise<[]> {
-    return Promise.resolve([]);
+  findEvaluationMatchSpans(): Promise<TraceMatchSpans> {
+    return Promise.resolve({ spans: [], complete: true });
   }
 
   async findIngestLag(): Promise<null> {
@@ -212,8 +212,8 @@ describe("TraceService span-tree read", () => {
             return Promise.resolve([]);
           }
 
-          findEvaluationMatchSpans(): Promise<[]> {
-            return Promise.resolve([]);
+          findEvaluationMatchSpans(): Promise<TraceMatchSpans> {
+            return Promise.resolve({ spans: [], complete: true });
           }
 
           async findIngestLag(): Promise<null> {
@@ -328,8 +328,8 @@ describe("TraceService span-tree read", () => {
         return Promise.resolve([]);
       }
 
-      findEvaluationMatchSpans(): Promise<[]> {
-        return Promise.resolve([]);
+      findEvaluationMatchSpans(): Promise<TraceMatchSpans> {
+        return Promise.resolve({ spans: [], complete: true });
       }
 
       async findIngestLag(): Promise<null> {

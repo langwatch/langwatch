@@ -2136,7 +2136,7 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   getEvaluationMatchSpans(
     input: traceContractModule.EvaluationTraceReadInput,
-  ): Promise<traceContractModule.TraceQuerySpanRow[]> {
+  ): Promise<traceContractModule.TraceMatchSpans> {
     return this.#getTree().getEvaluationMatchSpans(input);
   }
 

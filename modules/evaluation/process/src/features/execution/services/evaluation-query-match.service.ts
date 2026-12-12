@@ -73,16 +73,19 @@ export class EvaluationQueryMatchService {
       occurredAtMs: data.occurredAt,
     });
     if (!foldState) return { kind: "unmatched", reason: QUERY_MATCH_SKIP.noTrace };
-    const [spans, evaluations] = await Promise.all([
+    const [spanRead, evaluations] = await Promise.all([
       plan.readsSpans ? this.deps.traces.getEvaluationMatchSpans(read) : null,
       plan.readsEvaluations ? this.runsOf(read) : null,
     ]);
+    if (spanRead && !spanRead.complete) {
+      return { kind: "unmatched", reason: QUERY_MATCH_SKIP.spansTruncated };
+    }
     const matched = this.deps.traces.matchesFilterQuery({
       query: plan.filter,
       foldState,
       evaluations,
       events: null,
-      spans,
+      spans: spanRead?.spans ?? null,
     });
     return matched
       ? { kind: "matched", mappings: plan.mappings }

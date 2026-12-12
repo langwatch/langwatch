@@ -37,7 +37,7 @@ Feature: An online evaluation is defined by a LangWatchQL query
 
   @unit
   Scenario: A vocabulary condition the trace filter language cannot say exactly runs in the micro-batch
-    When a trace-level monitor is saved with a text search on the captured input, or two conditions on one span
+    When a trace-level monitor is saved with a text search on the captured input, two conditions on one span, a list of scores, or two conditions on one result column of another evaluation
     Then that condition keeps its vocabulary kind
     And it has no trace filter and runs on a one-minute trace micro-batch
 
@@ -54,7 +54,7 @@ Feature: An online evaluation is defined by a LangWatchQL query
 
   @unit
   Scenario: A variable only ClickHouse can compute moves the plan to the micro-batch
-    When a trace-level monitor is saved selecting llm_messages(TraceId) as a variable
+    When a trace-level monitor is saved selecting llm_messages(TraceId), or llm_readable_trace(TraceId) with a token budget, as a variable
     Then the variable has no source
     And the plan's mode is microbatch
 

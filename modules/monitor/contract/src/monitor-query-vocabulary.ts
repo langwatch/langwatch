@@ -478,15 +478,16 @@ function translateVerdict(input: {
 }
 
 /**
- * One result condition inside an evaluation subquery, bound to that evaluator's runs. An IN
- * list repeats the field, which a bound group reads as alternatives.
+ * One result condition inside an evaluation subquery, bound to that evaluator's runs. A label
+ * or status IN list repeats the field, which a bound group reads as alternatives; a score list
+ * would not stay bound to the evaluator, so it waits for the micro-batch.
  */
 function translateEvaluationResult(expression: LangWatchQLExpression): string | undefined {
   const operand = pickComparedOperand(expression);
   const column = operand?.kind === "column" ? operand.name : "";
   const name = expression.kind === "call" ? expression.name : "";
   if (column === "Score") {
-    if (name === "notEquals") return undefined;
+    if (name === "notEquals" || name === "in" || name === "notIn") return undefined;
     return translateComparison({
       expression,
       field: "evaluatorScore",
@@ -503,26 +504,37 @@ function translateEvaluationResult(expression: LangWatchQLExpression): string | 
   return values.map((value) => `${field}:${value}`).join(" AND ");
 }
 
-/** `(evaluator:"x" AND <result conditions>)`: one group, so its conditions hold on x's runs. */
+/**
+ * `(evaluator:"x" AND <result conditions>)`: one group, so its conditions hold on x's runs. A
+ * group reads a repeated field as alternatives, so two conditions on one column wait for the
+ * micro-batch rather than loosen into an OR.
+ */
 function translateEvaluation(expression: LangWatchQLExpression): string | undefined {
   const subquery = traceIdSubquery(expression, "evaluations");
   if (!subquery) return undefined;
-  const parts: string[] = [];
-  let evaluator: string | undefined = undefined;
-  for (const { expression: inner } of subquery.conditions) {
-    const operand = pickComparedOperand(inner);
-    if (operand?.kind === "column" && operand.name === "EvaluatorId") {
-      const value = pickComparedLiteral(inner);
-      evaluator = evaluator === undefined && value !== undefined ? quotedValue(value) : undefined;
-      if (evaluator === undefined) return undefined;
-      continue;
-    }
-    const result = translateEvaluationResult(inner);
-    if (result === undefined) return undefined;
-    parts.push(result);
-  }
+  const group = translateEvaluationGroup(subquery.conditions.map((c) => c.expression));
+  if (group === undefined) return undefined;
+  return translateMembership(expression, `(${group.join(" AND ")})`);
+}
+
+const columnOf = (expression: LangWatchQLExpression): string => {
+  const operand = pickComparedOperand(expression);
+  return operand?.kind === "column" ? operand.name : "";
+};
+
+/** The terms of one evaluation group, evaluator first; undefined when one cannot be said. */
+function translateEvaluationGroup(conditions: LangWatchQLExpression[]): string[] | undefined {
+  const columns = conditions.map(columnOf);
+  if (new Set(columns).size !== columns.length) return undefined;
+  const evaluatorCondition = conditions.find((_, index) => columns[index] === "EvaluatorId");
+  const evaluatorValue = evaluatorCondition && pickComparedLiteral(evaluatorCondition);
+  const evaluator = evaluatorValue === undefined ? undefined : quotedValue(evaluatorValue);
   if (evaluator === undefined) return undefined;
-  return translateMembership(expression, `(${[`evaluator:${evaluator}`, ...parts].join(" AND ")})`);
+  const parts = conditions
+    .filter((_, index) => columns[index] !== "EvaluatorId")
+    .map(translateEvaluationResult);
+  if (parts.some((part) => part === undefined)) return undefined;
+  return [`evaluator:${evaluator}`, ...parts.filter((part) => part !== undefined)];
 }
 
 /**
@@ -556,12 +568,17 @@ const COLUMN_SOURCES: ReadonlyMap<string, MonitorVariableSource> = new Map([
   ["ConversationId", "conversation_id"],
 ]);
 
+/** `llm_readable_trace(TraceId)` with no options; a token budget needs the ClickHouse render. */
+const PLAIN_DIGEST = /^llm_readable_trace\(\s*TraceId\s*\)$/i;
+
 /** Where the arriving trace already has a selection's value; undefined if only ClickHouse does. */
 export function deriveMonitorVariableSource(
   selection: Pick<LangWatchQLSelection, "text" | "appFunction">,
 ): MonitorVariableSource | undefined {
-  if (selection.appFunction === "llm_readable_trace") return "trace_digest";
-  if (selection.appFunction !== null) return undefined;
   const expression = selection.text.replace(/\s+AS\s+[`"]?\w+[`"]?\s*$/i, "").trim();
+  if (selection.appFunction === "llm_readable_trace") {
+    return PLAIN_DIGEST.test(expression) ? "trace_digest" : undefined;
+  }
+  if (selection.appFunction !== null) return undefined;
   return COLUMN_SOURCES.get(expression);
 }

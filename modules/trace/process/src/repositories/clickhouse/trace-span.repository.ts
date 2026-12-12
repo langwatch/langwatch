@@ -13,6 +13,7 @@ import {
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
   type SpanTreeCursor,
+  type TraceMatchSpans,
   type TraceQuerySpanRow,
 } from "@langwatch/trace-contract";
 import { z } from "zod";
@@ -215,7 +216,7 @@ export class ClickHouseTraceSpanRepository extends TraceProjectedReadRepository 
     authorization: Authorization;
     traceId: string;
     occurredAtMs?: number;
-  }): Promise<TraceQuerySpanRow[]> {
+  }): Promise<TraceMatchSpans> {
     const client = this.clickhouse.as(input.authorization, { reads: "traces" });
     const result = await client.query({
       query: `
@@ -229,17 +230,19 @@ export class ClickHouseTraceSpanRepository extends TraceProjectedReadRepository 
           ${STORED_SPANS_ID_BOUND}
           AND ${fencedDedupInTuple(STORED_SPANS_ID_BOUND)}
         ORDER BY StartTime ASC
-        LIMIT ${MAX_LIGHT_SPAN_READ_ROWS}
+        LIMIT ${MAX_LIGHT_SPAN_READ_ROWS + 1}
       `,
       query_params: { traceId: input.traceId },
       format: "JSONEachRow",
       idBound: evaluationBound(input),
     });
-    return matchSpanRowsSchema.parse(await result.json()).map((row): TraceQuerySpanRow => ({
+    const rows = matchSpanRowsSchema.parse(await result.json());
+    const spans = rows.slice(0, MAX_LIGHT_SPAN_READ_ROWS).map((row): TraceQuerySpanRow => ({
       name: row.SpanName,
       statusCode: row.StatusCode === null ? null : Number(row.StatusCode),
       attributes: row.SpanType ? { "langwatch.span.type": row.SpanType } : {},
     }));
+    return { spans, complete: rows.length <= MAX_LIGHT_SPAN_READ_ROWS };
   }
 
   async findEvaluationEvents(input: {

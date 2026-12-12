@@ -86,6 +86,7 @@ import type { AiActionResult, AiQueryResult } from "./features/query/trace-ai-qu
 import type { LangWatchQLTraceFilter } from "./features/query/trace-langwatch-ql-filter.ts";
 import type {
   TraceQueryEvaluationRun,
+  TraceMatchSpans,
   TraceQuerySpanRow,
 } from "./features/query/trace-query-evaluation.types.ts";
 import type {
@@ -268,7 +269,7 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   getEvaluationSpans(input: EvaluationTraceReadInput): Promise<EvaluationTraceSpan[]>;
   getEvaluationEvents(input: EvaluationTraceReadInput): Promise<EvaluationTraceEvent[]>;
   /** One trace's span names, types and statuses, for `matchesFilterQuery` (ADR-239). */
-  getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceQuerySpanRow[]>;
+  getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceMatchSpans>;
   /** The canonical trace record, closed under payload-parity review. */
   getById(input: TraceByIdInput): Promise<TraceRecord>;
   getFullRecord(input: TraceFullReadInput): Promise<TraceFullRecord>;

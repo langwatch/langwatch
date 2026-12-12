@@ -165,6 +165,21 @@ describe("translateMonitorCondition", () => {
       ]);
     });
 
+    it("leaves a score list and two conditions on one result column untranslated", () => {
+      const scoreList = traceIdIn("evaluations", [
+        evaluatorIs("monitor-a"),
+        call("in", column("Score"), literal([0.1, 0.9])),
+      ]);
+      const twoLabels = traceIdIn("evaluations", [
+        evaluatorIs("monitor-a"),
+        call("equals", column("Label"), literal("a")),
+        call("equals", column("Label"), literal("b")),
+      ]);
+
+      expect(translateMonitorCondition(scoreList)).toBeUndefined();
+      expect(translateMonitorCondition(twoLabels)).toBeUndefined();
+    });
+
     it("leaves an ordering comparison on text untranslated", () => {
       expect(
         translateMonitorCondition(call("greater", column("TraceName"), literal("m"))),
@@ -215,6 +230,16 @@ describe("deriveMonitorVariableSource", () => {
         [{ text: "CapturedInput AS question", alias: "question", appFunction: null }],
       ).mode,
     ).toBe("streaming");
+  });
+
+  /** @scenario "A variable only ClickHouse can compute moves the plan to the micro-batch" */
+  it("has no source for a digest with a token budget, which only the ClickHouse render keeps", () => {
+    expect(
+      deriveMonitorVariableSource({
+        text: "llm_readable_trace(TraceId, 1) AS transcript",
+        appFunction: "llm_readable_trace",
+      }),
+    ).toBeUndefined();
   });
 
   /** @scenario "A variable only ClickHouse can compute moves the plan to the micro-batch" */
