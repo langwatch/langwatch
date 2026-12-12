@@ -18,6 +18,7 @@ import {
   type MonitorExecutionMode,
   type MonitorExperimentUpsertInput,
   type MonitorMappingState,
+  type MonitorMatchPlan,
   type MonitorSummary,
   type MonitorToggleInput,
   type MonitorUpdateInput,
@@ -83,7 +84,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
   async findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]> {
     return this.#rows
       .filter(
-        (row) => row.projectId === projectId && row.enabled && row.executionMode === "ON_MESSAGE",
+        (row) =>
+          row.projectId === projectId &&
+          row.enabled &&
+          row.executionMode === "ON_MESSAGE" &&
+          row.level !== "batch",
       )
       .map((row) =>
         monitorSummarySchema.parse({
@@ -176,7 +181,12 @@ export class MemoryMonitorRepository implements MonitorRepository {
   }
 
   async create(
-    input: MonitorCreateInput & { id: string; slug: string; mappings: MonitorMappingState },
+    input: MonitorCreateInput & {
+      id: string;
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
 
@@ -199,6 +209,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
       evaluatorLabel: input.evaluatorLabel ?? null,
       createdById: input.actorId ?? null,
       updatedById: input.actorId ?? null,
+      query: input.query ?? null,
+      endRule: input.endRule ?? null,
+      schedule: input.schedule ?? null,
+      dailyCapUsd: input.dailyCapUsd ?? null,
+      matchPlan: input.matchPlan ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -217,7 +232,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
   }
 
   async update(
-    input: MonitorUpdateInput & { slug: string; mappings: MonitorMappingState },
+    input: MonitorUpdateInput & {
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor> {
     const row = this.#require(input);
 
@@ -248,6 +267,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
+      ...(input.query === undefined ? {} : { query: input.query }),
+      ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
+      ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
+      ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
+      ...(input.matchPlan === undefined ? {} : { matchPlan: input.matchPlan }),
     });
 
     return this.#asMonitor(row);

@@ -1,0 +1,122 @@
+/**
+ * @vitest-environment node
+ * The online evaluation query over `/api/monitors`: what a refusal carries and what a reader
+ * without release_online_evaluations_foundations sees.
+ */
+import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import { mountMonitorRest, TEST_PROJECT } from "./monitor-rest.harness.ts";
+
+const NOW = new Date("2026-08-24T00:00:00.000Z");
+const QUERY = "SELECT TraceId FROM traces WHERE Attributes['metadata.channel'] = 'web'";
+
+const seeded: MonitorWithEvaluator = {
+  id: "monitor-1",
+  projectId: TEST_PROJECT.id,
+  experimentId: null,
+  evaluatorId: "evaluator-1",
+  checkType: "langevals/llm_boolean",
+  name: "Web answers",
+  slug: "web-answers-tor-1",
+  executionMode: "ON_MESSAGE",
+  enabled: true,
+  preconditions: [],
+  parameters: {},
+  mappings: { mapping: {}, expansions: [] },
+  sample: 1,
+  level: "thread",
+  threadIdleTimeout: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+  evaluator: null,
+  query: QUERY,
+  endRule: null,
+  schedule: null,
+  dailyCapUsd: 3,
+  matchPlan: null,
+};
+
+const create = {
+  name: "Web answers",
+  checkType: "langevals/llm_boolean",
+  parameters: {},
+  mappings: {},
+  evaluatorId: "evaluator-1",
+};
+
+/** Analytics refusing every statement as unparseable, as its validator words it. */
+const UNPARSEABLE = createApiFixture<AnalyticsApi>({
+  describeLangWatchQLStatement: async () => ({
+    valid: false,
+    issues: [
+      { code: "PARSE_FAILED", message: "Syntax error near 'FORM'.", at: { line: 1, column: 15 } },
+    ],
+  }),
+});
+
+describe("the online evaluation query over REST", () => {
+  describe("when a create sends a query that does not parse", () => {
+    /** @scenario "A statement that does not parse is refused with every issue" */
+    it("answers 422 validation_error listing the query issue", async () => {
+      const api = mountMonitorRest({ onlineEvaluationsFoundations: true, analytics: UNPARSEABLE });
+
+      const response = await api.post("/api/monitors", {
+        ...create,
+        query: "SELECT TraceId FORM traces",
+      });
+
+      expect(response.status).toBe(422);
+      const body: { code?: string; meta?: { issues?: { field: string; code: string }[] } } =
+        await response.json();
+      expect(body.code).toBe("validation_error");
+      expect(body.meta?.issues).toEqual([
+        expect.objectContaining({ field: "query", code: "PARSE_FAILED" }),
+      ]);
+      await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toEqual([]);
+    });
+  });
+
+  describe("when a create sends a daily cap of zero", () => {
+    /** @scenario "A daily cap of zero is refused" */
+    it("answers 422 validation_error before the application is touched", async () => {
+      const api = mountMonitorRest({ onlineEvaluationsFoundations: true, analytics: UNPARSEABLE });
+
+      const response = await api.post("/api/monitors", { ...create, dailyCapUsd: 0 });
+
+      expect(response.status).toBe(422);
+      const body: { code?: string } = await response.json();
+      expect(body.code).toBe("validation_error");
+      await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toEqual([]);
+    });
+  });
+
+  describe("when the project does not have release_online_evaluations_foundations", () => {
+    /** @scenario "Without the flag the REST API answers monitors as before" */
+    it("answers each monitor without the query fields and with its stored level", async () => {
+      const api = mountMonitorRest({ seed: [seeded] });
+
+      const listed: Record<string, unknown>[] = await (await api.get("/api/monitors")).json();
+      const single: Record<string, unknown> = await (
+        await api.get("/api/monitors/monitor-1")
+      ).json();
+
+      for (const monitor of [listed[0], single]) {
+        expect(monitor).toMatchObject({ id: "monitor-1", level: "thread" });
+        for (const field of ["query", "endRule", "schedule", "dailyCapUsd", "matchPlan"]) {
+          expect(monitor).not.toHaveProperty(field);
+        }
+      }
+    });
+
+    it("answers them with the query fields once the project has it", async () => {
+      const api = mountMonitorRest({ seed: [seeded], onlineEvaluationsFoundations: true });
+
+      const listed: Record<string, unknown>[] = await (await api.get("/api/monitors")).json();
+
+      expect(listed[0]).toMatchObject({ level: "conversation", query: QUERY, dailyCapUsd: 3 });
+    });
+  });
+});

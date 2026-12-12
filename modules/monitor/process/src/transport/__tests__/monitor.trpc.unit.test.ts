@@ -106,6 +106,7 @@ describe("the monitors tRPC namespace", () => {
         "copy",
         "create",
         "delete",
+        "describeQuery",
         "getAllForProject",
         "getById",
         "isNameAvailable",

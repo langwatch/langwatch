@@ -2,6 +2,16 @@ import { checkEvaluatorLabel, evaluatorSchema } from "@langwatch/evaluator-contr
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import {
+  monitorDailyCapUsdSchema,
+  monitorEndRuleSchema,
+  monitorLevelInputSchema,
+  monitorMatchPlanSchema,
+  monitorQueryStatementSchema,
+  monitorScheduleSchema,
+  monitorQueryWriteSchema,
+} from "./monitor-query.ts";
+
 export const monitorExecutionModeSchema = z.enum(["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"]);
 export type MonitorExecutionMode = z.infer<typeof monitorExecutionModeSchema>;
 
@@ -107,6 +117,13 @@ const monitorSchemaDefinition = z
     updatedById: z.string().nullish(),
     createdBy: monitorPersonSchema.nullish(),
     updatedBy: monitorPersonSchema.nullish(),
+    /** The LangWatchQL statement the online evaluation runs on (ADR-235); null on older ones. */
+    query: monitorQueryStatementSchema.nullish(),
+    endRule: monitorEndRuleSchema.nullish(),
+    schedule: monitorScheduleSchema.nullish(),
+    dailyCapUsd: monitorDailyCapUsdSchema.nullish(),
+    /** Derived from the query on every write; never written by a caller. */
+    matchPlan: monitorMatchPlanSchema.nullish(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}
@@ -189,12 +206,13 @@ const monitorCreateInputSchemaDefinition = z
     enabled: z.boolean().optional(),
     executionMode: monitorExecutionModeSchema,
     evaluatorId: z.string().min(1).optional(),
-    level: z.enum(["trace", "thread"]).optional(),
+    level: monitorLevelInputSchema.optional(),
     threadIdleTimeout: z.number().int().positive().nullable().optional(),
     /** The evaluator's deploy label this monitor runs; absent or null runs the latest. */
     evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
     /** The user writing the change, recorded as creator or last updater. */
     actorId: z.string().min(1).nullable().optional(),
+    ...monitorQueryWriteSchema.shape,
   })
   .strict();
 export interface MonitorCreateInputSchema extends Named<
@@ -217,12 +235,13 @@ const monitorUpdateInputSchemaDefinition = z
     enabled: z.boolean().optional(),
     executionMode: monitorExecutionModeSchema,
     evaluatorId: z.string().min(1).nullable().optional(),
-    level: z.enum(["trace", "thread"]).optional(),
+    level: monitorLevelInputSchema.optional(),
     threadIdleTimeout: z.number().int().positive().nullable().optional(),
     /** The evaluator's deploy label this monitor runs; absent or null runs the latest. */
     evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
     /** The user writing the change, recorded as creator or last updater. */
     actorId: z.string().min(1).nullable().optional(),
+    ...monitorQueryWriteSchema.shape,
   })
   .strict();
 export interface MonitorUpdateInputSchema extends Named<
@@ -350,9 +369,10 @@ const monitorPatchInputSchemaDefinition = z
         mappings: z.unknown().optional(),
         sample: z.number().min(0).max(1).optional(),
         evaluatorId: z.string().min(1).nullable().optional(),
-        level: z.enum(["trace", "thread"]).optional(),
+        level: monitorLevelInputSchema.optional(),
         threadIdleTimeout: z.number().int().positive().nullable().optional(),
         evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
+        ...monitorQueryWriteSchema.shape,
       })
       .strict(),
     /** The user writing the change, recorded as creator or last updater. */

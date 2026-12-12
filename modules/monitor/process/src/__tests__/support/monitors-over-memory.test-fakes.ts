@@ -2,6 +2,7 @@
  * The real monitor module over its memory repository, reading its evaluators through the
  * `EvaluatorApi` a peer's suite hands it. Every other peer permits or throws by name.
  */
+import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -37,6 +38,7 @@ export function monitorsOverMemory({
       projects: createApiFixture<ProjectApi>(),
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: createApiFixture<NotificationService>(),
+      analytics: createApiFixture<AnalyticsApi>(),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorSetup["secrets"]>(),

@@ -1,5 +1,6 @@
 import { moduleApi } from "@langwatch/module";
 
+import type { MonitorDescribeQueryInput, MonitorQueryDescription } from "./monitor-query.ts";
 import type {
   EnabledGuardrailMonitor,
   Monitor,
@@ -33,6 +34,15 @@ export interface MonitorApi {
   list(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
   /** One monitor. Throws `MonitorNotFoundError` when the project has none. */
   getById(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
+  /**
+   * Every monitor as a reader of the project sees it: the query fields, with the level named
+   * `conversation`, only where the project has release_online_evaluations_foundations.
+   */
+  listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
+  /** {@link getById} as a reader sees it, the same way. */
+  getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
+  /** A draft query's match plan, or the issues that keep it from being saved (ADR-235). */
+  describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription>;
   /** One monitor, or `undefined` when the project has none. */
   findById(input: MonitorIdInput): Promise<MonitorWithEvaluator | undefined>;
   /** The project's monitor carrying this slug, or none. */

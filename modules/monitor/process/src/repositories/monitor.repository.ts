@@ -6,6 +6,7 @@ import type {
   MonitorExecutionMode,
   MonitorExperimentUpsertInput,
   MonitorMappingState,
+  MonitorMatchPlan,
   MonitorSummary,
   MonitorToggleInput,
   MonitorUpdateInput,
@@ -38,11 +39,20 @@ export interface MonitorRepository {
     reason: string;
   }): Promise<boolean>;
   create(
-    input: MonitorCreateInput & { id: string; slug: string; mappings: MonitorMappingState },
+    input: MonitorCreateInput & {
+      id: string;
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
   update(
-    input: MonitorUpdateInput & { slug: string; mappings: MonitorMappingState },
+    input: MonitorUpdateInput & {
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;
   deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void>;

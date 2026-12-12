@@ -1,0 +1,370 @@
+/**
+ * @vitest-environment node
+ * The online evaluation query on the monitor application: validation through the analytics
+ * description, the stored match plan, the legacy level, and the flag that hides it all.
+ */
+import type {
+  AnalyticsApi,
+  LangWatchQLCondition,
+  LangWatchQLStatementDescription,
+} from "@langwatch/analytics-contract";
+import type { MonitorCreateInput, MonitorQueryIssue } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
+import {
+  createMonitorTestApp,
+  createMonitorTestRepositories,
+  FakeMonitorEvaluators,
+  FakeRecoverySwitch,
+} from "./monitor.fixture.ts";
+
+const CHANNEL_IS_WEB: LangWatchQLCondition = {
+  text: "Attributes['metadata.channel'] = 'web'",
+  expression: {
+    kind: "call",
+    name: "equals",
+    arguments: [
+      {
+        kind: "call",
+        name: "arrayElement",
+        arguments: [
+          { kind: "column", name: "Attributes" },
+          { kind: "literal", value: "metadata.channel" },
+        ],
+      },
+      { kind: "literal", value: "web" },
+    ],
+  },
+};
+const USES_LUNA: LangWatchQLCondition = {
+  text: "has(Models, 'gpt-6-luna')",
+  expression: {
+    kind: "call",
+    name: "has",
+    arguments: [
+      { kind: "column", name: "Models" },
+      { kind: "literal", value: "gpt-6-luna" },
+    ],
+  },
+};
+
+const ON_WEB = "SELECT TraceId FROM traces WHERE Attributes['metadata.channel'] = 'web'";
+const ON_WEB_WITH_LUNA = `${ON_WEB} AND has(Models, 'gpt-6-luna')`;
+const IN_WINDOW =
+  "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
+
+function described(
+  overrides: Partial<Extract<LangWatchQLStatementDescription, { valid: true }>> = {},
+): LangWatchQLStatementDescription {
+  return {
+    valid: true,
+    view: "traces",
+    conditions: [CHANNEL_IS_WEB],
+    selections: [{ text: "TraceId", alias: null, appFunction: null }],
+    parameters: [],
+    hasLimit: false,
+    ...overrides,
+  };
+}
+
+/** What analytics answers for each statement these tests write. */
+const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
+  [ON_WEB]: described(),
+  [ON_WEB_WITH_LUNA]: described({ conditions: [CHANNEL_IS_WEB, USES_LUNA] }),
+  [`${ON_WEB} LIMIT 10`]: described({ hasLimit: true }),
+  [IN_WINDOW]: described({
+    conditions: [],
+    parameters: [{ name: "dashboard_context_period_start", type: "DateTime64(3)" }],
+  }),
+  "SELECT TraceId FROM spans": described({ view: "spans", conditions: [] }),
+  "SELECT TraceId FROM traces WHERE Colour = 'red'": {
+    valid: false,
+    issues: [{ code: "UNKNOWN_COLUMN", message: "traces has no column Colour." }],
+  },
+  "SELECT TraceId FROM traces WHERE has(Models, 'gpt-6-luna')": described({
+    conditions: [USES_LUNA],
+  }),
+};
+
+const created: MonitorCreateInput = {
+  projectId: "project-1",
+  name: "Web answers",
+  checkType: "langevals/llm_boolean",
+  preconditions: [],
+  parameters: {},
+  mappings: {},
+  sample: 1,
+  executionMode: "ON_MESSAGE",
+  evaluatorId: "evaluator-1",
+};
+
+const SCHEDULE = { cron: "0 9 * * 1", timezone: "Europe/Amsterdam", windowDays: 7 };
+
+function harness(options: { flag?: boolean } = {}) {
+  const repository = MemoryMonitorRepository.create({ seed: [] });
+  const recoverySwitch = new FakeRecoverySwitch();
+  recoverySwitch.onlineEvaluationsFoundations = options.flag ?? true;
+  const app = createMonitorTestApp({
+    repositories: createMonitorTestRepositories(repository),
+    evaluators: new FakeMonitorEvaluators(["evaluator-1"]),
+    recoverySwitch,
+    analytics: createApiFixture<AnalyticsApi>({
+      describeLangWatchQLStatement: async ({ sql }) => {
+        const description = DESCRIPTIONS[sql];
+        if (!description) throw new Error(`No description for ${sql}`);
+        return description;
+      },
+    }),
+  });
+
+  return { app, repository, recoverySwitch };
+}
+
+async function refusalOf(write: Promise<unknown>): Promise<{ code: string; issues: string[] }> {
+  const error: unknown = await write.then(
+    () => undefined,
+    (thrown: unknown) => thrown,
+  );
+  const refused = error as { code: string; meta: { issues: MonitorQueryIssue[] } };
+  return { code: refused.code, issues: refused.meta.issues.map((issue) => issue.code) };
+}
+
+describe("the online evaluation query on a monitor", () => {
+  describe("when a trace-level monitor is saved with conditions in the vocabulary", () => {
+    /** @scenario "The query is stored with the match plan derived from it" */
+    it("stores the query and a streaming plan", async () => {
+      const { app, repository } = harness();
+
+      const monitor = await app.create({ ...created, query: ON_WEB_WITH_LUNA });
+
+      const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
+      expect(stored?.query).toBe(ON_WEB_WITH_LUNA);
+      expect(stored?.matchPlan).toMatchObject({
+        mode: "streaming",
+        conditions: [
+          { kind: "attribute", runsOn: "arriving_trace" },
+          { kind: "model", runsOn: "arriving_trace" },
+        ],
+      });
+    });
+  });
+
+  describe("when the statement names a column traces does not have", () => {
+    /** @scenario "A column the traces view does not have is refused" */
+    it("refuses with the description's issue", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(
+          app.create({ ...created, query: "SELECT TraceId FROM traces WHERE Colour = 'red'" }),
+        ),
+      ).resolves.toEqual({ code: "validation_error", issues: ["UNKNOWN_COLUMN"] });
+    });
+  });
+
+  describe("when the statement reads another view", () => {
+    /** @scenario "A query reading another view is refused" */
+    it("refuses with query_view_unsupported", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...created, query: "SELECT TraceId FROM spans" })),
+      ).resolves.toMatchObject({ issues: ["query_view_unsupported"] });
+    });
+  });
+
+  describe("when a trace-level statement has a LIMIT or a period parameter", () => {
+    /** @scenario "A query with its own LIMIT or an unbound parameter is refused" */
+    it("refuses each", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...created, query: `${ON_WEB} LIMIT 10` })),
+      ).resolves.toMatchObject({ issues: ["query_has_limit"] });
+      await expect(refusalOf(app.create({ ...created, query: IN_WINDOW }))).resolves.toMatchObject({
+        issues: ["query_parameter_unbound"],
+      });
+    });
+  });
+
+  describe("when the level is written as thread or conversation", () => {
+    /** @scenario "The legacy level thread is read as conversation and still stored as thread" */
+    it("stores thread and shows conversation", async () => {
+      const { app, repository } = harness();
+
+      const monitor = await app.create({ ...created, level: "thread" });
+
+      expect(monitor.level).toBe("conversation");
+      const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
+      expect(stored?.level).toBe("thread");
+      await expect(app.listForReaders({ projectId: "project-1" })).resolves.toMatchObject([
+        { level: "conversation", query: null },
+      ]);
+    });
+
+    /** @scenario "Level conversation is stored as thread" */
+    it("stores conversation as thread", async () => {
+      const { app, repository } = harness();
+
+      const monitor = await app.create({ ...created, level: "conversation" });
+
+      const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
+      expect(stored?.level).toBe("thread");
+    });
+  });
+
+  describe("when the settings do not fit the level", () => {
+    /** @scenario "A schedule on a trace-level monitor is refused" */
+    it("refuses a schedule on a trace-level monitor", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...created, query: ON_WEB, schedule: SCHEDULE })),
+      ).resolves.toMatchObject({ issues: ["schedule_needs_batch_level"] });
+    });
+
+    /** @scenario "A batch monitor needs a schedule and a query" */
+    it("refuses a batch monitor without a schedule or a query", async () => {
+      const { app } = harness();
+
+      await expect(refusalOf(app.create({ ...created, level: "batch" }))).resolves.toMatchObject({
+        issues: ["batch_level_needs_schedule", "batch_level_needs_query"],
+      });
+    });
+
+    /** @scenario "An end rule belongs to a conversation-level monitor and must end it" */
+    it("refuses an end rule off conversation level, or one that never ends", async () => {
+      const { app } = harness();
+      const ends = { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: null };
+      const never = { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: null };
+
+      await expect(refusalOf(app.create({ ...created, endRule: ends }))).resolves.toMatchObject({
+        issues: ["end_rule_needs_conversation_level"],
+      });
+      await expect(
+        refusalOf(app.create({ ...created, level: "conversation", endRule: never })),
+      ).resolves.toMatchObject({ issues: ["end_rule_never_ends"] });
+    });
+  });
+
+  describe("when a batch monitor is saved with its schedule and window", () => {
+    /** @scenario "A batch evaluation runs over its scheduled window" */
+    it("stores a scheduled plan", async () => {
+      const { app } = harness();
+
+      const monitor = await app.create({
+        ...created,
+        level: "batch",
+        query: IN_WINDOW,
+        schedule: SCHEDULE,
+        dailyCapUsd: 2,
+      });
+
+      expect(monitor).toMatchObject({
+        level: "batch",
+        schedule: SCHEDULE,
+        dailyCapUsd: 2,
+        matchPlan: { mode: "scheduled" },
+      });
+    });
+  });
+
+  describe("when a conversation-level end rule names quiet minutes", () => {
+    /** @scenario "An end rule's quiet minutes set the conversation idle timeout" */
+    it("mirrors them into the thread idle timeout", async () => {
+      const { app } = harness();
+
+      const monitor = await app.create({
+        ...created,
+        level: "conversation",
+        endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+
+      expect(monitor.threadIdleTimeout).toBe(1800);
+    });
+
+    /** @scenario "A conversation end rule reads its condition as one more condition" */
+    it("plans the end condition on the arriving trace", async () => {
+      const { app } = harness();
+
+      const monitor = await app.create({
+        ...created,
+        level: "conversation",
+        query: ON_WEB,
+        endRule: {
+          onEndedAttribute: true,
+          alsoEndsWhen: "has(Models, 'gpt-6-luna')",
+          quietMinutes: null,
+        },
+      });
+
+      expect(monitor.matchPlan).toMatchObject({
+        mode: "conversation_end",
+        end: { conditions: [{ kind: "model", runsOn: "arriving_trace" }] },
+      });
+    });
+  });
+
+  describe("when an update leaves the query fields out", () => {
+    /** @scenario "A write that leaves the query out keeps it" */
+    it("keeps the query and its plan", async () => {
+      const { app, repository } = harness();
+      const monitor = await app.create({ ...created, query: ON_WEB });
+
+      await app.update({ ...created, id: monitor.id, name: "Renamed", mappings: {} });
+
+      const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
+      expect(stored).toMatchObject({
+        name: "Renamed",
+        query: ON_WEB,
+        matchPlan: { mode: "streaming" },
+      });
+    });
+  });
+
+  describe("when the editor describes a draft", () => {
+    /** @scenario "A draft query is described without saving it" */
+    it("answers the plan, or the issues a save would refuse with", async () => {
+      const { app, repository } = harness();
+
+      await expect(
+        app.describeQuery({ projectId: "project-1", level: "trace", query: ON_WEB }),
+      ).resolves.toMatchObject({ valid: true, matchPlan: { mode: "streaming" } });
+      await expect(
+        app.describeQuery({ projectId: "project-1", level: "trace", query: `${ON_WEB} LIMIT 10` }),
+      ).resolves.toMatchObject({ valid: false, issues: [{ code: "query_has_limit" }] });
+      await expect(repository.findAll({ projectId: "project-1" })).resolves.toHaveLength(0);
+    });
+  });
+
+  describe("when the project does not have release_online_evaluations_foundations", () => {
+    /** @scenario "Without the flag the query fields are neither read nor written" */
+    it("hides stored fields and refuses writes that send them", async () => {
+      const { app, recoverySwitch } = harness();
+      const monitor = await app.create({ ...created, level: "thread", query: ON_WEB });
+      recoverySwitch.onlineEvaluationsFoundations = false;
+
+      const [read] = await app.listForReaders({ projectId: "project-1" });
+      expect(read?.level).toBe("thread");
+      expect(read).not.toHaveProperty("query");
+      expect(read).not.toHaveProperty("matchPlan");
+      await expect(
+        app.getForReaders({ id: monitor.id, projectId: "project-1" }),
+      ).resolves.not.toHaveProperty("query");
+      await expect(refusalOf(app.create({ ...created, query: ON_WEB }))).resolves.toEqual({
+        code: "validation_error",
+        issues: ["query_fields_unavailable"],
+      });
+    });
+
+    it("still saves a monitor that sends none of them", async () => {
+      const { app } = harness({ flag: false });
+
+      await expect(app.create({ ...created, level: "thread" })).resolves.toMatchObject({
+        level: "thread",
+      });
+    });
+  });
+});

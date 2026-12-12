@@ -1,0 +1,52 @@
+Feature: Describe a stored LangWatchQL statement
+
+  AnalyticsApi.describeLangWatchQLStatement judges a statement the way the project's own jobs run
+  it, with the project's protections, and describes it: the one view it reads, its WHERE split on
+  the top-level ANDs into conditions with their source text and structure, and its projection
+  with the app function each alias calls. It only parses; nothing runs on ClickHouse. A refusal is
+  an answer with issues, never a thrown error. See dev/docs/adr/235-online-evaluation-query.md.
+
+  @unit
+  Scenario: A statement over traces is described condition by condition
+    Given the statement "SELECT llm_readable_trace(TraceId) AS conversation FROM traces WHERE Attributes['metadata.channel'] = 'web' AND TraceId IN (SELECT TraceId FROM spans WHERE SpanName = 'issue_refund')"
+    When it is described
+    Then it reads the view "traces"
+    And it has two conditions, the metadata comparison and the spans subquery
+    And the spans subquery names the view "spans" and its own condition on SpanName
+    And the alias "conversation" calls the app function "llm_readable_trace"
+
+  @unit
+  Scenario: Period parameters are listed and bind without a window
+    Given a statement whose WHERE reads OccurredAt from the dashboard period parameters
+    When it is described
+    Then it is valid and lists both parameters
+
+  @unit
+  Scenario: SQL that does not parse is refused with the parser's issue
+    Given the statement "SELECT FROM WHERE"
+    When it is described
+    Then it is not valid and the issue code is "PARSE_FAILED"
+
+  @unit
+  Scenario: A column the view does not have is refused by name
+    Given the statement "SELECT TraceId FROM traces WHERE NoSuchColumn = 'x'"
+    When it is described
+    Then it is not valid and the issue code is "UNKNOWN_COLUMN"
+
+  @unit
+  Scenario: A column a subquery's view does not have is refused too
+    Given a spans subquery that names a column spans does not have
+    When it is described
+    Then it is not valid and the issue code is "UNKNOWN_COLUMN"
+
+  @unit
+  Scenario: A statement reading more than one view is refused
+    Given a statement that joins traces with spans
+    When it is described
+    Then it is not valid and the issue code is "NOT_ONE_VIEW"
+
+  @unit
+  Scenario: A table that is not a LangWatchQL view is refused by the policy
+    Given a statement that reads system.tables
+    When it is described
+    Then it is not valid and the issue carries the policy's code

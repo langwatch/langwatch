@@ -1,0 +1,211 @@
+/**
+ * The query on an online evaluation: one LangWatchQL statement, the level it runs at, when a
+ * conversation ends, when a batch runs, the daily spend cap and the match plan derived from them.
+ * Behind release_online_evaluations_foundations. ADR-235.
+ */
+import type { Named } from "@langwatch/module";
+import { z } from "zod";
+
+/** The levels an online evaluation runs at; `conversation` was stored and sent as `thread`. */
+export const MONITOR_QUERY_LEVELS = ["trace", "conversation", "batch"] as const;
+export const monitorQueryLevelSchema = z.enum(MONITOR_QUERY_LEVELS);
+export type MonitorQueryLevel = z.infer<typeof monitorQueryLevelSchema>;
+
+/** What a writer may send: the query levels, plus the legacy `thread` read as `conversation`. */
+export const monitorLevelInputSchema = z.enum(["trace", "thread", "conversation", "batch"]);
+export type MonitorLevelInput = z.infer<typeof monitorLevelInputSchema>;
+
+/** The statement as stored: no LIMIT and no time bounds, which the runtime adds per run. */
+export const monitorQueryStatementSchema = z.string().trim().min(1).max(20_000);
+
+/**
+ * When a conversation ends: the reserved span attribute `langwatch.conversation.ended`, a
+ * condition on an arriving trace, or minutes with no new trace. At least one is required.
+ */
+const monitorEndRuleSchemaDefinition = z
+  .object({
+    onEndedAttribute: z.boolean(),
+    /** One LangWatchQL condition over `traces`, such as `Attributes['metadata.status'] = 'x'`. */
+    alsoEndsWhen: z.string().trim().min(1).max(4_000).nullable(),
+    quietMinutes: z.number().int().min(1).max(10_080).nullable(),
+  })
+  .strict();
+export interface MonitorEndRuleSchema extends Named<typeof monitorEndRuleSchemaDefinition> {}
+export const monitorEndRuleSchema: MonitorEndRuleSchema = monitorEndRuleSchemaDefinition;
+export type MonitorEndRule = z.infer<typeof monitorEndRuleSchema>;
+
+const CRON_FIELD = String.raw`[0-9*,/\-A-Za-z?LW#]+`;
+const FIVE_FIELD_CRON = new RegExp(`^${CRON_FIELD}( ${CRON_FIELD}){4}$`);
+
+function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** When a batch runs: a five-field cron in a time zone, over the last `windowDays` days. */
+const monitorScheduleSchemaDefinition = z
+  .object({
+    cron: z.string().trim().regex(FIVE_FIELD_CRON, "Write a five-field cron, such as 0 9 * * 1."),
+    timezone: z.string().refine(isTimeZone, "Name an IANA time zone, such as Europe/Amsterdam."),
+    windowDays: z.number().int().min(1).max(90),
+  })
+  .strict();
+export interface MonitorScheduleSchema extends Named<typeof monitorScheduleSchemaDefinition> {}
+export const monitorScheduleSchema: MonitorScheduleSchema = monitorScheduleSchemaDefinition;
+export type MonitorSchedule = z.infer<typeof monitorScheduleSchema>;
+
+/** The most an online evaluation may spend in a UTC day; null spends without a cap. */
+export const monitorDailyCapUsdSchema = z
+  .number()
+  .positive("A daily cap is above zero; send null for no cap.")
+  .max(100_000);
+
+/** What a condition needs read to be decided. */
+export const MONITOR_MATCH_READS = [
+  "trace",
+  "trace_content",
+  "spans",
+  "span_content",
+  "evaluations",
+] as const;
+export const monitorMatchReadSchema = z.enum(MONITOR_MATCH_READS);
+export type MonitorMatchRead = z.infer<typeof monitorMatchReadSchema>;
+
+/** The filter vocabulary: each condition a plain-words editor writes; `custom` for the rest. */
+export const MONITOR_CONDITION_KINDS = [
+  "attribute",
+  "trace_field",
+  "model",
+  "text_contains",
+  "span",
+  "evaluation",
+  "period",
+  "custom",
+] as const;
+export const monitorConditionKindSchema = z.enum(MONITOR_CONDITION_KINDS);
+export type MonitorConditionKind = z.infer<typeof monitorConditionKindSchema>;
+
+/**
+ * Where a condition is decided: on the arriving trace (its own spans and results, bounded by
+ * tenant and trace id), in a one-minute batch of settled trace ids, over the ended
+ * conversation, or over a scheduled window.
+ */
+export const monitorConditionRunsOnSchema = z.enum([
+  "arriving_trace",
+  "trace_microbatch",
+  "conversation",
+  "window",
+]);
+export type MonitorConditionRunsOn = z.infer<typeof monitorConditionRunsOnSchema>;
+
+const monitorMatchConditionSchemaDefinition = z
+  .object({
+    text: z.string(),
+    kind: monitorConditionKindSchema,
+    reads: z.array(monitorMatchReadSchema),
+    runsOn: monitorConditionRunsOnSchema,
+    /** The monitor whose result an `evaluation` condition reads. */
+    dependsOn: z.string().nullable(),
+  })
+  .strict();
+export interface MonitorMatchConditionSchema extends Named<
+  typeof monitorMatchConditionSchemaDefinition
+> {}
+export const monitorMatchConditionSchema: MonitorMatchConditionSchema =
+  monitorMatchConditionSchemaDefinition;
+export type MonitorMatchCondition = z.infer<typeof monitorMatchConditionSchema>;
+
+/** Derived on every write from the query, the level and the end rule; never written by a caller. */
+const monitorMatchPlanSchemaDefinition = z
+  .object({
+    version: z.literal(1),
+    mode: z.enum(["streaming", "microbatch", "conversation_end", "scheduled"]),
+    conditions: z.array(monitorMatchConditionSchema),
+    end: z
+      .object({
+        onEndedAttribute: z.boolean(),
+        quietMinutes: z.number().int().nullable(),
+        conditions: z.array(monitorMatchConditionSchema),
+      })
+      .strict()
+      .nullable(),
+    reads: z.array(monitorMatchReadSchema),
+    dependsOn: z.array(z.string()),
+    variables: z.array(
+      z.object({ name: z.string(), appFunction: z.string().nullable(), text: z.string() }).strict(),
+    ),
+  })
+  .strict();
+export interface MonitorMatchPlanSchema extends Named<typeof monitorMatchPlanSchemaDefinition> {}
+export const monitorMatchPlanSchema: MonitorMatchPlanSchema = monitorMatchPlanSchemaDefinition;
+export type MonitorMatchPlan = z.infer<typeof monitorMatchPlanSchema>;
+
+/** The query fields a writer sends; every one left out keeps what the monitor has. */
+const monitorQueryWriteSchemaDefinition = z
+  .object({
+    query: monitorQueryStatementSchema.nullable().optional(),
+    endRule: monitorEndRuleSchema.nullable().optional(),
+    schedule: monitorScheduleSchema.nullable().optional(),
+    dailyCapUsd: monitorDailyCapUsdSchema.nullable().optional(),
+  })
+  .strict();
+export interface MonitorQueryWriteSchema extends Named<typeof monitorQueryWriteSchemaDefinition> {}
+export const monitorQueryWriteSchema: MonitorQueryWriteSchema = monitorQueryWriteSchemaDefinition;
+export type MonitorQueryWrite = z.infer<typeof monitorQueryWriteSchema>;
+
+/** Asking what a draft query means, before it is saved. */
+const monitorDescribeQueryInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    level: monitorLevelInputSchema,
+    query: monitorQueryStatementSchema,
+    endRule: monitorEndRuleSchema.nullable().optional(),
+    schedule: monitorScheduleSchema.nullable().optional(),
+  })
+  .strict();
+export interface MonitorDescribeQueryInputSchema extends Named<
+  typeof monitorDescribeQueryInputSchemaDefinition
+> {}
+export const monitorDescribeQueryInputSchema: MonitorDescribeQueryInputSchema =
+  monitorDescribeQueryInputSchemaDefinition;
+export type MonitorDescribeQueryInput = z.infer<typeof monitorDescribeQueryInputSchema>;
+
+/** One reason a query cannot be saved, on the field that carries it. */
+const monitorQueryIssueSchemaDefinition = z
+  .object({
+    field: z.enum(["query", "level", "endRule", "schedule", "dailyCapUsd"]),
+    code: z.string(),
+    message: z.string(),
+    at: z.object({ line: z.number(), column: z.number() }).strict().optional(),
+  })
+  .strict();
+export interface MonitorQueryIssueSchema extends Named<typeof monitorQueryIssueSchemaDefinition> {}
+export const monitorQueryIssueSchema: MonitorQueryIssueSchema = monitorQueryIssueSchemaDefinition;
+export type MonitorQueryIssue = z.infer<typeof monitorQueryIssueSchema>;
+
+/** A draft's plan, or why it has none. */
+const monitorQueryDescriptionSchemaDefinition = z.discriminatedUnion("valid", [
+  z.object({ valid: z.literal(true), matchPlan: monitorMatchPlanSchema }).strict(),
+  z.object({ valid: z.literal(false), issues: z.array(monitorQueryIssueSchema).min(1) }).strict(),
+]);
+export interface MonitorQueryDescriptionSchema extends Named<
+  typeof monitorQueryDescriptionSchemaDefinition
+> {}
+export const monitorQueryDescriptionSchema: MonitorQueryDescriptionSchema =
+  monitorQueryDescriptionSchemaDefinition;
+export type MonitorQueryDescription = z.infer<typeof monitorQueryDescriptionSchema>;
+
+/** How a level is stored: `conversation` stays `thread`, which the previous release reads. */
+export function storedMonitorLevel(level: MonitorLevelInput): "trace" | "thread" | "batch" {
+  return level === "conversation" ? "thread" : level;
+}
+
+/** The level as the query fields name it; an unknown stored value reads as `trace`. */
+export function monitorQueryLevelOf(stored: string): MonitorQueryLevel {
+  if (stored === "thread" || stored === "conversation") return "conversation";
+  return stored === "batch" ? "batch" : "trace";
+}

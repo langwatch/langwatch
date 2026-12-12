@@ -2325,7 +2325,7 @@ model Monitor {
   parameters        Json // Keep for backward compatibility, new monitors may have empty
   mappings          Json?
   sample            Float                   @default(1.0)
-  level             String                  @default("trace") // "trace" or "thread" - evaluation level
+  level             String                  @default("trace") // "trace", "thread" (read as conversation) or "batch" - evaluation level
   threadIdleTimeout Int? // Seconds to wait after last message before evaluating thread. null = disabled (evaluate on every message)
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @default(now()) @updatedAt
@@ -2334,6 +2334,11 @@ model Monitor {
   evaluatorLabel    String? // The evaluator's deploy label this monitor runs; null runs the latest
   createdById       String? // The user who created the monitor; null before creators were recorded
   updatedById       String? // The user who changed it last
+  query             String? // The online evaluation's LangWatchQL statement, no LIMIT or time bounds (ADR-235)
+  endRule           Json? // When a conversation ends, at level "thread" (read as conversation)
+  schedule          Json? // When a batch runs, at level "batch"
+  dailyCapUsd       Float? // The most it spends in a UTC day; null spends without a cap
+  matchPlan         Json? // Derived from query, level and endRule on every write
 
   @@unique([projectId, slug])
   @@index([projectId])

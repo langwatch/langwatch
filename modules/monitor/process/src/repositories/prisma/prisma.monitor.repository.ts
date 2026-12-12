@@ -15,7 +15,11 @@ import {
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   MonitorNotFoundError,
+  type MonitorMatchPlan,
   type MonitorUsageCount,
+  monitorEndRuleSchema,
+  monitorMatchPlanSchema,
+  monitorScheduleSchema,
 } from "@langwatch/monitor-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
@@ -67,13 +71,54 @@ function mapMonitorWithEvaluator(row: unknown): MonitorWithEvaluator {
   return monitorWithEvaluatorSchema.parse(normalizeRow(row));
 }
 
+/** A stored JSON setting this release cannot read is read as unset, never as a failed read. */
+function readable<T>(schema: { safeParse(value: unknown): { success: boolean; data?: T } }) {
+  return (value: unknown): T | null => {
+    if (value === null || value === undefined) return null;
+    const parsed = schema.safeParse(value);
+    return parsed.success ? (parsed.data ?? null) : null;
+  };
+}
+const readEndRule = readable(monitorEndRuleSchema);
+const readSchedule = readable(monitorScheduleSchema);
+const readMatchPlan = readable(monitorMatchPlanSchema);
+
 /** Legacy `{}` mappings are read back as the canonical empty mapping. */
 function normalizeRow(row: unknown): unknown {
   if (row === null || typeof row !== "object" || !("mappings" in row)) {
     return row;
   }
   const mappings = row.mappings === null ? null : monitorMappingsInputSchema.parse(row.mappings);
-  return { ...row, mappings };
+  const stored = row as Record<string, unknown>;
+  return {
+    ...row,
+    mappings,
+    ...("endRule" in stored ? { endRule: readEndRule(stored.endRule) } : {}),
+    ...("schedule" in stored ? { schedule: readSchedule(stored.schedule) } : {}),
+    ...("matchPlan" in stored ? { matchPlan: readMatchPlan(stored.matchPlan) } : {}),
+  };
+}
+
+/** A JSON column written as SQL NULL when the setting is cleared. */
+function jsonOrNull(value: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  return value === null || value === undefined ? Prisma.DbNull : (value as Prisma.InputJsonValue);
+}
+
+/** The query columns a write names (ADR-235); a field left out keeps what the row has. */
+function queryColumns(input: {
+  query?: string | null;
+  endRule?: unknown;
+  schedule?: unknown;
+  dailyCapUsd?: number | null;
+  matchPlan?: MonitorMatchPlan | null;
+}) {
+  return {
+    ...(input.query === undefined ? {} : { query: input.query }),
+    ...(input.endRule === undefined ? {} : { endRule: jsonOrNull(input.endRule) }),
+    ...(input.schedule === undefined ? {} : { schedule: jsonOrNull(input.schedule) }),
+    ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
+    ...(input.matchPlan === undefined ? {} : { matchPlan: jsonOrNull(input.matchPlan) }),
+  };
 }
 
 export class PrismaMonitorRepository
@@ -115,7 +160,8 @@ export class PrismaMonitorRepository
 
   async findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]> {
     const rows = await this.prisma.monitor.findMany({
-      where: { projectId, enabled: true, executionMode: "ON_MESSAGE" },
+      // A batch runs on its schedule, never on an arriving trace.
+      where: { projectId, enabled: true, executionMode: "ON_MESSAGE", level: { not: "batch" } },
       select: summarySelect,
     });
 
@@ -218,7 +264,12 @@ export class PrismaMonitorRepository
   }
 
   async create(
-    input: MonitorCreateInput & { id: string; slug: string; mappings: MonitorMappingState },
+    input: MonitorCreateInput & {
+      id: string;
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor> {
     const row = await this.prisma.monitor.create({
       data: {
@@ -239,6 +290,7 @@ export class PrismaMonitorRepository
         evaluatorLabel: input.evaluatorLabel ?? null,
         createdById: input.actorId ?? null,
         updatedById: input.actorId ?? null,
+        ...queryColumns(input),
       },
     });
 
@@ -266,6 +318,7 @@ export class PrismaMonitorRepository
         evaluatorLabel: input.evaluatorLabel ?? null,
         createdById: input.createdById ?? null,
         updatedById: input.createdById ?? null,
+        ...queryColumns(input),
       },
     });
 
@@ -273,7 +326,11 @@ export class PrismaMonitorRepository
   }
 
   async update(
-    input: MonitorUpdateInput & { slug: string; mappings: MonitorMappingState },
+    input: MonitorUpdateInput & {
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor> {
     const row = await whenPresent(input.id, () =>
       this.prisma.monitor.update({
@@ -296,6 +353,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
+          ...queryColumns(input),
           slug: input.slug,
         },
       }),

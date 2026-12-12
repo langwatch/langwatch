@@ -22,12 +22,14 @@ import {
   monitorToggleInputSchema,
   monitorUpdateInputSchema,
   enabledGuardrailMonitorSchema,
+  storedMonitorLevel,
   type EnabledGuardrailMonitor,
   type Monitor,
   type MonitorCreateInput,
   type MonitorEnabledGuardrailInput,
   type MonitorExperimentUpsertInput,
   type MonitorIdInput,
+  type MonitorMatchPlan,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
   type MonitorReplicationInput,
@@ -208,7 +210,11 @@ export class MonitorService {
     return { success: true };
   }
 
-  async create(input: MonitorCreateInput): Promise<Monitor> {
+  /** `matchPlan` is derived from the query by the caller, never taken from a writer. */
+  async create({
+    matchPlan,
+    ...input
+  }: MonitorCreateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
     const parsed = monitorCreateInputSchema.parse(input);
 
     if (!parsed.evaluatorId) throw new MonitorEvaluatorRequiredError();
@@ -224,6 +230,8 @@ export class MonitorService {
 
     return this.options.repository.create({
       ...parsed,
+      ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
+      ...(matchPlan === undefined ? {} : { matchPlan }),
       id,
       name,
       slug: `${slugify(name)}-${id.slice(-5)}`,
@@ -231,7 +239,10 @@ export class MonitorService {
     });
   }
 
-  async update(input: MonitorUpdateInput): Promise<Monitor> {
+  async update({
+    matchPlan,
+    ...input
+  }: MonitorUpdateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
 
     if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
@@ -245,6 +256,8 @@ export class MonitorService {
 
     return this.options.repository.update({
       ...parsed,
+      ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
+      ...(matchPlan === undefined ? {} : { matchPlan }),
       slug: slugify(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
