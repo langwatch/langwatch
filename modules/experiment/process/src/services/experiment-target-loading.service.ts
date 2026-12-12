@@ -233,15 +233,17 @@ export class ExperimentTargetLoadingService {
       }
     }
 
-    if (ids.size > 0 && !services.evaluators) {
+    const loaded = new Map<string, Evaluator>();
+    if (ids.size === 0) return loaded;
+    const { evaluators: evaluatorApi } = services;
+    if (!evaluatorApi) {
       throw new Error(
         "ExecutionDataServices.evaluators is required when an execution references an evaluator",
       );
     }
 
-    const loaded = new Map<string, Evaluator>();
     for (const evaluatorId of ids) {
-      const dbEvaluator = await services.evaluators?.findById({ id: evaluatorId, projectId });
+      const dbEvaluator = await evaluatorApi.findById({ id: evaluatorId, projectId });
       // Same answer as a missing prompt, agent, or workflow: say what is gone
       // and stop, rather than silently running with fewer evaluators than
       // configured.
@@ -252,7 +254,11 @@ export class ExperimentTargetLoadingService {
         });
       }
 
-      loaded.set(evaluatorId, dbEvaluator);
+      // The latest version row holds the head's config; reading it numbers the verdicts.
+      loaded.set(
+        evaluatorId,
+        await evaluatorApi.atLabelOrLatest({ evaluator: dbEvaluator, label: null }),
+      );
     }
 
     return loaded;
