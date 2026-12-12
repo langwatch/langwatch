@@ -2134,6 +2134,12 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#getTree().getEvaluationEvents(input);
   }
 
+  getEvaluationMatchSpans(
+    input: traceContractModule.EvaluationTraceReadInput,
+  ): Promise<traceContractModule.TraceQuerySpanRow[]> {
+    return this.#getTree().getEvaluationMatchSpans(input);
+  }
+
   async listTraces(input: TraceListTracesInput): Promise<TracesForProjectResult> {
     const pageSize = await this.#boundedPageSize({
       projectId: input.query.projectId,
@@ -2879,12 +2885,13 @@ export class TraceModule implements TraceApi, CollectorApp {
     foldState: TraceSummaryData;
     evaluations: TraceQueryEvaluationRun[] | null;
     events: DerivedTraceEvent[] | null;
+    spans?: traceContractModule.TraceQuerySpanRow[] | null;
   }): boolean {
     return this.#queryEvaluation.traceMatchesQuery(input.query, {
       summary: input.foldState,
       evaluations: input.evaluations,
       events: input.events,
-      spans: null,
+      spans: input.spans ?? null,
     });
   }
 

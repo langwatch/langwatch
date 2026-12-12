@@ -26193,15 +26193,57 @@ func (e GetApiMonitors200JSONResponseBodyMatchPlan0Reads) Valid() bool {
 	}
 }
 
-// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0Version.
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource.
 const (
-	GetApiMonitors200JSONResponseBodyMatchPlan0VersionN1 GetApiMonitors200JSONResponseBodyMatchPlan0Version = 1
+	GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceConversationId GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
+	GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest    GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
+	GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceId        GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
+	GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceInput     GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
+	GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput    GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
 )
 
-// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0Version enum.
-func (e GetApiMonitors200JSONResponseBodyMatchPlan0Version) Valid() bool {
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource) Valid() bool {
 	switch e {
-	case GetApiMonitors200JSONResponseBodyMatchPlan0VersionN1:
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceConversationId:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceId:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceInput:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0Version0.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0Version0N1 GetApiMonitors200JSONResponseBodyMatchPlan0Version0 = 1
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0Version0 enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0Version0) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0Version0N1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0Version1.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0Version1N2 GetApiMonitors200JSONResponseBodyMatchPlan0Version1 = 2
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0Version1 enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0Version1) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0Version1N2:
 		return true
 	default:
 		return false
@@ -26499,15 +26541,57 @@ func (e PostApiMonitors201JSONResponseBodyMatchPlan0Reads) Valid() bool {
 	}
 }
 
-// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0Version.
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource.
 const (
-	PostApiMonitors201JSONResponseBodyMatchPlan0VersionN1 PostApiMonitors201JSONResponseBodyMatchPlan0Version = 1
+	PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceConversationId PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
+	PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceDigest    PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
+	PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceId        PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
+	PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceInput     PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
+	PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceOutput    PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
 )
 
-// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0Version enum.
-func (e PostApiMonitors201JSONResponseBodyMatchPlan0Version) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource) Valid() bool {
 	switch e {
-	case PostApiMonitors201JSONResponseBodyMatchPlan0VersionN1:
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceConversationId:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceDigest:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceId:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceInput:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0Version0.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0Version0N1 PostApiMonitors201JSONResponseBodyMatchPlan0Version0 = 1
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0Version0 enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0Version0) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0Version0N1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0Version1.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0Version1N2 PostApiMonitors201JSONResponseBodyMatchPlan0Version1 = 2
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0Version1 enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0Version1) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0Version1N2:
 		return true
 	default:
 		return false
@@ -26760,15 +26844,57 @@ func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads) Valid() bool {
 	}
 }
 
-// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0Version.
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource.
 const (
-	GetApiMonitorsById200JSONResponseBodyMatchPlan0VersionN1 GetApiMonitorsById200JSONResponseBodyMatchPlan0Version = 1
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest    GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId        GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput     GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput    GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
 )
 
-// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0Version enum.
-func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0Version) Valid() bool {
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource) Valid() bool {
 	switch e {
-	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VersionN1:
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0N1 GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0 = 1
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0 enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0N1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1N2 GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1 = 2
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1 enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1N2:
 		return true
 	default:
 		return false
@@ -27066,15 +27192,57 @@ func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads) Valid() bool {
 	}
 }
 
-// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version.
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource.
 const (
-	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VersionN1 PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version = 1
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId        PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput     PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
 )
 
-// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version enum.
-func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version) Valid() bool {
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource) Valid() bool {
 	switch e {
-	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VersionN1:
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0N1 PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0 = 1
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0 enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0N1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1N2 PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1 = 2
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1 enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1N2:
 		return true
 	default:
 		return false
@@ -60358,6 +60526,7 @@ type GetApiMonitors200JSONResponseBodyExecutionMode string
 type GetApiMonitors200JSONResponseBodyMatchPlan0 struct {
 	Conditions []struct {
 		DependsOn *string                                                      `json:"dependsOn"`
+		Filter    *string                                                      `json:"filter,omitempty"`
 		Kind      GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind    `json:"kind"`
 		Reads     []GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads `json:"reads"`
 		RunsOn    GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn  `json:"runsOn"`
@@ -60367,6 +60536,7 @@ type GetApiMonitors200JSONResponseBodyMatchPlan0 struct {
 	End       *struct {
 		Conditions []struct {
 			DependsOn *string                                                         `json:"dependsOn"`
+			Filter    *string                                                         `json:"filter,omitempty"`
 			Kind      GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind    `json:"kind"`
 			Reads     []GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads `json:"reads"`
 			RunsOn    GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn  `json:"runsOn"`
@@ -60378,11 +60548,12 @@ type GetApiMonitors200JSONResponseBodyMatchPlan0 struct {
 	Mode      GetApiMonitors200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []GetApiMonitors200JSONResponseBodyMatchPlan0Reads `json:"reads"`
 	Variables []struct {
-		AppFunction *string `json:"appFunction"`
-		Name        string  `json:"name"`
-		Text        string  `json:"text"`
+		AppFunction *string                                                     `json:"appFunction"`
+		Name        string                                                      `json:"name"`
+		Source      *GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text        string                                                      `json:"text"`
 	} `json:"variables"`
-	Version GetApiMonitors200JSONResponseBodyMatchPlan0Version `json:"version"`
+	Version GetApiMonitors200JSONResponseBody_MatchPlan_0_Version `json:"version"`
 }
 
 // GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind defines parameters for GetApiMonitors.
@@ -60409,8 +60580,19 @@ type GetApiMonitors200JSONResponseBodyMatchPlan0Mode string
 // GetApiMonitors200JSONResponseBodyMatchPlan0Reads defines parameters for GetApiMonitors.
 type GetApiMonitors200JSONResponseBodyMatchPlan0Reads string
 
-// GetApiMonitors200JSONResponseBodyMatchPlan0Version defines parameters for GetApiMonitors.
-type GetApiMonitors200JSONResponseBodyMatchPlan0Version float32
+// GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource string
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0Version0 defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0Version0 float32
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0Version1 defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0Version1 float32
+
+// GetApiMonitors200JSONResponseBody_MatchPlan_0_Version defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBody_MatchPlan_0_Version struct {
+	union json.RawMessage
+}
 
 // GetApiMonitors200JSONResponseBody_MatchPlan defines parameters for GetApiMonitors.
 type GetApiMonitors200JSONResponseBody_MatchPlan struct {
@@ -60520,6 +60702,7 @@ type PostApiMonitors201JSONResponseBodyExecutionMode string
 type PostApiMonitors201JSONResponseBodyMatchPlan0 struct {
 	Conditions []struct {
 		DependsOn *string                                                       `json:"dependsOn"`
+		Filter    *string                                                       `json:"filter,omitempty"`
 		Kind      PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind    `json:"kind"`
 		Reads     []PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads `json:"reads"`
 		RunsOn    PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn  `json:"runsOn"`
@@ -60529,6 +60712,7 @@ type PostApiMonitors201JSONResponseBodyMatchPlan0 struct {
 	End       *struct {
 		Conditions []struct {
 			DependsOn *string                                                          `json:"dependsOn"`
+			Filter    *string                                                          `json:"filter,omitempty"`
 			Kind      PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind    `json:"kind"`
 			Reads     []PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads `json:"reads"`
 			RunsOn    PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn  `json:"runsOn"`
@@ -60540,11 +60724,12 @@ type PostApiMonitors201JSONResponseBodyMatchPlan0 struct {
 	Mode      PostApiMonitors201JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []PostApiMonitors201JSONResponseBodyMatchPlan0Reads `json:"reads"`
 	Variables []struct {
-		AppFunction *string `json:"appFunction"`
-		Name        string  `json:"name"`
-		Text        string  `json:"text"`
+		AppFunction *string                                                      `json:"appFunction"`
+		Name        string                                                       `json:"name"`
+		Source      *PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text        string                                                       `json:"text"`
 	} `json:"variables"`
-	Version PostApiMonitors201JSONResponseBodyMatchPlan0Version `json:"version"`
+	Version PostApiMonitors201JSONResponseBody_MatchPlan_0_Version `json:"version"`
 }
 
 // PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind defines parameters for PostApiMonitors.
@@ -60571,8 +60756,19 @@ type PostApiMonitors201JSONResponseBodyMatchPlan0Mode string
 // PostApiMonitors201JSONResponseBodyMatchPlan0Reads defines parameters for PostApiMonitors.
 type PostApiMonitors201JSONResponseBodyMatchPlan0Reads string
 
-// PostApiMonitors201JSONResponseBodyMatchPlan0Version defines parameters for PostApiMonitors.
-type PostApiMonitors201JSONResponseBodyMatchPlan0Version float32
+// PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0Version0 defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0Version0 float32
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0Version1 defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0Version1 float32
+
+// PostApiMonitors201JSONResponseBody_MatchPlan_0_Version defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBody_MatchPlan_0_Version struct {
+	union json.RawMessage
+}
 
 // PostApiMonitors201JSONResponseBody_MatchPlan defines parameters for PostApiMonitors.
 type PostApiMonitors201JSONResponseBody_MatchPlan struct {
@@ -60594,6 +60790,7 @@ type GetApiMonitorsById200JSONResponseBodyExecutionMode string
 type GetApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
 	Conditions []struct {
 		DependsOn *string                                                          `json:"dependsOn"`
+		Filter    *string                                                          `json:"filter,omitempty"`
 		Kind      GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind    `json:"kind"`
 		Reads     []GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads `json:"reads"`
 		RunsOn    GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn  `json:"runsOn"`
@@ -60603,6 +60800,7 @@ type GetApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
 	End       *struct {
 		Conditions []struct {
 			DependsOn *string                                                             `json:"dependsOn"`
+			Filter    *string                                                             `json:"filter,omitempty"`
 			Kind      GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind    `json:"kind"`
 			Reads     []GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads `json:"reads"`
 			RunsOn    GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn  `json:"runsOn"`
@@ -60614,11 +60812,12 @@ type GetApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
 	Mode      GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads `json:"reads"`
 	Variables []struct {
-		AppFunction *string `json:"appFunction"`
-		Name        string  `json:"name"`
-		Text        string  `json:"text"`
+		AppFunction *string                                                         `json:"appFunction"`
+		Name        string                                                          `json:"name"`
+		Source      *GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text        string                                                          `json:"text"`
 	} `json:"variables"`
-	Version GetApiMonitorsById200JSONResponseBodyMatchPlan0Version `json:"version"`
+	Version GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version `json:"version"`
 }
 
 // GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind defines parameters for GetApiMonitorsById.
@@ -60645,8 +60844,19 @@ type GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode string
 // GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads defines parameters for GetApiMonitorsById.
 type GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads string
 
-// GetApiMonitorsById200JSONResponseBodyMatchPlan0Version defines parameters for GetApiMonitorsById.
-type GetApiMonitorsById200JSONResponseBodyMatchPlan0Version float32
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource string
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0 defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0 float32
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1 defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1 float32
+
+// GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version struct {
+	union json.RawMessage
+}
 
 // GetApiMonitorsById200JSONResponseBody_MatchPlan defines parameters for GetApiMonitorsById.
 type GetApiMonitorsById200JSONResponseBody_MatchPlan struct {
@@ -60755,6 +60965,7 @@ type PatchApiMonitorsById200JSONResponseBodyExecutionMode string
 type PatchApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
 	Conditions []struct {
 		DependsOn *string                                                            `json:"dependsOn"`
+		Filter    *string                                                            `json:"filter,omitempty"`
 		Kind      PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind    `json:"kind"`
 		Reads     []PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads `json:"reads"`
 		RunsOn    PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn  `json:"runsOn"`
@@ -60764,6 +60975,7 @@ type PatchApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
 	End       *struct {
 		Conditions []struct {
 			DependsOn *string                                                               `json:"dependsOn"`
+			Filter    *string                                                               `json:"filter,omitempty"`
 			Kind      PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind    `json:"kind"`
 			Reads     []PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads `json:"reads"`
 			RunsOn    PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn  `json:"runsOn"`
@@ -60775,11 +60987,12 @@ type PatchApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
 	Mode      PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads `json:"reads"`
 	Variables []struct {
-		AppFunction *string `json:"appFunction"`
-		Name        string  `json:"name"`
-		Text        string  `json:"text"`
+		AppFunction *string                                                           `json:"appFunction"`
+		Name        string                                                            `json:"name"`
+		Source      *PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text        string                                                            `json:"text"`
 	} `json:"variables"`
-	Version PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version `json:"version"`
+	Version PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version `json:"version"`
 }
 
 // PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind defines parameters for PatchApiMonitorsById.
@@ -60806,8 +61019,19 @@ type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode string
 // PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads defines parameters for PatchApiMonitorsById.
 type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads string
 
-// PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version defines parameters for PatchApiMonitorsById.
-type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version float32
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0 defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0 float32
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1 defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1 float32
+
+// PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version struct {
+	union json.RawMessage
+}
 
 // PatchApiMonitorsById200JSONResponseBody_MatchPlan defines parameters for PatchApiMonitorsById.
 type PatchApiMonitorsById200JSONResponseBody_MatchPlan struct {
@@ -122592,6 +122816,68 @@ func (t *PutApiModelProvidersByProviderJSONBody_CustomModels) UnmarshalJSON(b []
 	return err
 }
 
+// AsGetApiMonitors200JSONResponseBodyMatchPlan0Version0 returns the union data inside the GetApiMonitors200JSONResponseBody_MatchPlan_0_Version as a GetApiMonitors200JSONResponseBodyMatchPlan0Version0
+func (t GetApiMonitors200JSONResponseBody_MatchPlan_0_Version) AsGetApiMonitors200JSONResponseBodyMatchPlan0Version0() (GetApiMonitors200JSONResponseBodyMatchPlan0Version0, error) {
+	var body GetApiMonitors200JSONResponseBodyMatchPlan0Version0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitors200JSONResponseBodyMatchPlan0Version0 overwrites any union data inside the GetApiMonitors200JSONResponseBody_MatchPlan_0_Version as the provided GetApiMonitors200JSONResponseBodyMatchPlan0Version0
+func (t *GetApiMonitors200JSONResponseBody_MatchPlan_0_Version) FromGetApiMonitors200JSONResponseBodyMatchPlan0Version0(v GetApiMonitors200JSONResponseBodyMatchPlan0Version0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitors200JSONResponseBodyMatchPlan0Version0 performs a merge with any union data inside the GetApiMonitors200JSONResponseBody_MatchPlan_0_Version, using the provided GetApiMonitors200JSONResponseBodyMatchPlan0Version0
+func (t *GetApiMonitors200JSONResponseBody_MatchPlan_0_Version) MergeGetApiMonitors200JSONResponseBodyMatchPlan0Version0(v GetApiMonitors200JSONResponseBodyMatchPlan0Version0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiMonitors200JSONResponseBodyMatchPlan0Version1 returns the union data inside the GetApiMonitors200JSONResponseBody_MatchPlan_0_Version as a GetApiMonitors200JSONResponseBodyMatchPlan0Version1
+func (t GetApiMonitors200JSONResponseBody_MatchPlan_0_Version) AsGetApiMonitors200JSONResponseBodyMatchPlan0Version1() (GetApiMonitors200JSONResponseBodyMatchPlan0Version1, error) {
+	var body GetApiMonitors200JSONResponseBodyMatchPlan0Version1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitors200JSONResponseBodyMatchPlan0Version1 overwrites any union data inside the GetApiMonitors200JSONResponseBody_MatchPlan_0_Version as the provided GetApiMonitors200JSONResponseBodyMatchPlan0Version1
+func (t *GetApiMonitors200JSONResponseBody_MatchPlan_0_Version) FromGetApiMonitors200JSONResponseBodyMatchPlan0Version1(v GetApiMonitors200JSONResponseBodyMatchPlan0Version1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitors200JSONResponseBodyMatchPlan0Version1 performs a merge with any union data inside the GetApiMonitors200JSONResponseBody_MatchPlan_0_Version, using the provided GetApiMonitors200JSONResponseBodyMatchPlan0Version1
+func (t *GetApiMonitors200JSONResponseBody_MatchPlan_0_Version) MergeGetApiMonitors200JSONResponseBodyMatchPlan0Version1(v GetApiMonitors200JSONResponseBodyMatchPlan0Version1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiMonitors200JSONResponseBody_MatchPlan_0_Version) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiMonitors200JSONResponseBody_MatchPlan_0_Version) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiMonitors200JSONResponseBodyMatchPlan0 returns the union data inside the GetApiMonitors200JSONResponseBody_MatchPlan as a GetApiMonitors200JSONResponseBodyMatchPlan0
 func (t GetApiMonitors200JSONResponseBody_MatchPlan) AsGetApiMonitors200JSONResponseBodyMatchPlan0() (GetApiMonitors200JSONResponseBodyMatchPlan0, error) {
 	var body GetApiMonitors200JSONResponseBodyMatchPlan0
@@ -122844,6 +123130,68 @@ func (t *PostApiMonitorsJSONBody_Schedule) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsPostApiMonitors201JSONResponseBodyMatchPlan0Version0 returns the union data inside the PostApiMonitors201JSONResponseBody_MatchPlan_0_Version as a PostApiMonitors201JSONResponseBodyMatchPlan0Version0
+func (t PostApiMonitors201JSONResponseBody_MatchPlan_0_Version) AsPostApiMonitors201JSONResponseBodyMatchPlan0Version0() (PostApiMonitors201JSONResponseBodyMatchPlan0Version0, error) {
+	var body PostApiMonitors201JSONResponseBodyMatchPlan0Version0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitors201JSONResponseBodyMatchPlan0Version0 overwrites any union data inside the PostApiMonitors201JSONResponseBody_MatchPlan_0_Version as the provided PostApiMonitors201JSONResponseBodyMatchPlan0Version0
+func (t *PostApiMonitors201JSONResponseBody_MatchPlan_0_Version) FromPostApiMonitors201JSONResponseBodyMatchPlan0Version0(v PostApiMonitors201JSONResponseBodyMatchPlan0Version0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitors201JSONResponseBodyMatchPlan0Version0 performs a merge with any union data inside the PostApiMonitors201JSONResponseBody_MatchPlan_0_Version, using the provided PostApiMonitors201JSONResponseBodyMatchPlan0Version0
+func (t *PostApiMonitors201JSONResponseBody_MatchPlan_0_Version) MergePostApiMonitors201JSONResponseBodyMatchPlan0Version0(v PostApiMonitors201JSONResponseBodyMatchPlan0Version0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitors201JSONResponseBodyMatchPlan0Version1 returns the union data inside the PostApiMonitors201JSONResponseBody_MatchPlan_0_Version as a PostApiMonitors201JSONResponseBodyMatchPlan0Version1
+func (t PostApiMonitors201JSONResponseBody_MatchPlan_0_Version) AsPostApiMonitors201JSONResponseBodyMatchPlan0Version1() (PostApiMonitors201JSONResponseBodyMatchPlan0Version1, error) {
+	var body PostApiMonitors201JSONResponseBodyMatchPlan0Version1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitors201JSONResponseBodyMatchPlan0Version1 overwrites any union data inside the PostApiMonitors201JSONResponseBody_MatchPlan_0_Version as the provided PostApiMonitors201JSONResponseBodyMatchPlan0Version1
+func (t *PostApiMonitors201JSONResponseBody_MatchPlan_0_Version) FromPostApiMonitors201JSONResponseBodyMatchPlan0Version1(v PostApiMonitors201JSONResponseBodyMatchPlan0Version1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitors201JSONResponseBodyMatchPlan0Version1 performs a merge with any union data inside the PostApiMonitors201JSONResponseBody_MatchPlan_0_Version, using the provided PostApiMonitors201JSONResponseBodyMatchPlan0Version1
+func (t *PostApiMonitors201JSONResponseBody_MatchPlan_0_Version) MergePostApiMonitors201JSONResponseBodyMatchPlan0Version1(v PostApiMonitors201JSONResponseBodyMatchPlan0Version1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitors201JSONResponseBody_MatchPlan_0_Version) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitors201JSONResponseBody_MatchPlan_0_Version) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPostApiMonitors201JSONResponseBodyMatchPlan0 returns the union data inside the PostApiMonitors201JSONResponseBody_MatchPlan as a PostApiMonitors201JSONResponseBodyMatchPlan0
 func (t PostApiMonitors201JSONResponseBody_MatchPlan) AsPostApiMonitors201JSONResponseBodyMatchPlan0() (PostApiMonitors201JSONResponseBodyMatchPlan0, error) {
 	var body PostApiMonitors201JSONResponseBodyMatchPlan0
@@ -122912,6 +123260,68 @@ func (t PostApiMonitors201JSONResponseBody_Query) MarshalJSON() ([]byte, error) 
 }
 
 func (t *PostApiMonitors201JSONResponseBody_Query) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiMonitorsById200JSONResponseBodyMatchPlan0Version0 returns the union data inside the GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version as a GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0
+func (t GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) AsGetApiMonitorsById200JSONResponseBodyMatchPlan0Version0() (GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0, error) {
+	var body GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitorsById200JSONResponseBodyMatchPlan0Version0 overwrites any union data inside the GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version as the provided GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0
+func (t *GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) FromGetApiMonitorsById200JSONResponseBodyMatchPlan0Version0(v GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitorsById200JSONResponseBodyMatchPlan0Version0 performs a merge with any union data inside the GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version, using the provided GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0
+func (t *GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) MergeGetApiMonitorsById200JSONResponseBodyMatchPlan0Version0(v GetApiMonitorsById200JSONResponseBodyMatchPlan0Version0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiMonitorsById200JSONResponseBodyMatchPlan0Version1 returns the union data inside the GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version as a GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1
+func (t GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) AsGetApiMonitorsById200JSONResponseBodyMatchPlan0Version1() (GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1, error) {
+	var body GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitorsById200JSONResponseBodyMatchPlan0Version1 overwrites any union data inside the GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version as the provided GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1
+func (t *GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) FromGetApiMonitorsById200JSONResponseBodyMatchPlan0Version1(v GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitorsById200JSONResponseBodyMatchPlan0Version1 performs a merge with any union data inside the GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version, using the provided GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1
+func (t *GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) MergeGetApiMonitorsById200JSONResponseBodyMatchPlan0Version1(v GetApiMonitorsById200JSONResponseBodyMatchPlan0Version1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -123164,6 +123574,68 @@ func (t PatchApiMonitorsByIdJSONBody_Schedule) MarshalJSON() ([]byte, error) {
 }
 
 func (t *PatchApiMonitorsByIdJSONBody_Schedule) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0 returns the union data inside the PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version as a PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0
+func (t PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) AsPatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0() (PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0, error) {
+	var body PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0 overwrites any union data inside the PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version as the provided PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0
+func (t *PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) FromPatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0(v PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0 performs a merge with any union data inside the PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version, using the provided PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0
+func (t *PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) MergePatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0(v PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1 returns the union data inside the PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version as a PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1
+func (t PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) AsPatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1() (PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1, error) {
+	var body PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1 overwrites any union data inside the PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version as the provided PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1
+func (t *PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) FromPatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1(v PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1 performs a merge with any union data inside the PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version, using the provided PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1
+func (t *PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) MergePatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1(v PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiMonitorsById200JSONResponseBody_MatchPlan_0_Version) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

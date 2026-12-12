@@ -27,6 +27,7 @@ import {
 } from "./evaluation-confirmed-organization.service.ts";
 import type { ExecuteEvaluationCommandDeps } from "./evaluation-execution-intent.service.ts";
 import { EvaluationPreconditionService } from "./evaluation-precondition.service.ts";
+import type { EvaluationQueryMatch } from "./evaluation-query-match.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-settings-recovery-switch.service.ts";
 
 const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
@@ -88,6 +89,7 @@ export class EvaluationExecutionPreparationService {
     azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
     settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
     confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
+    queryMatch?: ExecuteEvaluationCommandDeps["queryMatch"];
   }): EvaluationExecutionPreparationService {
     return new EvaluationExecutionPreparationService(
       input,
@@ -103,6 +105,7 @@ export class EvaluationExecutionPreparationService {
       azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
       settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
       confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
+      queryMatch?: ExecuteEvaluationCommandDeps["queryMatch"];
     },
     private readonly preconditions: EvaluationPreconditionService,
     private readonly settings: EvaluatorSettingsService,
@@ -139,6 +142,13 @@ export class EvaluationExecutionPreparationService {
       return drop("Excluded by sampling");
     }
 
+    const match: EvaluationQueryMatch = this.deps.queryMatch
+      ? await this.deps.queryMatch.decide({ data, monitor })
+      : { kind: "preconditions" };
+    if (match.kind === "unmatched") return drop(match.reason);
+    if (match.kind === "matched" && match.mappings)
+      monitor = { ...monitor, mappings: match.mappings };
+
     const spans = await this.deps.traces.getEvaluationSpans({
       tenantId: data.tenantId,
       traceId: data.traceId,
@@ -155,6 +165,13 @@ export class EvaluationExecutionPreparationService {
       );
 
       return drop("Evaluator required fields not met");
+    }
+
+    if (match.kind === "matched") {
+      return {
+        kind: "ready",
+        value: await this.readyEvaluation({ data, monitor, resolvedVersion }),
+      };
     }
 
     const events = await this.loadEvents(data, monitor.preconditions);

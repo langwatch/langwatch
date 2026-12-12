@@ -62,7 +62,7 @@ the vocabulary changes; the version field is how a later release finds those.
 
 ## Consequences
 
-- The runtime does not apply the plan yet; existing preconditions still decide what runs.
+- ADR-238 applies a trace-level plan at runtime; other levels still run on their preconditions.
 - A rollback to a release without these columns keeps working, but would run a batch monitor as a
   trace monitor: enable batch only once the runtime that schedules it has shipped.
 - Replicated monitors copy the query fields with the rest of the row.

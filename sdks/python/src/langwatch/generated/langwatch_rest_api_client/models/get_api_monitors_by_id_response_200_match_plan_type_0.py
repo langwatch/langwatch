@@ -31,7 +31,7 @@ T = TypeVar("T", bound="GetApiMonitorsByIdResponse200MatchPlanType0")
 class GetApiMonitorsByIdResponse200MatchPlanType0:
     """
     Attributes:
-        version (Literal[1]):
+        version (Literal[1] | Literal[2]):
         mode (GetApiMonitorsByIdResponse200MatchPlanType0Mode):
         conditions (list[GetApiMonitorsByIdResponse200MatchPlanType0ConditionsItem]):
         end (GetApiMonitorsByIdResponse200MatchPlanType0EndType0 | None):
@@ -40,7 +40,7 @@ class GetApiMonitorsByIdResponse200MatchPlanType0:
         variables (list[GetApiMonitorsByIdResponse200MatchPlanType0VariablesItem]):
     """
 
-    version: Literal[1]
+    version: Literal[1] | Literal[2]
     mode: GetApiMonitorsByIdResponse200MatchPlanType0Mode
     conditions: list[GetApiMonitorsByIdResponse200MatchPlanType0ConditionsItem]
     end: GetApiMonitorsByIdResponse200MatchPlanType0EndType0 | None
@@ -53,6 +53,7 @@ class GetApiMonitorsByIdResponse200MatchPlanType0:
             GetApiMonitorsByIdResponse200MatchPlanType0EndType0,
         )
 
+        version: Literal[1] | Literal[2]
         version = self.version
 
         mode = self.mode.value
@@ -109,9 +110,18 @@ class GetApiMonitorsByIdResponse200MatchPlanType0:
         )
 
         d = dict(src_dict)
-        version = cast(Literal[1], d.pop("version"))
-        if version != 1:
-            raise ValueError(f"version must match const 1, got '{version}'")
+
+        def _parse_version(data: object) -> Literal[1] | Literal[2]:
+            version_type_0 = cast(Literal[1], data)
+            if version_type_0 != 1:
+                raise ValueError(f"version_type_0 must match const 1, got '{version_type_0}'")
+            return version_type_0
+            version_type_1 = cast(Literal[2], data)
+            if version_type_1 != 2:
+                raise ValueError(f"version_type_1 must match const 2, got '{version_type_1}'")
+            return version_type_1
+
+        version = _parse_version(d.pop("version"))
 
         mode = GetApiMonitorsByIdResponse200MatchPlanType0Mode(d.pop("mode"))
 

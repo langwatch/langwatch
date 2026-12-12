@@ -80,6 +80,7 @@ describe("the online evaluation match plan", () => {
           name: "transcript",
           appFunction: "llm_readable_trace",
           text: "llm_readable_trace(TraceId, 8000) AS transcript",
+          source: "trace_digest",
         },
       ]);
     });

@@ -6,17 +6,20 @@
 import type {
   LangWatchQLCondition,
   LangWatchQLExpression,
+  LangWatchQLLiteral,
   LangWatchQLSelection,
 } from "@langwatch/analytics-contract";
 
-import type {
-  MonitorConditionKind,
-  MonitorConditionRunsOn,
-  MonitorEndRule,
-  MonitorMatchCondition,
-  MonitorMatchPlan,
-  MonitorMatchRead,
-  MonitorQueryLevel,
+import {
+  MONITOR_MATCH_PLAN_VERSION,
+  type MonitorConditionKind,
+  type MonitorConditionRunsOn,
+  type MonitorEndRule,
+  type MonitorMatchCondition,
+  type MonitorMatchPlan,
+  type MonitorMatchRead,
+  type MonitorQueryLevel,
+  type MonitorVariableSource,
 } from "./monitor-query.ts";
 
 /** The parameters a batch window binds; no other parameter has a value at run time. */
@@ -213,24 +216,28 @@ export function recogniseMonitorCondition(
   return span.kind === "custom" ? recogniseEvaluation(expression) : span;
 }
 
-function runsOnFor(level: MonitorQueryLevel, kind: MonitorConditionKind): MonitorConditionRunsOn {
+/** A condition the trace filter language cannot say exactly waits for the micro-batch. */
+function runsOnFor(level: MonitorQueryLevel, filter: string | null): MonitorConditionRunsOn {
   if (level === "conversation") return "conversation";
   if (level === "batch") return "window";
-  return kind === "custom" ? "trace_microbatch" : "arriving_trace";
+  return filter === null ? "trace_microbatch" : "arriving_trace";
 }
 
 function matchConditions(
   conditions: readonly LangWatchQLCondition[],
-  runsOn: (kind: MonitorConditionKind) => MonitorConditionRunsOn,
+  runsOn: (filter: string | null) => MonitorConditionRunsOn,
 ): MonitorMatchCondition[] {
   return conditions.map(({ text, expression }) => {
     const recognised = recogniseMonitorCondition(expression);
+    const filter =
+      recognised.kind === "custom" ? null : (translateMonitorCondition(expression) ?? null);
     return {
       text,
       kind: recognised.kind,
       reads: [...recognised.reads],
-      runsOn: runsOn(recognised.kind),
+      runsOn: runsOn(filter),
       dependsOn: recognised.dependsOn,
+      filter,
     };
   });
 }
@@ -242,8 +249,9 @@ const MODES: Readonly<Record<MonitorQueryLevel, MonitorMatchPlan["mode"]>> = {
 };
 
 /**
- * Which conditions run on the arriving trace and which need the conversation or the window. A
- * custom condition at trace level moves the plan to a one-minute micro-batch.
+ * Which conditions run on the arriving trace and which need the conversation or the window. At
+ * trace level, a condition the filter language cannot say or a variable only ClickHouse can
+ * compute moves the plan to a one-minute micro-batch (ADR-238).
  */
 export function deriveMonitorMatchPlan(input: {
   level: MonitorQueryLevel;
@@ -253,12 +261,28 @@ export function deriveMonitorMatchPlan(input: {
   endConditions: readonly LangWatchQLCondition[];
 }): MonitorMatchPlan {
   const { level, endRule } = input;
-  const conditions = matchConditions(input.conditions, (kind) => runsOnFor(level, kind));
-  const endConditions = matchConditions(input.endConditions, (kind) => runsOnFor("trace", kind));
+  const conditions = matchConditions(input.conditions, (filter) => runsOnFor(level, filter));
+  const endConditions = matchConditions(input.endConditions, (filter) =>
+    runsOnFor("trace", filter),
+  );
   const every = [...conditions, ...endConditions];
-  const microbatch = conditions.some((condition) => condition.runsOn === "trace_microbatch");
+  const variables = input.selections.flatMap((selection) =>
+    selection.alias === null
+      ? []
+      : [
+          {
+            name: selection.alias,
+            appFunction: selection.appFunction,
+            text: selection.text,
+            source: deriveMonitorVariableSource(selection) ?? null,
+          },
+        ],
+  );
+  const microbatch =
+    conditions.some((condition) => condition.runsOn === "trace_microbatch") ||
+    variables.some((variable) => variable.source === null);
   return {
-    version: 1,
+    version: MONITOR_MATCH_PLAN_VERSION,
     mode: level === "trace" && microbatch ? "microbatch" : MODES[level],
     conditions,
     end:
@@ -273,10 +297,271 @@ export function deriveMonitorMatchPlan(input: {
     dependsOn: [
       ...new Set(every.flatMap((condition) => (condition.dependsOn ? [condition.dependsOn] : []))),
     ],
-    variables: input.selections.flatMap((selection) =>
-      selection.alias === null
-        ? []
-        : [{ name: selection.alias, appFunction: selection.appFunction, text: selection.text }],
-    ),
+    variables,
   };
+}
+
+/** Trace columns the filter language compares as numbers, by their filter field. */
+const NUMERIC_FILTER_FIELDS: ReadonlyMap<string, string> = new Map([
+  ["TotalCost", "cost"],
+  ["TotalDurationMs", "duration"],
+  ["SpanCount", "spans"],
+  ["TotalPromptTokenCount", "promptTokens"],
+  ["TotalCompletionTokenCount", "completionTokens"],
+]);
+
+/** Trace columns the filter language compares as text, by their filter field. */
+const TEXT_FILTER_FIELDS: ReadonlyMap<string, string> = new Map([
+  ["TraceName", "traceName"],
+  ["TopicId", "topic"],
+  ["SubTopicId", "subtopic"],
+  ["SelectedPromptId", "selectedPrompt"],
+  ["LastUsedPromptId", "lastUsedPrompt"],
+]);
+
+const NUMERIC_OPERATORS: ReadonlyMap<string, string> = new Map([
+  ["equals", ":"],
+  ["less", ":<"],
+  ["greater", ":>"],
+  ["lessOrEquals", ":<="],
+  ["greaterOrEquals", ":>="],
+]);
+
+/** A filter field name the language reads as one token. */
+const SAFE_FIELD = /^[A-Za-z0-9_.-]+$/;
+
+type FilterValue = (literal: LangWatchQLLiteral) => string | undefined;
+
+/** Always quoted, so a value such as `007` stays text. */
+const quotedValue: FilterValue = (value) =>
+  typeof value === "string" ? `"${value.replace(/[\\"]/g, "\\$&")}"` : undefined;
+
+/** A plain non-negative decimal, the only number form the filter language reads back exactly. */
+const numberValue: FilterValue = (value) => {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
+  const text = String(value);
+  return /^\d+(\.\d+)?$/.test(text) ? text : undefined;
+};
+
+function translateAlternatives(filters: readonly (string | undefined)[]): string | undefined {
+  if (filters.length === 0 || filters.some((filter) => filter === undefined)) return undefined;
+  return filters.length === 1 ? filters[0] : `(${filters.join(" OR ")})`;
+}
+
+function translateNegation(filter: string | undefined): string | undefined {
+  return filter === undefined ? undefined : `NOT (${filter})`;
+}
+
+/**
+ * `<column> <op> <literal>` as `field<op>value`. Text compares by equality only; `!=` and
+ * NOT IN negate the whole condition, which keeps a missing value out on both sides.
+ */
+function translateComparison(input: {
+  expression: LangWatchQLExpression;
+  field: string;
+  value: FilterValue;
+  numeric: boolean;
+}): string | undefined {
+  const { expression, field, value } = input;
+  if (expression.kind !== "call" || !SAFE_FIELD.test(field)) return undefined;
+  const operand = expression.arguments[1];
+  if (operand?.kind !== "literal") return undefined;
+  const single = (operator: string, literal: LangWatchQLLiteral) => {
+    const text = value(literal);
+    return text === undefined ? undefined : `${field}${operator}${text}`;
+  };
+  const members = Array.isArray(operand.value) ? operand.value : undefined;
+  const list = () =>
+    members ? translateAlternatives(members.map((member) => single(":", member))) : undefined;
+  if (expression.name === "equals") return single(":", operand.value);
+  if (expression.name === "notEquals") return translateNegation(single(":", operand.value));
+  if (expression.name === "in") return list();
+  if (expression.name === "notIn") return translateNegation(list());
+  const operator = input.numeric ? NUMERIC_OPERATORS.get(expression.name) : undefined;
+  return operator === undefined ? undefined : single(operator, operand.value);
+}
+
+/** The column a comparison reads: its first argument. */
+function pickComparedOperand(expression: LangWatchQLExpression): LangWatchQLExpression | undefined {
+  return expression.kind === "call" ? expression.arguments[0] : undefined;
+}
+
+/** The literal a comparison or a call compares against: its second argument. */
+function pickComparedLiteral(expression: LangWatchQLExpression): LangWatchQLLiteral | undefined {
+  const value = expression.kind === "call" ? expression.arguments[1] : undefined;
+  return value?.kind === "literal" ? value.value : undefined;
+}
+
+/** `Attributes['k'] = 'v'` as `trace.attribute.k:"v"`, by text equality. */
+function translateAttribute(expression: LangWatchQLExpression): string | undefined {
+  const access = pickComparedOperand(expression);
+  const key = access === undefined ? undefined : pickComparedLiteral(access);
+  if (typeof key !== "string") return undefined;
+  return translateComparison({
+    expression,
+    field: `trace.attribute.${key}`,
+    value: quotedValue,
+    numeric: false,
+  });
+}
+
+function translateTraceField(expression: LangWatchQLExpression): string | undefined {
+  const operand = pickComparedOperand(expression);
+  const name = operand?.kind === "column" ? operand.name : "";
+  const numeric = NUMERIC_FILTER_FIELDS.get(name);
+  if (numeric) {
+    return translateComparison({ expression, field: numeric, value: numberValue, numeric: true });
+  }
+  const text = TEXT_FILTER_FIELDS.get(name);
+  if (!text) return undefined;
+  return translateComparison({ expression, field: text, value: quotedValue, numeric: false });
+}
+
+/** `has(Models, 'x')` as `model:"x"`; a `*` would read as a wildcard there. */
+function translateModel(expression: LangWatchQLExpression): string | undefined {
+  const model = pickComparedLiteral(expression);
+  if (typeof model !== "string" || model.includes("*")) return undefined;
+  return `model:${quotedValue(model)}`;
+}
+
+/** The subquery's translateMembership, or NOT for `TraceId NOT IN (...)`. */
+function translateMembership(
+  expression: LangWatchQLExpression,
+  filter: string | undefined,
+): string | undefined {
+  return expression.kind === "call" && expression.name === "notIn"
+    ? translateNegation(filter)
+    : filter;
+}
+
+/**
+ * One span name: `spanName:"x"`. Two conditions on a span would each hold on any span in the
+ * filter language, not on the same one, so they wait for the micro-batch.
+ */
+function translateSpan(expression: LangWatchQLExpression): string | undefined {
+  const subquery = traceIdSubquery(expression, "spans");
+  const [only, ...more] = subquery?.conditions ?? [];
+  if (!only || more.length > 0) return undefined;
+  const operand = pickComparedOperand(only.expression);
+  if (operand?.kind !== "column" || operand.name !== "SpanName") return undefined;
+  const name = only.expression.kind === "call" ? only.expression.name : "";
+  if (name !== "equals" && name !== "in") return undefined;
+  const filter = translateComparison({
+    expression: only.expression,
+    field: "spanName",
+    value: quotedValue,
+    numeric: false,
+  });
+  return translateMembership(expression, filter);
+}
+
+const VERDICTS: ReadonlyMap<LangWatchQLLiteral, string> = new Map<LangWatchQLLiteral, string>([
+  [true, "pass"],
+  [1, "pass"],
+  [false, "fail"],
+  [0, "fail"],
+]);
+
+const RESULT_TEXT_FIELDS: ReadonlyMap<string, string> = new Map([
+  ["Label", "evaluatorLabel"],
+  ["Status", "evaluatorStatus"],
+]);
+
+/** `Passed = 1` or `= 0` as the verdict; any other comparison has no exact verdict filter. */
+function translateVerdict(input: {
+  name: string;
+  literal: LangWatchQLLiteral | undefined;
+}): string | undefined {
+  if (input.name !== "equals" || input.literal === undefined) return undefined;
+  const verdict = VERDICTS.get(input.literal);
+  return verdict ? `evaluatorVerdict:${verdict}` : undefined;
+}
+
+/**
+ * One result condition inside an evaluation subquery, bound to that evaluator's runs. An IN
+ * list repeats the field, which a bound group reads as alternatives.
+ */
+function translateEvaluationResult(expression: LangWatchQLExpression): string | undefined {
+  const operand = pickComparedOperand(expression);
+  const column = operand?.kind === "column" ? operand.name : "";
+  const name = expression.kind === "call" ? expression.name : "";
+  if (column === "Score") {
+    if (name === "notEquals") return undefined;
+    return translateComparison({
+      expression,
+      field: "evaluatorScore",
+      value: numberValue,
+      numeric: true,
+    });
+  }
+  const literal = pickComparedLiteral(expression);
+  if (column === "Passed") return translateVerdict({ name, literal });
+  const field = RESULT_TEXT_FIELDS.get(column);
+  if (!field || (name !== "equals" && name !== "in") || literal === undefined) return undefined;
+  const values = [literal].flat().map((value) => quotedValue(value));
+  if (values.length === 0 || values.some((value) => value === undefined)) return undefined;
+  return values.map((value) => `${field}:${value}`).join(" AND ");
+}
+
+/** `(evaluator:"x" AND <result conditions>)`: one group, so its conditions hold on x's runs. */
+function translateEvaluation(expression: LangWatchQLExpression): string | undefined {
+  const subquery = traceIdSubquery(expression, "evaluations");
+  if (!subquery) return undefined;
+  const parts: string[] = [];
+  let evaluator: string | undefined = undefined;
+  for (const { expression: inner } of subquery.conditions) {
+    const operand = pickComparedOperand(inner);
+    if (operand?.kind === "column" && operand.name === "EvaluatorId") {
+      const value = pickComparedLiteral(inner);
+      evaluator = evaluator === undefined && value !== undefined ? quotedValue(value) : undefined;
+      if (evaluator === undefined) return undefined;
+      continue;
+    }
+    const result = translateEvaluationResult(inner);
+    if (result === undefined) return undefined;
+    parts.push(result);
+  }
+  if (evaluator === undefined) return undefined;
+  return translateMembership(expression, `(${[`evaluator:${evaluator}`, ...parts].join(" AND ")})`);
+}
+
+/**
+ * A vocabulary condition in the trace filter language, for the arriving trace: empty when it
+ * always holds there (a batch window bound), undefined when the language cannot say it exactly
+ * (text search on the captured input or output, span content, several span conditions).
+ */
+export function translateMonitorCondition(expression: LangWatchQLExpression): string | undefined {
+  switch (recogniseMonitorCondition(expression).kind) {
+    case "period":
+      return "";
+    case "attribute":
+      return translateAttribute(expression);
+    case "trace_field":
+      return translateTraceField(expression);
+    case "model":
+      return translateModel(expression);
+    case "span":
+      return translateSpan(expression);
+    case "evaluation":
+      return translateEvaluation(expression);
+    default:
+      return undefined;
+  }
+}
+
+const COLUMN_SOURCES: ReadonlyMap<string, MonitorVariableSource> = new Map([
+  ["CapturedInput", "trace_input"],
+  ["CapturedOutput", "trace_output"],
+  ["TraceId", "trace_id"],
+  ["ConversationId", "conversation_id"],
+]);
+
+/** Where the arriving trace already has a selection's value; undefined if only ClickHouse does. */
+export function deriveMonitorVariableSource(
+  selection: Pick<LangWatchQLSelection, "text" | "appFunction">,
+): MonitorVariableSource | undefined {
+  if (selection.appFunction === "llm_readable_trace") return "trace_digest";
+  if (selection.appFunction !== null) return undefined;
+  const expression = selection.text.replace(/\s+AS\s+[`"]?\w+[`"]?\s*$/i, "").trim();
+  return COLUMN_SOURCES.get(expression);
 }

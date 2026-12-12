@@ -151,6 +151,12 @@ const monitorMatchConditionSchemaDefinition = z
     runsOn: monitorConditionRunsOnSchema,
     /** The monitor whose result an `evaluation` condition reads. */
     dependsOn: z.string().nullable(),
+    /**
+     * The condition in the trace filter language, checked on the arriving trace (ADR-238): empty
+     * when it always holds there, null when that language cannot say it exactly. Absent on a
+     * plan a release before ADR-238 derived.
+     */
+    filter: z.string().nullable().optional(),
   })
   .strict();
 export interface MonitorMatchConditionSchema extends Named<
@@ -160,10 +166,27 @@ export const monitorMatchConditionSchema: MonitorMatchConditionSchema =
   monitorMatchConditionSchemaDefinition;
 export type MonitorMatchCondition = z.infer<typeof monitorMatchConditionSchema>;
 
+/**
+ * Where a trace-level variable is read from on the arriving trace, without ClickHouse (ADR-238):
+ * the captured input or output, the trace or conversation id, or the LLM-readable digest.
+ */
+export const MONITOR_VARIABLE_SOURCES = [
+  "trace_input",
+  "trace_output",
+  "trace_id",
+  "conversation_id",
+  "trace_digest",
+] as const;
+export const monitorVariableSourceSchema = z.enum(MONITOR_VARIABLE_SOURCES);
+export type MonitorVariableSource = z.infer<typeof monitorVariableSourceSchema>;
+
+/** The plan version this release derives; version 1 plans carry no filters and no sources. */
+export const MONITOR_MATCH_PLAN_VERSION = 2;
+
 /** Derived on every write from the query, the level and the end rule; never written by a caller. */
 const monitorMatchPlanSchemaDefinition = z
   .object({
-    version: z.literal(1),
+    version: z.union([z.literal(1), z.literal(MONITOR_MATCH_PLAN_VERSION)]),
     mode: z.enum(["streaming", "microbatch", "conversation_end", "scheduled"]),
     conditions: z.array(monitorMatchConditionSchema),
     end: z
@@ -177,7 +200,15 @@ const monitorMatchPlanSchemaDefinition = z
     reads: z.array(monitorMatchReadSchema),
     dependsOn: z.array(z.string()),
     variables: z.array(
-      z.object({ name: z.string(), appFunction: z.string().nullable(), text: z.string() }).strict(),
+      z
+        .object({
+          name: z.string(),
+          appFunction: z.string().nullable(),
+          text: z.string(),
+          /** Null when only a ClickHouse pass can compute it; absent on a version 1 plan. */
+          source: monitorVariableSourceSchema.nullable().optional(),
+        })
+        .strict(),
     ),
   })
   .strict();

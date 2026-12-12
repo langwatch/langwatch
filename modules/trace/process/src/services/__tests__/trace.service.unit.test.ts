@@ -60,6 +60,10 @@ class FakeTraceRepository extends TraceProjectedReadRepository {
     return Promise.resolve([]);
   }
 
+  findEvaluationMatchSpans(): Promise<[]> {
+    return Promise.resolve([]);
+  }
+
   async findIngestLag(): Promise<null> {
     return null;
   }
@@ -208,6 +212,10 @@ describe("TraceService span-tree read", () => {
             return Promise.resolve([]);
           }
 
+          findEvaluationMatchSpans(): Promise<[]> {
+            return Promise.resolve([]);
+          }
+
           async findIngestLag(): Promise<null> {
             return null;
           }
@@ -317,6 +325,10 @@ describe("TraceService span-tree read", () => {
       }
 
       findEvaluationEvents(): Promise<[]> {
+        return Promise.resolve([]);
+      }
+
+      findEvaluationMatchSpans(): Promise<[]> {
         return Promise.resolve([]);
       }
 

@@ -624,7 +624,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       });
       await database().monitor.update({
         where: { id: written.id, projectId },
-        data: { endRule: { endsOn: "a later release" }, matchPlan: { version: 2 } },
+        data: { endRule: { endsOn: "a later release" }, matchPlan: { version: 3 } },
       });
 
       const read = await repository.findById({ id: written.id, projectId });

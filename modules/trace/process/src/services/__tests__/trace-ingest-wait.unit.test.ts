@@ -28,6 +28,10 @@ class IngestLagRepository extends TraceProjectedReadRepository {
     return Promise.resolve([]);
   }
 
+  findEvaluationMatchSpans(): Promise<[]> {
+    return Promise.resolve([]);
+  }
+
   async findIngestLag(input: {
     authorization: Authorization;
   }): Promise<TraceIngestLagSample | null> {
