@@ -190,6 +190,26 @@ Feature: haven lifecycle usability
     And the detach flag itself is never passed to the backgrounded child
     And "haven down" stops it
 
+  # Under `go run` the Setsid lands on the go tool, so the child is not its
+  # session's leader. Taken for a foreground up, it owned the stack and copied
+  # the stack log into itself (its own stdout) until the disk filled: 213 GB.
+  # Bound by cmd/keep_test.go and app/stackstart_test.go.
+  @unit
+  Scenario: A detached up hands the stack over even when go run leads its session
+    Given "haven up -d" started through "go run", so the backgrounded child is not its session's leader
+    When the child decides whether it owns the stack
+    Then the detached marker it was started with makes it hand the stack over
+    And nothing the stack starts inherits that marker
+    And an up the dashboard starts for a worktree carries the same marker
+
+  # Bound by cmd/keep_test.go.
+  @unit
+  Scenario: An owner whose output is its own stack log never copies the log into itself
+    Given a foreground up whose stdout is the stack log it follows
+    When the keeper writes to that log
+    Then the follow discards what it reads instead of appending it back
+    And it still notices when the stack stops being its own, even on a log that never ends
+
   # Bound by app/switch_test.go.
   @unit
   Scenario: Switching to a worktree by name
