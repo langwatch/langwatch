@@ -34,3 +34,10 @@ Feature: Decorated function inputs reflect the arguments supplied by the caller
     Given a trace or span decorator with explicit input or disabled input capture
     When the caller supplies variadic arguments
     Then the recorded input follows the explicit capture setting
+
+  @unit @regression
+  Scenario: Dispatched calls can accept more arguments than the advertised signature
+    Given a trace or span decorator on a single-dispatch function
+    When the selected implementation accepts an additional positional argument
+    Then the function returns its result without an input-capture error
+    And input capture retains its previous behavior or follows the explicit setting

@@ -1,7 +1,7 @@
 """Public decorator input capture using a local OpenTelemetry exporter."""
 
 import json
-from functools import partial
+from functools import partial, singledispatch
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -145,6 +145,38 @@ def test_explicit_capture_settings_take_precedence(tracing, settings, expected):
         return messages, mode
 
     operation("a", "b", "c")
+    span = exporter.get_finished_spans()[-1]
+    recorded = span.attributes.get("langwatch.input")
+    assert (json.loads(recorded) if recorded is not None else None) == expected
+
+
+# @scenario "Dispatched calls can accept more arguments than the advertised signature"
+@pytest.mark.parametrize(
+    "settings, expected",
+    [
+        ({}, {"type": "json", "value": {"value": "a"}}),
+        ({"capture_input": False}, None),
+        (
+            {"input": {"type": "json", "value": {"manual": True}}},
+            {"type": "json", "value": {"manual": True}},
+        ),
+    ],
+)
+def test_dispatched_calls_preserve_results_and_capture_settings(
+    tracing, settings, expected
+):
+    decorator, exporter = tracing
+
+    @singledispatch
+    def operation(value):
+        return value
+
+    @operation.register(str)
+    def concatenate(value, suffix):
+        return value + suffix
+
+    wrapped = decorator(**settings)(operation)
+    assert wrapped("a", "b") == "ab"
     span = exporter.get_finished_spans()[-1]
     recorded = span.attributes.get("langwatch.input")
     assert (json.loads(recorded) if recorded is not None else None) == expected
