@@ -347,13 +347,15 @@ export class MonitorModule implements MonitorApi {
     }
 
     try {
-      return await this.replicate({
-        sourceMonitorId: monitorId,
-        sourceProjectId,
-        targetProjectId,
-        evaluatorId: newEvaluatorId,
-        actorId: input.actorId ?? null,
-      });
+      return await this.#asReaderSees(
+        await this.replicate({
+          sourceMonitorId: monitorId,
+          sourceProjectId,
+          targetProjectId,
+          evaluatorId: newEvaluatorId,
+          actorId: input.actorId ?? null,
+        }),
+      );
     } catch (createError) {
       await this.#replication.rollback({
         evaluatorId: newEvaluatorId,

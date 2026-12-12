@@ -32,6 +32,19 @@ Feature: Describe a stored LangWatchQL statement
     Given the statement "SELECT TraceId FROM traces WHERE NoSuchColumn = 'x'"
     When it is described
     Then it is not valid and the issue code is "UNKNOWN_COLUMN"
+    And the same holds for a projection aliased with its own name and for a WITH expression
+
+  @unit
+  Scenario: PREWHERE conditions are described with the WHERE ones
+    Given the statement "SELECT TraceId FROM traces PREWHERE TraceName = 'web' WHERE has(Models, 'gpt-6-luna')"
+    When it is described
+    Then its conditions are the PREWHERE condition followed by the WHERE one
+
+  @unit
+  Scenario: An integer literal keeps the digits it was written with
+    Given a condition comparing with 9007199254740993, past the largest exact number
+    When it is described
+    Then the literal is the text 9007199254740993, while a small integer stays a number
 
   @unit
   Scenario: A column a subquery's view does not have is refused too

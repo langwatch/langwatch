@@ -107,6 +107,23 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the query and its match plan stay as they were
 
   @unit
+  Scenario: A write keeps a stored setting it leaves out, even one this release cannot read
+    Given a monitor whose stored end rule this release reads as unset
+    When it is updated with only a new daily cap
+    Then the write leaves the stored end rule as it is
+
+  @unit
+  Scenario: A schedule must be a five-field cron with every field in range
+    When a batch monitor is saved with the schedule "99 99 99 99 99"
+    Then the save is refused with validation_error
+
+  @unit
+  Scenario: A copied monitor answers as the target project reads it
+    Given the target project does not have release_online_evaluations_foundations
+    When a monitor with a query is copied into it
+    Then the copy keeps the query but the answer carries no query fields
+
+  @unit
   Scenario: A draft query is described without saving it
     When the editor asks to describe a draft query
     Then it receives the match plan, or the issues the save would refuse with

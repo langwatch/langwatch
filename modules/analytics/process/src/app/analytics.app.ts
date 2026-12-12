@@ -1423,10 +1423,18 @@ export class AnalyticsModule
   ): Promise<LangWatchQLStatementDescription> {
     const { projectId, sql } = input;
     const protections = await this.resolveProjectProtections({ projectId });
+    const isInstantEvalsEnabled =
+      statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
     return this.#statementDescription.describe({
       sql,
       validate: ({ timeWindow }) =>
-        this.#dependencies.langWatchQL.validate({ projectId, protections, sql, timeWindow }),
+        this.#dependencies.langWatchQL.validate({
+          projectId,
+          protections,
+          sql,
+          timeWindow,
+          isInstantEvalsEnabled,
+        }),
     });
   }
 

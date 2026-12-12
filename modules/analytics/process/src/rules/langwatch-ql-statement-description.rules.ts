@@ -96,12 +96,18 @@ function literalOf(node: SqlAstNode): LangWatchQLLiteral {
   }
   if (typeof value === "string" && typeof type === "string" && /Int|Float|Decimal/.test(type)) {
     const number = Number(value);
-    return Number.isFinite(number) ? number : value;
+    const exact = /Int/.test(type) ? Number.isSafeInteger(number) : Number.isFinite(number);
+    return exact ? number : value;
   }
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return value;
   }
   return null;
+}
+
+/** A SELECT's PREWHERE and WHERE, each split on its top-level ANDs. */
+function filtersOf(sql: string, select: SqlAstNode): LangWatchQLCondition[] {
+  return [...conditionsOf(sql, select.prewhere), ...conditionsOf(sql, select.where)];
 }
 
 /** A WHERE split on its top-level ANDs, each conjunct described. */
@@ -128,7 +134,7 @@ function subqueryOf(sql: string, node: SqlAstNode): LangWatchQLExpression {
         ? item.name
         : sourceText(sql, item),
     ),
-    conditions: conditionsOf(sql, select.where),
+    conditions: filtersOf(sql, select),
   };
 }
 
@@ -221,6 +227,23 @@ function clausesOf(select: SqlAstNode, without: readonly string[]): unknown[] {
     .map(([, clause]) => clause);
 }
 
+/**
+ * Every name a SELECT reads outside its subqueries and FROM. An alias binds its name everywhere
+ * except in the item that defines it, so `x AS x` still reads the column `x`.
+ */
+function namesIn(select: SqlAstNode): string[] {
+  const items = [...nodes(select.select), ...nodes(select.with)];
+  const aliases = items.flatMap((item) => (typeof item.alias === "string" ? [item.alias] : []));
+  const named: string[] = [];
+  for (const item of items) {
+    const others = new Set(aliases.filter((alias) => alias !== item.alias));
+    namedIdentifiers(item, others, named);
+  }
+  const rest = clausesOf(select, ["from", "with", "select", "location"]);
+  namedIdentifiers(rest, new Set(aliases), named);
+  return named;
+}
+
 /** The columns a SELECT (and each subquery reading a view) names that its view does not have. */
 function unknownColumns(input: {
   select: SqlAstNode;
@@ -231,15 +254,8 @@ function unknownColumns(input: {
   const columns = view === undefined ? undefined : columnsOf(view);
   const unknown: string[] = [];
   if (columns !== undefined) {
-    const aliases = new Set(
-      [...nodes(select.select), ...nodes(select.with)].flatMap((item) =>
-        typeof item.alias === "string" ? [item.alias] : [],
-      ),
-    );
-    const named: string[] = [];
-    namedIdentifiers(clausesOf(select, ["from", "with", "location"]), aliases, named);
     const known = new Set(columns);
-    unknown.push(...named.filter((name) => !known.has(name)));
+    unknown.push(...namesIn(select).filter((name) => !known.has(name)));
   }
   const inner: SqlAstNode[] = [];
   subqueries(clausesOf(select, ["from", "location"]), inner);
@@ -297,7 +313,7 @@ export function describeAcceptedStatement(input: DescribeInput): DescribedStatem
   return {
     ok: true,
     view,
-    conditions: conditionsOf(sql, select.where),
+    conditions: filtersOf(sql, select),
     selections: selectionsOf({ sql, select, appFunctionByAlias }),
     hasLimit: select.limit !== undefined && select.limit !== null,
   };

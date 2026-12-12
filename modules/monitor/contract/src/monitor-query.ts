@@ -34,8 +34,49 @@ export interface MonitorEndRuleSchema extends Named<typeof monitorEndRuleSchemaD
 export const monitorEndRuleSchema: MonitorEndRuleSchema = monitorEndRuleSchemaDefinition;
 export type MonitorEndRule = z.infer<typeof monitorEndRuleSchema>;
 
-const CRON_FIELD = String.raw`[0-9*,/\-A-Za-z?LW#]+`;
-const FIVE_FIELD_CRON = new RegExp(`^${CRON_FIELD}( ${CRON_FIELD}){4}$`);
+/** The range of each cron field, in order: minute, hour, day of month, month, day of week. */
+const CRON_FIELDS: readonly Readonly<{ min: number; max: number; names?: readonly string[] }>[] = [
+  { min: 0, max: 59 },
+  { min: 0, max: 23 },
+  { min: 1, max: 31 },
+  {
+    min: 1,
+    max: 12,
+    names: ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"],
+  },
+  { min: 0, max: 7, names: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] },
+];
+
+function cronValue(text: string, field: (typeof CRON_FIELDS)[number]): number {
+  const named = field.names?.indexOf(text.toLowerCase()) ?? -1;
+  if (named >= 0) return named + field.min;
+  return /^\d+$/.test(text) ? Number(text) : Number.NaN;
+}
+
+/** One list item of a field: `*`, `n`, `a-b`, each optionally `/step`. */
+function isCronPart(part: string, field: (typeof CRON_FIELDS)[number]): boolean {
+  const [range = "", step, extra] = part.split("/");
+  if (extra !== undefined) return false;
+  if (step !== undefined && !(/^\d+$/.test(step) && Number(step) > 0)) return false;
+  if (range === "*") return true;
+  const [from = "", to, more] = range.split("-");
+  if (more !== undefined) return false;
+  const bounds = [from, ...(to === undefined ? [] : [to])].map((text) => cronValue(text, field));
+  const inRange = bounds.every((value) => value >= field.min && value <= field.max);
+  return inRange && (bounds.length === 1 || (bounds[0] ?? 0) <= (bounds[1] ?? 0));
+}
+
+/** Whether a string is five cron fields, each in its own range. */
+export function isFiveFieldCron(cron: string): boolean {
+  const fields = cron.split(/\s+/);
+  return (
+    fields.length === CRON_FIELDS.length &&
+    fields.every((text, index) => {
+      const field = CRON_FIELDS[index];
+      return field !== undefined && text.split(",").every((part) => isCronPart(part, field));
+    })
+  );
+}
 
 function isTimeZone(value: string): boolean {
   try {
@@ -49,7 +90,7 @@ function isTimeZone(value: string): boolean {
 /** When a batch runs: a five-field cron in a time zone, over the last `windowDays` days. */
 const monitorScheduleSchemaDefinition = z
   .object({
-    cron: z.string().trim().regex(FIVE_FIELD_CRON, "Write a five-field cron, such as 0 9 * * 1."),
+    cron: z.string().trim().refine(isFiveFieldCron, "Write a five-field cron, such as 0 9 * * 1."),
     timezone: z.string().refine(isTimeZone, "Name an IANA time zone, such as Europe/Amsterdam."),
     windowDays: z.number().int().min(1).max(90),
   })

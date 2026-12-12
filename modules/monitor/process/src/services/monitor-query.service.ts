@@ -148,11 +148,13 @@ export class MonitorQueryService {
       write.threadIdleTimeout === undefined
         ? { threadIdleTimeout: state.endRule.quietMinutes * 60 }
         : {};
+    // Only the fields the write names: one left out stays as stored, even a shape this
+    // release reads as unset.
     return {
-      query: state.query,
-      endRule: state.endRule,
-      schedule: state.schedule,
-      dailyCapUsd: state.dailyCapUsd,
+      ...(touched.includes("query") ? { query: state.query } : {}),
+      ...(touched.includes("endRule") ? { endRule: state.endRule } : {}),
+      ...(touched.includes("schedule") ? { schedule: state.schedule } : {}),
+      ...(touched.includes("dailyCapUsd") ? { dailyCapUsd: state.dailyCapUsd } : {}),
       matchPlan: planned.matchPlan,
       ...quietSeconds,
     };

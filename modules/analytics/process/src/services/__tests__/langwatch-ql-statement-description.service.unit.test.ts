@@ -151,12 +151,72 @@ describe("describeLangWatchQLStatement", () => {
       expect(issueCodes(description)).toEqual(["UNKNOWN_COLUMN"]);
     });
 
+    /** @scenario "A column the view does not have is refused by name" */
+    it("answers UNKNOWN_COLUMN for a projection named like its own alias", () => {
+      const description = describeStatement("SELECT NoSuchColumn AS NoSuchColumn FROM traces");
+
+      expect(issueCodes(description)).toEqual(["UNKNOWN_COLUMN"]);
+    });
+
+    /** @scenario "A column the view does not have is refused by name" */
+    it("answers UNKNOWN_COLUMN for a column a WITH expression names", () => {
+      const description = describeStatement("WITH NoSuchColumn AS x SELECT x FROM traces");
+
+      expect(issueCodes(description)).toEqual(["UNKNOWN_COLUMN"]);
+    });
+
     it("accepts a select alias and a lambda parameter as names", () => {
       const description = describeStatement(
         "SELECT TraceName AS name FROM traces WHERE name != '' AND arrayExists(m -> m = 'gpt', Models)",
       );
 
       expect(description.valid).toBe(true);
+    });
+  });
+
+  describe("when the statement filters in PREWHERE too", () => {
+    /** @scenario "PREWHERE conditions are described with the WHERE ones" */
+    it("lists the PREWHERE conditions before the WHERE ones", () => {
+      const description = describeStatement(
+        "SELECT TraceId FROM traces PREWHERE TraceName = 'web' WHERE has(Models, 'gpt-6-luna')",
+      );
+
+      expect(description.valid).toBe(true);
+      if (!description.valid) return;
+      expect(description.conditions.map((condition) => condition.text)).toEqual([
+        "TraceName = 'web'",
+        "has(Models, 'gpt-6-luna')",
+      ]);
+    });
+  });
+
+  describe("when a literal is an integer too large for a number", () => {
+    /** @scenario "An integer literal keeps the digits it was written with" */
+    it("keeps it as written, and small integers as numbers", () => {
+      const description = describeStatement(
+        "SELECT TraceId FROM traces WHERE TotalPromptTokenCount = 9007199254740993 AND SpanCount = 3",
+      );
+
+      expect(description.valid).toBe(true);
+      if (!description.valid) return;
+      expect(description.conditions.map((condition) => condition.expression)).toEqual([
+        {
+          kind: "call",
+          name: "equals",
+          arguments: [
+            { kind: "column", name: "TotalPromptTokenCount" },
+            { kind: "literal", value: "9007199254740993" },
+          ],
+        },
+        {
+          kind: "call",
+          name: "equals",
+          arguments: [
+            { kind: "column", name: "SpanCount" },
+            { kind: "literal", value: 3 },
+          ],
+        },
+      ]);
     });
   });
 

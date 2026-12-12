@@ -108,7 +108,7 @@ function harness(options: { flag?: boolean } = {}) {
   recoverySwitch.onlineEvaluationsFoundations = options.flag ?? true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
-    evaluators: new FakeMonitorEvaluators(["evaluator-1"]),
+    evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator_copy"]),
     recoverySwitch,
     analytics: createApiFixture<AnalyticsApi>({
       describeLangWatchQLStatement: async ({ sql }) => {
@@ -357,6 +357,24 @@ describe("the online evaluation query on a monitor", () => {
         code: "validation_error",
         issues: ["query_fields_unavailable"],
       });
+    });
+
+    /** @scenario "A copied monitor answers as the target project reads it" */
+    it("answers a copy without the fields when the target project lacks them", async () => {
+      const { app, recoverySwitch, repository } = harness();
+      const monitor = await app.create({ ...created, query: ON_WEB });
+      recoverySwitch.onlineEvaluationsFoundations = false;
+
+      const replica = await app.copy({
+        monitorId: monitor.id,
+        sourceProjectId: "project-1",
+        targetProjectId: "project-2",
+        actor: { id: "user-1" },
+      });
+
+      expect(replica).not.toHaveProperty("query");
+      const stored = await repository.findById({ id: replica.id, projectId: "project-2" });
+      expect(stored?.query).toBe(ON_WEB);
     });
 
     it("still saves a monitor that sends none of them", async () => {
