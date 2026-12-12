@@ -40,16 +40,17 @@ Feature: A dashboard widget frame shows what its queries report
       Then the card says "Couldn't load" with the reason, and its title names the widget
       And Retry starts the widget over, so its queries run again
 
-    # A heavy query is not a broken one: each limit card says "Nothing is broken.", what
-    # happened, then the step that helps. A reader who cannot change the query is offered
-    # "Pick a shorter time range."; an editor also a filter, or fewer fields on memory.
+    # Limit cards say "Nothing is broken.", what happened, then the step. Readers who cannot
+    # change the query get "Pick a shorter time range." on time and data read, and "A shorter
+    # time range may help." on memory (floored views only; analytics ADR-006). Editors get
+    # the step that fits the limit.
 
     @integration
     Scenario: A built-in widget that fails on a limit says nothing is broken
       Given a From LangWatch widget named "Cost per trace" on a read-only board
       When its query fails with "query_memory_exceeded", "query_timeout" or "query_scan_limit_exceeded"
       Then the card says "Couldn't load"
-      And it says "Nothing is broken. This widget needed more memory than LangWatch allows. Pick a shorter time range." on memory
+      And it says "Nothing is broken. This widget needed more memory than LangWatch allows. A shorter time range may help." on memory
       And it says "Nothing is broken. This widget took longer than the 60 s LangWatch allows. Pick a shorter time range." on time
       And it says "Nothing is broken. This widget had to read more data than LangWatch allows. Pick a shorter time range." on data read
       And it offers Retry and no edit action
@@ -65,7 +66,7 @@ Feature: A dashboard widget frame shows what its queries report
     Scenario: An editable widget that fails on memory says its query used too much
       Given a stored widget on a board the reader can edit, with Langy
       When its query fails with "query_memory_exceeded"
-      Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. Pick a shorter time range, add a filter, or select fewer fields."
+      Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. Query trace_metrics instead of traces, or on spans and logs read fewer columns."
       And it offers "Edit with Langy", "Edit code" and Retry
 
     @integration
@@ -86,7 +87,7 @@ Feature: A dashboard widget frame shows what its queries report
     Scenario: A reader who cannot edit is told to ask someone who can
       Given a stored widget on a board the reader cannot edit
       When its query fails with "query_memory_exceeded"
-      Then the card says "Pick a shorter time range."
+      Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. A shorter time range may help."
       And it says "Ask someone who can edit this dashboard to change the query."
       And it offers no edit action
 
