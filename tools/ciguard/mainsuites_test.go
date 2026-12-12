@@ -69,9 +69,25 @@ func TestMainSplitsThePackageSuitesLikeAPullRequest(t *testing.T) {
 			"timeout-minutes: 45\n\n    steps:",
 			"timeout-minutes: ${{ github.ref == 'refs/heads/main' && 120 || 45 }}\n\n    steps:",
 		},
+		"a shard list shorter than its total": {
+			"shard: [1, 2, 3, 4, 5, 6, 7, 8]",
+			"shard: [1, 2, 3, 4, 5, 6, 7]",
+		},
+		"a total that miscounts the shards": {
+			"total: [8]",
+			"total: [9]",
+		},
 		"a fixed shard total": {
-			"PACKAGE_SUITES_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}",
-			"PACKAGE_SUITES_SHARD: ${{ matrix.shard }}/8",
+			"format('{0}/{1}', matrix.shard, matrix.total) || ''",
+			"format('{0}/8', matrix.shard) || ''",
+		},
+		"a shard total that counts the browser leg": {
+			"format('{0}/{1}', matrix.shard, matrix.total) || ''",
+			"format('{0}/{1}', matrix.shard, strategy.job-total) || ''",
+		},
+		"a total read from the event": {
+			"total: [8]",
+			"total: ${{ fromJSON(github.event_name == 'push' && '[1]' || '[8]') }}",
 		},
 		"a suite-result cache keyed by the event": {
 			"key: ${{ runner.os }}-nx-suites-${{ matrix.shard }}-${{ github.sha }}",
@@ -92,8 +108,8 @@ func TestMainSuitesReportsRatherThanFailsOnOtherLegalShapes(t *testing.T) {
 			"concurrency: one-group\nx-old-concurrency:\n",
 		},
 		"a matrix that is one expression": {
-			"matrix:\n        shard: [1, 2, 3, 4, 5, 6, 7, 8]",
-			"matrix: ${{ fromJSON(needs.changes.outputs.suites-matrix) }}",
+			"matrix:\n        shard: [1, 2, 3, 4, 5, 6, 7, 8]\n",
+			"matrix: ${{ fromJSON(needs.changes.outputs.suites-matrix) }}\n      x-old-matrix:\n",
 		},
 	} {
 		t.Run(name+" is a problem, not an error", func(t *testing.T) {
@@ -103,13 +119,31 @@ func TestMainSuitesReportsRatherThanFailsOnOtherLegalShapes(t *testing.T) {
 	}
 }
 
+// @scenario "Browser suites run on their own runner, never beside a suite that starts containers"
+func TestBrowserSuitesRunOnALegOfTheirOwn(t *testing.T) {
+	breakEach(t, realAppCI(t), map[string][2]string{
+		"no browser leg": {
+			"          - shard: browser\n            lanes: browser\n",
+			"          - shard: extra\n",
+		},
+		"numbered legs that run browser suites too": {
+			"        lanes: [no-browser]\n",
+			"",
+		},
+		"a leg that runs every lane": {
+			"          PACKAGE_SUITES_LANES: ${{ matrix.lanes }}\n",
+			"",
+		},
+	})
+}
+
 // @scenario "A red package-suites run on main posts to Slack"
 func TestARedOrTimedOutMainSuitesRunPostsToSlack(t *testing.T) {
 	good := realAppCI(t)
 
 	breakEach(t, good, map[string][2]string{
 		"no Slack job": {
-			`go run ./cmd/slacknotify -job "package-suites"`,
+			`go run ./cmd/slacknotify -job-prefix`,
 			"echo skipped",
 		},
 		"a timeout that does not post": {
@@ -119,6 +153,24 @@ func TestARedOrTimedOutMainSuitesRunPostsToSlack(t *testing.T) {
 		"a Slack job that runs only on success": {
 			"if: always() && github.event_name == 'push'",
 			"if: github.event_name == 'push'",
+		},
+	})
+}
+
+// @scenario "A red main posts once per red package-suites leg"
+func TestARedMainPostsOncePerRedLeg(t *testing.T) {
+	breakEach(t, realAppCI(t), map[string][2]string{
+		"one fixed leg name": {
+			`go run ./cmd/slacknotify -job-prefix "package-suites (" -fallback-job "package-suites"`,
+			`go run ./cmd/slacknotify -job "package-suites"`,
+		},
+		"a prefix no leg is named with": {
+			`-job-prefix "package-suites ("`,
+			`-job-prefix "package suites ("`,
+		},
+		"no fallback when the lookup fails or finds no leg": {
+			` -fallback-job "package-suites"`,
+			"",
 		},
 	})
 }

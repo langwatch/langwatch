@@ -141,3 +141,51 @@ void describe("given the nightly workflow", () => {
     });
   });
 });
+
+/** One job's block of a workflow: from its key, two spaces in, to the next job's. */
+const jobBlock = (text: string, job: string): string =>
+  new RegExp(`^ {2}${job}:\\n((?:(?: {3,}.*|\\s*)\\n)+)`, "m").exec(text)?.[1] ?? "";
+
+void describe("given the nightly flaky-test hunt", () => {
+  const hunt = jobBlock(read("nightly.yml"), "flaky-hunt");
+
+  void describe("when its legs are read", () => {
+    /** @scenario "The nightly flaky-test hunt runs browser suites on a leg of their own" */
+    void it("runs the numbered shards without browser suites and one browser leg per run", () => {
+      const shards = /^ {8}shard: \[([\d, ]+)\]$/m.exec(hunt)?.[1].split(",") ?? [];
+      const runs = /^ {8}run: \[([\d, ]+)\]$/m.exec(hunt)?.[1].split(",").map(Number) ?? [];
+      assert.ok(shards.length > 1, "the hunt lists no shards");
+      assert.match(hunt, new RegExp(`^ {8}total: \\[${shards.length}\\]$`, "m"));
+      assert.match(hunt, /^ {8}lanes: \[no-browser\]$/m);
+      const browserRuns = [
+        ...hunt.matchAll(/^ {10}- shard: browser\n {12}lanes: browser\n {12}run: (\d+)$/gm),
+      ].map((match) => Number(match[1]));
+      assert.deepEqual(
+        browserRuns.toSorted((a, b) => a - b),
+        runs.toSorted((a, b) => a - b),
+        "one browser leg per run index",
+      );
+      assert.match(hunt, /^ {10}PACKAGE_SUITES_LANES: \$\{\{ matrix\.lanes \}\}$/m);
+      assert.match(
+        hunt,
+        /^ {10}PACKAGE_SUITES_SHARD: \$\{\{ matrix\.lanes != 'browser' && format\('\{0\}\/\{1\}', matrix\.shard, matrix\.total\) \|\| '' \}\}$/m,
+      );
+      assert.match(
+        hunt,
+        /^ {10}name: flaky-results-\$\{\{ matrix\.shard \}\}-\$\{\{ matrix\.run \}\}$/m,
+      );
+    });
+  });
+});
+
+void describe("given the workflows that run the package suites", () => {
+  /** @scenario "CI sets the leg deadline from the job's timeout" */
+  void it("sets the leg deadline to the job's timeout less setup and margin", () => {
+    const ci = jobBlock(read("langwatch-app-ci.yml"), "package-suites");
+    const hunt = jobBlock(read("nightly.yml"), "flaky-hunt");
+    assert.match(ci, /^ {4}timeout-minutes: 45$/m);
+    assert.match(ci, /^ {10}PACKAGE_SUITES_LEG_DEADLINE_SECONDS: "2280"$/m);
+    assert.match(hunt, /^ {4}timeout-minutes: 60$/m);
+    assert.match(hunt, /^ {10}PACKAGE_SUITES_LEG_DEADLINE_SECONDS: "3180"$/m);
+  });
+});

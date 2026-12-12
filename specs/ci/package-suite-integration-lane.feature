@@ -81,6 +81,7 @@ Feature: A package's integration suite runs in CI when it declares one
       When the packages are split over the shards
       Then a heavy package counts for all of its seconds and a light one for its share of the concurrency
       And a shard's integration and browser lanes count at full weight, one suite at a time
+      And each script adds its own recorded seconds to its own lane
 
     @unit
     Scenario: Every shard computes the same split
@@ -96,15 +97,86 @@ Feature: A package's integration suite runs in CI when it declares one
 
     @unit
     Scenario: A malformed weights file is refused
-      Given a weights line that is not "<package>  <seconds>" with a positive number
+      Given a weights line that is not "<package>  <script>  <seconds>" with a positive number
       When the package suites job starts
       Then it fails instead of splitting by guesswork
+
+    @unit
+    Scenario: A weights line naming a script its package does not run is refused
+      Given a weights line for a script the workspace package does not run
+      When the package suites job starts
+      Then it fails instead of reading a stale weight as measured
 
     @unit
     Scenario: A malformed shard value is refused
       Given PACKAGE_SUITES_SHARD is not "<index>/<total>"
       When the package suites job starts
       Then it fails instead of running every package on every shard
+
+  Rule: A suite that hangs is stopped, and so is one the run abandons
+
+    @unit
+    Scenario: A suite that runs past the limit is killed and failed
+      Given a suite is still running when the per-suite limit passes
+      When the limit passes
+      Then its whole process tree is killed
+      And an ::error:: line names the suite and the limit
+      And its output so far is printed and its status is 1
+
+    @unit
+    Scenario: A suite that ends inside the limit is left alone
+      Given a suite ends before the per-suite limit
+      When the limit would have passed
+      Then nothing is killed and its own status stands
+
+    @unit
+    Scenario: A malformed suite limit is refused
+      Given PACKAGE_SUITES_TIMEOUT_SECONDS is set to something that is not a positive integer
+      When the limit is read
+      Then the run refuses it rather than guessing, and an unset value gives the default
+
+    @unit
+    Scenario: Unset or empty limits give the defaults
+      Given PACKAGE_SUITES_TIMEOUT_SECONDS or PACKAGE_SUITES_LEG_DEADLINE_SECONDS is unset or empty
+      When the limits are read
+      Then the suite limit is 1800 seconds and there is no leg deadline
+
+    @unit
+    Scenario: A set leg deadline applies
+      Given PACKAGE_SUITES_LEG_DEADLINE_SECONDS is set to a positive integer
+      When the limit is read
+      Then that many seconds is the leg deadline
+
+    @unit
+    Scenario: A malformed leg deadline is refused
+      Given PACKAGE_SUITES_LEG_DEADLINE_SECONDS is set to something that is not a positive integer
+      When the limit is read
+      Then the run refuses it rather than guessing
+
+    @unit
+    Scenario: CI sets the leg deadline from the job's timeout
+      Given the package-suites job times out at 45 minutes and the nightly flaky hunt at 60
+      When the workflows are read
+      Then the first sets PACKAGE_SUITES_LEG_DEADLINE_SECONDS to 2280 and the second to 3180
+
+    @unit
+    Scenario: A late suite is killed at the leg deadline and named
+      Given the leg deadline is nearer than a late suite's own limit
+      When the deadline passes while that suite is running
+      Then its process tree is killed
+      And an ::error:: line names the suite and says the leg deadline fired
+
+    @unit
+    Scenario: A suite that would start past the leg deadline is failed without starting
+      Given the leg deadline has already passed
+      When the next suite is due to start
+      Then it is not started and fails at once with the same named ::error:: line
+
+    @unit
+    Scenario: Killing the tracked suites stops only those still running
+      Given two suites are tracked and one has already ended
+      When the run kills what it tracks
+      Then the suite still running is killed and the ended one is not
 
   Rule: A pull request runs the suites its change reaches
 
@@ -256,7 +328,8 @@ Feature: A package's integration suite runs in CI when it declares one
     Scenario: A push to main splits the package suites over eight jobs
       Given a merge to main
       When langwatch-app-ci runs for that commit
-      Then package-suites runs as eight jobs, the same split a pull request gets
+      Then package-suites runs as eight jobs holding every suite but the browser suites, the same split a pull request gets
+      And the browser suites run as one job beside them
       And a newer merge waits for that run instead of cancelling it
 
     @unit
@@ -264,6 +337,13 @@ Feature: A package's integration suite runs in CI when it declares one
       Given a package-suites shard fails or times out on main and no shard was red in the previous finished run
       When the run reaches its Slack job
       Then Slack gets the job, the commit and a link to the run
+
+    @unit
+    Scenario: A red main posts once per red package-suites leg
+      Given one or more numbered legs, the browser leg or both fail or time out on main
+      When the run reaches its Slack job
+      Then Slack gets one post per red leg, named as that leg
+      And a failed lookup of the run's jobs still posts, as the whole package-suites job
 
     @unit
     Scenario: A repeat failure or timeout on main posts once
