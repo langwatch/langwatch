@@ -19,9 +19,14 @@ import {
   floorLangWatchQLDedup,
   flooredViewNames,
   isFloorable,
-  namesKeyedFloorView,
+  keyedFloorFlagsNamed,
 } from "../lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../lwql-view-catalog.rules.ts";
+import {
+  type LangWatchQLKeyedFloorFlag,
+  LWQL_KEYED_FLOOR_FLAG,
+  LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
+} from "../lwql-view-dedup-shape.rules.ts";
 
 const START = "{dashboard_context_period_start:DateTime}";
 const END = "{dashboard_context_period_end:DateTime}";
@@ -480,7 +485,12 @@ describe("given the stock queries that read the trace evaluations", () => {
 
 describe("given a statement that reads traces bounded below on OccurredAt", () => {
   const sendKeyed = (sql: string) =>
-    floorLangWatchQLDedup({ sql, database: "lwql", views: LWQL_VIEW_CATALOG, keyedFloor: true });
+    floorLangWatchQLDedup({
+      sql,
+      database: "lwql",
+      views: LWQL_VIEW_CATALOG,
+      keyedFloor: new Set([LWQL_KEYED_FLOOR_FLAG]),
+    });
 
   /** @scenario "A bounded traces read reads its keyed floored twin when the keyed floor is on" */
   it("reads traces__floor from the bound on OccurredAt when the keyed floor is on", () => {
@@ -503,17 +513,70 @@ describe("given a statement that reads traces bounded below on OccurredAt", () =
       `traces__floor(lwql_floor = ${floorOf(`subtractDays(${START}, 7)`)}) AS b`,
     );
   });
+});
 
-  /** @scenario "A bounded evaluations or simulations read reads its keyed floored twin when the keyed floor is on" */
-  it.each([
+describe("given bounded reads of every keyed-floor view", () => {
+  const BOUNDED = [
+    ["traces", "OccurredAt"],
     ["evaluations", "ScheduledAt"],
     ["simulations", "StartedAt"],
-  ])("reads %s__floor from the bound on %s when the keyed floor is on", (view, column) => {
+    ["coding_sessions", "StartedAt"],
+  ] as const;
+  const sendWith = (view: string, column: string, flags: LangWatchQLKeyedFloorFlag[]) => {
     const where = `WHERE ${column} >= ${START} AND ${column} < ${END}`;
+    const sql = `SELECT count() FROM ${view} ${where}`;
+    const floored =
+      `SELECT count() FROM ${view}__floor(lwql_floor = ${floorOf(START)}) ` + `AS ${view} ${where}`;
+    const sent = floorLangWatchQLDedup({
+      sql,
+      database: "lwql",
+      views: LWQL_VIEW_CATALOG,
+      keyedFloor: new Set(flags),
+    });
+    if (sent === floored) return "floored";
+    if (sent === sql) return "as written";
+    return sent;
+  };
+  const sendAll = (flags: LangWatchQLKeyedFloorFlag[]) =>
+    Object.fromEntries(BOUNDED.map(([view, column]) => [view, sendWith(view, column, flags)]));
 
-    expect(sendKeyed(`SELECT count() FROM ${view} ${where}`)).toBe(
-      `SELECT count() FROM ${view}__floor(lwql_floor = ${floorOf(START)}) AS ${view} ${where}`,
-    );
+  /** @scenario "Each keyed floor follows its own release flag" */
+  it("floors traces alone with only release_lwql_keyed_floor on", () => {
+    expect(sendAll([LWQL_KEYED_FLOOR_FLAG])).toEqual({
+      traces: "floored",
+      evaluations: "as written",
+      simulations: "as written",
+      coding_sessions: "as written",
+    });
+  });
+
+  /** @scenario "Each keyed floor follows its own release flag" */
+  it("floors evaluations, simulations and coding_sessions alone with only the more-views flag on", () => {
+    expect(sendAll([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG])).toEqual({
+      traces: "as written",
+      evaluations: "floored",
+      simulations: "floored",
+      coding_sessions: "floored",
+    });
+  });
+
+  /** @scenario "Each keyed floor follows its own release flag" */
+  it("floors none of them with both flags off", () => {
+    expect(sendAll([])).toEqual({
+      traces: "as written",
+      evaluations: "as written",
+      simulations: "as written",
+      coding_sessions: "as written",
+    });
+  });
+
+  /** @scenario "Each keyed floor follows its own release flag" */
+  it("asks only the flags of the keyed-floor views a statement names", () => {
+    const flagsOf = (sql: string) => [...keyedFloorFlagsNamed({ sql, views: LWQL_VIEW_CATALOG })];
+
+    expect(flagsOf("SELECT count() FROM traces")).toEqual([LWQL_KEYED_FLOOR_FLAG]);
+    expect(flagsOf("SELECT count() FROM evaluations")).toEqual([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
+    expect(flagsOf("SELECT count() FROM spans")).toEqual([]);
   });
 });
 
@@ -594,24 +657,33 @@ describe("given a statement that reads coding_sessions bounded below on StartedA
   const sessions = LWQL_VIEW_CATALOG.find((view) => view.name === "coding_sessions");
   if (!sessions) throw new Error("the catalog has no coding_sessions view");
   const sql = `SELECT SessionId FROM coding_sessions WHERE StartedAt >= ${START}`;
-  const sendWith = (keyedFloor: boolean) =>
-    floorLangWatchQLDedup({ sql, database: "lwql", views: LWQL_VIEW_CATALOG, keyedFloor });
+  const sendWith = (flags: LangWatchQLKeyedFloorFlag[]) =>
+    floorLangWatchQLDedup({
+      sql,
+      database: "lwql",
+      views: LWQL_VIEW_CATALOG,
+      keyedFloor: new Set(flags),
+    });
 
-  /** @scenario "A bounded coding_sessions read follows release_lwql_keyed_floor" */
-  it("asks for the keyed-floor flag, since the view's floor is keyed", () => {
-    expect(namesKeyedFloorView({ sql, views: LWQL_VIEW_CATALOG })).toBe(true);
+  /** @scenario "A bounded coding_sessions read follows release_lwql_keyed_floor_more_views" */
+  it("asks for the more-views flag, since the view's floor is keyed behind it", () => {
+    expect([...keyedFloorFlagsNamed({ sql, views: LWQL_VIEW_CATALOG })]).toEqual([
+      LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
+    ]);
   });
 
-  /** @scenario "A bounded coding_sessions read follows release_lwql_keyed_floor" */
-  it("is not floorable and is sent as written with the keyed floor off", () => {
-    expect(isFloorable({ view: sessions, keyedFloor: false })).toBe(false);
-    expect(sendWith(false)).toBe(sql);
+  /** @scenario "A bounded coding_sessions read follows release_lwql_keyed_floor_more_views" */
+  it("is not floorable and is sent as written with only release_lwql_keyed_floor on", () => {
+    const tracesOnly = new Set([LWQL_KEYED_FLOOR_FLAG] as const);
+    expect(isFloorable({ view: sessions, keyedFloor: tracesOnly })).toBe(false);
+    expect(sendWith([LWQL_KEYED_FLOOR_FLAG])).toBe(sql);
   });
 
-  /** @scenario "A bounded coding_sessions read follows release_lwql_keyed_floor" */
-  it("is floorable and reads coding_sessions__floor with the keyed floor on", () => {
-    expect(isFloorable({ view: sessions, keyedFloor: true })).toBe(true);
-    expect(sendWith(true)).toBe(
+  /** @scenario "A bounded coding_sessions read follows release_lwql_keyed_floor_more_views" */
+  it("is floorable and reads coding_sessions__floor with the more-views flag on", () => {
+    const moreViews = new Set([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG] as const);
+    expect(isFloorable({ view: sessions, keyedFloor: moreViews })).toBe(true);
+    expect(sendWith([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG])).toBe(
       `SELECT SessionId FROM coding_sessions__floor(lwql_floor = ${floorOf(START)}) ` +
         `AS coding_sessions WHERE StartedAt >= ${START}`,
     );

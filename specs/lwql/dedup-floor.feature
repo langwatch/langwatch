@@ -116,7 +116,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   Scenario: A read bounded below on traces.OccurredAt, evaluations.ScheduledAt or simulations.StartedAt keeps the whole-history dedup
     Given a statement that reads traces bounded below on OccurredAt, evaluations on ScheduledAt or simulations on StartedAt
     And a newer version of a row in any of them can carry an earlier value of that column than an older one
-    And release_lwql_keyed_floor is off for the run
+    And release_lwql_keyed_floor and release_lwql_keyed_floor_more_views are off for the run
     When the executor sends it, as a stock query or as a saved widget's own read
     Then it reads the view as written, with no floored twin
 
@@ -130,7 +130,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   @integration
   Scenario: Every stock read of evaluations bounded below on ScheduledAt reads the view as written and returns its rows
     Given evaluation runs whose versions are written on either side of each stock bound
-    And release_lwql_keyed_floor is off for the run
+    And release_lwql_keyed_floor_more_views is off for the run
     When each stock query that bounds evaluations below on ScheduledAt is read as written and as the executor sends it
     Then the executor sends every read of evaluations to the view itself, with no floored twin
     And it returns the rows the statement returns as written
@@ -181,23 +181,24 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then each twin keeps, before LIMIT 1 BY, the keys whose sipHash128 of the tenant and the run id is among those with a version at or after the bound
 
   @unit
-  Scenario: A bounded evaluations or simulations read reads its keyed floored twin when the keyed floor is on
-    Given a statement that reads evaluations bounded below on ScheduledAt, or simulations bounded below on StartedAt
-    And release_lwql_keyed_floor is on for the run
-    When the executor sends it
-    Then it reads the view's __floor twin from that bound
+  Scenario: Each keyed floor follows its own release flag
+    Given bounded reads of traces, evaluations, simulations and coding_sessions on their time columns
+    When only release_lwql_keyed_floor is on, traces alone is sent to its keyed twin and the other three are sent as written
+    And when only release_lwql_keyed_floor_more_views is on, evaluations, simulations and coding_sessions are sent to their keyed twins and traces is sent as written
+    And when both are off, every read is sent as written
+    And a run asks only the flags of the keyed-floor views its statement names, and answers each on its own
 
   @integration
   Scenario: The keyed floored twins of evaluations and simulations return the rows each view returns for every window
     Given runs of each whose newer version carries an earlier time, whose time moves back then forward, whose only version at or after a floor is the middle one, and whose tied versions straddle a floor
-    And release_lwql_keyed_floor is on for the run
+    And release_lwql_keyed_floor_more_views is on for the run
     When each bounded read is sent, before, between, equal to and after those times, with >= and with >
     Then it reads the view's keyed twin and returns the view's rows, the expected number and EXCEPT ALL empty both ways
     And a key whose newest version is before the bound returns that newest version, never the older one the floor let in
 
   @integration
-  Scenario: A bounded evaluations or simulations read is sent as written when the keyed floor is off
-    Given the same runs and release_lwql_keyed_floor off for the run
+  Scenario: A bounded evaluations or simulations read is sent as written when release_lwql_keyed_floor_more_views is off
+    Given the same runs, with release_lwql_keyed_floor on and release_lwql_keyed_floor_more_views off for the run
     When a read of each bounded below on its time column is sent
     Then it is sent as written and returns the view's rows
 
@@ -209,20 +210,27 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And the outer scan is not floored
 
   @unit
-  Scenario: A bounded coding_sessions read follows release_lwql_keyed_floor
+  Scenario: A bounded coding_sessions read follows release_lwql_keyed_floor_more_views
     Given a statement that reads coding_sessions bounded below on StartedAt
-    Then the run asks for release_lwql_keyed_floor
-    And with the flag off the view is not floorable and the read is sent as written
-    And with the flag on it is floorable and the read is sent to coding_sessions__floor from that bound
+    Then the run asks for release_lwql_keyed_floor_more_views, not release_lwql_keyed_floor
+    And with only release_lwql_keyed_floor on the view is not floorable and the read is sent as written
+    And with release_lwql_keyed_floor_more_views on it is floorable and the read is sent to coding_sessions__floor from that bound
 
   @integration
   Scenario: The keyed floored twin of coding_sessions returns the rows the view returns, with the flag on and off
     Given sessions whose newest version carries an earlier StartedAt than an older one, whose StartedAt moves forward, and whose only version at or after a floor is the middle one
     When each bounded read is sent, before, between, equal to and after those times, with >= and with >
-    Then with the flag on it reads the keyed twin and returns the view's rows, the expected number and EXCEPT ALL empty both ways
-    And with the flag off it is sent as written
+    Then with release_lwql_keyed_floor_more_views on it reads the keyed twin and returns the view's rows, the expected number and EXCEPT ALL empty both ways
+    And with only release_lwql_keyed_floor on it is sent as written
     And a session whose newest version is before the bound returns that newest version, never the older one the floor let in
     And for a session id under two tenants, where only tenant B's version reaches the window, tenant A reads nothing from the twin
+
+  @integration
+  Scenario: The keyed floored twins of evaluations, simulations and coding_sessions are measured against their views over a long history
+    Given each view holds a few hundred keys whose every version sits weeks before the window
+    When a read bounded below from day 2 is sent with release_lwql_keyed_floor_more_views on, and as written
+    Then the twin returns the view's rows, EXCEPT ALL empty both ways
+    And the rows read and peak memory of both are logged, with no claim that the twin reads fewer rows, since its key set prunes no part of the outer read
 
   @integration
   Scenario: The keyed floored twin of traces returns the rows the view returns for every window

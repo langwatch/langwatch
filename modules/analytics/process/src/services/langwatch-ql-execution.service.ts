@@ -32,6 +32,7 @@ import {
   langWatchQLRowLimitedSql,
   type ValidatedLangWatchQL,
 } from "../rules/langwatch-ql-validation-shape.rules.ts";
+import type { LangWatchQLKeyedFloorGate } from "../rules/lwql-view-dedup-shape.rules.ts";
 import {
   LangWatchQLCatalogShapesService,
   type LangWatchQLViewDefinition,
@@ -78,8 +79,8 @@ type LangWatchQLExecutionInput = {
   readonly signal?: AbortSignal;
   /** Who ran it: the caller and the widget's ids on the log line, the caller on the metrics. */
   readonly telemetry?: LangWatchQLRunTelemetry | undefined;
-  /** Whether `release_lwql_keyed_floor` is on for every project the run reads. */
-  readonly keyedFloor?: boolean;
+  /** The keyed floors the run reads: the release flags on for every project it reads. */
+  readonly keyedFloor?: LangWatchQLKeyedFloorGate;
 };
 
 export class LangWatchQLExecutionService {
@@ -200,7 +201,7 @@ export class LangWatchQLExecutionService {
     timeWindow,
     keyedFloor,
   }: Omit<LangWatchQLExecutionInput, "protections" | "signal" | "telemetry" | "keyedFloor"> & {
-    keyedFloor: boolean;
+    keyedFloor: LangWatchQLKeyedFloorGate;
   }): Promise<LangWatchQLExecutionResult> {
     const { views, limits } = this.deps;
     // The resolved record plus the step this run was bucketed at, when the
@@ -256,7 +257,7 @@ export class LangWatchQLExecutionService {
     error: unknown;
     validation: ValidatedLangWatchQL;
     database: string;
-    keyedFloor: boolean;
+    keyedFloor: LangWatchQLKeyedFloorGate;
     protections: LangWatchQLProtections;
   }): unknown {
     const isLimit =

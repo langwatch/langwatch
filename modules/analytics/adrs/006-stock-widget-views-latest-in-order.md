@@ -287,8 +287,8 @@ of two versions over 182 days, 2 KiB payloads):
 LIMIT 1 BY`, every version of each key that has any version at or after the bound:
    `sipHash128(TenantId, TraceId) IN (SELECT sipHash128(TenantId, TraceId) FROM trace_summaries
 WHERE OccurredAt >= {lwql_floor})`, ADR-005's 16-byte hash on the `LIMIT 1 BY` keys. Only
-   `latest-in-order` and `in-tuple` (see `coding_sessions` below) render it; under any other strategy no twin is provisioned, so a bounded
-   read is sent to the view as written.
+   `latest-in-order` and `in-tuple` (see `coding_sessions` below) render it; under any other
+   strategy no twin is provisioned, so a bounded read is sent to the view as written.
 2. **Exact without a monotone column.** A key whose latest version is at or after the bound is in
    the set, so all its versions are read and the same latest version wins. A key outside the set
    has no version at or after the bound, so the caller's own filter drops it anyway. A hash
@@ -299,12 +299,14 @@ WHERE OccurredAt >= {lwql_floor})`, ADR-005's 16-byte hash on the `LIMIT 1 BY` k
 3. **The tenant leads the hash.** The set is read as the invoker, under the same row policy as
    the rows, and the tenant column is the hash's first input, so one tenant's key never admits
    another's version. Provisioning refuses a keyed floor whose tenant column is not a dedup key.
-4. **Behind a per-project release flag.** `release_lwql_keyed_floor`: the rewrite sends a bounded
-   read of a keyed view (`traces`, `evaluations`, `simulations`, `coding_sessions`) to its twin
-   only when the flag is on for every project the run reads. A lookup that throws, or answers
-   after one second, reads as off and logs one warning. Off, every read of them is sent as
-   written, as before. The twin is provisioned and granted either way,
-   so switching the flag needs no deploy.
+4. **Behind per-project release flags.** Each keyed view names the flag that opens it
+   (`dedup.floorFlag`, `release_lwql_keyed_floor` when absent): `traces` is on
+   `release_lwql_keyed_floor`; `evaluations`, `simulations` and `coding_sessions` are on
+   `release_lwql_keyed_floor_more_views`. The rewrite sends a bounded read of a keyed view to its
+   twin only when that view's flag is on for every project the run reads; a run asks only the
+   flags of the keyed views its statement names. A lookup that throws, or answers after one
+   second, reads as off and logs one warning. Off, every read of those views is sent as written,
+   as before. The twin is provisioned and granted either way, so switching a flag needs no deploy.
 5. **The twins' parameters are reserved.** A request that supplies `lwql_floor` or
    `lwql_trace_ids` in `parameters`, declares either, or assigns either by alias, `WITH` or `SET`
    is refused as `lwql_reserved_parameter_supplied` (HTTP 400) before anything runs, so no read
@@ -340,13 +342,15 @@ no more (trace ids are random, so a window's keys touch nearly every granule) an
 memory; not taken. The other unfloored views keep reading as written until a measured failure
 puts them on a keyed floor.
 
-**`evaluations` and `simulations`** take the same keyed floor, behind the same flag:
+**`evaluations` and `simulations`** take the same keyed floor, behind
+`release_lwql_keyed_floor_more_views`:
 `evaluations` on `ScheduledAt`, keyed by `(TenantId, EvaluationId)`, and `simulations` on
 `StartedAt`, keyed by `(TenantId, ScenarioRunId)`. A newer version of either can carry an earlier
 time (the 2026-11-16 amendment), which a keyed floor keeps exact. `lwql-keyed-floor-runs` checks
-both twins against their views for every window, `>=` and `>`, and with the flag off.
+both twins against their views for every window, `>=` and `>`, and with that flag off.
 
-**`coding_sessions`** takes a keyed floor on `StartedAt`, behind the same flag. `StartedAt` is the
+**`coding_sessions`** takes a keyed floor on `StartedAt`, behind
+`release_lwql_keyed_floor_more_views`. `StartedAt` is the
 minimum of the session's signals (ADR-071), so a newer version can carry an earlier one, and the
 in-tuple dedup groups by `(TenantId, SessionId)`, not `StartedAt`, so a plain floor would return
 an older version the view never does. `in-tuple` now renders a keyed floor too: the
@@ -356,5 +360,8 @@ not the outer scan, which still reads every row of the tenant's history and chec
 set; the latest-in-order twins, by contrast, cut the rows before `LIMIT 1 BY`.
 
 `evaluations`, `simulations` and `coding_sessions` were added after an audit of the view
-catalogue, not after a measured failure, and their saving is not yet measured: the flag should not
-be switched on for them before a memory measurement like the one for `traces`.
+catalogue, not after a measured failure, so they sit on their own flag,
+`release_lwql_keyed_floor_more_views`, off by default and kept off until a memory measurement
+like the one for `traces`; `traces` stays alone on `release_lwql_keyed_floor`.
+`lwql-keyed-floor-runs` logs each twin's rows read and peak memory beside its view's: the key set
+prunes no part of the outer read, so the saving to look for is memory, not rows read.

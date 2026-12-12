@@ -15,7 +15,10 @@ import type {
   LangWatchQLQueryBlock,
 } from "./langwatch-ql-validation-shape.rules.ts";
 import { isFloorable } from "./lwql-dedup-floor.rules.ts";
-import { FLOORED_DEDUP_STRATEGIES } from "./lwql-view-dedup-shape.rules.ts";
+import {
+  FLOORED_DEDUP_STRATEGIES,
+  type LangWatchQLKeyedFloorGate,
+} from "./lwql-view-dedup-shape.rules.ts";
 
 /**
  * Every note this API can attach to a result. A code is here because a caller would *do
@@ -64,8 +67,8 @@ export interface LangWatchQLDiagnosticsInput {
   readonly appFunctions?: LangWatchQLAppFunctionDiagnosticsInput;
   /** What ClickHouse reported, without hydration or judging; absent if it did not run. */
   readonly statistics?: LangWatchQLStatistics;
-  /** Whether the run read keyed floored twins (`release_lwql_keyed_floor`); absent, it did not. */
-  readonly keyedFloor?: boolean;
+  /** The keyed floored twins the run read, by the flags on for it; absent, none. */
+  readonly keyedFloor?: LangWatchQLKeyedFloorGate;
 }
 
 /** The hydration stage's own report, as the app-function diagnostics read it. */
@@ -249,7 +252,7 @@ function isFlooredRead({
 }: {
   block: LangWatchQLQueryBlock;
   read: ResolvedTableReference;
-  keyedFloor: boolean;
+  keyedFloor: LangWatchQLKeyedFloorGate;
 }): boolean {
   const { view, viewName, qualifier } = read;
   const { floorColumn } = view.dedup;

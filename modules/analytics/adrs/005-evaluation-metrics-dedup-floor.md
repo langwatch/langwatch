@@ -115,7 +115,9 @@ memory (code 241) on a tenant with long history. The view's `FINAL` dedup needs 
 ## Amendment 2026-12-11: a keyed floor reuses the hashed set
 
 A view whose floor column can fall between versions (`traces`, `evaluations`, `simulations`,
-`coding_sessions`) takes a keyed floor instead of
-this ADR's stable one: the same 16-byte `sipHash128` set, cut on the tenant and the `LIMIT 1 BY`
-keys rather than on the grain and version. Decision 2's monotonicity is not needed there.
-Reasoning and measurements: ADR-006, amendment 2026-12-11.
+`coding_sessions`) takes a keyed floor instead of this ADR's stable one: the same 16-byte
+`sipHash128` set, cut on the tenant and the dedup keys (the `LIMIT 1 BY` keys, or the in-tuple
+grain) rather than on the grain and version. Decision 2's monotonicity is not needed there.
+`traces` is behind `release_lwql_keyed_floor`; the other three are behind
+`release_lwql_keyed_floor_more_views`, off until a memory measurement. Reasoning and
+measurements: ADR-006, amendment 2026-12-11.

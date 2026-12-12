@@ -21,6 +21,7 @@ import type { LangWatchQLExecutorRepository } from "../repositories/langwatch-ql
 import { resolveTableReferences } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import { scopeLangWatchQL } from "../rules/langwatch-ql-query-scope.rules.ts";
 import type { AcceptedLangWatchQL } from "../rules/langwatch-ql-validation-shape.rules.ts";
+import type { LangWatchQLKeyedFloorGate } from "../rules/lwql-view-dedup-shape.rules.ts";
 import type {
   LangWatchQLViewColumn,
   LangWatchQLViewDefinition,
@@ -87,8 +88,8 @@ export interface LangWatchQLCompletenessInput {
   readonly granularitySeconds?: number;
   /** The zone the query buckets by, when it declares the time zone; UTC otherwise. */
   readonly timeZone?: string;
-  /** Whether the run read keyed floored twins, so this read reads the rows the same way. */
-  readonly keyedFloor?: boolean;
+  /** The keyed floored twins the run read, so this read reads the rows the same way. */
+  readonly keyedFloor?: LangWatchQLKeyedFloorGate;
 }
 
 /** Builds `completeness` for a query that already ran. */
@@ -137,7 +138,7 @@ export class LangWatchQLCompletenessService {
         },
         database: input.database,
         views: input.views,
-        keyedFloor: input.keyedFloor === true,
+        keyedFloor: input.keyedFloor ?? false,
       });
 
       return {

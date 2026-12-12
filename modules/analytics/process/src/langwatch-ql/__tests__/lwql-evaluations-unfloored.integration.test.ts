@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * With release_lwql_keyed_floor off, a stock read of evaluations bounded below on ScheduledAt
- * reads the view as written and returns its rows.
+ * With release_lwql_keyed_floor_more_views off, a stock read of evaluations bounded below on
+ * ScheduledAt reads the view as written and returns its rows.
  * @see specs/lwql/dedup-floor.feature
  * @see modules/analytics/adrs/006-stock-widget-views-latest-in-order.md
  */

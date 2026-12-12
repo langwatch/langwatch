@@ -14,7 +14,12 @@ import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwat
 import { floorLangWatchQLDedup } from "../../rules/lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import {
+  LWQL_KEYED_FLOOR_FLAG,
+  LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
+} from "../../rules/lwql-view-dedup-shape.rules.ts";
+import {
   type LangWatchQLClickHouseHarness,
+  measureQuery,
   selectRows,
   startLangWatchQLClickHouse,
   TENANT_A,
@@ -117,6 +122,14 @@ const SHARED_VERSIONS: { tenantId: string; session: Version }[] = [
   { tenantId: TENANT_B.tenantId, session: shared(3, 1, "tenant-b") },
 ];
 
+/**
+ * Keys whose every version sits weeks before every floor, in older partitions, so the views
+ * dedup a history the windowed reads never return and the counts above do not move.
+ */
+const HISTORY_ROWS = 300;
+const HISTORY_DAY = -60;
+const historyIds = Array.from({ length: HISTORY_ROWS }, (_, n) => `history-${n}`);
+
 /** The sessions the view returns per floor, `>=` then `>`. */
 const SESSION_ROWS: readonly { floor: number; atOrAfter: number; after: number }[] = [
   { floor: 0, atOrAfter: 4, after: 4 },
@@ -146,8 +159,14 @@ describe("given runs and sessions whose time column moves between versions", () 
   let asTenantA: ClickHouseClient;
   let asTenantB: ClickHouseClient;
 
-  const send = ({ sql, keyedFloor }: { sql: string; keyedFloor: boolean }) =>
-    floorLangWatchQLDedup({ sql, database, views: VIEWS, keyedFloor });
+  /** Off, only release_lwql_keyed_floor is on: that flag opens traces alone, never these views. */
+  const send = ({ sql, moreViews }: { sql: string; moreViews: boolean }) =>
+    floorLangWatchQLDedup({
+      sql,
+      database,
+      views: VIEWS,
+      keyedFloor: new Set([moreViews ? LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG : LWQL_KEYED_FLOOR_FLAG]),
+    });
 
   async function count(sql: string): Promise<number> {
     const [row] = await selectRows<{ n: string }>(asTenantA, `SELECT count() AS n FROM (${sql})`);
@@ -190,6 +209,35 @@ describe("given runs and sessions whose time column moves between versions", () 
         });
       }
     }
+    for (const { table, key, time, label } of RUNS) {
+      await harness.admin.insert({
+        table: `${harness.factDatabase}.${table}`,
+        format: "JSONEachRow",
+        values: historyIds.map((id) => ({
+          ProjectionId: id,
+          TenantId: TENANT_A.tenantId,
+          [key]: id,
+          Version: "1",
+          [time]: at(HISTORY_DAY),
+          CreatedAt: at(HISTORY_DAY),
+          UpdatedAt: updatedAt(1),
+          [label]: "history",
+        })),
+      });
+    }
+    await harness.admin.insert({
+      table: `${harness.factDatabase}.coding_agent_sessions`,
+      format: "JSONEachRow",
+      values: historyIds.map((id) => ({
+        TenantId: TENANT_A.tenantId,
+        SessionId: id,
+        Version: "1",
+        StartedAt: at(HISTORY_DAY),
+        CreatedAt: at(HISTORY_DAY),
+        UpdatedAt: updatedAt(1),
+        Title: "history",
+      })),
+    });
     const sessions = [
       ...SESSION_VERSIONS.map((session) => ({ tenantId: TENANT_A.tenantId, session })),
       ...SHARED_VERSIONS,
@@ -222,13 +270,13 @@ describe("given runs and sessions whose time column moves between versions", () 
     await harness?.stop();
   });
 
-  describe("when the keyed floor is on", () => {
+  describe("when release_lwql_keyed_floor_more_views is on", () => {
     /** @scenario "The keyed floored twins of evaluations and simulations return the rows each view returns for every window" */
     it.each(CASES)(
       "reads the $view twin and returns the same $expected rows with $time $op day $floor",
       async ({ view, time, floor, op, expected }) => {
         const sql = `SELECT * FROM ${database}.${view} WHERE ${time} ${op} ${asTime(floor)}`;
-        const sent = send({ sql, keyedFloor: true });
+        const sent = send({ sql, moreViews: true });
 
         expect(sent).toContain(`${view}__floor(lwql_floor = `);
         expect({
@@ -253,7 +301,7 @@ describe("given runs and sessions whose time column moves between versions", () 
             `SELECT ${time} AS time, ${label} AS label FROM ${database}.${view}__floor(lwql_floor = ${asTime(floor)}) WHERE ${key} = 'keyed-5'`,
           );
 
-        expect(await selectRows(asTenantA, send({ sql, keyedFloor: true }))).toEqual([
+        expect(await selectRows(asTenantA, send({ sql, moreViews: true }))).toEqual([
           { time: at(1), label: "latest" },
         ]);
         expect(await twin(2)).toEqual([{ time: at(1), label: "latest" }]);
@@ -262,14 +310,14 @@ describe("given runs and sessions whose time column moves between versions", () 
     );
   });
 
-  describe("when the keyed floor is off", () => {
-    /** @scenario "A bounded evaluations or simulations read is sent as written when the keyed floor is off" */
+  describe("when release_lwql_keyed_floor_more_views is off", () => {
+    /** @scenario "A bounded evaluations or simulations read is sent as written when release_lwql_keyed_floor_more_views is off" */
     it.each(RUNS)(
       "sends a bounded $view read as written and returns its rows",
       async ({ view, time }) => {
         const sql = `SELECT * FROM ${database}.${view} WHERE ${time} >= ${asTime(1.5)}`;
 
-        expect(send({ sql, keyedFloor: false })).toBe(sql);
+        expect(send({ sql, moreViews: false })).toBe(sql);
         expect(await count(sql)).toBe(4);
       },
     );
@@ -281,10 +329,10 @@ describe("given runs and sessions whose time column moves between versions", () 
       "returns the view's $expected sessions with StartedAt $op day $floor, flag on and off",
       async ({ floor, op, expected }) => {
         const sql = `SELECT * FROM ${database}.coding_sessions WHERE StartedAt ${op} ${asTime(floor)}`;
-        const on = send({ sql, keyedFloor: true });
+        const on = send({ sql, moreViews: true });
 
         expect(on).toContain("coding_sessions__floor(lwql_floor = ");
-        expect(send({ sql, keyedFloor: false })).toBe(sql);
+        expect(send({ sql, moreViews: false })).toBe(sql);
         expect({
           twin: await count(on),
           reference: await count(sql),
@@ -316,5 +364,38 @@ describe("given runs and sessions whose time column moves between versions", () 
         { TenantId: TENANT_B.tenantId, Title: "tenant-b" },
       ]);
     });
+  });
+
+  describe("when a twin and its view are measured over a long history", () => {
+    // The key set cannot prune the outer read (a hash of the keys reaches no index), so the twin
+    // is not asserted to read fewer rows: it must return the view's rows, and its rows read and
+    // memory are logged beside the view's (analytics ADR-006, amendment 2026-12-11).
+    /** @scenario "The keyed floored twins of evaluations, simulations and coding_sessions are measured against their views over a long history" */
+    it.each([
+      { view: "evaluations", time: "ScheduledAt", expected: 4 },
+      { view: "simulations", time: "StartedAt", expected: 4 },
+      { view: "coding_sessions", time: "StartedAt", expected: 3 },
+    ])(
+      "returns $view's rows from day 2 and logs what the twin reads",
+      async ({ view, time, expected }) => {
+        const sql = `SELECT * FROM ${database}.${view} WHERE ${time} >= ${asTime(2)}`;
+        const on = send({ sql, moreViews: true });
+        expect(on).toContain(`${view}__floor(lwql_floor = `);
+
+        const asWritten = await measureQuery({ harness, client: asTenantA, query: sql });
+        const twin = await measureQuery({ harness, client: asTenantA, query: on });
+        console.table({ [view]: { history: HISTORY_ROWS, asWritten, twin } });
+
+        expect(asWritten.rowsRead).toBeGreaterThanOrEqual(HISTORY_ROWS);
+        expect({ twin: twin.resultRows, asWritten: asWritten.resultRows }).toEqual({
+          twin: expected,
+          asWritten: expected,
+        });
+        expect({
+          onlyTwin: await count(`${on} EXCEPT ALL ${sql}`),
+          onlyAsWritten: await count(`${sql} EXCEPT ALL ${on}`),
+        }).toEqual({ onlyTwin: 0, onlyAsWritten: 0 });
+      },
+    );
   });
 });

@@ -8,7 +8,13 @@ import type { FeatureFlagTarget } from "@langwatch/feature-flag-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { LangWatchQLReleaseFlagsService } from "../langwatch-ql-release-flags.service.ts";
+import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
+import {
+  LangWatchQLReleaseFlagsService,
+  LWQL_KEYED_FLOOR_FLAG,
+  LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
+  type LangWatchQLReleaseFlag,
+} from "../langwatch-ql-release-flags.service.ts";
 
 const FLAG = "release_lwql_keyed_floor";
 
@@ -122,5 +128,60 @@ describe("given a release flag rolled out to an organisation", () => {
 
     expect(await flags.isOnForEvery({ flag: FLAG, projectIds: ["in-org-on"] })).toBe(true);
     expect(await flags.isOnForEvery({ flag: FLAG, projectIds: ["in-org-off"] })).toBe(false);
+  });
+});
+
+describe("given a run that reads keyed-floor views", () => {
+  const flagsOn = (on: LangWatchQLReleaseFlag[]) => {
+    const asked: LangWatchQLReleaseFlag[] = [];
+    const flags = LangWatchQLReleaseFlagsService.create({
+      isEnabled: ({ flag }) => {
+        asked.push(flag);
+        return Promise.resolve(on.includes(flag));
+      },
+    });
+    const keyedFloor = (sql: string) =>
+      flags.isKeyedFloorOn({ sql, views: LWQL_VIEW_CATALOG, projectIds: ["a"] });
+    return { asked, keyedFloor };
+  };
+
+  /** @scenario "Each keyed floor follows its own release flag" */
+  it("asks only release_lwql_keyed_floor for a traces read", async () => {
+    const { asked, keyedFloor } = flagsOn([LWQL_KEYED_FLOOR_FLAG]);
+
+    expect([...(await keyedFloor("SELECT count() FROM traces"))]).toEqual([LWQL_KEYED_FLOOR_FLAG]);
+    expect(asked).toEqual([LWQL_KEYED_FLOOR_FLAG]);
+  });
+
+  /** @scenario "Each keyed floor follows its own release flag" */
+  it("asks only the more-views flag for an evaluations, simulations or coding_sessions read", async () => {
+    const { asked, keyedFloor } = flagsOn([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
+
+    expect([...(await keyedFloor("SELECT count() FROM coding_sessions"))]).toEqual([
+      LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
+    ]);
+    expect(asked).toEqual([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
+  });
+
+  /** @scenario "Each keyed floor follows its own release flag" */
+  it("answers each flag on its own for a read of traces and evaluations", async () => {
+    const { asked, keyedFloor } = flagsOn([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
+    const on = await keyedFloor(
+      "SELECT count() FROM traces AS t INNER JOIN evaluations AS e ON e.TraceId = t.TraceId",
+    );
+
+    expect([...on]).toEqual([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
+    expect(asked.toSorted()).toEqual([LWQL_KEYED_FLOOR_FLAG, LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
+  });
+
+  /** @scenario "Each keyed floor follows its own release flag" */
+  it("asks no flag for a read of no keyed-floor view", async () => {
+    const { asked, keyedFloor } = flagsOn([
+      LWQL_KEYED_FLOOR_FLAG,
+      LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
+    ]);
+
+    expect([...(await keyedFloor("SELECT count() FROM spans"))]).toEqual([]);
+    expect(asked).toEqual([]);
   });
 });

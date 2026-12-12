@@ -565,6 +565,7 @@ const EVALUATIONS: UngatedViewDefinition = {
     tieBreakColumns: ["Version"],
     floorColumn: "ScheduledAt",
     floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
   },
   columns: [
     {
@@ -751,6 +752,7 @@ const SIMULATIONS: UngatedViewDefinition = {
     tieBreakColumns: ["Version"],
     floorColumn: "StartedAt",
     floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
   },
   columns: [
     {
@@ -2005,6 +2007,7 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
     versionColumn: "UpdatedAt",
     floorColumn: "StartedAt",
     floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
   },
   columns: [
     {

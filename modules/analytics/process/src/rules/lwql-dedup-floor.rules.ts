@@ -14,6 +14,9 @@ import { conjuncts, lowerBoundPairsOf, nodesOf } from "./lwql-lower-bound.rules.
 import {
   FLOORED_DEDUP_STRATEGIES,
   type LangWatchQLDedupStrategy,
+  type LangWatchQLKeyedFloorFlag,
+  type LangWatchQLKeyedFloorGate,
+  LWQL_KEYED_FLOOR_FLAG,
 } from "./lwql-view-dedup-shape.rules.ts";
 
 /** The parameter a floored view takes its lower bound in. */
@@ -56,18 +59,27 @@ export function hasFlooredTwin({
   return isFlooredDedup || view.join?.select !== undefined;
 }
 
+/** The release flag that opens a keyed view's floor; callers check `floorKind` first. */
+function keyedFloorFlag(view: LangWatchQLViewDefinition): LangWatchQLKeyedFloorFlag {
+  return view.dedup.floorFlag ?? LWQL_KEYED_FLOOR_FLAG;
+}
+
 /**
  * Whether a bounded read of `view` is sent to its floored twin: it has one, by the strategy its
- * catalog entry pins, and a keyed twin only while `release_lwql_keyed_floor` is on for the run.
+ * catalog entry pins, and a keyed twin only while the release flag that opens it is on.
  */
 export function isFloorable({
   view,
   keyedFloor,
 }: {
   view: LangWatchQLViewDefinition;
-  keyedFloor: boolean;
+  keyedFloor: LangWatchQLKeyedFloorGate;
 }): boolean {
-  if (view.dedup.floorKind === "keyed" && !keyedFloor) return false;
+  if (view.dedup.floorKind === "keyed") {
+    const isOpen =
+      typeof keyedFloor === "boolean" ? keyedFloor : keyedFloor.has(keyedFloorFlag(view));
+    if (!isOpen) return false;
+  }
   return hasFlooredTwin({ view, strategy: view.dedup.strategy });
 }
 
@@ -76,7 +88,7 @@ function floorableViews({
   keyedFloor,
 }: {
   views: readonly LangWatchQLViewDefinition[];
-  keyedFloor: boolean;
+  keyedFloor: LangWatchQLKeyedFloorGate;
 }): { name: string; floorColumn: string }[] {
   return views.flatMap((view) =>
     view.dedup.floorColumn !== undefined && isFloorable({ view, keyedFloor })
@@ -85,17 +97,21 @@ function floorableViews({
   );
 }
 
-/** Whether `sql` names a view with a keyed floor, so the run's keyed-floor flag can matter. */
-export function namesKeyedFloorView({
+/** The release flags of the keyed-floor views `sql` names: the only ones a run needs to ask. */
+export function keyedFloorFlagsNamed({
   sql,
   views,
 }: {
   sql: string;
   views: readonly LangWatchQLViewDefinition[];
-}): boolean {
+}): Set<LangWatchQLKeyedFloorFlag> {
   const lowered = sql.toLowerCase();
-  return views.some(
-    (view) => view.dedup.floorKind === "keyed" && lowered.includes(view.name.toLowerCase()),
+  return new Set(
+    views.flatMap((view) => {
+      const isNamedKeyed =
+        view.dedup.floorKind === "keyed" && lowered.includes(view.name.toLowerCase());
+      return isNamedKeyed ? [keyedFloorFlag(view)] : [];
+    }),
   );
 }
 
@@ -407,8 +423,8 @@ export function floorLangWatchQLDedup({
   /** Where unqualified view names resolve. */
   database: string;
   views: readonly LangWatchQLViewDefinition[];
-  /** Whether `release_lwql_keyed_floor` is on for every project the run reads. */
-  keyedFloor?: boolean;
+  /** The keyed floors the run reads: the release flags on for every project it reads. */
+  keyedFloor?: LangWatchQLKeyedFloorGate;
 }): string {
   const candidates = floorableViews({ views, keyedFloor });
   const lowered = sql.toLowerCase();

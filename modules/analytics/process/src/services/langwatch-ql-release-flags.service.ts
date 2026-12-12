@@ -7,16 +7,21 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
-import { namesKeyedFloorView } from "../rules/lwql-dedup-floor.rules.ts";
+import { keyedFloorFlagsNamed } from "../rules/lwql-dedup-floor.rules.ts";
+import {
+  type LangWatchQLKeyedFloorFlag,
+  LWQL_KEYED_FLOOR_FLAG,
+  LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
+} from "../rules/lwql-view-dedup-shape.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 
 const defaultLogger = createLogger("langwatch:analytics:lwql");
 
 /** The release flags a LangWatchQL run reads. */
-export const LWQL_KEYED_FLOOR_FLAG = "release_lwql_keyed_floor";
+export { LWQL_KEYED_FLOOR_FLAG, LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG };
 export const LWQL_REQUIRE_TIME_BOUND_FLAG = "release_lwql_require_time_bound";
 export type LangWatchQLReleaseFlag =
-  | typeof LWQL_KEYED_FLOOR_FLAG
+  | LangWatchQLKeyedFloorFlag
   | typeof LWQL_REQUIRE_TIME_BOUND_FLAG;
 
 /** Whether `flag` is on for one project; the app answers it from its feature flags. */
@@ -93,8 +98,8 @@ export class LangWatchQLReleaseFlagsService {
   }
 
   /**
-   * Whether the keyed floor is on for every one of `projectIds`, asked only when the statement
-   * names a keyed-floor view, so other runs never wait on the store.
+   * The keyed-floor flags on for every one of `projectIds`, asking only the flags of the
+   * keyed-floor views the statement names, so other runs never wait on the store.
    */
   async isKeyedFloorOn({
     sql,
@@ -104,9 +109,10 @@ export class LangWatchQLReleaseFlagsService {
     sql: string;
     views: readonly LangWatchQLViewDefinition[];
     projectIds: readonly string[];
-  }): Promise<boolean> {
-    if (!namesKeyedFloorView({ sql, views })) return false;
-    return this.isOnForEvery({ flag: LWQL_KEYED_FLOOR_FLAG, projectIds });
+  }): Promise<ReadonlySet<LangWatchQLKeyedFloorFlag>> {
+    const named = [...keyedFloorFlagsNamed({ sql, views })];
+    const isOn = await Promise.all(named.map((flag) => this.isOnForEvery({ flag, projectIds })));
+    return new Set(named.filter((_, index) => isOn[index]));
   }
 
   /** Whether `flag` is on for every one of `projectIds`; never throws. */

@@ -1525,6 +1525,8 @@ export interface LangWatchQLQueryMeasurement {
   bytesRead: number;
   resultRows: number;
   durationMs: number;
+  /** Peak memory the query took, in bytes. */
+  memoryUsage: number;
 }
 
 /**
@@ -1551,9 +1553,10 @@ export async function measureQuery({
         read_bytes: string;
         result_rows: string;
         query_duration_ms: string;
+        memory_usage: string;
       }>(
         harness.admin,
-        `SELECT read_rows, read_bytes, result_rows, query_duration_ms ` +
+        `SELECT read_rows, read_bytes, result_rows, query_duration_ms, memory_usage ` +
           `FROM system.query_log WHERE query_id = '${queryId}' AND type = 'QueryFinish'`,
       );
       if (!found) {
@@ -1570,6 +1573,7 @@ export async function measureQuery({
     bytesRead: Number(entry.read_bytes),
     resultRows: Number(entry.result_rows),
     durationMs: Number(entry.query_duration_ms),
+    memoryUsage: Number(entry.memory_usage),
   };
 }
 
