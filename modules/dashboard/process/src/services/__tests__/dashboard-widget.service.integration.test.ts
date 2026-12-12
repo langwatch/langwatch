@@ -292,17 +292,36 @@ describe.skipIf(!databaseUrl)("dashboard widget service (integration)", () => {
         });
         const listed = await boards.findBoards({ projectId: project.id });
         const placed = await asWidget("key-first");
-        const refused = await asWidget("key-second").then(
-          () => "placed",
-          () => "refused",
-        );
+        const refused: unknown = await asWidget("key-second").catch((error: unknown) => error);
 
         expect(made.createdByApiKeyId).toBe("key-first");
         expect(byId?.createdByApiKeyId).toBe("key-first");
         expect(listed.map(({ id, createdByApiKeyId }) => [id, createdByApiKeyId])).toEqual([
           [made.id, "key-first"],
         ]);
-        expect([placed.dashboardId, refused]).toEqual([made.id, "refused"]);
+        expect(placed.dashboardId).toBe(made.id);
+        expect(refused).toMatchObject({ code: "dashboard_not_found" });
+      });
+    });
+
+    describe("when boards are read across several projects", () => {
+      /** @scenario "A key that names nobody reaches only the boards it made, not another key's" */
+      it("keeps the key on the row when boards are read across projects", async () => {
+        const made = await boards.createBoard({
+          id: randomUUID(),
+          projectId: project.id,
+          name: "By key",
+          scope: "PRIVATE",
+          createdByApiKeyId: "key-first",
+        });
+
+        const read = await boards.findBoardsInProjects({
+          projectIds: [project.id, otherProject.id],
+        });
+
+        expect(read.map(({ id, createdByApiKeyId }) => [id, createdByApiKeyId])).toEqual([
+          [made.id, "key-first"],
+        ]);
       });
     });
   });
