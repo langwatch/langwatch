@@ -363,5 +363,7 @@ set; the latest-in-order twins, by contrast, cut the rows before `LIMIT 1 BY`.
 catalogue, not after a measured failure, so they sit on their own flag,
 `release_lwql_keyed_floor_more_views`, off by default and kept off until a memory measurement
 like the one for `traces`; `traces` stays alone on `release_lwql_keyed_floor`.
+2026-12-12: `release_lwql_keyed_floor` is on by default; `release_lwql_keyed_floor_more_views`
+stays off until measured.
 `lwql-keyed-floor-runs` logs each twin's rows read and peak memory beside its view's: the key set
 prunes no part of the outer read, so the saving to look for is memory, not rows read.

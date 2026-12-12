@@ -257,6 +257,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then the read is sent to traces__floor
     And with no flag lookup wired, with the flag off, or with it off for one project of a fan-out, the read is sent as written
     And a run that reads no view with a keyed floor never asks for the flag
+    And the flag is on by default, while release_lwql_keyed_floor_more_views is off by default
 
   @unit
   Scenario: A LangWatchQL release flag rolled out to an organisation is on for its projects
