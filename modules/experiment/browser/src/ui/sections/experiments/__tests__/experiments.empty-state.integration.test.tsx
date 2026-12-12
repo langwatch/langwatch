@@ -46,6 +46,7 @@ vi.mock("../../../../ui/elements/experiments/create-experiment-button.tsx", () =
 }));
 vi.mock("../../../../behavior/experiment-api.ts", () => ({
   experimentApi: {
+    useUtils: () => ({ experiments: { getAllForEvaluationsList: { invalidate: vi.fn() } } }),
     experiments: {
       getAllForEvaluationsList: {
         useQuery: () => ({
