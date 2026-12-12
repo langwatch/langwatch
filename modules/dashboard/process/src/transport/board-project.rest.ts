@@ -21,11 +21,8 @@ import {
   DashboardApi,
 } from "@langwatch/dashboard-contract";
 
-import { readerOfCaller } from "../rules/dashboard-viewer.rules.ts";
+import { readerOfCaller, type DoorKey } from "../rules/dashboard-viewer.rules.ts";
 import { boardResource } from "./board.rest.ts";
-
-/** What a handler reads of the key the door resolved: its id, none for a token or a legacy key. */
-type DoorKey = Readonly<{ apiKeyId: string | null }>;
 
 /** The tags every operation in this file carries in the published document. */
 const BOARD_TAGS = ["Analytics / LangWatchQL"];

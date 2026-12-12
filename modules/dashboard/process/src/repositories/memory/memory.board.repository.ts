@@ -1,5 +1,4 @@
 import {
-  boardSchema,
   DashboardNotFoundError,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   type DashboardHomeProduct,
@@ -14,17 +13,18 @@ import {
   sidebarPlacementRows,
 } from "../../rules/sidebar-placement-column.rules.ts";
 import { starredBoardRow } from "../../rules/starred-board-row.rules.ts";
-import type {
-  BoardReach,
-  BoardRecord,
-  BoardRepository,
-  BoardSummaryRecord,
-  BoardUpdate,
-  MemberStars,
-  ProductSidebar,
-  SidebarOrderKey,
-  SidebarPlacementKey,
-  SidebarPlacementRow,
+import {
+  boardRecordSchema,
+  type BoardReach,
+  type BoardRecord,
+  type BoardRepository,
+  type BoardSummaryRecord,
+  type BoardUpdate,
+  type MemberStars,
+  type ProductSidebar,
+  type SidebarOrderKey,
+  type SidebarPlacementKey,
+  type SidebarPlacementRow,
 } from "../board.repository.ts";
 import { MemoryDashboardDatabase, type StoredFavourite } from "./memory.dashboard.database.ts";
 
@@ -75,7 +75,7 @@ export class MemoryBoardRepository implements BoardRepository {
     organizationId?: string | null;
     createdByApiKeyId?: string | null;
   }): Promise<BoardRecord> {
-    const board = boardSchema.parse({
+    const board = boardRecordSchema.parse({
       ...input,
       order: 0,
       description: null,
@@ -98,7 +98,7 @@ export class MemoryBoardRepository implements BoardRepository {
     data: BoardUpdate;
   }): Promise<BoardRecord> {
     const board = this.#requireBoard(input);
-    const updated = boardSchema.parse({
+    const updated = boardRecordSchema.parse({
       ...board,
       ...Object.fromEntries(Object.entries(input.data).filter(([, value]) => value !== undefined)),
       updatedAt: this.#database.now(),

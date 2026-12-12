@@ -18,10 +18,7 @@ export function isPersonalProject({
   graph: AnalyticsScopeGraph;
   projectId: string | undefined;
 }): boolean {
-  if (projectId === undefined) return false;
-  return graph
-    .flatMap((organization) => organization.teams)
-    .some((team) => team.isPersonal && team.projects.some((project) => project.id === projectId));
+  return projectWorkspace({ graph, projectId }) === "personal";
 }
 
 /** Whose workspace a project sits in, as far as the scope graph has said. */

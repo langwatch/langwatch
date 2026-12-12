@@ -6,13 +6,13 @@ import {
   dashboardHomeProductSchema,
   dashboardIdSchema,
   DashboardNotFoundError,
+  DashboardPersonalProjectNeedsKeyError,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   homeAllowsScope,
   homeProductIn,
   MY_DASHBOARD_NAME,
   newDashboardScope,
   projectIdSchema,
-  type Board,
   type DashboardHomeProduct,
   type DashboardScope,
   type BoardSummary,
@@ -20,7 +20,7 @@ import {
 } from "@langwatch/dashboard-contract";
 import { generate } from "@langwatch/ksuid";
 
-import type { BoardRepository } from "../repositories/board.repository.ts";
+import type { BoardRecord, BoardRepository } from "../repositories/board.repository.ts";
 import type { DashboardAccessService } from "./dashboard-access.service.ts";
 
 /** A board, and who asks for it: a member, or a key that names no person by its id. */
@@ -86,7 +86,7 @@ export class BoardService {
   }
 
   /** The board the viewer may open here, at home or as the organization's guest. */
-  async getBoard(input: BoardRef): Promise<Board> {
+  async getBoard(input: BoardRef): Promise<BoardRecord> {
     const ref = boardRef(input);
     const found = await this.#access.findReadable({ ...ref, ...readerOf(input) });
     if (!found) throw new DashboardNotFoundError({ projectId: ref.projectId });
@@ -94,9 +94,9 @@ export class BoardService {
   }
 
   /**
-   * A new board at Project, homed in LLM Ops unless named; in a personal project an Only me Coding
-   * agents board, its owner's when no one is named, recording the key that made it. Starred for
-   * its maker when asked (ADR-003, decision 6) or when it is their My dashboard (AC160b, AC170).
+   * A new board at Project, homed in LLM Ops unless named; in a personal project Only me in Coding
+   * agents, the owner's when only a key is named (recorded), refused when neither is. Starred for
+   * its maker when asked (ADR-003, decision 6) or for their My dashboard (AC160b, AC170).
    */
   async createBoard(input: {
     projectId: string;
@@ -107,7 +107,7 @@ export class BoardService {
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
     starred?: boolean;
-  }): Promise<Board> {
+  }): Promise<BoardRecord> {
     const {
       createdById: named,
       createdByApiKeyId,
@@ -119,6 +119,10 @@ export class BoardService {
     const parsed = dashboardCreateInputSchema.parse(fields);
     const personal = await this.#access.findPersonalOwner({ projectId: parsed.projectId });
     const isPersonalProject = personal !== undefined;
+    // A legacy key names nobody and has no id: it could never reopen an Only me board made here.
+    if (isPersonalProject && named === undefined && createdByApiKeyId === undefined) {
+      throw new DashboardPersonalProjectNeedsKeyError();
+    }
     const homeProduct = homeProductIn({
       homeProduct: dashboardHomeProductSchema.parse(home ?? DEFAULT_DASHBOARD_HOME_PRODUCT),
       isPersonalProject,
@@ -173,7 +177,7 @@ export class BoardService {
   /** The board's name and description; an absent field is left as it is. */
   async updateBoard(
     input: BoardRef & { name?: string; description?: string | null },
-  ): Promise<Board> {
+  ): Promise<BoardRecord> {
     const ref = boardRef(input);
     // Homed before the write, so a committed write is never reported as failed.
     const { homeProduct } = await this.#access.homedOne(
@@ -196,7 +200,7 @@ export class BoardService {
   }
 
   /** The board, its widgets, every star on it and its stale legacy copy (AC199b). */
-  async deleteBoard(input: BoardRef): Promise<Board> {
+  async deleteBoard(input: BoardRef): Promise<BoardRecord> {
     const ref = boardRef(input);
     // Homed before the write, so a committed delete is never reported as failed.
     const { homeProduct } = await this.#access.homedOne(

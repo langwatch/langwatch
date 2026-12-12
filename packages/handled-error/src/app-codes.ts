@@ -255,6 +255,7 @@ export const APP_ERROR_CODES = [
   "dashboard_home_needs_org_scope",
   "dashboard_not_found",
   "dashboard_personal_project_home",
+  "dashboard_personal_project_needs_key",
   "dashboard_read_only_here",
   "dashboard_reorder_unknown_ids",
   "dashboard_scope_author_only",

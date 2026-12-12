@@ -2,7 +2,7 @@
  * @vitest-environment node
  * Keys that name nobody, in a personal project, on `/api/v1/dashboards` over the real REST and
  * tRPC runtimes, application and memory repositories: a key reaches the boards it made and the
- * shared ones, never its owner's Only me boards nor another key's; a legacy key reads as before.
+ * shared ones, never its owner's Only me boards nor another key's; a legacy key reaches none.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  */
 import {
@@ -12,6 +12,7 @@ import {
   recordProjectCredential,
 } from "@langwatch/api/rest";
 import { createTrpcRuntime, TrpcRootDefinition } from "@langwatch/api/trpc";
+import type { Actor, RestResolvedProjectCredential } from "@langwatch/authorization";
 import { restTestAuthorization, trpcTestMembers } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
@@ -20,6 +21,7 @@ import {
   createDashboardTestAuthz,
   createDashboardTestProjects,
 } from "../../app/__tests__/dashboard.fixture.ts";
+import { MemoryDashboardRepositories } from "../../repositories/memory/memory.dashboard.repositories.ts";
 import { boardRest, boardsReleased, releasedOrRefused } from "../board.rest.ts";
 import { boardTrpcTransport } from "../board.trpc.ts";
 import { dashboardWidgetCaller, dashboardWidgetUrl } from "../dashboard-widget.rest.ts";
@@ -32,6 +34,7 @@ const PERSONAL = "project-personal";
 const ME = "member-me";
 const KEY = "key-first";
 const OTHER_KEY = "key-second";
+const LANGY_KEY = "key-langy-session";
 const BOARDS = "/api/v1/dashboards";
 const CODE = "export default () => null;";
 const WIDGET = { name: "Usage", code: CODE, queries: [] };
@@ -39,7 +42,9 @@ const EDITOR = ["organization:view", "analytics:view", "analytics:create", "anal
 
 /** My personal project in Acme, with me in the app over tRPC and a door per key over REST. */
 function world() {
+  const repositories = MemoryDashboardRepositories.create();
   const app = createDashboardTestApp({
+    repositories,
     dependencies: {
       projects: createDashboardTestProjects({
         organizations: { [PERSONAL]: ACME },
@@ -57,19 +62,17 @@ function world() {
     .mount(boardTrpcTransport, () => app)
     .createCaller({ actor: { id: ME } });
 
-  /** The REST door for a key that names nobody, as the door resolves it; null is a legacy key. */
-  const keyDoor = (apiKeyId: string | null) => {
-    const caller = { actor: null, scope: { tier: "project" as const, id: PERSONAL } };
+  /** The REST door admitting one credential in my personal project, as the door resolves it. */
+  const door = ({
+    actor,
+    credential,
+  }: {
+    actor: Actor | null;
+    credential: RestResolvedProjectCredential;
+  }) => {
+    const caller = { actor, scope: { tier: "project" as const, id: PERSONAL } };
     const admit = ({ request }: { request: Request }) => {
-      const key = projectKeyCredential({
-        projectId: PERSONAL,
-        actor: null,
-        ...(apiKeyId === null ? {} : { apiKeyId }),
-        isPersonal: true,
-        ownerUserId: ME,
-      });
-      const legacy = { type: "legacyProjectKey" as const, project: key.project };
-      recordProjectCredential(request, apiKeyId === null ? legacy : key);
+      recordProjectCredential(request, credential);
       return caller;
     };
     const hono = createRestRuntime({
@@ -96,6 +99,28 @@ function world() {
       const text = await response.text();
       return { status: response.status, json: text === "" ? undefined : JSON.parse(text) };
     };
+  };
+  const personalKey = ({ actor, apiKeyId }: { actor: Actor | null; apiKeyId?: string }) =>
+    projectKeyCredential({
+      projectId: PERSONAL,
+      actor,
+      ...(apiKeyId === undefined ? {} : { apiKeyId }),
+      isPersonal: true,
+      ownerUserId: ME,
+    });
+
+  /** The door for a key that names nobody; null is a legacy key, which has no key id. */
+  const keyDoor = (apiKeyId: string | null) => {
+    const key = personalKey({ actor: null, ...(apiKeyId === null ? {} : { apiKeyId }) });
+    const legacy = { type: "legacyProjectKey" as const, project: key.project };
+    return door({ actor: null, credential: apiKeyId === null ? legacy : key });
+  };
+
+  /** The door for my Langy session's key, which names me. */
+  const langyDoor = () => {
+    const actor = { type: "user", id: ME } as const satisfies Actor;
+    const key = personalKey({ actor, apiKeyId: LANGY_KEY });
+    return door({ actor, credential: { ...key, isLangySessionKey: true } });
   };
 
   /** My Only me board made in the app, with a widget on it, and an Organization board of mine. */
@@ -124,7 +149,16 @@ function world() {
     return { name: board.name, widgets: widgets.map(({ id }) => id) };
   };
 
-  return { app, me, keyDoor, myBoards, asMe };
+  /** The key a board is stored with, which no answer carries. */
+  const storedKeyOf = async (dashboardId: string) => {
+    const [row] = await repositories.boards.findBoardsByIds({
+      projectId: PERSONAL,
+      dashboardIds: [dashboardId],
+    });
+    return row?.createdByApiKeyId;
+  };
+
+  return { app, me, keyDoor, langyDoor, myBoards, asMe, storedKeyOf };
 }
 
 const ids = (json: { data?: { id: string }[] } | undefined) => json?.data?.map(({ id }) => id);
@@ -199,7 +233,7 @@ describe("a key that names nobody, in my personal project", () => {
   describe("when it makes a board", () => {
     /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
     it("is Only me with me as its author, and I see it in the app", async () => {
-      const { me, keyDoor } = world();
+      const { me, keyDoor, storedKeyOf } = world();
 
       const made = await keyDoor(KEY)("POST", "", { name: "By key" });
       const listed = await me.getAll({ projectId: PERSONAL });
@@ -207,7 +241,8 @@ describe("a key that names nobody, in my personal project", () => {
 
       expect([made.status, made.json.scope, made.json.createdById]).toEqual([201, "PRIVATE", ME]);
       expect(listed.map(({ id }) => id)).toEqual([made.json.id]);
-      expect([opened.name, opened.createdByApiKeyId]).toEqual(["By key", KEY]);
+      expect([opened.name, await storedKeyOf(made.json.id)]).toEqual(["By key", KEY]);
+      expect(opened).not.toHaveProperty("createdByApiKeyId");
     });
 
     /** @scenario "A key that names nobody reaches only the boards it made, not another key's" */
@@ -273,60 +308,51 @@ describe("a key that names nobody, in my personal project", () => {
 
   describe("when it is a legacy project key, with no key id", () => {
     /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
-    it("still opens, renames and deletes my Only me board, and works its widgets", async () => {
-      const { keyDoor, myBoards } = world();
+    it("answers every ask on my Only me board as not found, and lists only the Organization board", async () => {
+      const { keyDoor, myBoards, asMe } = world();
       const { mine, widget, shared } = await myBoards();
       const send = keyDoor(null);
-      const onBoard = `/${mine.id}`;
-      const onWidget = `${onBoard}/widgets/${widget.id}`;
 
       const listed = await send("GET", "");
-      const opened = await send("GET", onBoard);
-      const renamed = await send("PATCH", onBoard, { name: "Spend" });
-      const widgets = await send("GET", `${onBoard}/widgets`);
-      const added = await send("POST", `${onBoard}/widgets`, WIDGET);
-      const widgetRead = await send("GET", onWidget);
-      const widgetRenamed = await send("PATCH", onWidget, { name: "Tokens" });
-      const widgetRemoved = await send("DELETE", onWidget);
-      const removed = await send("DELETE", onBoard);
-      const gone = await send("GET", onBoard);
+      const asked = await everyAsk({ send, dashboardId: mine.id, widgetId: widget.id });
 
-      expect(ids(listed.json)?.toSorted()).toEqual([mine.id, shared.id].toSorted());
-      expect({
-        opened: opened.status,
-        renamed: renamed.json.name,
-        widgets: ids(widgets.json),
-        added: added.status,
-        widgetRead: widgetRead.status,
-        widgetRenamed: widgetRenamed.json.name,
-        widgetRemoved: widgetRemoved.status,
-        removed: removed.status,
-        gone: gone.status,
-      }).toEqual({
-        opened: 200,
-        renamed: "Spend",
-        widgets: [widget.id],
-        added: 201,
-        widgetRead: 200,
-        widgetRenamed: "Tokens",
-        widgetRemoved: 204,
-        removed: 200,
-        gone: 404,
-      });
+      expect(ids(listed.json)).toEqual([shared.id]);
+      expect(asked).toEqual(ALL_NOT_FOUND);
+      expect(await asMe(mine.id)).toEqual({ name: "Mine", widgets: [widget.id] });
     });
 
-    /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
-    it("makes a board that is mine, which it opens again", async () => {
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("is refused a new board, told to use a key made for this project, and makes nothing", async () => {
       const { me, keyDoor } = world();
-      const send = keyDoor(null);
 
-      const made = await send("POST", "", { name: "By legacy key" });
-      const reopened = await send("GET", `/${made.json.id}`);
-      const opened = await me.getById({ projectId: PERSONAL, dashboardId: made.json.id });
+      const refused = await keyDoor(null)("POST", "", { name: "By legacy key" });
+      const listed = await me.getAll({ projectId: PERSONAL });
 
-      expect([made.status, made.json.scope, made.json.createdById]).toEqual([201, "PRIVATE", ME]);
-      expect([reopened.status, reopened.json.name]).toEqual([200, "By legacy key"]);
-      expect([opened.name, opened.createdByApiKeyId]).toEqual(["By legacy key", null]);
+      expect([refused.status, refused.json?.code]).toEqual([
+        403,
+        "dashboard_personal_project_needs_key",
+      ]);
+      expect(refused.json?.message).toContain("Use an API key made for this project");
+      expect(listed).toEqual([]);
+    });
+  });
+});
+
+describe("my Langy session's key, which names me, in my personal project", () => {
+  describe("when it asks for my Only me board made in the app", () => {
+    /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
+    it("reads as me: lists and opens my Only me board and its widget", async () => {
+      const { langyDoor, myBoards } = world();
+      const { mine, widget, shared } = await myBoards();
+      const send = langyDoor();
+
+      const listed = await send("GET", "");
+      const opened = await send("GET", `/${mine.id}`);
+      const widgets = await send("GET", `/${mine.id}/widgets`);
+
+      expect(ids(listed.json)?.toSorted()).toEqual([mine.id, shared.id].toSorted());
+      expect([opened.status, opened.json?.name]).toEqual([200, "Mine"]);
+      expect(ids(widgets.json)).toEqual([widget.id]);
     });
   });
 });

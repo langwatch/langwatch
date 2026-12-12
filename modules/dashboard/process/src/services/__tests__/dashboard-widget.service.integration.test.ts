@@ -65,6 +65,7 @@ const OTHER_QUERIES: DashboardWidgetQuery[] = [
 
 describe.skipIf(!databaseUrl)("dashboard widget service (integration)", () => {
   let service: DashboardWidgetService;
+  let boards: PrismaBoardRepository;
   let organization: Organization;
   let team: Team;
   let project: Project;
@@ -108,12 +109,13 @@ describe.skipIf(!databaseUrl)("dashboard widget service (integration)", () => {
     });
 
   beforeAll(async () => {
+    boards = PrismaBoardRepository.create({ prisma: database() });
     service = DashboardWidgetService.create({
       repository: PrismaDashboardWidgetRepository.create({ prisma: database() }),
       analytics: createDashboardTestAnalytics(),
       // Answers from the real table, so a board of another project reads as absent.
       boards: DashboardAccessService.create({
-        repository: PrismaBoardRepository.create({ prisma: database() }),
+        repository: boards,
         projects: createDashboardTestProjects(),
         rollout: DASHBOARDS_ROLLED_OUT,
         authz: createDashboardTestAuthz(),
@@ -261,6 +263,46 @@ describe.skipIf(!databaseUrl)("dashboard widget service (integration)", () => {
 
         expect(updated.definition.code).toBe("keep");
         expect(updated.definition.queries).toEqual(OTHER_QUERIES);
+      });
+    });
+  });
+
+  describe("given a board a key that names nobody made", () => {
+    describe("when it is stored and read back", () => {
+      /** @scenario "A key that names nobody reaches only the boards it made, not another key's" */
+      it("keeps the key on the row, and only that key places a widget on it", async () => {
+        const made = await boards.createBoard({
+          id: randomUUID(),
+          projectId: project.id,
+          name: "By key",
+          scope: "PRIVATE",
+          createdByApiKeyId: "key-first",
+        });
+        const asWidget = (apiKeyId: string) =>
+          service.createWidget({
+            projectId: project.id,
+            dashboardId: made.id,
+            apiKeyId,
+            input: { name: "Widget", code: "export default () => null;", queries: QUERIES },
+          });
+
+        const [byId] = await boards.findBoardsByIds({
+          projectId: project.id,
+          dashboardIds: [made.id],
+        });
+        const listed = await boards.findBoards({ projectId: project.id });
+        const placed = await asWidget("key-first");
+        const refused = await asWidget("key-second").then(
+          () => "placed",
+          () => "refused",
+        );
+
+        expect(made.createdByApiKeyId).toBe("key-first");
+        expect(byId?.createdByApiKeyId).toBe("key-first");
+        expect(listed.map(({ id, createdByApiKeyId }) => [id, createdByApiKeyId])).toEqual([
+          [made.id, "key-first"],
+        ]);
+        expect([placed.dashboardId, refused]).toEqual([made.id, "refused"]);
       });
     });
   });

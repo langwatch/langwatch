@@ -1150,7 +1150,8 @@ Feature: Dashboards v2 polish and bring-your-own-AI
   Scenario: AC197 Scope: a key that names no person stands where a project credential does
     Given a legacy project key, a service key or the key of an unattended run
     When it calls a dashboards, graphs, widgets or saved charts route
-    Then it reads Project boards, an Organization board by its id, and no Only me board but one it made
+    Then it reads Project boards, an Organization board by its id, and no Only me board
+    And a key with a key id also reads the Only me boards it made, while a legacy project key reads none
     And a board it makes is a Reports board, with no recorded author and the scope Project
     And no REST route changes a board's scope, whichever key calls it
 

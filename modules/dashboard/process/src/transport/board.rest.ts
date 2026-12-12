@@ -33,7 +33,7 @@ import {
 } from "@langwatch/dashboard-contract";
 import { z } from "zod";
 
-import { authorOfCaller, readerOfCaller, viewerOfOwner } from "../rules/dashboard-viewer.rules.ts";
+import { authorOfCaller, readerOfCaller, readerOfKey } from "../rules/dashboard-viewer.rules.ts";
 import {
   dashboardWidgetCaller,
   dashboardWidgetUrl,
@@ -218,9 +218,13 @@ export const boardRest = defineRestRouter(DashboardApi)
     resource: "board",
     action: "delete",
     idParam: "dashboardId",
-    name: ({ app, projectId, id, ownerUserId }) =>
+    name: ({ app, projectId, id, ownerUserId, apiKeyId }) =>
       nameUnlessMissing({
-        read: app.getBoard({ projectId, dashboardId: id, ...viewerOfOwner({ ownerUserId }) }),
+        read: app.getBoard({
+          projectId,
+          dashboardId: id,
+          ...readerOfKey({ ownerUserId, apiKeyId }),
+        }),
         missing: DashboardNotFoundError,
         nameOf: (board) => board.name,
       }),
@@ -388,13 +392,13 @@ export const boardRest = defineRestRouter(DashboardApi)
     resource: "dashboard widget",
     action: "delete",
     idParam: "widgetId",
-    name: async ({ app, projectId, id, ownerUserId, input }) =>
+    name: async ({ app, projectId, id, ownerUserId, apiKeyId, input }) =>
       nameUnlessMissing({
         read: app.getDeletableDashboardWidget({
           projectId,
           id,
           onDashboardId: boardIdParamsSchema.parse(input).dashboardId,
-          ...viewerOfOwner({ ownerUserId }),
+          ...readerOfKey({ ownerUserId, apiKeyId }),
         }),
         missing: DashboardWidgetNotFoundError,
         nameOf: (widget) => widget.name,

@@ -32,7 +32,7 @@ import {
 } from "@langwatch/dashboard-contract";
 import { z } from "zod";
 
-import { readerOfCaller, viewerOfOwner } from "../rules/dashboard-viewer.rules.ts";
+import { readerOfCaller, readerOfKey } from "../rules/dashboard-viewer.rules.ts";
 
 /**
  * The deep link back into the dashboards page for the project this credential
@@ -322,12 +322,12 @@ export const dashboardWidgetRest = defineRestRouter(DashboardApi)
     resource: "dashboard widget",
     action: "delete",
     idParam: "widgetId",
-    name: async ({ app, projectId, id, ownerUserId }) =>
+    name: async ({ app, projectId, id, ownerUserId, apiKeyId }) =>
       nameUnlessMissing({
         read: app.getDeletableDashboardWidget({
           projectId,
           id,
-          ...viewerOfOwner({ ownerUserId }),
+          ...readerOfKey({ ownerUserId, apiKeyId }),
         }),
         missing: DashboardWidgetNotFoundError,
         nameOf: (widget) => widget.name,

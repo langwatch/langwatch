@@ -174,38 +174,35 @@ DEFAULT 'llm-ops'`, added by migration
    the only such replace today; a new flow that replaces the draft with another
    board must mark its own, or it keeps the Dashboards chrome too.
 
-   **Amended 2026-12-08.** A board stored in a personal project is always a
-   Coding agents board. A personal project has one member, so Project scope
-   would mean Only me there, and Coding agents is that member's product. The
-   home is applied when a board is read, from the owning project's
-   `isPersonal`, and is not rewritten: rows stored before keep their stored
-   home, scope and author, with no backfill, and the column default stays
-   `llm-ops`. This read-time rule was chosen over a backfill because a
-   backfill of a `PROJECT` board would need its author's call (above) and a
-   cross-module read of the project table. A board already at `PROJECT` scope
-   there keeps that scope on read, with no backfill; only a scope change or a
-   create refuses `PROJECT`. New boards there are stored homed in Coding
-   agents and start at Only me; the default Only me board of a key that names
-   nobody is authored by the project's owner, though it never becomes their My
-   dashboard, and such a key is refused any other scope. Such a key reads and
-   writes boards and widgets there as the project's owner, the one member of
-   that space, but never changes a board's scope. It is one of that personal
-   project's own keys, which whoever may mint keys there can create, an
-   administrator included; so such a key reads and edits the owner's Only me
-   boards, while scope changes stay the author's alone. Project scope is
-   refused there (`dashboard_home_needs_org_scope`), and so is a move out of
-   Coding agents (`dashboard_personal_project_home`).
+   **Amended 2026-12-08, revised 2026-12-12 by the owner.** A board stored in a
+   personal project is always a Coding agents board. A personal project has one
+   member, so Project scope would mean Only me there, and Coding agents is that
+   member's product. The home is applied when a board is read, from the owning
+   project's `isPersonal`, and is not rewritten: rows stored before keep their
+   stored home, scope and author, with no backfill, and the column default stays
+   `llm-ops`. This read-time rule was chosen over a backfill because a backfill
+   of a `PROJECT` board would need its author's call (above) and a cross-module
+   read of the project table. A board already at `PROJECT` scope there keeps
+   that scope on read, with no backfill; only a scope change or a create
+   refuses `PROJECT`. New boards there are stored homed in Coding agents and
+   start at Only me. Project scope is refused there
+   (`dashboard_home_needs_org_scope`), and so is a move out of Coding agents
+   (`dashboard_personal_project_home`).
 
-   **Amended 2026-12-12.** A key that names nobody but has a key id (a service
-   key, a staff access key, a workflow-run key) no longer reads or writes as the
-   owner. A board it makes records the key (`createdByApiKeyId`) beside the
-   owner as its author, so the owner still sees it, and such a key reaches a
-   personal project's Only me boards, and their widgets, only when it made them:
-   never the owner's own, nor another key's. Organization boards there read as
-   before. The legacy project key, which has no key id, is left as before: it
-   still reads and writes a personal project as its owner, and a board it makes
-   is the owner's, which it can reopen. Whether it should is an open question
-   for the owner.
+   A key that names nobody is not the owner, though anyone who may mint keys in
+   that personal project, an administrator included, can create one. A key with
+   an id (a service key, a staff access key, a workflow-run key) records itself
+   on the boards it makes (`createdByApiKeyId`), and reaches a personal
+   project's Only me boards, and their widgets, only when it made them: never the
+   owner's own, nor another key's. Its default Only me board is authored by the
+   project's owner, so the owner sees it, though it never becomes their My
+   dashboard; such a key is refused any other scope and never changes a board's
+   scope. Organization boards there read as before. A legacy project key, which
+   has no key id, reads and writes as it does in any other project: no Only me
+   board at all. It is refused a new board in a personal project
+   (`dashboard_personal_project_needs_key`), and told to use an API key made for
+   that project: Project, its scope elsewhere, is refused there, and an Only me
+   board it made it could never reopen. Team projects keep its create as before.
 
    **Kept by ADR-003, 2026-12-09.** Every board keeps one shared home. Stars, Add
    existing and Remove from <area> are per-member overlays on it, and the dialog's

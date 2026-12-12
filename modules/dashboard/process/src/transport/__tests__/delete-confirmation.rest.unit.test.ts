@@ -23,6 +23,7 @@ import { savedWorkbenchChartRest } from "../saved-workbench-chart.rest.ts";
 
 const PROJECT = "project-1";
 const OWNER = { userId: "user-2" };
+const KEY = "key-asking";
 
 /** The app over memory repositories whose shared tables the test can also write. */
 function appWithDatabase() {
@@ -76,7 +77,7 @@ async function namesFor({
   input?: Readonly<Record<string, unknown>>;
 }) {
   const nameFor = (ownerUserId: string | null) =>
-    mark.name({ app, projectId: PROJECT, id, ownerUserId, input });
+    mark.name({ app, projectId: PROJECT, id, ownerUserId, apiKeyId: KEY, input });
   // A name means a card; undefined means gone, and the handler would answer for it alone.
   return {
     owner: await nameFor(OWNER.userId),
@@ -256,6 +257,7 @@ describe("a Langy key's delete card for a widget at /api/v1/dashboards/{dashboar
         projectId: PROJECT,
         id: widget.id,
         ownerUserId: null,
+        apiKeyId: KEY,
         input: { dashboardId: boardId, widgetId: widget.id },
       });
 

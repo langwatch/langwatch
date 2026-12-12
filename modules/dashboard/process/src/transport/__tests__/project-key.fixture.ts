@@ -17,7 +17,7 @@ export function projectKeyCredential({
   apiKeyId?: string;
   isPersonal?: boolean;
   ownerUserId?: string | null;
-}): RestResolvedProjectCredential {
+}): Extract<RestResolvedProjectCredential, { type: "apiKey" }> {
   return {
     type: "apiKey",
     apiKeyId,

@@ -38,7 +38,7 @@ describe("isPersonalProject", () => {
 });
 
 describe("projectWorkspace", () => {
-  /** @scenario "A board in my personal project cannot move out of Coding agents" */
+  /** @scenario "The Dashboards library never stores a Project board in a personal project" */
   it.each([
     { given: "a personal workspace's project", projectId: "project-mine", is: "personal" },
     { given: "a team's project", projectId: "project-team", is: "team" },
@@ -48,7 +48,7 @@ describe("projectWorkspace", () => {
     expect(projectWorkspace({ graph: GRAPH, projectId })).toBe(is);
   });
 
-  /** @scenario "A board in my personal project cannot move out of Coding agents" */
+  /** @scenario "New dashboard says so when it cannot check where a board may be made" */
   it("is unknown until the graph arrives", () => {
     expect(projectWorkspace({ graph: undefined, projectId: "project-mine" })).toBe("unknown");
   });

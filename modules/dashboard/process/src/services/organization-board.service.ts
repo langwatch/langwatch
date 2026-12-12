@@ -61,9 +61,9 @@ export class OrganizationBoardService {
       this.#access.findProjects({ organizationId, projectIds: liveIds, viewer }),
       this.#repository.findBoardsInProjects({ projectIds: liveIds }),
     ]);
-    const boards = await this.#access.homed(stored);
     // With no project to open in, even an Organization board is nowhere the member can read it.
     if (readable.length === 0) return [];
+    const boards = await this.#access.homed(stored);
     const sharedOwnerIds = boards
       .filter((board) => board.scope === "ORGANIZATION" && board.organizationId === organizationId)
       .map((board) => board.projectId);

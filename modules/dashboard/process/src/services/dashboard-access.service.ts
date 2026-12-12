@@ -30,7 +30,8 @@ export interface DashboardsRollout {
 
 /**
  * Who is reading, from which project; no viewer is a project credential. `apiKeyId` names a key
- * that names no person: it reads the Only me boards it made, and no other.
+ * that names no person: it reads the Only me boards it made, and no other. A legacy key, naming
+ * neither, reads no Only me board.
  */
 type BoardReading = Readonly<{ projectId: string; viewer?: DashboardViewer; apiKeyId?: string }>;
 
@@ -96,7 +97,7 @@ export class DashboardAccessService {
   async listBoards(
     input: BoardReading,
   ): Promise<{ home: BoardSummaryRecord[]; guests: BoardSummaryRecord[] }> {
-    const { viewer, apiKeyId } = await this.#legacyKeyReader(input);
+    const { viewer, apiKeyId } = input;
     const place = await this.placeOf(input);
     const boards = await this.#repository.findBoards(await this.#reachOf(place));
     return dashboardsListedFor({ boards, viewer, apiKeyId, place });
@@ -104,9 +105,8 @@ export class DashboardAccessService {
 
   /** The board when the reader may open it here: at home, or as the organization's guest. */
   async findReadable(
-    asked: BoardReading & { dashboardId: string },
+    input: BoardReading & { dashboardId: string },
   ): Promise<ReadableBoard | undefined> {
-    const input = await this.#legacyKeyReader(asked);
     const atHome = await this.#findAtHome(input);
     if (atHome !== "elsewhere") return atHome;
 
@@ -168,13 +168,13 @@ export class DashboardAccessService {
   }
 
   /** Whether the project holds this board and the reader may not see it. */
-  async isHidden(asked: BoardReading & { dashboardId: string }): Promise<boolean> {
-    return (await this.#findAtHome(await this.#legacyKeyReader(asked))) === undefined;
+  async isHidden(input: BoardReading & { dashboardId: string }): Promise<boolean> {
+    return (await this.#findAtHome(input)) === undefined;
   }
 
   /** The project's own boards the reader may not see: Only me boards that are not theirs. */
   async findHiddenBoardIds(input: BoardReading): Promise<ReadonlySet<string>> {
-    const { viewer, apiKeyId } = await this.#legacyKeyReader(input);
+    const { viewer, apiKeyId } = input;
     const boards = await this.#repository.findBoards({ projectId: input.projectId });
     const place = { projectId: input.projectId, organizationId: void 0 };
     const hidden = boards.filter(
@@ -273,16 +273,5 @@ export class DashboardAccessService {
     const { viewer, apiKeyId } = input;
     const visible = dashboardStanding({ board, viewer, apiKeyId, place }) === "home";
     return visible ? { board, standing: "home" } : undefined;
-  }
-
-  /**
-   * The reader for a legacy project key, naming no person and no key id: in a personal project,
-   * the owner, as before; an open question for the owner (ADR-002). Every other reader is as asked.
-   */
-  async #legacyKeyReader<Input extends BoardReading>(input: Input): Promise<Input> {
-    if (input.viewer !== void 0 || input.apiKeyId !== void 0) return input;
-    const personal = await this.findPersonalOwner({ projectId: input.projectId });
-    const ownerUserId = personal?.ownerUserId;
-    return ownerUserId ? { ...input, viewer: { userId: ownerUserId } } : input;
   }
 }

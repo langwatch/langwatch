@@ -170,15 +170,17 @@ Feature: Organization-wide Dashboards area
     When I open "New dashboard" from any product's "+", or from the Dashboards library
     Then it offers Only me and Organization, with Only me picked, and no Project
     And it says the board lives in Coding agents, and at Only me names no project it is stored in
-    When a board is made there with no scope named, by me or by a project key that names nobody
+    When a board is made there with no scope named, by me or by a project key with a key id that names nobody
     Then it is Only me, and I, the project's owner, am its author
     And a key that names nobody is refused any other scope with "dashboard_scope_author_only"
     And a key's board named "My dashboard" is neither marked my My dashboard nor starred for me
     And that key opens, renames and adds widgets to only the boards it made
+    When a legacy project key, which has no key id, asks to make a board there
+    Then it is refused with "dashboard_personal_project_needs_key", telling it to use an API key made for this project, and no board is made
     # Evidence: haven browser screenshots of the dialog, light and dark, and the quoted tRPC answer
 
   # A key that names nobody is not me: it records itself on the boards it makes, and reaches my
-  # Only me boards only when it made them (owner, 2026-12-12). A legacy project key is as before.
+  # Only me boards only when it made them (owner, 2026-12-12). A legacy key reaches none, as before.
   @unit @integration
   Scenario: A key that names nobody never reaches my Only me boards in my personal project
     Given my personal project holds an Only me board I made in the app, with a widget on it
@@ -187,7 +189,8 @@ Feature: Organization-wide Dashboards area
     Then each answers as for a board that does not exist, and my board and its widget are unchanged
     And the key still lists and opens the Organization board
     And I still see in the app the boards that key made, as their author
-    And a legacy project key, which has no key id, still reads as me, the project's owner, as before
+    And a legacy project key, which has no key id, answers each as for a board that does not exist too
+    And a key that names me, as my Langy session's key does, reads as me and opens my Only me board
     # Evidence: the quoted REST answers
 
   @unit @integration
@@ -199,7 +202,7 @@ Feature: Organization-wide Dashboards area
     And the first key still opens and renames that board, and adds, renames and removes its widgets
     # Evidence: the quoted REST answers
 
-  @integration
+  @unit @integration
   Scenario: New dashboard says so when it cannot check where a board may be made
     Given whose workspace each of my projects sits in cannot be read
     When I look at a product sidebar's Dashboards section
@@ -209,7 +212,7 @@ Feature: Organization-wide Dashboards area
     Then "New dashboard" is offered
     # The library says the same through its load error and Retry.
 
-  @integration
+  @unit @integration
   Scenario: The Dashboards library never stores a Project board in a personal project
     Given I may create boards in "Shop" and in my personal project
     When I open "New dashboard" in the Dashboards library and pick Project

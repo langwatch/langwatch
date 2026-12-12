@@ -24,8 +24,9 @@ export type ScopedDashboard = Pick<
 export type DashboardPlace = Readonly<{ projectId: string; organizationId: string | undefined }>;
 
 /**
- * The reader and where they stand; no viewer is a project credential. `apiKeyId` names a key
- * that names no person, which also reads the Only me boards it made itself.
+ * The reader and where they stand; no viewer is a project credential, which reads no Only me
+ * board. `apiKeyId` names a key that names no person: it reads only the Only me boards it made.
+ * A legacy key has no id, so it reads none.
  */
 type Reading = Readonly<{
   viewer: DashboardViewer | undefined;
@@ -73,7 +74,10 @@ export function homeProductIn({
   return isPersonalProject ? PERSONAL_PROJECT_HOME_PRODUCT : homeProduct;
 }
 
-/** A board with no recorded author has none: a project credential never is one. */
+/**
+ * A board with no recorded author has none: a project credential never is one, even of a board
+ * it made; `isMadeByKey` says that.
+ */
 export function isDashboardAuthor({
   board,
   viewer,

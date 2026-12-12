@@ -96,9 +96,9 @@ export interface DashboardApi {
   getOrCreateFirst(input: { projectId: string; viewer?: DashboardViewer }): Promise<Dashboard[]>;
 
   /**
-   * The Dashboards area's boards the viewer may see, with `isStarred`; no Only me board for a
-   * project credential. `includeOrganization` adds the Organization boards with `ownerProject`.
-   * `apiKeyId` names a key that names no person: it also sees the Only me boards it made.
+   * The Dashboards area's boards the viewer may see, with `isStarred`. A project credential sees
+   * no Only me board, except that a key with an id (`apiKeyId`) sees the ones it made; a legacy
+   * key sees none. `includeOrganization` adds the Organization boards with `ownerProject`.
    */
   findBoards(input: {
     projectId: string;
@@ -142,9 +142,9 @@ export interface DashboardApi {
     apiKeyId?: string;
   }): Promise<Board>;
   /**
-   * A Dashboards board at `scope` (else Project) in `homeProduct` (else LLM Ops), in one write;
-   * `createdById` is its author. A member's own My dashboard starts starred at Only me (AC160b,
-   * AC170). Refuses `dashboards_not_enabled` (AC189), `dashboard_home_needs_org_scope` (ADR-002).
+   * A board at `scope` (else Project) in `homeProduct` (else LLM Ops) by `createdById`; their My
+   * dashboard starts starred at Only me (AC160b, AC170). Refuses `dashboards_not_enabled`,
+   * `dashboard_home_needs_org_scope`, and `dashboard_personal_project_needs_key` naming nobody.
    */
   createBoard(input: {
     projectId: string;

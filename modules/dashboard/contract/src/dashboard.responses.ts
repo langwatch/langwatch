@@ -41,7 +41,6 @@ const boardTrpcSummarySchemaDefinition = z
     homeProduct: dashboardHomeProductSchema,
     myDashboardOfUserId: boardSchema.shape.myDashboardOfUserId,
     dataFrom: boardSchema.shape.dataFrom,
-    createdByApiKeyId: boardSchema.shape.createdByApiKeyId,
     isStarred: z.boolean(),
     /** The project that owns an Organization board listed in another project; null at home. */
     ownerProject: dashboardProjectSchema.nullable(),

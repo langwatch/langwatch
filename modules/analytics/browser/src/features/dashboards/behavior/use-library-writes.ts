@@ -15,11 +15,12 @@ import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
-import { isPersonalProject, personalProjectOf } from "../../../model/analytics-personal-project.ts";
+import { personalProjectOf } from "../../../model/analytics-personal-project.ts";
 import { dashboardsPath, organizationBoardPath } from "../model/boards.ts";
 import { dashboardCreated, dashboardDeleted } from "../model/dashboard-usage-events.ts";
 import type { LibraryBoard } from "../model/organization-library.ts";
 import { useBoardFromTemplate } from "./use-board-from-template.ts";
+import { useProjectWorkspaces } from "./use-project-workspaces.ts";
 import { useStoreProject } from "./use-store-project.ts";
 
 /** What the New dashboard dialog asks Create to store. */
@@ -47,6 +48,7 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
   const utils = analyticsApi.useUtils();
   const { storeProject } = useStoreProject();
   const scopeGraph = analyticsApi.organization.getScopeGraph.useQuery({});
+  const { workspaceOf } = useProjectWorkspaces();
   const [isCreating, setIsCreating] = useState(false);
 
   const createBoard = async ({
@@ -77,16 +79,13 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
         utils.boards.getAll.invalidate({ projectId: project.id }),
         utils.boards.listStarred.invalidate({ projectId: project.id }),
       ]);
-      const graph = scopeGraph.data ?? [];
-      const inView = host.project();
-      const isPersonalInView = inView?.isPersonal === true && inView.id === project.id;
       host.navigate(
         newBoardPath({
           openIn,
           dashboardId: created.id,
           project,
-          isPersonal: isPersonalInView || isPersonalProject({ graph, projectId: project.id }),
-          inViewId: inView?.id,
+          isPersonal: workspaceOf(project.id) === "personal",
+          inViewId: host.project()?.id,
         }),
       );
       return true;

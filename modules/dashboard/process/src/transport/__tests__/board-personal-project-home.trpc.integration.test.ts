@@ -130,7 +130,7 @@ describe("a board stored in my personal project", () => {
 
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("starts at Only me with no scope named, by me or by a key that names nobody", async () => {
-      const { app, me } = world();
+      const { app, me, stored } = world();
 
       const mine = await me.create({ projectId: PERSONAL, name: "Mine" });
       const byKey = await app.createBoard({
@@ -140,13 +140,10 @@ describe("a board stored in my personal project", () => {
       });
       const inShop = await me.create({ projectId: SHOP, name: "Shop board" });
 
-      expect([mine.scope, mine.createdById, mine.createdByApiKeyId]).toEqual(["PRIVATE", ME, null]);
-      expect(byKey).toMatchObject({
-        scope: "PRIVATE",
-        createdById: ME,
-        homeProduct: "me",
-        createdByApiKeyId: KEY,
-      });
+      expect([mine.scope, mine.createdById]).toEqual(["PRIVATE", ME]);
+      expect((await stored(mine.id))?.createdByApiKeyId).toBeNull();
+      expect(byKey).toMatchObject({ scope: "PRIVATE", createdById: ME, homeProduct: "me" });
+      expect((await stored(byKey.id))?.createdByApiKeyId).toBe(KEY);
       expect(inShop.scope).toBe("PROJECT");
     });
 
@@ -156,7 +153,12 @@ describe("a board stored in my personal project", () => {
       const { app, storedInPersonal } = world();
 
       const refused = await app
-        .createBoard({ projectId: PERSONAL, name: "Shared", scope: "ORGANIZATION" })
+        .createBoard({
+          projectId: PERSONAL,
+          name: "Shared",
+          createdByApiKeyId: KEY,
+          scope: "ORGANIZATION",
+        })
         .then(
           () => expect.fail("the create was answered"),
           (error: { code?: string }) => error.code,
@@ -207,7 +209,7 @@ describe("a board stored in my personal project", () => {
       expect(await app.listDashboardWidgets({ projectId: PERSONAL, apiKeyId: KEY })).toEqual([]);
     });
 
-    // A legacy key reads as the owner only in a personal project: a team's Only me stays hidden.
+    // A key naming nobody reads no member's Only me board in a team project either.
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("keeps a member's Only me board in a team project hidden from a key there", async () => {
       const { app } = world();
@@ -230,7 +232,11 @@ describe("a board stored in my personal project", () => {
     it("never makes a key's My dashboard the owner's My dashboard, nor stars it", async () => {
       const { app, starredByMe } = world();
 
-      const byKey = await app.createBoard({ projectId: PERSONAL, name: MY_DASHBOARD_NAME });
+      const byKey = await app.createBoard({
+        projectId: PERSONAL,
+        name: MY_DASHBOARD_NAME,
+        createdByApiKeyId: KEY,
+      });
 
       expect([byKey.createdById, byKey.myDashboardOfUserId ?? null]).toEqual([ME, null]);
       expect(await starredByMe()).toEqual([]);

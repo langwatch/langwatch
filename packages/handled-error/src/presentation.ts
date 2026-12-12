@@ -818,6 +818,10 @@ const presentations = {
     title: "This dashboard stays in Coding agents",
     describe: () => "Every dashboard kept in a personal workspace lives in Coding agents.",
   },
+  dashboard_personal_project_needs_key: {
+    title: "This key can't make dashboards in a personal project",
+    describe: () => "Use an API key made for this project, then try again.",
+  },
   dashboard_read_only_here: {
     title: "This dashboard is read-only here",
     describe: () =>

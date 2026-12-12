@@ -14,7 +14,7 @@ import {
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
 import type { TrpcProcedureFactory } from "@langwatch/api/trpc";
-import type { Actor, RestResolvedProjectCredential } from "@langwatch/authorization";
+import type { Actor } from "@langwatch/authorization";
 import {
   MY_DASHBOARD_NAME,
   type DashboardApi,
@@ -107,34 +107,12 @@ const PROJECT_KEY: Actor = { type: "api_key", id: "key-1" };
 const NOBODY = null;
 const keyOf = (userId: string): Actor => ({ type: "user", id: userId });
 
-/** What the project door resolves a key that names nobody to: an API key with no owner. */
-const ownerlessKeyOf = (projectId: string): RestResolvedProjectCredential => ({
-  type: "apiKey",
-  apiKeyId: "key-nobody",
-  userId: null,
-  organizationId: "organization-1",
-  ingestSourceType: null,
-  ingestionTemplateId: null,
-  project: {
-    id: projectId,
-    slug: projectId,
-    name: projectId,
-    teamId: "team-1",
-    organizationId: "organization-1",
-    isPersonal: false,
-    ownerUserId: null,
-    kind: "application",
-  },
-});
-
 /** The credential doors: boards, graphs, widgets and saved charts with one project's API key. */
 function credentialDoors(app: DashboardApi, projectId: string, actor: Actor | null = PROJECT_KEY) {
   const caller = { actor, scope: { tier: "project" as const, id: projectId } };
   // The door states what it resolved, so a key that names nobody reads on its own project's proof.
   const admit = ({ request }: { request: Request }) => {
-    const key =
-      actor === NOBODY ? ownerlessKeyOf(projectId) : projectKeyCredential({ projectId, actor });
-    recordProjectCredential(request, key);
+    recordProjectCredential(request, projectKeyCredential({ projectId, actor }));
     return caller;
   };
   const runtime = createRestRuntime({

@@ -108,6 +108,25 @@ export class DashboardPersonalProjectHomeError extends HandledError {
 }
 
 /**
+ * A board a legacy project key, which names no person and has no key id, asks to make in a
+ * personal project: every board there is Only me, which that key could never reopen (ADR-002,
+ * decision 8).
+ */
+export class DashboardPersonalProjectNeedsKeyError extends HandledError {
+  declare readonly code: "dashboard_personal_project_needs_key";
+
+  constructor() {
+    super(
+      "dashboard_personal_project_needs_key",
+      "A legacy project key can't make dashboards in a personal project. " +
+        "Use an API key made for this project.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "DashboardPersonalProjectNeedsKeyError";
+  }
+}
+
+/**
  * A Dashboards-area procedure called while `release_dashboards` is off for the project, or, for
  * the organization's library, off in every project of the organization.
  */
