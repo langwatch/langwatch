@@ -2,6 +2,8 @@ import { generate } from "@langwatch/ksuid";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluatorEngineSchema } from "./evaluator-engine.ts";
+
 export const EVALUATOR_FEATURE_ID = "evaluator" as const;
 
 const EVALUATOR_KSUID_RESOURCE = "evaluator";
@@ -47,6 +49,8 @@ const evaluatorSchemaDefinition = z
     slug: z.string().min(1).nullable(),
     type: evaluatorTypeSchema,
     config: z.json().nullable(),
+    /** How this version judges; null until a write records it, read with readEvaluatorEngine. */
+    engine: evaluatorEngineSchema.nullable().optional(),
     workflowId: z.string().nullable(),
     copiedFromEvaluatorId: z.string().nullable(),
     archivedAt: z.date().nullable(),

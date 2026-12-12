@@ -1,0 +1,110 @@
+/**
+ * The evaluator engine against Postgres: stored on the row, snapshotted on each version, and
+ * a stored shape this release cannot read is ignored on the way out.
+ * @see modules/evaluator/specs/evaluator-engine.feature
+ */
+import { randomUUID } from "node:crypto";
+
+import { createLogger } from "@langwatch/observability";
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaTenancyGuardService,
+  type PrismaConnection,
+} from "@langwatch/prisma-client";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { PrismaEvaluatorRepository } from "../prisma.evaluator.repository.ts";
+
+const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL;
+const namespace = `test-evaluator-engine-${randomUUID()}`;
+const projectId = `${namespace}-project`;
+const teamId = `${namespace}-team`;
+const organizationId = `${namespace}-organization`;
+const evaluatorId = `${namespace}-evaluator`;
+const author = { authorId: null, authorKind: "api_key" } as const;
+
+function judgeConfig(model: string) {
+  return { evaluatorType: "langevals/llm_boolean", settings: { model } };
+}
+
+describe.skipIf(!databaseUrl)("Feature: The engine an evaluator judges with", () => {
+  let connection: PrismaConnection;
+  let repository: PrismaEvaluatorRepository;
+
+  beforeAll(async () => {
+    if (!databaseUrl) throw new Error("Test database URL is required");
+    connection = PrismaConnectionService.create({
+      guard: PrismaTenancyGuardService.create(),
+      logger: createLogger("langwatch:evaluator:test:engine"),
+    }).connect(PrismaConfigService.create().resolve({ databaseUrl, log: ["error"] }));
+    const prisma = connection.client;
+    repository = PrismaEvaluatorRepository.create({ prisma });
+    await prisma.organization.create({
+      data: { id: organizationId, name: namespace, slug: namespace },
+    });
+    await prisma.team.create({
+      data: { id: teamId, organizationId, name: namespace, slug: namespace },
+    });
+    await prisma.project.create({
+      data: {
+        id: projectId,
+        teamId,
+        name: projectId,
+        slug: projectId,
+        apiKey: projectId,
+        language: "typescript",
+        framework: "test",
+      },
+    });
+  });
+
+  afterAll(async () => {
+    if (!connection) return;
+    const prisma = connection.client;
+    await prisma.evaluatorVersion.deleteMany({ where: { projectId } });
+    await prisma.evaluator.deleteMany({ where: { projectId } });
+    await prisma.project.deleteMany({ where: { id: projectId } });
+    await prisma.team.deleteMany({ where: { id: teamId } });
+    await prisma.organization.deleteMany({ where: { id: organizationId } });
+    await connection.closeOnce();
+  });
+
+  /** @scenario The engine is stored on the evaluator and its version snapshot */
+  it("stores the engine on the row and snapshots it on each version", async () => {
+    await repository.create({
+      id: evaluatorId,
+      projectId,
+      name: "Polite",
+      type: "evaluator",
+      config: judgeConfig("openai/gpt-6-luna"),
+      engine: { kind: "llm_judge", resultType: "pass_fail" },
+      author,
+    });
+    const updated = await repository.update({
+      id: evaluatorId,
+      projectId,
+      data: { config: judgeConfig("openai/decisions:gpt-6-luna") },
+      engine: { kind: "decision", resultType: "pass_fail" },
+      author,
+    });
+
+    expect(updated.engine).toEqual({ kind: "decision", resultType: "pass_fail" });
+    const versions = await repository.findVersions({ projectId, evaluatorId });
+    expect(versions.map((row) => [row.version, row.engine])).toEqual([
+      [2, { kind: "decision", resultType: "pass_fail" }],
+      [1, { kind: "llm_judge", resultType: "pass_fail" }],
+    ]);
+  });
+
+  /** @scenario A stored engine this release cannot read is ignored */
+  it("reads a stored engine of an unknown kind as none", async () => {
+    await connection.client.evaluator.updateMany({
+      where: { projectId, id: evaluatorId },
+      data: { engine: { kind: "telepathy" } },
+    });
+
+    const evaluator = await repository.findById({ id: evaluatorId, projectId });
+    expect(evaluator?.engine).toBeNull();
+  });
+});

@@ -5,9 +5,11 @@ import {
   evaluatorSchema,
   evaluatorTypeSchema,
   evaluatorVersionAuthorKindSchema,
+  parseStoredEvaluatorEngine,
   type Evaluator,
   type EvaluatorConfig,
   type EvaluatorCopy,
+  type EvaluatorEngine,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
@@ -49,6 +51,7 @@ type EvaluatorRow = {
   slug: string | null;
   type: unknown;
   config: unknown;
+  engine?: unknown;
   workflowId: string | null;
   copiedFromEvaluatorId: string | null;
   archivedAt: Date | null;
@@ -69,6 +72,7 @@ function mapRow(row: EvaluatorRow): Evaluator {
     slug: row.slug,
     type: row.type,
     config,
+    engine: parseStoredEvaluatorEngine(row.engine),
     workflowId: row.workflowId,
     copiedFromEvaluatorId: row.copiedFromEvaluatorId,
     archivedAt: row.archivedAt,
@@ -91,6 +95,16 @@ function jsonInput(value: EvaluatorConfig): Prisma.InputJsonValue {
   return prismaJsonInputSchema.parse(z.json().parse(value));
 }
 
+/** The engine a version snapshots from its evaluator row; an unreadable one is not copied. */
+function engineSnapshot(engine: unknown): { engine?: Prisma.InputJsonValue } {
+  const parsed = parseStoredEvaluatorEngine(engine);
+  return parsed ? { engine: prismaJsonInputSchema.parse(parsed) } : {};
+}
+
+function engineInput(engine: EvaluatorEngine): Prisma.InputJsonValue {
+  return prismaJsonInputSchema.parse(engine);
+}
+
 const VERSION_MODELS = ["Evaluator", "EvaluatorVersion", "EvaluatorVersionLabel"] as const;
 type VersionTransaction = PrismaRepositoryTransactionClient<typeof VERSION_MODELS>;
 
@@ -102,6 +116,7 @@ type VersionRow = {
   name: string;
   type: string;
   config: unknown;
+  engine: unknown;
   workflowId: string | null;
   commitMessage: string | null;
   authorId: string | null;
@@ -114,6 +129,7 @@ function mapVersionRow(row: VersionRow): EvaluatorVersionRecord {
     ...row,
     type: evaluatorTypeSchema.parse(row.type),
     config: evaluatorConfigSchema.safeParse(row.config).data ?? {},
+    engine: parseStoredEvaluatorEngine(row.engine),
     authorKind: evaluatorVersionAuthorKindSchema.safeParse(row.authorKind).data ?? null,
     createdAt: fromDate(row.createdAt),
   };
@@ -257,6 +273,7 @@ export class PrismaEvaluatorRepository
               slug,
               type: input.type,
               config: jsonInput(input.config),
+              ...(input.engine ? { engine: engineInput(input.engine) } : {}),
               ...(input.workflowId !== void 0 ? { workflowId: input.workflowId } : {}),
               ...(input.copiedFromEvaluatorId !== void 0
                 ? { copiedFromEvaluatorId: input.copiedFromEvaluatorId }
@@ -291,6 +308,7 @@ export class PrismaEvaluatorRepository
       ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
       ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
       ...(input.data.config !== void 0 ? { config: jsonInput(input.data.config) } : {}),
+      ...(input.engine ? { engine: engineInput(input.engine) } : {}),
     };
     const row = await this.#writeWithVersion({
       projectId: input.projectId,
@@ -482,6 +500,7 @@ export class PrismaEvaluatorRepository
         name: evaluator.name,
         type: evaluator.type,
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
+        ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
         authorId: input.createdById,
         authorKind: input.createdById ? "user" : "system",
@@ -563,6 +582,7 @@ export class PrismaEvaluatorRepository
       name: string;
       type: string;
       config: Prisma.JsonValue;
+      engine?: unknown;
       workflowId: string | null;
     };
     author: EvaluatorWriteAuthor | undefined;
@@ -583,6 +603,7 @@ export class PrismaEvaluatorRepository
         name: evaluator.name,
         type: evaluator.type,
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
+        ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
         commitMessage: input.commitMessage ?? null,
         authorId: input.author?.authorId ?? null,

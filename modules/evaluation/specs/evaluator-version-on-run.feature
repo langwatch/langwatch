@@ -21,6 +21,27 @@ Feature: An online evaluation runs and records the evaluator version its monitor
     Then the evaluator is called with "custom/workflow-eval"
 
   @unit
+  Scenario: The run records the engine of the version it resolved
+    Given a project with release_online_evaluations_foundations on
+    And a monitor whose label points at a version of "langevals/llm_boolean" on a decision model
+    When an evaluation runs for a trace
+    Then the reported result records engine "decision"
+
+  @unit
+  Scenario: A version whose engine has no legacy type keeps the monitor's engine
+    Given a monitor whose row names the engine "custom/test"
+    And its evaluator version stores the query engine and names no evaluator type
+    When an evaluation runs for a trace
+    Then the evaluator is called with "custom/test"
+
+  @unit
+  Scenario: A workflow version runs as the workflow it names
+    Given a monitor whose row names the engine "custom/workflow_1"
+    And its label points at a workflow evaluator version on "workflow_2"
+    When an evaluation runs for a trace
+    Then the evaluator is called with "custom/workflow_2"
+
+  @unit
   Scenario: A run at a deploy label records the version the label points at
     Given a monitor that follows its evaluator at the label "production"
     And "production" points at version 3

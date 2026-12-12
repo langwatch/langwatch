@@ -4,7 +4,9 @@ import {
   resolveEvaluatorEngine,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
+import { readEvaluatorEngine, type EvaluatorEngine } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
+import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { EvaluationTraceEvent } from "@langwatch/trace-contract";
@@ -33,12 +35,18 @@ export type PreparedEvaluation = {
   evaluatorType: string;
   /** The version number the monitor resolved; null when the evaluator has no versions. */
   evaluatorVersion: number | null;
+  /** How the resolved version judges (ADR-234); null when its legacy type is unknown. */
+  engine: EvaluatorEngine | null;
   settings: Record<string, unknown> | null | undefined;
   source: EvaluatorSettingsSource;
 };
 
 /** The engine and version a monitor that was read resolved; absent before the monitor is read. */
-export type ResolvedEvaluatorVersion = { evaluatorType: string; evaluatorVersion: number | null };
+export type ResolvedEvaluatorVersion = {
+  evaluatorType: string;
+  evaluatorVersion: number | null;
+  engine: EvaluatorEngine | null;
+};
 
 type ReportedSkip = { kind: "reported-skip"; details: string; resolved?: ResolvedEvaluatorVersion };
 
@@ -49,12 +57,23 @@ export type EvaluationPreparationResult =
 
 /** The engine and version number of the evaluator version the monitor read. */
 function resolvedVersionOf(monitor: Monitor): ResolvedEvaluatorVersion {
+  const { evaluator } = monitor;
+  // A monitor with no evaluator row reads as a built-in evaluator on its own check type.
+  const reading = readEvaluatorEngine({
+    ...(evaluator ?? {
+      type: "evaluator",
+      config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
+    }),
+    isDecisionModel: isDecisionModelId,
+  });
   return {
     evaluatorType: resolveEvaluatorEngine({
-      config: monitor.evaluator?.config,
+      config: evaluator?.config,
       checkType: monitor.checkType,
+      evaluator,
     }),
-    evaluatorVersion: monitor.evaluator?.version ?? null,
+    evaluatorVersion: evaluator?.version ?? null,
+    engine: reading.kind === "engine" ? reading.engine : null,
   };
 }
 
@@ -103,7 +122,7 @@ export class EvaluationExecutionPreparationService {
     }
 
     const resolvedVersion = resolvedVersionOf(monitor);
-    const { evaluatorType, evaluatorVersion } = resolvedVersion;
+    const { evaluatorType } = resolvedVersion;
     const drop = (reason: string) => ({ kind: "drop" as const, reason, resolved: resolvedVersion });
     const skip =
       (await this.unconfirmedSkip({ data, resolved: resolvedVersion })) ??
@@ -163,7 +182,7 @@ export class EvaluationExecutionPreparationService {
     });
     this.logRecovery(data, resolved.source, resolved.settings);
 
-    return { kind: "ready", value: { monitor, evaluatorType, evaluatorVersion, ...resolved } };
+    return { kind: "ready", value: { monitor, ...resolvedVersion, ...resolved } };
   }
 
   private async azureSkip({
