@@ -27,7 +27,11 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectIdentity } from "@langwatch/project-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 
-import { scopeNamesKey, type VirtualKeyOwnership } from "../../rules/gateway-personal-key.rules.ts";
+import {
+  isPersonalScopeType,
+  scopeNamesKey,
+  type VirtualKeyOwnership,
+} from "../../rules/gateway-personal-key.rules.ts";
 import type { GatewayAuditAction, GatewayAuditRepository } from "../gateway-audit.repository.ts";
 import type {
   BudgetBucketBoundary,
@@ -367,8 +371,7 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
     return [...this.store.budgets.values()]
       .filter(
         (budget) =>
-          budget.organizationId === input.organizationId &&
-          ["PRINCIPAL", "VIRTUAL_KEY", "ATTRIBUTED_USER"].includes(budget.scopeType),
+          budget.organizationId === input.organizationId && isPersonalScopeType(budget.scopeType),
       )
       .map(({ id, scopeType, scopeId }) => ({ id, scopeType, scopeId }));
   }
@@ -388,7 +391,6 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
         secondary: null,
       },
       recentLedger: await this.findRecentLedger({ ...input, excludingVirtualKeyIds: [] }),
-      scopeKeyOwner: scopeNamesKey(budget) ? this.#ownerOf(budget.scopeId) : null,
       spendAvailable,
       unreachableByAnyKey: false,
     };

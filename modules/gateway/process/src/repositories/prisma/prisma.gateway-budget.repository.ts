@@ -36,7 +36,11 @@ import { Prisma } from "@langwatch/prisma-client/generated";
 import type { ProjectIdentity } from "@langwatch/project-contract";
 import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
 
-import { scopeNamesKey, type VirtualKeyOwnership } from "../../rules/gateway-personal-key.rules.ts";
+import {
+  PERSONAL_SCOPE_TYPES,
+  scopeNamesKey,
+  type VirtualKeyOwnership,
+} from "../../rules/gateway-personal-key.rules.ts";
 import { keysetAfter } from "../../rules/gateway-wire-pagination.rules.ts";
 import type {
   BudgetBucketBoundary,
@@ -194,7 +198,6 @@ type BudgetDetail = {
     virtualKey: { name: string; displayPrefix: string } | null;
     keyOwner: VirtualKeyOwnership | null;
   }[];
-  scopeKeyOwner: VirtualKeyOwnership | null;
   /** False when spend could not be totalled, so `spentUsd` is not real spend. */
   spendAvailable: boolean;
   /** True when no active key can produce traffic this budget matches. */
@@ -730,18 +733,11 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
     };
 
     const recentLedger = await this.findRecentLedger({ ...input, excludingVirtualKeyIds: [] });
-    const scopeKeyOwner = scopeNamesKey(budget)
-      ? await this.findScopeKeyOwnership({
-          virtualKeyId: budget.scopeId,
-          organizationId: input.organizationId,
-        })
-      : null;
 
     return {
       budget,
       scopeTarget,
       recentLedger,
-      scopeKeyOwner,
       spendAvailable,
       unreachableByAnyKey: scopeReach.get(budget.id)?.reachable === false,
     };
@@ -863,7 +859,7 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
     organizationId: string;
   }): Promise<ScopedBudget[]> {
     return this.prisma.gatewayBudget.findMany({
-      where: { organizationId, scopeType: { in: ["PRINCIPAL", "VIRTUAL_KEY", "ATTRIBUTED_USER"] } },
+      where: { organizationId, scopeType: { in: [...PERSONAL_SCOPE_TYPES] } },
       select: { id: true, scopeType: true, scopeId: true },
     });
   }

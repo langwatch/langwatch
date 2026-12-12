@@ -1,7 +1,7 @@
 /**
- * The server half of `gatewayUsage.*`. Neither procedure holds a fixed
- * permission: the keys a caller may total over are data the resolver loads, so
- * the membership filter inside it is the check, declared as such.
+ * The server half of `gatewayUsage.*`. The keys a caller may total over are data the resolver
+ * loads, so the membership filter is the check, declared as such; another member's personal key
+ * stays out of both unless the caller may see its spend.
  */
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
 import { GatewayApi, gatewayUsageTrpc } from "@langwatch/gateway-contract";
@@ -26,7 +26,7 @@ export const gatewayUsageTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof
     .procedure("summary")
     .serviceAuthorized({
       reason:
-        "usage is summed only over the keys the caller's membership in this organization makes visible; the membership filter in the resolver is the check",
+        "usage is summed only over the keys the caller's membership in this organization makes visible, less other members' personal keys unless the caller holds virtualKeys:viewOtherPersonal at the organization; the membership filter in the resolver is the check",
       permissions: ["gatewayUsage:view"],
     })
     .handle(async ({ app, input, actor }) => {
@@ -37,6 +37,7 @@ export const gatewayUsageTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof
 
       return app.usageSummary({
         organizationId: input.organizationId,
+        reader: { kind: "member", userId: actor.id },
         virtualKeyIds: keys.map((k) => k.id),
         window: usageWindow(input),
       });
@@ -45,12 +46,12 @@ export const gatewayUsageTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof
     .procedure("summaryForVirtualKey")
     .serviceAuthorized({
       reason:
-        "the key is loaded within this organization and must be visible to the caller's membership set; a miss is answered as not found",
+        "the key is loaded within this organization and must be visible to the caller's membership set, and another member's personal key needs virtualKeys:viewOtherPersonal at the organization; a miss is answered as not found",
       permissions: ["gatewayUsage:view"],
     })
     .handle(async ({ app, input, actor }) => {
-      // Same visibility rule as virtualKeys.get: a key the caller cannot see is
-      // indistinguishable from one that does not exist.
+      // Same visibility rule as virtualKeys.get: a key the caller cannot see, or
+      // whose spend they may not see, is indistinguishable from one that does not exist.
       await app.getVisibleVirtualKeyForUser({
         organizationId: input.organizationId,
         id: input.virtualKeyId,
@@ -59,6 +60,7 @@ export const gatewayUsageTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof
 
       return app.usageSummaryForVirtualKey({
         organizationId: input.organizationId,
+        reader: { kind: "member", userId: actor.id },
         virtualKeyId: input.virtualKeyId,
         window: usageWindow(input),
         model: input.model,

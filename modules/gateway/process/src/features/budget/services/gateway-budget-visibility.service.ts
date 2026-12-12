@@ -17,6 +17,7 @@ import {
   type GatewayBudgetPageWithHealth,
   type GatewayBudgetReader,
   type GatewayBudgetResource,
+  type GatewayOpenedBudgetPage,
   type GatewayBudgetScope,
   type GatewayBudgetWriteAs,
   type ResetGatewayBudgetInput,
@@ -35,11 +36,12 @@ import {
   isReader,
   joinedPages,
   keysLeftOut,
+  mayHideRow,
+  openedPageCursor,
   opensFor,
   withoutOwner,
-  type ScopeReading,
 } from "../../../rules/gateway-budget-visibility.rules.ts";
-import { scopeNamesKey } from "../../../rules/gateway-personal-key.rules.ts";
+import { isPersonalScopeType, scopeNamesKey } from "../../../rules/gateway-personal-key.rules.ts";
 import type {
   GatewayPersonalKeyReaderService,
   KnownAccounts,
@@ -53,8 +55,14 @@ const RECENT_LEDGER_SHOWN = 20;
 /** Ledger reads one detail makes at most while hidden rows crowd out the reader's own. */
 const MAX_LEDGER_READS = 5;
 
-/** The only scopes a budget can be one person's through; an end-user cap through its anchor key. */
-const PERSONAL_SCOPE_TYPES = new Set(["PRINCIPAL", "VIRTUAL_KEY", "ATTRIBUTED_USER"]);
+/** Page reads one list page makes at most while left-out budgets crowd out the reader's own. */
+const MAX_PAGE_READS = 5;
+
+/**
+ * One read's answer to whether its reader sees other members' personal keys, given whether the
+ * read without it left something out: asked at most once per read, and only when it would.
+ */
+type PermissionWidens = (narrowed: boolean) => Promise<boolean>;
 
 /** A scope a budget may be created on, before whose key it names is read. */
 type PersonalTarget = Omit<BudgetScopeOwnership, "scopeKeyOwner">;
@@ -119,7 +127,13 @@ export class GatewayBudgetVisibilityService {
     reader: GatewayBudgetReader;
   }): Promise<GatewayBudgetListWithHealth> {
     const list = await this.dependencies.store.listWithHealth(organizationId);
-    const budgets = await this.openBudgets({ organizationId, reader, budgets: list.budgets });
+    const widens = this.permissionWidens({ organizationId, reader });
+    const budgets = await this.openBudgets({
+      organizationId,
+      reader,
+      budgets: list.budgets,
+      widens,
+    });
     return { ...list, budgets };
   }
 
@@ -184,9 +198,9 @@ export class GatewayBudgetVisibilityService {
     reader: GatewayBudgetReader;
   }): Promise<void> {
     const scope = await this.dependencies.budgets.getScopeOwnership({ id, organizationId });
-    if (!PERSONAL_SCOPE_TYPES.has(scope.scopeType)) return;
+    if (!isPersonalScopeType(scope.scopeType)) return;
     if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return;
-    refuseUnlessOpens({ scope, reader });
+    if (!opensFor({ scope, reader })) throw new GatewayBudgetNotFoundError();
   }
 
   /**
@@ -225,23 +239,21 @@ export class GatewayBudgetVisibilityService {
     organizationId,
     reader,
     budgets,
+    widens,
   }: {
     organizationId: string;
     reader: GatewayBudgetReader;
     budgets: readonly Budget[];
+    widens: PermissionWidens;
   }): Promise<Budget[]> {
-    const anyPersonal = budgets.some(({ scopeType }) => PERSONAL_SCOPE_TYPES.has(scopeType));
-    if (!anyPersonal) return [...budgets];
     const opened = await this.openWithoutPermission({ organizationId, reader, budgets });
-    if (opened.length === budgets.length) return opened;
-    if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return [...budgets];
-    return opened;
+    return (await widens(opened.length < budgets.length)) ? [...budgets] : opened;
   }
 
   /**
    * The budgets a key or a draft is held to, opened as {@link openBudgets} does. A GROUP budget
    * stays, but its spend (its member's own bucket) reads "0" unless that member is the reader or
-   * the reader sees others; the permission is asked only when a budget is personal or masked.
+   * the reader sees others; the permission is asked only when a budget is left out or masked.
    */
   async openApplicableBudgets({
     organizationId,
@@ -253,10 +265,9 @@ export class GatewayBudgetVisibilityService {
       principalUserId !== null &&
       !isReader({ userId: principalUserId, reader }) &&
       budgets.some(({ scopeType }) => scopeType === "GROUP");
-    const anyPersonal = budgets.some(({ scopeType }) => PERSONAL_SCOPE_TYPES.has(scopeType));
-    if (!anyPersonal && !masksGroups) return [...budgets];
-    if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return [...budgets];
     const opened = await this.openWithoutPermission({ organizationId, reader, budgets });
+    const widens = this.permissionWidens({ organizationId, reader });
+    if (await widens(masksGroups || opened.length < budgets.length)) return [...budgets];
     if (!masksGroups) return opened;
     return opened.map((budget) =>
       budget.scopeType === "GROUP" ? { ...budget, spentUsd: "0" } : budget,
@@ -273,7 +284,8 @@ export class GatewayBudgetVisibilityService {
     reader: GatewayBudgetReader;
     budgets: readonly Budget[];
   }): Promise<Budget[]> {
-    const personal = budgets.filter(({ scopeType }) => PERSONAL_SCOPE_TYPES.has(scopeType));
+    const personal = budgets.filter(({ scopeType }) => isPersonalScopeType(scopeType));
+    if (personal.length === 0) return [...budgets];
     const keyIds = personal.filter((budget) => scopeNamesKey(budget)).map(({ scopeId }) => scopeId);
     const owners = await this.dependencies.budgets.findScopeKeyOwnerships({
       virtualKeyIds: keyIds,
@@ -287,27 +299,32 @@ export class GatewayBudgetVisibilityService {
 
   /**
    * A page of the organization's budgets less those {@link openBudgets} leaves out, read on past
-   * them so the page still fills to its limit and its cursor never skips a budget.
+   * them so the page fills to its limit; after {@link MAX_PAGE_READS} reads it comes back short,
+   * its cursor after the last page read, so no budget is skipped and no read is unbounded.
    */
-  async openPage({ reader, ...input }: PageRead): Promise<GatewayBudgetPageWithHealth> {
+  async openPage({ reader, ...input }: PageRead): Promise<GatewayOpenedBudgetPage> {
     const { organizationId, limit } = input;
+    const widens = this.permissionWidens({ organizationId, reader });
+    const open = (page: GatewayBudgetPageWithHealth) =>
+      this.openBudgets({ organizationId, reader, budgets: page.budgets, widens });
     const first = await this.dependencies.store.listPageWithHealth(input);
     const pages = [first];
-    const shown = await this.openBudgets({ organizationId, reader, budgets: first.budgets });
+    const shown = await open(first);
     let cursor = cursorAfter({ page: first, limit });
-    while (cursor && shown.length < limit) {
+    while (cursor && shown.length < limit && pages.length < MAX_PAGE_READS) {
       const page = await this.dependencies.store.listPageWithHealth({ ...input, cursor });
       pages.push(page);
-      shown.push(...(await this.openBudgets({ organizationId, reader, budgets: page.budgets })));
+      shown.push(...(await open(page)));
       cursor = cursorAfter({ page, limit });
     }
-    return joinedPages({ first, pages, budgets: shown.slice(0, limit) });
+    const nextCursor = openedPageCursor({ shown, limit, readTo: cursor });
+    return joinedPages({ first, pages, budgets: shown.slice(0, limit), nextCursor });
   }
 
   /**
    * The detail, opened as {@link assertOpens} does before its ledger is read. Its newest rows hide
    * another person's key, an unmarked one too once its creator's account is gone, and each leaves
-   * without its key's owner.
+   * without its key's owner. The permission is asked only when the budget or a row would be hidden.
    */
   async openDetail({
     id,
@@ -318,14 +335,19 @@ export class GatewayBudgetVisibilityService {
     organizationId: string;
     reader: GatewayBudgetReader;
   }): Promise<GatewayBudgetDetail> {
+    const widens = this.permissionWidens({ organizationId, reader });
     const scope = await this.dependencies.budgets.getScopeOwnership({ id, organizationId });
-    const seesOthers = await this.dependencies.readers.seesOthers({ organizationId, reader });
-    if (!seesOthers) refuseUnlessOpens({ scope, reader });
+    const opens = opensFor({ scope, reader });
+    const opensByPermission = await widens(!opens);
+    if (!opens && !opensByPermission) throw new GatewayBudgetNotFoundError();
     const detail = await this.dependencies.store.findDetailById({ id, organizationId });
     if (!detail) throw new GatewayBudgetNotFoundError();
-    const rows = seesOthers
-      ? detail.recentLedger
-      : await this.ownOrSharedLedger({ id, organizationId, reader, read: detail.recentLedger });
+    const read = detail.recentLedger;
+    const mayHide = read.some(({ keyOwner }) => mayHideRow({ owner: keyOwner, reader }));
+    const seesEveryRow = opensByPermission || (await widens(mayHide));
+    const rows = seesEveryRow
+      ? read
+      : await this.ownOrSharedLedger({ id, organizationId, reader, read });
 
     return {
       budget: detail.budget,
@@ -333,6 +355,26 @@ export class GatewayBudgetVisibilityService {
       spendAvailable: detail.spendAvailable,
       unreachableByAnyKey: detail.unreachableByAnyKey,
       recentLedger: rows.slice(0, RECENT_LEDGER_SHOWN).map(withoutOwner),
+    };
+  }
+
+  /**
+   * Asks whether `reader` sees other members' personal keys only for a read that left something
+   * out without it, and at most once however many pages or steps that read takes.
+   */
+  private permissionWidens({
+    organizationId,
+    reader,
+  }: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): PermissionWidens {
+    const { readers } = this.dependencies;
+    let answer: Promise<boolean> | undefined;
+    return async (narrowed) => {
+      if (!narrowed) return false;
+      answer ??= readers.seesOthers({ organizationId, reader });
+      return answer;
     };
   }
 
@@ -437,9 +479,4 @@ function absentTargetRefusal({ scopeType }: PersonalTarget): Error {
     default:
       return new GatewayScopeOrgMismatchError("virtual key");
   }
-}
-
-/** For a reader without `virtualKeys:viewOtherPersonal`: another person's budget is not found. */
-function refuseUnlessOpens(reading: ScopeReading): void {
-  if (!opensFor(reading)) throw new GatewayBudgetNotFoundError();
 }

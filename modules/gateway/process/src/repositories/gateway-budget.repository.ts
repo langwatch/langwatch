@@ -29,13 +29,12 @@ export type BudgetCheckInput = GatewayBudgetCheckInput;
 export type BudgetCheckResult = GatewayBudgetCheckResult;
 /**
  * The detail as read, before the caller's view is applied: each ledger row says whose key it ran
- * on (null for a key gone), and a key's budget or an end-user cap says whose key its scope names.
+ * on (null for a key gone). Whose key the scope names is `getScopeOwnership`'s to say.
  */
 export type BudgetDetail = Omit<GatewayBudgetDetail, "recentLedger"> & {
   recentLedger: (GatewayBudgetDetail["recentLedger"][number] & {
     keyOwner: VirtualKeyOwnership | null;
   })[];
-  scopeKeyOwner: VirtualKeyOwnership | null;
 };
 /** What decides whether a budget is one person's: its scope, and whose key its scope id names. */
 export type BudgetScopeOwnership = {

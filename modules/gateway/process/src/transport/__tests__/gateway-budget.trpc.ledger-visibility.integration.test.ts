@@ -218,5 +218,12 @@ describe("gatewayBudgets.get, the recent ledger of a budget", () => {
       expect(shown).toEqual(["vk_machine"]);
       expect(lookedUp).toEqual([]);
     });
+
+    /** @scenario "Personal-key usage on a budget's detail is visible only to its owner and to those allowed to see other members' personal keys" */
+    it("asks no permission when neither the budget nor any row would be hidden", async () => {
+      const { asked } = await detailFor({ caller: "usr_member", keys: ["vk_machine"] });
+
+      expect(asked).toEqual([]);
+    });
   });
 });

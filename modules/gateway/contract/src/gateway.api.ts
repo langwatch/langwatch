@@ -20,7 +20,7 @@ import type {
   GatewayHiddenPersonalUsage,
   GatewayBudgetWriteAs,
   GatewayBudgetListWithHealth,
-  GatewayBudgetPageWithHealth,
+  GatewayOpenedBudgetPage,
   GatewayBudgetResolutionTarget,
   GatewayBudgetResource,
   GatewayBudgetScopeTarget,
@@ -817,7 +817,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
   resetBudget(input: GatewayBudgetWriteAs<ResetGatewayBudgetInput>): Promise<GatewayBudgetResource>;
   /**
    * A cursor page of an organization's budgets, with live health, for the credentialed listing.
-   * Personal budgets `reader` could not open are left out, and the page still fills to `limit`.
+   * Personal budgets `reader` could not open are left out; the page fills to `limit` within a
+   * bounded number of reads, else comes back short with `nextCursor` after the last row read.
    */
   listBudgetPageWithHealth(input: {
     organizationId: string;
@@ -826,7 +827,7 @@ export interface GatewayApi extends GatewayInternalProtocol {
     cursor: { createdAt: Instant; id: string } | null;
     scopeTypes?: readonly string[] | undefined;
     externalId?: string | undefined;
-  }): Promise<GatewayBudgetPageWithHealth>;
+  }): Promise<GatewayOpenedBudgetPage>;
   /**
    * One budget with live health, opened for `reader` as `getBudgetDetail` does; throws
    * `budget_not_found` outside this organization or when it does not open.
@@ -1070,13 +1071,17 @@ export interface GatewayApi extends GatewayInternalProtocol {
   isSpendSourceAvailable(): boolean;
   /** Where the gateway runs for this deployment, as configured; undefined where nothing says. */
   getDeploymentAddresses(): GatewayDeploymentAddresses;
+  /** Usage over `virtualKeyIds`, less other members' personal keys `reader` may not see. */
   usageSummary(input: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyIds: string[];
     window: GatewayUsageWindow;
   }): Promise<GatewayUsageSummary>;
+  /** One key's usage; another member's personal key `reader` may not see is not found. */
   usageSummaryForVirtualKey(input: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyId: string;
     window: GatewayUsageWindow;
     model?: string;
@@ -1102,9 +1107,13 @@ export interface GatewayApi extends GatewayInternalProtocol {
     virtualKeyIds: readonly string[];
     window: GatewayUsageWindow;
   }): Promise<Map<string, { spentUsd: string; requests: number }>>;
-  /** One key's spend over the window, zero when it spent none; refused without a spend source. */
+  /**
+   * One key's spend over the window, zero when it spent none; refused without a spend source.
+   * Another member's personal key `reader` may not see is not found.
+   */
   getVirtualKeySpend(input: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyId: string;
     window: GatewayUsageWindow;
   }): Promise<{ spentUsd: string; requests: number }>;
@@ -1130,8 +1139,9 @@ export interface GatewayApi extends GatewayInternalProtocol {
     caller: GatewayCaller;
   }): Promise<GatewayApplicableBudget[]>;
   /**
-   * This month's spend and direct budget for every key the person sees; refused where the
-   * deployment has no spend source, rather than a $0.00 indistinguishable from no spend.
+   * This month's spend and direct budget for every key the person sees, less other members'
+   * personal keys they may not see the spend of; refused where the deployment has no spend
+   * source, rather than a $0.00 indistinguishable from no spend.
    */
   listVirtualKeySpendThisMonth(input: {
     organizationId: string;

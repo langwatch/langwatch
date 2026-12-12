@@ -84,6 +84,13 @@ function cursorInstant(part: string): Instant {
   return Temporal.Instant.fromEpochMilliseconds(epochMs);
 }
 
+/** The wire cursor for a `(createdAt, id)` keyset; null where the walk is exhausted. */
+export function encodeCreatedAtIdCursor(
+  cursor: { createdAt: Instant; id: string } | null,
+): string | null {
+  return cursor ? encodePageCursor([cursor.createdAt.epochMilliseconds, cursor.id]) : null;
+}
+
 /** The `(createdAt, id)` keyset a list minted, refused when this surface never issued it. */
 export function decodeCreatedAtIdCursor(encoded: string): { createdAt: Instant; id: string } {
   const [createdAt, id] = decodePageCursor(encoded, 2) ?? [];

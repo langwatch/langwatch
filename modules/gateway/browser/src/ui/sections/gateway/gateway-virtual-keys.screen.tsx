@@ -157,7 +157,8 @@ function VirtualKeysPage() {
   // Current-calendar-month spend per visible key, read from the same cost path the Usage tab
   // reads. The click-through deep-links Usage's "This month" preset, the same UTC month-to-date
   // window this column is computed over, so both surfaces show the same total. On a fetch error
-  // the cell shows n/a: an unread ledger must not render as a confident $0.00.
+  // the cell shows n/a: an unread ledger must not render as a confident $0.00. A key whose spend
+  // the reader may not see has no entry and shows n/a too.
   const spendQuery = api.virtualKeys.spendThisMonth.useQuery(
     { organizationId: orgId },
     { enabled: !!orgId },
@@ -845,6 +846,7 @@ function spendLabel({
   spend: string | undefined;
 }): string {
   if (isLoading) return "…";
-  if (isError) return "n/a";
-  return formatBudgetUsd(spend ?? "0");
+  // No entry means the key's spend is hidden from this reader (another member's personal key).
+  if (isError || spend === undefined) return "n/a";
+  return formatBudgetUsd(spend);
 }

@@ -47,7 +47,7 @@ import {
   type GatewayVirtualKeyScope,
   type GatewayBudgetScope,
   type GatewayBudgetReader,
-  type GatewayKeyCaller,
+  type GatewayVirtualKeyCaller,
   type VirtualKeyBudgetInput,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal } from "@langwatch/time";
@@ -59,6 +59,7 @@ import {
   buildNextPageCursor,
   decodeCacheRuleCursor,
   decodeCreatedAtIdCursor,
+  encodeCreatedAtIdCursor,
 } from "../rules/gateway-wire-pagination.rules.ts";
 
 /**
@@ -274,11 +275,19 @@ const PERSONAL_BUDGET_LIST_RULE =
   "holds virtualKeys:viewOtherPersonal at the organization." +
   PERSONAL_BUDGET_MEANING;
 
-/** A key caller as a budget reader: an API key acts for its user, a project key for no one. */
-function budgetReaderOf(caller: GatewayKeyCaller): GatewayBudgetReader {
-  return caller.kind === "apiKey"
-    ? { kind: "apiKey", apiKeyId: caller.apiKeyId, userId: caller.userId }
-    : { kind: "projectKey" };
+/**
+ * A key caller as a budget reader: an API key acts for its user, a project key for no one, and a
+ * project-bound access token is its person.
+ */
+function budgetReaderOf(caller: GatewayVirtualKeyCaller): GatewayBudgetReader {
+  switch (caller.kind) {
+    case "apiKey":
+      return { kind: "apiKey", apiKeyId: caller.apiKeyId, userId: caller.userId };
+    case "cliAccessToken":
+      return { kind: "member", userId: caller.userId };
+    case "project":
+      return { kind: "projectKey" };
+  }
 }
 
 function scopeFromWire(
@@ -467,7 +476,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withDocs({
     summary: "Read a virtual key's spend",
     description:
-      "Aggregate spend and request count for one key over a window given in epoch milliseconds (default: current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse spend source.",
+      "Aggregate spend and request count for one key over a window given in epoch milliseconds (default: current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse spend source. Another member's personal key answers virtual_key_not_found, as for a key that does not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization.",
     responses: canonicalBaseResponses,
   })
   .withMiddlewareContext(gatewayVirtualKeyCaller)
@@ -485,6 +494,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
     });
     const spend = await app.getVirtualKeySpend({
       organizationId: authorized.organizationId,
+      reader: budgetReaderOf(caller),
       virtualKeyId: vk.id,
       window: { fromDate, toDate },
     });
@@ -684,7 +694,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId } = await app.getKeyCaller({ caller });
-    const { budgets, spendAvailable, scopeReach } = await app.listBudgetPageWithHealth({
+    const { budgets, spendAvailable, scopeReach, nextCursor } = await app.listBudgetPageWithHealth({
       organizationId,
       reader: budgetReaderOf(caller),
       limit: input.limit,
@@ -702,10 +712,8 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
           reachable: scopeReach.get(b.id)?.reachable,
         }),
       ),
-      next_cursor: buildNextPageCursor(budgets, input.limit, (b) => [
-        b.createdAt.epochMilliseconds,
-        b.id,
-      ]),
+      // A page short of the limit may still carry a cursor: left-out budgets crowded it out.
+      next_cursor: encodeCreatedAtIdCursor(nextCursor),
     };
   })
 

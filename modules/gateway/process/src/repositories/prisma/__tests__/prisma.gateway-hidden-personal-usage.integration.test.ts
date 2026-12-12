@@ -107,11 +107,19 @@ const OTHER_ORG_BUDGETS = {
   owner: { id: `bdg-hpu-other-owner-${ns}`, scopeType: "PRINCIPAL", scopeId: OWNER_ID },
 } as const;
 
-/** A budget on each key, the organization's, and the owner's own, live and archived. */
+/**
+ * A budget on each key, one capping each end user of the owner's marked key, the organization's,
+ * and the owner's own, live and archived.
+ */
 const BUDGETS = {
   shared: { id: `bdg-hpu-shared-${ns}`, scopeType: "VIRTUAL_KEY", scopeId: KEYS.shared.id },
   project: { id: `bdg-hpu-project-${ns}`, scopeType: "VIRTUAL_KEY", scopeId: KEYS.project.id },
   marked: { id: `bdg-hpu-marked-${ns}`, scopeType: "VIRTUAL_KEY", scopeId: KEYS.marked.id },
+  markedEndUsers: {
+    id: `bdg-hpu-marked-end-users-${ns}`,
+    scopeType: "ATTRIBUTED_USER",
+    scopeId: KEYS.marked.id,
+  },
   principalOnly: {
     id: `bdg-hpu-principal-${ns}`,
     scopeType: "VIRTUAL_KEY",
@@ -186,7 +194,7 @@ type KeySeed = Readonly<{
 /** A budget row as the seeds write it, archived or not. */
 type BudgetSeed = Readonly<{
   id: string;
-  scopeType: "ORGANIZATION" | "PRINCIPAL" | "VIRTUAL_KEY";
+  scopeType: "ORGANIZATION" | "PRINCIPAL" | "VIRTUAL_KEY" | "ATTRIBUTED_USER";
   scopeId: string;
   archivedAt?: Date;
 }>;
@@ -267,12 +275,20 @@ describe.skipIf(!databaseUrl)("the gateway's hidden personal usage, off stored r
         virtualKeyIds: sorted([KEYS.marked.id, KEYS.orphaned.id, KEYS.revoked.id]),
         budgetIds: sorted([
           BUDGETS.marked.id,
+          BUDGETS.markedEndUsers.id,
           BUDGETS.orphaned.id,
           BUDGETS.revoked.id,
           BUDGETS.owner.id,
           BUDGETS.ownerArchived.id,
         ]),
       });
+    });
+
+    /** @scenario "The gateway names the personal keys and budgets whose spend analytics leaves out for a reader" */
+    it("names the budget capping each end user of the owner's personal key", async () => {
+      const { budgetIds } = await hiddenFor(MEMBER_ID);
+
+      expect(budgetIds).toContain(BUDGETS.markedEndUsers.id);
     });
 
     /** @scenario "The gateway names the personal keys and budgets whose spend analytics leaves out for a reader" */
@@ -321,6 +337,7 @@ describe.skipIf(!databaseUrl)("the gateway's hidden personal usage, off stored r
         ]),
         budgetIds: sorted([
           BUDGETS.marked.id,
+          BUDGETS.markedEndUsers.id,
           BUDGETS.principalOnly.id,
           BUDGETS.orphaned.id,
           BUDGETS.revoked.id,

@@ -5,7 +5,7 @@ import {
   type IdempotentRunner,
 } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { GatewayApi, GatewayVirtualKeyCaller } from "@langwatch/gateway-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -21,9 +21,11 @@ import { memoryVirtualKeySeed } from "../../__tests__/support/gateway-memory-see
 import { GatewayModule } from "../../app/gateway.app.ts";
 /**
  * A key's spend read over REST on the real application and its memory twins, with the trace
- * module answering from the traces it holds: the route and the keys table take one figure.
+ * module answering from the traces it holds: the route and the keys table take one figure, and
+ * another member's personal key answers as one that does not exist.
  * @vitest-environment node
  * @see specs/ai-gateway/public-rest-api.feature
+ * @see modules/gateway/specs/gateway-budget-service.feature
  */
 import { MemoryGatewayChannels } from "../../channels/memory/memory.gateway.channels.ts";
 import { MemoryGatewayRepositories } from "../../repositories/memory/memory.gateway.repositories.ts";
@@ -39,6 +41,23 @@ const ORGANIZATION_ID = "org_1";
 const PROJECT_ID = "project_1";
 const KEY_ID = "vk_demo";
 const VIRTUAL_KEY_ATTRIBUTE = "langwatch.virtual_key_id";
+const OWNER = "usr_owner";
+/** The only API key holding virtualKeys:viewOtherPersonal at the organization. */
+const GRANTED_API_KEY = "ak_granted";
+
+/** The project's own credential, which acts for no one: the caller unless a scenario names one. */
+const PROJECT_CALLER: GatewayVirtualKeyCaller = { kind: "project", projectId: PROJECT_ID };
+
+/** An API key acting for `userId`, or for no one. */
+function apiKeyCaller({
+  apiKeyId,
+  userId,
+}: {
+  apiKeyId: string;
+  userId: string | null;
+}): GatewayVirtualKeyCaller {
+  return { kind: "apiKey", apiKeyId, userId, organizationId: ORGANIZATION_ID };
+}
 
 const secrets = new ScopedSecrets(async (handle, build) =>
   build(handle.id === "LW_VIRTUAL_KEY_PEPPER" ? "test-virtual-key-pepper" : undefined),
@@ -77,22 +96,35 @@ function traceSummaries(costsByProject: Record<string, string[]>) {
 async function mountedSpendRead({
   costsByProject,
   projectIds = [PROJECT_ID],
+  caller = PROJECT_CALLER,
+  principalUserId = null,
 }: {
   costsByProject: Record<string, string[]>;
   projectIds?: string[];
+  caller?: GatewayVirtualKeyCaller;
+  /** The member the key is personal to; a shared key when null. */
+  principalUserId?: string | null;
 }) {
   const { findSpendByProjectAndValue } = traceSummaries(costsByProject);
   const store = MemoryGatewayStore.create({
     teams: [{ id: "team_1", organizationId: ORGANIZATION_ID, name: "Platform", slug: "platform" }],
   });
   const { repositories } = new MemoryGatewayRepositories(store);
-  await repositories.virtualKeys.create(
-    memoryVirtualKeySeed({ id: KEY_ID, name: "demo", organizationId: ORGANIZATION_ID }),
-  );
+  await repositories.virtualKeys.create({
+    ...memoryVirtualKeySeed({ id: KEY_ID, name: "demo", organizationId: ORGANIZATION_ID }),
+    ...(principalUserId ? { principalUserId, createdById: principalUserId } : {}),
+  });
   const real = await GatewayModule.create({
     channels: MemoryGatewayChannels.create(),
     dependencies: {
-      authz: createApiFixture<AuthzApi>({}),
+      authz: createApiFixture<AuthzApi>({
+        hasPermission: async () => false,
+        hasApiKeyPermission: async ({ apiKeyId, scope, permission }) =>
+          apiKeyId === GRANTED_API_KEY &&
+          scope.type === "org" &&
+          scope.id === ORGANIZATION_ID &&
+          permission === "virtualKeys:viewOtherPersonal",
+      }),
       projects: createApiFixture<ProjectApi>({
         listIdsByOrganization: async () => projectIds,
       }),
@@ -176,19 +208,20 @@ async function mountedSpendRead({
         kind: "project" as const,
         projectId: PROJECT_ID,
       })),
-      bindMiddlewareContext(gatewayVirtualKeyCaller, () => ({
-        kind: "project" as const,
-        projectId: PROJECT_ID,
-      })),
+      bindMiddlewareContext(gatewayVirtualKeyCaller, () => caller),
     ],
   });
-  const readSpend = async () => {
+  const readSpendAnswer = async () => {
     const response = await hono.request(`/api/gateway/v1/virtual-keys/${KEY_ID}/spend`, {
       headers: { Authorization: "Bearer sk-lw-test" },
     });
-    return { status: response.status, body: wire.parse(await response.json()) };
+    return { status: response.status, body: (await response.json()) as unknown };
   };
-  return { readSpend, real, findSpendByProjectAndValue };
+  const readSpend = async () => {
+    const { status, body } = await readSpendAnswer();
+    return { status, body: wire.parse(body) };
+  };
+  return { readSpend, readSpendAnswer, real, findSpendByProjectAndValue };
 }
 
 describe("given two traces for the key in trace_summaries costing 0.75 and 0.50", () => {
@@ -233,5 +266,52 @@ describe("given an organization with 400 projects and the key's traces in two of
     expect(findSpendByProjectAndValue).toHaveBeenCalledWith(
       expect.objectContaining({ projectIds, valueKey: VIRTUAL_KEY_ATTRIBUTE }),
     );
+  });
+});
+
+describe("given another member's personal key with spend this month", () => {
+  const costsByProject = { [PROJECT_ID]: ["0.75", "0.50"] };
+
+  /** @scenario "A key's spend over REST answers another member's personal key exactly as a key that does not exist" */
+  it("answers a key acting for another member, a project key and a key acting for no one as not found", async () => {
+    const callers = [
+      apiKeyCaller({ apiKeyId: "ak_viewer", userId: "usr_viewer" }),
+      PROJECT_CALLER,
+      apiKeyCaller({ apiKeyId: "ak_service", userId: null }),
+    ];
+
+    for (const caller of callers) {
+      const { readSpendAnswer, findSpendByProjectAndValue } = await mountedSpendRead({
+        costsByProject,
+        caller,
+        principalUserId: OWNER,
+      });
+
+      const answer = await readSpendAnswer();
+
+      expect(answer).toMatchObject({ status: 404, body: { code: "virtual_key_not_found" } });
+      expect(findSpendByProjectAndValue).not.toHaveBeenCalled();
+    }
+  });
+
+  /** @scenario "A key's spend over REST answers another member's personal key exactly as a key that does not exist" */
+  it("answers its spend to a key acting for its owner, or holding the permission at the organization", async () => {
+    const callers = [
+      apiKeyCaller({ apiKeyId: "ak_owner", userId: OWNER }),
+      apiKeyCaller({ apiKeyId: GRANTED_API_KEY, userId: null }),
+    ];
+
+    for (const caller of callers) {
+      const { readSpend } = await mountedSpendRead({
+        costsByProject,
+        caller,
+        principalUserId: OWNER,
+      });
+
+      const answer = await readSpend();
+
+      expect(answer.status).toBe(200);
+      expect(answer.body).toMatchObject({ virtual_key_id: KEY_ID, spent_usd: "1.25", requests: 2 });
+    }
   });
 });

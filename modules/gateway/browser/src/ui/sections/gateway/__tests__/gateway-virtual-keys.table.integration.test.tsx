@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
- * Tests ROUTING (policy/fallback/null) and SPENT THIS MONTH bar presence and label.
+ * Tests ROUTING (policy/fallback/null) and SPENT THIS MONTH bar presence and label, and n/a
+ * for a key the month spend leaves out.
+ * @see modules/gateway/specs/gateway-budget-service.feature
  */
 import { cleanup, screen, within } from "@testing-library/react";
 import type React from "react";
@@ -53,6 +55,8 @@ const KEYS = [
     routingMode: "POLICY",
     routingPolicyId: "rp-1",
   }),
+  // Listed, but another member's personal key: the month spend has no entry for it.
+  key({ id: "vk-hidden", name: "hidden-spend-key" }),
 ];
 
 const SPEND = [
@@ -179,6 +183,14 @@ describe("virtual keys table", () => {
     it("still shows the month total next to the bar", () => {
       renderPage();
       expect(within(rowFor("no-fallback-key")).getByText("$2.50")).toBeInTheDocument();
+    });
+
+    /** @scenario "The virtual key list's month spend leaves out another member's personal key" */
+    it("shows n/a, never $0.00, for a key the month spend leaves out", () => {
+      renderPage();
+      const cell = screen.getByTestId("vk-spend-vk-hidden");
+      expect(cell).toHaveTextContent("n/a");
+      expect(cell).not.toHaveTextContent("$0.00");
     });
 
     /** @scenario "Virtual key list shows a key's own budget under its month spend" */

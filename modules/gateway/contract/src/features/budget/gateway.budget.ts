@@ -274,6 +274,14 @@ export type GatewayBudgetListWithHealth = {
 
 export type GatewayBudgetPageWithHealth = GatewayBudgetListWithHealth & { total: number };
 
+/**
+ * A page opened for one reader, and where the next one starts: a page may come back short with a
+ * cursor when the budgets it read past were all left out; null once the walk is exhausted.
+ */
+export type GatewayOpenedBudgetPage = GatewayBudgetPageWithHealth & {
+  nextCursor: GatewayBudgetPageInput["cursor"];
+};
+
 export type GatewayBudgetDetail = {
   budget: GatewayBudgetWithSeats;
   scopeTarget: GatewayBudgetScopeTarget;

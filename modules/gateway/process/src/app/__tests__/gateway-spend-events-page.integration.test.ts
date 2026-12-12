@@ -1,18 +1,21 @@
+/**
+ * @vitest-environment node
+ * `GatewayModule.listSpendEventsPage` over its memory twins: filters, cursor and page size reach
+ * the ledger read, virtual-key display names resolve, and a project with no organization is
+ * refused, so REST and tRPC agree.
+ */
 import { GatewayOrganizationNotFoundError } from "@langwatch/gateway-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
 
 import {
   memorySpendStateSeed,
   memoryVirtualKeySeed,
 } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
-/**
- * @vitest-environment node
- * `GatewayModule.listSpendEventsPage`: ledger read, filter/cursor passthrough,
- * virtual-key display-name resolution — moved here so REST and tRPC agree.
- */
 import { MemoryGatewayChannels } from "../../channels/memory/memory.gateway.channels.ts";
 import { MemoryGatewayRepositories } from "../../repositories/memory/memory.gateway.repositories.ts";
 import { GatewayModule } from "../gateway.app.ts";
@@ -30,43 +33,52 @@ function peer(name: string): never {
   ) as never;
 }
 
-function projectsStub(overrides: Partial<ProjectApi>): ProjectApi {
-  return overrides as ProjectApi;
-}
-
 const PROJECT_ID = "project_1";
+/** A project the project module knows of no organization for. */
+const ORPHANED_PROJECT_ID = "project_orphaned";
 
-const findOrganizationId = vi.fn();
+/** Each project's organization; a project missing here has none. */
+const ORGANIZATION_OF: Readonly<Record<string, string>> = { [PROJECT_ID]: "org_1" };
 
-/** One settled request on the ledger, naming the key it was spent through. */
-async function seededRepositories({ virtualKeyId }: { virtualKeyId: string }) {
+/** One settled request on the ledger: its id, the key it was spent through, and when. */
+type SeededEvent = { gatewayRequestId: string; virtualKeyId: string; occurredAt: string };
+
+const EVENT: SeededEvent = {
+  gatewayRequestId: "req_1",
+  virtualKeyId: "vk_1",
+  occurredAt: "2026-07-20T12:00:00Z",
+};
+
+async function seededRepositories({ events }: { events: readonly SeededEvent[] }) {
   const repositories = MemoryGatewayRepositories.create();
   await repositories.virtualKeys.create(
     memoryVirtualKeySeed({ id: "vk_1", name: "Customer A key", organizationId: "org_1" }),
   );
-  await repositories.spendEvents.upsertFromFold([
-    {
+  await repositories.spendEvents.upsertFromFold(
+    events.map(({ gatewayRequestId, virtualKeyId, occurredAt }) => ({
       tenantId: PROJECT_ID,
-      gatewayRequestId: "req_1",
-      state: memorySpendStateSeed({ virtualKeyId }),
-    },
-  ]);
+      gatewayRequestId,
+      state: memorySpendStateSeed({
+        virtualKeyId,
+        occurredAtMs: Temporal.Instant.from(occurredAt).epochMilliseconds,
+      }),
+    })),
+  );
   return repositories;
 }
 
 /** No handle is ever resolved through it in these tests. */
 const noSecrets = new ScopedSecrets(async (_handle, build) => build(undefined));
 
-/** The gateway over seeded memory twins, with the ledger page and key-name reads watched. */
-async function gatewayAppStub({ virtualKeyId = "vk_1" }: { virtualKeyId?: string } = {}) {
-  const repositories = await seededRepositories({ virtualKeyId });
-  const pageReads = vi.spyOn(repositories.spendEvents, "readSpendEventsPage");
-  const nameReads = vi.spyOn(repositories.virtualKeys, "findMetaByIds");
-  const app = await GatewayModule.create({
+/** The gateway over memory twins holding `events`. */
+async function gatewayApp({ events = [EVENT] }: { events?: readonly SeededEvent[] } = {}) {
+  return GatewayModule.create({
     channels: MemoryGatewayChannels.create(),
     dependencies: {
       authz: peer("authz"),
-      projects: projectsStub({ findOrganizationId }),
+      projects: createApiFixture<ProjectApi>({
+        findOrganizationId: async (projectId) => ORGANIZATION_OF[projectId],
+      }),
       evaluators: peer("evaluators"),
       evaluations: peer("evaluations"),
       monitors: peer("monitors"),
@@ -80,7 +92,7 @@ async function gatewayAppStub({ virtualKeyId = "vk_1" }: { virtualKeyId?: string
       instantEvalJudge: peer("instantEvalJudge"),
       dataPrivacy: peer("dataPrivacy"),
     },
-    repositories,
+    repositories: await seededRepositories({ events }),
     config: {
       foldCacheTtlSeconds: 300,
       spendSettlementGraceMs: void 0,
@@ -100,7 +112,6 @@ async function gatewayAppStub({ virtualKeyId = "vk_1" }: { virtualKeyId?: string
     resources: new ResourceScope(),
     secrets: noSecrets,
   });
-  return { app, pageReads, nameReads };
 }
 
 /** The system reader sees every key, so these pin the page's wiring alone. */
@@ -112,41 +123,30 @@ const BASE_INPUT = {
 };
 
 describe("GatewayModule.listSpendEventsPage", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    findOrganizationId.mockResolvedValue("org_1");
-  });
+  describe("given a page request carrying filters, a page size and a cursor", () => {
+    /** Newest first: vk_1's two requests either side of one through vk_2. */
+    const events: readonly SeededEvent[] = [
+      { gatewayRequestId: "req_new", virtualKeyId: "vk_1", occurredAt: "2026-07-20T12:00:00Z" },
+      { gatewayRequestId: "req_other", virtualKeyId: "vk_2", occurredAt: "2026-07-20T11:00:00Z" },
+      { gatewayRequestId: "req_old", virtualKeyId: "vk_1", occurredAt: "2026-07-20T10:00:00Z" },
+    ];
+    const filters = { virtualKeyIds: ["vk_1"], models: ["gpt-5"] };
 
-  describe("given a page request carrying filters and a cursor", () => {
     /** @scenario Ledger filters and cursor pass through to the repository page read */
-    it("passes filters and cursor through to the repository page read", async () => {
-      const { app, pageReads } = await gatewayAppStub();
-      const filters = {
-        virtualKeyIds: ["vk_1"],
-        endUserIds: ["enduser-9"],
-        models: ["gpt-5"],
-        providerKeys: ["pk-openai"],
-        labels: ["billable"],
-        metadata: [{ key: "customer_tier", values: ["gold"] }],
-        status: "error" as const,
-      };
-      await app.listSpendEventsPage({
+    it("reads the filtered rows a page at a time, walking on from the cursor", async () => {
+      const app = await gatewayApp({ events });
+
+      const first = await app.listSpendEventsPage({ ...BASE_INPUT, filters, limit: 1 });
+      const second = await app.listSpendEventsPage({
         ...BASE_INPUT,
         filters,
-        cursor: { occurredAtMs: 123, gatewayRequestId: "req_0" },
-        limit: 25,
+        limit: 1,
+        ...(first.nextCursor ? { cursor: first.nextCursor } : {}),
       });
 
-      expect(pageReads).toHaveBeenCalledWith(
-        expect.objectContaining({
-          tenantId: PROJECT_ID,
-          fromMs: BASE_INPUT.fromMs,
-          toMs: BASE_INPUT.toMs,
-          filters: expect.objectContaining(filters),
-          cursor: { occurredAtMs: 123, gatewayRequestId: "req_0" },
-          limit: 25,
-        }),
-      );
+      expect(first.rows.map((row) => row.gatewayRequestId)).toEqual(["req_new"]);
+      expect(first.nextCursor).not.toBeNull();
+      expect(second.rows.map((row) => row.gatewayRequestId)).toEqual(["req_old"]);
     });
   });
 
@@ -155,52 +155,47 @@ describe("GatewayModule.listSpendEventsPage", () => {
     /** @scenario Virtual key rows are read only through the gateway feature */
     /** @scenario "A compatibility transport resolves a project's organization" */
     it("resolves virtual-key display names alongside the rows", async () => {
-      const { app, nameReads } = await gatewayAppStub();
-      const result = await app.listSpendEventsPage(BASE_INPUT);
+      const result = await (await gatewayApp()).listSpendEventsPage(BASE_INPUT);
 
-      expect(result?.rows).toHaveLength(1);
-      expect(result?.virtualKeyNames).toEqual({ vk_1: "Customer A key" });
-      expect(result?.clickHouseDisabled).toBe(false);
-      expect(findOrganizationId).toHaveBeenCalledWith(PROJECT_ID);
-      expect(nameReads).toHaveBeenCalledWith({ organizationId: "org_1", ids: ["vk_1"] });
+      expect(result.rows).toHaveLength(1);
+      expect(result.virtualKeyNames).toEqual({ vk_1: "Customer A key" });
+      expect(result.clickHouseDisabled).toBe(false);
     });
   });
 
   describe("given a page naming no keys", () => {
-    it("asks the virtual-key table nothing", async () => {
-      const { app, nameReads } = await gatewayAppStub({ virtualKeyId: "" });
+    it("names no key", async () => {
+      const app = await gatewayApp({ events: [{ ...EVENT, virtualKeyId: "" }] });
 
       const result = await app.listSpendEventsPage(BASE_INPUT);
 
-      expect(result?.rows).toHaveLength(1);
-      expect(result?.virtualKeyNames).toEqual({});
-      expect(nameReads).not.toHaveBeenCalled();
+      expect(result.rows).toHaveLength(1);
+      expect(result.virtualKeyNames).toEqual({});
     });
   });
 
   describe("when the project resolves to no organization", () => {
     /** @scenario "A project that resolves to no organization is refused rather than listed unfiltered" */
     /** @scenario "A compatibility transport resolves a project's organization" */
-    it("refuses the page and reads no spend row or key name", async () => {
-      findOrganizationId.mockResolvedValue(undefined);
-      const { app, pageReads, nameReads } = await gatewayAppStub();
+    it("refuses the page", async () => {
+      const app = await gatewayApp();
 
-      await expect(app.listSpendEventsPage(BASE_INPUT)).rejects.toBeInstanceOf(
-        GatewayOrganizationNotFoundError,
-      );
-      expect(pageReads).not.toHaveBeenCalled();
-      expect(nameReads).not.toHaveBeenCalled();
+      await expect(
+        app.listSpendEventsPage({ ...BASE_INPUT, projectId: ORPHANED_PROJECT_ID }),
+      ).rejects.toBeInstanceOf(GatewayOrganizationNotFoundError);
     });
 
     /** @scenario "The spend event list leaves out another member's personal-key events" */
     it("refuses a member's page the same way, rather than leaving no key out", async () => {
-      findOrganizationId.mockResolvedValue(undefined);
-      const { app, pageReads } = await gatewayAppStub();
+      const app = await gatewayApp();
 
       await expect(
-        app.listSpendEventsPage({ ...BASE_INPUT, reader: { kind: "member", userId: "usr_1" } }),
+        app.listSpendEventsPage({
+          ...BASE_INPUT,
+          projectId: ORPHANED_PROJECT_ID,
+          reader: { kind: "member", userId: "usr_1" },
+        }),
       ).rejects.toBeInstanceOf(GatewayOrganizationNotFoundError);
-      expect(pageReads).not.toHaveBeenCalled();
     });
   });
 });

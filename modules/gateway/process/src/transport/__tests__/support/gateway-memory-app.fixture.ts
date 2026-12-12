@@ -1,6 +1,7 @@
 /**
  * The gateway application on its memory twins, for transport suites that mount one of its doors.
- * A suite supplies the three peers its scenarios answer; every other peer is an empty fixture.
+ * A suite supplies the three peers its scenarios answer, and trace when it reads usage; every
+ * other peer is an empty fixture.
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -8,6 +9,7 @@ import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import { GatewayModule } from "../../../app/gateway.app.ts";
 import type { GatewayChannels } from "../../../channels/gateway.channels.ts";
@@ -20,12 +22,14 @@ export function memoryGatewayApp({
   authz,
   projects,
   organizations,
+  traces = createApiFixture<TraceApi>({}),
 }: {
   channels: GatewayChannels;
   repositories: GatewayRepositories;
   authz: AuthzApi;
   projects: ProjectApi;
   organizations: OrganizationApi;
+  traces?: TraceApi;
 }): Promise<GatewayModule> {
   return GatewayModule.create({
     channels,
@@ -38,7 +42,7 @@ export function memoryGatewayApp({
       organizations,
       featureFlags: createApiFixture({}),
       modelProviders: createApiFixture({}),
-      traces: createApiFixture({}),
+      traces,
       oneTimeReveals: createApiFixture({}),
       apiKeys: createApiFixture({}),
       licensing: createApiFixture({}),

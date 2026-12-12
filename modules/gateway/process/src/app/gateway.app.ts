@@ -146,7 +146,7 @@ import {
   type GatewayBudgetScopeReachResult,
   type GatewayBudgetHealth,
   type GatewayBudgetListWithHealth,
-  type GatewayBudgetPageWithHealth,
+  type GatewayOpenedBudgetPage,
   type GatewayPricedSpend,
   type GatewayProviderUsage,
   type GatewayProviderUsageResult,
@@ -2260,7 +2260,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   listBudgetPageWithHealth(
     input: GatewayBudgetPageInput & { reader: GatewayBudgetReader },
-  ): Promise<GatewayBudgetPageWithHealth> {
+  ): Promise<GatewayOpenedBudgetPage> {
     return this.#dependencies.budgetVisibility.openPage(input);
   }
 
@@ -2451,21 +2451,54 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return (await this.#dependencies.projects.findOrganizationId(projectId)) ?? null;
   }
 
-  usageSummary(input: {
+  async usageSummary({
+    reader,
+    ...input
+  }: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyIds: string[];
     window: UsageWindow;
   }): Promise<GatewayUsageSummary> {
-    return this.#dependencies.usage.summary(input);
+    const hidden = new Set(
+      await this.#dependencies.hiddenUsage.getHiddenKeys({
+        organizationId: input.organizationId,
+        reader,
+      }),
+    );
+    const virtualKeyIds = input.virtualKeyIds.filter((id) => !hidden.has(id));
+    return this.#dependencies.usage.summary({ ...input, virtualKeyIds });
   }
 
-  usageSummaryForVirtualKey(input: {
+  async usageSummaryForVirtualKey({
+    reader,
+    ...input
+  }: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyId: string;
     window: UsageWindow;
     model?: string;
   }): Promise<GatewayVirtualKeyUsageSummary> {
+    await this.#assertSpendReadable({ ...input, reader });
     return this.#dependencies.usage.summaryForVirtualKey(input);
+  }
+
+  /**
+   * Seeing a key is not seeing its spend: another member's personal key whose spend `reader` may
+   * not read answers as a key that does not exist (gateway-budget-service.feature).
+   */
+  async #assertSpendReadable({
+    organizationId,
+    reader,
+    virtualKeyId,
+  }: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+    virtualKeyId: string;
+  }): Promise<void> {
+    const hidden = await this.#dependencies.hiddenUsage.getHiddenKeys({ organizationId, reader });
+    if (hidden.includes(virtualKeyId)) throw new VirtualKeyNotFoundError();
   }
 
   async findPiiRedactionSpendDays(input: {
@@ -2785,7 +2818,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   }): Promise<VirtualKeySpendThisMonth> {
     if (!this.isSpendSourceAvailable()) throw new GatewaySpendSourceUnavailableError();
 
-    const keys = await this.listVisibleVirtualKeys(input);
+    const [visible, hiddenKeys] = await Promise.all([
+      this.listVisibleVirtualKeys(input),
+      this.#dependencies.hiddenUsage.getHiddenKeys({
+        organizationId: input.organizationId,
+        reader: { kind: "member", userId: input.userId },
+      }),
+    ]);
+    // A key whose spend is hidden is left out, never listed at $0; the screen shows it as n/a.
+    const hidden = new Set(hiddenKeys);
+    const keys = visible.filter((key) => !hidden.has(key.id));
     const now = nowInstant();
     const virtualKeyIds = keys.map((k) => k.id);
     const [spend, directBudgets] = await Promise.all([
@@ -2976,11 +3018,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.spendByVirtualKey(input);
   }
 
-  async getVirtualKeySpend(input: {
+  async getVirtualKeySpend({
+    reader,
+    ...input
+  }: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyId: string;
     window: { fromDate: Instant; toDate: Instant };
   }): Promise<{ spentUsd: string; requests: number }> {
+    await this.#assertSpendReadable({ ...input, reader });
     if (!this.isSpendSourceAvailable()) throw new GatewaySpendSourceUnavailableError();
     const spend = await this.spendByVirtualKey({
       organizationId: input.organizationId,

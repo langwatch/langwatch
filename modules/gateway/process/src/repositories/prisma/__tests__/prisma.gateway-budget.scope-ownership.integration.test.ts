@@ -266,7 +266,7 @@ describe.skipIf(!databaseUrl)("the budget repository's scope ownership reads", (
 
   describe("when reading a budget's detail", () => {
     /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */
-    it("names each ledger row's key owner, null for a key gone, and the scope key's owner", async () => {
+    it("names each ledger row's key owner, null for a key gone", async () => {
       const detail = await repository().findDetailById({
         id: BUDGETS.endUsersOfPersonalKey.id,
         organizationId: ORG_ID,
@@ -281,24 +281,6 @@ describe.skipIf(!databaseUrl)("the budget repository's scope ownership reads", (
         [SHARED_KEY]: SHARED_OWNER,
         [GONE_KEY]: null,
       });
-      expect(detail?.scopeKeyOwner).toEqual(PERSONAL_OWNER);
-    });
-
-    /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */
-    it("names the scope key's owner for a key's budget, and none for an end-user cap on a project", async () => {
-      const onKey = await repository().findDetailById({
-        id: BUDGETS.personalKey.id,
-        organizationId: ORG_ID,
-        tenantIds: [TENANT_ID],
-      });
-      const onProject = await repository().findDetailById({
-        id: BUDGETS.endUsersOfProject.id,
-        organizationId: ORG_ID,
-        tenantIds: [TENANT_ID],
-      });
-
-      expect(onKey?.scopeKeyOwner).toEqual(PERSONAL_OWNER);
-      expect(onProject?.scopeKeyOwner).toBeNull();
     });
   });
 });

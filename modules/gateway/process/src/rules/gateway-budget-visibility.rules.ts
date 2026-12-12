@@ -8,6 +8,7 @@ import type {
   GatewayBudgetPageInput,
   GatewayBudgetPageWithHealth,
   GatewayBudgetReader,
+  GatewayOpenedBudgetPage,
 } from "@langwatch/gateway-contract";
 
 import {
@@ -31,22 +32,43 @@ export function cursorAfter({
   return last && page.budgets.length >= limit ? { createdAt: last.createdAt, id: last.id } : null;
 }
 
+/**
+ * Where the page after the opened budgets `shown` starts: after the last one served once the page
+ * fills, else `readTo`, the cursor after the last page read (null once the walk is exhausted).
+ */
+export function openedPageCursor({
+  shown,
+  limit,
+  readTo,
+}: {
+  shown: GatewayBudgetPageWithHealth["budgets"];
+  limit: number;
+  readTo: GatewayBudgetPageInput["cursor"];
+}): GatewayBudgetPageInput["cursor"] {
+  const last = shown[limit - 1];
+  if (!last) return readTo;
+  return shown.length > limit || readTo ? { createdAt: last.createdAt, id: last.id } : null;
+}
+
 /** Several pages read as one: spend counts only if every page totalled it. */
 export function joinedPages({
   first,
   pages,
   budgets,
+  nextCursor,
 }: {
   first: GatewayBudgetPageWithHealth;
   pages: readonly GatewayBudgetPageWithHealth[];
   budgets: GatewayBudgetPageWithHealth["budgets"];
-}): GatewayBudgetPageWithHealth {
+  nextCursor: GatewayBudgetPageInput["cursor"];
+}): GatewayOpenedBudgetPage {
   return {
     budgets,
     spendAvailable: pages.every((page) => page.spendAvailable),
     readAt: first.readAt,
     scopeReach: new Map(pages.flatMap((page) => [...page.scopeReach])),
     total: first.total,
+    nextCursor,
   };
 }
 
@@ -91,6 +113,22 @@ export function isPersonalRow({
     isMarkedPersonal(owner) ||
     (hangsOnItsCreator(owner) && gone.has(owner.createdById))
   );
+}
+
+/**
+ * Whether a ledger row could be left out for a reader without `virtualKeys:viewOtherPersonal`,
+ * decided before any creator's account is read: as {@link isPersonalRow}, but not the reader's own.
+ */
+export function mayHideRow({
+  owner,
+  reader,
+}: {
+  owner: VirtualKeyOwnership | null;
+  reader: GatewayBudgetReader;
+}): boolean {
+  if (owner === null) return true;
+  if (isMarkedPersonal(owner)) return !isReader({ userId: owner.principalUserId, reader });
+  return hangsOnItsCreator(owner);
 }
 
 /** Whether `userId` names the reader; a project key, the system, or a user-less key is no one. */

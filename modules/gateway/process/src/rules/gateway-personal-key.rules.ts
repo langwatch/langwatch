@@ -30,6 +30,18 @@ export function hangsOnItsCreator(owner: VirtualKeyOwnership): boolean {
   return !isMarkedPersonal(owner) && !isMachineActorId(owner.createdById);
 }
 
+/** The only scopes a budget can be one person's through; an end-user cap through its anchor key. */
+export const PERSONAL_SCOPE_TYPES: readonly ["PRINCIPAL", "VIRTUAL_KEY", "ATTRIBUTED_USER"] = [
+  "PRINCIPAL",
+  "VIRTUAL_KEY",
+  "ATTRIBUTED_USER",
+];
+
+/** Whether a budget on `scopeType` could be one person's. */
+export function isPersonalScopeType(scopeType: string): boolean {
+  return (PERSONAL_SCOPE_TYPES as readonly string[]).includes(scopeType);
+}
+
 /**
  * Whether a budget's scope id may name a key: the key's own budget, or one capping each end user
  * anchored on it (a project anchor names no key, so it reads as none).

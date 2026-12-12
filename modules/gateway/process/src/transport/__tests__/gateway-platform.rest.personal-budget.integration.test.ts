@@ -356,6 +356,31 @@ describe("GET /budgets, beside personal budgets of one member", () => {
     // Nine shared budgets fill three pages; the third is full, so one empty page ends the walk.
     expect(pages.map((page) => page.length)).toEqual([3, 3, 3, 0]);
   });
+
+  /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
+  it("answers a short page with a cursor once five page reads found only left-out budgets", async () => {
+    const at = (minutes: number) =>
+      Temporal.Instant.from("2026-03-01T00:00:00Z").subtract({ minutes }).toString();
+    const own = Array.from({ length: 7 }, (_, index) =>
+      budgetOf({
+        scopeType: "PRINCIPAL",
+        scopeId: "usr_owner",
+        id: `bdg_cap_own_${index}`,
+        createdAt: at(index),
+      }),
+    );
+    const shared = budgetOf({
+      scopeType: "ORGANIZATION",
+      scopeId: ORG_ID,
+      id: "bdg_cap_shared",
+      createdAt: at(own.length),
+    });
+
+    const pages = await pagesListedBy({ caller: "ak_viewer", limit: 1, others: [...own, shared] });
+
+    // Five reads of one left-out budget each end the first page empty, its cursor after them.
+    expect(pages).toEqual([[], ["bdg_cap_shared"], []]);
+  });
 });
 
 describe("GET /budgets/:id, a budget scoped to one member", () => {

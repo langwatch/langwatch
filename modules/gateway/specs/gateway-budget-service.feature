@@ -82,6 +82,7 @@ Feature: Gateway budget decision service
     And the other member and the viewer see only the shared key's row
     And a caller whose newest rows are all another member's still sees older shared rows, at most 20
     And so does a caller when more than the 200 newest rows the detail reads are all another member's
+    And virtualKeys:viewOtherPersonal is asked only when the budget or one of its rows would be hidden without it
 
   @integration
   Scenario: Seeing other members' personal-key usage on a budget's detail counts only when granted at the organization
@@ -109,14 +110,16 @@ Feature: Gateway budget decision service
     And the other member sees only the organization's and the shared key's budgets
     And over the REST API, a key acting for the member or holding virtualKeys:viewOtherPersonal at the organization lists every budget
     And any other key lists only the shared budgets, and its pages still fill to their limit and walk past the left-out budgets
+    And a page that reads five pages of only left-out budgets comes back short with a cursor after them, and the walk still reaches every shared budget
     And a project's budget list holds only organization, team and project budgets, none of them one person's
 
   @integration
   Scenario: The gateway names the personal keys and budgets whose spend analytics leaves out for a reader
     Given a shared key, a key made for a project, a member's personal key, and an unmarked key whose creator's account is gone
-    And budgets on the organization, on the member, and on each key
+    And budgets on the organization, on the member, and on each key, and one capping each end user of the member's personal key
     When another member asks which keys and budgets analytics leaves out of the gateway spend datasets for them
     Then they get the member's personal key, the key whose creator is gone, and the budgets on the member and on those two keys
+    And the budget capping each end user of the member's personal key is among them
     And they are told they do not see other members, so every per-member GROUP bucket but their own is left out too
     And no shared key, project key or shared budget is among them
     And every creator's account is looked up in one call
@@ -152,6 +155,35 @@ Feature: Gateway budget decision service
     Then they get every key's events
     When the project's organization cannot be found
     Then the list is refused rather than read without leaving any key out
+
+  @integration
+  Scenario: The virtual key list's month spend leaves out another member's personal key
+    Given a member's personal key on a team, with spend and a budget of its own, and a shared key with spend, this month
+    When another member who can see both keys reads the list's month spend
+    Then they get the shared key's spend and no entry for the personal key, neither its spend nor its budget
+    And the virtual keys table shows the personal key's spend as n/a, never as $0.00
+    And the key's owner, and a holder of virtualKeys:viewOtherPersonal at the organization, get both keys' spend and the personal key's budget
+
+  @integration
+  Scenario: One key's usage answers another member's personal key exactly as a key that does not exist
+    Given a member's personal key on a team that another member can see
+    When that other member reads the key's usage
+    Then they are answered virtual_key_not_found, as for a key that does not exist, and no usage is read
+    And the key's owner, and a holder of virtualKeys:viewOtherPersonal at the organization, read its usage
+
+  @integration
+  Scenario: The usage summary leaves out other members' personal keys
+    Given a member's personal key and a shared key on a team, both with spend this month
+    When another member who can see both keys reads the organization's usage summary
+    Then its totals and its per-key breakdown count only the shared key
+    And the key's owner, and a holder of virtualKeys:viewOtherPersonal at the organization, get both keys counted
+
+  @integration
+  Scenario: A key's spend over REST answers another member's personal key exactly as a key that does not exist
+    Given a member's personal key with spend this month
+    When a key acting for another member, a project key, or an API key acting for no user reads that key's spend over the REST API
+    Then each is answered virtual_key_not_found, as for a key that does not exist, and no spend is read
+    And a key acting for the member, or holding virtualKeys:viewOtherPersonal at the organization, reads its spend
 
   @integration
   Scenario: A draft key's applicable budgets leave out another member's own budgets
