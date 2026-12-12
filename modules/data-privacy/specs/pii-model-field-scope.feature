@@ -130,7 +130,7 @@ Feature: Sending only chosen fields to the PII redaction model
   @unit
   Scenario: A system message in another message shape never reaches the model
     Given a scope whose resolved Strict policy skips the "system" category
-    When a process redacts a LangChain system message, a message with duplicate role keys one of which is "system", or a value that is one JSON-encoded string holding a system message
+    When a process redacts a LangChain system message (by type, chunk class or dumpd class path), a message with duplicate role keys one of which is "system", or a value that is one JSON-encoded string holding a system message
     Then the system message is not sent to the model
     And the other messages are sent
 

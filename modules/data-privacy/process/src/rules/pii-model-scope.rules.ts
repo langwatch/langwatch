@@ -57,11 +57,26 @@ const SKIPPED_ROLES: Partial<Record<ContentCategory, readonly string[]>> = {
 
 /**
  * Keys naming a chat message's role, with the keys that make such an object a message rather
- * than a business record: OpenAI-style `role`, and LangChain's serialised `type`.
+ * than a business record: OpenAI-style `role`, LangChain's `type` (`model_dump`,
+ * `message_to_dict`) and the class path in `id` (`dumpd`).
  */
 const ROLE_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
   ["role", ["content", "parts", "tool_calls", "tool_call_id", "function_call"]],
   ["type", ["content", "data", "tool_calls", "tool_call_id", "additional_kwargs"]],
+  ["id", ["kwargs"]],
+]);
+
+/** Words whose absence proves a text holds no chat message (`kwargs` stands in for `id`). */
+const MESSAGE_HINTS = ["role", "type", "kwargs"];
+
+/** LangChain class names for the roles a category can skip, as the transcript reads them. */
+const LANGCHAIN_ROLES: ReadonlyMap<string, string> = new Map([
+  ["SystemMessage", "system"],
+  ["SystemMessageChunk", "system"],
+  ["ToolMessage", "tool"],
+  ["ToolMessageChunk", "tool"],
+  ["FunctionMessage", "function"],
+  ["FunctionMessageChunk", "function"],
 ]);
 
 /** JSON held in a string held in a string, this many levels down at most. */
@@ -251,7 +266,7 @@ type Collected = { template: Template; withheld: boolean; deep: boolean };
 
 function collectTemplate(text: string, walk: Walk): Collected {
   const template: Template = { source: text, edits: [] };
-  if (!mayHoldKey(text, [...ROLE_KEYS.keys()])) return { template, withheld: false, deep: false };
+  if (!mayHoldKey(text, MESSAGE_HINTS)) return { template, withheld: false, deep: false };
   if (walk.nesting > MAX_STRING_NESTING) return { template, withheld: true, deep: true };
   const whole = parseWholeJson(text);
   if (whole === TOO_DEEP) return { template, withheld: true, deep: true };
@@ -330,17 +345,23 @@ function collectProse(text: string, walk: Walk): Collected {
 }
 
 /**
- * A chat message whose role is skipped. Every `role` or `type` entry counts, so a duplicate
- * key cannot hide a skipped role; a record with a business `role` and no message keys is no
- * message.
+ * A chat message whose role is skipped. Every role entry counts, so a duplicate key cannot
+ * hide a skipped role; a record with a business `role` and no message keys is no message.
  */
 function isSkippedMessage(node: ObjectNode, scope: PiiModelScope): boolean {
   if (scope.skippedRoles.size === 0) return false;
   const keys = new Set(node.entries.map((entry) => entry.key));
   return node.entries.some(({ key, value }) => {
     const messageKeys = ROLE_KEYS.get(key);
-    if (messageKeys === undefined || value.kind !== "string") return false;
-    if (!scope.skippedRoles.has(value.value)) return false;
+    if (messageKeys === undefined) return false;
+    if (!scope.skippedRoles.has(roleNameOf(value))) return false;
     return messageKeys.some((messageKey) => keys.has(messageKey));
   });
+}
+
+/** The role a value names (a role, a LangChain class, a class path's end), or "" for none. */
+function roleNameOf(value: JsonNode): string {
+  const last = value.kind === "array" ? value.items.at(-1) : value;
+  if (last?.kind !== "string") return "";
+  return LANGCHAIN_ROLES.get(last.value) ?? last.value;
 }

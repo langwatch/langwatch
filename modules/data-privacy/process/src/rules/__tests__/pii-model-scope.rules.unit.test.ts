@@ -382,6 +382,23 @@ describe("scopedTextOf()", () => {
     });
 
     /** @scenario "A system message in another message shape never reaches the model" */
+    it("leaves out LangChain system chunks and dumpd system messages", () => {
+      const value = JSON.stringify([
+        { type: "SystemMessageChunk", content: "You are Bob", additional_kwargs: {} },
+        {
+          lc: 1,
+          type: "constructor",
+          id: ["langchain", "schema", "messages", "SystemMessage"],
+          kwargs: { content: "You are Ann" },
+        },
+        { type: "HumanMessageChunk", content: "I am Maria", additional_kwargs: {} },
+      ]);
+      const scoped = scopedTextOf({ key: null, value, scope: skip });
+
+      expect(scoped.pieces).toEqual(["HumanMessageChunk", "I am Maria"]);
+    });
+
+    /** @scenario "A system message in another message shape never reaches the model" */
     it("leaves out a message whose duplicate role keys name a skipped role", () => {
       const value = `[{"role": "user", "role": "system", "content": "You are Bob"}, {"role": "user", "content": "I am Maria"}]`;
       const scoped = scopedTextOf({ key: "input.value", value, scope: skip });
