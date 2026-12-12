@@ -10,6 +10,7 @@ import { HISTOGRAM_BOUNDARIES } from "../histogram-boundaries.ts";
 import {
   activateMetrics,
   counter,
+  deactivateMetrics,
   gauge,
   histogram,
   observableGauge,
@@ -145,6 +146,55 @@ describe("metric instruments", () => {
         value: 7,
         attributes: { method: "presidio" },
       });
+    });
+  });
+
+  describe("given a counter declared with starting series", () => {
+    const zeroSeries = [
+      { caller: "cli", outcome: "query_memory_exceeded" },
+      { caller: "mcp", outcome: "query_memory_exceeded" },
+    ];
+    const zeros = zeroSeries.map((attributes) => ({
+      instrument: "runs_total",
+      value: 0,
+      attributes,
+    }));
+    const declare = () => counter({ name: "runs_total", description: "Runs", zeroSeries });
+
+    it("writes each at 0 once a provider activates, before any increment", () => {
+      declare();
+      metrics.setGlobalMeterProvider(harness.provider);
+      activateMetrics();
+
+      expect(harness.recorded).toEqual(zeros);
+    });
+
+    it("writes them at 0 again into a provider that replaces the first", () => {
+      metrics.setGlobalMeterProvider(harness.provider);
+      activateMetrics();
+      declare();
+
+      const replacement = createRecordingMeterProvider();
+      metrics.disable();
+      metrics.setGlobalMeterProvider(replacement.provider);
+      activateMetrics();
+
+      expect(harness.recorded).toEqual(zeros);
+      expect(replacement.recorded).toEqual(zeros);
+    });
+
+    it("writes them at 0 into a provider activated after the first was deactivated", () => {
+      declare();
+      metrics.setGlobalMeterProvider(harness.provider);
+      activateMetrics();
+      deactivateMetrics();
+
+      const next = createRecordingMeterProvider();
+      metrics.disable();
+      metrics.setGlobalMeterProvider(next.provider);
+      activateMetrics();
+
+      expect(next.recorded).toEqual(zeros);
     });
   });
 

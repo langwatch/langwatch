@@ -8,11 +8,19 @@ import { describe, expect, it } from "vitest";
 import { TABLE_ROWS } from "../../templates/model/template-widget.ts";
 import { NUMBERS } from "../../templates/model/widget-code-parts.ts";
 import { CATALOGUE_WIDGET_BUILDS } from "../index.ts";
+import { REPEAT_COST_LABEL } from "../widgets/breaks-widgets-code.ts";
 
 function buildOf(id: string) {
   const build = CATALOGUE_WIDGET_BUILDS[id];
   if (!build) throw new Error(`no build for ${id}`);
   return { code: build.code.tsx, sql: build.queries };
+}
+
+/** A query's SQL with its whitespace collapsed, so a match does not depend on line breaks. */
+function flatSqlOf({ id, query }: { id: string; query: string }): string {
+  const sql = buildOf(id).sql[query];
+  if (sql === undefined) throw new Error(`no ${query} SQL for ${id}`);
+  return sql.replace(/\s+/g, " ");
 }
 
 describe("given the Where my agent breaks widgets", () => {
@@ -90,7 +98,59 @@ describe("given the Where my agent breaks widgets", () => {
     expect(sql.daily).toContain("HAVING countIf(StatusCode = 2) > 0");
     // Main's LIMIT 10000 per kind kept an arbitrary 10000 repeats; every repeat now counts.
     expect(sql.daily).not.toContain("LIMIT 10000");
-    expect(sql.daily).toContain("sum(uncosted) AS uncosted_spans");
+    // Each trace is counted by a grouping that can spill, never a distinct-count set; the one
+    // gather left is the loop calls' (ADR-004 decision 8), not the repeats' (ADR-009).
+    const daily = flatSqlOf({ id: "up-loops", query: "daily" });
+    const steps = flatSqlOf({ id: "up-loops", query: "steps" });
+    for (const query of [daily, steps]) {
+      expect(query).not.toMatch(/uniq\w*\(/);
+      expect(query.match(/groupArray\w*\(/g)).toEqual(["groupArray("]);
+    }
+    expect(daily).toContain("sum(uncosted) AS uncosted_spans");
+    expect(daily).toContain("GROUP BY bucket, looped, sipHash128(TraceId)");
+    expect(steps).toContain("GROUP BY sipHash128(step, TraceId)");
+    expect(steps).toContain("ORDER BY traces DESC, step ASC LIMIT 3");
+  });
+
+  /** @scenario "AC62a Where my agent breaks: a trace that both loops and retries counts once in the share" */
+  it("counts each repeated trace once in the share, by a grouping, not the bars summed", () => {
+    const { code } = buildOf("up-loops");
+    const repeated = flatSqlOf({ id: "up-loops", query: "repeated" });
+    const daily = flatSqlOf({ id: "up-loops", query: "daily" });
+    // The same loops and retries as the bars and the period's traffic, each trace one group, then
+    // the traces on both sides counted (ADR-009): the share never passes all requests.
+    expect(repeated).toMatch(/^SELECT countIf\(repeated AND in_traffic\) AS traces FROM \( /);
+    expect(repeated).toContain(
+      "SELECT max(tag = 1) AS repeated, max(tag = 2) AS in_traffic FROM ( " +
+        "SELECT sipHash128(TraceId) AS trace_key, 1 AS tag FROM (SELECT TraceId",
+    );
+    expect(repeated).toMatch(/\) GROUP BY trace_key \)$/);
+    expect(repeated).toContain(
+      "UNION ALL SELECT traffic_key AS trace_key, 2 AS tag FROM (SELECT min(OccurredAt) AS at,",
+    );
+    expect(repeated).toContain(
+      "HAVING at >= {dashboard_context_period_start:DateTime} " +
+        "AND at < {dashboard_context_period_end:DateTime}",
+    );
+    // The traffic is grouped by trace, never an IN over every trace (analytics ADR-004 decision 9).
+    expect(repeated).not.toContain("(TraceId, OccurredAt) IN");
+    expect(repeated).toContain("HAVING count() >= 3");
+    expect(repeated).toContain("max(StartTime) > minIf(StartTime, StatusCode = 2)");
+    expect(repeated).not.toMatch(/uniq\w*\(/);
+    expect(repeated.match(/groupArray\w*\(/g)).toEqual(["groupArray("]);
+    expect(repeated).not.toContain("bucket");
+    const streamed = repeated.slice(
+      repeated.indexOf("FROM (SELECT TraceId"),
+      repeated.indexOf(" UNION ALL SELECT traffic_key"),
+    );
+    expect(streamed).toContain("UNION ALL");
+    expect(daily).toContain(streamed);
+    expect(code).toContain('LW.useChartQuery("repeated", {})');
+    expect(code).toContain("const repeatedTraces = num(repeated.data[0]?.traces);");
+    expect(code).toContain("pct(repeatedTraces / traffic)");
+    expect(code).toContain("value={count(repeatedTraces)}");
+    expect(code).not.toContain("point.looped + point.retried");
+    expect(code).toContain("Your agent did not go in circles in this period.");
   });
 
   /** @scenario "AC215c Partial cost: the loops card cannot count priced spans" */
@@ -108,6 +168,19 @@ describe("given the Where my agent breaks widgets", () => {
     expect(figure).toBe("$0.00, some requests not priced");
     expect(figure).not.toBe("Not priced");
     expect(figure).not.toContain("$0.00+");
+  });
+
+  /** @scenario "AC215c Partial cost: the loops card cannot count priced spans" */
+  it("drops the share of spend from the repeats' label when there is no spend to divide by", () => {
+    expect(buildOf("up-loops").code).toContain("label={repeatCostLabel(repeatCost, spend)}");
+    // oxlint-disable-next-line no-implied-eval
+    const repeatCostLabel = new Function(
+      `${NUMBERS}\n${REPEAT_COST_LABEL}\nreturn repeatCostLabel;`,
+    )() as (cost: unknown, spend: unknown) => string;
+
+    expect(repeatCostLabel(0, 0)).toBe("Cost of the repeats");
+    expect(repeatCostLabel(1.5, null)).toBe("Cost of the repeats");
+    expect(repeatCostLabel(1, 4)).toBe("Cost of the repeats: 25.0% of spend");
   });
 
   /** @scenario "AC63 Where my agent breaks: tool error rate says how many tool errors the agent recovered" */

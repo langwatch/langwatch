@@ -45,6 +45,7 @@ import { createHmac } from "node:crypto";
 
 import {
   ClickHouseUnavailableError,
+  LWQL_TELEMETRY_CALLERS,
   QueryMemoryExceededError,
   QueryTimeoutError,
 } from "@langwatch/analytics-contract";
@@ -64,6 +65,7 @@ import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.an
 import {
   langWatchQLQueryHash,
   langWatchQLQueryHashKey,
+  LWQL_UNNAMED_CALLER,
 } from "../../rules/langwatch-ql-run-telemetry.rules.ts";
 import { LangWatchQLRunTelemetryService } from "../langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLService } from "../langwatch-ql.service.ts";
@@ -451,6 +453,38 @@ describe("LangWatchQL run telemetry", () => {
       expect(line).toMatchObject({ outcome: "query_memory_exceeded" });
       expect(JSON.stringify(line)).not.toContain(error.message);
       expect(JSON.stringify(line)).not.toContain(LITERAL);
+    });
+  });
+
+  describe("given a process that has run no query yet", () => {
+    const memoryHits = (caller?: string) =>
+      metrics.recorded.filter(
+        ({ instrument, attributes }) =>
+          instrument === "lwql_queries_total" &&
+          attributes.outcome === "query_memory_exceeded" &&
+          (caller === undefined || attributes.caller === caller),
+      );
+
+    /** @scenario "Telemetry: each caller's memory-limit count starts at zero" */
+    it("writes each caller's query_memory_exceeded series at 0 when the service starts", () => {
+      LangWatchQLRunTelemetryService.create({ queryHashKey: QUERY_HASH_KEY });
+
+      // The provider is made afresh before each test, so these are this service's writes only.
+      const written = memoryHits();
+      expect(written.map(({ attributes }) => String(attributes.caller)).toSorted()).toEqual(
+        [...LWQL_TELEMETRY_CALLERS, LWQL_UNNAMED_CALLER].toSorted(),
+      );
+      expect(written.map(({ value }) => value)).toEqual(written.map(() => 0));
+    });
+
+    /** @scenario "Telemetry: each caller's memory-limit count starts at zero" */
+    it("raises the widget caller's series to 1 on its first run over the memory limit", () => {
+      const telemetry = LangWatchQLRunTelemetryService.create({ queryHashKey: QUERY_HASH_KEY });
+
+      const error = new QueryMemoryExceededError();
+      telemetry.recordFailed({ telemetry: WIDGET_RUN, sql: SQL, error });
+
+      expect(memoryHits("dashboard_widget").map(({ value }) => value)).toEqual([0, 1]);
     });
   });
 

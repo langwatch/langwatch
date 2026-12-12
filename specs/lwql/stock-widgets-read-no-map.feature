@@ -146,3 +146,29 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     Then they count the trace by its first row inside the window, so it counts in the period
     And every other rewritten query returns main's rows, but for the stock cost queries of tasks#1125
     And those date it by its first row, in the period before, so it is out of the period
+
+  @integration
+  Scenario: up-loops returns the gathered form's rows (before ADR-009)
+    Given loops, retries, two calls, a failed last call, unpriced spans, a Langy trace and a loop across midnight
+    And a failed call whose later call has another parent, and another tenant's loops
+    When up-loops daily and steps run in the gathered form, frozen before ADR-009, and in the shipped form under each source list
+    Then both return the same rows
+    And a tie at rank 3 is broken by step name in both, and an empty week returns no rows from either
+    And neither counts the call under another parent as a retry, nor shows the other tenant's loops
+
+  @integration
+  Scenario: up-loops counts a trace that both loops and retries once in the share
+    Given the same seed, where some traces both loop and retry and one loops on two days
+    And an application trace rooted before the week that loops in it, and one with no trace row that loops
+    When up-loops repeated runs over the seeded week under each source list
+    Then it counts once each trace that looped or retried and is among the period's traces, fewer than daily's looped and retried summed
+    And it leaves out the trace rooted before the week and the one with no trace row, so never more than the period's traces
+
+  @integration
+  Scenario: up-loops peaks well below the gathered form (before ADR-009) at a scaled cap
+    Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
+    When the gathered form of up-loops daily and steps runs 3 times and the shipped form 5 times
+    And up-loops repeated, which has no gathered form, runs 5 times in the shipped form
+    Then the shipped form answers every run below the cap, each run's peak under it
+    And it returns a row a day, the top 3 steps and repeated's one count, above 0 as every seeded trace loops
+    And daily's and steps' median peak is at most 0.85 of the gathered form's, a run stopped at the memory limit counted at the cap

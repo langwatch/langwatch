@@ -53,6 +53,21 @@ const MAIN_CAP = "\n  LIMIT 10000";
 const mainForm = ({ label, sql }: StockQuery): string =>
   UNCAPPED.has(label) ? sql.replaceAll(MAIN_CAP, "") : sql;
 
+/**
+ * Stock queries main never had, so none has a form to compare: up-loops/repeated's rows are
+ * proved in lwql-stock-widgets-memory-headroom-row-equality.integration.test.ts.
+ */
+const NEW_SINCE_MAIN = ["up-loops/repeated"];
+
+/**
+ * Stock queries that now name a prompt by its handle without storage's "<scope id>/" prefix
+ * (PROMPT_HANDLE in change-queries.ts), so main's rows are compared with their names stripped.
+ * Handles of both scopes: lwql-release-check-reads-releases.integration.test.ts.
+ */
+const RENAMED_PROMPTS = ["ck-trend/versions", "att-change/versions"];
+/** Each renamed query under each list, compared one at a time. */
+const RENAMED_RUNS = LISTS.flatMap(({ list }) => RENAMED_PROMPTS.map((label) => ({ list, label })));
+
 /** The 39 labels that ran out of memory: main's SQL for each differs from the rewrite. */
 const REWRITTEN = fixture("stock-widget-queries.light-baseline.json").map((q) => q.label);
 /**
@@ -125,6 +140,32 @@ const IN_WINDOW_DATED = [
 const TENANT = TENANT_A.tenantId;
 const TOPIC_ONE = `${TENANT}-topic-1`;
 const TOPIC_TWO = `${TENANT}-topic-2`;
+
+/** A query's rows in one comparable form: each row as JSON, sorted. */
+const sortedRows = (rows: readonly Record<string, unknown>[]): string =>
+  JSON.stringify(rows.map((row) => JSON.stringify(row)).toSorted());
+const parsedRows = (rows = "[]"): Record<string, unknown>[] =>
+  (JSON.parse(rows) as string[]).map((row) => JSON.parse(row) as Record<string, unknown>);
+
+/**
+ * A prompt name with storage's project or organization prefix taken off, as PROMPT_HANDLE does;
+ * the harness seeds the tenant's organization as `<tenant>-org`.
+ */
+const withoutScope = (name: string): string => {
+  const scope = [TENANT, `${TENANT}-org`].find((id) => name.startsWith(`${id}/`));
+  return scope ? name.slice(scope.length + 1) : name;
+};
+
+/** Main's stored form of a stock query. */
+function mainQuery(label: string): StockQuery {
+  const main = MAIN.find((query) => query.label === label);
+  if (!main) throw new Error(`no main form of ${label}`);
+  return main;
+}
+
+/** The queries compared with main as they stand: not those on trace evaluations, not renamed. */
+const comparedAsIs = ({ label }: StockQuery): boolean =>
+  !ON_TRACE_EVALUATIONS.has(label) && !RENAMED_PROMPTS.includes(label);
 
 const DAY = 86_400_000;
 const PERIOD_END = Math.floor(Date.now() / DAY) * DAY;
@@ -633,8 +674,7 @@ describe("given traces, spans and evaluations of each source that the stock quer
         query_params: { ...PARAMETERS, dashboard_context_sources: list },
         format: "JSONEachRow",
       });
-      const rows = (await result.json<Record<string, unknown>>()).map((row) => JSON.stringify(row));
-      return { rows: JSON.stringify(rows.toSorted()) };
+      return { rows: sortedRows(await result.json<Record<string, unknown>>()) };
     } catch (error) {
       return { error: error instanceof Error ? error.message.slice(0, 600) : String(error) };
     }
@@ -681,7 +721,7 @@ describe("given traces, spans and evaluations of each source that the stock quer
   /** The labels whose rows differ from main's form on the FINAL views; every query must run. */
   async function differing(list: readonly string[]): Promise<string[]> {
     const labels: string[] = [];
-    for (const query of MAIN.filter(({ label }) => !ON_TRACE_EVALUATIONS.has(label))) {
+    for (const query of MAIN.filter(comparedAsIs)) {
       const { label } = query;
       const now = await run({ sql: STOCK.get(label) ?? "", list });
       const before = await run({ sql: mainOver({ query, list }), list });
@@ -841,10 +881,32 @@ describe("given traces, spans and evaluations of each source that the stock quer
 
   /** @scenario "Each of the 39 rewritten stock queries returns the rows main's form returned" */
   it.each(LISTS)("returns main's rows for every query under $list", async ({ list }) => {
-    expect(MAIN.map(({ label }) => label).toSorted()).toEqual([...STOCK.keys()].toSorted());
+    expect(MAIN.map(({ label }) => label).toSorted()).toEqual(
+      [...STOCK.keys()].filter((label) => !NEW_SINCE_MAIN.includes(label)).toSorted(),
+    );
+    expect(NEW_SINCE_MAIN.filter((label) => !STOCK.has(label))).toEqual([]);
     expect(REWRITTEN).toHaveLength(39);
     expect(await differing(list)).toEqual([]);
   });
+
+  /** @scenario "A saved prompt version is named by the handle the customer wrote, without its storage prefix" */
+  it.each(RENAMED_RUNS)(
+    "returns main's $label rows under $list, each name without its prefix",
+    async ({ list, label }) => {
+      expect(STOCK.has(label)).toBe(true);
+      const now = await run({ sql: STOCK.get(label) ?? "", list });
+      const before = await run({ sql: mainOver({ query: mainQuery(label), list }), list });
+      expect(now.error, `${label} now`).toBeUndefined();
+      expect(before.error, `${label} before`).toBeUndefined();
+
+      const mainRows = parsedRows(before.rows);
+      const stripped = mainRows.map((row) => ({ ...row, name: withoutScope(String(row.name)) }));
+      const renamed = stripped.filter((row, n) => row.name !== mainRows[n]?.name);
+      expect(renamed.length, `${label}: a prefixed handle in the seed`).toBeGreaterThan(0);
+      // Same count, ids and every other column: only the name loses its prefix.
+      expect(now.rows, label).toBe(sortedRows(stripped));
+    },
+  );
 
   /** @scenario "The queries moved off the rollups return main's rows over the list's own traces" */
   it("compares the queries moved off the rollups over a rollup of every source too", async () => {

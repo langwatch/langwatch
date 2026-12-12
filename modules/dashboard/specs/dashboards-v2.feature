@@ -50,10 +50,11 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And a cost of 12345 dollars shows as "$12.3K"
     # Evidence: unit test of the formatter and a board screenshot showing a cost
 
-  @unit
+  @unit @integration
   Scenario: AC214 Count axis whole numbers
-    Given a count chart whose largest value is 0, 1 or 2
+    Given a count chart whose largest value is below 5, such as 3
     Then every y-axis tick is a whole number
+    And so is every tick of an axis whose formatter is chosen at run time and can be the count
     # Evidence: errors-by-day card, haven screenshot
 
   @unit
@@ -74,6 +75,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Given the "up-loops" card, whose sum is 0 and some of whose repeats have no cost
     Then it shows "$0.00, some requests not priced"
     And never "Not priced" or "$0.00+"
+    And with no spend to divide by, its label reads "Cost of the repeats", with no share of spend
 
   @unit
   Scenario: AC215d Partial cost: a sum above 0 with some requests not priced
@@ -276,10 +278,11 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     # A quiet period is not a setup step (AC13)
     # Evidence: a new project's board with the banner and Langy's drafted prompt
 
-  @unit
+  @unit @integration
   Scenario: AC217 Needs model
     Given an evaluations widget whose query reads a model column no row carries
-    Then it reads "Choose a model in the evaluator's settings."
+    Then it shows "Needs model"
+    And it reads "Choose a model in the evaluator's settings."
 
   @unit
   Scenario: AC14 Reviewer thumbs are named as reviewer thumbs
@@ -527,8 +530,10 @@ Feature: Dashboards v2 polish and bring-your-own-AI
   Scenario: AC216 Change markers
     Given Errors per day, Wrong tool rate, Conversations resolved per day and Cost per document at 1280 px and at the narrowest card width, with markers 1 day apart
     Then no marker label is drawn on the plot or past the right axis
+    And every tick label on a right axis fits inside the card, "100.0%" included
     And hovering a marker shows its readable name, never a raw id
     And the "Span data from" note sits clear of the x-axis and the legend
+    And the note is in the card's footer row, after the chart's body, which clips a chart taller than its room
     # Evidence: haven screenshots at both widths
 
   @unit
@@ -631,6 +636,13 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And a trace has retried when a failed span is followed under the same parent by the same step, or by another model call
     And it shows those traces per bucket, their share of all traces, and the cost of the repeated calls
     And that cost reads as a lower bound, marked "+", when its sum is above 0 and a repeated span carries no cost
+
+  @unit
+  Scenario: AC62a Where my agent breaks: a trace that both loops and retries counts once in the share
+    Given the "up-loops" widget
+    When a trace both loops and retries, or repeats in two buckets
+    Then the share of requests counts it once over the period, never above all requests
+    And the bars still count it once for each kind and bucket it repeats in
 
   @unit
   Scenario: AC63 Where my agent breaks: tool error rate says how many tool errors the agent recovered
@@ -2894,6 +2906,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Then the frame sends the value's kind, such as day, model or topic, its label and its raw value
     And a click on a point in time sends only the series under the pointer and the bucket's start
       as an ISO instant
+    And an hour's label names its month, day and hour, such as "Dec 7, 2 AM", and a day's "Dec 7"
     And the host drops a bucket that is no instant and cuts every text to length
 
   @unit

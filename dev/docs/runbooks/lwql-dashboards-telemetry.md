@@ -137,7 +137,39 @@ link does not send it again.
   times their outcomes and buckets). Log and PostHog volume grow with runs and
   board views; measure after the first production week.
 
+## Memory limit hits
+
+A run over the profile's memory cap fails with code 241, counted as
+`lwql_queries_total{outcome="query_memory_exceeded"}` and logged as a
+"LangWatchQL failed" line at `warn`.
+
+- **The alert (pending).** `sum(increase(lwql_queries_total{outcome="query_memory_exceeded"}[15m])) > 0`,
+  a warning with no pending period. It will be a Grafana-managed rule; see
+  "Not done yet". Each process writes every caller's `query_memory_exceeded`
+  series at 0 when its query telemetry starts, so the first hit shows as an
+  increase. A first hit landing before the first scrape shows no `increase()`,
+  because the scraper never saw the 0.
+- **The daily count (planned, not built yet).** A daily count of failed widget
+  runs over 24 hours by `templateId` and `widgetId`, from the "LangWatchQL
+  failed" lines (logger `langwatch:analytics:lwql`, `caller="dashboard_widget"`,
+  `outcome` not `aborted`), to be sent to the alert's contact point and shown on
+  the LangWatchQL Grafana board (see "Not done yet" below).
+- **Finding the widget.** `templateId` names the stock widget (empty for a
+  custom one) and `widgetId` the card on the board. `queryHash` groups the runs
+  of one statement. `projectId` finds the project, and the run's query_log
+  entry is the one whose `log_comment` names it.
+- **The fallback: 1 GB to 2 GB.** The cap is `maxMemoryUsageBytes` in
+  `DEFAULT_LWQL_RESOURCE_LIMITS`
+  (`modules/analytics/contract/src/features/lwql/langwatch-ql-limits.ts`),
+  turned into the profile's `max_memory_usage` in
+  `langwatch-ql-access-model-definition.service.ts`. The restricted identity
+  runs up to 10 queries at once (`maxConcurrentQueriesForUser`), so 2 GB each is
+  20 GB against 22 GiB per pod. Raising it is the owner's call; fix the query
+  first (analytics ADR-009 is how up-loops was fixed).
+
 ## Not done yet
 
-The production alert rule, the CloudWatch log group and a check of the
-production numbers after deploy: https://github.com/langwatch/tasks/issues/1040.
+- The memory alert and the daily count: a separate pull request, waiting on
+  production reads of the metric and the log fields (tasks#1187).
+- The CloudWatch log group and a check of the production numbers after deploy:
+  https://github.com/langwatch/tasks/issues/1040.

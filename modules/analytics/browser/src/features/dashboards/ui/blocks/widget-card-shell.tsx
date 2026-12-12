@@ -133,7 +133,8 @@ export function WidgetCardShell({
           </HStack>
         )}
       </HStack>
-      <Box ref={body} flex={1} minHeight={0} paddingX={2} paddingBottom={2}>
+      {/* Clipped so a chart or face taller than its room never draws over the footer. */}
+      <Box ref={body} flex={1} minHeight={0} overflow="hidden" paddingX={2} paddingBottom={2}>
         <WidgetCompletenessSinkContext.Provider value={setCompleteness}>
           {typeof children === "function" ? children(bodyHeightPx) : children}
         </WidgetCompletenessSinkContext.Provider>

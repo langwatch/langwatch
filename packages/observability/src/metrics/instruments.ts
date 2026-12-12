@@ -36,6 +36,12 @@ let meter: { value: Meter; generation: number } | undefined;
 const moduleScopeObservations: (() => void)[] = [];
 const installedCallbacks: (() => void)[] = [];
 let activated = false;
+/**
+ * Each counter's `zeroSeries` writer, run at every activation; kept until a test resets.
+ * Unlike gauge callbacks they survive `deactivateMetrics`: the next activation replays them,
+ * and a rebuilt app in one process only repeats a harmless zero write.
+ */
+const zeroSeriesWriters: (() => void)[] = [];
 let lagSampler: ReturnType<typeof setInterval> | undefined;
 
 function currentMeter(): Meter {
@@ -53,6 +59,7 @@ export function activateMetrics(): void {
   generation += 1;
   activated = true;
   for (const install of moduleScopeObservations) install();
+  for (const write of zeroSeriesWriters) write();
   lagSampler ??= startEventLoopLagSampler();
 }
 
@@ -63,6 +70,7 @@ export function activateMetrics(): void {
  */
 export function resetMetricsForTests(): void {
   deactivateMetrics();
+  zeroSeriesWriters.length = 0;
 }
 
 /**
@@ -91,6 +99,15 @@ export interface MetricDefinition {
   readonly description: string;
 }
 
+/** A counter's declaration, with the series it reports at 0 before its first increment. */
+export interface CounterDefinition extends MetricDefinition {
+  /**
+   * Written at 0 into every provider activated after the declaration, deactivations between too:
+   * a series first written at 1 shows no `increase()`, so an alert on it would miss the first one.
+   */
+  readonly zeroSeries?: readonly Attributes[];
+}
+
 /** A monotonically increasing count. */
 export interface CounterHandle {
   /** Adds `value` (default 1) to the series for `attributes`. */
@@ -112,19 +129,28 @@ export interface GaugeObserver {
   observe(value: number, attributes?: Attributes): void;
 }
 
-export function counter(definition: MetricDefinition): CounterHandle {
+export function counter(definition: CounterDefinition): CounterHandle {
+  const zeroSeries = definition.zeroSeries ?? [];
   let instrument: { value: Counter; generation: number } | undefined;
+  const current = (): Counter => {
+    if (!instrument || instrument.generation !== generation) {
+      instrument = {
+        value: currentMeter().createCounter(definition.name, {
+          description: definition.description,
+        }),
+        generation,
+      };
+      for (const attributes of zeroSeries) instrument.value.add(0, attributes);
+    }
+    return instrument.value;
+  };
+  if (zeroSeries.length > 0) {
+    zeroSeriesWriters.push(current);
+    if (activated) current();
+  }
   return {
     inc(attributes, value = 1) {
-      if (!instrument || instrument.generation !== generation) {
-        instrument = {
-          value: currentMeter().createCounter(definition.name, {
-            description: definition.description,
-          }),
-          generation,
-        };
-      }
-      instrument.value.add(value, attributes);
+      current().add(value, attributes);
     },
   };
 }

@@ -2,14 +2,18 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import {
+  DEFAULT_LWQL_RESOURCE_LIMITS,
+  type LangWatchQLResourceLimits,
+} from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { expect, vi } from "vitest";
 
 import type { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
+import type { LangWatchQLExecutionRequest } from "../../repositories/langwatch-ql-executor.repository.ts";
 import { lwqlLogComment } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
+import type { LangWatchQLViewDefinition } from "../../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLFlooredReadService } from "../../services/langwatch-ql-floored-read.service.ts";
-import { PARAMETERS, type TenantSeed, VIEWS } from "./attribution-widgets-seed.ts";
 import { type LangWatchQLClickHouseHarness, selectRows } from "./lwql-clickhouse-harness.ts";
-import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
 
 const flooredRead = LangWatchQLFlooredReadService.create();
 
@@ -30,21 +34,56 @@ function fixture(name: string): readonly StockQuery[] {
   );
 }
 
-const QUERY_LABELS = [
-  "att-change/change",
-  "att-change/units",
-  "att-table/passRates",
-  ...COST_COUNTED_ONCE,
-] as const;
-export type QueryLabel = (typeof QUERY_LABELS)[number];
-
-/** Main's SQL for the three, frozen as the catalogue held it before the fix. */
-const MAIN = new Map(
-  fixture("stock-widget-queries.attribution-baseline.json").map((q) => [q.label, q.sql]),
-);
 /** The catalogue's SQL, kept equal to the widgets by the browser package's snapshot test. */
 const STOCK = new Map(fixture("stock-widget-queries.json").map((q) => [q.label, q.sql]));
 export type Form = "main" | "catalogue";
+
+/** The tenant a run is sent as: its key hash maps to `tenantId`. */
+type MeasuredTenant = { name: string; tenantId: string; keyHash: string };
+
+/**
+ * A query's SQL in either form: main's, frozen in the `baseline` fixture as the catalogue held it
+ * before a fix, or the catalogue's. Throws at once unless each of `labels` has both forms and each
+ * of `catalogueOnly` the catalogue's, so a stale fixture fails before any seed is written.
+ */
+export function stockQueryForms<Compared extends string, CatalogueOnly extends string = never>({
+  baseline,
+  labels,
+  catalogueOnly = [],
+}: {
+  baseline: string;
+  labels: readonly Compared[];
+  catalogueOnly?: readonly CatalogueOnly[];
+}): (query: { form: Form; label: Compared | CatalogueOnly }) => string {
+  const main = new Map(fixture(baseline).map((q) => [q.label, q.sql]));
+  const missing = [
+    ...labels.filter((label) => !main.has(label)).map((label) => `main ${label}`),
+    ...[...labels, ...catalogueOnly]
+      .filter((label) => !STOCK.has(label))
+      .map((label) => `catalogue ${label}`),
+  ];
+  if (missing.length > 0) throw new Error(`no SQL for ${missing.join(", ")}`);
+  return ({ form, label }) => {
+    const sql = (form === "main" ? main : STOCK).get(label);
+    if (!sql) throw new Error(`no ${form} SQL for ${label}`);
+    return sql;
+  };
+}
+
+const SHIPPED = DEFAULT_LWQL_RESOURCE_LIMITS;
+/** A shipped byte budget, kept in its shipped proportion to the memory cap. */
+const scaledToCap = ({ bytes, cap }: { bytes: number; cap: number }) =>
+  Math.floor((bytes * cap) / SHIPPED.maxMemoryUsageBytes);
+
+/** Production's ceilings at `cap` on four threads, its spill and join budgets scaled with it. */
+export const limitsAt = (cap: number): LangWatchQLResourceLimits => ({
+  ...SHIPPED,
+  maxMemoryUsageBytes: cap,
+  maxThreads: 4,
+  maxBytesBeforeExternalGroupBy: scaledToCap({ bytes: SHIPPED.maxBytesBeforeExternalGroupBy, cap }),
+  maxBytesBeforeExternalSort: scaledToCap({ bytes: SHIPPED.maxBytesBeforeExternalSort, cap }),
+  maxBytesInJoin: scaledToCap({ bytes: SHIPPED.maxBytesInJoin, cap }),
+});
 
 /** One run's cost, and the rows it read, from the query log the server wrote for it. */
 export type Run = {
@@ -56,8 +95,16 @@ export type Run = {
   refusal?: string;
 };
 
-export const median = (runs: readonly Run[]): number =>
-  runs.map((run) => run.peakBytes).toSorted((a, b) => a - b)[Math.floor(runs.length / 2)] ?? 0;
+const middle = (values: readonly number[]): number =>
+  values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+export const median = (runs: readonly Run[]): number => middle(runs.map((run) => run.peakBytes));
+/** The median peak, a run stopped at the memory limit counted at no less than `cap`. */
+export const cappedMedian = ({ runs, cap }: { runs: readonly Run[]; cap: number }): number =>
+  middle(
+    runs.map((run) =>
+      run.exceptionCode === MEMORY_LIMIT_EXCEEDED ? Math.max(run.peakBytes, cap) : run.peakBytes,
+    ),
+  );
 export const mib = (bytes: number) => Number((bytes / 2 ** 20).toFixed(1));
 export const described = (runs: readonly Run[]) =>
   runs
@@ -67,12 +114,6 @@ export const described = (runs: readonly Run[]) =>
         `${run.rowsRead} rows read`,
     )
     .join("; ");
-
-export function sqlOf({ form, label }: { form: Form; label: QueryLabel }): string {
-  const sql = (form === "main" ? MAIN : STOCK).get(label);
-  if (!sql) throw new Error(`no ${form} SQL for ${label}`);
-  return sql;
-}
 
 /**
  * Fails if a run hit the cap, was refused, has a server exception code, or read no rows. No-data
@@ -131,13 +172,22 @@ export async function readQueryLogRun({
   );
 }
 
-/** Runs queries as the service sends them and reads each one's cost from the query log. */
-export function createMeasurer({
+/**
+ * Runs queries as the service sends them, over `views` with the board's `parameters`, and reads
+ * each one's cost from the query log.
+ */
+export function createMeasurer<Label extends string>({
   harness,
   executor,
+  sqlOf,
+  parameters,
+  views,
 }: {
   harness: () => LangWatchQLClickHouseHarness;
   executor: () => ClickHouseLangWatchQLExecutorRepository;
+  sqlOf: (query: { form: Form; label: Label }) => string;
+  parameters: LangWatchQLExecutionRequest["parameters"];
+  views: readonly LangWatchQLViewDefinition[];
 }) {
   let runCount = 0;
   const measurements = new Map<string, Promise<Run[]>>();
@@ -146,16 +196,16 @@ export function createMeasurer({
    * One run through the floored read and the shipped executor, as the service sends it. Each run
    * names its own project, carrying this invocation's token, so its entry is found exactly.
    */
-  async function runOnce({ tenant, sql }: { tenant: TenantSeed; sql: string }): Promise<Run> {
+  async function runOnce({ tenant, sql }: { tenant: MeasuredTenant; sql: string }): Promise<Run> {
     runCount += 1;
     const projectIds = [`${tenant.tenantId}-${INVOCATION}-run-${runCount}`];
     let refusal: string | undefined;
     try {
       await flooredRead.execute({
         executor: executor(),
-        request: { sql, parameters: PARAMETERS, tenantCapability: tenant.keyHash, projectIds },
+        request: { sql, parameters, tenantCapability: tenant.keyHash, projectIds },
         database: harness().names.database,
-        views: VIEWS,
+        views,
       });
     } catch (error) {
       // The query log carries the server's code; the executor's handled code is printed beside it.
@@ -176,8 +226,8 @@ export function createMeasurer({
     runs: count,
   }: {
     form: Form;
-    label: QueryLabel;
-    tenant: TenantSeed;
+    label: Label;
+    tenant: MeasuredTenant;
     runs: number;
   }): Promise<Run[]> {
     const key = JSON.stringify({ form, label, tenant: tenant.name });
