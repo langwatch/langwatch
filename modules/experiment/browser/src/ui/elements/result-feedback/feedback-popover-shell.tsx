@@ -1,0 +1,36 @@
+import { Popover } from "@langwatch/design-system/popover";
+import { type ReactNode, useEffect, useState } from "react";
+
+import { useReportClosed } from "./use-report-closed.ts";
+
+/** Open state that tells the cell about every change, and when the control goes away open. */
+export function useReportedOpen({
+  onOpenChange,
+  isHidden = false,
+}: {
+  onOpenChange: ((isOpen: boolean) => void) | undefined;
+  isHidden?: boolean;
+}) {
+  const [isOpenRaw, setIsOpenRaw] = useState(false);
+  const isOpen = isOpenRaw && !isHidden;
+  useEffect(() => {
+    if (isHidden) setIsOpenRaw(false);
+  }, [isHidden]);
+  useReportClosed({ isOpen, onOpenChange });
+  const setOpen = (open: boolean) => {
+    setIsOpenRaw(open);
+    onOpenChange?.(open);
+  };
+  return { isOpen, setOpen };
+}
+
+/** The popover frame both feedback controls share: 360 px wide, scrolling when tall. */
+export function FeedbackPopoverContent({ children }: { children: ReactNode }) {
+  return (
+    <Popover.Content width="360px" maxWidth="calc(100vw - 32px)">
+      <Popover.Body maxHeight="min(60vh, 420px)" overflowY="auto">
+        {children}
+      </Popover.Body>
+    </Popover.Content>
+  );
+}

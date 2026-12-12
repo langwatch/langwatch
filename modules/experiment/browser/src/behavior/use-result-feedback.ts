@@ -22,6 +22,7 @@ import {
   PENDING_ID_PREFIX,
   RESULT_FEEDBACK_PERMISSION,
 } from "../model/result-feedback.ts";
+import { LIVE_RUN_READ_META } from "./batch-evaluation-results/live-run-read.ts";
 import { experimentApi } from "./experiment-api.ts";
 
 const NOT_STORED_RETRIES = 3;
@@ -149,7 +150,8 @@ const writeOptimistically = async ({
     showErrorToast({ error, fallbackTitle: failureTitle });
     return false;
   } finally {
-    void list.invalidate(input);
+    // A verdict sits in every run that carries its output, so all of the experiment's lists go.
+    void list.invalidate({ projectId: input.projectId, experimentId: input.experimentId });
   }
 };
 
@@ -217,7 +219,13 @@ function useFeedbackIndex({
 }): FeedbackIndex {
   const query = experimentApi.experiments.listResultFeedback.useQuery(
     input ?? { projectId: "", experimentId: "", runId: "" },
-    { enabled: input !== null, placeholderData: keepPreviousData },
+    {
+      enabled: input !== null,
+      placeholderData: keepPreviousData,
+      // Colleagues write too, and a cached list may be minutes old: read it on every mount.
+      staleTime: 0,
+      meta: LIVE_RUN_READ_META,
+    },
   );
   const shownFor = useRef<ListInput | null>(null);
   if (input && query.data && !query.isPlaceholderData) shownFor.current = input;
@@ -234,8 +242,13 @@ function useFeedbackIndex({
   );
 }
 
-const cellKeyOf = (cell: FeedbackCellRef): string =>
-  `${cell.targetId}:${cell.rowIndex}:${cell.traceId ?? ""}`;
+/** A traced cell is named by its trace, whatever row each side calls it; an untraced one by row. */
+const cellKeyOf = (cell: {
+  targetId: string;
+  rowIndex: number;
+  traceId?: string | null;
+}): string =>
+  cell.traceId ? `${cell.targetId}:t:${cell.traceId}` : `${cell.targetId}:r:${cell.rowIndex}`;
 
 /** Puts an entry in the list, replacing the one it was shown as and any with the same id. */
 const withEntry = ({

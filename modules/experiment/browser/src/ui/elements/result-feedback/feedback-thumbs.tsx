@@ -1,6 +1,6 @@
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, HStack } from "@langwatch/design-system/primitives";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
 import {
@@ -9,7 +9,7 @@ import {
   ownFeedbackOf,
 } from "../../../model/result-feedback.ts";
 import { FeedbackPanel } from "./feedback-panel.tsx";
-import { useReportClosed } from "./use-report-closed.ts";
+import { FeedbackPopoverContent, useReportedOpen } from "./feedback-popover-shell.tsx";
 
 type Verdict = FeedbackEntry["verdict"];
 
@@ -31,18 +31,12 @@ export function FeedbackThumbs({
   onRemove,
   onOpenChange,
 }: FeedbackThumbsProps) {
-  const [isOpen, setIsOpen] = useState(false);
   const thumbs = useRef<Record<Verdict, HTMLButtonElement | null>>({ up: null, down: null });
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
   // The thumb last pressed, for a save that lands before the saved verdict is listed.
   const pressed = useRef<Verdict>("up");
   const own = ownFeedbackOf(entries);
-  useReportClosed({ isOpen, onOpenChange });
-
-  const setOpen = (open: boolean) => {
-    setIsOpen(open);
-    onOpenChange?.(open);
-  };
+  const { isOpen, setOpen } = useReportedOpen({ onOpenChange });
   const close = () => {
     setOpen(false);
     thumbs.current[own?.verdict ?? "up"]?.focus();
@@ -95,23 +89,21 @@ export function FeedbackThumbs({
           {thumb("down")}
         </HStack>
       </Popover.Anchor>
-      <Popover.Content width="360px" maxWidth="calc(100vw - 32px)">
-        <Popover.Body maxHeight="min(60vh, 420px)" overflowY="auto">
-          <FeedbackPanel
-            entries={entries}
-            canEdit
-            commentRef={commentRef}
-            onSave={async (comment) => {
-              const isKept = await onRate({ verdict: own?.verdict ?? pressed.current, comment });
-              if (isKept !== false) close();
-            }}
-            onRemove={() => {
-              if (own) onRemove(own);
-              close();
-            }}
-          />
-        </Popover.Body>
-      </Popover.Content>
+      <FeedbackPopoverContent>
+        <FeedbackPanel
+          entries={entries}
+          canEdit
+          commentRef={commentRef}
+          onSave={async (comment) => {
+            const isKept = await onRate({ verdict: own?.verdict ?? pressed.current, comment });
+            if (isKept !== false) close();
+          }}
+          onRemove={() => {
+            if (own) onRemove(own);
+            close();
+          }}
+        />
+      </FeedbackPopoverContent>
     </Popover.Root>
   );
 }

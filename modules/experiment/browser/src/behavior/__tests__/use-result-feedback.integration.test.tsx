@@ -113,7 +113,10 @@ function renderFeedback({
   runId?: string;
   storedOnly?: boolean;
 }) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // The product's default: every read is trusted for five minutes.
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 5 * 60_000 } },
+  });
   const client = experimentApi.createClient({ links });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <experimentApi.Provider client={client} queryClient={queryClient}>
@@ -432,5 +435,53 @@ describe("useResultFeedback", () => {
       .map((call) => call.path)
       .filter((path) => path !== "experiments.listResultFeedback");
     expect(order).toEqual(["experiments.setResultFeedback", "experiments.removeResultFeedback"]);
+  });
+
+  /** @scenario A removal on one run is seen on another run of the experiment */
+  it("does not bring a removed verdict back when switching to a run read earlier", async () => {
+    let stored = [entry({ id: "fb-own" })];
+    const server = fakeServer({
+      list: () => stored,
+      remove: () => {
+        stored = [];
+        return answered({ id: "fb-own" });
+      },
+    });
+    const { result, rerender } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(result.current.index.size).toBe(1));
+    rerender({ runId: "run-2" });
+    await waitFor(() =>
+      expect(server.calls.filter((c) => c.input.runId === "run-2")).toHaveLength(1),
+    );
+
+    await act(async () => {
+      await result.current.remove(stored[0] ?? entry({ id: "fb-own" }));
+    });
+    rerender({ runId: "run-1" });
+
+    await waitFor(() => expect(result.current.index.size).toBe(0));
+  });
+
+  /** @scenario A verdict given on one run is seen on another run of the experiment */
+  it("shows a verdict given on one run when switching to a run read earlier", async () => {
+    let stored: FeedbackEntry[] = [];
+    const server = fakeServer({
+      list: () => stored,
+      set: () => {
+        stored = [entry({ id: "fb-new" })];
+        return answered(stored[0]);
+      },
+    });
+    const { result, rerender } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(server.calls).toHaveLength(1));
+    rerender({ runId: "run-2" });
+    await waitFor(() => expect(server.calls).toHaveLength(2));
+
+    await act(async () => {
+      await result.current.rate({ cell: CELL, verdict: "up", comment: undefined });
+    });
+    rerender({ runId: "run-1" });
+
+    await waitFor(() => expect(ownVerdictOf(result)?.id).toBe("fb-new"));
   });
 });

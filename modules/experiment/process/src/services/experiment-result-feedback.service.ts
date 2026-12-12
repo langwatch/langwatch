@@ -138,17 +138,16 @@ export class ExperimentResultFeedbackService {
     if (pick.kind === "found") return { cell: pick.cell, runId };
     if (pick.kind === "ambiguous") throw new ExperimentResultChangedError({ runId, rowIndex });
     // Overlapping runs: the board names the last run started, which may not hold this output.
-    const elsewhere = wanted ? await this.#cellOfTrace({ ...input, traceId: wanted }) : null;
+    const elsewhere = wanted
+      ? await this.options.runs.findCellOfTrace({
+          tenantId: projectId,
+          experimentId,
+          targetId: input.targetId,
+          traceId: wanted,
+        })
+      : null;
     if (elsewhere) return elsewhere;
     throw new ExperimentResultNotStoredError({ runId, rowIndex });
-  }
-
-  async #cellOfTrace(
-    input: Pick<SetResultFeedbackInput, "projectId" | "experimentId" | "targetId"> & {
-      traceId: string;
-    },
-  ): Promise<{ cell: StoredResultCell; runId: string } | null> {
-    return this.options.runs.findCellOfTrace({ ...input, tenantId: input.projectId });
   }
 
   async #namesOf(rows: readonly ResultFeedbackRow[]): Promise<Map<string, string | null>> {

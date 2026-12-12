@@ -307,3 +307,15 @@ Feature: People rate a stored output with a thumb and a comment
     Given a save on a cell that is still waiting for the server
     When the person removes the verdict on that cell
     Then the removal is sent after the save
+
+  @integration
+  Scenario: A removal on one run is seen on another run of the experiment
+    Given the lists of two runs read within the last five minutes
+    When the person removes a verdict while on the second run and goes back to the first
+    Then the first run's list is read again and the verdict is gone
+
+  @integration
+  Scenario: A verdict given on one run is seen on another run of the experiment
+    Given the lists of two runs read within the last five minutes
+    When the person rates a cell on the second run and goes back to the first
+    Then the first run's list is read again and shows the verdict
