@@ -81,6 +81,13 @@ const dataPrivacyConfigSchemaDefinition = z
           .max(64)
           .optional(),
         exceptPatterns: z.array(z.string().trim().min(1).max(512)).max(50).optional(),
+        /** JSON keys whose string values alone go to the model; the rest keeps the floor. */
+        fields: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
+        /** Content categories the model never sees; they keep the floor only. */
+        skipCategories: z
+          .array(z.enum(CONTENT_CATEGORIES))
+          .max(CONTENT_CATEGORIES.length)
+          .optional(),
       })
       .strict()
       .superRefine((pii, ctx) => {
@@ -104,6 +111,16 @@ const dataPrivacyConfigSchemaDefinition = z
             message: "Exception patterns need a PII level that redacts something",
             path: ["exceptPatterns"],
           });
+        }
+        const scopesModel = pii.level === "strict" || pii.level === "custom";
+        for (const path of ["fields", "skipCategories"] as const) {
+          if (!scopesModel && pii[path]?.length) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: "Model fields and skipped categories need the strict or custom PII level",
+              path: [path],
+            });
+          }
         }
       })
       .optional(),
@@ -170,6 +187,9 @@ const resolvedDataPrivacySchemaDefinition = z
         level: z.enum(PII_LEVELS),
         entities: z.array(z.string()),
         exceptPatterns: z.array(z.string()),
+        /** Absent when every text goes to the model whole, as with no field rule. */
+        fields: z.array(z.string()).optional(),
+        skipCategories: z.array(z.enum(CONTENT_CATEGORIES)).optional(),
       })
       .strict(),
     secrets: z.object({ enabled: z.boolean(), customPatterns: z.array(z.string()) }).strict(),
