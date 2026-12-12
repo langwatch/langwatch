@@ -47,6 +47,7 @@ import {
   type DigestMailRender,
   renderDigestMail,
 } from "../rules/digest-mail.rules.ts";
+import type { DigestRowsMode } from "../rules/digest-rows.rules.ts";
 import { plannableWeek, sendableWeek } from "../rules/digest-week.rules.ts";
 import type { DigestUnsubscribeService } from "./digest-unsubscribe.service.ts";
 import type { DigestWeekService } from "./digest-week.service.ts";
@@ -235,7 +236,7 @@ export class DigestSendService {
       memberWeek,
       member: { userId, admin: membership.admin },
       recipient: { userId, sendId: digestSendKey(sendKey) },
-      template: "auto",
+      mode: "auto",
       arm: digestArm({ userId }),
       campaign: "weekly-digest",
     });
@@ -267,7 +268,8 @@ export class DigestSendService {
   /**
    * A member's last week in one organization, mailed to the operator alone, its signed unsubscribe
    * header naming the operator; no send is recorded. It respects opt-out like the weekly send, but not
-   * arming, so a test can come first. `template: "every-row"` sends every row with data, uncapped.
+   * arming, so a test can come first. `template: "every-row"` sends every row with data, uncapped;
+   * `"stats"` the simple stats email, or nothing to send where no visible project had traces.
    * With `deliverTo: "person"` it goes to the member instead, its unsubscribe header naming them.
    */
   async sendTest({
@@ -306,13 +308,15 @@ export class DigestSendService {
       memberWeek,
       member,
       recipient: { userId: recipientId, sendId: `test:${isoWeek}` },
-      template,
-      // A staff test shows the feed whatever the member's arm: the rows are what it reviews. Its
-      // own campaign keeps staff clicks out of both versions' counts (ADR-004).
-      arm: "feed",
+      mode: template === "every-row" ? "every-row" : "auto",
+      // The version staff chose, whatever the member's arm. Its own campaign keeps staff clicks
+      // out of both versions' counts (ADR-004).
+      arm: template === "stats" ? "simple-stats" : "feed",
       campaign: "weekly-digest-test",
     });
-    if (!composed) throw new DigestNothingToSendError(userId);
+    // The weekly send falls back to the feed when no project had traces; a stats test does not.
+    const fellBack = template === "stats" && composed?.template.templateId !== "digest-traces-week";
+    if (!composed || fellBack) throw new DigestNothingToSendError(userId);
     await this.deps.mail.send(
       await renderDigestMail({
         mail: {
@@ -436,14 +440,14 @@ export class DigestSendService {
     memberWeek: { week, projects },
     member,
     recipient,
-    template,
+    mode,
     arm,
     campaign,
   }: {
     memberWeek: MemberWeek;
     member: Member;
     recipient: Readonly<{ userId: string; sendId: string }>;
-    template: DigestTestTemplate;
+    mode: DigestRowsMode;
     arm: DigestArm;
     campaign: DigestCampaign;
   }): Promise<Composed | null> {
@@ -454,7 +458,7 @@ export class DigestSendService {
     const feed = buildDigestWeekProps({
       week,
       admin: member.admin,
-      mode: template,
+      mode,
       organizationName,
       projects,
       baseUrl,

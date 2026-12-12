@@ -123,7 +123,7 @@ describe("the digest.send_test write function", () => {
         "staff_function_bad_input",
       );
       await expect(
-        codeOf(call({ member: DIGEST_MEMBER, templates: ["auto", "every-row", "auto"] })),
+        codeOf(call({ member: DIGEST_MEMBER, templates: ["auto", "every-row", "stats", "auto"] })),
       ).resolves.toBe("staff_function_bad_input");
       expect(w.state.digestTests).toEqual([]);
       expect(writesOf(w)).toEqual([]);

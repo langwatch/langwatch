@@ -539,10 +539,24 @@ Feature: Weekly digest emails
     Then every link into LangWatch carries utm_content=digest-week and utm_term=simple-stats
 
   @integration
-  Scenario: A staff test send is always the feed
+  Scenario: A staff test of what they'd get is the feed, whatever the member's arm
     Given a member in the simple-stats half whose busiest project had traces
-    When staff send themselves a test of that member's email
+    When staff send themselves a test of what that member would get
     Then the test is the feed email
+
+  @integration
+  Scenario: A staff stats test sends the simple stats email, whatever the member's arm
+    Given a member in the feed half whose busiest project had traces
+    When staff send themselves the simple stats test of that member's email
+    Then the test is the simple stats email about that project
+    And no DigestSend row is written
+
+  @integration
+  Scenario: A staff stats test is marked [Test] and carries the test campaign
+    Given a member in the feed half whose busiest project had traces
+    When staff send themselves the simple stats test of that member's email
+    Then its subject is marked [Test]
+    And its link into LangWatch carries utm_campaign=weekly-digest-test, so staff clicks count for no version
 
   @unit @integration
   Scenario: A staff test send's links carry the test campaign
@@ -851,6 +865,35 @@ Feature: Weekly digest emails
     And the other is reported as skipped with no row with data
 
   @integration
+  Scenario: Staff send themselves a person's simple stats email
+    Given a member in the feed half, in two organizations, each with a traced project, and an operator
+    When the operator sends themself the member's digests as the simple stats email
+    Then the operator receives one simple stats test per organization, marked [Test]
+    And the member is sent nothing
+    And the answer lists each organization as sent with "digest-traces-week"
+
+  @integration
+  Scenario: Staff send a person their simple stats email
+    Given a member in the feed half, in two organizations, each with a traced project, and an operator
+    When the operator sends the member's digests as the simple stats email to the person
+    Then the member receives one simple stats test per organization at their own address, marked [Test]
+    And the operator is sent nothing
+
+  @integration
+  Scenario: A stats test where no visible project had traces is skipped, not sent
+    Given a member of two organizations, one of which had no traces on any project they may view
+    When the operator sends themself the member's digests as the simple stats email
+    Then the one with traces is sent as the simple stats email
+    And the other is reported as skipped with no data for that version, never sent as the feed
+
+  @unit
+  Scenario: Every test version needs staff holding ops:manage
+    Given a signed-in person who is not staff, and staff holding ops:view but not ops:manage
+    When either asks a person's test as what they'd get, every row or the simple stats email
+    Then each call is refused and the digest is never reached
+    And staff holding ops:manage reach the digest with each version
+
+  @integration
   Scenario: Sending a person's digests to an address no account has is refused
     Given an address no account has
     When an operator sends themself that person's digests
@@ -860,7 +903,7 @@ Feature: Weekly digest emails
   @integration
   Scenario: Staff send themselves a person's digests from their settings
     Given Cloud admin staff holding ops:manage on their Profile page
-    When they enter a person's email, choose what they'd get or every row, and press "Send test to me"
+    When they enter a person's email, choose what they'd get, every row or the simple stats email, and press "Send test to me"
     Then the person and each of their organizations are listed with what was sent, or why nothing was
 
   @integration
@@ -868,6 +911,12 @@ Feature: Weekly digest emails
     Given Cloud admin staff holding ops:manage on their Profile page
     When they enter a person's email and choose "Send to them"
     Then the button reads "Send test to them" and the tests go to that person, not to the staff member
+
+  @integration
+  Scenario: Staff send a person's simple stats email from their settings
+    Given Cloud admin staff holding ops:manage on their Profile page
+    When they enter a person's email, choose "Simple stats email" and "Send to them", and press the button
+    Then the stats version is asked for, delivered to that person
 
   # The owner's agent endpoint (ADR-005)
 

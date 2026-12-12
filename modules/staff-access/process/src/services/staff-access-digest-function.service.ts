@@ -52,7 +52,7 @@ export class StaffAccessDigestFunctionService {
       templateId: test.outcome === "sent" ? test.templateId : null,
       reason: test.outcome === "skipped" ? test.reason : null,
     }));
-    // At most two tests, one per template: the whole list is one page.
+    // At most three tests, one per template: the whole list is one page.
     return {
       userId: answer.userId,
       tests: { items: tests, total: tests.length, truncated: false, nextCursor: null },

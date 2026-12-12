@@ -28,7 +28,7 @@ Feature: The digest test send ops function
   @integration
   Scenario: digest.send_test refuses an input with no member or with an address to mail
     Given a redeemed "org:support" session on ACME naming "digest.send_test"
-    When the agent calls it with no member, with an extra field naming an address, or with three templates
+    When the agent calls it with no member, with an extra field naming an address, or with four templates
     Then each call is refused with "staff_function_bad_input"
     And the digest module is asked nothing and no audit row is written
 
