@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/langwatch/langwatch/compare/clickhouse-serverless@v0.6.0...clickhouse-serverless@v0.6.1) (2026-12-12)
+
+
+### Miscellaneous
+
+* **clickhouse-serverless:** Synchronize clickhouse-serverless versions
+
 ## [0.6.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless@v0.5.1...clickhouse-serverless@v0.6.0) (2026-12-07)
 
 
