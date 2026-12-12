@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.5.0](https://github.com/langwatch/langwatch/compare/mcp-server@v3.4.0...mcp-server@v3.5.0) (2026-12-12)
+
+
+### Features
+
+* **evaluation:** record result columns on every online evaluation run ([#10491](https://github.com/langwatch/langwatch/issues/10491)) ([c245b18](https://github.com/langwatch/langwatch/commit/c245b18eec330109adafd9e61b437107f7a8d575))
+* **langy:** team Langy scope, membership, team key and read paths (phase 2) ([#10515](https://github.com/langwatch/langwatch/issues/10515)) ([4921c12](https://github.com/langwatch/langwatch/commit/4921c120ea55dce5ed42641e797db2c5f92416e8))
+* **suite:** run a suite's scenarios one at a time ([#10469](https://github.com/langwatch/langwatch/issues/10469)) ([d8b9ded](https://github.com/langwatch/langwatch/commit/d8b9dedfea7bb27054f900676452e2c36acfe86f))
+
 ## [3.4.0](https://github.com/langwatch/langwatch/compare/mcp-server@v3.3.0...mcp-server@v3.4.0) (2026-12-07)
 
 
