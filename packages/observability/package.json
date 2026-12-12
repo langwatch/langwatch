@@ -74,7 +74,7 @@
     "@langwatch/time": "workspace:*",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/exporter-metrics-otlp-http": "catalog:",
-    "@opentelemetry/host-metrics": "^0.39.0",
+    "@opentelemetry/host-metrics": "^0.40.0",
     "@opentelemetry/instrumentation": "catalog:",
     "@opentelemetry/instrumentation-aws-sdk": "^0.80.0",
     "@opentelemetry/instrumentation-ioredis": "^0.73.0",
