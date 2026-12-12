@@ -2130,6 +2130,18 @@ export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHar
       "langwatch.test": "true",
       "langwatch.test.type": "integration",
     })
+    // A throwaway server: data in memory and no flush to disk, which takes the image's init
+    // and the migration replay below from tens of seconds to a few on a loaded runner.
+    .withTmpFs({ "/var/lib/postgresql/data": "rw" })
+    .withCommand([
+      "postgres",
+      "-c",
+      "fsync=off",
+      "-c",
+      "synchronous_commit=off",
+      "-c",
+      "full_page_writes=off",
+    ])
     .withStartupTimeout(120_000)
     .start();
 

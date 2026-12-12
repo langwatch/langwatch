@@ -360,19 +360,27 @@ describe("given a server converged in postgres mode, then switched to pushed", (
   let engineBeforeSwitch: string | undefined;
 
   beforeAll(async () => {
-    // One at a time, so a failed start still leaves teardown the handle that did start.
-    harness = await startLangWatchQLClickHouse({
-      suite: "provision_pushed_switch",
-      facts: "migrated",
-      extraConfigFiles: [
-        {
-          name: "lwql-provision-pushed-switch-suite.xml",
-          target: "/etc/clickhouse-server/config.d/zz-lwql-provision-pushed-switch-suite.xml",
-          contents: "<clickhouse></clickhouse>\n",
-        },
-      ],
-    });
-    scope = await startScopeHarness();
+    const [clickHouseStart, scopeStart] = await Promise.allSettled([
+      startLangWatchQLClickHouse({
+        suite: "provision_pushed_switch",
+        facts: "migrated",
+        extraConfigFiles: [
+          {
+            name: "lwql-provision-pushed-switch-suite.xml",
+            target: "/etc/clickhouse-server/config.d/zz-lwql-provision-pushed-switch-suite.xml",
+            contents: "<clickhouse></clickhouse>\n",
+          },
+        ],
+      }),
+      startScopeHarness(),
+    ]);
+    // Each started harness is kept, so afterAll stops it even when the other failed to start.
+    if (clickHouseStart.status === "fulfilled") harness = clickHouseStart.value;
+    if (scopeStart.status === "fulfilled") scope = scopeStart.value;
+    const failedStart = [clickHouseStart, scopeStart].find(
+      (started): started is PromiseRejectedResult => started.status === "rejected",
+    );
+    if (failedStart) throw failedStart.reason;
     database = harness.factDatabase;
     await scope.applyAll(provisioning.postgresProjectKeysStatements({ schema: SCHEMA }));
     await dropReader({ harness, reader });

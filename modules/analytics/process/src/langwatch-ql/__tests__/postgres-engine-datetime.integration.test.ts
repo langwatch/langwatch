@@ -108,29 +108,42 @@ describe("given every Postgres-backed view mapped into ClickHouse over seeded ro
     /** @scenario "Every date on every Postgres-backed view equals the Postgres value" */
     it("reads each date as Postgres holds it, to the millisecond", async () => {
       let compared = 0;
-      for (const view of POSTGRES_VIEWS) {
-        for (const column of view.columns.filter((candidate) => isScalarDate(candidate.type))) {
-          const fromClickHouse = await selectRows<{ value: string }>(
-            tenantA,
-            `SELECT toString(${column.name}) AS value FROM ${database}.${view.name} ` +
-              `WHERE ${column.name} IS NOT NULL ORDER BY value`,
-          );
-          const fromPostgres = await postgresLines(
-            postgres.asReader(
-              `SELECT to_char("${column.name}", 'YYYY-MM-DD HH24:MI:SS.MS') AS value ` +
+      const dateColumns = POSTGRES_VIEWS.flatMap((view) =>
+        view.columns
+          .filter((candidate) => isScalarDate(candidate.type))
+          .map((column) => ({ view, column, key: `${view.name}.${column.name}` })),
+      );
+      // Every column's Postgres values in one psql call: one docker exec each is most of the
+      // test's time on a loaded runner.
+      const [postgresJson] = await postgresLines(
+        postgres.asReader(
+          `SELECT json_object_agg(k, v) FROM (${dateColumns
+            .map(
+              ({ view, column, key }) =>
+                `SELECT '${key}' AS k, (SELECT coalesce(json_agg(value ORDER BY value), '[]'::json) FROM (` +
+                `SELECT to_char("${column.name}", 'YYYY-MM-DD HH24:MI:SS.MS') AS value ` +
                 `FROM public."${view.postgres.approvedView}" ` +
-                `WHERE "TenantId" = '${tenantId}' AND "${column.name}" IS NOT NULL ORDER BY value`,
-            ),
-          );
+                `WHERE "TenantId" = '${tenantId}' AND "${column.name}" IS NOT NULL) s) AS v`,
+            )
+            .join(" UNION ALL ")}) q`,
+        ),
+      );
+      const postgresValues = JSON.parse(postgresJson ?? "{}") as Record<string, string[]>;
+      for (const { view, column, key } of dateColumns) {
+        const fromClickHouse = await selectRows<{ value: string }>(
+          tenantA,
+          `SELECT toString(${column.name}) AS value FROM ${database}.${view.name} ` +
+            `WHERE ${column.name} IS NOT NULL ORDER BY value`,
+        );
+        const fromPostgres = postgresValues[key];
 
-          const values = fromClickHouse.map((row) => row.value);
-          expect(values, `${view.name}.${column.name}`).toEqual(fromPostgres);
-          expect(
-            values.some((value) => SATURATED_DATE.test(value)),
-            `${view.name}`,
-          ).toBe(false);
-          compared += values.length;
-        }
+        const values = fromClickHouse.map((row) => row.value);
+        expect(values, `${view.name}.${column.name}`).toEqual(fromPostgres);
+        expect(
+          values.some((value) => SATURATED_DATE.test(value)),
+          `${view.name}`,
+        ).toBe(false);
+        compared += values.length;
       }
       expect(
         compared,
