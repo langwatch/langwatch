@@ -197,6 +197,13 @@ Feature: Copying an organization's setup into another organization
     And a setting the version does not have stays absent
 
   @integration
+  Scenario: A copied prompt carries its system prompt through every version
+    Given ACME has a prompt whose stored versions hold the same system text in "prompt" and the leading system message
+    When the agent copies ACME into Globex
+    Then the prompt is reported as copied
+    And Globex holds every version with the source's system prompt, messages, inputs, outputs and model
+
+  @integration
   Scenario: A dataset whose copy the owner reports interrupted is kept as made and incomplete
     Given the dataset owner reports a copy of ACME's dataset interrupted after it created the dataset in Globex
     When the agent copies ACME into Globex and then again
