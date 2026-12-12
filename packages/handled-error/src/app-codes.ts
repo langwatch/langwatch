@@ -672,6 +672,7 @@ export const APP_ERROR_CODES = [
   "model_default_scope_forbidden",
   "model_default_user_key_required",
   "model_execution_unavailable",
+  "model_input_unsupported",
   "model_not_configured",
   "model_provider_ambiguous",
   "model_provider_anchor_required",

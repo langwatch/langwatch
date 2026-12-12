@@ -34,6 +34,8 @@ import type {
   ModelProviderExecution,
   ModelProviderExecutionParameters,
   ModelProviderExecutionPrepareInput,
+  ModelProviderJudgeStructuredInput,
+  ModelProviderJudgeStructuredResult,
   ModelProviderStructuredGenerationInput,
   ModelProviderTextGenerationInput,
   ModelProviderListOrganizationInput,
@@ -293,6 +295,14 @@ export interface ModelProviderApi {
   ): Promise<ModelProviderEvaluatorModelEnv>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
+  /**
+   * One judge verdict (ADR-236): the object parsed by `schema`, the usage, the model and the cost
+   * priced by the project's rules then the catalogue. Media to a text-only model refuses as
+   * `model_input_unsupported`; a provider or schema failure as `ai_call_failed`.
+   */
+  judgeStructured<Schema extends z.ZodType>(
+    input: ModelProviderJudgeStructuredInput<Schema>,
+  ): Promise<ModelProviderJudgeStructuredResult<z.infer<Schema>>>;
   /**
    * Runs a feature's plain-text completion on its configured model. Throws
    * `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when the provider fails.
