@@ -1162,7 +1162,12 @@ export const prismaModelFieldCatalogue = {
     "autoPausedReason",
     "evaluatorLabel",
     "createdById",
-    "updatedById"
+    "updatedById",
+    "query",
+    "endRule",
+    "schedule",
+    "dailyCapUsd",
+    "matchPlan"
   ],
   "Cost": [
     "id",

@@ -43,6 +43,7 @@ import type {
   LangWatchQLAppFunctionCall,
   LangWatchQLJudgementCall,
 } from "./features/lwql/langwatch-ql-app-functions.ts";
+import type { LangWatchQLStatementDescription } from "./features/lwql/langwatch-ql-statement-description.ts";
 import type { QueryReference } from "./features/lwql/query-reference.ts";
 
 /** A persisted custom-chart-playground widget, parsed from its CustomGraph row. */
@@ -177,6 +178,14 @@ export interface AnalyticsApi {
   validateLangWatchQLForRun(
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
+  /**
+   * Judges a stored statement as the project's own jobs run it, then describes it: its view, its
+   * WHERE's top-level AND chain and its projection. Parse only, no ClickHouse; a refusal is a
+   * `valid: false` answer with the issues, never a throw (ADR-235).
+   */
+  describeLangWatchQLStatement(
+    input: Readonly<{ projectId: string; sql: string }>,
+  ): Promise<LangWatchQLStatementDescription>;
   /**
    * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: the flag on for every
    * project it reads, `projects` or else `projectId`; anything else is the run's (ADR-010). Judged
