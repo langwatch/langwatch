@@ -1,14 +1,28 @@
 import type { Authorization } from "@langwatch/authorization";
 import type {
   CodingAgentSession,
+  CodingAgentDailySessionCount,
   CodingAgentSessionBranchRecord,
   CodingAgentUsageCount,
 } from "@langwatch/coding-agent-contract";
 
-export type CodingAgentSessionListReadOutcome = "hit" | "empty" | "error";
+/**
+ * `no_sessions`: the id index found nothing in the window, so the dedup scan never ran;
+ * `empty` stays the dedup scan's own floor.
+ */
+export type CodingAgentSessionListReadOutcome = "hit" | "empty" | "no_sessions" | "error";
 
 /** The other sessions a tenant holds: a main-thread one, only helper threads, or none. */
 export type OtherSessionKind = "none" | "helpers_only" | "main";
+
+/** A read that consults the session id index for its `StartedAt` bound (ADR-071 amendment). */
+export type SessionIdIndexRead =
+  | "other_session_kind"
+  | "recent_list"
+  | "recent_list_fenced"
+  | "branch_list"
+  | "usage_count"
+  | "daily_count";
 
 /** Observes the bounded session-list storage read without coupling the feature to app metrics. */
 export interface CodingAgentReadMetrics {
@@ -17,6 +31,16 @@ export interface CodingAgentReadMetrics {
     outcome: CodingAgentSessionListReadOutcome;
     durationMs: number;
   }): void;
+  /** One read that found the session id index not ready on its ClickHouse target. */
+  countSessionIdIndexNotReady(input: { read: SessionIdIndexRead; target: string }): void;
+}
+
+/** The session id index is not ready, so a read that may not scan unbounded refused to run. */
+export class SessionIdIndexNotReadyError extends Error {
+  constructor({ read }: { read: SessionIdIndexRead }) {
+    super(`the coding-agent session id index is not ready for ${read}`);
+    this.name = "SessionIdIndexNotReadyError";
+  }
 }
 
 /** Private persistence port for the session aggregate read model. */
@@ -35,12 +59,17 @@ export abstract class CodingAgentSessionRepository {
     }[],
   ): Promise<void>;
 
+  /** The session as a page shows it: null once every trace it names was removed (ADR-217). */
   abstract findBySessionId(input: {
     tenantId: string;
     sessionId: string;
     window?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSession | null>;
 
+  /** Deletes the session's row and its id-index row; deleting none is not an error. */
+  abstract deleteSession(input: { tenantId: string; sessionId: string }): Promise<void>;
+
+  /** The session as stored, for the fold: a removal hides nothing here. */
   abstract findBySessionIdWithApplied(input: {
     tenantId: string;
     sessionId: string;
@@ -52,24 +81,31 @@ export abstract class CodingAgentSessionRepository {
 
   /**
    * What kind of other session the tenant holds besides those named: a main-thread one, only
-   * helper threads, or none. "none" means nothing in retention, not "no history ever".
+   * helper threads, or none. "none" means nothing in retention, not "no history ever". Throws
+   * `SessionIdIndexNotReadyError` rather than scan the tenant's history unbounded.
    */
   abstract findOtherSessionKind(input: {
     tenantId: string;
     excludeSessionIds: string[];
   }): Promise<OtherSessionKind>;
 
+  /**
+   * Sessions whose traces were all removed are left out, unless the caller adds up costs or
+   * counts, which a removal does not change (ADR-217).
+   */
   abstract findManyRecent(input: {
     tenantId: string;
     userId?: string;
     fromMs: number;
     toMs: number;
     limit: number;
+    shouldIncludeRemoved?: boolean;
   }): Promise<CodingAgentSession[]>;
 
   /**
-   * The same page through a proof's fence (ADR-177): every project the proof
-   * names, a shared one cut to its grant's window on `StartedAt`.
+   * The sessions active in `[fromMs, toMs]` through a proof's fence (ADR-177), most recently
+   * active first. A session counts when it started before the window ended and its last event
+   * falls after the window began, however long ago it started.
    */
   abstract findManyRecentFenced(input: {
     authorization: Authorization;
@@ -78,7 +114,7 @@ export abstract class CodingAgentSessionRepository {
     limit: number;
   }): Promise<CodingAgentSession[]>;
 
-  /** The minimal cross-project session row used by pull-request rollups. */
+  /** The minimal cross-project row of pull-request costs: a removed session stays, unnamed. */
   abstract findByRepositoryBranch(input: {
     tenantIds: string[];
     repositoryHost: string;
@@ -104,4 +140,11 @@ export abstract class CodingAgentSessionRepository {
     projectIds: readonly string[];
     since?: number;
   }): Promise<CodingAgentUsageCount>;
+
+  /** Sessions started in `[since, until)` per project, UTC day and agent; a refold counts once. */
+  abstract findDailySessionCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<CodingAgentDailySessionCount[]>;
 }

@@ -121,11 +121,16 @@ export interface EvaluatorApi {
 
   /** Creates an evaluator, refusing a code evaluator that carries no program. */
   create(input: EvaluatorCreateInput): Promise<Evaluator>;
-  /** Creates an evaluator against the project's resolved default and embeddings models. */
+  /**
+   * Creates any kind of evaluator for the public API; a built-in one runs on the
+   * project's resolved default and embeddings models.
+   */
   createWithResolvedDefaults(input: {
     projectId: string;
     name: string;
+    type?: "evaluator" | "code" | "workflow";
     config: EvaluatorConfig;
+    workflowId?: string;
     id?: string;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator>;
@@ -146,8 +151,11 @@ export interface EvaluatorApi {
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel>;
   removeLabel(input: RemoveEvaluatorLabelInput): Promise<void>;
-  /** The evaluator at a label, or the latest when the label points nowhere (a monitor's pin). */
-  atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator>;
+  /**
+   * The evaluator at a label, or the latest when no label is given or it points nowhere (a
+   * monitor's pin). `version` names the version it reads; null when the evaluator has none.
+   */
+  atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator>;
   /** Replicates the evaluator, and the workflow backing it, into another project. */
   copy(input: {
     evaluatorId: string;

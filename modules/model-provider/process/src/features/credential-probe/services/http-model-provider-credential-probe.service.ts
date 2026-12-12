@@ -2,21 +2,25 @@ import {
   MASKED_KEY_PLACEHOLDER,
   findModelProviderDefinition,
   ModelProviderInvalidError,
+  ProviderEndpointRefusedError,
   ProviderKeyMissingError,
   type ModelProviderCredentialVerdict,
   type ModelProviderApi,
   type ModelProviderUncheckedReason,
+  type PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 
 import {
   type DeployedBaseUrls,
   NOT_PROBEABLE,
+  PROBE_NEEDS_MODEL,
   PROVIDER_AUTH_OVERRIDES,
   VALIDATION_ONLY_BASE_URLS,
   providerApiRoots,
   providerDefaultBaseUrls,
 } from "../../../rules/model-provider-probe-targets.rules.ts";
 import { refused, unchecked } from "../../../rules/model-provider-probe-upstream.rules.ts";
+import { isUnpinnableBoundEndpoint } from "../../../rules/private-endpoint-providers.rules.ts";
 import { buildProbeCandidates, runProbeChain } from "./model-provider-probe-chain.service.ts";
 import type { ModelProviderEgress } from "./ssrf-model-provider-egress.service.ts";
 
@@ -29,6 +33,10 @@ export abstract class ModelProviderCredentialProbe {
   abstract probe(input: {
     provider: string;
     customKeys: Record<string, string>;
+    /** The model about to run on it; Azure probes this deployment and skips without one. */
+    model?: string;
+    /** The calling organization's bound hostnames (ADR-203); a bound host is never resolved. */
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict>;
   /**
    * The stored (or this deployment's own environment) credential, probed
@@ -40,11 +48,13 @@ export abstract class ModelProviderCredentialProbe {
     provider: string;
     customBaseUrl: string | undefined;
     modelProviders: Pick<ModelProviderApi, "findProviderForProject">;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict>;
   /** Refuses a credential write whose endpoint the egress fence would refuse to reach. */
   abstract assertEndpointAllowed(input: {
     provider: string;
     customKeys: Record<string, unknown>;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<void>;
 }
 
@@ -88,6 +98,29 @@ function agentPlatformPair({
     project: customKeys.GEMINI_PROJECT?.trim() ?? "",
     location: customKeys.GEMINI_LOCATION?.trim() ?? "",
   };
+}
+
+/**
+ * Whether this provider can be asked at all: some never, Azure only about a named
+ * deployment reached directly (an API gateway in front speaks its own auth).
+ */
+function isProbeable({
+  provider,
+  customKeys,
+  model,
+}: {
+  provider: string;
+  customKeys: Record<string, string>;
+  model: string | undefined;
+}): boolean {
+  if (NOT_PROBEABLE.has(provider)) return false;
+  if (PROBE_NEEDS_MODEL.has(provider) && !model?.trim()) return false;
+  return !(provider === "azure" && customKeys.AZURE_API_GATEWAY_BASE_URL?.trim());
+}
+
+/** Whether a check that names no model, such as a stored-credential one, can ask this provider. */
+function isProbeableWithoutModel(provider: string): boolean {
+  return !NOT_PROBEABLE.has(provider) && !PROBE_NEEDS_MODEL.has(provider);
 }
 
 /**
@@ -169,6 +202,7 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
     environment,
     egress,
     deployedBaseUrls,
+    privateEndpoints,
   }: {
     projectId: string;
     provider: string;
@@ -182,13 +216,15 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
     environment: Readonly<Record<string, string | undefined>>;
     egress: ModelProviderEgress;
     deployedBaseUrls?: DeployedBaseUrls;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict> {
     const providerDef = findModelProviderDefinition(provider);
     if (!providerDef) {
       return unchecked("unknown_provider");
     }
 
-    if (NOT_PROBEABLE.has(provider)) {
+    // A stored-credential check names no model, so a provider that probes one is skipped.
+    if (!isProbeableWithoutModel(provider)) {
       return unchecked("provider_not_probeable");
     }
 
@@ -244,6 +280,7 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
       customKeys,
       egress,
       deployedBaseUrls,
+      privateEndpoints,
     });
   }
 
@@ -255,13 +292,18 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
   static async validateProviderApiKey({
     provider,
     customKeys,
+    model,
     egress,
     deployedBaseUrls = {},
+    privateEndpoints,
   }: {
     provider: string;
     customKeys: Record<string, string>;
+    /** The model about to run on the credential, for providers that probe one deployment. */
+    model?: string;
     egress: ModelProviderEgress;
     deployedBaseUrls?: DeployedBaseUrls;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict> {
     // Get provider definition from registry
     const providerDef = findModelProviderDefinition(provider);
@@ -269,9 +311,17 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
       return unchecked("unknown_provider");
     }
 
-    if (NOT_PROBEABLE.has(provider)) {
+    // Before the probeability check: Test Connection names no model, and must still refuse.
+    const endpointKey = providerDef.endpointKey;
+    const endpoint = endpointKey ? (customKeys[endpointKey]?.trim() ?? "") : "";
+    if (isUnpinnableBoundEndpoint({ provider, endpoint, privateEndpoints })) {
+      return refused(new ProviderEndpointRefusedError({ provider }).serialize());
+    }
+
+    if (!isProbeable({ provider, customKeys, model })) {
       return unchecked("provider_not_probeable");
     }
+    const probedModel = model?.trim() || undefined;
 
     // Extract API key and base URL using registry field names
     const apiKeyField = providerDef.apiKey;
@@ -307,14 +357,18 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
         defaultBaseUrl,
         apiRoot: deployedBaseUrl ? undefined : providerApiRoots[provider],
         agentPlatform,
+        model: probedModel,
+        azureApiVersion: customKeys.AZURE_OPENAI_API_VERSION,
       }),
       context: {
         provider,
         apiKey,
         hasConfigurableEndpoint: !!endpointField,
         ...googleDoorFor({ provider, agentPlatform }),
+        ...(probedModel ? { model: probedModel } : {}),
       },
       egress,
+      privateEndpoints,
     });
   }
 
@@ -347,27 +401,39 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
   probe(input: {
     provider: string;
     customKeys: Record<string, string>;
+    model?: string;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict> {
     return HttpModelProviderCredentialProbeService.validateProviderApiKey({
       provider: input.provider,
       customKeys: input.customKeys,
+      model: input.model,
       egress: this.egress,
       deployedBaseUrls: this.deployedBaseUrls,
+      privateEndpoints: input.privateEndpoints,
     });
   }
 
   async assertEndpointAllowed(input: {
     provider: string;
     customKeys: Record<string, unknown>;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<void> {
     const endpointField = findModelProviderDefinition(input.provider)?.endpointKey;
     const endpoint = endpointField ? input.customKeys[endpointField] : undefined;
     if (typeof endpoint !== "string" || endpoint.trim() === "") return;
+    const { provider, privateEndpoints } = input;
+    if (isUnpinnableBoundEndpoint({ provider, endpoint: endpoint.trim(), privateEndpoints })) {
+      throw new ModelProviderInvalidError("The endpoint is not allowed", "endpoint_not_allowed");
+    }
 
-    await this.egress.assertDestination(endpoint.trim()).catch((error: unknown) => {
+    const destination = { privateEndpoints: input.privateEndpoints };
+    await this.egress.assertDestination(endpoint.trim(), destination).catch((error: unknown) => {
+      const reason = this.egress.endpointRefusal(error);
+      if (reason === "not_refused") throw error;
       throw new ModelProviderInvalidError(
         error instanceof Error ? error.message : "The endpoint is not allowed",
-        "endpoint_not_allowed",
+        reason === "invalid_url" ? "endpoint_invalid_url" : "endpoint_not_allowed",
       );
     });
   }
@@ -377,6 +443,7 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
     provider: string;
     customBaseUrl: string | undefined;
     modelProviders: Pick<ModelProviderApi, "findProviderForProject">;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict> {
     return HttpModelProviderCredentialProbeService.validateKeyWithCustomUrl({
       ...input,

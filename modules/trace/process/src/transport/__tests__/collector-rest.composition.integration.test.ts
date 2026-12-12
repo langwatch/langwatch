@@ -20,6 +20,7 @@ import type { RecordSpanCommandData } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { fakeTraceProcessingCommands } from "../../__tests__/support/trace-processing-commands.fake.ts";
+import { braidTwins } from "../../app/__tests__/support/trace-app.harness.ts";
 import { TraceModule } from "../../app/trace.app.ts";
 import { S3TraceLegacySpoolChannel } from "../../channels/s3/s3.trace-legacy-spool.channel.ts";
 import { TraceCanonicalisationService } from "../../features/derivation/services/trace-canonicalisation.service.ts";
@@ -130,6 +131,7 @@ function deployment(access: CollectorAccess = {}) {
   const canonicalisation = TraceCanonicalisationService.create();
   const app = TraceModule.fromDependencies(
     TraceModule.composeDependencies({
+      ...braidTwins(),
       repositories: MemoryTraceRepositories.create(),
       storedObjects: createApiFixture<StoredObjectApi>(),
       canonicalisation,
@@ -268,6 +270,34 @@ describe("given the trace module as a process composes it", () => {
 
       expect(markedUsed).toEqual([API_KEY_ID]);
     });
+  });
+
+  describe("when the trace names its origin", () => {
+    /** @scenario "A trace posted with an origin carries it to the trace pipeline" */
+    it("stamps the origin on the span's resource as langwatch.origin", async () => {
+      const { post, recordedSpans } = deployment();
+
+      const response = await post("/api/collector", sdkBody({ origin: "application" }));
+
+      expect(response.status).toBe(200);
+      expect(recordedSpans[0]?.resource?.attributes).toContainEqual({
+        key: "langwatch.origin",
+        value: { stringValue: "application" },
+      });
+    });
+
+    /** @scenario "A trace posted with a malformed origin is refused" */
+    it.each([[""], ["Application Traffic"], [42]])(
+      "refuses origin %j with 400 and records nothing",
+      async (origin) => {
+        const { post, recordedSpans } = deployment();
+
+        const response = await post("/api/collector", sdkBody({ origin }));
+
+        expect(response.status).toBe(400);
+        expect(recordedSpans).toHaveLength(0);
+      },
+    );
   });
 
   describe("when the request carries no credential at all", () => {

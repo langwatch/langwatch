@@ -1,0 +1,194 @@
+/**
+ * Staff settle an unsure or refused sign-up (ADR-223 decision 3): only Accept frees it. An account
+ * switched off while open is recorded so and keeps waiting. Each fact has ids only and goes first,
+ * so a failure leaves the review open. Spec: specs/auth/sign-up-screening.feature
+ */
+import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
+import type { EventingCommandSender } from "@langwatch/eventing";
+import type { SignUpReview, SignUpScreeningDecision } from "@langwatch/organization-contract";
+import type { Instant } from "@langwatch/time";
+
+import type {
+  AcceptSignUpScreeningCommandData,
+  RecordSignUpScreeningSwitchedOffCommandData,
+} from "../eventing/sign-up-screening.events.ts";
+import type {
+  SignUpAttemptRepository,
+  SignUpAttemptReview,
+} from "../repositories/sign-up-attempt.repository.ts";
+import type {
+  SignUpReviewRepository,
+  SignUpReviewRow,
+} from "../repositories/sign-up-review.repository.ts";
+
+type SignUpReviewSenders = Readonly<{
+  acceptSignUpScreening: Pick<EventingCommandSender<AcceptSignUpScreeningCommandData>, "send">;
+  recordSignUpScreeningSwitchedOff: Pick<
+    EventingCommandSender<RecordSignUpScreeningSwitchedOffCommandData>,
+    "send"
+  >;
+}>;
+
+type SignUpReviewDependencies = Readonly<{
+  attempts: SignUpAttemptRepository;
+  /** The account's review hold (ids only), which outlives the attempt sweep. */
+  holds: SignUpReviewRepository;
+  now: () => Instant;
+}>;
+
+type OpenScreening = Readonly<{ screeningId: string; decision: SignUpScreeningDecision }>;
+
+export class SignUpReviewService {
+  static create(dependencies: SignUpReviewDependencies): SignUpReviewService {
+    return new SignUpReviewService(dependencies);
+  }
+
+  #senders: SignUpReviewSenders | undefined;
+
+  private constructor(private readonly dependencies: SignUpReviewDependencies) {}
+
+  /** The senders arrive once the pipeline registers, after construction. */
+  connect(senders: SignUpReviewSenders): void {
+    this.#senders = senders;
+  }
+
+  /** Under review while the hold waits on staff (`waitsOnStaff`), or while the attempt does. */
+  async reviews({ userIds }: { userIds: readonly string[] }): Promise<SignUpReview[]> {
+    const [states, holds] = await Promise.all([
+      this.dependencies.attempts.findLatestForUsers({ userIds }),
+      this.dependencies.holds.findForUsers({ userIds }),
+    ]);
+    const holdOf = new Map(holds.map((hold) => [hold.userId, hold]));
+    const screened = states.flatMap(({ row, review }): SignUpReview[] => {
+      if (!row.userId) return [];
+      const hold = holdOf.get(row.userId);
+      // A waiting hold names the screening that holds the account, whatever was screened after it,
+      // and keeps Accept on offer even if an earlier Accept settled the attempt.
+      const waitingHold = hold && waitsOnStaff(hold) ? hold : undefined;
+      return [
+        {
+          userId: row.userId,
+          screeningId: waitingHold?.screeningId ?? row.screeningId,
+          decision: waitingHold?.decision ?? row.decision,
+          underReview: waitingHold !== undefined || (row.underReview && review === null),
+          review: waitingHold ? null : review,
+        },
+      ];
+    });
+    const listed = new Set(screened.map((entry) => entry.userId));
+    // A hold outlives the 90-day attempt sweep; it stays on the list until it is accepted.
+    const swept = holds
+      .filter((hold) => waitsOnStaff(hold) && !listed.has(hold.userId))
+      .map((hold) => ({
+        userId: hold.userId,
+        screeningId: hold.screeningId,
+        decision: hold.decision,
+        underReview: true,
+        review: null,
+      }));
+    return [...screened, ...swept];
+  }
+
+  async accept({
+    userId,
+    operatorId,
+  }: {
+    userId: string;
+    operatorId: string;
+  }): Promise<{ accepted: number }> {
+    const senders = this.#connected();
+    const { screenings, hold } = await this.#openScreenings({ userId, settling: "accepted" });
+    if (screenings.length === 0 && !(hold && waitsOnStaff(hold))) return { accepted: 0 };
+    const now = this.dependencies.now();
+    for (const { screeningId } of screenings) {
+      await senders.acceptSignUpScreening.send({
+        tenantId: PLATFORM_TENANT_ID,
+        screeningId,
+        userId,
+        operatorId,
+        occurredAt: now.epochMilliseconds,
+      });
+    }
+    // The door writes the review after linking: an Accept in that gap stores it accepted first,
+    // before the attempts settle, so a failure here leaves them open for the next Accept.
+    const [first] = screenings;
+    if (first && !hold) {
+      await this.dependencies.holds.recordIfAbsent({ row: acceptedRow({ userId, first, now }) });
+    }
+    for (const { screeningId } of screenings) {
+      await this.dependencies.attempts.settleReview({ screeningId, review: "accepted" });
+    }
+    await this.dependencies.holds.settle({ userId, at: now });
+    return { accepted: screenings.length };
+  }
+
+  /** The account was deactivated: each open review records it and keeps waiting for Accept. */
+  async switchedOff({ userId, occurredAt }: { userId: string; occurredAt: number }): Promise<void> {
+    const senders = this.#connected();
+    const { screenings } = await this.#openScreenings({ userId, settling: "switched_off" });
+    for (const { screeningId } of screenings) {
+      await senders.recordSignUpScreeningSwitchedOff.send({
+        tenantId: PLATFORM_TENANT_ID,
+        screeningId,
+        userId,
+        occurredAt,
+      });
+      await this.dependencies.attempts.settleReview({ screeningId, review: "switched_off" });
+    }
+  }
+
+  /**
+   * Each open review's screening, oldest first, and a waiting hold's whose attempt was swept or
+   * settled otherwise: a switched-off account still waits for Accept.
+   */
+  async #openScreenings({
+    userId,
+    settling,
+  }: {
+    userId: string;
+    settling: SignUpAttemptReview;
+  }): Promise<{ screenings: OpenScreening[]; hold: SignUpReviewRow | null }> {
+    const [open, hold] = await Promise.all([
+      this.dependencies.attempts.findOpenReviewsForUser({ userId }),
+      this.dependencies.holds.find({ userId }),
+    ]);
+    const screenings = open.map(({ screeningId, decision }) => ({ screeningId, decision }));
+    if (
+      !hold ||
+      !waitsOnStaff(hold) ||
+      screenings.some((e) => e.screeningId === hold.screeningId)
+    ) {
+      return { screenings, hold };
+    }
+    const attempt = await this.dependencies.attempts.findState({ screeningId: hold.screeningId });
+    if (attempt?.review === settling) return { screenings, hold };
+    const held = { screeningId: hold.screeningId, decision: hold.decision };
+    return { screenings: [...screenings, held], hold };
+  }
+
+  #connected(): SignUpReviewSenders {
+    if (!this.#senders) throw new Error("signup_screening is not registered in this process");
+    return this.#senders;
+  }
+}
+
+/**
+ * A hold only staff's Accept settles: one that waits, or an unsure or refuse verdict written in
+ * watch or exempt at the time, which the runner gate still reads once its attempts are gone.
+ */
+function waitsOnStaff(hold: SignUpReviewRow): boolean {
+  return hold.settledAt === null && (hold.underReview || hold.decision !== "allow");
+}
+
+/** An account accepted before the door wrote its review: the oldest open screening names it. */
+function acceptedRow({
+  userId,
+  first,
+  now,
+}: {
+  userId: string;
+  first: OpenScreening;
+  now: Instant;
+}): SignUpReviewRow {
+  return { userId, ...first, underReview: false, settledAt: now, createdAt: now };
+}

@@ -1,11 +1,16 @@
 /**
  * @vitest-environment node
- * Dashboards boards, stars and widget deletes on memory and Postgres; no delete reaches Reports.
+ * Dashboards boards, stars, widget default size and deletes on memory and Postgres; no delete
+ * reaches Reports.
  * @see specs/dashboards-v2.feature
  */
 import { randomUUID } from "node:crypto";
 
-import { DashboardNotFoundError, type DashboardStar } from "@langwatch/dashboard-contract";
+import {
+  type DashboardDataFrom,
+  DashboardNotFoundError,
+  type DashboardStar,
+} from "@langwatch/dashboard-contract";
 import { describe, expect, it } from "vitest";
 
 import type { BoardReach } from "../board.repository.ts";
@@ -22,6 +27,49 @@ import {
 const LAYOUT = { gridColumn: 0, gridRow: 0, colSpan: 1, rowSpan: 1 };
 
 const boardStar = (dashboardId: string): DashboardStar => ({ kind: "board", dashboardId });
+
+/** Each Data from kind stored and read back alike, on any backend. */
+function dataFromCases(backend: DashboardBackend): void {
+  describe("when a board's Data from is set", () => {
+    /** @scenario "The memory and Postgres dashboard repositories answer alike" */
+    it("stores each kind and every read answers it unchanged", async () => {
+      const boards = backend.boards();
+      const projectId = backend.projectId();
+      const kinds: DashboardDataFrom[] = [
+        { kind: "all" },
+        { kind: "project", projectId: backend.otherProjectId() },
+        { kind: "coding-agents", userId: "author" },
+        { kind: "gateway" },
+        { kind: "governance" },
+      ];
+      const set: [string, DashboardDataFrom | null | undefined][] = [];
+      for (const dataFrom of kinds) {
+        const made = await boards.createBoard({
+          id: id("dash"),
+          projectId,
+          name: `Reads ${dataFrom.kind}`,
+          createdById: "author",
+        });
+        const updated = await boards.updateBoard({
+          projectId,
+          dashboardId: made.id,
+          data: { dataFrom },
+        });
+        set.push([updated.id, updated.dataFrom]);
+      }
+      const ids = set.map(([dashboardId]) => dashboardId);
+      const dataFromOf = (rows: readonly { id: string; dataFrom?: unknown }[]) =>
+        ids.map((dashboardId) => rows.find((row) => row.id === dashboardId)?.dataFrom);
+
+      expect({
+        updated: set.map(([, dataFrom]) => dataFrom),
+        byIds: dataFromOf(await boards.findBoardsByIds({ projectId, dashboardIds: ids })),
+        listed: dataFromOf(await boards.findBoards({ projectId })),
+        inProjects: dataFromOf(await boards.findBoardsInProjects({ projectIds: [projectId] })),
+      }).toEqual({ updated: kinds, byIds: kinds, listed: kinds, inProjects: kinds });
+    });
+  });
+}
 
 function contractCases(backend: DashboardBackend): void {
   const board = async (name = "Board", projectId = backend.projectId()) =>
@@ -52,6 +100,63 @@ function contractCases(backend: DashboardBackend): void {
     });
   });
 
+  describe("when boards are read across projects", () => {
+    /** @scenario "The memory and Postgres dashboard repositories answer alike" */
+    it("answers every board the named projects own and none of another project", async () => {
+      const boards = backend.boards();
+      const own = await board("Own");
+      const theirs = await board("Theirs", backend.otherProjectId());
+
+      const both = await boards.findBoardsInProjects({
+        projectIds: [backend.projectId(), backend.otherProjectId()],
+      });
+      const onlyOwn = await boards.findBoardsInProjects({ projectIds: [backend.projectId()] });
+
+      expect(both.map((found) => found.id)).toEqual(expect.arrayContaining([own.id, theirs.id]));
+      expect(onlyOwn.map((found) => found.id)).toContain(own.id);
+      expect(onlyOwn.map((found) => found.id)).not.toContain(theirs.id);
+      await expect(boards.findBoardsInProjects({ projectIds: [] })).resolves.toEqual([]);
+    });
+  });
+
+  describe("when a board is marked as a member's My dashboard", () => {
+    /** @scenario "My dashboard can be renamed and stays the member's My dashboard" */
+    it("stores the mark, keeps it through a rename and reads it back on every read", async () => {
+      const boards = backend.boards();
+      const plain = await board("Plain");
+      const projectId = backend.projectId();
+      const mine = await boards.createBoard({
+        id: id("dash"),
+        projectId,
+        name: "My dashboard",
+        createdById: "author",
+        myDashboardOfUserId: "author",
+      });
+      const marked = await boards.updateBoard({
+        projectId,
+        dashboardId: plain.id,
+        data: { myDashboardOfUserId: "other" },
+      });
+      await boards.updateBoard({ projectId, dashboardId: mine.id, data: { name: "Team pulse" } });
+
+      const listed = await boards.findBoards({ projectId });
+      expect({
+        made: mine.myDashboardOfUserId,
+        marked: marked.myDashboardOfUserId,
+        listed: listed.map(({ name, myDashboardOfUserId }) => [name, myDashboardOfUserId]),
+      }).toEqual({
+        made: "author",
+        marked: "other",
+        listed: expect.arrayContaining([
+          ["Plain", "other"],
+          ["Team pulse", "author"],
+        ]),
+      });
+    });
+  });
+
+  dataFromCases(backend);
+
   describe("when a widget is placed on a board the project does not own", () => {
     /** @scenario "The memory and Postgres dashboard repositories answer alike" */
     it("refuses it as a missing board", async () => {
@@ -71,6 +176,23 @@ function contractCases(backend: DashboardBackend): void {
 
       await expect(assign("dash_absent")).rejects.toThrow(DashboardNotFoundError);
       await expect(assign(foreign.id)).rejects.toThrow(DashboardNotFoundError);
+    });
+  });
+
+  describe("when a widget is created without a size", () => {
+    /** @scenario "A dashboard widget created without a size lands four columns by five board rows" */
+    it("stores it four columns by five board rows", async () => {
+      const created = await widget((await board()).id);
+
+      const stored = await backend
+        .widgets()
+        .getById({ id: created.id, projectId: backend.projectId() });
+
+      // Literal on purpose: a constant-derived expectation would follow a regression.
+      expect({ colSpan: stored.colSpan, rowSpan: stored.rowSpan }).toEqual({
+        colSpan: 4,
+        rowSpan: 5,
+      });
     });
   });
 
@@ -118,6 +240,56 @@ function contractCases(backend: DashboardBackend): void {
           dashboardIds: [created.id, "dash_absent"],
         }),
       ).resolves.toMatchObject([{ id: created.id, name: "Renamed" }]);
+    });
+
+    /** @scenario "A board made before home products is homed in LLM Ops" */
+    it("homes a board in LLM Ops unless one is named, and rehomes it on update", async () => {
+      const boards = backend.boards();
+      const plain = await board("Plain");
+      const gateway = await boards.createBoard({
+        id: id("dash"),
+        projectId: backend.projectId(),
+        name: "Spend",
+        createdById: "author",
+        scope: "ORGANIZATION",
+        homeProduct: "gateway",
+      });
+
+      const moved = await boards.updateBoard({
+        projectId: backend.projectId(),
+        dashboardId: plain.id,
+        data: { homeProduct: "governance" },
+      });
+      const listed = await boards.findBoards({ projectId: backend.projectId() });
+
+      expect([plain.homeProduct, gateway.homeProduct, moved.homeProduct]).toEqual([
+        "llm-ops",
+        "gateway",
+        "governance",
+      ]);
+      expect(new Map(listed.map((row) => [row.id, row.homeProduct]))).toEqual(
+        new Map([
+          [plain.id, "governance"],
+          [gateway.id, "gateway"],
+        ]),
+      );
+    });
+
+    /** @scenario "A board made before home products is homed in LLM Ops" */
+    it("lists a starred board without its home, as star lists always have", async () => {
+      const boards = backend.boards();
+      const starredBoard = await board("Starred");
+      await boards.addStar({
+        projectId: backend.projectId(),
+        userId: "u",
+        star: boardStar(starredBoard.id),
+      });
+
+      const rows = await boards.findStarred({ projectId: backend.projectId(), userId: "u" });
+      const dashboards = rows.flatMap((row) => (row.kind === "board" ? [row.dashboard] : []));
+
+      expect(dashboards.map(({ id: starredId }) => starredId)).toEqual([starredBoard.id]);
+      expect(dashboards.some((dashboard) => "homeProduct" in dashboard)).toBe(false);
     });
 
     it("counts the widgets placed on each board, and no unplaced one", async () => {
@@ -464,6 +636,150 @@ function contractCases(backend: DashboardBackend): void {
 
       await expect(starred("u")).resolves.toEqual([a.id]);
     });
+
+    it("reads the member's starred boards in the projects named, once each, and no template", async () => {
+      const own = await board("Own");
+      const other = await board("Other", backend.otherProjectId());
+      await star("u", own.id);
+      await star("u", own.id);
+      await backend.boards().addStar({
+        projectId: backend.otherProjectId(),
+        userId: "u",
+        star: boardStar(other.id),
+      });
+      await starTemplate("u", "llm-costs");
+      await star("v", own.id);
+      const read = (projectIds: readonly string[]) =>
+        backend.boards().findStarredBoardIdsInProjects({ userId: "u", projectIds });
+
+      await expect(read([backend.projectId(), backend.otherProjectId()])).resolves.toEqual(
+        expect.arrayContaining([own.id, other.id]),
+      );
+      await expect(read([backend.projectId(), backend.otherProjectId()])).resolves.toHaveLength(2);
+      await expect(read([backend.otherProjectId()])).resolves.toEqual([other.id]);
+      await expect(read([])).resolves.toEqual([]);
+    });
+
+    /** @scenario "Starred boards list oldest star first, and I can drag them" */
+    it("reads the member's stars oldest first, across the projects named", async () => {
+      const first = await board("First", backend.otherProjectId());
+      const second = await board("Second");
+      const third = await board("Third", backend.otherProjectId());
+      await backend.boards().addStar({
+        projectId: backend.otherProjectId(),
+        userId: "u",
+        star: boardStar(first.id),
+      });
+      await star("u", second.id);
+      await backend.boards().addStar({
+        projectId: backend.otherProjectId(),
+        userId: "u",
+        star: boardStar(third.id),
+      });
+
+      await expect(
+        backend.boards().findStarredBoardIdsInProjects({
+          userId: "u",
+          projectIds: [backend.projectId(), backend.otherProjectId()],
+        }),
+      ).resolves.toEqual([first.id, second.id, third.id]);
+    });
+  });
+
+  describe("when a member orders a product sidebar", () => {
+    /** @scenario "The sidebar order is stored per member, organization and product" */
+    it("keeps one order per member, organization and product, replaced on each save", async () => {
+      const boards = backend.boards();
+      const key = {
+        userId: id("user"),
+        organizationId: id("org"),
+        homeProduct: "llm-ops" as const,
+      };
+
+      await expect(boards.findSidebarOrder(key)).resolves.toEqual([]);
+      await boards.setSidebarOrder({ ...key, dashboardIds: ["b", "a"] });
+      await boards.setSidebarOrder({ ...key, dashboardIds: ["c", "b", "a"] });
+
+      await expect(boards.findSidebarOrder(key)).resolves.toEqual(["c", "b", "a"]);
+      await expect(boards.findSidebarOrder({ ...key, homeProduct: "gateway" })).resolves.toEqual(
+        [],
+      );
+      await expect(boards.findSidebarOrder({ ...key, userId: id("user") })).resolves.toEqual([]);
+      await expect(boards.findSidebarOrder({ ...key, organizationId: id("org") })).resolves.toEqual(
+        [],
+      );
+    });
+  });
+
+  describe("when a member places boards on product sidebars", () => {
+    /** @scenario "My additions and removals are stored per member, organization and area" */
+    it("keeps the last placement per member, organization, sidebar and board", async () => {
+      const boards = backend.boards();
+      const key = { userId: id("user"), organizationId: id("org") };
+      const shop = { area: "llm-ops" as const, projectId: id("project") };
+      const ops = { area: "llm-ops" as const, projectId: id("project") };
+      const codingAgents = { area: "me" as const };
+
+      await expect(boards.findSidebarPlacements(key)).resolves.toEqual([]);
+      await boards.placeOnSidebar({
+        ...key,
+        sidebar: codingAgents,
+        dashboardIds: ["a", "b"],
+        placement: "added",
+      });
+      await boards.placeOnSidebar({
+        ...key,
+        sidebar: codingAgents,
+        dashboardIds: ["b", "c"],
+        placement: "removed",
+      });
+      await boards.placeOnSidebar({
+        ...key,
+        sidebar: shop,
+        dashboardIds: ["a"],
+        placement: "removed",
+      });
+      await boards.placeOnSidebar({
+        ...key,
+        sidebar: ops,
+        dashboardIds: ["a"],
+        placement: "added",
+      });
+
+      const rows = await boards.findSidebarPlacements(key);
+      expect(rows.toSorted((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)))).toEqual(
+        [
+          { sidebar: codingAgents, dashboardId: "a", placement: "added" },
+          { sidebar: codingAgents, dashboardId: "b", placement: "removed" },
+          { sidebar: codingAgents, dashboardId: "c", placement: "removed" },
+          { sidebar: shop, dashboardId: "a", placement: "removed" },
+          { sidebar: ops, dashboardId: "a", placement: "added" },
+        ].toSorted((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
+      );
+      for (const other of [
+        { ...key, userId: id("user") },
+        { ...key, organizationId: id("org") },
+      ]) {
+        await expect(boards.findSidebarPlacements(other)).resolves.toEqual([]);
+      }
+    });
+
+    /** @scenario "Starred boards list oldest star first, and I can drag them" */
+    it("reads the oldest placement first, a repeat keeping its place", async () => {
+      const boards = backend.boards();
+      const key = { userId: id("user"), organizationId: id("org") };
+      const gateway = { area: "gateway" as const };
+      const add = (dashboardIds: string[]) =>
+        boards.placeOnSidebar({ ...key, sidebar: gateway, dashboardIds, placement: "added" });
+
+      await add(["first"]);
+      await add(["second"]);
+      await add(["first"]);
+      await add(["third"]);
+
+      const rows = await boards.findSidebarPlacements(key);
+      expect(rows.map((row) => row.dashboardId)).toEqual(["first", "second", "third"]);
+    });
   });
 
   describe("when a board is deleted from the Dashboards area", () => {
@@ -628,6 +944,30 @@ describe("given the memory board repository", () => {
 describe.skipIf(!databaseUrl)("given the Postgres board repository", () => {
   const backend = postgresBackend(`board-contract-${randomUUID()}`);
   contractCases(backend);
+
+  // Postgres only: the memory store holds parsed boards, so it cannot hold an unknown kind.
+  /** @scenario "A board stored before Data from could be picked reads as before" */
+  it("reads a Data from of a kind this release does not know as never picked", async () => {
+    const projectId = backend.projectId();
+    const boards = backend.boards();
+    const made = await boards.createBoard({ id: id("dash"), projectId, name: "From later" });
+    await database().dashboardsV2.updateMany({
+      where: { id: made.id, projectId },
+      data: { dataFrom: { kind: "warehouse", warehouseId: "wh-1" } },
+    });
+    // Throws on a missing row, so an absent board never passes for an unset Data from.
+    const dataFromOf = (rows: readonly { id: string; dataFrom?: unknown }[]) => {
+      const row = rows.find(({ id: rowId }) => rowId === made.id);
+      if (!row) throw new Error(`board ${made.id} was not read`);
+      return row.dataFrom;
+    };
+
+    expect({
+      byIds: dataFromOf(await boards.findBoardsByIds({ projectId, dashboardIds: [made.id] })),
+      listed: dataFromOf(await boards.findBoards({ projectId })),
+      inProjects: dataFromOf(await boards.findBoardsInProjects({ projectIds: [projectId] })),
+    }).toEqual({ byIds: undefined, listed: undefined, inProjects: undefined });
+  });
 
   /** @scenario "AC199b Split: a Dashboards delete removes the board and its stale copy, and keeps every Reports chart" */
   it("leaves the Reports chart's Trigger and its sent alert untouched when a mixed board is deleted", async () => {

@@ -6,11 +6,15 @@ import {
   simulationRunCutAtLimitRecordedEventDataSchema,
   simulationRunDeletedEventDataSchema,
   simulationRunHooksRecordedEventDataSchema,
+  simulationRunRedTeamReportRecordedEventDataSchema,
   simulationRunStartedEventDataSchema,
   simulationSetArchivedEventDataSchema,
   simulationTextMessageEndEventDataSchema,
   simulationTextMessageStartEventDataSchema,
+  simulationRunStartKey,
 } from "@langwatch/scenario-contract";
+
+import { hooksFingerprint } from "../rules/scenario-run-hooks.rules.ts";
 
 /**
  * The pure simulation-processing commands, defined from event data schemas.
@@ -25,7 +29,8 @@ const StartRunCommand = defineCommand({
   aggregateType: "simulation_run",
   schema: simulationRunStartedEventDataSchema,
   aggregateId: (d) => d.scenarioRunId,
-  idempotencyKey: (d) => `${d.tenantId}:${d.scenarioRunId}:startRun`,
+  idempotencyKey: (d) =>
+    simulationRunStartKey({ projectId: d.tenantId, scenarioRunId: d.scenarioRunId }),
   spanAttributes: (d) => ({
     "payload.scenarioRun.id": d.scenarioRunId,
     "payload.scenario.id": d.scenarioId,
@@ -110,6 +115,21 @@ const RecordCutAtLimitCommand = defineCommand({
   makeJobId: (d) => `${d.tenantId}:${d.scenarioRunId}:record-cut-at-limit`,
 });
 
+const RecordRedTeamReportCommand = defineCommand({
+  commandType: "lw.simulation_run.record_red_team_report",
+  eventType: "lw.simulation_run.red_team_report_recorded",
+  eventVersion: "2026-11-17",
+  aggregateType: "simulation_run",
+  schema: simulationRunRedTeamReportRecordedEventDataSchema,
+  aggregateId: (d) => d.scenarioRunId,
+  idempotencyKey: (d) => `${d.tenantId}:${d.scenarioRunId}:recordRedTeamReport`,
+  spanAttributes: (d) => ({
+    "payload.scenarioRun.id": d.scenarioRunId,
+    "payload.redTeam.outcome": d.report.outcome,
+  }),
+  makeJobId: (d) => `${d.tenantId}:${d.scenarioRunId}:record-red-team-report`,
+});
+
 const RecordHooksCommand = defineCommand({
   commandType: "lw.simulation_run.record_hooks",
   eventType: "lw.simulation_run.hooks_recorded",
@@ -117,7 +137,10 @@ const RecordHooksCommand = defineCommand({
   aggregateType: "simulation_run",
   schema: simulationRunHooksRecordedEventDataSchema,
   aggregateId: (d) => d.scenarioRunId,
-  idempotencyKey: (d) => `${d.tenantId}:${d.scenarioRunId}:recordHooks`,
+  // A resend with other results is a new event, stored after the earlier one; an unchanged
+  // retry keeps the same key and collapses onto it.
+  idempotencyKey: (d) =>
+    `${d.tenantId}:${d.scenarioRunId}:recordHooks:${d.occurredAt}:${hooksFingerprint(d.hooks)}`,
   spanAttributes: (d) => ({
     "payload.scenarioRun.id": d.scenarioRunId,
     "payload.hooks.setup.status": d.hooks.setup?.status ?? "none",
@@ -188,6 +211,7 @@ export class SimulationProcessingCommandsAdapter {
   readonly recordAgentInstance = RecordAgentInstanceCommand;
   readonly recordCutAtLimit = RecordCutAtLimitCommand;
   readonly recordHooks = RecordHooksCommand;
+  readonly recordRedTeamReport = RecordRedTeamReportCommand;
   readonly archiveSet = ArchiveSetCommand;
 
   private constructor() {}

@@ -2,11 +2,21 @@ import dns, { type LookupAddress } from "node:dns";
 import { isIP } from "node:net";
 
 import { createLogger } from "@langwatch/observability";
-import { Agent, type Response as FetchResponse, fetch as undiciFetch } from "undici";
+import {
+  Agent,
+  type Dispatcher,
+  Pool,
+  type Response as FetchResponse,
+  ProxyAgent,
+  fetch as undiciFetch,
+} from "undici";
 
+import { type OutboundProxyConfig, resolveProxyForDestination } from "../proxy/outbound-proxy.ts";
 import { classify } from "./address.ts";
+import { EgressDestinationRefusedError } from "./destination-refusal.ts";
 import {
   redactUrlForLog,
+  type SsrfBoundResult,
   type SsrfUrlValidator,
   type SsrfValidationResult,
 } from "./url-validator.ts";
@@ -65,6 +75,42 @@ function formatConnectionError(err: Error, hostname: string, port: number): Erro
 }
 
 /**
+ * The outbound proxy setting could not be turned into a proxy. A class, so the
+ * catch below does not blame the destination. It carries no cause: the parse
+ * error repeats the setting's value, which may hold proxy credentials.
+ */
+export class OutboundProxyMisconfiguredError extends Error {
+  constructor() {
+    super("The outbound proxy setting (HTTPS_PROXY or HTTP_PROXY) is not a valid proxy URL");
+    this.name = "OutboundProxyMisconfiguredError";
+  }
+}
+
+/**
+ * The operator's proxy failed this hop: it could not be reached, or it refused
+ * the tunnel. Names the proxy's host and port, never its credentials, so the
+ * destination is not blamed for the deployment's own network.
+ */
+export class OutboundProxyUnreachableError extends Error {
+  constructor({ proxy, detail }: { proxy: URL; detail: string }) {
+    super(`The outbound proxy at ${proxy.host} failed: ${detail}`);
+    this.name = "OutboundProxyUnreachableError";
+  }
+}
+
+/** Whether a failure, or any cause under it, came from the proxy rather than the destination. */
+function isProxyFailure({ error, proxy }: { error: unknown; proxy: URL }): boolean {
+  const port = Number(proxy.port || (proxy.protocol === "https:" ? 443 : 80));
+  for (let at = error; at instanceof Error; at = (at as { cause?: unknown }).cause) {
+    if (/^Proxy response \(\d+\)/.test(at.message)) return true;
+    const failed = at as { port?: unknown; hostname?: unknown; address?: unknown };
+    if (failed.hostname === proxy.hostname) return true;
+    if (failed.port === port && failed.address !== undefined) return true;
+  }
+  return false;
+}
+
+/**
  * The receiver redirected and this caller declined the hop. A class, not a
  * message, so it passes untouched through the catch below that rewrites
  * every plain `Error` as "Connection failed" via `formatConnectionError`.
@@ -95,6 +141,14 @@ export interface FencedFetchOptions extends RequestInit {
   headersTimeoutMs?: number;
   /** Socket-level bound on inactivity while streaming the response body. */
   bodyTimeoutMs?: number;
+  /** The deployment's outbound proxy. Absent, or excluded by `NO_PROXY`: the pinned connection. */
+  proxy?: OutboundProxyConfig;
+  /**
+   * A judged hop the caller routes around `proxy`, on the pinned connection.
+   * Asked per hop, redirects included. A route, never a policy: the hop was
+   * already judged, and the pinned socket still refuses a metadata address.
+   */
+  bypassProxy?: (hop: SsrfValidationResult) => boolean;
 }
 
 interface AgentTimeoutOptions {
@@ -116,37 +170,36 @@ function resolveAgentTimeouts(init: FencedFetchOptions | undefined): AgentTimeou
 /** Headers that belong to the origin they were written for, never carried to another. */
 const ORIGIN_BOUND_HEADERS = ["authorization", "cookie", "proxy-authorization", "host"];
 
-const METADATA_REFUSAL =
-  "This hostname resolves to a cloud metadata endpoint, which is not allowed for security reasons";
-
-/** The pinned address, or every address the system resolver gives, each one checked. */
+/** The pinned addresses, or every address the system resolver gives, each one checked. */
 function resolveForConnect({
   hostname,
-  pinnedIp,
+  pinnedIps,
   done,
 }: {
   hostname: string;
-  pinnedIp: string | null;
+  pinnedIps: readonly string[] | null;
   done: (err: Error | null, addresses: LookupAddress[]) => void;
 }): void {
   const check = (addresses: LookupAddress[]) => {
     if (addresses.length === 0)
       return done(new Error(`Could not resolve hostname: ${hostname}`), []);
     if (addresses.some(({ address }) => classify(address) === "metadata")) {
-      return done(new Error(METADATA_REFUSAL), []);
+      return done(new EgressDestinationRefusedError("metadata_endpoint"), []);
     }
     done(null, addresses);
   };
-  if (pinnedIp) return check([{ address: pinnedIp, family: isIP(pinnedIp) === 6 ? 6 : 4 }]);
+  if (pinnedIps) {
+    return check(pinnedIps.map((ip) => ({ address: ip, family: isIP(ip) === 6 ? 6 : 4 })));
+  }
   dns.lookup(hostname, { all: true }, (err, addresses) => (err ? done(err, []) : check(addresses)));
 }
 
 function createGuardedAgent({
-  pinnedIp,
+  pinnedIps,
   tls,
   timeouts,
 }: {
-  pinnedIp: string | null;
+  pinnedIps: readonly string[] | null;
   tls: EgressTlsPolicy;
   timeouts: AgentTimeoutOptions;
 }): Agent {
@@ -154,10 +207,12 @@ function createGuardedAgent({
     ...timeouts,
     connect: {
       rejectUnauthorized: tls.rejectUnauthorized,
+      // Several pinned addresses: the next is tried when one refuses.
+      ...(pinnedIps && pinnedIps.length > 1 ? { autoSelectFamily: true } : {}),
       lookup: (hostname, options, callback) => {
         resolveForConnect({
           hostname,
-          pinnedIp,
+          pinnedIps,
           done: (err, addresses) => {
             const first = addresses[0];
             if (err || !first) return callback(err, []);
@@ -170,6 +225,79 @@ function createGuardedAgent({
   });
 }
 
+/** A tunnel through the operator's proxy, with the same TLS and timeout policy as a pinned hop. */
+function createProxyAgent({
+  proxyUrl,
+  tls,
+  timeouts,
+}: {
+  proxyUrl: string;
+  tls: EgressTlsPolicy;
+  timeouts: AgentTimeoutOptions;
+}): ProxyAgent {
+  return new ProxyAgent({
+    ...timeouts,
+    uri: proxyUrl,
+    requestTls: { rejectUnauthorized: tls.rejectUnauthorized },
+    // The client to the proxy gets the same bounds, so a stalled CONNECT times out too.
+    clientFactory: (origin, options) => new Pool(origin, { ...options, ...timeouts }),
+  });
+}
+
+/**
+ * How this hop travels: through the proxy for its scheme when one applies to
+ * its host, else pinned. The policy has already judged the hop; the proxy only carries it and
+ * resolves the name itself, so the operator's proxy owns that address.
+ */
+function createDispatcher({
+  validated,
+  init,
+  tls,
+}: {
+  validated: SsrfValidationResult;
+  init: FencedFetchOptions | undefined;
+  tls: EgressTlsPolicy;
+}): { dispatcher: Dispatcher; proxy: URL | undefined } {
+  const timeouts = resolveAgentTimeouts(init);
+  // A bound host is dialled at its registered addresses, never handed to a proxy that resolves it.
+  if (validated.type === "bound") {
+    return {
+      dispatcher: createGuardedAgent({ pinnedIps: validated.addresses, tls, timeouts }),
+      proxy: undefined,
+    };
+  }
+  const proxyUrl =
+    init?.proxy && !init.bypassProxy?.(validated)
+      ? resolveProxyForDestination({
+          config: init.proxy,
+          hostname: validated.hostname,
+          protocol: validated.protocol,
+        })
+      : undefined;
+  if (proxyUrl) {
+    logger.debug(
+      { hostname: validated.hostname },
+      "Sending the judged hop through the outbound proxy",
+    );
+    try {
+      return {
+        dispatcher: createProxyAgent({ proxyUrl, tls, timeouts }),
+        proxy: new URL(proxyUrl),
+      };
+    } catch {
+      throw new OutboundProxyMisconfiguredError();
+    }
+  }
+
+  const resolvedIp = getResolvedIpForPinning(validated);
+  const dispatcher = createGuardedAgent({
+    pinnedIps: resolvedIp && isIP(resolvedIp) !== 0 ? [resolvedIp] : null,
+    tls,
+    timeouts,
+  });
+  return { dispatcher, proxy: undefined };
+}
+
 function getResolvedIpForPinning(result: SsrfValidationResult): string | null {
   switch (result.type) {
     case "resolved":
@@ -177,6 +305,7 @@ function getResolvedIpForPinning(result: SsrfValidationResult): string | null {
     case "allowlisted":
       return result.resolvedIp ?? null;
     case "unresolved":
+    case "bound":
       return null;
   }
 }
@@ -199,14 +328,12 @@ export async function fetchValidatedDestination(
   }
 
   const requestUrl = `${validated.protocol}//${validated.hostname}:${validated.port}${validated.path}`;
-  const resolvedIp = getResolvedIpForPinning(validated);
-  const dispatcher = createGuardedAgent({
-    pinnedIp: resolvedIp && isIP(resolvedIp) !== 0 ? resolvedIp : null,
-    tls,
-    timeouts: resolveAgentTimeouts(init),
-  });
+  let dispatcher: Dispatcher | undefined;
+  let proxy: URL | undefined;
 
   try {
+    // Inside the try, so the dispatcher is destroyed on every later failure.
+    ({ dispatcher, proxy } = createDispatcher({ validated, init, tls }));
     const response = await undiciFetch(requestUrl, {
       method: init?.method,
       // Entries, not the `Headers` instance: two copies of the undici types
@@ -241,22 +368,51 @@ export async function fetchValidatedDestination(
     void dispatcher.close().catch(() => undefined);
     return response;
   } catch (err) {
-    void dispatcher.destroy().catch(() => undefined);
-    // Our own refusal, not the network's. Everything below rewrites an error
-    // into "Connection failed to host:port: …", the right shape for a socket
-    // problem and the wrong one for a decision this module made.
-    if (err instanceof RedirectRefusedError) {
-      throw err;
-    }
-    if (err instanceof Error) {
-      const cause = (err as Error & { cause?: Error }).cause;
-      if (cause) {
-        throw formatConnectionError(cause, validated.hostname, validated.port);
-      }
-      throw formatConnectionError(err, validated.hostname, validated.port);
-    }
-    throw err;
+    void dispatcher?.destroy().catch(() => undefined);
+    throw failureFor({ err, validated, proxy });
   }
+}
+
+/**
+ * What a failed hop throws. Our own refusals and the operator's proxy pass
+ * through; a failure the proxy caused names the proxy; anything else is
+ * rewritten as "Connection failed to host:port: …", a socket problem's shape.
+ */
+function failureFor({
+  err,
+  validated,
+  proxy,
+}: {
+  err: unknown;
+  validated: SsrfValidationResult;
+  proxy: URL | undefined;
+}): unknown {
+  if (err instanceof RedirectRefusedError || err instanceof EgressDestinationRefusedError) {
+    return err;
+  }
+  if (
+    err instanceof OutboundProxyMisconfiguredError ||
+    err instanceof OutboundProxyUnreachableError ||
+    !(err instanceof Error)
+  ) {
+    return err;
+  }
+  const cause = (err as Error & { cause?: Error }).cause;
+  if (cause instanceof EgressDestinationRefusedError) return cause;
+  if (proxy && isProxyFailure({ error: err, proxy })) {
+    return new OutboundProxyUnreachableError({ proxy, detail: (cause ?? err).message });
+  }
+  const failure = formatConnectionError(cause ?? err, validated.hostname, validated.port);
+  return validated.type === "bound" ? withoutAddresses(failure, validated) : failure;
+}
+
+/** A bound host's failure names the host, never the registered addresses a socket error carries. */
+function withoutAddresses(failure: Error, validated: SsrfBoundResult): Error {
+  const message = validated.addresses.reduce(
+    (text, address) => text.split(address).join(validated.hostname),
+    failure.message,
+  );
+  return message === failure.message ? failure : new Error(message);
 }
 
 async function followRedirect({

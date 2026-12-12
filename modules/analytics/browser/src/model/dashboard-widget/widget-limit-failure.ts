@@ -1,0 +1,98 @@
+/**
+ * The words for a widget that failed on a resource limit (time, memory or data read). A heavy
+ * query is not a broken one, so the card says so, says which limit, and gives the step that helps;
+ * every other failure keeps the error registry's own message.
+ */
+
+import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
+import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
+
+/** Who reads the card, which decides whether the limit is theirs to fix. */
+export type WidgetLimitAudience =
+  | { readonly kind: "built_in" }
+  | {
+      readonly kind: "editable";
+      /** Absent, with `onEditCode`, when the reader cannot edit the board. */
+      readonly onEditWithLangy?: (() => void) | undefined;
+      readonly onEditCode?: (() => void) | undefined;
+      /** True while a board write runs, so the edit actions wait for it. */
+      readonly editsDisabled?: boolean;
+    };
+
+export interface WidgetLimitWords {
+  readonly message: string;
+  /** Extra line for a reader who cannot change the query. */
+  readonly note?: string;
+  /** Shown in place of `message` on the smallest cards, where the full words do not fit. */
+  readonly shortMessage?: string;
+  /** Shown in place of `note` on the smallest cards. */
+  readonly shortNote?: string;
+}
+
+const NOTHING_BROKEN = "Nothing is broken.";
+const TIME_LIMIT_SECONDS = DEFAULT_LWQL_RESOURCE_LIMITS.maxExecutionTimeSeconds;
+
+/** What happened, per limit; the editor preview prints it too. */
+const REASON: Readonly<Record<string, string>> = {
+  query_timeout: `This widget took longer than the ${TIME_LIMIT_SECONDS} s LangWatch allows.`,
+  query_memory_exceeded: "This widget needed more memory than LangWatch allows.",
+  query_scan_limit_exceeded: "This widget had to read more data than LangWatch allows.",
+};
+
+const SHORT_MESSAGE: Readonly<Record<string, string>> = {
+  query_timeout: `Took longer than ${TIME_LIMIT_SECONDS} s.`,
+  query_memory_exceeded: "Hit the memory limit.",
+  query_scan_limit_exceeded: "Read too much data.",
+};
+
+// A reader who cannot change the query can still pick the board's period.
+const READER_STEP = "Pick a shorter time range.";
+
+const EDITOR_STEP: Readonly<Record<string, string>> = {
+  query_timeout: "Pick a shorter time range or add a filter.",
+  query_memory_exceeded: "Pick a shorter time range, add a filter, or select fewer fields.",
+  query_scan_limit_exceeded: "Pick a shorter time range or add a filter.",
+};
+
+const limitMessage = (code: string, step: string) =>
+  `${NOTHING_BROKEN} ${REASON[code] as string} ${step}`;
+
+/** Whether `code` is one of the resource limits that have their own words. */
+export function isWidgetLimitFailure(code: string): boolean {
+  return Object.hasOwn(REASON, code);
+}
+
+/**
+ * The limit wording for `code`, or null when the failure keeps its existing message. With no
+ * audience the card is read as a built-in one: the reader is not assumed able to edit.
+ */
+export function widgetLimitWords({
+  code,
+  audience,
+}: {
+  code: string;
+  audience: WidgetLimitAudience | undefined;
+}): WidgetLimitWords | null {
+  if (!isWidgetLimitFailure(code)) return null;
+  if (!audience || audience.kind === "built_in") {
+    return { message: limitMessage(code, READER_STEP) };
+  }
+  const shortMessage = SHORT_MESSAGE[code] as string;
+  const canEdit = audience.onEditWithLangy !== undefined || audience.onEditCode !== undefined;
+  return canEdit
+    ? { message: limitMessage(code, EDITOR_STEP[code] as string), shortMessage }
+    : {
+        message: limitMessage(code, READER_STEP),
+        note: "Ask someone who can edit this dashboard to change the query.",
+        shortMessage,
+        shortNote: "Ask someone to edit it.",
+      };
+}
+
+/** A limit failure as the editor preview prints it: the reason, then the registry's remedy. */
+export function editorLimitError(error: ChartQueryError): ChartQueryError {
+  const reason = isWidgetLimitFailure(error.code) ? REASON[error.code] : undefined;
+  return reason
+    ? { ...error, title: "Couldn't load", message: `${reason} ${error.message}` }
+    : error;
+}

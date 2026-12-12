@@ -3,7 +3,11 @@
  * the shape being redacted.
  */
 
-import type { PiiLevel, ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
+import {
+  PII_MODEL_MAX_TEXT_CHARACTERS,
+  type PiiLevel,
+  type ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
@@ -30,14 +34,22 @@ export type PIICheckOptions = {
   exceptPatterns?: readonly string[];
   /** The tenant the batch belongs to, when the path has one. */
   projectId?: string;
+  /**
+   * The level in force: the resolved policy's level, or under an essential policy the
+   * request's own level. Absent when no policy was resolved. Only strict reaches the model.
+   */
+  effectivePiiLevel?: PiiLevel;
+  /** Set when the tenant's policy could not be resolved, so the model can count the batch. */
+  levelUnresolved?: true | undefined;
+  /** The record's trace and span, which the model's spend request id is derived from. */
+  recordKey?: string;
 };
 
 /**
- * Cumulative characters per span sent for PII analysis: the budget the app injects, and the one
- * used when the injected value is not a finite non-negative number. The ceiling is the gateway
- * timeout one analysis request must answer inside, not how much of a value gets scanned.
+ * Characters of one span, log record or metric point a Strict pass sends: the first this many are
+ * redacted and everything after is replaced by the truncation marker, never stored as it was.
  */
-export const DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH = 400_000;
+export const DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH = PII_MODEL_MAX_TEXT_CHARACTERS;
 
 /** One text to analyse, and whether its name/place findings are dropped. */
 export type PiiAnalysisItem = { text: string; isNameExempt: boolean };
@@ -45,7 +57,7 @@ export type PiiAnalysisItem = { text: string; isNameExempt: boolean };
 /** The tenant's native-redaction context, or the analysis-service path when none applies. */
 type NativeContext =
   | { kind: "native"; policy: ResolvedDataPrivacy; level: PiiLevel }
-  | { kind: "analysis" };
+  | { kind: "analysis"; levelUnresolved?: true | undefined };
 
 /** The options for one analysis-service call, or the reason nothing is sent. */
 type RedactionOptions = { kind: "redact"; options: PIICheckOptions } | { kind: "skip_redaction" };
@@ -59,7 +71,7 @@ export interface OtlpSpanPiiRedactionServiceDependencies {
   isLangevalsConfigured: () => Promise<boolean>;
   isProduction: boolean;
   nativePolicyEnforced: boolean;
-  /** Maximum attribute value length for PII redaction; values exceeding this are skipped */
+  /** Characters of one record a Strict pass sends; the truncation marker replaces the rest. */
   piiRedactionMaxAttributeLength: number;
   /**
    * Resolves the scoped data-privacy policy for the native passes. Optional and
@@ -109,7 +121,16 @@ const batchClearPII = async ({
   options: PIICheckOptions;
   spareNamesAndPlaces: readonly boolean[];
 }): Promise<(string | null)[]> => {
-  const { piiRedactionLevel, mainMethod, entities, exceptPatterns, projectId } = options;
+  const {
+    piiRedactionLevel,
+    mainMethod,
+    entities,
+    exceptPatterns,
+    projectId,
+    effectivePiiLevel,
+    levelUnresolved,
+    recordKey,
+  } = options;
 
   if (mainMethod === "google_dlp") {
     return runGoogleDlpBatch({
@@ -127,7 +148,10 @@ const batchClearPII = async ({
       piiRedactionLevel,
       entities,
       projectId,
+      effectivePiiLevel,
+      levelUnresolved,
       spareNamesAndPlaces,
+      recordKey,
     });
   } catch {
     // The DLP fallback redacts by level, not by the custom entity subset; the
@@ -246,7 +270,7 @@ export class PiiRedactionPolicyService {
         "Data-privacy resolution failed; falling back to the analysis-service PII path",
       );
 
-      return { kind: "analysis" };
+      return { kind: "analysis", levelUnresolved: true };
     }
 
     const level = reconcilePiiLevel(resolved.pii.level, requestLevel);
@@ -343,14 +367,18 @@ export class PiiRedactionPolicyService {
     entities,
     exceptPatterns,
     projectId,
+    effectivePiiLevel,
+    levelUnresolved,
   }: {
     piiRedactionLevel: PIIRedactionLevel;
     entities?: readonly string[] | undefined;
     exceptPatterns?: readonly string[] | undefined;
     projectId?: string | undefined;
+    effectivePiiLevel?: PiiLevel | undefined;
+    levelUnresolved?: true | undefined;
   }): Promise<RedactionOptions> {
     const disabled = this.deps.featureFlags
-      ? await this.deps.featureFlags.isEnabled("ops_pii_strict_presidio_redaction_disabled", {
+      ? await this.deps.featureFlags.isEnabled("ops_pii_strict_redaction_disabled", {
           kind: "system",
         })
       : false;
@@ -381,6 +409,8 @@ export class PiiRedactionPolicyService {
         ...(entities && entities.length > 0 ? { entities } : {}),
         ...(exceptPatterns && exceptPatterns.length > 0 ? { exceptPatterns } : {}),
         ...(projectId ? { projectId } : {}),
+        ...(effectivePiiLevel ? { effectivePiiLevel } : {}),
+        ...(levelUnresolved ? { levelUnresolved } : {}),
       },
     };
   }

@@ -12,6 +12,7 @@ import type {
 import type { OrganizationAdmission, OrganizationApi } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant, toDate } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import type {
@@ -30,6 +31,7 @@ import type {
   BetterAuthHookUser,
   BetterAuthHooksRepository,
 } from "../../repositories/better-auth-hooks.repository.ts";
+import { recordingUsers } from "./better-auth-transport.test-helpers.ts";
 
 /** The Google account row better-auth hands the hook, for one user. */
 function googleAccountFor(userId: string) {
@@ -68,14 +70,13 @@ function pendingInvites(inviteId: string) {
   return {
     applyPendingInvite: vi
       .fn<OrganizationApi["applyPendingInvite"]>()
-      .mockResolvedValue({ applied: true, inviteId }),
+      .mockResolvedValue({ applied: true, inviteId, role: "MEMBER" }),
   };
 }
 
 class RecordingAnnouncements implements BetterAuthAnnouncements {
   readonly signUpNurturing = vi.fn();
   readonly reportError = vi.fn();
-  readonly announceSignup = vi.fn();
   readonly ssoAutoAddNurturing = vi.fn();
   readonly sessionNurturing = vi.fn();
 }
@@ -129,12 +130,15 @@ function signupCollaborators({
   organizations,
   announcements = new RecordingAnnouncements(),
   invites = new NoInvites(),
+  users = recordingUsers().users,
 }: {
   organizations: SsoDomainOrganizations;
   announcements?: RecordingAnnouncements;
   invites?: Pick<OrganizationApi, "applyPendingInvite">;
+  users?: Pick<UserApi, "recordCreated">;
 }): BetterAuthHookCollaborators {
   return {
+    users,
     linkProposals: createApiFixture<LinkProposals>(),
     organizations,
     federation: new LicensedFederation(),
@@ -196,10 +200,11 @@ describe("signing in through a domain-matched organization's identity provider",
     /** @scenario New user with matching SSO domain joins the SSO org */
     it("joins the new user to the organization as a member", async () => {
       const { mocks, organizations } = signupRepo(ACME);
+      const announcements = new RecordingAnnouncements();
 
       await afterUserCreate({
         user: { id: "user_new", email: "new@acme.com", name: "New User", emailVerified: true },
-        collaborators: signupCollaborators({ organizations }),
+        collaborators: signupCollaborators({ organizations, announcements }),
       });
 
       // The organization decides the seat and writes the grant, audited to the domain rule.
@@ -211,6 +216,28 @@ describe("signing in through a domain-matched organization's identity provider",
           commandId: "sso-auto-join:org_acme:user_new",
         },
       });
+      // ADR-228: auth's sso_auto_added fact, ids only, is what the sign-up card reacts to.
+      expect(announcements.ssoAutoAddNurturing).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ userId: "user_new", organizationId: "org_acme" }),
+      );
+    });
+
+    it("announces the seat the admission gave, so a Lite fallback reads as Lite", async () => {
+      const { organizations } = signupRepo(ACME, {
+        outcome: "created",
+        seat: "EXTERNAL",
+        pending: false,
+      });
+      const announcements = new RecordingAnnouncements();
+
+      await afterUserCreate({
+        user: { id: "user_new", email: "new@acme.com", name: "New User", emailVerified: true },
+        collaborators: signupCollaborators({ organizations, announcements }),
+      });
+
+      expect(announcements.ssoAutoAddNurturing).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: "user_new", role: "EXTERNAL" }),
+      );
     });
 
     it("applies the pending invite the address holds there instead of the default membership", async () => {
@@ -229,6 +256,9 @@ describe("signing in through a domain-matched organization's identity provider",
         email: "invited@acme.com",
       });
       expect(mocks.createMembership).not.toHaveBeenCalled();
+      expect(announcements.ssoAutoAddNurturing).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: "user_new", organizationId: "org_acme", role: "MEMBER" }),
+      );
     });
   });
 
@@ -248,7 +278,7 @@ describe("signing in through a domain-matched organization's identity provider",
       });
 
       expect(mocks.createMembership).toHaveBeenCalledTimes(1);
-      expect(announcements.announceSignup).toHaveBeenCalledTimes(1);
+      expect(announcements.ssoAutoAddNurturing).toHaveBeenCalledTimes(1);
     });
 
     /** @scenario "A new account joined by its email domain with no seat left is held with no grant" */
@@ -265,7 +295,6 @@ describe("signing in through a domain-matched organization's identity provider",
         collaborators: signupCollaborators({ organizations, announcements }),
       });
 
-      expect(announcements.announceSignup).not.toHaveBeenCalled();
       expect(announcements.ssoAutoAddNurturing).not.toHaveBeenCalled();
     });
   });
@@ -285,8 +314,25 @@ describe("signing in through a domain-matched organization's identity provider",
       });
 
       expect(mocks.createMembership).toHaveBeenCalledTimes(1);
-      expect(announcements.announceSignup).not.toHaveBeenCalled();
       expect(announcements.ssoAutoAddNurturing).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a new single sign-on user", () => {
+    /** @scenario "A new single sign-on user records the new account's created fact" */
+    it.each([
+      { case: "auto-added to the domain-matched organization", organization: ACME },
+      { case: "not auto-added, no organization claiming the domain", organization: null },
+    ])("records the account's created fact once when $case", async ({ organization }) => {
+      const { organizations } = signupRepo(organization);
+      const { users, recorded } = recordingUsers();
+
+      await afterUserCreate({
+        user: NEW_ACME_USER,
+        collaborators: signupCollaborators({ organizations, users }),
+      });
+
+      expect(recorded).toEqual([NEW_ACME_USER.id]);
     });
   });
 
@@ -413,6 +459,7 @@ describe("signing in through a domain-matched organization's identity provider",
         afterAccountUpdate({
           repo,
           account: { userId: "user_1", providerId: "google", accountId: "google|123" },
+          assertedEmail: null,
           collaborators: createApiFixture<BetterAuthHookCollaborators>({
             federation: new LicensedFederation(),
             organizations,

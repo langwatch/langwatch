@@ -21,11 +21,21 @@ export abstract class TeamRepository {
     organizationId: string;
     page: number;
     limit: number;
+    personalTeamsOf?: { userId: string | null };
   }): Promise<OrganizationTeamPage>;
+  /**
+   * The organization's live teams. `visibleToUserId` keeps only that person's own personal team;
+   * `shouldSkipPersonal` drops every personal team, for the screens an administrator manages.
+   */
   abstract findActive(input: {
     organizationId: string;
     visibleToUserId?: string;
+    shouldSkipPersonal?: boolean;
   }): Promise<OrganizationTeam[]>;
+  /** How many live teams the organization has, shared teams apart from personal workspaces. */
+  abstract countActive(input: {
+    organizationId: string;
+  }): Promise<{ shared: number; personal: number }>;
   abstract create(input: {
     teamId: string;
     name: string;
@@ -46,6 +56,8 @@ export abstract class TeamRepository {
     userIds: string[];
     organizationId: string;
     activeOnly?: boolean;
+    /** The caller grants these people team or group access: a Billing-only member is refused. */
+    grantingAccess?: boolean;
   }) => Promise<string[]>;
   /**
    * Which of the named organizations this person belongs to, in one read — avoiding a

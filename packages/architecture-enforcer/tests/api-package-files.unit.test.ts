@@ -26,6 +26,7 @@ const TARGET_FILES = new Set([
   "output-issue-path.ts",
   "ports.ts",
   "schema.ts",
+  "sse-keepalive.ts",
   "websocket.ts",
   // Raw HTTP and raw socket doors (record section 8).
   "raw-http.ts",
@@ -52,6 +53,10 @@ const TARGET_FILES = new Set([
   "policy/browser-origin.ts",
   "policy/index.ts",
   "policy/client-address.ts",
+  // Internal routes answer only the private network (ADR-224).
+  "policy/internal-network.ts",
+  // The raw request target: the connect host's routes, no dot segments (ADR-225).
+  "policy/request-target-scope.ts",
   "policy/content-security-policy.ts",
   "policy/defaults.ts",
   "policy/security-headers.ts",
@@ -62,6 +67,7 @@ const TARGET_FILES = new Set([
   "rest/browser-session.ts",
   "rest/byte-stream.ts",
   "rest/cli-token-identity.ts",
+  "rest/client-fault-telemetry.ts",
   "rest/confirmation.ts",
   "rest/credential-census.ts",
   "rest/credential.ts",
@@ -80,6 +86,7 @@ const TARGET_FILES = new Set([
   "rest/response-kind.ts",
   "rest/runtime.ts",
   "rest/security.ts",
+  "rest/staff-access.ts",
   "rest/repositories/prisma/prisma.idempotency-receipt.ts",
   "trpc/index.ts",
   "trpc/audit.ts",

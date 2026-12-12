@@ -10,6 +10,25 @@ import llmModelsRaw from "./model-catalog.json" with { type: "json" };
 import llmModelsOverlayRaw from "./model-catalog.overlay.json" with { type: "json" };
 import type { LLMModelEntry, LLMModelRegistry } from "./model-catalog.types.ts";
 
+/**
+ * The rates a request is priced at once its prompt (fresh input, cache reads and cache writes)
+ * passes `promptTokensAbove`. A rate the tier leaves out stays at the base rate.
+ */
+const modelPricingTierSchemaDefinition = z
+  .object({
+    promptTokensAbove: z.number().int().positive(),
+    inputCostPerToken: z.number().optional(),
+    outputCostPerToken: z.number().optional(),
+    inputCacheReadPerToken: z.number().optional(),
+    inputCacheWritePerToken: z.number().optional(),
+    inputCacheWrite1hPerToken: z.number().optional(),
+    audioCostPerToken: z.number().optional(),
+  })
+  .strict();
+export interface ModelPricingTierSchema extends Named<typeof modelPricingTierSchemaDefinition> {}
+export const modelPricingTierSchema: ModelPricingTierSchema = modelPricingTierSchemaDefinition;
+export type LLMModelPricingTier = z.infer<typeof modelPricingTierSchema>;
+
 const modelPricingSchemaDefinition = z
   .object({
     inputCostPerToken: z.number(),
@@ -25,6 +44,7 @@ const modelPricingSchemaDefinition = z
     webSearchCostPerQuery: z.number().optional(),
     inputCostPerCharacter: z.number().optional(),
     inputCostPerSecond: z.number().optional(),
+    tiers: z.array(modelPricingTierSchema).optional(),
   })
   .strict();
 export interface ModelPricingSchema extends Named<typeof modelPricingSchemaDefinition> {}
@@ -51,11 +71,12 @@ const modelCatalogEntrySchemaDefinition = z
       .object({
         supported: z.boolean(),
         parameterName: z.string(),
-        allowedValues: z.array(z.enum(["none", "low", "medium", "high", "xhigh"])),
-        defaultValue: z.enum(["none", "low", "medium", "high", "xhigh"]),
+        allowedValues: z.array(z.enum(["none", "low", "medium", "high", "xhigh", "max"])),
+        defaultValue: z.enum(["none", "low", "medium", "high", "xhigh", "max"]),
         canDisable: z.boolean(),
       })
       .optional(),
+    outputTokensParameter: z.enum(["max_tokens", "max_completion_tokens"]).optional(),
   })
   .strict();
 export interface ModelCatalogEntrySchema extends Named<typeof modelCatalogEntrySchemaDefinition> {}
@@ -170,10 +191,40 @@ export function hasVariantSuffix(modelId: string): boolean {
   );
 }
 
+/** The batch-priced tier the catalog lists as `<model>:batch`: a price, not a callable model. */
+const isBatchTier = (modelId: string): boolean => modelId.endsWith(":batch");
+
+/**
+ * The catalog's source names OpenAI's pro reasoning mode as `gpt-<version>-<tier>-pro`
+ * (`gpt-6-sol-pro`), which OpenAI does not serve: it answers 404 model_not_found. OpenAI's own
+ * pro models carry no tier (`gpt-5.5-pro`).
+ */
+const isUnservedOpenAITierPro = (modelId: string): boolean =>
+  /^openai\/gpt-\d+(?:\.\d+)?-[a-z]+-pro$/.test(modelId);
+
+/** Whether a model picker may offer this catalog id: a call naming it reaches a real model. */
+export function isPickableCatalogModel(modelId: string): boolean {
+  return !hasVariantSuffix(modelId) && !isBatchTier(modelId) && !isUnservedOpenAITierPro(modelId);
+}
+
+/**
+ * Whether a chat picker may offer this catalog id: its answer is text a chat turn can read.
+ * Audio, realtime and image-generation models refuse a plain chat call, and deep research
+ * needs a search tool attached to every request. Routers (`openrouter/auto`) stay.
+ */
+export function isChatSurfaceCatalogModel(modelId: string): boolean {
+  if (/deep-research/.test(modelId)) return false;
+  const entry = llmModels.models[modelId];
+  if (!entry) return true;
+  const output = entry.modality.split("->")[1] ?? "";
+  if (output.includes("audio")) return false;
+  return !output.includes("image") || modelId.startsWith("openrouter/");
+}
+
 export const allLitellmModels: Record<string, { mode: "chat" | "embedding" | "audio" | "image" }> =
   Object.fromEntries(
     Object.entries(llmModels.models)
-      .filter(([id]) => !hasVariantSuffix(id))
+      .filter(([id]) => isPickableCatalogModel(id))
       .map(([id, model]) => [id, { mode: model.mode }]),
   );
 

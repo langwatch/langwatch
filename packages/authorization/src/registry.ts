@@ -195,6 +195,81 @@ export const AUTHZ_RESOURCES = {
     actions: ["deploy"],
     scopes: ["project", "team", "organization"],
   },
+  // Starting a paid subscription (`upgrade`), and changing a live one: seats, the billing
+  // portal, invoices (`manage`). The Billing role holds both without taking a seat.
+  subscription: {
+    actions: ["upgrade", "manage"],
+    scopes: ["organization"],
+  },
+  // Requests to approve a seat for someone the seat limit held back or admitted as Lite.
+  seatRequests: {
+    actions: ["view", "manage"],
+    scopes: ["organization"],
+  },
+  // The member directory and the roles each member holds. Every organization role reads it;
+  // changing it stays `organization:manage`.
+  members: {
+    actions: ["view"],
+    scopes: ["organization"],
+  },
+  // ADR-201 §2: who may share matching spans into another project's traces.
+  // Its own resource, appended last: a `traces:braid` action would move every
+  // later bitset index. Admin-only; `traces:share` stays the public share link.
+  braids: {
+    actions: ["manage"],
+    scopes: ["project", "team", "organization"],
+  },
+  // ADR-201 §3: the one permission a braid grant carries, minted onto it at proof time and read
+  // only by the span read. No scope: no role, custom role, key or binding can ever confer it.
+  spans: {
+    actions: ["braided"],
+    scopes: [],
+  },
+  // The outbound A2A agents the gateway calls, with sealed upstream headers. Apart from
+  // `virtualKeys:*` so managing keys never opens egress; appended after `spans:braided`.
+  gatewayA2aTargets: {
+    actions: ["view", "manage"],
+    scopes: ["project", "team", "organization"],
+  },
+  // ADR-202. Allowlisted cross-organization reads an approved staff agent may make. Platform-tier
+  // only, like `ops`, and never `ops:view`: an agent token answers it from its approved session.
+  opsRead: {
+    actions: ["view"],
+    scopes: ["platform"],
+  },
+  // An approved staff agent copying projects between two organizations, each approved apart.
+  opsCopy: {
+    actions: ["create"],
+    scopes: ["platform"],
+  },
+  // ADR-209. An approved staff agent suspending the accounts its operator's passkey signed.
+  opsSuspend: {
+    actions: ["create"],
+    scopes: ["platform"],
+  },
+  // ADR-218. An approved staff agent banning the sign-up email domains its operator's passkey
+  // signed.
+  opsBanDomain: {
+    actions: ["create"],
+    scopes: ["platform"],
+  },
+  // ADR-222. An approved staff agent setting one feature flag for the organizations its
+  // operator's passkey signed.
+  opsFeatureFlag: {
+    actions: ["update"],
+    scopes: ["platform"],
+  },
+  // ADR-221. An approved staff agent allowing, or no longer allowing, plus-addressed sign-ups on
+  // the domains its operator's passkey signed.
+  opsPlusDomain: {
+    actions: ["manage"],
+    scopes: ["platform"],
+  },
+  // Calling LangWatch's own hosted models through the gateway with a LangWatch API key.
+  models: {
+    actions: ["call"],
+    scopes: ["project", "team", "organization"],
+  },
 } as const satisfies Record<
   string,
   {
@@ -216,10 +291,29 @@ export type AuthzResource = z.infer<typeof authzResourceSchema>;
 export const authzScopeTypeSchema = z.enum(["project", "team", "organization", "platform"]);
 export type AuthzScopeType = z.infer<typeof authzScopeTypeSchema>;
 
+/**
+ * Actions added to a resource after later resources were declared: appending one to its own
+ * `actions` would move every later bitset index. Its index follows `after`, the last resource
+ * when it was added, so neither it nor a resource declared later ever moves.
+ */
+export const APPENDED_RESOURCE_ACTIONS = [
+  // Archive and GDPR erasure of traces; Admin by default (ADR-217).
+  { resource: "traces", action: "delete", after: "opsFeatureFlag" },
+] as const satisfies readonly {
+  resource: AuthzResource;
+  action: string;
+  after: AuthzResource;
+}[];
+
+type AppendedPermission =
+  `${(typeof APPENDED_RESOURCE_ACTIONS)[number]["resource"]}:${(typeof APPENDED_RESOURCE_ACTIONS)[number]["action"]}`;
+
 /** Only VALID resource:action pairs — `traces:rotate` is a type error. */
-type RegistryPermission = {
-  [R in AuthzResource]: `${R}:${(typeof AUTHZ_RESOURCES)[R]["actions"][number]}`;
-}[AuthzResource];
+type RegistryPermission =
+  | {
+      [R in AuthzResource]: `${R}:${(typeof AUTHZ_RESOURCES)[R]["actions"][number]}`;
+    }[AuthzResource]
+  | AppendedPermission;
 
 /**
  * Stable, append-only enumeration of every valid permission. Declaration
@@ -228,9 +322,12 @@ type RegistryPermission = {
  */
 export const ALL_PERMISSIONS: readonly RegistryPermission[] = Object.entries(
   AUTHZ_RESOURCES,
-).flatMap(([resource, def]) =>
-  def.actions.map((action) => `${resource}:${action}` as RegistryPermission),
-);
+).flatMap(([declared, def]) => [
+  ...def.actions.map((action) => `${declared}:${action}` as RegistryPermission),
+  ...APPENDED_RESOURCE_ACTIONS.filter(({ after }) => after === declared).map(
+    ({ resource, action }) => `${resource}:${action}` as RegistryPermission,
+  ),
+]);
 
 export const authzPermissionSchema = z.enum(
   ALL_PERMISSIONS as [RegistryPermission, ...RegistryPermission[]],
@@ -244,6 +341,25 @@ const PERMISSION_INDEX: ReadonlyMap<string, number> = new Map(
 export function isRegistryPermission(value: string): value is AuthzPermission {
   return PERMISSION_INDEX.has(value);
 }
+
+/** The permission a braid grant carries in a proof, and the only one (ADR-201 §3). */
+export const SPAN_BRAID_PERMISSION = "spans:braided" as const satisfies RegistryPermission;
+
+/**
+ * Whether any grant may confer `permission`: false for a permission declared at no scope, which
+ * is minted onto a proof and never granted. A string outside the registry is not refused here.
+ */
+export function isGrantablePermission(permission: string): boolean {
+  const def = (AUTHZ_RESOURCES as Record<string, { scopes: readonly string[] } | undefined>)[
+    permissionResource(permission)
+  ];
+  return def === undefined || def.scopes.length > 0;
+}
+
+/** A registry permission a role, custom role or key may list: never a minted-only one. */
+export const grantablePermissionSchema = authzPermissionSchema.refine(isGrantablePermission, {
+  message: "is minted onto a proof and never granted",
+});
 
 /** Bitset index for a permission, or undefined for unknown strings. */
 export function findPermissionIndex(permission: string): number | undefined {
@@ -270,6 +386,13 @@ const MANAGE_IMPLIED_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Never implied by `manage`: only a direct grant satisfies these. Deleting
+ * the organization is irreversible, so holding `organization:manage` (a CLI
+ * `--management` key, a key minted by one) must not reach it.
+ */
+const NEVER_IMPLIED_BY_MANAGE: ReadonlySet<string> = new Set(["organization:delete"]);
+
+/**
  * True when `requested` is satisfied by the `granted` set, applying the
  * manage-implication rule. `granted` may contain non-registry strings
  * (legacy custom-role rows) — membership is string-based on purpose.
@@ -282,6 +405,7 @@ export function permissionSatisfiedBy({
   requested: string;
 }): boolean {
   if (granted.has(requested)) return true;
+  if (NEVER_IMPLIED_BY_MANAGE.has(requested)) return false;
   const separator = requested.lastIndexOf(":");
   if (separator === -1) return false;
   const action = requested.slice(separator + 1);

@@ -77,14 +77,15 @@ function projectDefinition(definition: LwqlAccessModelDefinition): Projection {
   };
 }
 
+/** The converged state is what the in-place ALTERs set; the CREATEs only seed a fresh server. */
 function projectDdl(statements: string[]): Projection {
-  const profileStmt = statements.find((s) => s.startsWith("CREATE SETTINGS PROFILE"));
-  const userStmt = statements.find((s) => s.startsWith("CREATE USER"));
+  const profileStmt = statements.find((s) => s.startsWith("ALTER SETTINGS PROFILE"));
+  const userStmt = statements.find((s) => s.startsWith("ALTER USER"));
   if (!profileStmt || !userStmt) throw new Error("DDL missing profile/user");
 
   const [profileHead, ...settingLines] = profileStmt.split("\n");
   if (profileHead === undefined) throw new Error("DDL profile statement empty");
-  const profileName = profileHead.replace("CREATE SETTINGS PROFILE OR REPLACE ", "").trim();
+  const profileName = profileHead.replace("ALTER SETTINGS PROFILE ", "").trim();
   const settings: Projection["profile"]["settings"] = {};
   for (const line of settingLines) {
     const match = line
@@ -103,9 +104,7 @@ function projectDdl(statements: string[]): Projection {
     };
   }
 
-  const userMatch = userStmt.match(
-    /CREATE USER OR REPLACE (\S+) IDENTIFIED WITH sha256_hash BY '([0-9a-f]+)'/,
-  );
+  const userMatch = userStmt.match(/ALTER USER (\S+) IDENTIFIED WITH sha256_hash BY '([0-9a-f]+)'/);
   const userName = userMatch?.[1];
   const userPasswordSha256Hex = userMatch?.[2];
   if (userName === undefined || userPasswordSha256Hex === undefined) {
@@ -114,9 +113,14 @@ function projectDdl(statements: string[]): Projection {
 
   const grants = statements
     .filter((s) => s.startsWith("GRANT SELECT"))
-    .map((s) => {
-      const m = s.match(/^GRANT SELECT(?:\(([^)]*)\))? ON ([^\s.]+)\.(\S+) TO /);
-      if (!m) throw new Error(`grant unparseable: ${s}`);
+    .flatMap((s) => {
+      const body = s.match(/^GRANT ([\s\S]+)\n {2}TO \S+ WITH REPLACE OPTION$/)?.[1];
+      if (body === undefined) throw new Error(`grant unparseable: ${s}`);
+      return body.split(",\n  ");
+    })
+    .map((element) => {
+      const m = element.match(/^SELECT(?:\(([^)]*)\))? ON ([^\s.]+)\.(\S+)$/);
+      if (!m) throw new Error(`grant element unparseable: ${element}`);
       const columns = m[1] ? m[1].split(", ").map((c) => c.replace(/`/g, "")) : [];
       return `${m[2]}.${m[3]}(${columns.join(",")})`;
     })
@@ -135,7 +139,7 @@ function projectDdl(statements: string[]): Projection {
 
   const ncStmt = statements.find((s) => s.startsWith("CREATE NAMED COLLECTION"));
   if (!ncStmt) throw new Error("DDL missing named collection");
-  const ncName = ncStmt.match(/CREATE NAMED COLLECTION (\S+) AS/)?.[1] ?? "";
+  const ncName = ncStmt.match(/CREATE NAMED COLLECTION IF NOT EXISTS (\S+) AS/)?.[1] ?? "";
   const field = (name: string): string =>
     ncStmt.match(new RegExp(`${name}=('([^']*)'|\\d+)`))?.[2] ??
     ncStmt.match(new RegExp(`${name}=(\\d+)`))?.[1] ??

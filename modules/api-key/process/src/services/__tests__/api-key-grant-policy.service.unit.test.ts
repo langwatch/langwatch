@@ -9,7 +9,9 @@ import {
   ApiKeyScopeViolationError,
 } from "@langwatch/api-key-contract";
 import type { ApiKeyScope } from "@langwatch/api-key-contract";
+import type { AuthzGrantIdInput } from "@langwatch/authz-contract";
 import { MemberNotFoundError } from "@langwatch/organization-contract";
+import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { ApiKeyGrantPolicyService } from "../api-key-grant-policy.service.ts";
@@ -17,6 +19,8 @@ import { ApiKeyGrantPolicyService } from "../api-key-grant-policy.service.ts";
 type Fakes = {
   can?: boolean;
   allow?: (permission: string) => boolean;
+  /** What the resolver holds at one scope, when it differs by scope. */
+  allowAt?: (scopeId: string, permission: string) => boolean;
   permissionsAsked?: string[];
   userBindings?: { scopeType: string; scopeId: string; role: string; expiresAt?: Date | null }[];
   scopeBindings?: { apiKeyId: string; role: string; expiresAt?: Date | null }[];
@@ -33,8 +37,13 @@ type Fakes = {
   calls?: Record<string, unknown>[];
 };
 
+/** A stand-in for authz's grant id: one id per grant fact. */
+const grantIdOf = ({ principal, scope, resourceToken, occurredAtMs }: AuthzGrantIdInput) =>
+  `grant:${principal.id}:${scope.type}:${scope.id}:${resourceToken}:${occurredAtMs}`;
+
 function policyWith(fakes: Fakes = {}) {
   const calls: Record<string, unknown>[] = [];
+  const grantIdInputs: AuthzGrantIdInput[] = [];
   const service = ApiKeyGrantPolicyService.create({
     authz: {
       hasPermission: async () => true,
@@ -48,9 +57,15 @@ function policyWith(fakes: Fakes = {}) {
         scope: unknown;
       }) => {
         calls.push({ method: "beyondCaller", scope: input.scope });
+        const scopeId = (input.scope as { id: string }).id;
         return input.permissions.filter((permission) => {
           calls.push({ method: "can", permission, principal: input.caller });
-          return !(fakes.allow?.(permission) ?? fakes.can ?? true);
+          return !(
+            fakes.allowAt?.(scopeId, permission) ??
+            fakes.allow?.(permission) ??
+            fakes.can ??
+            true
+          );
         });
       },
       listUserBindings: async () => fakes.userBindings ?? [],
@@ -89,10 +104,14 @@ function policyWith(fakes: Fakes = {}) {
       revokeBindingsWhere: async (input: Record<string, unknown>) => {
         calls.push({ method: "revokeBindingsWhere", ...input });
       },
+      resolveGrantId: async (input: AuthzGrantIdInput) => {
+        grantIdInputs.push(input);
+        return grantIdOf(input);
+      },
     },
   } as never);
 
-  return { calls, service };
+  return { calls, grantIdInputs, service };
 }
 
 const ORG = "organization-1";
@@ -287,6 +306,100 @@ describe("ApiKeyGrantPolicyService", () => {
             organizationId: ORG,
             bindings: [scope({ role: "CUSTOM", customRoleId: "role-1" })],
             permissions: [],
+          }),
+        ).rejects.toBeInstanceOf(ApiKeyScopeViolationError);
+      });
+    });
+  });
+
+  describe("grantablePermissions()", () => {
+    // The drawers offer what this returns, so it must be what the mint's ceiling accepts.
+    const groupViewer = {
+      // No direct grant at all: the resolver holds read on traces and annotations only
+      // through a group bound to the project.
+      userBindings: [],
+      allow: (permission: string) =>
+        permission === "traces:view" || permission === "annotations:view",
+    };
+
+    describe("given a user whose only access to the project comes through a group", () => {
+      it("offers what the group grants there", async () => {
+        const { service } = policyWith(groupViewer);
+
+        const offered = await service.grantablePermissions({
+          principal: { type: "user", id: "user-1" },
+          organizationId: ORG,
+          scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+        });
+
+        expect(offered.toSorted()).toEqual(["annotations:view", "traces:view"]);
+      });
+
+      it("offers only what the mint then accepts", async () => {
+        const { service } = policyWith(groupViewer);
+        const principal = { type: "user" as const, id: "user-1" };
+        const offered = await service.grantablePermissions({
+          principal,
+          organizationId: ORG,
+          scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+        });
+
+        await expect(
+          service.assertCeiling({
+            principal,
+            organizationId: ORG,
+            bindings: [scope({ role: "CUSTOM" })],
+            permissions: offered,
+          }),
+        ).resolves.toBeUndefined();
+      });
+    });
+
+    describe("given an organization admin binding on a project", () => {
+      it("never offers a permission a project binding cannot carry", async () => {
+        const { service } = policyWith({ can: true });
+
+        const offered = await service.grantablePermissions({
+          principal: { type: "user", id: "user-1" },
+          organizationId: ORG,
+          scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+        });
+
+        expect(offered).toContain("traces:view");
+        expect(offered).not.toContain("organization:view");
+      });
+    });
+
+    describe("given several scopes", () => {
+      it("offers only what the user holds at every one of them", async () => {
+        const { service } = policyWith({
+          allowAt: (scopeId, permission) =>
+            permission === "traces:view" ||
+            (scopeId === "project-1" && permission === "annotations:view"),
+        });
+
+        const offered = await service.grantablePermissions({
+          principal: { type: "user", id: "user-1" },
+          organizationId: ORG,
+          scopes: [
+            { scopeType: "PROJECT", scopeId: "project-1" },
+            { scopeType: "TEAM", scopeId: "team-1" },
+          ],
+        });
+
+        expect(offered).toEqual(["traces:view"]);
+      });
+    });
+
+    describe("given a team outside this organization", () => {
+      it("refuses rather than answering", async () => {
+        const { service } = policyWith({ team: "missing" });
+
+        await expect(
+          service.grantablePermissions({
+            principal: { type: "user", id: "user-1" },
+            organizationId: ORG,
+            scopes: [{ scopeType: "TEAM", scopeId: "team-x" }],
           }),
         ).rejects.toBeInstanceOf(ApiKeyScopeViolationError);
       });
@@ -761,6 +874,111 @@ describe("ApiKeyGrantPolicyService", () => {
         expect(methodOrder.indexOf("defineRole")).toBeLessThan(
           methodOrder.indexOf("attachBindings"),
         );
+      });
+    });
+
+    describe("given a key's role and grants written on its create, then on an edit", () => {
+      const created = {
+        ...input,
+        replace: false,
+        bindings: [scope({ role: "CUSTOM" })],
+        permissions: ["traces:view", "project:view"],
+        createdAt: Temporal.Instant.from("2026-10-01T10:00:00Z"),
+      };
+      const sent = (calls: Record<string, unknown>[]) =>
+        calls.flatMap((call) =>
+          call.method === "defineRole" || call.method === "attachBindings"
+            ? [
+                {
+                  commandId: call.commandId,
+                  occurredAtMs: call.occurredAtMs,
+                  bindings: call.bindings,
+                },
+              ]
+            : [],
+        );
+
+      /** @scenario "A held key's retries send its own role and grant under the same ids" */
+      it("sends one id per content on create and none on an edit", async () => {
+        const first = policyWith({});
+        const retry = policyWith({});
+        const changed = policyWith({});
+        const edit = policyWith({});
+
+        await first.service.writeBindings(created);
+        await retry.service.writeBindings({
+          ...created,
+          permissions: created.permissions.toReversed(),
+        });
+        await changed.service.writeBindings({ ...created, permissions: ["traces:view"] });
+        const { createdAt: _createdAt, ...edited } = created;
+        await edit.service.writeBindings(edited);
+
+        const [define, attach] = sent(first.calls);
+        expect(define?.commandId).toMatch(/^apikeygrant:key-1:[0-9a-f]{32}$/);
+        expect(attach?.commandId).toBe(define?.commandId);
+        // Both carry the key's creation, so a late retry never overwrites a later edit.
+        expect([define?.occurredAtMs, attach?.occurredAtMs]).toEqual([
+          created.createdAt.epochMilliseconds,
+          created.createdAt.epochMilliseconds,
+        ]);
+        // The grant's id is authz's, asked for the key, scope, role and creation.
+        expect(first.grantIdInputs).toEqual([
+          {
+            organizationId: ORG,
+            principal: { type: "apiKey", id: "key-1" },
+            scope: { type: "PROJECT", id: "project-1" },
+            resourceToken: JSON.stringify(["CUSTOM", "apikey:key-1"]),
+            occurredAtMs: created.createdAt.epochMilliseconds,
+          },
+        ]);
+        expect(attach?.bindings).toEqual([
+          expect.objectContaining({ bindingId: grantIdOf(first.grantIdInputs[0]!) }),
+        ]);
+        expect(sent(retry.calls)).toEqual(sent(first.calls));
+        expect(sent(changed.calls)[0]?.commandId).not.toBe(define?.commandId);
+        expect(sent(edit.calls).map((call) => [call.commandId, call.occurredAtMs])).toEqual([
+          [undefined, undefined],
+          [undefined, undefined],
+        ]);
+        expect(sent(edit.calls)[1]?.bindings).toEqual([
+          expect.objectContaining({ bindingId: "generated-binding" }),
+        ]);
+        expect(edit.grantIdInputs).toEqual([]);
+      });
+
+      /** @scenario "A held key's retries send its own role and grant under the same ids" */
+      it("names an extra binding the same on a retry, and fresh on an edit", async () => {
+        const withExtra = {
+          ...created,
+          bindings: [...created.bindings, scope({ role: "VIEWER", scopeId: "project-2" })],
+        };
+        const first = policyWith({});
+        const retry = policyWith({});
+        const edit = policyWith({});
+
+        await first.service.writeBindings(withExtra);
+        await retry.service.writeBindings(withExtra);
+        const { createdAt: _createdAt, ...edited } = withExtra;
+        await edit.service.writeBindings(edited);
+
+        // The define, then the extra binding's attach, then the own role's.
+        const [define, extra, own] = sent(first.calls);
+        expect(extra?.commandId).toBe(define?.commandId);
+        expect(own?.commandId).toBe(define?.commandId);
+        const [extraId] = (extra?.bindings ?? []) as { bindingId: string }[];
+        const [ownId] = (own?.bindings ?? []) as { bindingId: string }[];
+        expect([extraId?.bindingId, ownId?.bindingId]).toEqual(first.grantIdInputs.map(grantIdOf));
+        expect(extraId?.bindingId).not.toBe(ownId?.bindingId);
+        expect(sent(retry.calls)).toEqual(sent(first.calls));
+        expect(sent(edit.calls).map((call) => call.commandId)).toEqual([
+          undefined,
+          undefined,
+          undefined,
+        ]);
+        expect(sent(edit.calls)[1]?.bindings).toEqual([
+          expect.objectContaining({ role: "VIEWER", bindingId: "generated-binding" }),
+        ]);
       });
     });
 

@@ -62,7 +62,10 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   .procedure("listAllForProjectForFrontend")
   .withPermission("project:view")
   .handle(async ({ app, input }) =>
-    (await app.listForProject({ projectId: input.projectId })).map(toListEntry),
+    (await app.listForProjectWithServedModels({ projectId: input.projectId })).map((provider) => ({
+      ...toListEntry(provider),
+      servedModels: provider.servedModels,
+    })),
   )
 
   .procedure("listDecisionModelsForProject")
@@ -87,6 +90,8 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("update")
+  // Every save asks the stored provider's model list, at its saved address too (ADR-220, 223).
+  .sendsToUrl({ when: () => true })
   .serviceAuthorized({
     reason: TENANT_IS_DATA,
     permissions: PROVIDER_WRITE_PERMISSIONS,
@@ -125,7 +130,10 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
       actor,
     );
 
-    return toListEntry(saved);
+    return {
+      ...toListEntry(saved),
+      ...(saved.modelImport && { modelImport: saved.modelImport }),
+    };
   })
 
   .procedure("delete")
@@ -139,6 +147,7 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   })
 
   .procedure("validateApiKey")
+  .spends()
   .serviceAuthorized({
     reason: PROBE_IS_THE_GATE,
     permissions: ["project:update", "organization:manage"],
@@ -151,12 +160,14 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
         organizationId: input.organizationId,
         provider: input.provider,
         customKeys: input.customKeys,
+        model: input.model,
       },
       actor,
     ),
   )
 
   .procedure("testConnection")
+  .spends()
   .serviceAuthorized({
     reason: TENANT_IS_DATA,
     permissions: PROVIDER_WRITE_PERMISSIONS,
@@ -189,6 +200,7 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   .handle(({ app, input }) => ({ managed: app.isManagedProvider(input) }))
 
   .procedure("validateKeyWithCustomUrl")
+  .spends()
   .withPermission("project:update")
   .handle(({ app, input }) =>
     app.validateStoredKey({

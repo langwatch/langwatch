@@ -12,13 +12,20 @@ import {
 import type { LambdaClient } from "@aws-sdk/client-lambda";
 import {
   DeleteFunctionCommand,
+  DeleteFunctionConcurrencyCommand,
   GetFunctionCommand,
+  GetFunctionConcurrencyCommand,
   ListFunctionsCommand,
+  PutFunctionConcurrencyCommand,
 } from "@aws-sdk/client-lambda";
 import type { Logger } from "@langwatch/observability";
 import { Temporal, type Instant } from "@langwatch/time";
 
-import type { NlpLambdaFleet, NlpLambdaFunction } from "../app/workflow.app.ts";
+import type {
+  NlpLambdaFleet,
+  NlpLambdaFunction,
+  NlpLambdaReservedConcurrency,
+} from "../app/workflow.app.ts";
 
 const LOG_GROUP_ROOT = "/aws/lambda/";
 
@@ -86,6 +93,54 @@ export class AwsNlpLambdaFleetChannel implements NlpLambdaFleet {
       await this.lambda.send(new DeleteFunctionCommand({ FunctionName: functionName }));
     } catch (error) {
       if (!isNotFound(error)) throw error;
+    }
+  }
+
+  async getReservedConcurrency({
+    functionName,
+  }: {
+    functionName: string;
+  }): Promise<NlpLambdaReservedConcurrency> {
+    try {
+      const response = await this.lambda.send(
+        new GetFunctionConcurrencyCommand({ FunctionName: functionName }),
+      );
+      const reserved = response.ReservedConcurrentExecutions;
+      return reserved === undefined ? { kind: "unreserved" } : { kind: "reserved", reserved };
+    } catch (error) {
+      if (isNotFound(error)) return { kind: "absent" };
+      throw error;
+    }
+  }
+
+  async setReservedConcurrency({
+    functionName,
+    reserved,
+  }: {
+    functionName: string;
+    reserved: 0;
+  }): Promise<boolean> {
+    try {
+      await this.lambda.send(
+        new PutFunctionConcurrencyCommand({
+          FunctionName: functionName,
+          ReservedConcurrentExecutions: reserved,
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
+  }
+
+  async clearReservedConcurrency({ functionName }: { functionName: string }): Promise<boolean> {
+    try {
+      await this.lambda.send(new DeleteFunctionConcurrencyCommand({ FunctionName: functionName }));
+      return true;
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      throw error;
     }
   }
 

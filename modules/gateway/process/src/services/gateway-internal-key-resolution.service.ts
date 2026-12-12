@@ -1,4 +1,5 @@
 /** §4.1 of the internal door: a raw virtual key or license token resolved to a signed JWT. */
+import { API_KEY_PREFIX } from "@langwatch/api-key-contract";
 import type { RestDeclaredResult } from "@langwatch/api/rest";
 import {
   type gatewayInternalResolveKeyAnswers,
@@ -17,11 +18,14 @@ import {
 import {
   answer,
   detectVirtualKeyStatusRejection,
+  personOutOfStandingRejection,
   readJson,
   refuse,
   type KeyAuthRejection,
 } from "../rules/gateway-internal-door.rules.ts";
+import { virtualKeyPersonOf } from "../rules/virtual-key-lineage.rules.ts";
 import type { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
+import type { LangwatchModelsKeyService } from "./langwatch-models-door-key.service.ts";
 
 /** How each license-token refusal reads on the wire, exactly as main answered it. */
 const LICENSE_TOKEN_REFUSALS: Record<
@@ -46,6 +50,22 @@ const LICENSE_TOKEN_REFUSALS: Record<
   },
 };
 
+/** How a LangWatch API key's refusal reads; Go passes a 403 permission_denied through by code. */
+const LANGWATCH_KEY_REFUSALS: Record<
+  "permission_denied" | "invalid_api_key" | "project_required",
+  { status: 401 | 403; message: string }
+> = {
+  permission_denied: { status: 403, message: "this API key may not call LangWatch models" },
+  invalid_api_key: { status: 401, message: "unknown or revoked LangWatch API key" },
+  project_required: {
+    status: 403,
+    message: "this API key reaches more than one project; use a key bound to one project",
+  },
+};
+
+/** A token signed for a LangWatch API key lives at most this long, so a revoked key stops soon. */
+const LANGWATCH_KEY_TOKEN_SECONDS = 60;
+
 /**
  * Why the presented key does not parse, or null when it does. Anything that is
  * not a VirtualKeyCryptoError is a bug rather than a bad credential, so it rethrows.
@@ -66,16 +86,20 @@ export class GatewayInternalKeyResolutionService {
   static create({
     protocol,
     authDecisions,
+    langwatchModels,
   }: {
     protocol: GatewayInternalProtocol;
     authDecisions: GatewayAuthDecisionService;
+    /** Absent, a LangWatch API key is read as a virtual key and refused as one. */
+    langwatchModels?: LangwatchModelsKeyService | undefined;
   }): GatewayInternalKeyResolutionService {
-    return new GatewayInternalKeyResolutionService(protocol, authDecisions);
+    return new GatewayInternalKeyResolutionService(protocol, authDecisions, langwatchModels);
   }
 
   private constructor(
     private readonly protocol: GatewayInternalProtocol,
     private readonly authDecisions: GatewayAuthDecisionService,
+    private readonly langwatchModels: LangwatchModelsKeyService | undefined,
   ) {}
 
   /** §4.1: a raw virtual key or license token, resolved to a signed JWT and its revision. */
@@ -97,6 +121,9 @@ export class GatewayInternalKeyResolutionService {
     const { key_presented: keyPresented, instance_id: instanceId } = presented.data;
     if (keyPresented.startsWith(LICENSE_TOKEN_PREFIX)) {
       return this.resolveLicenseToken({ token: keyPresented, instanceId, node });
+    }
+    if (this.langwatchModels && keyPresented.startsWith(API_KEY_PREFIX)) {
+      return this.resolveLangwatchKey({ models: this.langwatchModels, token: keyPresented, node });
     }
     return this.resolveVirtualKey({ presented: keyPresented, node });
   }
@@ -129,6 +156,36 @@ export class GatewayInternalKeyResolutionService {
     );
   }
 
+  /** A LangWatch API key (`sk-lw-`): its project's managed model key, for a minute at most. */
+  private async resolveLangwatchKey({
+    models,
+    token,
+    node,
+  }: {
+    models: LangwatchModelsKeyService;
+    token: string;
+    node: string | undefined;
+  }): Promise<ResolveKeyAnswer> {
+    const resolution = await models.resolve({ token });
+    if (!resolution.ok) {
+      const refusal = LANGWATCH_KEY_REFUSALS[resolution.code];
+      this.authDecisions.record({ request: node, code: resolution.code, status: refusal.status });
+      return refuse(refusal.status, {
+        type: resolution.code,
+        code: resolution.code,
+        message: refusal.message,
+      });
+    }
+    return answer(
+      await this.keyResolution({
+        vk: resolution.key,
+        notAfter: resolution.key.expiresAt,
+        tokenNotAfter: nowInstant().add({ seconds: LANGWATCH_KEY_TOKEN_SECONDS }),
+        langwatchModelsOnly: true,
+      }),
+    );
+  }
+
   private async resolveVirtualKey({
     presented,
     node,
@@ -147,14 +204,7 @@ export class GatewayInternalKeyResolutionService {
     }
 
     const vk = await this.protocol.findVirtualKeyBySecret(presented);
-    if (!vk) {
-      this.authDecisions.record({ request: node, code: "virtual_key_not_found", status: 401 });
-      return refuse(401, {
-        type: "invalid_api_key",
-        code: "virtual_key_not_found",
-        message: "unknown virtual key",
-      });
-    }
+    if (!vk) return this.unknownKey({ node });
 
     const statusRejection = detectVirtualKeyStatusRejection({
       status: vk.status,
@@ -171,7 +221,50 @@ export class GatewayInternalKeyResolutionService {
       return refuse(statusRejection.status, { ...statusRejection });
     }
 
-    return answer(await this.keyResolution({ vk, notAfter: vk.expiresAt }));
+    // A token minted for the old secret inside a rotation grace carries the grace
+    // end as its own claim; `vk_expires_at` stays the key's date, so an old secret
+    // whose grace ended, even during the lookup, reads as an invalid key.
+    const graceEnd = vk.presentedPreviousSecret ? vk.previousSecretValidUntil : null;
+    if (
+      vk.presentedPreviousSecret &&
+      (!graceEnd || graceEnd.epochMilliseconds <= nowInstant().epochMilliseconds)
+    ) {
+      return this.unknownKey({ node });
+    }
+
+    if (!(await this.personStands(vk))) {
+      const rejection = personOutOfStandingRejection();
+      this.authDecisions.record({
+        request: node,
+        code: rejection.code,
+        status: rejection.status,
+        detail: { vkId: vk.id },
+      });
+      return refuse(rejection.status, { ...rejection });
+    }
+
+    return answer(
+      await this.keyResolution({ vk, notAfter: vk.expiresAt, secretNotAfter: graceEnd }),
+    );
+  }
+
+  private unknownKey({ node }: { node: string | undefined }): ResolveKeyAnswer {
+    this.authDecisions.record({ request: node, code: "virtual_key_not_found", status: 401 });
+    return refuse(401, {
+      type: "invalid_api_key",
+      code: "virtual_key_not_found",
+      message: "unknown virtual key",
+    });
+  }
+
+  /** A key with no person answers to nobody; otherwise its person must be in standing. */
+  private async personStands(vk: GatewayVirtualKeyRecord): Promise<boolean> {
+    const person = virtualKeyPersonOf({ key: vk });
+    if (person.kind === "nobody") return true;
+    return this.protocol.getPersonStanding({
+      organizationId: vk.organizationId,
+      userId: person.userId,
+    });
   }
 
   /**
@@ -182,11 +275,17 @@ export class GatewayInternalKeyResolutionService {
   private async keyResolution({
     vk,
     notAfter,
+    secretNotAfter,
+    tokenNotAfter,
     connectServices,
+    langwatchModelsOnly,
   }: {
     vk: GatewayVirtualKeyRecord;
     notAfter: Instant | null;
+    secretNotAfter?: Instant | null;
+    tokenNotAfter?: Instant;
     connectServices?: string[];
+    langwatchModelsOnly?: boolean;
   }) {
     // Null for a key written before the destination was stored, in an organization
     // with no governance project: the gateway then skips span export instead.
@@ -201,7 +300,10 @@ export class GatewayInternalKeyResolutionService {
       principal_id: vk.principalUserId,
       revision: vk.revision.toString(),
       notAfter,
+      ...(secretNotAfter ? { secretNotAfter } : {}),
+      ...(tokenNotAfter ? { tokenNotAfter } : {}),
       ...(connectServices ? { connect_services: connectServices } : {}),
+      ...(langwatchModelsOnly ? { langwatch_models_only: true } : {}),
     });
     // Fire-and-forget last-used bump. Failures here must not deny the request.
     void this.protocol.touchVirtualKeyUsage(vk.id).catch(() => void 0);

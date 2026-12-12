@@ -5,16 +5,33 @@
  * @see specs/lwql/app-functions.feature
  * @see specs/analytics/dashboard-widget-resilience.feature
  * @see specs/lwql/api.feature
+ * @see specs/lwql/isolation.feature
  */
+import { inspect } from "node:util";
+
+import { ClickHouseLogLevel } from "@clickhouse/client";
+import { canonicalErrorFor } from "@langwatch/api/rest";
 import { describe, expect, it, vi } from "vitest";
 
 import { ClickHouseLangWatchQLExecutorRepository } from "../clickhouse.langwatch-ql-executor.repository.ts";
 
-const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
-
-vi.mock("@clickhouse/client", () => ({
-  createClient: () => ({ query: queryMock, close: async () => undefined }),
+const { queryMock, clientOptions } = vi.hoisted(() => ({
+  queryMock: vi.fn(),
+  clientOptions: [] as unknown[],
 }));
+
+vi.mock("@clickhouse/client", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createClient: (options: unknown) => {
+    clientOptions.push(options);
+    return { query: queryMock, close: async () => undefined };
+  },
+}));
+
+/** A capability as production derives it: sha256 hex. */
+const TENANT_A_CAPABILITY = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+/** The projects a run is scoped to, which the query log's comment names. */
+const PROJECT_IDS = ["project-a"];
 
 const executor = ClickHouseLangWatchQLExecutorRepository.create({
   connection: {
@@ -27,13 +44,20 @@ const executor = ClickHouseLangWatchQLExecutorRepository.create({
 });
 
 const refusalOf = (sql: string) =>
-  executor.execute({ sql, tenantCapability: "tenant-a" }).then(
+  executor.execute({ sql, projectIds: PROJECT_IDS, tenantCapability: TENANT_A_CAPABILITY }).then(
     () => ({ code: "none", fault: "none", httpStatus: 0 }),
     (error: { code?: string; fault?: string; httpStatus?: number }) => ({
       code: error.code,
       fault: error.fault,
       httpStatus: error.httpStatus,
     }),
+  );
+
+/** Whether a retry may clear a refusal, as `retryable` tells every client. */
+const retryableOf = (sql: string) =>
+  executor.execute({ sql, projectIds: PROJECT_IDS, tenantCapability: TENANT_A_CAPABILITY }).then(
+    () => undefined,
+    (error: { retryable?: boolean }) => error.retryable,
   );
 
 const unknownFunction = () =>
@@ -74,6 +98,117 @@ describe("given a statement that calls no app function", () => {
   });
 });
 
+/** As ClickHouse refuses a FROM naming a parameterised view that does not exist. */
+const unknownTableFunction = (name: string) =>
+  Object.assign(
+    new Error(`Code: 46. DB::Exception: Unknown table function ${name}. (UNKNOWN_FUNCTION)`),
+    { code: "46", type: "UNKNOWN_FUNCTION" },
+  );
+
+const FLOORED_READ =
+  "SELECT count() AS n FROM analytics.trace_metrics__floor(lwql_floor = " +
+  "toTimeZone(toDateTime64((subtractDays(now(), 7)), 3), timezone())) AS trace_metrics " +
+  "WHERE OccurredAt >= subtractDays(now(), 7)";
+
+/** As the floor rewrites a caller who wrote `` `analytics`.trace_metrics ``. */
+const QUOTED_FLOORED_READ = FLOORED_READ.replace("analytics.", "`analytics`.");
+
+describe("given a floored statement on a deployment whose twin is not provisioned yet", () => {
+  describe("when the server reports the twin as an unknown table function", () => {
+    /** @scenario "A twin the server reports as an unknown table function is unavailable" */
+    it("refuses with lwql_unavailable, so the floor sends the statement as written", async () => {
+      queryMock.mockRejectedValueOnce(unknownTableFunction("analytics.trace_metrics__floor"));
+
+      expect((await refusalOf(FLOORED_READ)).code).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("when the statement quotes the twin's database", () => {
+    /** @scenario "A twin the server reports as an unknown table function is unavailable" */
+    it("refuses with lwql_unavailable, so the floor sends it as written", async () => {
+      queryMock.mockRejectedValueOnce(unknownTableFunction("analytics.trace_metrics__floor"));
+
+      expect((await refusalOf(QUOTED_FLOORED_READ)).code).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("when the refusal reaches a client", () => {
+    it("is not retryable, since only provisioning adds the twin", async () => {
+      queryMock.mockRejectedValueOnce(unknownTableFunction("analytics.trace_metrics__floor"));
+
+      expect(await retryableOf(FLOORED_READ)).toBe(false);
+    });
+  });
+});
+
+describe("given a pass's read of a trace-ids twin on a deployment that lacks it", () => {
+  describe("when the server reports the twin as an unknown table function", () => {
+    /** @scenario "A pass reads its view as written while the trace-ids twin is not readable" */
+    it("refuses with lwql_unavailable, so the pass reads the statement as written", async () => {
+      queryMock.mockRejectedValueOnce(unknownTableFunction("analytics.traces__ids"));
+
+      const read =
+        "SELECT TraceId FROM analytics.traces__ids(lwql_trace_ids = " +
+        "{lwql_pass_trace_ids:Array(String)}) AS traces";
+      expect((await refusalOf(read)).code).toBe("lwql_unavailable");
+    });
+  });
+});
+
+/** The driver's error passed through untranslated, as an unmapped code 46 always was. */
+const UNMAPPED_UNKNOWN_FUNCTION = { code: "46", fault: undefined, httpStatus: undefined };
+
+describe("given an unknown function that is not a floored twin", () => {
+  describe("when a statement reading no twin names an unknown table function", () => {
+    /** @scenario "A twin the server reports as an unknown table function is unavailable" */
+    it("passes the driver's error through, as before", async () => {
+      queryMock.mockRejectedValueOnce(unknownTableFunction("nosuchtf"));
+
+      expect(await refusalOf("SELECT 1 FROM nosuchtf(1)")).toEqual(UNMAPPED_UNKNOWN_FUNCTION);
+    });
+  });
+
+  describe("when the named twin is not the one the statement reads", () => {
+    /** @scenario "A twin the server reports as an unknown table function is unavailable" */
+    it("passes the driver's error through, as before", async () => {
+      queryMock.mockRejectedValueOnce(unknownTableFunction("analytics.trace_metrics__floor"));
+      const sql = QUOTED_FLOORED_READ.replace("trace_metrics__floor(", "span_metrics__floor(");
+
+      expect(await refusalOf(sql)).toEqual(UNMAPPED_UNKNOWN_FUNCTION);
+    });
+  });
+
+  describe("when a floored statement calls a native function the server lacks", () => {
+    /** @scenario "A twin the server reports as an unknown table function is unavailable" */
+    it("passes the driver's error through, though the quoted statement names the twin", async () => {
+      const sql = FLOORED_READ.replace("count() AS n", "nosuchfn(1) AS n");
+      queryMock.mockRejectedValueOnce(
+        Object.assign(
+          new Error(
+            `Code: 46. DB::Exception: Function with name \`nosuchfn\` does not exist. In scope ${sql}. (UNKNOWN_FUNCTION)`,
+          ),
+          { code: "46", type: "UNKNOWN_FUNCTION" },
+        ),
+      );
+
+      expect(await refusalOf(sql)).toEqual(UNMAPPED_UNKNOWN_FUNCTION);
+    });
+  });
+
+  describe("when an app function is unknown in a statement that also reads a twin", () => {
+    /** @scenario "A twin the server reports as an unknown table function is unavailable" */
+    it("still refuses with lwql_app_function_unavailable", async () => {
+      queryMock.mockRejectedValueOnce(unknownFunction());
+
+      const refusal = await refusalOf(
+        FLOORED_READ.replace("count() AS n", "conversation(ConversationId) AS transcript"),
+      );
+
+      expect(refusal.code).toBe("lwql_app_function_unavailable");
+    });
+  });
+});
+
 describe("given the LangWatchQL identity is running as many statements as it may", () => {
   describe("when the server refuses one more", () => {
     /** @scenario "A busy query service is a named, retryable refusal" */
@@ -88,7 +223,11 @@ describe("given the LangWatchQL identity is running as many statements as it may
       );
 
       const refusal = await executor
-        .execute({ sql: "SELECT 1", tenantCapability: "tenant-a" })
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+        })
         .then(
           () => ({}),
           (error: { code?: string; fault?: string; httpStatus?: number; retryable?: boolean }) => ({
@@ -150,6 +289,14 @@ describe("given a refusal that describes the deployment", () => {
 
       expect((await refusalOf("SELECT 1 FROM analytics.traces")).code).toBe("lwql_unavailable");
     });
+
+    it("is not retryable, since only provisioning brings the object back", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(new Error("boom"), { code: "60", type: "UNKNOWN_TABLE" }),
+      );
+
+      expect(await retryableOf("SELECT 1 FROM analytics.traces")).toBe(false);
+    });
   });
 });
 
@@ -160,7 +307,7 @@ describe("given a bound parameter whose value does not fit its declared type", (
       queryMock.mockRejectedValueOnce(
         Object.assign(
           new Error(
-            "Value 2026-09-10T00:00:00.000Z cannot be parsed as DateTime64(3) for query parameter 'start' because it isn't parsed completely: only 23 of 24 bytes was parsed: 2026-09-10T00:00:00.000.",
+            "Value last tuesday cannot be parsed as DateTime64(3) for query parameter 'start' because it isn't parsed completely: only 0 of 12 bytes was parsed: .",
           ),
           { code: "457", type: "BAD_QUERY_PARAMETER" },
         ),
@@ -169,7 +316,8 @@ describe("given a bound parameter whose value does not fit its declared type", (
       const refusal = await executor
         .execute({
           sql: "SELECT count() FROM analytics.traces WHERE OccurredAt >= {start:DateTime64(3)}",
-          tenantCapability: "tenant-a",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
         })
         .then(
           () => null,
@@ -186,6 +334,620 @@ describe("given a bound parameter whose value does not fit its declared type", (
         fault: "customer",
         httpStatus: 400,
         meta: { parameter: "start" },
+      });
+    });
+  });
+});
+
+describe("given date-time parameters bound as ISO instants", () => {
+  describe("when the executor sends them", () => {
+    /** @scenario "An ISO instant bound to a date-time parameter is sent as the same moment the server can read" */
+    it("sends Unix seconds for that moment and leaves every other value as bound", async () => {
+      queryMock.mockResolvedValueOnce({ json: async () => ({ data: [], meta: [] }) });
+
+      await executor.execute({
+        sql:
+          "SELECT count() FROM analytics.traces WHERE OccurredAt >= {start:DateTime64(3, 'UTC')}" +
+          " AND toStartOfDay(OccurredAt) = {day:DateTime} AND OccurredAt < {end:Nullable(DateTime64(3))}" +
+          " AND TraceId = {label:String}",
+        parameters: {
+          start: "2026-11-01T00:00:00Z",
+          day: "2026-11-01T02:00:00+02:00",
+          end: "2026-11-02 00:00:00.000",
+          label: "2026-11-01T00:00:00Z",
+        },
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+      });
+
+      expect(queryMock.mock.lastCall?.[0].query_params).toEqual({
+        start: "1793491200.000000000",
+        day: "1793491200",
+        end: "2026-11-02 00:00:00.000",
+        label: "2026-11-01T00:00:00Z",
+      });
+    });
+
+    it("leaves a name declared as both DateTime and DateTime64 as bound", async () => {
+      queryMock.mockResolvedValueOnce({ json: async () => ({ data: [], meta: [] }) });
+
+      await executor.execute({
+        sql: "SELECT {t:DateTime} AS a, {t:DateTime64(9)} AS b FROM analytics.traces",
+        parameters: { t: "2026-11-01T00:00:00.5Z" },
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+      });
+
+      expect(queryMock.mock.lastCall?.[0].query_params).toEqual({ t: "2026-11-01T00:00:00.5Z" });
+    });
+
+    /** @scenario "Placeholder text inside a string literal or comment does not change a bound value" */
+    it("ignores placeholder text inside string literals, quoted identifiers and comments", async () => {
+      queryMock.mockResolvedValueOnce({ json: async () => ({ data: [], meta: [] }) });
+
+      await executor.execute({
+        sql:
+          "SELECT {s:String} AS v, 'it''s {s:DateTime}' AS a, 'x\\' {s:DateTime}' AS b," +
+          " `{s:DateTime}` AS c -- {s:DateTime}\n" +
+          "/* {s:DateTime} /* nested */ {s:DateTime} */ # {s:DateTime}\n" +
+          "FROM analytics.traces",
+        parameters: { s: "2026-11-01T00:00:00Z" },
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+      });
+
+      expect(queryMock.mock.lastCall?.[0].query_params).toEqual({ s: "2026-11-01T00:00:00Z" });
+    });
+
+    it("ignores placeholder text inside heredoc strings and still reads the real one", async () => {
+      queryMock.mockResolvedValueOnce({ json: async () => ({ data: [], meta: [] }) });
+
+      await executor.execute({
+        sql:
+          "SELECT $$'$$, {s:String}, $$'{s:DateTime}$$, $q$it's$q$ AS x$y$z," +
+          " {t:DateTime} FROM analytics.traces",
+        parameters: { s: "2026-11-01T00:00:00Z", t: "2026-11-01T00:00:00Z" },
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+      });
+
+      expect(queryMock.mock.lastCall?.[0].query_params).toEqual({
+        s: "2026-11-01T00:00:00Z",
+        t: "1793491200",
+      });
+    });
+
+    it("leaves a name declared as both String and DateTime as bound", async () => {
+      queryMock.mockResolvedValueOnce({ json: async () => ({ data: [], meta: [] }) });
+
+      await executor.execute({
+        sql: "SELECT {s:String} AS v, {s:DateTime} AS w FROM analytics.traces",
+        parameters: { s: "2026-11-01T00:00:00Z" },
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+      });
+
+      expect(queryMock.mock.lastCall?.[0].query_params).toEqual({ s: "2026-11-01T00:00:00Z" });
+    });
+
+    it("reads date-time types in any case and under LowCardinality", async () => {
+      queryMock.mockResolvedValueOnce({ json: async () => ({ data: [], meta: [] }) });
+
+      await executor.execute({
+        sql:
+          "SELECT {a:datetime}, {b:DATETIME64(3)}, {c:LowCardinality(DateTime)}," +
+          " {d:Nullable( dateTime64(3, 'UTC') )}, {e:DateTime32} FROM analytics.traces",
+        parameters: {
+          e: "2026-11-01T00:00:00Z",
+          a: "2026-11-01T00:00:00Z",
+          b: "2026-11-01T00:00:00Z",
+          c: "2026-11-01T00:00:00Z",
+          d: "2026-11-01T00:00:00.25Z",
+        },
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+      });
+
+      expect(queryMock.mock.lastCall?.[0].query_params).toEqual({
+        a: "1793491200",
+        b: "1793491200.000000000",
+        c: "1793491200",
+        d: "1793491200.250000000",
+        e: "1793491200",
+      });
+    });
+  });
+});
+
+describe("given a statement and its tenant capability", () => {
+  describe("when the executor sends it", () => {
+    /** @scenario "The capability never appears in a request URL or a server log" */
+    it("carries the capability in the statement's only SETTINGS clause, not in the request settings", async () => {
+      queryMock.mockReset();
+      queryMock.mockResolvedValueOnce({
+        json: async () => ({ data: [], meta: [], statistics: { elapsed: 0 } }),
+      });
+
+      await executor.execute({
+        sql: "SELECT 1 -- a trailing comment;",
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+      });
+
+      const [request] = queryMock.mock.calls[0] as [
+        { query: string; clickhouse_settings?: unknown },
+      ];
+      expect(request.clickhouse_settings).toBeUndefined();
+      expect(request.query).toMatch(
+        new RegExp(
+          `\\nSETTINGS custom_api_key_hash = '${TENANT_A_CAPABILITY}', ` +
+            "log_comment = 'lwql:project=project-a'$",
+        ),
+      );
+      expect(request.query.match(/\bSETTINGS\b/g)).toHaveLength(1);
+    });
+  });
+
+  describe("when the run is scoped to no project", () => {
+    /** @scenario "The query log names the tenant without the raw key or its hash" */
+    it("still sends, naming no project in the log comment", async () => {
+      queryMock.mockReset();
+      queryMock.mockResolvedValueOnce({
+        json: async () => ({ data: [], meta: [], statistics: { elapsed: 0 } }),
+      });
+
+      await executor.execute({ sql: "SELECT 1", tenantCapability: "", projectIds: [] });
+
+      const [request] = queryMock.mock.calls[0] as [{ query: string }];
+      expect(request.query).toMatch(/, log_comment = 'lwql:project='$/);
+    });
+  });
+
+  describe("when a project id could break out of the log comment", () => {
+    /** @scenario "The query log names the tenant without the raw key or its hash" */
+    it("refuses to inline it and sends nothing", async () => {
+      queryMock.mockReset();
+
+      await expect(
+        executor.execute({
+          sql: "SELECT 1",
+          tenantCapability: TENANT_A_CAPABILITY,
+          projectIds: ["project-a', log_comment = 'lwql:project=project-b"],
+        }),
+      ).rejects.toThrow("not safe to name in the query log");
+      expect(queryMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the capability is not lowercase hex", () => {
+    it("refuses to inline it and sends nothing", async () => {
+      queryMock.mockReset();
+
+      await expect(
+        executor.execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: "x' SETTINGS readonly = 0 --",
+        }),
+      ).rejects.toThrow("not lowercase hex");
+      expect(queryMock).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("given the server quotes the failing statement back in its error", () => {
+  const TENANT_B_CAPABILITY = "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752";
+  const joined = `${TENANT_A_CAPABILITY},${TENANT_B_CAPABILITY}`;
+  const cause = new Error("the socket's own reason");
+  const quoting = (code: string, type: string) =>
+    Object.assign(
+      new Error(
+        `Code: ${code}. DB::Exception: failed at SETTINGS custom_api_key_hash = '${joined}'. (${type})`,
+        { cause },
+      ),
+      { code, type },
+    );
+
+  for (const [code, type] of [
+    ["62", "SYNTAX_ERROR"],
+    ["47", "UNKNOWN_IDENTIFIER"],
+  ] as const) {
+    describe(`when it refuses with ${type}`, () => {
+      /** @scenario "The capability never appears in a request URL or a server log" */
+      it("throws a refusal whose message, stack and reasons hold no hash", async () => {
+        const driverError = quoting(code, type);
+        queryMock.mockRejectedValueOnce(driverError);
+
+        const thrown = await executor
+          .execute({
+            sql: "SELECT nope FROM traces",
+            projectIds: PROJECT_IDS,
+            tenantCapability: joined,
+          })
+          .then(
+            () => null,
+            (error: unknown) => error,
+          );
+
+        const everything = inspect(thrown, { depth: 8 });
+        expect(thrown).not.toBeNull();
+        for (const value of [joined, TENANT_A_CAPABILITY, TENANT_B_CAPABILITY]) {
+          expect(everything).not.toContain(value);
+        }
+        expect(everything).toContain("[HIDDEN]");
+        // A copy, not the driver's error rewritten: its code, type and cause carried over.
+        expect(driverError.message).toContain(joined);
+        const [reason] = (thrown as { reasons?: unknown[] }).reasons ?? [];
+        expect(reason).not.toBe(driverError);
+        expect(reason).toMatchObject({ code, type, cause });
+      });
+    });
+  }
+});
+
+describe("given 26.8's refusal whose scope text echoes the appended SETTINGS clause", () => {
+  const echoing = () =>
+    Object.assign(
+      new Error(
+        "Unknown expression identifier `Email` in scope SELECT Email FROM lwql_pgengine.annotations " +
+          `SETTINGS custom_api_key_hash = '${TENANT_A_CAPABILITY}', log_comment = 'lwql:project=project-a'.`,
+      ),
+      { code: "47", type: "UNKNOWN_IDENTIFIER" },
+    );
+
+  describe("when the executor runs the statement", () => {
+    /** @scenario "The capability never appears in a request URL or a server log" */
+    it("hands the driver no logger of its own, and throws a refusal that holds no hash", async () => {
+      expect(clientOptions).toContainEqual(
+        expect.objectContaining({ log: { level: ClickHouseLogLevel.OFF } }),
+      );
+      queryMock.mockRejectedValueOnce(echoing());
+
+      const thrown = await executor
+        .execute({
+          sql: "SELECT Email FROM annotations",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(thrown).not.toBeNull();
+      expect(inspect(thrown, { depth: 8 })).not.toContain(TENANT_A_CAPABILITY);
+    });
+  });
+});
+
+/** Message A of the key-map check's refusal, as specs/lwql/isolation.feature fixes it. */
+const KEY_MAP_INCOMPLETE_MESSAGE =
+  "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse does not cover " +
+  "every project in the query, or holds a row that conflicts with it. If this persists, contact " +
+  "LangWatch support.";
+
+/** As the driver parses ClickHouse's 395: the `throwIf` message first, then what was executing. */
+const throwIfRaised = (message: string) =>
+  Object.assign(new Error(message), { code: "395", type: "FUNCTION_THROW_IF_VALUE_IS_NON_ZERO" });
+
+describe("given a run on a pushed placement", () => {
+  describe("when the executor sends it with the key-map guard", () => {
+    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    it("cross-joins the check over its own database's key map and binds its two parameters", async () => {
+      queryMock.mockReset();
+      queryMock.mockResolvedValueOnce({
+        json: async () => ({ data: [], meta: [], statistics: { elapsed: 0 } }),
+      });
+
+      await executor.execute({
+        sql: "SELECT TraceId FROM traces WHERE TraceId = {trace:String}",
+        parameters: { trace: "t-1" },
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+        keyMapGuard: { projectIds: PROJECT_IDS },
+      });
+
+      const [request] = queryMock.mock.calls[0] as [
+        { query: string; query_params?: Record<string, unknown> },
+      ];
+      expect(request.query).toMatch(/^SELECT q\.\* FROM \(\n/);
+      expect(request.query).toContain("CROSS JOIN (");
+      expect(request.query).toContain("FROM analytics.lwql_project_keys");
+      expect(request.query.match(/\bSETTINGS\b/g)).toHaveLength(1);
+      expect(request.query_params).toEqual({
+        trace: "t-1",
+        lwql_guard_projects: PROJECT_IDS,
+        lwql_guard_count: 1,
+      });
+    });
+
+    /** @scenario "A caller's parameter named like the key-map check's is refused on a pushed placement" */
+    it.each([
+      ["supplies lwql_guard_count", "SELECT {n:UInt32}", { n: 1, lwql_guard_count: 99 }],
+      ["declares lwql_guard_projects", "SELECT { lwql_guard_projects :Array(String)}", undefined],
+    ])("refuses a caller that %s, before any SQL runs", async (_case, sql, parameters) => {
+      queryMock.mockReset();
+
+      const thrown = await executor
+        .execute({
+          sql,
+          ...(parameters === undefined ? {} : { parameters }),
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+          keyMapGuard: { projectIds: PROJECT_IDS },
+        })
+        .then(
+          () => null,
+          (error: { code?: string }) => error,
+        );
+
+      expect(thrown).toMatchObject({ code: "lwql_invalid_query" });
+      expect(queryMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the run carries no key-map guard", () => {
+    /** @scenario "Shared and postgres-mode runs are unchanged" */
+    it("sends the statement unwrapped and binds no parameter of the check", async () => {
+      queryMock.mockReset();
+      queryMock.mockResolvedValueOnce({
+        json: async () => ({ data: [], meta: [], statistics: { elapsed: 0 } }),
+      });
+
+      await executor.execute({
+        sql: "SELECT 1",
+        projectIds: PROJECT_IDS,
+        tenantCapability: TENANT_A_CAPABILITY,
+      });
+
+      const [request] = queryMock.mock.calls[0] as [
+        { query: string; query_params?: Record<string, unknown> },
+      ];
+      expect(request.query).not.toContain("CROSS JOIN");
+      expect(request.query_params).toBeUndefined();
+    });
+  });
+
+  describe("when the server's key-map check refuses the run", () => {
+    it("refuses with lwql_unavailable and message A, never an unknown error", async () => {
+      queryMock.mockRejectedValueOnce(
+        throwIfRaised(
+          "lwql_key_map_incomplete: while executing 'FUNCTION throwIf(notEquals(_subquery_3, 2) " +
+            ":: 4, 'lwql_key_map_incomplete' :: 5) -> throwIf(...) UInt8 : 6'. ",
+        ),
+      );
+
+      const thrown = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+          keyMapGuard: { projectIds: PROJECT_IDS },
+        })
+        .then(
+          () => null,
+          (error: { code?: string; httpStatus?: number; message?: string }) => error,
+        );
+
+      expect(thrown).toMatchObject({
+        code: "lwql_unavailable",
+        httpStatus: 503,
+        message: KEY_MAP_INCOMPLETE_MESSAGE,
+      });
+    });
+
+    it("is retryable, since a missing row lands with the next push", async () => {
+      queryMock.mockRejectedValueOnce(
+        new Error("Code: 395. DB::Exception: lwql_key_map_incomplete: while executing 'x'."),
+      );
+
+      const thrown = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+          keyMapGuard: { projectIds: PROJECT_IDS },
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(thrown).toMatchObject({ code: "lwql_unavailable", retryable: true });
+    });
+
+    it("reaches a REST client as lwql_unavailable with message A, never a masked internal_error", async () => {
+      queryMock.mockRejectedValueOnce(
+        new Error("Code: 395. DB::Exception: lwql_key_map_incomplete: while executing 'x'."),
+      );
+
+      const thrown = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+          keyMapGuard: { projectIds: PROJECT_IDS },
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      const { status, body } = canonicalErrorFor(thrown);
+
+      expect(status).toBe(503);
+      expect(body.code).toBe("lwql_unavailable");
+      expect(body.message).toBe(KEY_MAP_INCOMPLETE_MESSAGE);
+      expect(JSON.stringify(body)).not.toContain("DB::Exception");
+    });
+
+    it("maps the raw HTTP text form of the same refusal too", async () => {
+      queryMock.mockRejectedValueOnce(
+        new Error("Code: 395. DB::Exception: lwql_key_map_incomplete: while executing 'x'."),
+      );
+
+      expect((await refusalOf("SELECT 1")).code).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("when a 395 names the check only in the text it echoes", () => {
+    it("is not taken for the key-map check", async () => {
+      queryMock.mockRejectedValueOnce(
+        throwIfRaised(
+          "Value passed to 'throwIf' function is non-zero: while executing " +
+            "'FUNCTION throwIf(1, 'lwql_key_map_incomplete')'. ",
+        ),
+      );
+
+      expect((await refusalOf("SELECT 1")).code).not.toBe("lwql_unavailable");
+    });
+  });
+
+  describe("when the pushed route's server does not answer", () => {
+    const refused = Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:8443"), {
+      code: "ECONNREFUSED",
+    });
+    const guardedRun = () =>
+      executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+          keyMapGuard: { projectIds: PROJECT_IDS },
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+    /** @scenario "A run while the link is down is refused unavailable" */
+    it("reaches a REST client as lwql_unavailable, not clickhouse_unavailable", async () => {
+      queryMock.mockRejectedValueOnce(refused);
+
+      const { status, body } = canonicalErrorFor(await guardedRun());
+
+      expect(status).toBe(503);
+      expect(body.code).toBe("lwql_unavailable");
+    });
+
+    it("tells the client a retry may clear it, since the link may come back", async () => {
+      queryMock.mockRejectedValueOnce(refused);
+
+      const { body } = canonicalErrorFor(await guardedRun());
+
+      expect(body.retryable).toBe(true);
+    });
+
+    /** @scenario "A run while the link is down is refused unavailable" */
+    it("refuses a proxy's 502 in front of it the same way", async () => {
+      queryMock.mockRejectedValueOnce(Object.assign(new Error("Bad Gateway"), { statusCode: 502 }));
+
+      expect(await guardedRun()).toMatchObject({ code: "lwql_unavailable" });
+    });
+
+    /** @scenario "A run while the link is down is refused unavailable" */
+    it("refuses an unreachable host the same way", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(new Error("connect EHOSTUNREACH 10.0.0.1:8443"), { code: "EHOSTUNREACH" }),
+      );
+
+      expect(await guardedRun()).toMatchObject({ code: "lwql_unavailable" });
+    });
+
+    /** @scenario "A run while the link is down is refused unavailable" */
+    it("refuses the driver's request timeout the same way", async () => {
+      queryMock.mockRejectedValueOnce(new Error("Timeout error."));
+
+      expect(await guardedRun()).toMatchObject({ code: "lwql_unavailable" });
+    });
+
+    /** @scenario "A run while the link is down is refused unavailable" */
+    it("keeps a fault in the statement its own refusal", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(new Error("Code: 62. DB::Exception: Syntax error. (SYNTAX_ERROR)"), {
+          code: "62",
+          type: "SYNTAX_ERROR",
+        }),
+      );
+
+      expect(await guardedRun()).toMatchObject({ code: "lwql_invalid_query" });
+    });
+
+    /** @scenario "Shared and postgres-mode runs are unchanged" */
+    it("still refuses a run without the key-map guard as clickhouse_unavailable", async () => {
+      queryMock.mockRejectedValueOnce(refused);
+
+      expect((await refusalOf("SELECT 1")).code).toBe("clickhouse_unavailable");
+    });
+  });
+});
+
+describe("given the server refuses a statement for reading more bytes than its ceiling", () => {
+  describe("when the refusal reaches the caller", () => {
+    /** @scenario "A statement over the scan ceiling is refused with a coded, actionable error" */
+    it("is query_scan_limit_exceeded, and its tips name the wide captured columns", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(
+          new Error(
+            "Code: 307. DB::Exception: Limit for (total) bytes to read exceeded, max bytes: 27.94 GiB, current bytes: 27.95 GiB. (TOO_MANY_BYTES)",
+          ),
+          { code: "307", type: "TOO_MANY_BYTES" },
+        ),
+      );
+
+      const refusal = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+        })
+        .then(
+          () => ({ code: "none", tips: [] as readonly string[] }),
+          (error: { code?: string; tips?: readonly string[] }) => ({
+            code: error.code,
+            tips: error.tips ?? [],
+          }),
+        );
+
+      expect(refusal.code).toBe("query_scan_limit_exceeded");
+      expect(refusal.tips[0]).toMatch(/captured input or output/i);
+    });
+  });
+});
+
+describe("given the server fails a statement with POSTGRESQL_CONNECTION_FAILURE", () => {
+  describe("when the refusal reaches the caller", () => {
+    /** @scenario "A lost PostgreSQL connection is a named, retryable refusal" */
+    it("refuses with lwql_source_unavailable, a retryable platform fault", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(
+          new Error(
+            "Code: 614. DB::Exception: Try 2. Connection to `x` failed. (POSTGRESQL_CONNECTION_FAILURE)",
+          ),
+          { code: "614", type: "POSTGRESQL_CONNECTION_FAILURE" },
+        ),
+      );
+
+      const refusal = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+        })
+        .then(
+          () => ({}),
+          (error: { code?: string; fault?: string; httpStatus?: number; retryable?: boolean }) => ({
+            code: error.code,
+            fault: error.fault,
+            httpStatus: error.httpStatus,
+            retryable: error.retryable,
+          }),
+        );
+
+      expect(refusal).toEqual({
+        code: "lwql_source_unavailable",
+        fault: "platform",
+        httpStatus: 503,
+        retryable: true,
       });
     });
   });

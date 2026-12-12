@@ -69,7 +69,13 @@
       "path": "../../../packages/handled-error/tsconfig.build.json"
     },
     {
+      "path": "../../gateway/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../feature-flag/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/eventing/tsconfig.build.json"
     },
     {
       "path": "../../../enterprise/modules/managed-provider/contract/tsconfig.build.json"
@@ -85,6 +91,9 @@
     },
     {
       "path": "../../../packages/authorization/tsconfig.build.json"
+    },
+    {
+      "path": "../../api-key/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"

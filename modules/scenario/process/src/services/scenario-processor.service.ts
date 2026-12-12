@@ -15,16 +15,19 @@ import {
   type ScenarioChildBootstrap,
   type ScenarioChildExecutionSession,
 } from "../app/scenario.app.ts";
+import type { ScenarioBatchStopReader } from "../repositories/scenario-batch-stop.repository.ts";
+import { redTeamRunEnvironment } from "../rules/red-team-job.rules.ts";
 import { isCustomerActionablePrefetchFailure } from "../rules/scenario-prefetch-failure.rules.ts";
-import {
-  capRunHooks,
-  hasHookResults,
-  hookCallsEnvironment,
-} from "../rules/scenario-run-hooks.rules.ts";
+import { hookCallsEnvironment } from "../rules/scenario-run-hooks.rules.ts";
 import type {
   ExecutionJobData,
   ScenarioExecutionPoolService,
 } from "./scenario-execution-pool.service.ts";
+import {
+  BATCH_STOPPED_RUN_ERROR,
+  ScenarioRunCancelCloserService,
+} from "./scenario-run-cancel-closer.service.ts";
+import { type RunRecordInput, ScenarioRunRecordsService } from "./scenario-run-records.service.ts";
 
 const logger = createLogger("langwatch:scenarios:processor");
 
@@ -35,6 +38,7 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     cancellations: CancellationSubscriber;
     childProcesses: ScenarioChildBootstrap;
     metrics: ScenarioProcessorServiceMetrics;
+    batchStops: ScenarioBatchStopReader;
   }): ScenarioProcessorService {
     return new ScenarioProcessorService(options);
   }
@@ -46,8 +50,19 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
       cancellations: CancellationSubscriber;
       childProcesses: ScenarioChildBootstrap;
       metrics: ScenarioProcessorServiceMetrics;
+      /** Read before the child starts and again before it runs. */
+      batchStops: ScenarioBatchStopReader;
     },
-  ) {}
+  ) {
+    this.cancelled = ScenarioRunCancelCloserService.create({
+      batchStops: options.batchStops,
+      runs: options.execution,
+    });
+    this.records = ScenarioRunRecordsService.create({ runs: options.execution });
+  }
+
+  private readonly cancelled: ScenarioRunCancelCloserService;
+  private readonly records: ScenarioRunRecordsService;
 
   /**
    * A prefetch refusal the customer's own configuration caused is logged below
@@ -120,7 +135,7 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     this.options.metrics.failed();
     try {
       if (this.options.pool.wasCancelled(jobData.scenarioRunId)) {
-        await this.handleCancelled(jobData, void 0);
+        await this.cancelled.close(jobData, void 0);
 
         return;
       }
@@ -142,14 +157,14 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
       { scenarioRunId: jobData.scenarioRunId },
       "Dispatching terminal event for skipped cancelled run",
     );
-    void this.handleCancelled(jobData, "Cancelled before execution started").catch(
-      (error: unknown) => {
+    void this.cancelled
+      .close(jobData, "Cancelled before execution started")
+      .catch((error: unknown) => {
         logger.error(
           { error, scenarioRunId: jobData.scenarioRunId },
           "Failed to finish skipped cancelled run",
         );
-      },
-    );
+      });
   }
 
   async drain(): Promise<void> {
@@ -163,7 +178,7 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
         inFlight.map(async (jobData) => {
           try {
             if (this.options.pool.wasCancelled(jobData.scenarioRunId)) {
-              await this.handleCancelled(jobData, "Cancelled before execution started");
+              await this.cancelled.close(jobData, "Cancelled before execution started");
 
               return;
             }
@@ -219,6 +234,13 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     this.options.metrics.started();
     jobLogger.info("Processing scenario job");
 
+    if (await this.cancelled.wasBatchStopped(jobData)) {
+      jobLogger.info("Batch run was stopped; closing the run as cancelled without starting it");
+      await this.cancelled.close(jobData, BATCH_STOPPED_RUN_ERROR);
+
+      return;
+    }
+
     const prepared = await this.prepareRun({ jobData, jobLogger });
     if (!prepared) {
       return;
@@ -238,6 +260,7 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
             ? { callerEnv: prefetch.data.adapterData.callerEnv }
             : {}),
           ...hookCallsEnvironment(prefetch.data.adapterData),
+          ...redTeamRunEnvironment(prefetch.data.scenario),
         },
       });
     }
@@ -289,7 +312,12 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     const childEnvironment = await preparation.childEnvironment;
     let childSession: ScenarioChildExecutionSession | null = null;
     let childStartedAt: number | null = null;
-    if (childEnvironment && !this.options.pool.wasCancelled(jobData.scenarioRunId)) {
+    // A stop that landed while the run was preparing must never get as far as a child.
+    if (
+      childEnvironment &&
+      !this.options.pool.wasCancelled(jobData.scenarioRunId) &&
+      !(await this.cancelled.wasBatchStopped(jobData))
+    ) {
       childStartedAt = nowInstant().epochMilliseconds;
       childSession = await this.options.childProcesses.start({
         jobData,
@@ -298,8 +326,11 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     }
 
     let prefetch: ScenarioExecutionPrefetchResult;
+    let batchStopped: boolean;
     try {
       prefetch = await preparation.result;
+      // Inside the try: a stop mark that cannot be read fails the run, never leaks its child.
+      batchStopped = await this.cancelled.wasBatchStopped(jobData);
     } catch (error) {
       await this.releaseChild({ childSession, scenarioRunId: jobData.scenarioRunId });
 
@@ -308,7 +339,14 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
 
     if (this.options.pool.wasCancelled(jobData.scenarioRunId)) {
       await this.releaseChild({ childSession, scenarioRunId: jobData.scenarioRunId });
-      await this.handleCancelled(jobData, "Cancelled before execution started");
+      await this.cancelled.close(jobData, "Cancelled before execution started");
+
+      return null;
+    }
+
+    if (batchStopped) {
+      await this.releaseChild({ childSession, scenarioRunId: jobData.scenarioRunId });
+      await this.cancelled.close(jobData, BATCH_STOPPED_RUN_ERROR);
 
       return null;
     }
@@ -356,16 +394,16 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     const childDurationMs = nowInstant().epochMilliseconds - childStartedAt;
 
     if (result.success) {
-      this.options.metrics.completed(durationMs);
-      await this.handleSucceeded({ jobData, result, jobLogger });
       await this.recordHooks({ jobData, result, jobLogger });
+      await this.handleSucceeded({ jobData, result, jobLogger });
+      this.options.metrics.completed(durationMs);
       jobLogger.info({ success: true, durationMs, childDurationMs }, "Scenario job completed");
 
       return;
     }
 
     if (result.cancelled) {
-      await this.handleCancelled(jobData, result.error);
+      await this.cancelled.close(jobData, result.error);
 
       return;
     }
@@ -383,93 +421,13 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     await this.recordHooks({ jobData, result, jobLogger });
   }
 
-  /**
-   * Records the setup and teardown results the child reported, on a passing and a failing run
-   * alike. A run without hooks records nothing, and a record that cannot be written never fails
-   * the job.
-   */
-  async recordHooks(input: {
-    jobData: ExecutionJobData;
-    result: ScenarioExecutionResult;
-    jobLogger?: Logger;
-  }): Promise<void> {
-    const { projectId, scenarioRunId } = input.jobData;
-    if (!hasHookResults(input.result.hooks)) return;
-    try {
-      await this.options.execution.recordHooks({
-        projectId,
-        scenarioRunId,
-        hooks: capRunHooks(input.result.hooks),
-      });
-    } catch (error) {
-      const runLogger = input.jobLogger ?? logger;
-      // The run already finished without a verdict, but no reader can tell why without this record.
-      if (isRunNotScored(input.result.hooks)) {
-        runLogger.error(
-          { err: error, scenarioRunId },
-          "Could not record a failed setup: the unscored run reads as an ERROR",
-        );
-        return;
-      }
-      runLogger.warn(
-        { err: error, scenarioRunId },
-        "Could not record the run's setup and teardown results",
-      );
-    }
+  /** Records the hook results the child reported; see `ScenarioRunRecordsService.recordHooks`. */
+  recordHooks(input: RunRecordInput): Promise<void> {
+    return this.records.recordHooks(input);
   }
 
-  /**
-   * What a job that ran to the end records: the connected agent instance the child named, and
-   * whether the call was cut at the maximum duration. Each is independent, and a record that
-   * cannot be written never fails a job that already succeeded.
-   */
-  async handleSucceeded(input: {
-    jobData: ExecutionJobData;
-    result: ScenarioExecutionResult;
-    jobLogger?: Logger;
-  }): Promise<void> {
-    const { projectId, scenarioRunId } = input.jobData;
-    const jobLogger = input.jobLogger ?? logger;
-    const agentInstance = input.result.agentInstance;
-    if (agentInstance) {
-      try {
-        await this.options.execution.recordAgentInstance({
-          projectId,
-          scenarioRunId,
-          agentInstance,
-        });
-      } catch (error) {
-        jobLogger.warn(
-          { err: error, scenarioRunId },
-          "Could not record the agent instance that served the run",
-        );
-      }
-    }
-
-    if (input.result.isCutAtLimit) {
-      try {
-        await this.options.execution.recordCutAtLimit({ projectId, scenarioRunId });
-      } catch (error) {
-        jobLogger.warn(
-          { err: error, scenarioRunId },
-          "Could not record that the run was cut at the call limit",
-        );
-      }
-    }
-  }
-
-  private async handleCancelled(
-    jobData: ExecutionJobData,
-    error: string | undefined,
-  ): Promise<void> {
-    await this.options.execution.finishUnsuccessfulRun({
-      projectId: jobData.projectId,
-      scenarioId: jobData.scenarioId,
-      setId: jobData.setId,
-      batchRunId: jobData.batchRunId,
-      scenarioRunId: jobData.scenarioRunId,
-      error: error ?? "Cancelled by user",
-      cancelled: true,
-    });
+  /** Records what a run that ran to the end reported; see `ScenarioRunRecordsService`. */
+  handleSucceeded(input: RunRecordInput): Promise<void> {
+    return this.records.recordSucceeded(input);
   }
 }

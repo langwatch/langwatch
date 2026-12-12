@@ -1,14 +1,27 @@
-import { Box, Text } from "@chakra-ui/react";
-import { useMemo } from "react";
+import { Box, chakra, Text } from "@chakra-ui/react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useState } from "react";
 
 export interface JsonValuePreviewProps {
   data: unknown;
   previousData?: unknown;
   maxHeight?: string;
+  /** Gives every object and array that has children a toggle that hides them. */
+  foldable?: boolean;
+  /** Cuts strings over 200 characters short. Turn off where the full text must stay readable. */
+  truncateStrings?: boolean;
 }
 
 const indexPath = (path: string, i: number) => (path ? `${path}[${i}]` : `[${i}]`);
-const keyPath = (path: string, key: string) => (path ? `${path}.${key}` : key);
+const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u;
+/**
+ * Non-identifier keys go in brackets, so `{"a.b": …}` and `{a: {b: …}}`, or a `""` key and the
+ * root, never share a path (folding and change marks are keyed by path).
+ */
+function keyPath(path: string, key: string): string {
+  if (!IDENTIFIER.test(key)) return `${path}[${JSON.stringify(key)}]`;
+  return path ? `${path}.${key}` : key;
+}
 
 function addChildChanges({
   changed,
@@ -90,9 +103,19 @@ function isPathOrAncestorChanged(path: string, changedPaths: Set<string>): boole
   );
 }
 
+const CHANGED_TITLE = "Changed since previous snapshot";
+
+interface Folding {
+  folded: ReadonlySet<string>;
+  toggle: (path: string) => void;
+}
+
 interface RenderContext {
   changedPaths: Set<string>;
   indent: number;
+  truncateStrings: boolean;
+  /** Absent unless the preview is foldable, so a plain preview renders as it always has. */
+  folding?: Folding;
 }
 
 interface ContainerChild {
@@ -101,12 +124,53 @@ interface ContainerChild {
   value: unknown;
 }
 
-function scalarToken(value: unknown): { color: string; text: string } {
+function hasChildren(value: unknown): boolean {
+  return value !== null && typeof value === "object" && Object.keys(value).length > 0;
+}
+
+/** A child's toggle sits in its indentation (`inGutter`), so it never shifts the keys beside it. */
+function FoldToggle({
+  path,
+  folding,
+  inGutter = false,
+}: {
+  path: string;
+  folding: Folding;
+  inGutter?: boolean;
+}) {
+  const folded = folding.folded.has(path);
+  const Chevron = folded ? ChevronRight : ChevronDown;
+  return (
+    <chakra.button
+      type="button"
+      aria-expanded={!folded}
+      aria-label={`${folded ? "Unfold" : "Fold"} ${path === "" ? "value" : path}`}
+      onClick={() => folding.toggle(path)}
+      display="inline-flex"
+      alignItems="center"
+      justifyContent="center"
+      verticalAlign="middle"
+      width="2ch"
+      marginLeft={inGutter ? "-2ch" : undefined}
+      padding={0}
+      color="fg.subtle"
+      cursor="pointer"
+      borderRadius="xs"
+      _hover={{ color: "fg" }}
+      _focusVisible={{ outline: "2px solid", outlineColor: "colorPalette.focusRing" }}
+    >
+      <Chevron size={12} aria-hidden />
+    </chakra.button>
+  );
+}
+
+function scalarToken(value: unknown, truncateStrings: boolean): { color: string; text: string } {
   if (value === null) return { color: "red.fg", text: "null" };
   if (typeof value === "boolean") return { color: "purple.fg", text: String(value) };
   if (typeof value === "number") return { color: "orange.fg", text: String(value) };
   if (typeof value === "string") {
-    const text = value.length > 200 ? `"${value.slice(0, 200)}..."` : `"${value}"`;
+    const text =
+      truncateStrings && value.length > 200 ? `"${value.slice(0, 200)}..."` : `"${value}"`;
     return { color: "green.fg", text };
   }
   return { color: "fg.muted", text: JSON.stringify(value) ?? "undefined" };
@@ -132,13 +196,40 @@ function renderContainer({
       </TokenSpan>,
     ];
   }
+  const { folding } = ctx;
+  const rootToggle =
+    folding && ctx.indent === 0 ? <FoldToggle path={path} folding={folding} /> : null;
+  if (folding?.folded.has(path)) {
+    // Same key as the open line, so the root toggle keeps focus. A folded child's line is
+    // already highlighted by its parent; only the folded root needs its own change marker.
+    const rootChanged = ctx.indent === 0 && ctx.changedPaths.size > 0;
+    return [
+      <span key={`${path}-open`}>
+        {rootToggle}
+        <Text
+          as="span"
+          color="fg.muted"
+          title={rootChanged ? CHANGED_TITLE : undefined}
+          bg={rootChanged ? "orange.subtle" : undefined}
+        >
+          {`${open}…${close}`}
+        </Text>
+      </span>,
+    ];
+  }
   const childIndent = ctx.indent + 1;
   const padding = "  ".repeat(childIndent);
   return [
-    <span key={`${path}-open`}>{open}</span>,
+    <span key={`${path}-open`}>
+      {rootToggle}
+      {open}
+    </span>,
     ...children.map(({ childPath, label, value }, i) => (
       <DiffLine key={childPath} highlight={isPathOrAncestorChanged(childPath, ctx.changedPaths)}>
         {padding}
+        {folding && hasChildren(value) ? (
+          <FoldToggle path={childPath} folding={folding} inGutter />
+        ) : null}
         {label === undefined ? null : (
           <>
             <Text as="span" color="cyan.fg">
@@ -171,7 +262,7 @@ function renderValue(value: unknown, path: string, ctx: RenderContext): React.Re
     }));
     return renderContainer({ open: "{", close: "}", path, ctx, children });
   }
-  const { color, text } = scalarToken(value);
+  const { color, text } = scalarToken(value, ctx.truncateStrings);
   return [
     <TokenSpan key={path} color={color} path={path} changedPaths={ctx.changedPaths}>
       {text}
@@ -201,7 +292,7 @@ function DiffLine({ children, highlight }: { children: React.ReactNode; highligh
   return (
     <Box
       as="div"
-      title={highlight ? "Changed since previous snapshot" : undefined}
+      title={highlight ? CHANGED_TITLE : undefined}
       bg={highlight ? "orange.subtle" : "transparent"}
       borderLeft={highlight ? "2px solid" : "2px solid transparent"}
       borderLeftColor={highlight ? "orange.fg" : "transparent"}
@@ -213,15 +304,25 @@ function DiffLine({ children, highlight }: { children: React.ReactNode; highligh
   );
 }
 
-export function JsonValuePreview({ data, previousData, maxHeight }: JsonValuePreviewProps) {
-  const changedPaths = useMemo(() => {
-    if (previousData === undefined) return new Set<string>();
-    return findChangedPaths(previousData, data);
-  }, [data, previousData]);
+export function JsonValuePreview({
+  data,
+  previousData,
+  maxHeight,
+  foldable = false,
+  truncateStrings = true,
+}: JsonValuePreviewProps) {
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (path: string) =>
+    setFolded((current) => {
+      const next = new Set(current);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
 
-  const rendered = useMemo(() => {
-    return renderValue(data, "", { changedPaths, indent: 0 });
-  }, [data, changedPaths]);
+  const changedPaths =
+    previousData === undefined ? new Set<string>() : findChangedPaths(previousData, data);
+  const folding = foldable ? { folded, toggle } : undefined;
+  const rendered = renderValue(data, "", { changedPaths, indent: 0, truncateStrings, folding });
 
   return (
     <Box

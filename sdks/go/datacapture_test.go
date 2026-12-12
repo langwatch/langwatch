@@ -303,6 +303,29 @@ func TestDataCaptureStripsEventContent(t *testing.T) {
 		assert.Empty(t, out.Events()[0].Attributes)
 	})
 
+	t.Run("capturing nothing drops a gen_ai.evaluation.result explanation but keeps its score", func(t *testing.T) {
+		stub := tracetest.SpanStub{
+			Name: "op",
+			Events: []sdktrace.Event{{
+				Name: EventGenAIEvaluationResult,
+				Attributes: []attribute.KeyValue{
+					attribute.String("gen_ai.evaluation.name", "answer relevancy"),
+					attribute.Float64("gen_ai.evaluation.score.value", 0.92),
+					attribute.String("gen_ai.evaluation.explanation", "the answer quotes the user's address"),
+					AttributeLangWatchEvaluationPassed.Bool(true),
+				},
+			}},
+		}
+		out := applyDataCapture(stub.Snapshot(), DataCaptureNone)
+		require.Len(t, out.Events(), 1)
+		got := eventAttrs(out.Events()[0])
+		assert.NotContains(t, got, attribute.Key("gen_ai.evaluation.explanation"),
+			"the evaluation's free text must be redacted")
+		assert.Equal(t, "answer relevancy", got["gen_ai.evaluation.name"].AsString())
+		assert.InDelta(t, 0.92, got["gen_ai.evaluation.score.value"].AsFloat64(), 1e-9)
+		assert.True(t, got[AttributeLangWatchEvaluationPassed].AsBool())
+	})
+
 	t.Run("a partial mode leaves events untouched", func(t *testing.T) {
 		out := applyDataCapture(eventStub().Snapshot(), DataCaptureInput)
 		tracked := eventAttrs(out.Events()[0])

@@ -90,7 +90,7 @@ None: this module declares no REST family.
 
 ### `notification`
 
-Contract `../contract/src/notification.ts:126`, router `src/transport/notification.trpc.ts:26`.
+Contract `../contract/src/notification.ts:139`, router `src/transport/notification.trpc.ts:26`.
 
 | Procedure                         | Kind     | Gate                                                                                              | Input  | Output                   |
 | --------------------------------- | -------- | ------------------------------------------------------------------------------------------------- | ------ | ------------------------ |
@@ -100,15 +100,15 @@ Contract `../contract/src/notification.ts:126`, router `src/transport/notificati
 
 ```typescript
 // notification.webPushPublicKey
-// Input: inline, ../contract/src/notification.ts:128
+// Input: inline, ../contract/src/notification.ts:141
 interface Input {}
-// Output: webPushPublicKeySchema, ../contract/src/web-push.ts:141
+// Output: webPushPublicKeySchema, ../contract/src/web-push.ts:146
 interface Output {
   publicKey: string;
 }
 
 // notification.subscribeWebPush
-// Input: inline, ../contract/src/notification.ts:133
+// Input: inline, ../contract/src/notification.ts:146
 interface Input {
   endpoint: string;
   keys: {
@@ -119,7 +119,7 @@ interface Input {
 }
 
 // notification.unsubscribeWebPush
-// Input: inline, ../contract/src/notification.ts:137
+// Input: inline, ../contract/src/notification.ts:150
 interface Input {
   endpoint: string;
 }
@@ -133,13 +133,13 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `notification_web_push` (aggregate `global`)
 
-Declared at `src/eventing/web-push.pipeline.ts:98`.
+Declared at `src/eventing/web-push.pipeline.ts:106`.
 
 | Kind            | Name                     | Handles                                                                                          | Declared at                             |
 | --------------- | ------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------- |
-| process manager | `notificationWebPush`    | every 1 d (`WEB_PUSH_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prune`, `send` (outbox) | `src/eventing/web-push.pipeline.ts:104` |
-| peer subscriber | `webPushUserDeactivated` | `lw.user.deactivated` from [user](../../user/README.md)                                          | `src/eventing/web-push.pipeline.ts:123` |
-| peer subscriber | `webPushUserErased`      | `lw.identity.user_erased` from [identity](../../identity/README.md)                              | `src/eventing/web-push.pipeline.ts:128` |
+| process manager | `notificationWebPush`    | every 1 d (`WEB_PUSH_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prune`, `send` (outbox) | `src/eventing/web-push.pipeline.ts:112` |
+| peer subscriber | `webPushUserDeactivated` | `lw.user.deactivated` from [user](../../user/README.md)                                          | `src/eventing/web-push.pipeline.ts:133` |
+| peer subscriber | `webPushUserErased`      | `lw.identity.user_erased` from [identity](../../identity/README.md)                              | `src/eventing/web-push.pipeline.ts:138` |
 
 ## Configuration
 

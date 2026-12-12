@@ -1,7 +1,14 @@
 import type { AggregateType } from "../domain/aggregateType.ts";
 import type { Event } from "../domain/types.ts";
-import { ValidationError } from "../services/errorHandling.ts";
+import { ConfigurationError, ValidationError } from "../services/errorHandling.ts";
 import { EventUtils } from "../utils/event.utils.ts";
+import type { EventLogPageCursor } from "./event-log-page-order.ts";
+import {
+  type EventEraseScope,
+  erasesNothing,
+  eventEraseScope,
+  eventEraseScopeFields,
+} from "./eventEraseScope.ts";
 import { readEventRecord } from "./eventReadSeat.ts";
 import type {
   EventStore as BaseEventStore,
@@ -13,11 +20,16 @@ import {
   deduplicateEvents,
   eventToRecord,
   recordToEvent,
+  streamEventsOfRecords,
   validateEventAggregateType,
   validateEventTenant,
 } from "./eventStoreUtils.ts";
 import { rehydrationLowerBoundMs } from "./rehydrationWindow.ts";
-import type { EventRecord, EventRepository } from "./repositories/eventRepository.types.ts";
+import type {
+  EventLogProbe,
+  EventRecord,
+  EventRepository,
+} from "./repositories/eventRepository.types.ts";
 
 /**
  * Abstract base with template-method skeleton; subclasses customize via hooks like
@@ -188,16 +200,10 @@ export abstract class AbstractEventStore<
             aggregates: asked,
             aggregateType,
           });
-          const byAggregate = new Map<string, EventType[]>();
-          for (const record of records) {
-            const key = `${record.TenantId}\n${record.AggregateId}`;
-            const events = byAggregate.get(key) ?? [];
-            events.push(recordToEvent<EventType>(record, record.AggregateId));
-            byAggregate.set(key, events);
-          }
-          return [...byAggregate.values()].flatMap((events) =>
-            deduplicateEvents(this.postProcessEvents(events)),
-          );
+          return streamEventsOfRecords<EventType>({
+            records,
+            prepare: (events) => this.postProcessEvents(events),
+          });
         } catch (error) {
           this.logError(label, { aggregateType, aggregateCount: asked.length }, error);
           throw error;
@@ -364,7 +370,7 @@ export abstract class AbstractEventStore<
     context: EventStoreReadContext<EventType>;
     aggregateType: AggregateType;
     upToEvent: EventType;
-    after: { timestamp: number; eventId: string } | undefined;
+    after: EventLogPageCursor | undefined;
     limit: number;
   }): Promise<readonly EventType[]> {
     const { aggregateId, context, aggregateType } = request;
@@ -401,7 +407,7 @@ export abstract class AbstractEventStore<
       context: EventStoreReadContext<EventType>;
       aggregateType: AggregateType;
       upToEvent: EventType;
-      after: { timestamp: number; eventId: string } | undefined;
+      after: EventLogPageCursor | undefined;
       limit: number;
     },
   ): Promise<readonly EventType[]> {
@@ -511,6 +517,159 @@ export abstract class AbstractEventStore<
             },
             error,
           );
+          throw error;
+        }
+      },
+    );
+  }
+
+  async probeEventsBefore({
+    aggregateId,
+    context,
+    aggregateType,
+    event,
+    ignoreEventIds,
+  }: {
+    aggregateId: string;
+    context: EventStoreReadContext<EventType>;
+    aggregateType: AggregateType;
+    event: EventType;
+    ignoreEventIds?: readonly string[];
+  }): Promise<EventLogProbe> {
+    EventUtils.validateTenantId(context, `${this.constructor.name}.probeEventsBefore`);
+
+    if (this.hasMissingAggregateId(aggregateId)) {
+      this.logWarning(
+        `${this.constructor.name}.probeEventsBefore`,
+        { tenantId: context.tenantId, aggregateType },
+        "Skipped event_log probe for an empty aggregateId (would scan the whole empty-id key range); reporting no events",
+      );
+      return { hasEvent: false, hasEarlierEvents: false };
+    }
+
+    return this.instrument(
+      `${this.constructor.name}.probeEventsBefore`,
+      {
+        "aggregate.id": String(aggregateId),
+        "tenant.id": context.tenantId,
+        "aggregate.type": aggregateType,
+        "probe.event_id": event.id,
+        "probe.timestamp": event.createdAt,
+      },
+      async () => {
+        try {
+          return await this.repository.probeEventRecordsBefore({
+            tenantId: context.tenantId,
+            aggregateType,
+            aggregateId,
+            eventTimestamp: event.createdAt,
+            eventId: event.id,
+            // The same partition-pruning anchor the store-miss re-fold's history read takes.
+            occurredAtFromMs: rehydrationLowerBoundMs(aggregateType, event.occurredAt),
+            ignoreEventIds,
+          });
+        } catch (error) {
+          this.logError(
+            `${this.constructor.name}.probeEventsBefore`,
+            {
+              aggregateId: String(aggregateId),
+              tenantId: context.tenantId,
+              aggregateType,
+              eventId: event.id,
+              eventTimestamp: event.createdAt,
+            },
+            error,
+          );
+          throw error;
+        }
+      },
+    );
+  }
+
+  async findAggregateIdsOfTraces({
+    tenantId,
+    aggregateType,
+    traceIdPath,
+    traceIds,
+    receivedAtFromMs,
+  }: {
+    tenantId: string;
+    aggregateType: AggregateType;
+    traceIdPath: readonly string[];
+    traceIds: readonly string[];
+    receivedAtFromMs?: number | undefined;
+  }): Promise<readonly string[]> {
+    const label = `${this.constructor.name}.findAggregateIdsOfTraces`;
+    EventUtils.validateTenantId({ tenantId }, label);
+    // The erase's own check: a path with no keys, or an empty one, is refused.
+    if (erasesNothing(eventEraseScope({ traceIdPath, traceIds }))) return [];
+    const find = this.repository.findAggregateIdsOfTraces;
+    if (!find) {
+      throw new ConfigurationError(label, "This event log cannot find aggregates by trace.", {
+        aggregateType,
+      });
+    }
+    return this.instrument(
+      label,
+      {
+        "tenant.id": tenantId,
+        "aggregate.type": aggregateType,
+        "trace.count": traceIds.length,
+      },
+      async () => {
+        try {
+          return await find.call(this.repository, {
+            tenantId,
+            aggregateType,
+            traceIdPath,
+            traceIds,
+            receivedAtFromMs,
+          });
+        } catch (error) {
+          this.logError(label, { aggregateType, traceCount: traceIds.length }, error);
+          throw error;
+        }
+      },
+    );
+  }
+
+  async eraseAggregates({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+    ...scoped
+  }: {
+    tenantId: string;
+    aggregateType: AggregateType;
+    aggregateIds: readonly string[];
+  } & EventEraseScope): Promise<void> {
+    const label = `${this.constructor.name}.eraseAggregates`;
+    EventUtils.validateTenantId({ tenantId }, label);
+    const scope = eventEraseScope(scoped);
+    if (aggregateIds.length === 0 || erasesNothing(scope)) return;
+    const erase = this.repository.eraseEventRecordsOfAggregates;
+    if (!erase) {
+      throw new ConfigurationError(label, "This event log cannot erase an aggregate's events.", {
+        aggregateType,
+      });
+    }
+    return this.instrument(
+      label,
+      {
+        "tenant.id": tenantId,
+        "aggregate.type": aggregateType,
+        "aggregate.count": aggregateIds.length,
+      },
+      async () => {
+        try {
+          await erase.call(this.repository, {
+            tenantId,
+            aggregateType,
+            aggregateIds,
+            ...eventEraseScopeFields(scope),
+          });
+        } catch (error) {
+          this.logError(label, { aggregateType, aggregateCount: aggregateIds.length }, error);
           throw error;
         }
       },

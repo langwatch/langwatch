@@ -1,4 +1,4 @@
-import type { HandledError } from "@langwatch/handled-error";
+import { isTransientRefusal, type HandledError } from "@langwatch/handled-error";
 import { explainSerializedError } from "@langwatch/handled-error/presentation";
 import { describe, expect, it } from "vitest";
 
@@ -10,6 +10,7 @@ import {
   ModelDefaultValidationError,
   ModelNotConfiguredError,
   ModelProviderAnchorRequiredError,
+  ModelProviderCredentialsRequiredError,
   ModelProviderCredentialsUnreadableError,
   ModelProviderCredentialsWouldBeDroppedError,
   ModelProviderDeprecatedError,
@@ -22,6 +23,8 @@ import {
   ModelProviderTestRateLimitedError,
   ModelRestrictedForExecutionError,
   ModelRestrictedForFeatureError,
+  PrivateModelEndpointsUnavailableError,
+  ProviderEndpointRefusedError,
 } from "../model-provider.errors.ts";
 
 function expectHandledWire(
@@ -149,6 +152,12 @@ describe("model provider handled errors", () => {
         httpStatus: 400,
         meta: { provider: "azure" },
       });
+      expectHandledWire(new ModelProviderCredentialsRequiredError({ provider: "openai" }), {
+        code: "model_provider_credentials_required",
+        message: "This provider can't be switched on without credentials. Add them and save again.",
+        httpStatus: 400,
+        meta: { provider: "openai" },
+      });
       expectHandledWire(new ModelProviderCredentialsUnreadableError("azure"), {
         code: "model_provider_credentials_unreadable",
         message:
@@ -274,5 +283,39 @@ describe("ModelProviderInvalidError", () => {
     const error = new ModelProviderInvalidError("blocked", "endpoint_not_allowed");
 
     expect(error.meta).toEqual({ reason: "endpoint_not_allowed" });
+  });
+
+  /** @scenario "A refused base URL reads the same whatever the policy's reason" */
+  it("carries that the endpoint was refused, never which part of the policy refused it", () => {
+    const error = new ModelProviderInvalidError("blocked", "endpoint_not_allowed");
+
+    expect(error.meta).toEqual({ reason: "endpoint_not_allowed" });
+  });
+
+  /** @scenario "A base URL that is not an http or https address says so" */
+  it("keeps a malformed base URL apart from a policy refusal", () => {
+    expect(new ModelProviderInvalidError("bad", "endpoint_invalid_url").meta).toEqual({
+      reason: "endpoint_invalid_url",
+    });
+    expect(
+      new ProviderEndpointRefusedError({ provider: "openai", refusal: "invalid_url" }).meta,
+    ).toEqual({ provider: "openai", refusal: "invalid_url" });
+  });
+
+  /** @scenario "A refused base URL reads the same whatever the policy's reason" */
+  it("names only the provider on a refused probe", () => {
+    expect(new ProviderEndpointRefusedError({ provider: "openai" }).meta).toEqual({
+      provider: "openai",
+    });
+  });
+});
+
+describe("PrivateModelEndpointsUnavailableError", () => {
+  /** @scenario "Without a signing key the app refuses a model call for an organization with bindings" */
+  it("keeps its code through the 5xx mask, so a REST caller reads why it was refused", () => {
+    const error = new PrivateModelEndpointsUnavailableError();
+
+    expect(error.httpStatus).toBe(503);
+    expect(isTransientRefusal(error)).toBe(true);
   });
 });

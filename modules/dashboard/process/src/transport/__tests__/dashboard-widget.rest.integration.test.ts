@@ -4,6 +4,7 @@
  * @see modules/dashboard/specs/dashboard-widget-validation.feature
  * @vitest-environment node
  */
+import { CURATED_BOARD_DEFINITIONS, templateWidgetId } from "@langwatch/analytics-catalogue";
 import {
   bindMiddlewareContext,
   canonicalErrorResponse,
@@ -25,6 +26,9 @@ import {
 
 const CODE = "export default function Widget() { return null; }";
 const SQL = "SELECT count() AS value FROM analytics.traces";
+const READS_SOURCES_SQL =
+  "SELECT count() AS value FROM analytics.trace_metrics " +
+  "WHERE Source IN {dashboard_context_sources:Array(String)}";
 
 function queryDeclaring(parameter: { name: string; type: string; default?: unknown }) {
   return [{ name: "traces", sql: SQL, parameters: [parameter] }];
@@ -86,6 +90,7 @@ function mountKey({
     read: (id: string) => send({ path: `/${id}` }),
     create: (body: unknown) => send({ method: "POST", body }),
     update: (id: string, body: unknown) => send({ path: `/${id}`, method: "PATCH", body }),
+    remove: (id: string) => send({ path: `/${id}`, method: "DELETE" }),
   };
 }
 
@@ -96,6 +101,26 @@ interface SendInput {
 }
 
 describe("given the dashboard widget REST family", () => {
+  describe("when a widget is created without a size", () => {
+    /** @scenario "A dashboard widget created without a size lands four columns by five board rows" */
+    it("is four columns by five rows", async () => {
+      const key = mountKey();
+
+      const created = await key.create({
+        name: "Traces",
+        code: CODE,
+        queries: [{ name: "t", sql: SQL }],
+      });
+
+      // Literal on purpose: a constant-derived expectation would follow a regression.
+      expect({
+        status: created.status,
+        colSpan: created.json.colSpan,
+        rowSpan: created.json.rowSpan,
+      }).toEqual({ status: 201, colSpan: 4, rowSpan: 5 });
+    });
+  });
+
   describe("when a widget is created with an invalid parameter declaration", () => {
     /** @scenario "Creating a widget over the API refuses a reserved or prototype parameter name" */
     it.each(["dashboard_context_since", "__proto__"])(
@@ -149,9 +174,7 @@ describe("given the dashboard widget REST family", () => {
       expect(created.status).toBe(201);
       expect(updated.status).toBe(422);
       expect(updated.json.code).toBe("validation_error");
-      expect(read.json.definition.queries).toEqual(
-        queries.map((query) => ({ ...query, sources: ["application"] })),
-      );
+      expect(read.json.definition.queries).toEqual(queries);
     });
   });
 
@@ -163,7 +186,7 @@ describe("given the dashboard widget REST family", () => {
       const created = await key.create({
         name: "Traces",
         code: CODE,
-        queries: [{ name: "t", sql: SQL }],
+        queries: [{ name: "t", sql: READS_SOURCES_SQL }],
       });
 
       expect(created.status).toBe(201);
@@ -200,7 +223,7 @@ describe("given the dashboard widget REST family", () => {
       const good = await key.create({
         name: "Traces",
         code: CODE,
-        queries: [{ name: "t", sql: SQL }],
+        queries: [{ name: "t", sql: READS_SOURCES_SQL }],
       });
       const updated = await key.update(good.json.id, { queries: bad });
       const read = await key.read(good.json.id);
@@ -222,7 +245,7 @@ describe("given a key whose role only views analytics", () => {
     const created = await editor.create({
       name: "Traces",
       code: CODE,
-      queries: [{ name: "traces", sql: SQL }],
+      queries: [{ name: "traces", sql: READS_SOURCES_SQL }],
     });
 
     const patched = await viewer.update(created.json.id, {
@@ -232,6 +255,49 @@ describe("given a key whose role only views analytics", () => {
 
     expect(patched.status).toBe(403);
     expect(read.json.definition.queries[0].sources).toEqual(["application"]);
+  });
+});
+
+describe("given a From LangWatch board's widget", () => {
+  const [board] = CURATED_BOARD_DEFINITIONS;
+  const [widget] = board?.widgets ?? [];
+  if (!board || !widget) throw new Error("No From LangWatch board ships a widget");
+  const id = templateWidgetId({ templateId: board.templateId, key: widget.key });
+
+  describe("when a key with analytics:view gets it by its template widget id", () => {
+    /** @scenario "A From LangWatch widget is read over the API by its template widget id" */
+    it("answers its name and queries from the catalogue, and refuses to change it", async () => {
+      const key = mountKey({ permits: (permission) => permission === "analytics:view" });
+      const fullKey = mountKey();
+
+      const read = await key.read(id);
+      const updated = await fullKey.update(id, { name: "Mine now" });
+      const removed = await fullKey.remove(id);
+
+      expect(read.status).toBe(200);
+      expect(read.json).toMatchObject({
+        id,
+        name: widget.name,
+        definition: { queries: widget.definition.queries },
+        dashboardId: null,
+        platformUrl: expect.stringMatching(new RegExp(`/dashboards/curated/${board.templateId}$`)),
+      });
+      expect(updated.status).toBe(404);
+      expect(removed.status).toBe(404);
+    });
+  });
+
+  describe("when a key without analytics:view gets it", () => {
+    /** @scenario "A From LangWatch widget is refused without analytics:view" */
+    it("refuses the request as forbidden", async () => {
+      const key = mountKey({
+        permits: (permission) => ["analytics:create", "analytics:update"].includes(permission),
+      });
+
+      const read = await key.read(id);
+
+      expect(read.status).toBe(403);
+    });
   });
 });
 

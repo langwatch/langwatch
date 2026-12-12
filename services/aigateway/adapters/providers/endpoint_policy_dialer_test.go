@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 )
 
 func TestAllowsDialAddressHonoursOnlyExactAllowlistEntries(t *testing.T) {
@@ -22,7 +24,7 @@ func TestAllowsDialAddressHonoursOnlyExactAllowlistEntries(t *testing.T) {
 		wantError bool
 	}{
 		{name: "allowlisted exact IP", address: "10.0.0.5:443", dialHost: "10.0.0.5"},
-		{name: "allowlisted exact IP dialed through an unlisted name", address: "10.0.0.5:443", dialHost: "other.internal"},
+		{name: "allowlisted exact IP dialed through an unlisted name", address: "10.0.0.5:443", dialHost: "other.internal", wantError: true},
 		{name: "address resolved from an allowlisted host", address: "10.0.0.9:443", dialHost: "llm.internal"},
 		{name: "other private IP", address: "10.0.0.6:443", dialHost: "10.0.0.6", wantError: true},
 		{name: "private IP from an unlisted host", address: "10.0.0.9:443", dialHost: "evil.example.com", wantError: true},
@@ -34,7 +36,7 @@ func TestAllowsDialAddressHonoursOnlyExactAllowlistEntries(t *testing.T) {
 		{name: "public IP", address: "8.8.8.8:443", dialHost: "dns.google"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := policy.allowsDialAddress(test.address, test.dialHost)
+			err := policy.egress.CheckDial(test.address, test.dialHost)
 			if test.wantError {
 				require.Error(t, err)
 			} else {
@@ -63,5 +65,5 @@ func TestPolicyDialerConnectsToAnAllowlistedPrivateHostOnly(t *testing.T) {
 	refused := newRealtimeClient(newCustomerEndpointPolicy(true, false, []string{"10.0.0.5"}))
 	_, err = refused.Get(server.URL)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "non-public address")
+	assert.Contains(t, err.Error(), egress.ErrBlocked.Error())
 }

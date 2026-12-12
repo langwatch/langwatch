@@ -94,7 +94,8 @@ Create an agent adapter that calls your agent, then run a scenario against it. F
                         then provide a complete recipe. Keep your responses concise and focused.
                     """,
                 },
-                *messages,
+                # Scenario tags each message with a trace_id that strict providers reject
+                *({k: v for k, v in m.items() if k != "trace_id"} for m in messages),
             ],
         )
         return response.choices[0].message
@@ -264,6 +265,34 @@ When your adapter calls an agent that runs as a separate service, the judge cann
   </Tab>
 </Tabs>
 
-Spread `input.propagation_headers` (Python) or `input.propagationHeaders` (TypeScript) onto your adapter's outgoing HTTP request, so the remote service joins each turn's trace. [Linking your traces](/agent-testing/linking-your-traces) covers the mechanism, the wait behavior, and how to write trace-aware criteria.
+Spread `input.propagation_headers` (Python) or `input.propagationHeaders` (TypeScript) onto your adapter's outgoing HTTP request, so the remote service joins each turn's trace. [Linking your traces](/agent-testing/linking-your-traces) covers the mechanism, the wait behaviour, and how to write trace-aware criteria.
 
 Also check: [Evaluators on Scenarios](https://langwatch.ai/scenario/advanced/evaluators) in the Scenario documentation, for an evaluator declared in the test itself that grades every run against a golden answer, with the same mappings and the same gate as one attached on the platform.
+
+## 6. Set Up and Clean Up Test Data
+
+When a scenario needs data to exist first, such as a customer with an order to refund, create it in a pytest fixture or in vitest `beforeEach` and `afterEach`, delete it in reverse order when the test ends, and pass it to `scenario.run` as `state`, so the judge and the simulated user see the real ids.
+
+Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
+
+`state` and the reporting need the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later.
+
+### How pytest and vitest report setup and teardown
+
+The SDK never runs setup or teardown itself: your fixture or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
+
+Unlike a setup hook or a Scenario Connector, pytest and vitest do not report what teardown returns. What your teardown returns stays in your test process, for your own assertions.
+
+| | pytest | vitest |
+|---|---|---|
+| Marks a scenario test | `@pytest.mark.scenario(name=..., set_id=..., id=...)` | `it(name, { meta: { scenario: { name, setId, id } } }, ...)`, with the config wrapped in `withScenario` |
+| Counts as setup and teardown | Function-scoped fixtures defined in your project. Fixtures from pytest or an installed plugin, and wider-scoped fixtures, are left out. | `beforeEach` and `afterEach`. A `test.extend` fixture's setup counts as part of the test body, and its teardown counts as teardown. |
+| When setup fails | The test body never runs, and LangWatch shows the run as **Not scored** | `beforeEach` fails or times out, the body never runs, and the run shows as **Not scored** |
+| When teardown fails | It shows as failed, and the verdict stays | It shows as failed, and the verdict stays |
+
+More that holds for both:
+
+- The run takes its name, set and id from the marker unless `scenario.run` names its own. Every run of a marked test shares that scenario id, so passing and **Not scored** runs group together.
+- A **Not scored** run from pytest goes to the LangWatch project in the environment (`LANGWATCH_API_KEY`, `LANGWATCH_ENDPOINT`), even if `scenario.run` is given its own key.
+- On vitest older than 4.1, `withScenario` installs no runner and logs one warning; your tests run without the reporting. A config that sets its own `runner` gets no reporting either; to use the Scenario runner without `withScenario`, set `runner: "@langwatch/scenario/integrations/vitest/runner"`.
+- A report that cannot be sent never fails the test.

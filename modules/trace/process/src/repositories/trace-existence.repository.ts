@@ -1,4 +1,9 @@
-import type { TraceCost, TraceUsageCount } from "@langwatch/trace-contract";
+import type {
+  TraceCost,
+  TracePresence,
+  TraceStartTime,
+  TraceUsageCount,
+} from "@langwatch/trace-contract";
 
 /**
  * Which of a set of candidate ids the project actually holds a trace for.
@@ -11,6 +16,17 @@ export abstract class TraceExistenceRepository {
     traceIds: readonly string[];
   }): Promise<string[]>;
 
+  /** Which of these projects hold this trace id, as a summary or as stored spans. */
+  abstract findProjectsHoldingTrace(input: {
+    projectIds: readonly string[];
+    traceId: string;
+  }): Promise<string[]>;
+
+  /** Which of these projects hold at least one archived or erased trace (ADR-217). */
+  abstract findProjectsHoldingRemovedTraces(input: {
+    projectIds: readonly string[];
+  }): Promise<string[]>;
+
   /** The latest summary cost of each named trace inside the window; unknown ids are absent. */
   abstract findTraceCosts(input: {
     projectId: string;
@@ -18,9 +34,36 @@ export abstract class TraceExistenceRepository {
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]>;
 
+  /** Each named trace's latest summary start inside the window; unknown ids are absent. */
+  abstract findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]>;
+
   /** The usage report's counts, one project at a time and added up. */
   abstract countUsage(input: {
     projectIds: readonly string[];
     since?: number;
   }): Promise<TraceUsageCount>;
+
+  /** Each asked project's distinct traces that occurred in `[since, until)`, and the latest one. */
+  abstract countTracesByProject(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<TraceProjectCount[]>;
+
+  /** The trace's stored spans in one project: counts and arrival times, empty when absent. */
+  abstract findTracePresence(input: {
+    projectId: string;
+    traceId: string;
+  }): Promise<TracePresence[]>;
 }
+
+/** One project's traces over a range; `lastTraceAt` is null when none occurred. */
+export type TraceProjectCount = Readonly<{
+  projectId: string;
+  traces: number;
+  lastTraceAt: number | null;
+}>;

@@ -151,10 +151,19 @@ function evaluatorSettingDefault({
   resolved: { defaultModel?: string | null; embeddingsModel?: string | null };
   fallback: { defaultModel: string; embeddingsModel: string };
 }): unknown {
+  if (!takesProjectModel({ default: setting.default })) return setting.default;
   if (key === "model") return resolved.defaultModel ?? fallback.defaultModel;
   if (key === "embeddings_model") return resolved.embeddingsModel ?? fallback.embeddingsModel;
 
   return setting.default;
+}
+
+/**
+ * A provider-qualified default ("openai/…") takes the project's model; a fixed one, such as
+ * moderation's "text-moderation-stable", keeps its own.
+ */
+export function takesProjectModel({ default: value }: { default: unknown }): boolean {
+  return typeof value !== "string" || value.includes("/");
 }
 
 export function getEvaluatorDefaultSettings(
@@ -192,3 +201,20 @@ export interface EvaluatorDeletedEventDataSchema extends Named<
 export const evaluatorDeletedEventDataSchema: EvaluatorDeletedEventDataSchema =
   evaluatorDeletedEventDataSchemaDefinition;
 export type EvaluatorDeletedEventData = z.infer<typeof evaluatorDeletedEventDataSchema>;
+
+export const EVALUATOR_CREATED_EVENT_TYPE = "lw.evaluator.created" as const;
+export const EVALUATOR_CREATED_EVENT_VERSION = "2026-11-09" as const;
+
+/** Ids only, as for deleted: a peer reads the evaluator itself through `EvaluatorApi`. */
+const evaluatorCreatedEventDataSchemaDefinition = z.object({
+  tenantId: z.string().min(1),
+  projectId: z.string().min(1),
+  evaluatorId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+});
+export interface EvaluatorCreatedEventDataSchema extends Named<
+  typeof evaluatorCreatedEventDataSchemaDefinition
+> {}
+export const evaluatorCreatedEventDataSchema: EvaluatorCreatedEventDataSchema =
+  evaluatorCreatedEventDataSchemaDefinition;
+export type EvaluatorCreatedEventData = z.infer<typeof evaluatorCreatedEventDataSchema>;

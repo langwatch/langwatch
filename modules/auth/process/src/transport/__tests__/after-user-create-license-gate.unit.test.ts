@@ -18,6 +18,7 @@ import type {
 } from "../../channels/better-auth.channel.ts";
 import {
   afterUserCreate,
+  type BetterAuthHookCollaborators,
   type LinkProposals,
   type SsoDomainOrganizations,
 } from "../../channels/http/http.better-auth-hooks.channel.ts";
@@ -45,9 +46,6 @@ class StubInvites implements Pick<OrganizationApi, "applyPendingInvite"> {
 class StubAnnouncements implements BetterAuthAnnouncements {
   readonly signUpNurturing = vi.fn();
   readonly reportError = vi.fn();
-  announceSignup(): never {
-    throw new Error("unused");
-  }
   ssoAutoAddNurturing(): never {
     throw new Error("unused");
   }
@@ -109,6 +107,9 @@ describe("the ssoDomain auto-join on an unlicensed deployment", () => {
         emailVerified: true,
       },
       collaborators: {
+        users: createApiFixture<BetterAuthHookCollaborators["users"]>({
+          recordCreated: async () => undefined,
+        }),
         linkProposals: createApiFixture<LinkProposals>(),
         organizations,
         federation,

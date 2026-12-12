@@ -86,7 +86,7 @@ Spec: `specs/identity/identifier-model.feature`,
 
 ## Installation
 
-`defineProcessModule("identity").withRepositories(identityRepositories).withChannels(identityChannels).withApi(IdentityModule).withTransports(identityLookupTrpcTransport, identityTrpcTransport, joinRequestTrpcTransport, twoStepVerificationTrpcTransport).provideMiddlewareBindings(…).withEventing(identityEventing).withEventing(identityPipelineEventing).withEventing(joinRequestEventing).withEventing(ssoConnectionEventing).withEventing(twoStepRequirementEventing).withMigrations(…)`, `src/identity.module.ts:26`.
+`defineProcessModule("identity").withRepositories(identityRepositories).withChannels(identityChannels).withApi(IdentityModule).withTransports(identityLookupTrpcTransport, identityTrpcTransport, joinRequestTrpcTransport, twoStepVerificationTrpcTransport).provideMiddlewareBindings(…).withEventing(identityEventing).withEventing(identityPipelineEventing).withEventing(joinRequestEventing).withEventing(ssoConnectionEventing).withEventing(twoStepRequirementEventing).withMigrations(…)`, `src/identity.module.ts:27`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -438,6 +438,7 @@ type Output = {
   requestedAt: unknown;
   expiresAt: unknown | null;
   organizationId: string;
+  organizationName: string;
 }[];
 
 // identity.joinRequests.request
@@ -638,27 +639,28 @@ Declared at `src/eventing/identity.pipeline.ts:61`.
 
 ### Pipeline `identity` (aggregate `user_identity`)
 
-Declared at `src/eventing/user-identity.pipeline.ts:90`. Events: `identifierAttachedEventSchema`, `identifierVerifiedEventSchema`, `identifierDeadEndedEventSchema`, `primaryChangedEventSchema`, `identifierDetachedEventSchema`, `userErasedEventSchema`, `linkProposedEventSchema`, `linkConfirmedEventSchema`, `linkRejectedEventSchema`, `mfaEnrolledEventSchema`, `mfaConfirmedEventSchema`, `mfaEnrollmentExpiredEventSchema`, `mfaDisabledEventSchema`, `backupCodeConsumedEventSchema`, `backupCodesRegeneratedEventSchema`, `mfaVerificationFailedEventSchema`.
+Declared at `src/eventing/user-identity.pipeline.ts:96`. Events: `identifierAttachedEventSchema`, `identifierVerifiedEventSchema`, `identifierDeadEndedEventSchema`, `primaryChangedEventSchema`, `identifierDetachedEventSchema`, `userErasedEventSchema`, `linkProposedEventSchema`, `linkConfirmedEventSchema`, `linkRejectedEventSchema`, `mfaEnrolledEventSchema`, `mfaConfirmedEventSchema`, `mfaEnrollmentExpiredEventSchema`, `mfaDisabledEventSchema`, `backupCodeConsumedEventSchema`, `backupCodesRegeneratedEventSchema`, `mfaVerificationFailedEventSchema`, `ssoJoinedEventSchema`.
 
 | Kind                | Name                                                                          | Handles | Declared at                                  |
 | ------------------- | ----------------------------------------------------------------------------- | ------- | -------------------------------------------- |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:119` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:124` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:129` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:134` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:139` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:144` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:149` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:154` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:164` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:169` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:174` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:179` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:184` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:189` |
-| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:194` |
-| Postgres projection | `≈ new IdentityStateFoldProjection({ store: deps.identityProjectionStore, })` | –       | `src/eventing/user-identity.pipeline.ts:114` |
-| Postgres projection | `≈ new MfaEnrollmentStateFoldProjection({ store: deps.mfaProjectionStore, })` | –       | `src/eventing/user-identity.pipeline.ts:159` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:126` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:131` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:136` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:141` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:146` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:151` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:156` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:161` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:171` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:176` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:181` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:186` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:191` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:196` |
+| command             | –                                                                             | –       | `src/eventing/user-identity.pipeline.ts:201` |
+| command             | `recordSsoJoined`                                                             | –       | `src/eventing/user-identity.pipeline.ts:207` |
+| Postgres projection | `≈ new IdentityStateFoldProjection({ store: deps.identityProjectionStore, })` | –       | `src/eventing/user-identity.pipeline.ts:121` |
+| Postgres projection | `≈ new MfaEnrollmentStateFoldProjection({ store: deps.mfaProjectionStore, })` | –       | `src/eventing/user-identity.pipeline.ts:166` |
 
 ### Pipeline `join-requests` (aggregate `join_request`)
 
@@ -722,13 +724,14 @@ Declared at `src/features/sso-connection/eventing/sso-connection.pipeline.ts:185
 
 | Kind   | Leaf                              | Environment variable                | Declared at                             |
 | ------ | --------------------------------- | ----------------------------------- | --------------------------------------- |
-| secret | `internalSlackSignupsWebhook`     | `SLACK_CHANNEL_SIGNUPS`             | `src/app/identity.app.ts:465`           |
-| config | `ssoDomainProofDnsServers`        | `SSO_DOMAIN_PROOF_DNS_SERVERS`      | `../contract/src/identity.config.ts:28` |
-| config | `isSaas`                          | `IS_SAAS`                           | `../contract/src/identity.config.ts:30` |
-| config | `publicBaseUrl`                   | `BASE_HOST`                         | `../contract/src/identity.config.ts:32` |
-| config | `passkeysEnabled`                 | `PASSKEYS_ENABLED`                  | `../contract/src/identity.config.ts:34` |
-| config | `mfaEnrollmentOpen`               | `MFA_ENROLLMENT_OPEN`               | `../contract/src/identity.config.ts:35` |
-| config | `localPasswords`                  | `LOCAL_PASSWORDS_ENABLED`           | `../contract/src/identity.config.ts:36` |
-| config | `identifierBackfillMaxQueuedJobs` | `IDENTITY_BACKFILL_MAX_QUEUED_JOBS` | `../contract/src/identity.config.ts:38` |
+| config | `ssoDomainProofDnsServers`        | `SSO_DOMAIN_PROOF_DNS_SERVERS`      | `../contract/src/identity.config.ts:30` |
+| config | `isSaas`                          | `IS_SAAS`                           | `../contract/src/identity.config.ts:32` |
+| config | `publicBaseUrl`                   | `BASE_HOST`                         | `../contract/src/identity.config.ts:34` |
+| config | `outboundProxy`                   | `HTTPS_PROXY`                       | `../contract/src/identity.config.ts:36` |
+| config | `nodeEnvProxy`                    | `NODE_USE_ENV_PROXY`                | `../contract/src/identity.config.ts:38` |
+| config | `passkeysEnabled`                 | `PASSKEYS_ENABLED`                  | `../contract/src/identity.config.ts:40` |
+| config | `mfaEnrollmentOpen`               | `MFA_ENROLLMENT_OPEN`               | `../contract/src/identity.config.ts:41` |
+| config | `localPasswords`                  | `LOCAL_PASSWORDS_ENABLED`           | `../contract/src/identity.config.ts:42` |
+| config | `identifierBackfillMaxQueuedJobs` | `IDENTITY_BACKFILL_MAX_QUEUED_JOBS` | `../contract/src/identity.config.ts:44` |
 
 <!-- readme:generated:end -->

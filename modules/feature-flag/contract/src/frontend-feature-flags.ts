@@ -10,6 +10,9 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_ui_ai_gateway_menu_enabled",
   "release_ui_beta_annotations_trained_enabled",
   "release_voice_agents_enabled",
+  // The Scenario Connector agent card and editor; runs check the same flag (ADR-194). On by
+  // default, kept as a kill switch.
+  "release_scenario_connector_steps",
   // Governance: gates personal-keys / admin oversight / RoutingPolicy /
   // IngestionSource UI. On by default (ADR-038 Decision 7); SaaS rollout
   // and per-org kill switches are operator-store rules. Distinct from
@@ -29,6 +32,9 @@ export const FRONTEND_FEATURE_FLAGS = [
   // launcher orb. Swaps only the CLOSED-state affordance; opening, the
   // panel and Cmd/Ctrl+I are identical either way.
   "release_ui_langy_peek_dock_enabled",
+  // The code access card's share command names who asked (`--as <email>`).
+  // On once the SDK release carrying `langy --as` is on npm.
+  "release_ui_langy_share_command_names_asker",
   // Bradley-Terry leaderboard chart on the experiments-v3 results page
   // (issue #5103, specs/experiments/comparison-leaderboard.feature). Off by
   // default — power-user surface, additive to the existing win-rate chart.
@@ -41,19 +47,43 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_ui_agent_testing_v2_enabled",
   // The Dashboards area, its sidebar entry and its saved-dashboards list.
   "release_dashboards",
-  // The Insights inbox, its sidebar entry, the topbar bell and "Save as insight" on Langy answers.
+  // With release_dashboards, the sidebar's Dashboards section in Gateway and Coding agents too.
+  "release_dashboards_in_every_product",
+  // With release_dashboards, the organization-wide area: the /dashboards library and its pages.
+  "release_dashboards_organization_area",
+  // The Insights inbox, its sidebar entry and the topbar bell.
   "release_insights",
+  // The Braids pages and their settings entry; braids already made still apply.
+  "release_braids",
   // LangWatchQL; with release_dashboards, the reports page's widget drawer.
   "release_lwql_workbench",
   // Gates the `eval:"..."` chip on the Trace Explorer search bar. Off, the
   // bar says Instant Evals are not enabled instead of starting a run
   // (specs/traces-v2/instant-eval-search.feature).
   "release_instant_evals",
+  // Instant Evals results kept on their trace and recalled before judging (ADR-189).
+  "release_instant_eval_results",
   // The own decision models in the Instant Evals column of Default models (ADR-182).
   "release_instant_evals_own_decision_model",
+  // The judge picker names the hosted model LangWatch Evals (preview), the LangWatch Judge router
+  // (ADR-190).
+  "release_instant_evals_judge_router",
+  // The Judge column and the scenario judge pickers offer LangWatch Judge (preview)
+  // (modules/scenario/specs/judge-preview.feature).
+  "release_langwatch_judge_preview",
+  // The Data Privacy page's Essential or Strict organization picker, Strict's
+  // price and its example (modules/data-privacy/specs/pii-redaction-level-picker.feature).
+  "release_pii_redaction_model_enabled",
+  // On the free list: the picker shows Strict as included, with no price and no price confirmation.
+  "release_pii_redaction_model_free",
+  // Long Strict spans go to the model in parts: the picker's small print names the split limit
+  // (ADR-207, pii-redaction-level-picker.feature).
+  "release_pii_redaction_model_split_enabled",
   // The guided onboarding variant, read on the welcome flow with the user's
   // id, which the percentage rollout buckets on (guided-onboarding-variant.feature).
   "experiment_onboarding_langy_guided",
+  // The ops console offers Agent access only while this system flag is on (ADR-202).
+  "ops_agent_access_enabled",
 ] as const;
 
 /** One `ReleaseFlagToken` per browser-visible flag; screens and readers name these. */

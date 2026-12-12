@@ -1,10 +1,13 @@
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import { nowInstant, toDate, type Instant } from "@langwatch/time";
+import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 
-import type { WebhookRetentionRepository } from "../webhook-retention.repository.ts";
+import {
+  ERASED_ANSWER_ERROR,
+  type WebhookRetentionRepository,
+} from "../webhook-retention.repository.ts";
 
-/** The client slice the two sweeps use: both are raw statements, by design. */
+/** The client slice this repository uses: its statements are raw, by design. */
 export type WebhookRetentionDatabase = Pick<PrismaClient, "$executeRaw">;
 
 /**
@@ -15,8 +18,8 @@ export type WebhookRetentionDatabase = Pick<PrismaClient, "$executeRaw">;
 const WEBHOOK_DELIVERY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
- * The two system-owned maintenance sweeps the delivery log needs. Deliberately global and
- * deliberately raw.
+ * The two system-owned maintenance sweeps the delivery log needs, deliberately global and
+ * deliberately raw, and one project's erasure of the answers it keeps.
  */
 export class PrismaWebhookRetentionRepository implements WebhookRetentionRepository {
   private constructor(private readonly prisma: WebhookRetentionDatabase) {}
@@ -61,6 +64,34 @@ export class PrismaWebhookRetentionRepository implements WebhookRetentionReposit
         // Idempotency receipt expiry sweep (system-owned maintenance)
         SKIP_TENANT_CHECK: true,
       })}
+    `;
+  }
+
+  async clearAnswersNaming({
+    organizationId,
+    projectId,
+    ids,
+    firedAtFromMs,
+  }: {
+    organizationId: string;
+    projectId: string;
+    ids: readonly string[];
+    firedAtFromMs: number;
+  }): Promise<number> {
+    if (ids.length === 0) return 0;
+    const firedFrom = toDate(Temporal.Instant.fromEpochMilliseconds(firedAtFromMs));
+    return this.prisma.$executeRaw`
+      UPDATE "WebhookEndpointDelivery"
+      SET "response" = NULL,
+          "error" = COALESCE('HTTP ' || "responseStatus"::text, ${ERASED_ANSWER_ERROR})
+      WHERE ("organizationId" = ${organizationId} OR "projectId" = ${projectId})
+        AND "firedAt" >= ${firedFrom}
+        AND ("response" IS NOT NULL OR "error" IS NOT NULL)
+        AND EXISTS (
+          SELECT 1
+          FROM unnest(${[...ids]}::text[]) AS named(id)
+          WHERE strpos("response"::text, named.id) > 0 OR strpos("error", named.id) > 0
+        )
     `;
   }
 }

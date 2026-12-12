@@ -1,4 +1,4 @@
-import { ClickHouseColumns } from "@langwatch/clickhouse-client";
+import { ClickHouseColumns, type ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type {
   Projection,
   ProjectionStoreReadContext,
@@ -45,6 +45,11 @@ const EXPECTED_RESULTS_COLUMNS = {
   ExpectedEvaluatorResults: "CAST(NULL AS Nullable(UInt32))",
 } as const;
 
+/** Goose 00125's column, with the default it reads as until it lands (NO-HOLDS). */
+const CONCURRENCY_COLUMNS = {
+  Concurrency: "CAST(NULL AS Nullable(UInt16))",
+} as const;
+
 const logger = createLogger("langwatch:experiment-run-processing:run-state-repository");
 
 type WithDateWrites<T, K extends keyof T> = {
@@ -80,6 +85,7 @@ interface ClickHouseExperimentRunRecord {
   StoppedAt: number | null;
   ExpectedTargetResults: number | null;
   ExpectedEvaluatorResults: number | null;
+  Concurrency: number | null;
   LastProcessedEventId: string;
   TotalScoreSum: number;
   ScoreCount: number;
@@ -100,16 +106,39 @@ export class ClickHouseExperimentRunStateRepository<
   private constructor(
     private readonly clickhouse: ExperimentClickHouseRepository,
     private readonly defaultRetentionDays: () => number,
+    private readonly erasureClient: ClickHouseQueryClient | undefined,
   ) {}
 
   static create<ProjectionType extends Projection = Projection>(options: {
     clickhouse: ExperimentClickHouseRepository;
     defaultRetentionDays: () => number;
+    /** The routed client a GDPR erase deletes through (ADR-217); absent, a delete throws. */
+    erasureClient?: ClickHouseQueryClient;
   }): ClickHouseExperimentRunStateRepository<ProjectionType> {
     return new ClickHouseExperimentRunStateRepository<ProjectionType>(
       options.clickhouse,
       options.defaultRetentionDays,
+      options.erasureClient,
     );
+  }
+
+  /** Every version of the run's row goes; the id indexes hold ids and times, and stay. */
+  async deleteProjection(aggregateId: string, context: ProjectionStoreWriteContext): Promise<void> {
+    EventUtils.validateTenantId(context, "ClickHouseExperimentRunStateRepository.deleteProjection");
+    if (!this.erasureClient) {
+      throw new Error("The experiment run state repository was built without its routed client");
+    }
+    const { experimentId, runId } = parseExperimentRunKey(aggregateId);
+    await this.erasureClient.command({
+      tenantId: context.tenantId,
+      table: TABLE_NAME,
+      kind: "write",
+      sql:
+        `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} ` +
+        "AND RunId = {runId:String} AND ExperimentId = {experimentId:String}",
+      params: { tenantId: context.tenantId, runId, experimentId },
+      settings: { mutations_sync: 2 },
+    });
   }
 
   private mapClickHouseRecordToProjectionData(
@@ -135,6 +164,7 @@ export class ClickHouseExperimentRunStateRepository<
       StoppedAt: record.StoppedAt === null ? null : Number(record.StoppedAt),
       ExpectedTargetResults: record.ExpectedTargetResults ?? null,
       ExpectedEvaluatorResults: record.ExpectedEvaluatorResults ?? null,
+      Concurrency: record.Concurrency ?? null,
       TotalScoreSum: record.TotalScoreSum ?? 0,
       ScoreCount: record.ScoreCount ?? 0,
       PassedCount: record.PassedCount ?? 0,
@@ -182,6 +212,7 @@ export class ClickHouseExperimentRunStateRepository<
       StoppedAt: data.StoppedAt != null ? clickHouseDateTime(data.StoppedAt) : null,
       ExpectedTargetResults: data.ExpectedTargetResults ?? null,
       ExpectedEvaluatorResults: data.ExpectedEvaluatorResults ?? null,
+      Concurrency: data.Concurrency ?? null,
       LastProcessedEventId: lastProcessedEventId,
       TotalScoreSum: data.TotalScoreSum,
       ScoreCount: data.ScoreCount,
@@ -207,6 +238,9 @@ export class ClickHouseExperimentRunStateRepository<
       const client = await this.clickhouse.resolveClient(context.tenantId);
       const input = { table: TABLE_NAME, alias: "t", columns: EXPECTED_RESULTS_COLUMNS };
       const expected = (await client.select?.(input)) ?? ClickHouseColumns.named(input);
+      const concurrencyInput = { table: TABLE_NAME, alias: "t", columns: CONCURRENCY_COLUMNS };
+      const concurrency =
+        (await client.select?.(concurrencyInput)) ?? ClickHouseColumns.named(concurrencyInput);
       // IN-tuple dedup over the ReplacingMergeTree (see
       // dev/docs/best_practices/clickhouse-queries.md). UpdatedAt is referenced via
       // table alias because it's also projected as `toUnixTimestamp64Milli(...) AS
@@ -230,6 +264,7 @@ export class ClickHouseExperimentRunStateRepository<
             toUnixTimestamp64Milli(t.FinishedAt) AS FinishedAt,
             toUnixTimestamp64Milli(t.StoppedAt) AS StoppedAt,
             ${expected},
+            ${concurrency},
             t.LastProcessedEventId AS LastProcessedEventId,
             t.TotalScoreSum AS TotalScoreSum, t.ScoreCount AS ScoreCount,
             t.PassedCount AS PassedCount, t.GradedCount AS GradedCount,

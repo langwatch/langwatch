@@ -13,14 +13,17 @@ import {
   type LwqlAccessModelOwner,
   findMissingObjects,
   findStatementTargets,
+  postgresEngineCollection,
   statementKind,
 } from "../../rules/langwatch-ql-config-store.rules.ts";
 import {
   type ClickHouseAdminStatements,
   LangWatchQLProvisioningRepository,
   type LwqlClickHouseInventory,
+  type LwqlCollectionState,
   type LwqlKeyMapInsertRow,
   type LwqlPostgresCredentials,
+  type LwqlRowPolicy,
   type ProvisioningFailureLevel,
   type RunClickHouseStatementsResult,
   type SkippedProvisioningStatement,
@@ -131,6 +134,56 @@ async function readClickHouseInventory({
 }
 
 /**
+ * Two catalog reads; an unreadable one degrades to empty. A failed read drops the known
+ * bindings, so each engine table then takes the first collection the server holds.
+ */
+async function readLwqlCollectionState({
+  client,
+  database,
+  candidates,
+}: {
+  client: ClickHouseAdminStatements;
+  database: string;
+  candidates: readonly string[];
+}): Promise<LwqlCollectionState> {
+  const read = async (sql: string, params: Readonly<Record<string, unknown>>) => {
+    try {
+      return await client.rows(sql, params);
+    } catch (error) {
+      logger.warn(
+        { error: clickHouseErrorSummary(error) },
+        "lwql provisioning could not read the named collections or engine-table bindings; the known bindings are dropped and each engine table takes the first collection the server holds",
+      );
+      return [];
+    }
+  };
+  const [collections, tables] = await Promise.all([
+    read(
+      "SELECT name, source FROM system.named_collections WHERE has({names:Array(String)}, name)",
+      { names: [...candidates] },
+    ),
+    read(
+      "SELECT name, engine_full FROM system.tables " +
+        "WHERE database = {database:String} AND engine = 'PostgreSQL'",
+      { database },
+    ),
+  ]);
+  const bound: Record<string, string> = {};
+  for (const row of tables) {
+    const engineFull = typeof row.engine_full === "string" ? row.engine_full : "";
+    const binding = postgresEngineCollection(engineFull);
+    if (binding.bound) bound[String(row.name)] = binding.collection;
+  }
+  return {
+    available: collections.map((row) => String(row.name)),
+    bound,
+    configDefined: collections
+      .filter((row) => String(row.source) === "CONFIG")
+      .map((row) => String(row.name)),
+  };
+}
+
+/**
  * Dials PostgreSQL through `postgresql(...)` without reading a row; every value is a query
  * parameter, so no password enters the query text. On a cluster each replica reads with its own
  * collection, and one failing fails the read. Every approved view exposes `TenantId`.
@@ -219,20 +272,21 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     super();
   }
 
-  /** Over the stores' `clickhouseAdmin` statements, which the process owns and closes. */
-  static create({
-    statements,
+  /** One admin connection's statements and its close, over a URL that carries the login. */
+  static openStatements({
+    url,
+    requestTimeoutMs,
   }: {
-    statements: ClickHouseAdminStatements;
-  }): ClickHouseLangWatchQLProvisioningRepository {
-    return new ClickHouseLangWatchQLProvisioningRepository(statements, () => Promise.resolve());
-  }
-
-  /** The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. */
-  static open({ url }: { url: string | undefined }): ClickHouseLangWatchQLProvisioningRepository {
-    const client = createClient({ url });
-    return new ClickHouseLangWatchQLProvisioningRepository(
-      {
+    url: string | undefined;
+    /** Bounds every request, so one unresponsive server cannot hold the caller. */
+    requestTimeoutMs?: number;
+  }): { statements: ClickHouseAdminStatements; close: () => Promise<void> } {
+    const client = createClient({
+      url,
+      ...(requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs }),
+    });
+    return {
+      statements: {
         async command(statement) {
           await client.command({ query: statement });
         },
@@ -254,8 +308,33 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
           });
         },
       },
-      () => client.close(),
-    );
+      close: () => client.close(),
+    };
+  }
+
+  /** Over the stores' `clickhouseAdmin` statements, which the process owns and closes. */
+  static create({
+    statements,
+  }: {
+    statements: ClickHouseAdminStatements;
+  }): ClickHouseLangWatchQLProvisioningRepository {
+    return new ClickHouseLangWatchQLProvisioningRepository(statements, () => Promise.resolve());
+  }
+
+  /** The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. */
+  static open({
+    url,
+    requestTimeoutMs,
+  }: {
+    url: string | undefined;
+    /** Bounds every request, so one unresponsive server cannot hold a deploy. */
+    requestTimeoutMs?: number;
+  }): ClickHouseLangWatchQLProvisioningRepository {
+    const { statements, close } = ClickHouseLangWatchQLProvisioningRepository.openStatements({
+      url,
+      requestTimeoutMs,
+    });
+    return new ClickHouseLangWatchQLProvisioningRepository(statements, close);
   }
 
   runStatements(input: {
@@ -272,6 +351,13 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     functions: readonly string[];
   }): Promise<LwqlClickHouseInventory> {
     return readClickHouseInventory({ client: this.client, ...input });
+  }
+
+  readCollectionState(input: {
+    database: string;
+    candidates: readonly string[];
+  }): Promise<LwqlCollectionState> {
+    return readLwqlCollectionState({ client: this.client, ...input });
   }
 
   /** @param collection Validated as an identifier by `collectionProbe`. */
@@ -335,6 +421,62 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
 
   queryRows(sql: string): Promise<Record<string, unknown>[]> {
     return this.client.rows(sql);
+  }
+
+  async findRowPolicies({ tables }: { tables: readonly string[] }): Promise<LwqlRowPolicy[]> {
+    const rows = await this.client.rows(
+      `SELECT concat(database, '.', table) AS name, apply_to_list, apply_to_all, ` +
+        `length(apply_to_except) > 0 AS has_exceptions FROM system.row_policies ` +
+        `WHERE concat(database, '.', table) IN {tables:Array(String)}`,
+      { tables: [...tables] },
+    );
+    return rows.map((row) => ({
+      table: String(row.name),
+      appliesTo: Array.isArray(row.apply_to_list) ? row.apply_to_list.map(String) : [],
+      appliesToAll: Number(row.apply_to_all) > 0,
+      hasExceptions: Number(row.has_exceptions) > 0,
+    }));
+  }
+
+  /** A wider grant (whole table, database or server) counts; any partial revoke there does not. */
+  async holdsSelectGrant({
+    user,
+    database,
+    table,
+    columns,
+  }: {
+    user: string;
+    database: string;
+    table: string;
+    columns: readonly string[];
+  }): Promise<boolean> {
+    const [row] = await this.client.rows(
+      `SELECT countIf(is_partial_revoke = 1) = 0 AND (countIf(isNull(column)) > 0 OR ` +
+        `uniqExactIf(assumeNotNull(column), has({columns:Array(String)}, assumeNotNull(column))) ` +
+        `= length({columns:Array(String)})) AS granted FROM system.grants ` +
+        `WHERE user_name = {user:String} AND access_type = 'SELECT' ` +
+        `AND (isNull(database) OR database = {database:String}) ` +
+        `AND (isNull(table) OR table = {table:String})`,
+      { user, database, table, columns: [...columns] },
+    );
+    return Number(row?.granted) > 0;
+  }
+
+  async findViewsNaming({
+    database,
+    views,
+    relation,
+  }: {
+    database: string;
+    views: readonly string[];
+    relation: string;
+  }): Promise<string[]> {
+    const rows = await this.client.rows(
+      `SELECT name FROM system.tables WHERE database = {database:String} ` +
+        `AND has({views:Array(String)}, name) AND position(create_table_query, {relation:String}) > 0`,
+      { database, views: [...views], relation },
+    );
+    return rows.map((row) => String(row.name));
   }
 
   /** @param table Already qualified and validated by `keyMapTableQualifiedName`. */

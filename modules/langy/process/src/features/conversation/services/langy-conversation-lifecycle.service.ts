@@ -1,9 +1,12 @@
-import { HandledError } from "@langwatch/handled-error";
+import { HandledError, ValidationError } from "@langwatch/handled-error";
 import {
+  LANGY_CONVERSATION_ACCESS,
   LANGY_CONVERSATION_ORIGIN,
   LANGY_CONVERSATION_STATUS,
+  LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   LangyConversationNotOwnedError,
+  type LangyConversationVisibility,
 } from "@langwatch/langy-contract";
 import { nowInstant, Temporal } from "@langwatch/time";
 
@@ -18,6 +21,11 @@ import {
   type ConversationDetail,
 } from "../../../rules/langy-conversation-shape.rules.ts";
 import { mintRunToken } from "../../../rules/langy-frame-auth.rules.ts";
+import {
+  type AskTeam,
+  LANGY_TEAM_READ,
+  type LangyTeamReadAnswer,
+} from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyConversationRuntime } from "./langy-conversation.service.ts";
 
 /**
@@ -40,6 +48,8 @@ type LangyConversationLifecycleOptions = {
     projectId: string;
     userId: string;
   }) => Promise<ConversationDetail | null>;
+  /** The release, then live membership: only a team member writes in a team conversation. */
+  askTeam: (input: { projectId: string; userId: string }) => Promise<LangyTeamReadAnswer>;
 };
 
 export class LangyConversationLifecycleService {
@@ -52,18 +62,22 @@ export class LangyConversationLifecycleService {
   /**
    * Resolves conversation id for a chat turn without writing (created by first message_recorded).
    * adoptUnknownId: an unknown id is ADOPTED rather than minted, for scenario run stability.
+   * An existing conversation says whether it is team, so the turn can refuse if it then vanishes.
    */
   async ensureConversation({
     projectId,
     userId,
     conversationId,
     adoptUnknownId = false,
+    team = () => this.deps.askTeam({ projectId, userId }),
   }: {
     projectId: string;
     userId: string;
     conversationId?: string | null;
     adoptUnknownId?: boolean;
-  }): Promise<{ id: string; isNew: boolean }> {
+    /** The turn's one team answer (ADR-232); absent, the gate is asked here. */
+    team?: AskTeam;
+  }): Promise<{ id: string; isNew: boolean; visibility?: LangyConversationVisibility }> {
     if (!conversationId) {
       return { id: this.deps.runtime.generateId("conversation"), isNew: true };
     }
@@ -76,10 +90,24 @@ export class LangyConversationLifecycleService {
       userId,
     });
     if (ownership === "owned") {
-      return { id: conversationId, isNew: false };
+      const visibility = LANGY_CONVERSATION_VISIBILITY.PRIVATE;
+      return { id: conversationId, isNew: false, visibility };
     }
 
-    if (ownership === "other") {
+    if (ownership === "owned_team" || ownership === "other_team") {
+      // Fails closed: anyone but a team member, its starter included once they leave or the
+      // release is off, gets a missing conversation's answer, so the id confirms nothing.
+      if ((await team()) !== LANGY_TEAM_READ.MEMBER) {
+        throw new LangyConversationNotFoundError(conversationId);
+      }
+      if (ownership === "owned_team") {
+        return { id: conversationId, isNew: false, visibility: LANGY_CONVERSATION_VISIBILITY.TEAM };
+      }
+    }
+
+    // A teammate who did not start a team conversation cannot post in it yet: several members
+    // posting is ADR-232 decision 9, delivered in phase 4. Refused deliberately until then.
+    if (ownership === "other" || ownership === "other_team") {
       throw new LangyConversationNotOwnedError(conversationId);
     }
 
@@ -146,6 +174,11 @@ export class LangyConversationLifecycleService {
     messages: LangyMessageRow[];
   }> {
     const source = await this.deps.getById({ id, projectId, userId });
+    if (source.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM) {
+      // A private copy would keep team content past membership: ADR-232 open question 5.
+      const message = "A team conversation cannot be forked.";
+      throw new ValidationError(message, { meta: { conversationId: id, message } });
+    }
     const sourceMessages = await this.deps.messages.findAllByConversation({
       conversationId: id,
       projectId,
@@ -200,6 +233,9 @@ export class LangyConversationLifecycleService {
         isShared: false,
         isOwn: true,
         origin: source.origin,
+        // Only a private conversation forks, into one that is the caller's own.
+        visibility: LANGY_CONVERSATION_VISIBILITY.PRIVATE,
+        access: LANGY_CONVERSATION_ACCESS.OPEN,
         lastActivityAt,
         messageCount: importedMessages.length,
         status: LANGY_CONVERSATION_STATUS.IDLE,
@@ -250,8 +286,8 @@ export class LangyConversationLifecycleService {
     userId: string;
   }): Promise<boolean> {
     const conv = await this.deps.findByIdVisible({ id, projectId, userId });
-    // Only the owner may archive — a shared conversation is visible, not deletable.
-    if (!conv?.isOwn) {
+    // Only the owner may archive a private conversation; a team one belongs to the team.
+    if (!conv?.isOwn || conv.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM) {
       return false;
     }
 
@@ -284,6 +320,12 @@ export class LangyConversationLifecycleService {
       throw new LangyConversationNotFoundError(id);
     }
 
+    if (isShared === true && conv.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM) {
+      // Every team member already reads it; sharing would only widen it (ADR-232 decision 3).
+      const message = "A team conversation cannot be shared.";
+      throw new ValidationError(message, { meta: { conversationId: id, message } });
+    }
+
     if (title === undefined && isShared === undefined) {
       return conv;
     }
@@ -305,6 +347,7 @@ export class LangyConversationLifecycleService {
     };
   }
 
+  /** Archives the person's own private and shared conversations; team ones stay with the team. */
   async clearAllForUser({
     projectId,
     userId,

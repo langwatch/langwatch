@@ -162,6 +162,7 @@ spec:
               protocol: TCP
           env:
             {{- include "langwatch.sharedEnv" . | nindent 12 }}
+            {{- include "langwatch.privateEndpointsEnv" . | nindent 12 }}
             {{- include "langwatch.shutdownEnv" (dict "component" .Values.app "name" "app") | nindent 12 }}
 
             # Names this process in telemetry. It becomes the OTel resource
@@ -191,7 +192,7 @@ spec:
             # The api process listens on API_PORT; the container port, the
             # probes and the Service all name the service port.
             - name: API_PORT
-              value: {{ .Values.app.service.port | default 5560 | quote }}
+              value: {{ .Values.app.service.port | default 5560 | int64 | quote }}
             {{- include "langwatch.heapCeilingEnv" (dict "global" .Values.global "resources" .Values.app.resources "extraEnvs" (default (list) .Values.app.extraEnvs)) | nindent 12 }}
 
             {{- /* Everything else the app is given, the workers are given too:

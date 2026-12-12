@@ -137,6 +137,59 @@ export interface ExperimentUsageCount {
   readonly firstExperimentAt?: number;
 }
 
+/** One active experiment by id and type: no name, slug or workbench state. */
+export interface ExperimentKind {
+  readonly id: string;
+  readonly type: ExperimentType;
+}
+
+/** How many runs an experiment holds. A DSPy optimisation keeps steps, so it has no runs. */
+export interface ExperimentRunTotals {
+  readonly experimentId: string;
+  readonly runs: number;
+  /** Runs with no finish or stop, the interrupted ones included. */
+  readonly unfinishedRuns: number;
+  /** An unfinished run was written within the last five minutes. */
+  readonly running: boolean;
+  readonly lastRunAt: number;
+  /** The last run created by the moment asked about; 0 when there was none. */
+  readonly lastRunAtAsOf: number;
+}
+
+/** The totals of the experiments named, or none when a read limit or the deadline stopped them. */
+export type ExperimentRunTotalsRead =
+  | { readonly capped: false; readonly totals: readonly ExperimentRunTotals[] }
+  | { readonly capped: true };
+
+/** How big one run is: counts, bytes and epoch-millisecond times, never content. */
+export interface ExperimentRunSize {
+  readonly runId: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly finishedAt: number | null;
+  readonly stoppedAt: number | null;
+  readonly rows: number;
+  readonly targets: number;
+  readonly evaluators: number;
+  /** Distinct metadata keys the run's targets carry, without the platform's own. */
+  readonly metadataKeys: number;
+  /** The run's stored target definitions. */
+  readonly targetsBytes: number;
+  /** Stored results: one per row, target and evaluator. */
+  readonly items: number;
+  readonly itemsBytes: number;
+  /** The longest single value stored: a dataset entry, an output, an error or a verdict's text. */
+  readonly biggestCellBytes: number;
+}
+
+/** An experiment's newest runs, newest first, as far as the call's deadline let them be read. */
+export interface ExperimentRunSizes {
+  readonly experimentId: string;
+  readonly runs: readonly ExperimentRunSize[];
+  /** A read limit or the deadline stopped the read, so newer runs than these may be unmeasured. */
+  readonly capped: boolean;
+}
+
 // Callable API of the composed Experiment application. Four workbench writes
 // stay App-only because they reshape input to take the caller as a separate
 // argument (ADR-133).
@@ -354,6 +407,24 @@ export interface ExperimentApi {
     projectIds: readonly string[];
     since?: number;
   }): Promise<ExperimentUsageCount>;
+  /** The project's active experiments by id and type; those with the slug, when one is named. */
+  findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]>;
+  /** Run counts of the experiments named, at most 500 of them; one without runs is absent. */
+  readRunTotals(input: {
+    projectId: string;
+    experimentIds: readonly string[];
+    asOfMs: number;
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunTotalsRead>;
+  /**
+   * The newest runs of the experiments named, one row each, in the order named. The runs read are
+   * shared out over the experiments, and no read starts past the deadline.
+   */
+  findRunSizes(input: {
+    projectId: string;
+    experimentIds: readonly string[];
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunSizes[]>;
 }
 
 export const ExperimentApi = moduleApi<ExperimentApi>()("experiment");

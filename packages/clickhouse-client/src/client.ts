@@ -18,18 +18,20 @@ import {
   DEFAULT_INSERT_COALESCE_MAX_ROWS,
   InsertCoalescer,
 } from "./insert-coalescing.ts";
+import { markInsertFailure } from "./insertFailure.ts";
 import type {
   ClickHouseOverloadErrorFactory,
   ClickHouseStatementAdmission,
 } from "./managed-client.ts";
 import { CLICKHOUSE_COLUMNS_QUERY, ClickHouseColumns } from "./present-columns.ts";
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
-import { TRANSIENT_NETWORK_CODES } from "./resilience.ts";
+import { isDriverTimeout, TRANSIENT_NETWORK_CODES } from "./resilience.ts";
 import type { RetryPolicy } from "./retry.ts";
+import { byStatementRoute, type StatementRouteKey } from "./routingDriver.ts";
 import type { StatementOperation, StatementReporter } from "./statementReporting.ts";
 import { ID_BOUND_PARAM_PREFIX, StatementScopeError } from "./statementScopeError.ts";
 import { extractQueryType, extractTableName } from "./statementShape.ts";
-import type { PrivateRouteVariable } from "./tenancy.ts";
+import type { ClickHouseTenantPlacement, PrivateRouteVariable, TenantRoute } from "./tenancy.ts";
 import type { TenantGuard } from "./tenantGuard.ts";
 import type { QueryTracer } from "./tracing.ts";
 
@@ -42,6 +44,11 @@ export interface ClickHouseQueryClientOptions {
   tracer?: QueryTracer | undefined;
   /** Bounds statements in flight; refuses as overloaded on a full queue or an outlasted wait. */
   limiter?: ClickHouseStatementAdmission | undefined;
+  /**
+   * Builds the bound one private organisation's statements run under, once per target, so a
+   * private ClickHouse that hangs fills its own slots and never the shared `limiter`'s.
+   */
+  privateTargetLimiter?: ((input: { target: string }) => ClickHouseStatementAdmission) | undefined;
   /** Retries transient failures. Omit to try exactly once. */
   retries?: RetryPolicy | undefined;
   /** Logs and counts each read and write once its retries settle, cold scans included. */
@@ -52,6 +59,10 @@ export interface ClickHouseQueryClientOptions {
   privateRouteVariables?: readonly PrivateRouteVariable[] | undefined;
   /** The organisation a tenant belongs to, from the router's cache; needed once a route exists. */
   organizationOf?: ((tenantId: string) => Promise<string>) | undefined;
+  /** Where a declared tenant set is answered, refusing as the connection does; shared if absent. */
+  routeTenantSet?: TenantSetRouting | undefined;
+  /** The router's recorded placement and resolved server per tenant; none without a connection. */
+  placementOf?: ((tenantId: string) => Promise<ClickHouseTenantPlacement>) | undefined;
   /** Builds the handled refusal for a read whose server stopped answering; raw by default. */
   unavailableErrorFactory?: ClickHouseUnavailableErrorFactory | undefined;
   /** Builds the handled refusal for a read the server refused as overloaded; raw by default. */
@@ -63,15 +74,26 @@ export interface ClickHouseQueryClientOptions {
   insertCoalesceMaxRows?: number | undefined;
 }
 
+/** Routes a declared tenant set to one server, or refuses it; never falls back to shared. */
+export type TenantSetRouting = (input: {
+  tenantIds: readonly string[];
+  organizationId?: string | undefined;
+}) => Promise<TenantRoute>;
+
 /** The handled refusal for a read whose server did not answer once retries ran out. */
 export abstract class ClickHouseUnavailableErrorFactory {
   abstract create(input: { cause: Error }): unknown;
 }
 
-/** A connection that failed or dropped (`socket hang up` is ECONNRESET), never a server error. */
+/**
+ * A connection that failed, dropped (`socket hang up` is ECONNRESET) or never answered (the
+ * driver's socket timeout), never a server error.
+ */
 function isConnectionFailure(error: unknown): error is Error {
+  if (!(error instanceof Error)) return false;
+  if (isDriverTimeout(error)) return true;
   const code = (error as { code?: unknown } | null)?.code;
-  return error instanceof Error && typeof code === "string" && TRANSIENT_NETWORK_CODES.has(code);
+  return typeof code === "string" && TRANSIENT_NETWORK_CODES.has(code);
 }
 
 /** ClickHouse's own overload refusal: TOO_MANY_SIMULTANEOUS_QUERIES (202). */
@@ -100,27 +122,53 @@ class InsertNotRetriedInPlace extends Error {
   }
 }
 
+/**
+ * Carries a read's socket timeout past the retry policy: the attempt already waited the whole
+ * request timeout on a connection that never answered, and each retry would hold the slot as long.
+ */
+class TimeoutNotRetriedInPlace extends Error {
+  constructor(readonly failure: Error) {
+    super("socket timeout not retried in place");
+  }
+}
+
+/** One statement bound and the inserts coalescing under it. */
+interface StatementSlots {
+  limiter: ClickHouseStatementAdmission;
+  coalescer: InsertCoalescer<InsertRequest>;
+}
+
 export class ClickHouseQueryClient {
   private readonly driver: QueryDriver;
   private readonly tenantGuard: TenantGuard;
   private readonly tracer: QueryTracer | undefined;
   private readonly limiter: ClickHouseStatementAdmission | undefined;
+  private readonly privateTargetLimiter:
+    | ((input: { target: string }) => ClickHouseStatementAdmission)
+    | undefined;
+  private readonly privateTargetSlots = new Map<string, StatementSlots>();
   private readonly retries: RetryPolicy | undefined;
   private readonly reporter: StatementReporter | undefined;
   private readonly routes: ReadonlyMap<string, string>;
   private readonly routeVariables: readonly PrivateRouteVariable[];
   private readonly organizationOf: ((tenantId: string) => Promise<string>) | undefined;
+  private readonly routeTenantSet: TenantSetRouting | undefined;
+  private readonly placement:
+    | ((tenantId: string) => Promise<ClickHouseTenantPlacement>)
+    | undefined;
   private readonly columnLists = new Map<string, ClickHouseColumns>();
   private readonly unavailable: ClickHouseUnavailableErrorFactory | undefined;
   private readonly overloaded: ClickHouseOverloadErrorFactory | undefined;
   private readonly idIndexRegistry: IdIndexRegistry;
   private readonly coalescer: InsertCoalescer<InsertRequest> | undefined;
+  private readonly insertCoalesceMaxRows: number;
 
   constructor({
     driver,
     tenantGuard,
     tracer,
     limiter,
+    privateTargetLimiter,
     retries,
     reporter,
     privateRoutes,
@@ -128,12 +176,15 @@ export class ClickHouseQueryClient {
     unavailableErrorFactory,
     overloadErrorFactory,
     organizationOf,
+    routeTenantSet,
+    placementOf,
     insertCoalesceMaxRows,
   }: ClickHouseQueryClientOptions) {
     this.driver = driver;
     this.tenantGuard = tenantGuard;
     this.tracer = tracer;
     this.limiter = limiter;
+    this.privateTargetLimiter = privateTargetLimiter;
     this.retries = retries;
     this.reporter = reporter;
     this.routes = privateRoutes ?? new Map();
@@ -141,18 +192,63 @@ export class ClickHouseQueryClient {
     this.unavailable = unavailableErrorFactory;
     this.overloaded = overloadErrorFactory;
     this.organizationOf = organizationOf;
+    this.routeTenantSet = routeTenantSet;
+    this.placement = placementOf;
     this.idIndexRegistry = new IdIndexRegistry(this);
-    this.coalescer =
-      limiter === undefined
-        ? undefined
-        : new InsertCoalescer<InsertRequest>(
-            {
-              admitsNow: () => limiter.admitsNow("insert"),
-              admit: (task, callers) => limiter.run({ operation: "insert", task, callers }),
-              send: (requests) => this.sendInsert(coalescedRequest(requests)),
-            },
-            insertCoalesceMaxRows ?? DEFAULT_INSERT_COALESCE_MAX_ROWS,
-          );
+    this.insertCoalesceMaxRows = insertCoalesceMaxRows ?? DEFAULT_INSERT_COALESCE_MAX_ROWS;
+    this.coalescer = limiter === undefined ? undefined : this.coalescerUnder(limiter);
+  }
+
+  /** Inserts that would wait for one of `limiter`'s slots, joined into one statement (ADR-187). */
+  private coalescerUnder(limiter: ClickHouseStatementAdmission): InsertCoalescer<InsertRequest> {
+    return new InsertCoalescer<InsertRequest>(
+      {
+        admitsNow: () => limiter.admitsNow("insert"),
+        admit: (task, callers) => limiter.run({ operation: "insert", task, callers }),
+        send: (requests) => this.sendInsert(coalescedRequest(requests)),
+      },
+      this.insertCoalesceMaxRows,
+    );
+  }
+
+  /**
+   * The bound a statement runs under: its private organisation's own, else the shared one. Asks
+   * the router only once a private bound and a private route exist; a refusal throws as the
+   * driver's would. An aborted statement skips the lookup: the slot refuses it at once.
+   */
+  private async slotsFor(
+    request: Pick<QueryRequest, "tenantId" | "organizationId" | "tenantIds" | "signal">,
+  ): Promise<StatementSlots | undefined> {
+    if (this.limiter === undefined || this.coalescer === undefined) return undefined;
+    const shared = { limiter: this.limiter, coalescer: this.coalescer };
+    const build = this.privateTargetLimiter;
+    if (build === undefined || this.routes.size === 0) return shared;
+    if (request.signal?.aborted === true) return shared;
+    const target = await this.statementTarget(request);
+    if (target === SHARED_CLICKHOUSE_TARGET) return shared;
+    const known = this.privateTargetSlots.get(target);
+    if (known !== undefined) return known;
+    const limiter = build({ target });
+    const slots = { limiter, coalescer: this.coalescerUnder(limiter) };
+    this.privateTargetSlots.set(target, slots);
+    return slots;
+  }
+
+  /** The target a statement lands on, by the routing driver's own order (`byStatementRoute`). */
+  private statementTarget(request: StatementRouteKey): Promise<string> {
+    return byStatementRoute<Promise<string>>({
+      request,
+      tenantSet: async ({ tenantIds, organizationId }) => {
+        const route = await this.routeOfTenantSet({ tenantIds, organizationId });
+        return route.kind === "private" ? route.organizationId : SHARED_CLICKHOUSE_TARGET;
+      },
+      organization: (organizationId) =>
+        Promise.resolve(
+          this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET,
+        ),
+      shared: () => Promise.resolve(SHARED_CLICKHOUSE_TARGET),
+      tenant: (tenantId) => this.targetOf({ tenantId }),
+    });
   }
 
   /**
@@ -179,6 +275,29 @@ export class ClickHouseQueryClient {
     }
     const organizationId = await this.organizationOf(tenantId);
     return this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET;
+  }
+
+  /** The router's whole decision for a tenant, for a gate that refuses where its parts disagree. */
+  async placementOf({ tenantId }: { tenantId: string }): Promise<ClickHouseTenantPlacement> {
+    if (this.placement === undefined) {
+      throw new Error("A client built without its connection cannot name a tenant's placement.");
+    }
+    return this.placement(tenantId);
+  }
+
+  /**
+   * Where a declared tenant set's statements land, for a caller that dials its own identity.
+   * Unlike {@link targetOf}, a recorded private organisation with no route is refused, not shared.
+   */
+  routeOfTenantSet({
+    tenantIds,
+    organizationId,
+  }: {
+    tenantIds: readonly string[];
+    organizationId?: string | undefined;
+  }): Promise<TenantRoute> {
+    if (this.routeTenantSet === undefined) return Promise.resolve({ kind: "shared" });
+    return this.routeTenantSet({ tenantIds, organizationId });
   }
 
   /**
@@ -302,33 +421,27 @@ export class ClickHouseQueryClient {
     this.tenantGuard.assert(request);
     refuseUnexpandedIdBound({ request });
 
-    const runOnce = () => this.driver.execute<Row>(request);
     const withRetries = () =>
-      this.retries === undefined
-        ? runOnce()
-        : this.retries.run(runOnce, { signal: request.signal, request });
+      this.retriedUnlessTimedOut({ request, run: () => this.driver.execute<Row>(request) });
 
-    const withReport = () =>
-      this.reported({
-        operation: "query",
-        params: {
-          query: request.sql,
-          query_params: request.params,
-          table: request.table,
-          SKIP_COLD_SCAN_CHECK: request.SKIP_COLD_SCAN_CHECK,
-        },
-        task: withRetries,
-      });
+    const params = {
+      query: request.sql,
+      query_params: request.params,
+      table: request.table,
+      SKIP_COLD_SCAN_CHECK: request.SKIP_COLD_SCAN_CHECK,
+    };
+    const withReport = () => this.reported({ operation: "query", params, task: withRetries });
 
     // The slot wraps the retries, so it is held for the whole statement.
-    const withSlot = () =>
-      this.limiter === undefined
-        ? withReport()
-        : this.limiter.run({
-            operation: "query",
-            task: withReport,
-            signal: request.signal,
-          });
+    const withSlot = async (): Promise<QueryResult<Row>> => {
+      const slots = await this.slotsReported({ request, operation: "query", params });
+      if (slots === undefined) return withReport();
+      return slots.limiter.run({
+        operation: "query",
+        task: withReport,
+        signal: request.signal,
+      });
+    };
 
     try {
       return await (this.tracer === undefined
@@ -366,18 +479,46 @@ export class ClickHouseQueryClient {
     this.tenantGuard.assert(request);
     refuseUnexpandedIdBound({ request });
 
-    const runOnce = () => this.driver.command(request);
     const withRetries = () =>
-      this.retries === undefined
-        ? runOnce()
-        : this.retries.run(runOnce, { signal: request.signal, request });
+      this.retriedUnlessTimedOut({ request, run: () => this.driver.command(request) });
 
-    if (this.limiter === undefined) return withRetries();
-    await this.limiter.run({
+    // The driver's own error reaches the caller: the id-index fill halves its batch on a timeout.
+    const slots = await this.slotsFor(request);
+    if (slots === undefined) return withRetries();
+    await slots.limiter.run({
       operation: "command",
       task: withRetries,
       signal: request.signal,
     });
+  }
+
+  /**
+   * One statement under the retry policy, except a socket timeout: that attempt already waited
+   * the whole request timeout on a connection that never answered, so it is the answer.
+   */
+  private async retriedUnlessTimedOut<T>({
+    request,
+    run,
+  }: {
+    request: QueryRequest;
+    run: () => Promise<T>;
+  }): Promise<T> {
+    const runOnce = async (): Promise<T> => {
+      try {
+        return await run();
+      } catch (error) {
+        throw error instanceof Error && isDriverTimeout(error)
+          ? new TimeoutNotRetriedInPlace(error)
+          : error;
+      }
+    };
+    try {
+      return await (this.retries === undefined
+        ? runOnce()
+        : this.retries.run(runOnce, { signal: request.signal, request }));
+    } catch (error) {
+      throw error instanceof TimeoutNotRetriedInPlace ? error.failure : error;
+    }
   }
 
   /**
@@ -390,15 +531,23 @@ export class ClickHouseQueryClient {
     if (request.rows.length === 0) return;
 
     // An async insert that would wait for a slot joins others of its route and table (ADR-187).
-    const coalesced = this.coalescer?.submit(request, coalesceKeyOf(request));
+    const slots = await this.slotsReported({
+      request,
+      operation: "insert",
+      params: { table: request.table },
+    });
+    const coalesced = slots?.coalescer.submit(request, coalesceKeyOf(request));
     if (coalesced !== undefined && coalesced !== null) return coalesced;
-    return this.insertAlone(request);
+    return this.insertAlone(request, slots?.limiter);
   }
 
   /** One insert in a statement of its own, under its own slot. */
-  private async insertAlone(request: InsertRequest): Promise<void> {
-    if (this.limiter === undefined) return this.sendInsert(request);
-    await this.limiter.run({
+  private async insertAlone(
+    request: InsertRequest,
+    limiter: ClickHouseStatementAdmission | undefined,
+  ): Promise<void> {
+    if (limiter === undefined) return this.sendInsert(request);
+    await limiter.run({
       operation: "insert",
       task: () => this.sendInsert(request),
       signal: request.signal,
@@ -432,11 +581,36 @@ export class ClickHouseQueryClient {
         throw error instanceof InsertNotRetriedInPlace ? error.failure : error;
       }
     };
+    const marked = async (): Promise<void> => {
+      try {
+        await withRetries();
+      } catch (error) {
+        markInsertFailure(error);
+        throw error;
+      }
+    };
     return this.reported({
       operation: "insert",
       params: { table: request.table },
-      task: withRetries,
+      task: marked,
     });
+  }
+
+  /** The statement's bound; a refused route lookup is reported as the driver's refusal was. */
+  private async slotsReported({
+    request,
+    operation,
+    params,
+  }: {
+    request: StatementRouteKey & Pick<QueryRequest, "signal">;
+    operation: StatementOperation;
+    params: Record<string, unknown>;
+  }): Promise<StatementSlots | undefined> {
+    try {
+      return await this.slotsFor(request);
+    } catch (error) {
+      return this.reported({ operation, params, task: () => Promise.reject(error) });
+    }
   }
 
   /** One statement's outcome, reported the way the vendor client policy reports it. */

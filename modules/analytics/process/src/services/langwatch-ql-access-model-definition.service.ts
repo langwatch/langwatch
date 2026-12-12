@@ -8,11 +8,15 @@ import {
   DEFAULT_LWQL_RESOURCE_LIMITS,
   type LangWatchQLResourceLimits,
 } from "@langwatch/analytics-contract/langwatch-ql-limits";
+import { TRACE_REMOVAL_READ_COLUMNS, TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 
 import type { PostgresNamedCollection } from "../features/provisioning/services/langwatch-ql-postgres-mapping.service.ts";
+import { LangWatchQLRemovedTracesService } from "../features/provisioning/services/langwatch-ql-removed-traces.service.ts";
 import { LangWatchQLViewProvisioningService } from "../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { LangWatchQLViewStatementsService } from "../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
+import { flooredViewNames } from "../rules/lwql-dedup-floor.rules.ts";
+import { traceIdsViewNames } from "../rules/lwql-dedup-trace-ids.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import {
   LangWatchQLAccessModelService,
@@ -28,6 +32,7 @@ const accessModel = LangWatchQLAccessModelService.create();
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 const sqlText = LangWatchQLSqlTextService.create();
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
+const removedTraces = LangWatchQLRemovedTracesService.create();
 const viewStatements = LangWatchQLViewStatementsService.create();
 
 const LWQL_CUSTOM_SETTINGS_PREFIX = "custom_";
@@ -65,6 +70,8 @@ export interface LwqlAccessModelDefinition {
   readonly grants: readonly LwqlGrantTarget[];
   readonly rowPolicies: readonly LwqlRowPolicyTarget[];
   readonly namedCollection: PostgresNamedCollection;
+  /** Further names config.d delivers with the same connection, for tables bound to them. */
+  readonly namedCollectionAliases: readonly string[];
 }
 
 export interface RenderedConfigFile {
@@ -132,7 +139,10 @@ export class LangWatchQLAccessModelDefinitionService {
 
   private constructor() {}
 
-  /** The tenant setting starts empty (zero rows, never all rows); everything else is `CONST`. */
+  /**
+   * The tenant setting starts empty (zero rows, never all rows), and the query log's comment is
+   * the executor's to set; everything else is `CONST`.
+   */
   profileSettings({
     names,
     limits = DEFAULT_LWQL_RESOURCE_LIMITS,
@@ -144,6 +154,7 @@ export class LangWatchQLAccessModelDefinitionService {
       quoted ? { name, value, quoted, constraint: "const" } : { name, value, constraint: "const" };
     return [
       { name: names.tenantSetting, value: "", quoted: true, constraint: "changeable_in_readonly" },
+      { name: "log_comment", value: "", quoted: true, constraint: "changeable_in_readonly" },
       constant("readonly", 1),
       constant("max_execution_time", limits.maxExecutionTimeSeconds),
       constant("max_memory_usage", limits.maxMemoryUsageBytes),
@@ -155,6 +166,17 @@ export class LangWatchQLAccessModelDefinitionService {
       constant("max_result_rows", limits.maxResultRows),
       constant("max_result_bytes", limits.maxResultBytes),
       constant("result_overflow_mode", "throw", true),
+      // Spill to disk instead of failing at max_memory_usage (code 241).
+      constant("max_bytes_before_external_group_by", limits.maxBytesBeforeExternalGroupBy),
+      constant("max_bytes_before_external_sort", limits.maxBytesBeforeExternalSort),
+      constant("join_algorithm", limits.joinAlgorithm, true),
+      constant("max_bytes_in_join", limits.maxBytesInJoin),
+      // The capability rides in each statement's SETTINGS clause; query_log never keeps it.
+      constant("log_query_settings", 0),
+      // Opt-in: no server default may turn a cache or introspection on for this identity.
+      constant("use_query_cache", 0),
+      constant("use_query_condition_cache", 0),
+      constant("allow_introspection_functions", 0),
     ];
   }
 
@@ -162,6 +184,7 @@ export class LangWatchQLAccessModelDefinitionService {
     names,
     passwordSha256Hex,
     namedCollection,
+    namedCollectionAliases = [],
     sourceDatabase,
     limits = DEFAULT_LWQL_RESOURCE_LIMITS,
     views = LWQL_VIEW_CATALOG,
@@ -169,6 +192,7 @@ export class LangWatchQLAccessModelDefinitionService {
     names: LangWatchQLNames;
     passwordSha256Hex: string;
     namedCollection: PostgresNamedCollection;
+    namedCollectionAliases?: readonly string[];
     sourceDatabase: string;
     limits?: LangWatchQLResourceLimits;
     views?: readonly LangWatchQLViewDefinition[];
@@ -180,31 +204,43 @@ export class LangWatchQLAccessModelDefinitionService {
       grants: this.#grants({ names, sourceDatabase, views }),
       rowPolicies: this.#rowPolicies({ names, sourceDatabase, views }),
       namedCollection,
+      namedCollectionAliases,
     };
   }
 
-  /** Profile, user, row policies, then grants — the order a SQL access store needs. */
+  /**
+   * Profile, user, row policies, then grants: the order a SQL access store needs. The profile and
+   * user are altered in place and one grant replaces the whole privilege set, so a rerun never
+   * leaves the reader without a grant it held, and a dropped grant is revoked in the same step.
+   */
   renderDdl(definition: LwqlAccessModelDefinition): string[] {
     const user = definition.user.name;
+    const profile = definition.profile.name;
     const settings = definition.profile.settings
       .map(
         (setting) => `${setting.name} = ${settingLiteral(setting)} ${settingConstraint(setting)}`,
       )
       .join(",\n           ");
+    const identity =
+      `IDENTIFIED WITH sha256_hash BY '${definition.user.passwordSha256Hex}' ` +
+      `SETTINGS PROFILE ${profile}`;
+    const privileges = definition.grants
+      .map((grant) => `${selectClause(grant)} ON ${grant.database}.${grant.table}`)
+      .join(",\n  ");
     return [
-      `CREATE SETTINGS PROFILE OR REPLACE ${definition.profile.name}\n  SETTINGS ${settings}`,
-      `CREATE USER OR REPLACE ${user} ` +
-        `IDENTIFIED WITH sha256_hash BY '${definition.user.passwordSha256Hex}' ` +
-        `SETTINGS PROFILE ${definition.profile.name}`,
+      `CREATE SETTINGS PROFILE IF NOT EXISTS ${profile}\n  SETTINGS ${settings}`,
+      `ALTER SETTINGS PROFILE ${profile}\n  SETTINGS ${settings}`,
+      `CREATE USER IF NOT EXISTS ${user} ${identity}`,
+      `ALTER USER ${user} ${identity}`,
       ...definition.rowPolicies.map(
         (policy) =>
           `CREATE ROW POLICY OR REPLACE ${policy.name} ON ${policy.database}.${policy.table}\n` +
           `  USING ${policy.predicate}\n` +
           `  TO ${user}`,
       ),
-      ...definition.grants.map(
-        (grant) => `GRANT ${selectClause(grant)} ON ${grant.database}.${grant.table} TO ${user}`,
-      ),
+      privileges === ""
+        ? `REVOKE ALL ON *.* FROM ${user}`
+        : `GRANT ${privileges}\n  TO ${user} WITH REPLACE OPTION`,
     ];
   }
 
@@ -216,26 +252,33 @@ export class LangWatchQLAccessModelDefinitionService {
         `lwql provisioning: named collection port must be an integer, got ${namedCollection.port}`,
       );
     }
+    const values =
+      `host=${clickHouseLiteral(namedCollection.host)}, ` +
+      `port=${namedCollection.port}, ` +
+      `database=${clickHouseLiteral(namedCollection.database)}, ` +
+      `user=${clickHouseLiteral(namedCollection.user)}, ` +
+      `password=${clickHouseLiteral(namedCollection.password)}`;
+    // Never DROP: 26.8 refuses it while an engine table uses the collection (769), as ALTER is not.
     return [
-      `DROP NAMED COLLECTION IF EXISTS ${namedCollection.collection}`,
-      `CREATE NAMED COLLECTION ${namedCollection.collection} AS ` +
-        `host=${clickHouseLiteral(namedCollection.host)}, ` +
-        `port=${namedCollection.port}, ` +
-        `database=${clickHouseLiteral(namedCollection.database)}, ` +
-        `user=${clickHouseLiteral(namedCollection.user)}, ` +
-        `password=${clickHouseLiteral(namedCollection.password)}`,
+      `CREATE NAMED COLLECTION IF NOT EXISTS ${namedCollection.collection} AS ${values}`,
+      `ALTER NAMED COLLECTION ${namedCollection.collection} SET ${values}`,
     ];
   }
 
   /** The users.d and config.d files a config-store ClickHouse merges at boot. */
   renderUsersConfig(definition: LwqlAccessModelDefinition): RenderedConfigFile[] {
     return [
-      { relativePath: LWQL_USERS_D_RELATIVE_PATH, contents: this.renderUsersD(definition) },
+      this.renderUsersFile(definition),
       {
         relativePath: LWQL_CONFIG_D_RELATIVE_PATH,
         contents: this.renderNamedCollectionConfig(definition),
       },
     ];
+  }
+
+  /** The users.d file alone, for a server whose own config already holds the collection. */
+  renderUsersFile(definition: LwqlAccessModelDefinition): RenderedConfigFile {
+    return { relativePath: LWQL_USERS_D_RELATIVE_PATH, contents: this.renderUsersD(definition) };
   }
 
   renderUsersD(definition: LwqlAccessModelDefinition): string {
@@ -270,17 +313,19 @@ export class LangWatchQLAccessModelDefinitionService {
 
   renderNamedCollectionConfig(definition: LwqlAccessModelDefinition): string {
     const collection = definition.namedCollection;
-    return yamlDocument({
-      named_collections: {
-        [collection.collection]: {
-          host: collection.host,
-          port: collection.port,
-          database: collection.database,
-          user: collection.user,
-          password: collection.password,
-        },
-      },
-    });
+    const connection = {
+      host: collection.host,
+      port: collection.port,
+      database: collection.database,
+      user: collection.user,
+      password: collection.password,
+    };
+    const named: Record<string, YamlValue> = { [collection.collection]: connection };
+    for (const alias of definition.namedCollectionAliases) {
+      sqlText.assertIdentifier(alias, "named collection");
+      named[alias] = connection;
+    }
+    return yamlDocument({ named_collections: named });
   }
 
   /** Key map, each source (column-scoped on ClickHouse), each joined side, then each view. */
@@ -314,6 +359,17 @@ export class LangWatchQLAccessModelDefinitionService {
           ...new Set([...view.join.sourceColumns, ...(view.join.onSourceColumns?.joined ?? [])]),
         ],
       });
+    }
+    if (views.some((view) => removedTraces.readsTraceRemovals(view))) {
+      grants.push({
+        database: sourceDatabase,
+        table: TRACE_REMOVALS_TABLE,
+        columns: [...TRACE_REMOVAL_READ_COLUMNS],
+      });
+    }
+    // Before the views, so the views stay the trailing block their catalogue test reads.
+    for (const name of [...flooredViewNames(views), ...traceIdsViewNames(views)]) {
+      grants.push({ database: names.database, table: name });
     }
     for (const view of views) {
       grants.push({ database: names.database, table: view.name });

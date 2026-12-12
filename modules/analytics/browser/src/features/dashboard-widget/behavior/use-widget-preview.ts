@@ -1,10 +1,19 @@
 import type { LangWatchQLAcceptedGranularityStep } from "@langwatch/analytics-contract";
-import type { ChartFrameDashboardContext } from "@langwatch/analytics-contract/chart-frame-protocol";
+import type {
+  ChartFrameDashboardContext,
+  ChartQueryError,
+} from "@langwatch/analytics-contract/chart-frame-protocol";
 import type { DashboardWidgetQuery } from "@langwatch/analytics-contract/dashboard-widget-definition";
 import { useColorMode } from "@langwatch/design-system/color-mode";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { declaredParamDefaults } from "../../../model/dashboard-widget/params-snapshot.ts";
+import { browserTimeZone } from "../../../behavior/browser-time-zone.ts";
+import type { ChartFrameExecuteQuery } from "../../../behavior/frame-bridge.ts";
+import {
+  declaredParamDefaults,
+  declaresTimeZone,
+} from "../../../model/dashboard-widget/params-snapshot.ts";
+import { editorLimitError } from "../../../model/dashboard-widget/widget-limit-failure.ts";
 import { useDashboardWidgetChartNavigate } from "./use-dashboard-widget-chart-navigate.ts";
 import { useDashboardWidgetExecutor } from "./use-dashboard-widget-executor.ts";
 
@@ -59,7 +68,7 @@ export function useWidgetPreview({
   }, []);
 
   const {
-    executeQuery,
+    executeQuery: runQuery,
     runStandalone,
     params: hostParams,
     lastRuns,
@@ -74,7 +83,17 @@ export function useWidgetPreview({
       : undefined,
   );
 
+  // The preview has no failed face: the widget's own code prints what LW.query rejects with.
+  const executeQuery: ChartFrameExecuteQuery = useCallback(
+    (args) =>
+      runQuery(args).catch((error: ChartQueryError) => {
+        throw editorLimitError(error);
+      }),
+    [runQuery],
+  );
+
   const paramsSnapshot = useMemo(() => declaredParamDefaults(previewQueries), [previewQueries]);
+  const isTimezoneBound = useMemo(() => declaresTimeZone(previewQueries), [previewQueries]);
 
   const onNavigate = useDashboardWidgetChartNavigate(projectSlug);
 
@@ -85,14 +104,15 @@ export function useWidgetPreview({
     () => ({
       timeWindow: hostParams.timeWindow,
       granularitySeconds: hostParams.granularitySeconds,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timezone: browserTimeZone(),
+      isTimezoneBound,
       theme: colorMode === "dark" ? "dark" : "light",
       projectId,
       ...(widgetId !== undefined ? { widgetId } : {}),
       ...(dashboardId !== undefined ? { dashboardId } : {}),
       ...(widgetName !== undefined ? { widgetName } : {}),
     }),
-    [hostParams, colorMode, projectId, widgetId, dashboardId, widgetName],
+    [hostParams, colorMode, projectId, widgetId, dashboardId, widgetName, isTimezoneBound],
   );
 
   return {

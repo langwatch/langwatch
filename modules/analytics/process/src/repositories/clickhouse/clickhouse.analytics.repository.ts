@@ -11,6 +11,7 @@ import type { Authorization } from "@langwatch/authorization";
 import {
   AuthorizedClickHouse,
   type ClickHouseQueryClient,
+  keepingArchivedTraces,
   tenantScopeKey,
 } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
@@ -33,7 +34,10 @@ import {
   buildTopDocumentsQuery,
   type TimeseriesQueryInput,
 } from "./clickhouse.aggregation-builder.mapper.ts";
-import { pickAnalyticsTable } from "./clickhouse.analytics-route-table.mapper.ts";
+import {
+  keepsArchivedTraces,
+  pickAnalyticsTable,
+} from "./clickhouse.analytics-route-table.mapper.ts";
 import { buildEvalRollupTimeseriesQuery } from "./clickhouse.eval-rollup-timeseries-query.mapper.ts";
 import { buildEvalSlimTimeseriesQuery } from "./clickhouse.eval-slim-timeseries-query.mapper.ts";
 import { translatingQueryFailures } from "./clickhouse.query-error-translation.mapper.ts";
@@ -145,12 +149,17 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       traceIds: query.input.traceIds,
       negateFilters: query.input.negateFilters,
       excludeOrigins: query.input.excludeOrigins,
+      spanAnalyticsFloor: query.spanAnalyticsFloor ?? null,
     };
     const built = build(builderInput);
+    // Cost and token sums keep an archived trace's cost in every chart (ADR-217 §4).
+    const statement = keepsArchivedTraces(query.input)
+      ? keepingArchivedTraces(built.sql)
+      : built.sql;
 
     try {
       const response = await client.query({
-        query: built.sql,
+        query: statement,
         query_params: built.params,
         format: "JSONEachRow",
         clickhouse_settings: {
@@ -192,6 +201,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       startDate: new Date(input.startDate),
       endDate: new Date(input.endDate),
       filters: input.filters,
+      spanAnalyticsFloor: input.spanAnalyticsFloor ?? null,
     });
     try {
       const result = await client.query({
@@ -203,7 +213,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       const topDocs = (await result.json()) as {
         documentId: string;
         count: string | number;
-        traceId: string;
+        trace_id: string;
         content?: string;
         total: string | number;
       }[];
@@ -213,7 +223,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
         topDocuments: topDocs.map((doc) => ({
           documentId: doc.documentId,
           count: typeof doc.count === "string" ? parseInt(doc.count, 10) : doc.count,
-          traceId: doc.traceId,
+          traceId: doc.trace_id,
           content: doc.content,
         })),
         totalUniqueDocuments: typeof total === "string" ? parseInt(total, 10) : total,
@@ -236,6 +246,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       startDate: new Date(input.startDate),
       endDate: new Date(input.endDate),
       filters: input.filters,
+      spanAnalyticsFloor: input.spanAnalyticsFloor ?? null,
     });
     try {
       const result = await client.query({
@@ -276,6 +287,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       filters: input.filters,
       after: input.after,
       limit: input.limit,
+      spanAnalyticsFloor: input.spanAnalyticsFloor ?? null,
     });
     try {
       const result = await client.query({

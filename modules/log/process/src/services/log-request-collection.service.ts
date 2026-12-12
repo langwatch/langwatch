@@ -1,3 +1,4 @@
+import { isQueueStagingClosed } from "@langwatch/group-queue";
 import type {
   CanonicalLogRecord,
   LogApi,
@@ -6,7 +7,7 @@ import type {
   LogRequestCollectionResult,
 } from "@langwatch/log-contract";
 import { createLogger } from "@langwatch/observability";
-import { NON_BILLABLE_ATTR } from "@langwatch/span-normalisation";
+import { ATTR_KEYS, NON_BILLABLE_ATTR } from "@langwatch/span-normalisation";
 import { nowInstant } from "@langwatch/time";
 import {
   type LogRecordReceivedEventData,
@@ -15,6 +16,10 @@ import {
 } from "@langwatch/trace-contract";
 import { SpanKind as ApiSpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
+
+import type { LogErasedTraceService } from "./log-erased-trace.service.ts";
+
+const ORIGIN_ATTR = "langwatch.origin";
 
 /** Trace's share of a log: its canonical names, its I/O preview and its contribution command. */
 type LogTraceSlice = Pick<
@@ -27,6 +32,7 @@ interface LogRequestCollectionDeps {
   /** Only the preparation half of `LogApi`: this collector sends its own batch, itself. */
   logs: Pick<LogApi, "prepareCanonicalLogRecords">;
   recordLogRecords: (data: CanonicalLogRecord[]) => Promise<void>;
+  erasedTraces: Pick<LogErasedTraceService, "withoutErased">;
 }
 
 /** Returned in place of a persistence exception, which may name internals. */
@@ -63,7 +69,7 @@ export class LogRequestCollectionService {
         },
       },
       async (span): Promise<LogRequestCollectionResult> => {
-        const preparation = await this.deps.logs.prepareCanonicalLogRecords({
+        const prepared = await this.deps.logs.prepareCanonicalLogRecords({
           tenantId,
           organizationId,
           request: logRequest,
@@ -73,9 +79,17 @@ export class LogRequestCollectionService {
         // Only preparation can reject: it is the sole stage that judges the
         // sender's payload. Everything after it either persists the record or
         // fails on our side, and neither may be reported as a rejection.
-        const acceptedLogRecords = preparation.accepted.length;
-        const rejectedLogRecords = preparation.rejectedLogRecords;
-        const errors = preparation.errors;
+        const acceptedLogRecords = prepared.accepted.length;
+        const rejectedLogRecords = prepared.rejectedLogRecords;
+        const errors = prepared.errors;
+        // Answered as accepted, like a late span, so the sender never retries it (ADR-217 §9).
+        const preparation = {
+          ...prepared,
+          accepted: await this.deps.erasedTraces.withoutErased(
+            prepared.accepted,
+            ({ record }) => record,
+          ),
+        };
 
         if (!(await this.persistAccepted({ tenantId, preparation }))) {
           span.setAttribute("logs.ingestion.unavailable", preparation.accepted.length);
@@ -123,11 +137,20 @@ export class LogRequestCollectionService {
 
       return true;
     } catch (error) {
+      const recordCount = preparation.accepted.length;
+      // The sender retries an unavailable answer against a pod still serving.
+      if (isQueueStagingClosed(error)) {
+        this.logger.warn(
+          { tenantId, recordCount },
+          "Log records refused: shutdown closed queue staging before this request finished",
+        );
+        return false;
+      }
       this.logger.error(
         {
           error,
           tenantId,
-          recordCount: preparation.accepted.length,
+          recordCount,
           recordIds: preparation.accepted.slice(0, 10).map(({ record }) => record.recordId),
         },
         "Failed to enqueue canonical log record batch",
@@ -230,6 +253,7 @@ function makeTraceContribution({
     scopeName: legacyView.scopeName,
     body: legacyView.body,
     attributes: legacyView.attributes,
+    resourceAttributes: legacyView.resourceAttributes,
   }).attributes;
   const liftedAttributes: LogTraceContribution["liftedAttributes"] = {};
   for (const [key, value] of Object.entries(lifted)) {
@@ -238,7 +262,21 @@ function makeTraceContribution({
     }
   }
 
-  const { input, output, truncated } = traces.extractLogRecordIO(legacyView);
+  // A logs-only coding agent (Grok) has no span to name the trace's service, so its log does.
+  // Trace keeps the first service named; an agent's log and spans carry the same one.
+  const serviceName = normalized.resourceAttributes[ATTR_KEYS.SERVICE_NAME];
+  if (record.providerKind !== "generic" && typeof serviceName === "string" && serviceName) {
+    liftedAttributes[ATTR_KEYS.SERVICE_NAME] = serviceName;
+  }
+
+  // The receiver stamps the ingest key's origin on the resource; a log-only trace (Grok) has no
+  // span to carry it to the trace, so its records do. The trace folds never let it override.
+  const origin = normalized.resourceAttributes[ORIGIN_ATTR];
+  if (origin) {
+    liftedAttributes[ORIGIN_ATTR] = origin;
+  }
+
+  const { input, output, outputDeclared, truncated } = traces.extractLogRecordIO(legacyView);
   if (truncated) {
     liftedAttributes["langwatch.reserved.log_io_truncated"] = true;
   }
@@ -256,6 +294,7 @@ function makeTraceContribution({
     correlationSource,
     input,
     output,
+    ...(outputDeclared ? { outputDeclared } : {}),
     liftedAttributes,
     nonBillable: normalized.resourceAttributes[NON_BILLABLE_ATTR] === "true",
     piiRedactionLevel: record.piiRedactionLevel,

@@ -39,6 +39,14 @@ const {
   publicEnvRef: { current: { IS_SAAS: true } as Record<string, unknown> },
 }));
 
+const lentRef = vi.hoisted(() => ({ current: undefined as unknown }));
+
+// Onboarding's lent first touch: absent unless a test holds one, as in a build without onboarding.
+vi.mock("@langwatch/browser-host/lent", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLentHooks: () => lentRef.current,
+}));
+
 /**
  * A mutation that behaves the way the screen depends on react-query behaving:
  * a rejected call leaves an `error` on the hook and re-renders, which is what
@@ -126,6 +134,7 @@ import type * as authClientModule from "../../../behavior/auth-client.tsx";
 import { holdAddressProof, readHeldAddressProof } from "../../../behavior/held-address-proof.ts";
 import { _resetTwoStepChallengeForTests } from "../../../model/two-step-challenge.ts";
 import { VerificationFirstSignUp } from "../verification-first-sign-up.tsx";
+import { carried, HELD_FIRST_TOUCH, heldFirstTouch } from "./held-first-touch.test-helpers.ts";
 
 const CEREMONY = z.object({ context: z.string() });
 
@@ -177,7 +186,36 @@ describe("given the sign-up screen", () => {
     window.sessionStorage.clear();
   });
 
+  describe("when sign-up is opened fresh in a tab that holds a proof", () => {
+    /** @scenario "A fresh visit to sign-up starts at the address step" */
+    it("shows the address step and drops the held proof", async () => {
+      holdAddressProof({ email: "sam@acme.com", addressProof: "proof-1" });
+
+      renderScreen();
+
+      expect(await screen.findByLabelText(/email/i)).toBeTruthy();
+      expect(screen.queryByTestId("signup-identifier")).toBeNull();
+      expect(enrollmentMock).not.toHaveBeenCalled();
+      expect(readHeldAddressProof()).toBeNull();
+    });
+  });
+
   describe("when the create-your-account step is reloaded", () => {
+    beforeEach(() => {
+      const reloadEntry = {
+        type: "reload",
+        name: "",
+        entryType: "navigation",
+        startTime: 0,
+        duration: 0,
+        toJSON: () => ({}),
+      };
+      vi.spyOn(performance, "getEntriesByType").mockReturnValue([reloadEntry]);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
     /** @scenario "A reload on the create-your-account step stays on it" */
     it("shows the same step for the same address and asks for no new link", async () => {
       searchParamsRef.current = new URLSearchParams(
@@ -540,7 +578,7 @@ describe("given the sign-up screen", () => {
       expect(await screen.findByTestId("signed-in-handoff")).toHaveTextContent(
         "You're signed in as sam@acme.com. Taking you to LangWatch.",
       );
-      expect(hardRedirectMock).toHaveBeenCalledWith("/invite/accept");
+      await waitFor(() => expect(hardRedirectMock).toHaveBeenCalledWith("/invite/accept"));
       expect(screen.queryByTestId("account-ready")).toBeNull();
     });
 
@@ -665,6 +703,24 @@ describe("given the sign-up screen", () => {
       });
     });
 
+    /** @scenario "A refusal after the address is confirmed does not say the address is confirmed" */
+    it("shows the sign-up refusal without saying the address is confirmed", async () => {
+      enrollmentMock.mockRejectedValueOnce({
+        data: {
+          error: { code: "auth_sign_up_disposable_email", httpStatus: 403, fault: "customer" },
+        },
+      });
+      renderScreen();
+
+      expect(await screen.findByTestId("post-link-routing-failure")).toBeTruthy();
+      expect(await screen.findByText("Please use a permanent email address")).toBeTruthy();
+      expect(screen.queryByText("Your email is confirmed")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+      await userEvent.click(screen.getByRole("button", { name: "Use a different email" }));
+      expect(hardRedirectMock).toHaveBeenCalledWith("/auth/signup");
+    });
+
     /** @scenario Post-link routing still governs credential enrollment */
     it("hands a domain now routed to a provider to it, offering no local credential", async () => {
       const okta = { id: "okta", kind: "federated" as const, connectionId: "conn_acme" };
@@ -777,7 +833,9 @@ describe("given the sign-up screen", () => {
       );
       expect(screen.queryByText("That confirmation link no longer works")).toBeNull();
       expect(screen.queryByRole("button", { name: /send a new link/i })).toBeNull();
-      expect(hardRedirectMock).toHaveBeenCalledWith("/invite/accept?inviteCode=abc");
+      await waitFor(() =>
+        expect(hardRedirectMock).toHaveBeenCalledWith("/invite/accept?inviteCode=abc"),
+      );
     });
   });
 
@@ -1110,6 +1168,99 @@ describe("given the sign-up screen", () => {
 
       await screen.findByTestId("signup-identifier");
       expect(screen.queryByTestId("passkey-sign-up")).toBeNull();
+    });
+  });
+});
+
+describe("given a first touch held when the sign-up screen opens", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    lentRef.current = heldFirstTouch();
+    searchParamsRef.current = new URLSearchParams("");
+    publicEnvRef.current = { IS_SAAS: true };
+    sessionRef.current = null;
+    requestVerificationMock.mockResolvedValue({ sent: true });
+    routeMock.mockResolvedValue(localPicker);
+    enrollmentMock.mockResolvedValue({
+      outcome: "enroll",
+      methodSet: localPicker.methodSet,
+      reasonCode: "no_domain_match",
+    });
+  });
+
+  afterEach(() => {
+    lentRef.current = undefined;
+    cleanup();
+    _resetTwoStepChallengeForTests();
+    window.sessionStorage.clear();
+  });
+
+  describe("when the address asks for a confirmation link", () => {
+    /** @scenario "A sign-up request carries the held first touch to the server" */
+    it("sends the held first touch with the request", async () => {
+      renderScreen();
+
+      await userEvent.type(await screen.findByLabelText(/email/i), "sam@acme.com");
+      await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+      await waitFor(() =>
+        expect(requestVerificationMock).toHaveBeenCalledWith({
+          email: "sam@acme.com",
+          firstTouch: HELD_FIRST_TOUCH,
+        }),
+      );
+    });
+  });
+
+  describe("when the link signs the address in", () => {
+    /** @scenario "The sign-up's full navigations carry the held first touch" */
+    it("goes on to where the link was taking it with the first touch on the address", async () => {
+      searchParamsRef.current = new URLSearchParams("verify=a-token&callbackUrl=%2Fprojects");
+      completeVerificationMock.mockResolvedValue({
+        email: "sam@acme.com",
+        accountCreated: false,
+        accountExists: true,
+        addressProof: null,
+        signedIn: true,
+      });
+
+      renderScreen();
+
+      await waitFor(() => expect(hardRedirectMock).toHaveBeenCalledWith(carried("/projects")));
+    });
+  });
+
+  describe("when the confirmed address is routed to a provider", () => {
+    /** @scenario "Provider sign-in and sign-up links carry the held first touch" */
+    it("hands the provider a callback that carries the first touch to the join step", async () => {
+      searchParamsRef.current = new URLSearchParams("verify=a-token");
+      completeVerificationMock.mockResolvedValue({
+        email: "sam@acme.com",
+        accountCreated: false,
+        accountExists: false,
+        addressProof: "proof-1",
+      });
+      const okta = { id: "okta", kind: "federated" as const, connectionId: "conn_acme" };
+      enrollmentMock.mockResolvedValueOnce({
+        outcome: "redirect",
+        methodSet: [okta],
+        reasonCode: "domain_routed",
+      });
+      routeMock.mockResolvedValue({
+        outcome: "redirect_to_connection",
+        connectionId: "conn_acme",
+        methodSet: [okta],
+        reasonCode: "domain_routed",
+      });
+
+      renderScreen();
+
+      await waitFor(() =>
+        expect(signInMock).toHaveBeenCalledWith(
+          "okta",
+          expect.objectContaining({ callbackUrl: carried("/auth/join") }),
+        ),
+      );
     });
   });
 });

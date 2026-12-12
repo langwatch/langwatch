@@ -9,8 +9,10 @@ import {
   type LangWatchQLMemberWindow,
   type LangWatchQLProtections,
   type LangWatchQLQueryResult,
+  type LangWatchQLRunTelemetry,
   type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+import type { LangWatchQLSlowQueryThresholds } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { createLogger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
 
@@ -28,14 +30,15 @@ import {
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLDiagnosticsService } from "./langwatch-ql-diagnostics.service.ts";
 import type { LangWatchQLExtractionService } from "./langwatch-ql-extraction.service.ts";
+import { LangWatchQLFlooredReadService } from "./langwatch-ql-floored-read.service.ts";
+import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import type { LangWatchQLGranularityResolution } from "./langwatch-ql-time-window.service.ts";
 
-const lwqlDiagnostics = LangWatchQLDiagnosticsService.create();
+const flooredRead = LangWatchQLFlooredReadService.create();
 
 const logger = createLogger("langwatch:analytics:lwql");
 
 type LangWatchQLExecutionDependencies = {
-  readonly database: string;
   readonly views: readonly LangWatchQLViewDefinition[];
   readonly limits: LangWatchQLResultLimits;
   /** The clock the diagnostics ask "has this period finished yet" against. */
@@ -43,10 +46,16 @@ type LangWatchQLExecutionDependencies = {
   /** Milliseconds on a monotonic clock, for the elapsed time hydration and judging add. */
   readonly stopwatch: () => number;
   readonly extraction: Pick<LangWatchQLExtractionService, "hydrate">;
+  /** Counts each answered run; the app's one instance, which counts its doors' refusals too. */
+  readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
+  /** When a run earns the `SLOW_QUERY` note; the shipped thresholds unless a test lowers them. */
+  readonly slowQueryThresholds?: LangWatchQLSlowQueryThresholds;
 };
 
 type LangWatchQLExecutionInput = {
   readonly executor: LangWatchQLExecutorRepository;
+  /** The database this run's route names; where unqualified views resolve. */
+  readonly database: string;
   readonly projects: readonly LangWatchQLCaller[];
   readonly protections: LangWatchQLProtections;
   readonly sql: string;
@@ -58,15 +67,23 @@ type LangWatchQLExecutionInput = {
   /** The window the statement follows, which bounds the origin lookup; absent, none does. */
   readonly timeWindow?: LangWatchQLTimeWindow;
   readonly signal?: AbortSignal;
+  /** Who ran it: the caller and the widget's ids on the log line, the caller on the metrics. */
+  readonly telemetry?: LangWatchQLRunTelemetry | undefined;
 };
 
 export class LangWatchQLExecutionService {
-  /** Builds the runner over the deployment's database, views, limits and clocks. */
+  /** Builds the runner over views, limits, clocks and services; the database comes per run. */
   static create(deps: LangWatchQLExecutionDependencies): LangWatchQLExecutionService {
     return new LangWatchQLExecutionService(deps);
   }
 
-  private constructor(private readonly deps: LangWatchQLExecutionDependencies) {}
+  private readonly diagnostics: LangWatchQLDiagnosticsService;
+
+  private constructor(private readonly deps: LangWatchQLExecutionDependencies) {
+    this.diagnostics = LangWatchQLDiagnosticsService.create(
+      deps.slowQueryThresholds ? { slowQueryThresholds: deps.slowQueryThresholds } : {},
+    );
+  }
 
   /**
    * Runs a statement that passed every gate as the restricted identity, and
@@ -76,18 +93,22 @@ export class LangWatchQLExecutionService {
     projects,
     protections,
     signal,
+    telemetry,
     ...run
   }: LangWatchQLExecutionInput): Promise<LangWatchQLQueryResult> {
-    const { database, views } = this.deps;
-    const { validation, granularity, memberWindows } = run;
-    const execution = await this.runRestricted(run);
+    const { views } = this.deps;
+    const { database, validation, granularity, memberWindows } = run;
+    const execution = await this.runRestricted({ ...run, projects });
     const hydrationStartedMs = this.deps.stopwatch();
+    // A widget's eval results are kept under the widget; any other query's under itself.
+    const widgetId = telemetry?.widgetId;
     const answer = await this.deps.extraction.hydrate({
       projects: hydratableProjects({ projects, memberWindows }),
       protections,
       validation,
       execution,
       ...(signal ? { signal } : {}),
+      ...(widgetId === undefined ? {} : { source: { kind: "dashboard" as const, id: widgetId } }),
     });
     // The database's own time plus what hydration spent reading and judging: a judged query
     // that took three seconds must not report the sixty milliseconds ClickHouse saw of it.
@@ -97,7 +118,7 @@ export class LangWatchQLExecutionService {
     // The facts the walk recorded, plus what actually came back. Both halves
     // are needed and neither is re-derived: a rule about the query's shape
     // reads `validation`, a rule about the answer reads the rows.
-    const diagnostics = lwqlDiagnostics.diagnose({
+    const diagnostics = this.diagnostics.diagnose({
       validation,
       database,
       views,
@@ -105,10 +126,21 @@ export class LangWatchQLExecutionService {
       rows: answer.rows,
       now: this.deps.now(),
       ...(answer.appFunctions ? { appFunctions: answer.appFunctions } : {}),
+      // The database's own time: the 60 s refusal the note warns of counts only that, and the
+      // read is what its fixes change. Judging time is not the read's.
+      statistics: { ...execution.statistics, rowsReturned: answer.rows.length },
     });
 
+    const outcome = this.deps.runTelemetry.recordAnswered({
+      telemetry,
+      rowsReturned: answer.rows.length,
+      rowsRead: execution.statistics.rowsRead,
+      elapsedMs,
+    });
     logger.info(
       {
+        ...this.deps.runTelemetry.fieldsFor({ telemetry, sql: run.sql }),
+        outcome,
         projectIds: projects.map((project) => project.id),
         tables: validation.tables,
         rowsReturned: answer.rows.length,
@@ -142,6 +174,8 @@ export class LangWatchQLExecutionService {
   /** The statement as the database runs it, refused when its rows outgrow `maxResultBytes`. */
   private async runRestricted({
     executor,
+    database,
+    projects,
     sql,
     validation,
     granularity,
@@ -150,31 +184,35 @@ export class LangWatchQLExecutionService {
     timeWindow,
   }: Omit<
     LangWatchQLExecutionInput,
-    "projects" | "protections" | "signal"
+    "protections" | "signal" | "telemetry"
   >): Promise<LangWatchQLExecutionResult> {
-    const { database, views, limits } = this.deps;
+    const { views, limits } = this.deps;
     // The resolved record plus the step this run was bucketed at, when the
     // statement declares the parameter. Built unconditionally and omitted when
     // empty, so an unparameterised query keeps the request shape it had.
     const executionParameters = langWatchQLExecutionParameters({ validation, granularity });
 
-    const execution = await executor.execute({
-      // The submitted statement with a default `LIMIT` when the caller named none, so an
-      // unbounded query is capped rather than streamed.
-      sql: scopeLangWatchQL({
-        sql: langWatchQLRowLimitedSql({ sql, validation, maxRows: limits.maxRows }),
-        database,
-        views,
-        ...(timeWindow ? { timeWindow } : {}),
-        ...(memberWindows ? { memberWindows } : {}),
-      }),
+    // The submitted statement with a default `LIMIT` when the caller named none, so an
+    // unbounded query is capped rather than streamed.
+    const scoped = scopeLangWatchQL({
+      sql: langWatchQLRowLimitedSql({ sql, validation, maxRows: limits.maxRows }),
+      database,
+      views,
+      ...(timeWindow ? { timeWindow } : {}),
+      ...(memberWindows ? { memberWindows } : {}),
+      projectIds: projects.map((project) => project.id),
+    });
+    const request = {
+      sql: scoped,
       // The resolved record, not the caller's: it is the one carrying the
       // window this surface injected AND the step this run was bucketed at.
       // `validation.boundParameters` is the wrong half: it predates the
       // granularity merge, so passing it drops `period_granularity_seconds`.
       ...(Object.keys(executionParameters).length > 0 ? { parameters: executionParameters } : {}),
       tenantCapability,
-    });
+      projectIds: projects.map(({ id }) => id),
+    };
+    const execution = await flooredRead.execute({ executor, request, database, views });
     // Refused rather than cut: a body that looks whole but is missing its tail is the worse
     // failure for an analytics caller. The row count is already bounded by the LIMIT above.
     this.assertResultWithinByteCeiling({ rows: execution.rows });

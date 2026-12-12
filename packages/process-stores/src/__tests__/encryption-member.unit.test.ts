@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { describe, expect, it } from "vitest";
 
-import { aesEncryption } from "../config-members.ts";
+import { aesEncryption, isSealedUnderAnotherKey } from "../config-members.ts";
 import { storesOwner, type StoresConfig } from "../config-owner.ts";
 import { openStores } from "../open-stores.ts";
 import { PipelineParticipation } from "../pipeline-selection.ts";
@@ -54,6 +54,7 @@ const storesConfig: StoresConfig = {
   queueTenantCap: undefined,
   queueGlobalBudget: undefined,
   clickhouseStatementLaneReserveShare: undefined,
+  clickhousePasswordFile: undefined,
   clickhousePool: {
     override: undefined,
     replicas: undefined,
@@ -65,6 +66,7 @@ const storesConfig: StoresConfig = {
   redis: { dbIndex: undefined },
   objectStorage: {
     backend: "file",
+    uploads: undefined,
     localRoot: "/tmp/langwatch-encryption-member-test",
     s3: { bucket: undefined, endpoint: undefined, region: undefined },
     azure: {
@@ -91,6 +93,30 @@ async function encryptionFrom(environment: Record<string, string>) {
   });
   return { encryption: members.read("encryption"), close: () => members.close() };
 }
+
+/** What `attempt` throws, so a test can ask which refusal it was. */
+function refusalOf(attempt: () => unknown): unknown {
+  try {
+    attempt();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+describe("which refusal counts as a wrong key", () => {
+  it("recognises a value sealed under another key, and not a malformed one", () => {
+    const cipher = aesEncryption(Buffer.from(hexKey(), "hex"));
+    const sealed = mainEncrypt("secret", hexKey());
+    const refusal = refusalOf(() => cipher.decrypt(sealed));
+    const malformed = refusalOf(() => cipher.decrypt("not-sealed"));
+
+    expect(refusal).toBeInstanceOf(Error);
+    expect(isSealedUnderAnotherKey(refusal)).toBe(true);
+    expect(malformed).toBeInstanceOf(Error);
+    expect(isSealedUnderAnotherKey(malformed)).toBe(false);
+  });
+});
 
 describe("given the encryption member", () => {
   const key = hexKey();

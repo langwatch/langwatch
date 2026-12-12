@@ -5,7 +5,10 @@ import type { z } from "zod";
 
 import type {
   AccountIdentifier,
+  AdoptionRetirement,
   EmailIdentifierAdded,
+  RetireWaysInAfterAdoptionInput,
+  VerifyProvedAddressInput,
   MethodsLastUsed,
 } from "./account-identifiers.ts";
 import type {
@@ -110,6 +113,7 @@ import type {
 } from "./features/sso-domain/sso-domain-proof.ts";
 import type { VerifiedUserDomain } from "./identity-lookup.ts";
 import type { VerifiedEmailsResolution } from "./matchable-emails.ts";
+import type { RefusedSignInClassification, RefusedSignInInput } from "./refused-sign-in.ts";
 import type { SessionClaims, SessionClaimsMintInput } from "./session-claims.ts";
 import type { OrganizationMfaStanding } from "./two-step-verification.ts";
 
@@ -624,8 +628,18 @@ export interface SsoArrivalApi {
   admit(args: SsoArrivalAdmission): Promise<void>;
 }
 
-/** One arrival a connection admits: who arrived, through which connection and domain. */
-export type SsoArrivalAdmission = { user: SsoArrivingUser; connectionId: string; domain: string };
+/**
+ * One arrival a connection admits: who arrived, through which connection and domain, the account
+ * row the sign-in wrote (the link the proof keeps), and the address the provider asserted in this
+ * very sign-in, null when the request carried none. Only that address is ever confirmed.
+ */
+export type SsoArrivalAdmission = {
+  user: SsoArrivingUser;
+  connectionId: string;
+  domain: string;
+  account: Readonly<{ providerId: string; accountId: string }>;
+  assertedEmail: string | null;
+};
 
 /** A member a matching domain admitted, and whether the policy did it with nobody approving. */
 export type IdentityDomainAdmission = z.infer<typeof identityDomainAdmissionSchema>;
@@ -789,6 +803,14 @@ export interface IdentityApi {
   /** Gives up a way in, demoting a primary first; the detach guard decides. */
   removeIdentifier(input: { userId: string; identifierId: string }): Promise<void>;
   /**
+   * After a proof adopted an unconfirmed account (ADR-220 decision 6): retires every live linked
+   * way in but `keep`. Incomplete while one stays live (a stranding detach, an unobserved fold, a
+   * removed account not projected yet); idempotent; a confirmed account is left alone.
+   */
+  retireWaysInAfterAdoption(input: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement>;
+  /** The adoption's last step, beside user's confirmation: verifies the proved address. */
+  verifyProvedAddressAfterAdoption(input: VerifyProvedAddressInput): Promise<void>;
+  /**
    * Moves a pre-3.17 Azure AD account onto the key better-auth 1.7 looks it up by, from the
    * Microsoft id token claims of a sign-in; throws where the move fails, so the sign-in stops.
    */
@@ -808,6 +830,11 @@ export interface IdentityApi {
   routeSignIn(
     input: Readonly<{ identifier: string | null; breakGlass: boolean }>,
   ): Promise<RoutingDecision>;
+  /**
+   * Which organization and provider kind turned a sign-in away (`access_denied`); with a known
+   * address, records the refusal with the organization and answers whether it is out of seats.
+   */
+  classifyRefusedSignIn(input: RefusedSignInInput): Promise<RefusedSignInClassification>;
   /** Operations, not properties: a module boundary carries callable members only. */
   guards(): IdentityGuardsApi;
   mfaGuards(): MfaGuardsApi;

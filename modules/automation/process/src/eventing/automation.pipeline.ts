@@ -2,6 +2,7 @@ import { auditLogIntentSchema, type AuditLogApi } from "@langwatch/audit-log-con
 import {
   GRAPH_TRIGGER_REAL_TIME_DEBOUNCE_MS,
   graphTriggerActivityGroupKey,
+  MAX_TRACE_DEBOUNCE_MS,
   RECORD_TRIGGER_MATCH_COMMAND_TYPE,
   TRIGGER_MATCH_COALESCE_MAX_BATCH,
   TRIGGER_MATCH_RECORDED_EVENT_TYPE,
@@ -22,6 +23,7 @@ import {
   type LaneAlias,
   type RetentionPolicyResolver,
 } from "@langwatch/eventing";
+import { nowInstant } from "@langwatch/time";
 import {
   ORIGIN_RESOLVED_EVENT_TYPE,
   originResolvedEventDataSchema,
@@ -31,6 +33,11 @@ import {
 import { z } from "zod";
 
 import type { AutomationIntentRetentionRepository } from "../repositories/automation-intent-retention.repository.ts";
+import type { TriggerSentRetentionRepository } from "../repositories/trigger-sent-retention.repository.ts";
+import {
+  evaluationMatchDedupeId,
+  evaluationMatchGroupKey,
+} from "../rules/evaluation-match-dedup.rules.ts";
 import {
   INITIAL_SETTLEMENT_STATE,
   triggerSettlementStateSchema,
@@ -97,6 +104,18 @@ import {
   reportScheduleWake,
   reportScheduleStateSchema,
 } from "./report-schedule.process.ts";
+import { pruneTriggerSent } from "./trigger-sent-retention.intent.ts";
+import {
+  TRIGGER_SENT_PRUNE_INTENT,
+  TRIGGER_SENT_PRUNE_INTERVAL_MS,
+  TRIGGER_SENT_PRUNE_LEASE_MS,
+  TRIGGER_SENT_PRUNE_MAX_ATTEMPTS,
+  TRIGGER_SENT_RETENTION_INITIAL_STATE,
+  TRIGGER_SENT_RETENTION_PROCESS_NAME,
+  triggerSentPruneSchema,
+  triggerSentRetentionStateSchema,
+  triggerSentRetentionWake,
+} from "./trigger-sent-retention.process.ts";
 import type { AutomationSettlementExecutor } from "./trigger-settlement.intent.ts";
 import {
   logOverflowIntentSchema,
@@ -104,6 +123,28 @@ import {
   persistMatchIntentSchema,
   TRIGGER_SETTLEMENT_INTENT_TYPES,
 } from "./trigger-settlement.intent.ts";
+
+type TriggerMatchKeyInput = {
+  triggerId: string;
+  traceId: string;
+  occurredAt: number;
+  traceDebounceMs: number;
+};
+
+function recordTriggerMatchIdempotencyKey(input: TriggerMatchKeyInput): string {
+  const { triggerId, traceId, occurredAt, traceDebounceMs } = input;
+  return `${triggerId}:${traceId}:${settleWindowBucket({ occurredAt, traceDebounceMs })}`;
+}
+
+/** Queue twin of the idempotency key: drops at staging only what the event log would drop. */
+export function recordTriggerMatchDedupeId(
+  input: TriggerMatchKeyInput & { tenantId: string },
+): string {
+  return `${input.tenantId}:${recordTriggerMatchIdempotencyKey(input)}`;
+}
+
+/** Outlives every trigger's settle window; the key is released at dispatch either way. */
+export const RECORD_TRIGGER_MATCH_DEDUP_TTL_MS = Math.max(MAX_TRACE_DEBOUNCE_MS, 30_000);
 
 export const RecordTriggerMatchCommand = defineCommand({
   commandType: RECORD_TRIGGER_MATCH_COMMAND_TYPE,
@@ -113,8 +154,7 @@ export const RecordTriggerMatchCommand = defineCommand({
   schema: triggerMatchRecordedEventDataSchema,
   aggregateId: ({ triggerId }) => triggerId,
   groupKey: ({ triggerId }) => triggerId,
-  idempotencyKey: ({ triggerId, traceId, occurredAt, traceDebounceMs }) =>
-    `${triggerId}:${traceId}:${settleWindowBucket({ occurredAt, traceDebounceMs })}`,
+  idempotencyKey: recordTriggerMatchIdempotencyKey,
   spanAttributes: ({ triggerId, traceId, actionClass }) => ({
     "automation.trigger.id": triggerId,
     "automation.trace.id": traceId,
@@ -137,6 +177,8 @@ export interface AutomationsPipelineDeps {
   scheduledIntents: AutomationScheduledIntent;
   settlement: AutomationSettlementExecutor;
   retention: AutomationIntentRetentionRepository;
+  /** The fire rows the daily TriggerSent prune deletes once past retention. */
+  triggerSentRetention: TriggerSentRetentionRepository;
   reports: ReportDispatcher;
   reportRuns: ReportRunSettlement;
   /** Each tenant's retention, stamped on the trigger event rows. */
@@ -161,6 +203,20 @@ function settlePerAggregate(input: { lane: string; delay: number; ttlMs: number 
       makeId: (event: Event) => `subscriber:${input.lane}:${event.tenantId}:${event.aggregateId}`,
       ttlMs: input.ttlMs,
     },
+  };
+}
+
+/** Evaluation matching settles per trace: K settled evaluations of one trace wake it once. */
+function settlePerTrace(input: { lane: string; delay: number; ttlMs: number }) {
+  return {
+    delay: input.delay,
+    deduplication: {
+      makeId: (event: Event) =>
+        evaluationMatchDedupeId({ lane: input.lane, event, now: nowInstant().epochMilliseconds }),
+      ttlMs: input.ttlMs,
+    },
+    groupKeyFn: (event: Event) =>
+      evaluationMatchGroupKey({ event, now: nowInstant().epochMilliseconds }),
   };
 }
 
@@ -191,6 +247,14 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
       // backed-up trigger's matches into one multi-row insert instead of one
       // tiny insert per match.
       coalesceMaxBatch: TRIGGER_MATCH_COALESCE_MAX_BATCH,
+      // Duplicates used to reach the serial trigger group and die only at the
+      // idempotency key; dropping them at staging keeps that group short.
+      deduplication: {
+        makeId: recordTriggerMatchDedupeId,
+        ttlMs: RECORD_TRIGGER_MATCH_DEDUP_TTL_MS,
+        extend: false,
+        replace: false,
+      },
     })
     .withCommand("configureReportSchedule", ConfigureReportScheduleCommand)
     .withCommand("pauseReportSchedule", PauseReportScheduleCommand)
@@ -331,6 +395,21 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         .onWake(automationAuditPruneWake)
         .outbox({ maxAttempts: AUTOMATION_AUDIT_MAX_ATTEMPTS }),
     )
+    .withProcessManager(TRIGGER_SENT_RETENTION_PROCESS_NAME, (pm) =>
+      pm
+        .state(triggerSentRetentionStateSchema, TRIGGER_SENT_RETENTION_INITIAL_STATE)
+        .intent(
+          TRIGGER_SENT_PRUNE_INTENT,
+          triggerSentPruneSchema,
+          pruneTriggerSent({ triggerSent: deps.triggerSentRetention, retention: deps.retention }),
+        )
+        .schedule({ everyMs: TRIGGER_SENT_PRUNE_INTERVAL_MS })
+        .onWake(triggerSentRetentionWake)
+        .outbox({
+          maxAttempts: TRIGGER_SENT_PRUNE_MAX_ATTEMPTS,
+          leaseDurationMs: TRIGGER_SENT_PRUNE_LEASE_MS,
+        }),
+    )
     .withProcessManager("graphAlertSweep", (pm) =>
       pm
         .state(graphAlertSweepStateSchema, { lastSweepAt: null })
@@ -357,6 +436,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
           traceId: context.aggregateId,
           eventType: SPAN_RECEIVED_EVENT_TYPE,
           occurredAt: context.occurredAt,
+          createdAt: context.createdAt,
         }),
     })
     .withPeerSubscriber("traceOriginTriggerMatch", {
@@ -367,18 +447,20 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         delay: TRACE_MATCH_SETTLE_MS,
         ttlMs: TRACE_MATCH_SETTLE_MS,
       }),
-      handle: (_data, context) =>
+      handle: (data, context) =>
         deps.peerReactions.handleTraceActivity({
           projectId: context.tenantId,
           traceId: context.aggregateId,
           eventType: ORIGIN_RESOLVED_EVENT_TYPE,
           occurredAt: context.occurredAt,
+          createdAt: context.createdAt,
+          origin: data.origin,
         }),
     })
     .withPeerSubscriber("evaluationCompletedTriggerMatch", {
       eventType: EVALUATION_COMPLETED_EVENT_TYPE,
       data: evaluationCompletedEventDataSchema.pick({ status: true }),
-      options: settlePerAggregate({
+      options: settlePerTrace({
         lane: "evaluationCompletedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
         ttlMs: EVALUATION_MATCH_DEDUP_TTL_MS,
@@ -395,7 +477,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     .withPeerSubscriber("evaluationReportedTriggerMatch", {
       eventType: EVALUATION_REPORTED_EVENT_TYPE,
       data: evaluationReportedEventDataSchema.pick({ status: true, traceId: true }),
-      options: settlePerAggregate({
+      options: settlePerTrace({
         lane: "evaluationReportedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
         ttlMs: EVALUATION_MATCH_DEDUP_TTL_MS,

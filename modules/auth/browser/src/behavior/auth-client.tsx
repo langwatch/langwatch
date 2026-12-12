@@ -1,6 +1,7 @@
 "use client";
 
 import { passkeyClient } from "@better-auth/passkey/client";
+import { SIGN_IN_CHALLENGE_HEADER } from "@langwatch/auth-contract";
 import { clearPersistedUiQueries } from "@langwatch/browser-host/query-persistence";
 import { clearReaderUiStorage, clearSessionUiStorage } from "@langwatch/browser-host/storage";
 import { AUTH0_BRIDGE_METHODS, looksLikeSsoConnectionId } from "@langwatch/identity-contract";
@@ -11,6 +12,7 @@ import { z } from "zod";
 
 import { promotePendingMethod } from "../model/last-used-method.ts";
 import { hardNavigate } from "./browser-navigation.ts";
+import { providerSignInTokens } from "./provider-sign-in-challenge.ts";
 
 /**
  * The passkey plugin is declared unconditionally, and the METHOD SET decides whether anyone is
@@ -252,7 +254,7 @@ async function signInWithPassword({
   target,
   shouldRedirect,
 }: {
-  options: { email?: string; password?: string } | undefined;
+  options: { email?: string; password?: string; challengeToken?: string } | undefined;
   /** Where the user goes on success; navigated to directly, never via better-auth. */
   target: string | undefined;
   shouldRedirect: boolean;
@@ -272,6 +274,9 @@ async function signInWithPassword({
     password: options?.password ?? "",
     callbackURL,
     fetchOptions: {
+      ...(options?.challengeToken
+        ? { headers: { [SIGN_IN_CHALLENGE_HEADER]: options.challengeToken } }
+        : {}),
       onError: (context: { response?: { headers?: Headers } }) => {
         const header = context.response?.headers?.get("X-Retry-After");
         const seconds = header === null ? Number.NaN : Number(header);
@@ -306,14 +311,20 @@ async function signInWithSso({
   providerId,
   target,
   shouldRedirect,
+  loginHint,
 }: {
   providerId: string;
   target: string | undefined;
   shouldRedirect: boolean;
+  loginHint?: string;
 }): Promise<SignInResult> {
   const result = await client.$fetch("/sign-in/sso", {
     method: "POST",
-    body: { providerId, callbackURL: parkAndHandOff(target) ?? "/" },
+    body: {
+      providerId,
+      callbackURL: parkAndHandOff(target) ?? "/",
+      ...(loginHint ? { loginHint } : {}),
+    },
   });
   if (result.error) {
     const refusal = ssoRefusalSchema.safeParse(result.error).data;
@@ -336,6 +347,8 @@ type SignInOptions = {
   redirect?: boolean;
   /** The address already typed, handed to the provider as the OIDC login hint. */
   loginHint?: string;
+  /** A password sign-in's Turnstile token, taken by the form that shows the check (ADR-211 v6). */
+  challengeToken?: string;
 };
 
 /**
@@ -395,7 +408,12 @@ async function startHandOff({
 }): Promise<SignInResult> {
   // An organization's connection is registered with the SSO plugin, not as a social provider.
   if (looksLikeSsoConnectionId(provider)) {
-    return signInWithSso({ providerId: provider, target, shouldRedirect });
+    return signInWithSso({
+      providerId: provider,
+      target,
+      shouldRedirect,
+      loginHint: options?.loginHint,
+    });
   }
 
   // Every other provider goes through signIn.social, social (google, github, gitlab, microsoft) and
@@ -406,12 +424,17 @@ async function startHandOff({
   const bridge = AUTH0_BRIDGE_METHODS.find(({ methodId }) => methodId === provider);
   const nativeProvider = provider === "azure-ad" ? "microsoft" : provider;
   const mappedProvider = bridge === undefined ? nativeProvider : "auth0";
+  // One fresh Turnstile token per start, where the page shows the check (ADR-211 v5).
+  const challengeToken = await providerSignInTokens.take();
   const result = await client.signIn.social({
     provider: mappedProvider as "google",
     callbackURL: parkAndHandOff(target),
     disableRedirect: !shouldRedirect,
     ...(options?.loginHint ? { loginHint: options.loginHint } : {}),
     ...(bridge === undefined ? {} : { additionalParams: { connection: bridge.connection } }),
+    ...(challengeToken
+      ? { fetchOptions: { headers: { [SIGN_IN_CHALLENGE_HEADER]: challengeToken } } }
+      : {}),
   });
   if (result.error) {
     return {

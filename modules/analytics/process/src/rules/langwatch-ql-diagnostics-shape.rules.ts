@@ -1,4 +1,4 @@
-import type { LangWatchQLColumn } from "@langwatch/analytics-contract";
+import type { LangWatchQLColumn, LangWatchQLStatistics } from "@langwatch/analytics-contract";
 /**
  * Advisory result diagnostics — what a note can say, and what the rules read.
  *
@@ -27,6 +27,8 @@ export const LWQL_DIAGNOSTIC_CODES = [
   "MISSING_TIME_BUCKETS",
   /** A time-bucketed answer compares periods of unequal or unfinished coverage. */
   "INCOMPLETE_COMPARISON_PERIOD",
+  /** A run was slow or read a large share of a ceiling: where its time went, and how to cut it. */
+  "SLOW_QUERY",
 ] as const;
 
 export type { LangWatchQLDiagnostic } from "@langwatch/analytics-contract";
@@ -55,6 +57,8 @@ export interface LangWatchQLDiagnosticsInput {
   readonly now: Instant;
   /** What hydration did, when the statement called an app function; absent otherwise. */
   readonly appFunctions?: LangWatchQLAppFunctionDiagnosticsInput;
+  /** What ClickHouse reported, without hydration or judging; absent if it did not run. */
+  readonly statistics?: LangWatchQLStatistics;
 }
 
 /** The hydration stage's own report, as the app-function diagnostics read it. */
@@ -111,4 +115,32 @@ export function resolveTableReferences({
   }
 
   return resolved;
+}
+/** A view a statement read with no condition on its time column. */
+export interface UnboundedTimeRead {
+  readonly viewName: string;
+  readonly view: LangWatchQLViewDefinition;
+  readonly timeColumn: string;
+}
+
+/**
+ * Every view the statement read with no condition on its time column, once each. A view with
+ * no time column has nothing to bound a scan on, so it is never reported.
+ */
+export function unboundedTimeReads({
+  validation,
+  database,
+  views,
+}: Pick<LangWatchQLDiagnosticsInput, "validation" | "database" | "views">): UnboundedTimeRead[] {
+  const reads = new Map<string, UnboundedTimeRead>();
+  for (const block of validation.blocks) {
+    const filtered = new Set(block.filteredColumns);
+    for (const { viewName, view } of resolveTableReferences({ block, database, views })) {
+      const { timeColumn } = view;
+      if (!timeColumn || reads.has(viewName)) continue;
+      const bounded = filtered.has(timeColumn.toLowerCase());
+      if (!bounded) reads.set(viewName, { viewName, view, timeColumn });
+    }
+  }
+  return [...reads.values()];
 }

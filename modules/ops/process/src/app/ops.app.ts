@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AnnotationApi } from "@langwatch/annotation-contract";
 import { ApiKeyApi, type ApiKeyApi as ApiKeyApiContract } from "@langwatch/api-key-contract";
@@ -23,17 +25,23 @@ import {
   type DataRetentionApi as DataRetentionApiContract,
 } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
+import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import {
   DEFAULT_LICENSE_PUBLIC_KEY,
   LicensingApi,
   licensingSecrets,
 } from "@langwatch/enterprise-licensing-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type {
   Event,
   RegisteredFoldProjection,
   RegisteredMapProjection,
   RegisteredStateProjection,
   ReplayService as EventingReplayService,
+} from "@langwatch/eventing";
+import {
+  bindProcessFleetMetricsSource,
+  unbindProcessFleetMetricsSource,
 } from "@langwatch/eventing";
 import { ExperimentApi } from "@langwatch/experiment-contract";
 import {
@@ -59,6 +67,7 @@ import {
   AdminSessionExpiredError,
   AdminSurfaceHiddenError,
   OpsApi,
+  type SeatSharingCheck,
   adminResourceNameSchema,
   type CheckupAnswer,
   CheckupNotSelfHostedError,
@@ -80,6 +89,7 @@ import {
   type AnomalyKind,
   type BugReport,
   type BugReportListing,
+  type BugReportScreeningSummary,
   type DashboardData,
   type DeadLetterCount,
   type DeadOutboxMessageView,
@@ -257,8 +267,26 @@ import {
   type OpsUpgradeStepPage,
   type OpsUpgradeTenantPage,
   type OpsUpgradeTargetSummary,
+  type OpsServingProcess,
+  type OpsFeatureFlagTarget,
+  type OpsFindFeatureFlagTargetsInput,
+  type OpsSearchFeatureFlagTargetsInput,
+  tenantQueueCountInputSchema,
+  type TenantQueueCount,
+  type TenantQueueCountInput,
+  clickHouseQueryErrorsInputSchema,
+  type ClickHouseQueryErrorGroup,
+  type ClickHouseQueryErrorsInput,
+  type ClickHouseServerHealth,
+  type OpsPlusAddressDomainCaller,
+  type OpsPlusAddressDomainCeremony,
+  type OpsPlusAddressDomainSignedDecision,
 } from "@langwatch/ops-contract";
-import { OrganizationApi } from "@langwatch/organization-contract";
+import {
+  OrganizationApi,
+  type PlusAddressDomainDecision,
+  type PlusAddressDomainsChanged,
+} from "@langwatch/organization-contract";
 import type { FeatureSetup, ResourceOwnership, ServerRole } from "@langwatch/process";
 import {
   ProjectApi,
@@ -270,6 +298,7 @@ import { ScenarioApi } from "@langwatch/scenario-contract";
 import {
   credentialsSecret,
   credentialsSecretPrevious,
+  gatewayInternalSecret,
   sessionSecret,
 } from "@langwatch/secrets/shared-secrets";
 import { ShareApi, type ShareApi as ShareApiContract } from "@langwatch/share-contract";
@@ -292,10 +321,14 @@ import { UpgradeDiagnosticsService } from "#features/upgrades/services/upgrade-d
 import { OpsExplainClickHouseRepository } from "#repositories/clickhouse/clickhouse.ops-explain.repository";
 import type { OpsExplainClients } from "#repositories/ops-explain.repository";
 import type { OpsRepositories } from "#repositories/ops.repositories";
+import { callerBucketKeyOf } from "#rules/bug-report-screening.rules";
+import { installationOf, installationPageOf } from "#rules/installation-name.rules";
 import { toCallerKey, toDoorStatus, toExplainDoorAnswer } from "#rules/ops-door.rules";
 import { OPS_OPERATOR_DOOR } from "#rules/ops-intake-refusal.rules";
 import { BugReportInboxService } from "#services/bug-report-inbox.service";
 import { BugReportIntakeService } from "#services/bug-report-intake.service";
+import { BugReportScreeningService } from "#services/bug-report-screening.service";
+import { ClickHouseServerReadService } from "#services/clickhouse-server-read.service";
 import { OpsExplainService } from "#services/ops-clickhouse-explain.service";
 
 import type { OpsChannels } from "../channels/ops.channels.ts";
@@ -326,6 +359,8 @@ import { OpsQueueMetricsSourceRepository } from "../repositories/ops-queue-metri
 import type { StorageFootprintRepository } from "../repositories/storage-footprint.repository.ts";
 import { decideCloudOps } from "../rules/cloud-ops.rules.ts";
 import { buildExplainQuery, redactQueryForAudit } from "../rules/ops-clickhouse-explain.rules.ts";
+import { grantsAreStaffOnly } from "../rules/platform-operator-staff.rules.ts";
+import { ownOperatorOf } from "../rules/plus-address-domain-signing.rules.ts";
 import { MOVED_TO_OWNERS } from "../rules/system-migration-support.rules.ts";
 import {
   type AdminAccess,
@@ -333,14 +368,17 @@ import {
   type AdminAccessServiceOptions,
 } from "../services/admin-access.service.ts";
 import { AdminAuditService } from "../services/admin-audit.service.ts";
+import type { AdminSubscriptionRule } from "../services/admin-subscription-write.service.ts";
 import { AnomalyDetectorService } from "../services/anomaly-detector.service.ts";
 import { BlobStoreService } from "../services/blob-store.service.ts";
 import { EventExplorerService } from "../services/event-explorer.service.ts";
 import { EventingIntrospectionService } from "../services/eventing-introspection.service.ts";
+import { FeatureFlagTargetDirectoryService } from "../services/feature-flag-target-directory.service.ts";
 import { GroupQueueReaperService } from "../services/group-queue-reaper.service.ts";
 import {
   type AdminAuditSink,
   ImpersonationService,
+  type ImpersonationMemberships,
   type ImpersonationSessions,
 } from "../services/impersonation.service.ts";
 import { InsightScheduleOpsService } from "../services/insight-schedule-ops.service.ts";
@@ -359,11 +397,20 @@ import {
   type PlatformOperatorSeedOutcome,
   type PlatformOperatorSeedSettings,
 } from "../services/platform-operators.service.ts";
+import { PlusAddressDomainSigningService } from "../services/plus-address-domain-signing.service.ts";
 import { ProcessAuditService } from "../services/process-audit.service.ts";
+import { ProcessFleetCollectionService } from "../services/process-fleet-collection.service.ts";
 import { QueueAuditService } from "../services/queue-audit.service.ts";
+import { QueueClaimsIndexReadinessService } from "../services/queue-claims-index-readiness.service.ts";
+import {
+  QueueTenantClaimsFillService,
+  type TenantClaimsFillInput,
+  type TenantClaimsFillOutcome,
+} from "../services/queue-tenant-claims-fill.service.ts";
 import { QueueService } from "../services/queue.service.ts";
 import { SchedulerAuditService } from "../services/scheduler-audit.service.ts";
 import { SchedulerOpsService } from "../services/scheduler-ops.service.ts";
+import { SeatSharingCheckService } from "../services/seat-sharing-check.service.ts";
 import { SignUpHealthService } from "../services/sign-up-health.service.ts";
 import {
   StorageStatsCollectionService,
@@ -571,6 +618,8 @@ export interface OpsAppDependencies {
   retention: DataRetentionApiContract;
   projects: ProjectApiContract;
   auditLog: AuditLogApi;
+  /** The organizations a person belongs to, so an impersonation is audited in each. */
+  organizations: Pick<OrganizationApi, "organizationIdsForMember">;
   /** The report schedules the operator scheduler lists and controls. */
   automations: Pick<
     AutomationApi,
@@ -578,6 +627,8 @@ export interface OpsAppDependencies {
   >;
   /** The daily insight schedules the operator scheduler lists; insight owns every write. */
   insights: Pick<InsightApi, "findOperatorDailySchedules">;
+  /** The one live plan an organization holds, asked before Cloud admin writes a subscription. */
+  billing: AdminSubscriptionRule;
 }
 
 /** The process-owned adapters used to make one Ops capability at boot. */
@@ -657,6 +708,8 @@ export interface QueueAuditSink {
 
 export interface BugReportNotifier {
   notify(input: { report: BugReport }): Promise<void>;
+  /** One notice that further reports this window are stored without an alert. */
+  notifyAlertCapReached(input: { cap: number; windowSeconds: number }): Promise<void>;
 }
 
 /** The registered projections and event subscribers, as the process knows them. */
@@ -724,19 +777,30 @@ type OpsRuntimeDependencies = Readonly<{
   systemMigrationRollbackFacts: SystemMigrationRollbackFactsService;
   inbox: BugReportInboxService;
   intake: BugReportIntakeService;
+  /** The intake screening's summary read, for the staff ops function. */
+  screening: BugReportScreeningService;
   explain: OpsExplainService;
+  /** The shared ClickHouse's query log and health, for ops functions. */
+  clickhouseServer: ClickHouseServerReadService;
+  /** The rules dialog's target search; absent where a composition built none. */
+  featureFlagTargets: FeatureFlagTargetDirectoryService | undefined;
   /** Settings, Checkup and the usage report; absent where a composition built none. */
   checkup: OpsCheckupService | undefined;
   /** The detector `ops_anomaly_detection` ticks; absent where a composition built none. */
   anomalies: AnomalyDetectorService | undefined;
   /** The measurement `ops_storage_stats` runs; absent where a composition built none. */
   storageStats: StorageStatsCollectionService | undefined;
+  processFleet: ProcessFleetCollectionService | undefined;
+  /** The daily check `ops_seat_sharing` runs; absent where a composition built none. */
+  seatSharing: SeatSharingCheckService | undefined;
   /** The stranded-group reap `ops_group_queue_reaper` and the operator action run. */
   groupQueueReaper: GroupQueueReaperService;
   /** The orphaned-organization rate; absent where a composition built none. */
   signUpHealth: SignUpHealthService | undefined;
   /** The Operators page, the recovery task and the seed; absent where a composition built none. */
   platformOperators: PlatformOperatorsService | undefined;
+  /** The signed Ops door to the plus-address allowlist; absent where a composition built none. */
+  plusAddressDomainSigning: PlusAddressDomainSigningService | undefined;
   /** The Upgrades pages' reads over the upgrade ledger. */
   upgrades: OpsUpgradeService;
   /** The check `ops_upgrade_alerts` runs hourly; absent where a composition built none. */
@@ -793,6 +857,7 @@ export class OpsModule implements OpsApi {
     // The checkup and the usage report ask each owner for its own facts.
     organizations: OrganizationApi,
     licensing: LicensingApi,
+    entitlement: EntitlementApi,
     modelProviders: ModelProviderApi,
     datasets: DatasetApi,
     annotations: AnnotationApi,
@@ -813,6 +878,7 @@ export class OpsModule implements OpsApi {
     notifications: NotificationApi,
     storedObjects: StoredObjectApi,
     analytics: AnalyticsApi,
+    billing: BillingApi,
   };
   static readonly config = opsConfig;
   static readonly secrets = {
@@ -822,6 +888,8 @@ export class OpsModule implements OpsApi {
     credentials: credentialsSecret,
     credentialsFallback: sessionSecret,
     credentialsPrevious: credentialsSecretPrevious,
+    /** Signs the checkup's GET of the gateway's `/internal/control-plane`. */
+    gatewayInternal: gatewayInternalSecret,
   } as const;
   static readonly publicConfig = opsBrowserConfig.project;
 
@@ -841,11 +909,18 @@ export class OpsModule implements OpsApi {
     // One tracker: the queue-metrics writer records into it, the detector reads it.
     const { rateTracker } = setup.repositories;
     const logger = createLogger("langwatch:ops");
+    const processFleet = ProcessFleetCollectionService.create({
+      fleet: setup.repositories.processFleet,
+      readings: setup.repositories.processFleetReadings,
+      logger,
+    });
     const infrastructure = buildOpsInfrastructure({
       bugReportNotifier: setup.channels.bugReportNotifier,
       declaredMigrationSteps: setup.declaredMigrationSteps,
       // Only the worker runs listed work; a tasks pass keeps reading the whole queue's depth.
       runListedWork: setup.role === "worker" ? setup.runListedWork : undefined,
+      reportsFleetGauges: setup.role === "worker",
+      processFleet,
       logger,
       config: setup.config,
       resources: setup.resources,
@@ -885,6 +960,10 @@ export class OpsModule implements OpsApi {
         cloudNotices: repositories.cloudNotices,
       },
       channels: setup.channels,
+      gatewayInternalSecret: await setup.secrets.into(
+        OpsModule.secrets.gatewayInternal,
+        (secret) => secret,
+      ),
       // Read only when a report is taken, by which time `app` below exists.
       opsHealth: OpsHealthService.create({
         findDashboardData: () => app.findDashboardData(),
@@ -907,7 +986,26 @@ export class OpsModule implements OpsApi {
       resolveInstances: async () => [sharedStorageStatsInstance(repositories.storageFootprint)],
       readings: storageReadings,
       collectBackups: setup.config.collectClickHouseBackupMetrics,
+      clusterName: setup.config.clickhouseCluster,
       logger,
+    });
+
+    const featureFlagTargets = FeatureFlagTargetDirectoryService.create({
+      organizations: dependencies.organizations,
+      projects: dependencies.projects,
+      users: dependencies.users,
+      plans: dependencies.entitlement,
+    });
+    const seatSharing = SeatSharingCheckService.create({
+      organizationIds: repositories.organizationTenants,
+      peers: {
+        plans: dependencies.entitlement,
+        organizations: dependencies.organizations,
+        sessions: dependencies.auth,
+        users: dependencies.users,
+      },
+      checks: repositories.seatSharingChecks,
+      now: () => nowInstant().epochMilliseconds,
     });
 
     const isCloud = config.isSaas || cloudOps;
@@ -921,27 +1019,51 @@ export class OpsModule implements OpsApi {
       },
       automaticDisabled: config.upgradeDiagnosticsAutoSendDisabled,
     });
+    const operatorsPage = installationPageOf({
+      baseUrl: config.publicBaseUrl,
+      path: "/ops/operators",
+    });
     const platformOperators = PlatformOperatorsService.create({
       authz: dependencies.authz,
       users: dependencies.users,
       organizations: dependencies.organizations,
+      mail: dependencies.notifications,
       deployment: {
         cloud: config.isSaas || cloudOps,
         isLocalDevelopment: config.nodeEnvironment === "development",
+      },
+      notice: {
+        mail: dependencies.notifications,
+        renderer: ReactEmailMailRenderer.create(),
+        installation: installationOf(config.publicBaseUrl),
+        operatorsUrl: operatorsPage.kind === "web" ? operatorsPage.url.toString() : null,
       },
     });
     const app = OpsModule.fromInfrastructure({
       infrastructure,
       dependencies,
       repositories,
+      callerBucketKey: await setup.secrets.into(OpsModule.secrets.credentials, (credentials) =>
+        setup.secrets.into(OpsModule.secrets.credentialsFallback, (session) => {
+          const secret = (credentials ?? session)?.trim();
+          return secret ? callerBucketKeyOf({ secret }) : undefined;
+        }),
+      ),
       checkup,
       anomalies,
       storageStats,
+      processFleet,
+      seatSharing,
       signUpHealth: SignUpHealthService.create({
         organizations: dependencies.organizations,
         identity: dependencies.identity,
       }),
       platformOperators,
+      plusAddressDomainSigning: PlusAddressDomainSigningService.create({
+        auth: dependencies.auth,
+        organizations: dependencies.organizations,
+        now: nowInstant,
+      }),
       upgradeAlerts: UpgradeAlertsService.create({
         ledger: repositories.upgradeLedger,
         operators: platformOperators,
@@ -952,6 +1074,11 @@ export class OpsModule implements OpsApi {
         ...(isCloud ? {} : { diagnostics: upgradeDiagnostics }),
       }),
       upgradeDiagnostics,
+      featureFlagTargets,
+      clickhouseServer: ClickHouseServerReadService.create({
+        repository: repositories.clickhouseServer,
+        cluster: setup.config.clickhouseCluster,
+      }),
     });
     return app;
   }
@@ -964,17 +1091,29 @@ export class OpsModule implements OpsApi {
     infrastructure: OpsAppInfrastructure;
     dependencies: OpsAppRuntimeDependencies;
     repositories: OpsRepositories;
+    /** Keys stored bug report caller buckets; without a deployment secret, one per process. */
+    callerBucketKey?: string;
     checkup?: OpsCheckupService;
     anomalies?: AnomalyDetectorService;
     storageStats?: StorageStatsCollectionService;
+    processFleet?: ProcessFleetCollectionService;
+    seatSharing?: SeatSharingCheckService;
     signUpHealth?: SignUpHealthService;
     platformOperators?: PlatformOperatorsService;
+    plusAddressDomainSigning?: PlusAddressDomainSigningService;
     upgradeAlerts?: UpgradeAlertsService;
     upgradeDiagnostics?: UpgradeDiagnosticsService;
+    featureFlagTargets?: FeatureFlagTargetDirectoryService;
+    clickhouseServer?: ClickHouseServerReadService;
   }): OpsModule {
     const { infrastructure: members, dependencies, repositories } = setup;
 
     const inbox = BugReportInboxService.create({ reports: repositories.bugReports });
+    const screening = BugReportScreeningService.create({
+      reports: repositories.bugReports,
+      counters: repositories.bugReportRateLimit,
+      callerBucketKey: setup.callerBucketKey ?? randomBytes(32).toString("hex"),
+    });
     const systemMigrationPassRequests = SystemMigrationPassRequestsService.create();
     const systemMigrationRollbackFacts = SystemMigrationRollbackFactsService.create();
 
@@ -986,7 +1125,9 @@ export class OpsModule implements OpsApi {
         reports: repositories.bugReports,
         rateLimiter: repositories.bugReportRateLimit,
         notifier: members.bugReportNotifier,
+        screening,
       }),
+      screening,
       apiKeys: dependencies.apiKeys,
       featureFlags: dependencies.featureFlags,
       projects: dependencies.projects,
@@ -1017,14 +1158,21 @@ export class OpsModule implements OpsApi {
       }),
       anomalies: setup.anomalies,
       storageStats: setup.storageStats,
+      processFleet: setup.processFleet,
+      seatSharing: setup.seatSharing,
       groupQueueReaper: GroupQueueReaperService.create({
         repository: repositories.groupQueueReaper,
         audit: QueueAuditService.create({ auditLog: dependencies.auditLog }),
       }),
       signUpHealth: setup.signUpHealth,
       platformOperators: setup.platformOperators,
+      plusAddressDomainSigning: setup.plusAddressDomainSigning,
       upgradeAlerts: setup.upgradeAlerts,
       upgradeDiagnostics: setup.upgradeDiagnostics,
+      featureFlagTargets: setup.featureFlagTargets,
+      clickhouseServer:
+        setup.clickhouseServer ??
+        ClickHouseServerReadService.create({ repository: repositories.clickhouseServer }),
       operatorSeed: members.operatorSeed,
       findOpsApiKey: () => members.findOpsApiKey(),
       findProductAnalyticsTargets: () => members.findProductAnalyticsTargets(),
@@ -1138,6 +1286,22 @@ export class OpsModule implements OpsApi {
 
   async featureFlagCatalogue(): Promise<OperatorFeatureFlagCatalogue> {
     return this.#dependencies.featureFlags.listOperatorCatalogue();
+  }
+
+  searchFeatureFlagTargets(
+    input: OpsSearchFeatureFlagTargetsInput,
+  ): Promise<OpsFeatureFlagTarget[]> {
+    return this.#featureFlagTargets().search(input);
+  }
+
+  findFeatureFlagTargets(input: OpsFindFeatureFlagTargetsInput): Promise<OpsFeatureFlagTarget[]> {
+    return this.#featureFlagTargets().find(input);
+  }
+
+  #featureFlagTargets(): FeatureFlagTargetDirectoryService {
+    const service = this.#dependencies.featureFlagTargets;
+    if (!service) throw new OpsCapabilityUnavailableError("the feature flag target directory");
+    return service;
   }
 
   /** Turns one registered flag on or off. */
@@ -1384,6 +1548,21 @@ export class OpsModule implements OpsApi {
   listAllQueueDlqGroups(): Promise<OpsQueueDlqGroupWithQueue[]> {
     return this.#dependencies.ops.listAllQueueDlqGroups();
   }
+  countQueueGroupsForTenants(input: TenantQueueCountInput): Promise<TenantQueueCount[]> {
+    return this.#dependencies.ops.countQueueGroupsForTenants(
+      tenantQueueCountInputSchema.parse(input),
+    );
+  }
+  findClickHouseQueryErrors(
+    input: ClickHouseQueryErrorsInput,
+  ): Promise<ClickHouseQueryErrorGroup[]> {
+    return this.#dependencies.clickhouseServer.findQueryErrors(
+      clickHouseQueryErrorsInputSchema.parse(input),
+    );
+  }
+  getClickHouseHealth(): Promise<ClickHouseServerHealth> {
+    return this.#dependencies.clickhouseServer.getHealth();
+  }
   pauseQueuePipeline(input: PauseQueuePipelineInput): Promise<void> {
     return this.#dependencies.ops.pauseQueuePipeline(input);
   }
@@ -1487,6 +1666,10 @@ export class OpsModule implements OpsApi {
   }
   reconcileQueuePending(input: ReconcileQueuePendingInput): Promise<OpsQueueReconcileOutcome> {
     return this.#dependencies.ops.reconcileQueuePending(input);
+  }
+  /** The one paced walk that lists claims made before the claimed-groups index (ADR-092). */
+  fillQueueTenantClaims(input: TenantClaimsFillInput): Promise<TenantClaimsFillOutcome> {
+    return this.#dependencies.ops.fillQueueTenantClaims(input);
   }
   listParkedQueueTenants(input: ListParkedQueueTenantsInput): Promise<OpsParkedTenantsPage> {
     return this.#dependencies.ops.listParkedQueueTenants(input);
@@ -1914,6 +2097,14 @@ export class OpsModule implements OpsApi {
     }
   }
 
+  /** Screening counts only: callers as hashes, title shapes as fingerprints, no reporter text. */
+  summarizeBugReportScreening(input: {
+    since: number;
+    until: number;
+  }): Promise<BugReportScreeningSummary> {
+    return this.#dependencies.screening.summarize(input);
+  }
+
   /**
    * Written BEFORE the answer, and awaited: reports carry reporter-submitted
    * transcripts and contact addresses, so who opened one is itself a fact
@@ -2068,6 +2259,10 @@ export class OpsModule implements OpsApi {
     return this.#dependencies.upgrades.listTargets();
   }
 
+  findServingProcesses(): Promise<OpsServingProcess[]> {
+    return this.#dependencies.upgrades.findServingProcesses();
+  }
+
   retryUpgradeStep(input: OpsUpgradeIdInput): Promise<OpsUpgradeStepDetail> {
     return this.#dependencies.upgrades.retryStep(input);
   }
@@ -2145,7 +2340,10 @@ export class OpsModule implements OpsApi {
     return this.#platformOperators().seedOnce(operatorSeed);
   }
 
-  /** Step `ops:seed-platform-operators`: ADMIN_EMAILS's verified users, while nobody holds it. */
+  /**
+   * Step `ops:seed-platform-operators`: ADMIN_EMAILS's verified users, while nobody holds it; with
+   * no email configured an unverified one only as the install's first-created account.
+   */
   seedPlatformOperatorsFromAdminEmails({ dryRun }: { dryRun: boolean }): Promise<number> {
     const { operatorSeed } = this.#dependencies;
     if (!operatorSeed) throw new OpsCapabilityUnavailableError("the platform-operator seed");
@@ -2190,6 +2388,42 @@ export class OpsModule implements OpsApi {
     });
   }
 
+  plusAddressDomainOptions({
+    actor,
+    ...decision
+  }: OpsPlusAddressDomainCaller &
+    PlusAddressDomainDecision): Promise<OpsPlusAddressDomainCeremony> {
+    return this.#plusAddressDomainSigning().options({
+      operatorUserId: ownOperatorOf({ actor }),
+      decision,
+    });
+  }
+
+  decidePlusAddressDomains({
+    actor,
+    issuedAtMs,
+    nonce,
+    assertion,
+    ...decision
+  }: OpsPlusAddressDomainCaller &
+    OpsPlusAddressDomainSignedDecision): Promise<PlusAddressDomainsChanged> {
+    return this.#plusAddressDomainSigning().decide({
+      operatorUserId: ownOperatorOf({ actor }),
+      decision,
+      issuedAtMs,
+      nonce,
+      assertion,
+    });
+  }
+
+  #plusAddressDomainSigning(): PlusAddressDomainSigningService {
+    const { plusAddressDomainSigning } = this.#dependencies;
+    if (!plusAddressDomainSigning) {
+      throw new OpsCapabilityUnavailableError("the plus-address allowlist");
+    }
+    return plusAddressDomainSigning;
+  }
+
   #platformOperators(): PlatformOperatorsService {
     const { platformOperators } = this.#dependencies;
     if (!platformOperators) throw new OpsCapabilityUnavailableError("platform operators");
@@ -2215,11 +2449,33 @@ export class OpsModule implements OpsApi {
     await upgradeAlerts.check(input);
   }
 
-  /** One pass of `ops_storage_stats`: measures every endpoint and saves the readings. */
-  measureStorage(): Promise<void> {
-    const { storageStats } = this.#dependencies;
+  /**
+   * One pass of `ops_storage_stats`: measures every endpoint and saves the readings, then
+   * counts the process-manager fleet and shares those counts for the pm_* gauges.
+   */
+  async measureStorage(): Promise<void> {
+    const { storageStats, processFleet } = this.#dependencies;
     if (!storageStats) throw new OpsCapabilityUnavailableError("storage stats");
-    return storageStats.collect();
+    await storageStats.collect();
+    await processFleet?.collect();
+  }
+
+  /** The last seat sharing check, Cloud admin only; empty before the first one. */
+  async findSeatSharingChecks(): Promise<SeatSharingCheck[]> {
+    this.#refuseWithoutCloudOps();
+    return this.#seatSharing.findLast();
+  }
+
+  /** One pass of `ops_seat_sharing`; a deployment without Cloud admin checks nothing. */
+  async runSeatSharingCheck(): Promise<void> {
+    if (!this.#dependencies.cloudOps) return;
+    await this.#seatSharing.run();
+  }
+
+  get #seatSharing(): SeatSharingCheckService {
+    const { seatSharing } = this.#dependencies;
+    if (!seatSharing) throw new OpsCapabilityUnavailableError("the seat sharing check");
+    return seatSharing;
   }
 
   /** Deletes the queue groups stranded long enough that no dispatch still holds them. */
@@ -2428,6 +2684,10 @@ function buildOpsInfrastructure(input: {
   /** The kernel's feed (S6-FEED); ops keeps only the tenant steps. */
   declaredMigrationSteps: (() => readonly unknown[]) | undefined;
   runListedWork: SystemMigrationRunnerDeps["runListedWork"];
+  /** Only the worker binds the pm_* gauges, so api and tasks pods never read the fleet counts. */
+  reportsFleetGauges: boolean;
+  /** The one fleet service: ops_storage_stats collects through it, the gauges read it. */
+  processFleet: ProcessFleetCollectionService;
 }): OpsAppInfrastructure {
   const { logger, config, resources, repositories } = input;
   const introspection = EventingIntrospectionService.create(() =>
@@ -2461,8 +2721,17 @@ function buildOpsInfrastructure(input: {
     stop: () => queueMetricsWriter.stop(),
   });
 
+  // pm_instances / pm_outbox_* report nothing until a source is bound. The source reads the
+  // counts `ops_storage_stats` shares, never the tables, and refuses them once stale.
+  if (input.reportsFleetGauges) {
+    const { processFleet } = input;
+    bindProcessFleetMetricsSource(() => processFleet.currentReadings());
+    resources.own("process fleet metrics source", () => unbindProcessFleetMetricsSource());
+  }
+
   const explainRuntime = OpsClickHouseRuntime.create({
     url: config.clickhouseOpsUrl,
+    passwordFile: config.clickhouseOpsPasswordFile,
     buildTime: false,
   });
   resources.own("api ops explain client", () => explainRuntime.close());
@@ -2471,6 +2740,10 @@ function buildOpsInfrastructure(input: {
     createCapability: (dependencies: OpsAppDependencies): OpsCapability => {
       return OpsOperations.create({
         authz: dependencies.authz,
+        operatorAddressesFixed: grantsAreStaffOnly({
+          cloud: config.isSaas || input.cloudOps,
+          isLocalDevelopment: config.nodeEnvironment === "development",
+        }),
         repositories,
         // Where an organization's connection decides its sign-in, editing
         // the legacy `ssoDomain`/`ssoProvider` strings changes nothing a
@@ -2479,10 +2752,12 @@ function buildOpsInfrastructure(input: {
         ssoRouting: organizationSsoRouting(dependencies.identity),
         audit: AdminAuditService.create({ auditLog: dependencies.auditLog }),
         sessions: dependencies.auth,
+        memberships: dependencies.organizations,
         auditLog: dependencies.auditLog,
         users: dependencies.users,
         accounts: dependencies.auth,
         shares: dependencies.shares,
+        billing: dependencies.billing,
         scheduler: {
           schedules: dependencies.automations,
           projects: dependencies.projects,
@@ -2507,6 +2782,11 @@ function buildOpsInfrastructure(input: {
               create: () =>
                 repositories.replayRuntimes.create({
                   retention: ReplayRetentionService.create(dependencies.retention),
+                  claimsIndexReady: () =>
+                    QueueClaimsIndexReadinessService.create({
+                      ledger: repositories.upgradeLedger,
+                      staleAfterMs: SERVING_ROSTER_TIMING.staleAfterMs,
+                    }).isReady(),
                 }),
             },
           }),
@@ -2583,6 +2863,8 @@ function organizationSsoRouting(identity: OpsAppDependencies["identity"]): Organ
 
 interface OpsOperationsOptions {
   authz: AdminAccessServiceOptions["authz"];
+  /** Where only staff may operate, the Back office never changes an operator's address. */
+  operatorAddressesFixed: boolean;
   /** The stores the operations read and edit, as the registry built them. */
   repositories: Pick<
     OpsRepositories,
@@ -2591,6 +2873,8 @@ interface OpsOperationsOptions {
   audit: AdminAuditSink;
   /** Auth's session claims, which an impersonation starts, reads and stops. */
   sessions: ImpersonationSessions;
+  /** The organizations an impersonated person belongs to, each audited on start. */
+  memberships: ImpersonationMemberships;
   /** The shared audit log every operator act is recorded on. */
   auditLog: AuditLogApi;
   access?: AdminAccess | undefined;
@@ -2598,6 +2882,8 @@ interface OpsOperationsOptions {
   users: UserApi;
   accounts: InstanceAdminAccounts;
   shares: InstanceAdminShares;
+  /** Billing's one-live-plan rule; absent where nothing edits a subscription. */
+  billing?: AdminSubscriptionRule | undefined;
   /** Whether one organization's own connection decides its sign-in. */
   ssoRouting?: OrganizationSsoRouting | undefined;
   scheduler: {
@@ -2641,12 +2927,15 @@ export class OpsOperations {
         audit: this.options.audit,
         projects: this.options.scheduler.projects,
         shares: this.options.shares,
+        billing: this.options.billing,
         ssoRouting: this.options.ssoRouting,
+        operatorAddressesFixed: this.options.operatorAddressesFixed,
       }),
       blobStore: BlobStoreService.create(repositories.blobStore),
       impersonation: ImpersonationService.create({
         repository: repositories.impersonation,
         sessions: this.options.sessions,
+        memberships: this.options.memberships,
         access,
         audit: this.options.audit,
         now: this.options.now,
@@ -2666,6 +2955,7 @@ export class OpsOperations {
       }),
       anomalyState: repositories.anomalyState,
       queues,
+      claimsFill: QueueTenantClaimsFillService.create({ repository: repositories.queues }),
       explorers: this.options.explorers,
     });
   }

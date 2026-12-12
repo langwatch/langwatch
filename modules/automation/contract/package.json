@@ -16,6 +16,10 @@
     "./templating": {
       "types": "./dist/templating/render-email.d.ts",
       "default": "./src/templating/render-email.ts"
+    },
+    "./alert-link": {
+      "types": "./dist/alert-link.d.ts",
+      "default": "./src/alert-link.ts"
     }
   },
   "scripts": {
@@ -33,7 +37,7 @@
     "croner": "catalog:",
     "liquidjs": "catalog:",
     "marked": "^18.0.5",
-    "sanitize-html": "^2.18.1",
+    "sanitize-html": "^2.18.2",
     "zod": "catalog:"
   },
   "devDependencies": {

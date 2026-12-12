@@ -1,7 +1,9 @@
 /**
  * @see modules/workflow/specs/studio-lambda-stream.feature
  */
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { WorkflowServerConfig } from "@langwatch/workflow-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -54,13 +56,22 @@ const config: WorkflowServerConfig = {
   relayTurnCeilingMs: void 0,
   publicBaseUrl: "https://app.test",
   nlpCodeBlockTimeoutSeconds: void 0,
+  isSaas: false,
+  blockLocalHttpCalls: false,
+  allowedProxyHosts: [],
+  deploymentEnvironment: "local",
+  privateEndpointsVerifyKey: void 0,
 };
 
 async function composeWith(fleet: object) {
   const secrets = new ScopedSecrets(async (handle, build) =>
     build(handle === nlpLambdaFleetSecret ? JSON.stringify(fleet) : undefined),
   );
-  const channels = await HttpWorkflowChannels.create({ config, secrets });
+  const channels = await HttpWorkflowChannels.create({
+    config,
+    secrets,
+    bound: { spend: createApiFixture<GatewayApi>() },
+  });
 
   return { engine: channels.engine, credentials: aws.constructed.map((c) => c.config.credentials) };
 }

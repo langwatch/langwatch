@@ -3,11 +3,17 @@ import {
   EVALUATION_LIFECYCLE_EVENT_VERSION,
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
   EVALUATION_RAN_EVENT_TYPE,
+  EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+  EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
   evaluationLifecycleCompletedEventDataSchema,
   evaluationMonitorErrorRateExceededEventDataSchema,
   evaluationRanEventDataSchema,
 } from "@langwatch/evaluation-contract";
 import { EventSchema } from "@langwatch/eventing";
+import {
+  traceRowsErasedEventDataSchema,
+  traceRowsEraseFailedEventDataSchema,
+} from "@langwatch/trace-contract";
 import { z } from "zod";
 
 export const RECORD_EVALUATION_RAN_COMMAND_TYPE = "lw.evaluation.record_ran" as const;
@@ -59,7 +65,49 @@ export type EvaluationMonitorErrorRateExceededEvent = z.infer<
   typeof evaluationMonitorErrorRateExceededEventSchema
 >;
 
+export const RECORD_TRACE_ROWS_ERASED_COMMAND_TYPE =
+  "lw.evaluation.record_trace_rows_erased" as const;
+export const recordTraceRowsErasedCommandDataSchema = z.object({
+  ...traceRowsErasedEventDataSchema.shape,
+  tenantId: z.string().min(1),
+});
+export type RecordTraceRowsErasedCommandData = z.infer<
+  typeof recordTraceRowsErasedCommandDataSchema
+>;
+
+/** Evaluation erased its runs of one marked chunk of traces deleted forever (ADR-217). */
+export const evaluationTraceRowsErasedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE),
+  version: z.literal(EVALUATION_LIFECYCLE_EVENT_VERSION),
+  data: traceRowsErasedEventDataSchema,
+});
+export type EvaluationTraceRowsErasedEvent = z.infer<typeof evaluationTraceRowsErasedEventSchema>;
+
+export const RECORD_TRACE_ROWS_ERASE_FAILED_COMMAND_TYPE =
+  "lw.evaluation.record_trace_rows_erase_failed" as const;
+export const recordTraceRowsEraseFailedCommandDataSchema = z.object({
+  ...traceRowsEraseFailedEventDataSchema.shape,
+  tenantId: z.string().min(1),
+});
+export type RecordTraceRowsEraseFailedCommandData = z.infer<
+  typeof recordTraceRowsEraseFailedCommandDataSchema
+>;
+
+/** Evaluation gave up erasing its rows of one marked chunk after its retries (ADR-217). */
+export const evaluationTraceRowsEraseFailedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE),
+  version: z.literal(EVALUATION_LIFECYCLE_EVENT_VERSION),
+  data: traceRowsEraseFailedEventDataSchema,
+});
+export type EvaluationTraceRowsEraseFailedEvent = z.infer<
+  typeof evaluationTraceRowsEraseFailedEventSchema
+>;
+
 export type EvaluationLifecycleEvent =
   | EvaluationRanEvent
   | EvaluationLifecycleCompletedEvent
-  | EvaluationMonitorErrorRateExceededEvent;
+  | EvaluationMonitorErrorRateExceededEvent
+  | EvaluationTraceRowsErasedEvent
+  | EvaluationTraceRowsEraseFailedEvent;

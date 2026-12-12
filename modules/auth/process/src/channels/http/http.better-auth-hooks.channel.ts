@@ -17,8 +17,19 @@ import {
 } from "@langwatch/identity-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
-import type { OrganizationApi, SignUpVerdict } from "@langwatch/organization-contract";
+import {
+  type OrganizationApi,
+  type OrganizationUserRole,
+  type SignUpCardDoor,
+  type SignUpProviderFacts,
+  signUpRefusalFor,
+  type SignUpScreeningRequest,
+  type SignUpScreeningResult,
+  type SignUpRefusalReason,
+  type SignUpVerdict,
+} from "@langwatch/organization-contract";
 import { fromDate, nowInstant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 import type { BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";
 
@@ -27,6 +38,11 @@ import type {
   BetterAuthHooksRepository,
 } from "../../repositories/better-auth-hooks.repository.ts";
 import { assertedAddressOf, linkVerdictFor } from "../../rules/link-evidence.rules.ts";
+import {
+  type BetterAuthSignUpDoor,
+  screeningProviderOf,
+  signUpDoorOfPath,
+} from "../../rules/sign-up-door.rules.ts";
 import type { BetterAuthAnnouncements, BetterAuthFederation } from "../better-auth.channel.ts";
 import type {
   AcceptedCallbackAccount,
@@ -51,6 +67,8 @@ export type BetterAuthHookCollaborators = Readonly<{
   ssoMigration: SsoMigrationCallbackApi;
   /** Where a refused link leaves a proposal an administrator resolves (ADR-117 §3). */
   linkProposals: LinkProposals;
+  /** Where an account Better Auth wrote itself has its created fact recorded. */
+  users: Pick<UserApi, "recordCreated">;
 }>;
 
 /** Organization reads and writes the hooks make through organization's own Api. */
@@ -62,10 +80,35 @@ export type SsoDomainOrganizations = Pick<
 /** The one identity ledger write the account hook makes: a link proposal. */
 export type LinkProposals = Pick<IdentityLedgerApi, "proposeLink">;
 
-/** Whether the installation admits a new account for an address. */
+/** Whether the installation admits a new account for an address, and its one screening. */
 export type SignUpPolicy = Readonly<{
-  checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
+  checkSignUp(input: Readonly<{ email: string; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
+}> &
+  Pick<OrganizationApi, "recordSignUpRefusal"> &
+  SignUpScreeningPeer;
+
+/** organization's one screening per sign-up (ADR-223), and the links to the account written. */
+export type SignUpScreeningPeer = Pick<
+  OrganizationApi,
+  "screenSignUp" | "linkSignUpScreening" | "linkSignUpAccount"
+>;
+
+/**
+ * This request's slot: what the provider profile said about the person, and the screening the
+ * before hook made, so the after hook links that one. Empty outside a request.
+ */
+export type SignUpRequestScope = Readonly<{
+  findProviderFacts(): SignUpProviderFacts | undefined;
+  noteScreening(result: SignUpScreeningResult): void;
+  findScreening(): SignUpScreeningResult | undefined;
 }>;
+
+/** A scope that keeps nothing, for a build with no request slot. */
+export const NO_SIGN_UP_REQUEST_SCOPE: SignUpRequestScope = {
+  findProviderFacts: () => undefined,
+  noteScreening: () => undefined,
+  findScreening: () => undefined,
+};
 
 const logger = createLogger("langwatch:better-auth:hooks");
 
@@ -75,20 +118,28 @@ const logger = createLogger("langwatch:better-auth:hooks");
 export function createBeforeUserCreateHook({
   policy,
   findGoverningConnections,
+  request,
 }: {
   policy: SignUpPolicy;
   findGoverningConnections: FindGoverningConnections;
+  request: SignUpRequestScope;
 }): NonNullable<
   NonNullable<
     NonNullable<NonNullable<BetterAuthOptions["databaseHooks"]>["user"]>["create"]
   >["before"]
 > {
-  return async (user) => {
+  return async (user, context) => {
     if (user.deactivatedAt) {
       logger.warn("Blocked signup: user is deactivated");
       return false;
     }
-    await refuseRestrictedSignUp({ email: user.email, policy, findGoverningConnections });
+    const door = signUpDoorOfPath(
+      context?.path === undefined ? undefined : toConcretePath(context.path, context.params),
+    );
+    await refuseRestrictedSignUp({ email: user.email, door, policy, findGoverningConnections });
+    const screening = await policy.screenSignUp(socialScreeningOf({ user, request, door }));
+    request.noteScreening(screening);
+    await refuseClosedSignUp({ email: user.email, screening, findGoverningConnections });
     // Org auto-assignment happens in the after-create hook so that we have a
     // real user id to link with.
     return undefined;
@@ -96,67 +147,145 @@ export function createBeforeUserCreateHook({
 }
 
 /**
- * The one place every way of creating an account passes through, federated
- * sign-in included. An address an organization's own connection governs is
- * admitted: the organization that configured the connection vouches for it.
+ * In enforce, the screening's refusal (ADR-223 decision 4); an organization's own connection
+ * vouches past it as past the policy, and the account it lets in waits on review.
+ */
+async function refuseClosedSignUp({
+  email,
+  screening,
+  findGoverningConnections,
+}: {
+  email: string;
+  screening: SignUpScreeningResult;
+  findGoverningConnections: FindGoverningConnections;
+}): Promise<void> {
+  if (screening.outcome !== "screened" || screening.screening.allowed) return;
+  if ((await findGoverningConnections({ email })).length > 0) return;
+  logger.warn("Refused sign-up: the sign-up screening refused it");
+  const { code } = signUpRefusalFor({ reason: "closed" });
+  throw APIError.from("FORBIDDEN", { code, message: code });
+}
+
+/** The one-account-per-inbox refusal, which no organization's connection vouches past. */
+const RULE_REFUSALS: ReadonlySet<SignUpRefusalReason> = new Set(["inbox_taken"]);
+
+/**
+ * After the account is written: the before hook's screening, kept in the request's slot, linked
+ * to the new account (ADR-223 decision 5). Outside a request, it is found again by its address.
+ */
+export async function linkCreatedUserScreening({
+  policy,
+  user,
+  request,
+  context,
+}: {
+  policy: SignUpScreeningPeer;
+  user: Readonly<{ id: string; email: string; name?: string | null }>;
+  request: SignUpRequestScope;
+  /** The Better Auth request that wrote the account, when there was one. */
+  context?: Readonly<{ path?: string; params?: Record<string, string | undefined> }> | null;
+}): Promise<void> {
+  // Screened or not, so erasing the account finds its address's refusal card (ADR-228).
+  await policy.linkSignUpAccount({ userId: user.id, email: user.email });
+  const path =
+    context?.path === undefined ? undefined : toConcretePath(context.path, context.params);
+  const result =
+    request.findScreening() ??
+    (await policy.screenSignUp(socialScreeningOf({ user, request, door: signUpDoorOfPath(path) })));
+  if (result.outcome === "screened") {
+    await policy.linkSignUpScreening({
+      screeningId: result.screening.screeningId,
+      userId: user.id,
+    });
+  }
+}
+
+function socialScreeningOf({
+  user,
+  request,
+  door,
+}: {
+  user: Readonly<{ email: string; name?: string | null }>;
+  request: SignUpRequestScope;
+  door: BetterAuthSignUpDoor;
+}): SignUpScreeningRequest {
+  const facts = request.findProviderFacts();
+  const provider = screeningProviderOf(door);
+  return {
+    email: user.email,
+    door: "social",
+    name: user.name ?? null,
+    ...(facts ? { providerFacts: facts } : {}),
+    ...(provider === "unnamed" ? {} : { provider }),
+  };
+}
+
+/**
+ * The one place every way of creating an account passes through, federated sign-in included.
+ * An organization's own connection vouches for the address it governs, but never past an inbox
+ * an account already holds (ADR-221). Asked with no door, so only a standing refusal is carded.
  */
 async function refuseRestrictedSignUp({
   email,
+  door,
   policy,
   findGoverningConnections,
 }: {
   email: string;
+  door: BetterAuthSignUpDoor;
   policy: SignUpPolicy;
   findGoverningConnections: FindGoverningConnections;
 }): Promise<void> {
   const verdict = await policy.checkSignUp({ email });
   if (verdict.allowed) return;
-  if ((await findGoverningConnections({ email })).length > 0) return;
+  const vouched =
+    !RULE_REFUSALS.has(verdict.reason) && (await findGoverningConnections({ email })).length > 0;
+  if (vouched) return;
+  await policy.recordSignUpRefusal({ email, door, verdict });
 
-  logger.warn({ reason: verdict.reason }, "Refused sign-up: the installation restricts it");
+  logger.warn({ reason: verdict.reason }, refusalLogLine({ reason: verdict.reason }));
   // Thrown rather than returned false, so Better Auth carries the code to the
   // sign-in screen as `?error=`.
-  throw APIError.from("FORBIDDEN", {
-    code: SIGN_UP_RESTRICTED_CODE,
-    message: SIGN_UP_RESTRICTED_CODE,
-  });
+  const { code } = signUpRefusalFor({ reason: verdict.reason });
+  throw APIError.from("FORBIDDEN", { code, message: code });
 }
 
-/** The code the sign-in screen and the passkey ceremony read a restricted sign-up by. */
-export const SIGN_UP_RESTRICTED_CODE = "auth_sign_up_restricted";
+function refusalLogLine({ reason }: { reason: SignUpRefusalReason }): string {
+  if (reason === "disposable_email") {
+    return "Refused sign-up: the address is on a disposable email domain";
+  }
+  if (reason === "banned_domain") return "Refused sign-up: the address is on a banned domain";
+  if (reason === "inbox_taken") return "Refused sign-up: an account already holds the inbox";
+  return "Refused sign-up: the installation restricts it";
+}
 
 /**
- * Success-side announcements once the membership landed: the log line, the
- * Slack signup event (fire-and-forget), and the nurturing calls.
+ * Success-side announcements once the membership landed: the log line and auth's `sso_auto_added`
+ * fact, which nurturing and organization's sign-up card react to (ADR-228, ADR-179).
  */
 const announceSsoAutoJoin = ({
   announcements,
   user,
   org,
   inviteId,
+  role,
 }: {
   announcements: BetterAuthAnnouncements;
   user: { id: string; email: string; name: string };
   org: { id: string; name: string };
   inviteId: string | null;
+  role: OrganizationUserRole;
 }): void => {
   logger.info(
     { userId: user.id, organizationId: org.id, inviteId },
     inviteId ? "Applied pending invite on SSO signup" : "Auto-added new user to SSO organization",
   );
 
-  announcements.announceSignup({
-    userId: user.id,
-    userName: user.name,
-    userEmail: user.email,
-    organizationId: org.id,
-    organizationName: org.name,
-  });
-
   announcements.ssoAutoAddNurturing({
     userId: user.id,
     organizationId: org.id,
     organizationName: org.name,
+    role,
   });
 };
 
@@ -182,7 +311,7 @@ const joinSsoOrganization = async ({
   });
 
   if (invite.applied) {
-    announceSsoAutoJoin({ announcements, user, org, inviteId: invite.inviteId });
+    announceSsoAutoJoin({ announcements, user, org, inviteId: invite.inviteId, role: invite.role });
     return;
   }
 
@@ -214,13 +343,35 @@ const joinSsoOrganization = async ({
     );
     return;
   }
-  announceSsoAutoJoin({ announcements, user, org, inviteId: null });
+  announceSsoAutoJoin({ announcements, user, org, inviteId: null, role: admission.seat });
 };
 
 /**
- * Called after a new user is created. Records the sign-up for nurturing,
- * then auto-onboards the user into an SSO-matched organization through the
- * organization's seat-checked admission, which writes the matching grant.
+ * Better Auth writes social and single sign-on accounts past user's mints, so the created fact
+ * that carries the address to Customer.io is asked for here. A throw here fails the sign-in after
+ * the commit, so a failure is logged by account id instead: the account exists either way.
+ */
+async function recordAccountCreated({
+  users,
+  userId,
+}: {
+  users: BetterAuthHookCollaborators["users"];
+  userId: string;
+}): Promise<void> {
+  try {
+    await users.recordCreated({ id: userId });
+  } catch (err) {
+    logger.error(
+      { err, userId },
+      "Failed to record the new account's created fact (sign-in still succeeds)",
+    );
+  }
+}
+
+/**
+ * Called after a new user is created. Records the sign-up for nurturing and the account's created
+ * fact, then auto-onboards the user into an SSO-matched organization through the organization's
+ * seat-checked admission, which writes the matching grant.
  */
 export const afterUserCreate = async ({
   user,
@@ -231,6 +382,8 @@ export const afterUserCreate = async ({
 }): Promise<void> => {
   // Nurturing tracks PostHog signed_up under the user id, the distinct_id posthog-js uses.
   collaborators.announcements.signUpNurturing({ userId: user.id });
+  // Before the verified-email gate: an unverified sign-up is still a new account.
+  await recordAccountCreated({ users: collaborators.users, userId: user.id });
 
   // Only a verified email proves the signup controls the mailbox an ssoDomain
   // or invite match would admit; credential signups are always created
@@ -455,7 +608,7 @@ export function createBeforeAccountCreateHook({
       .catch(skipOn("user_not_found"));
     if (!user?.email) return;
 
-    if (user.deactivatedAt) {
+    if (hasDeactivation(user)) {
       // signIn hook will also block this via session.create.before, but fail
       // fast to avoid leaving a stray Account row. Throw APIError so BetterAuth
       // preserves the error code in the OAuth callback redirect URL.
@@ -542,6 +695,7 @@ const admitArrival = async ({
   email,
   account,
   domain,
+  assertedEmail,
 }: {
   collaborators: BetterAuthHookCollaborators;
   repo: BetterAuthHooksRepository;
@@ -549,6 +703,8 @@ const admitArrival = async ({
   email: string;
   account: { providerId: string; accountId: string };
   domain: string;
+  /** What the provider asserted in this sign-in; the stored address may have moved since. */
+  assertedEmail: string | null;
 }): Promise<SsoMigrationAccountLinkDecision> => {
   const migration = await decideMigrationLink({ collaborators, repo, account, userId: user.id });
   if (migration.kind === "reject") return migration;
@@ -564,6 +720,8 @@ const admitArrival = async ({
     user: { id: user.id, email, name: user.name ?? "" },
     connectionId,
     domain,
+    account: { providerId: account.providerId, accountId: account.accountId },
+    assertedEmail,
   });
   return migration;
 };
@@ -598,10 +756,13 @@ const decideMigrationLink = async ({
 export const afterAccountCreate = async ({
   repo,
   account,
+  assertedEmail,
   collaborators,
 }: {
   repo: BetterAuthHooksRepository;
   account: { userId: string; providerId: string; accountId: string };
+  /** The address the provider asserted in this sign-in, null when it asserted none. */
+  assertedEmail: string | null;
   collaborators: BetterAuthHookCollaborators;
 }): Promise<void> => {
   try {
@@ -616,7 +777,15 @@ export const afterAccountCreate = async ({
     const domain = extractEmailDomain(email);
     if (!domain) return;
 
-    const migration = await admitArrival({ collaborators, repo, user, email, account, domain });
+    const migration = await admitArrival({
+      collaborators,
+      repo,
+      user,
+      email,
+      account,
+      domain,
+      assertedEmail,
+    });
     // A pair's own callback is settled by the decision above: the legacy
     // `ssoDomain` branch below would reconcile away the other side's account.
     if (migration.kind !== "not_migrating") return;
@@ -651,11 +820,14 @@ export const afterAccountCreate = async ({
 export const afterAccountUpdate = async ({
   repo,
   account,
+  assertedEmail,
   collaborators,
   findGoverningConnections,
 }: {
   repo: BetterAuthHooksRepository;
   account: { userId: string; providerId: string; accountId: string };
+  /** The address the provider asserted in this sign-in, null when it asserted none. */
+  assertedEmail: string | null;
   collaborators: BetterAuthHookCollaborators;
   findGoverningConnections: FindGoverningConnections;
 }): Promise<void> => {
@@ -681,7 +853,15 @@ export const afterAccountUpdate = async ({
     // ASKED ON EVERY SIGN-IN. A returning member creates no account row, so
     // this is the only hook a connection that went live after they first
     // signed in ever gets to admit them through.
-    const migration = await admitArrival({ collaborators, repo, user, email, account, domain });
+    const migration = await admitArrival({
+      collaborators,
+      repo,
+      user,
+      email,
+      account,
+      domain,
+      assertedEmail,
+    });
     if (migration.kind !== "not_migrating") return;
     if (!user.pendingSsoSetup) return;
 
@@ -762,6 +942,21 @@ const PASSWORD_SIGN_IN_PATH = "/sign-in/email";
 /** better-auth's code for a correct password whose user must choose a new one first. */
 export const PASSWORD_RESET_REQUIRED_CODE = "PASSWORD_RESET_REQUIRED";
 
+function hasDeactivation(user: BetterAuthHookUser | undefined): boolean {
+  return user?.deactivatedAt != null;
+}
+
+export async function cannotResetPassword({
+  repo,
+  userId,
+}: {
+  repo: BetterAuthHooksRepository;
+  userId: string;
+}): Promise<boolean> {
+  const user = await repo.getUserForHooks({ userId }).catch(skipOn("user_not_found"));
+  return !user || hasDeactivation(user);
+}
+
 /**
  * Blocks deactivated users at this last layer, and refuses a way in the
  * cutover retired: a member linked before it started creates no account row,
@@ -786,7 +981,7 @@ export function createBeforeSessionCreateHook({
     const user = await repo
       .getUserForHooks({ userId: session.userId })
       .catch(skipOn("user_not_found"));
-    if (user?.deactivatedAt) {
+    if (hasDeactivation(user)) {
       logger.warn({ userId: session.userId }, "Blocked session create: user deactivated");
       return false;
     }
@@ -859,6 +1054,7 @@ export type SessionMintClaims = Readonly<{
     | "recordVerifiedCallbackToken"
     | "recordAuthenticatedCallbackAccount"
     | "findSsoAccountIssuers"
+    | "findSsoAssertedEmails"
   >;
 }>;
 

@@ -81,6 +81,8 @@ const attachGrantEntrySchemaDefinition = z
     membershipBootstrap: z.boolean().optional(),
     /** The writer asked to skip an identical live grant; the fold honours it too. */
     onDuplicate: z.literal("skip").optional(),
+    /** A braid change (ADR-201 §2): the grant this one replaces, revoked after it attaches. */
+    replacesGrantId: z.string().min(1).optional(),
   })
   .strict()
   .refine(grantShapeRefinement.check, {
@@ -694,6 +696,16 @@ const authzDefineRoleInputSchemaDefinition = z
     permissions: z.array(z.string().min(1)),
     kind: authzRoleKindSchema,
     actor: ledgerActorSchema,
+    /**
+     * The caller's stable id for this definition: a retry under it is the same fact, one event
+     * and one audit row. Absent, every define is a new fact.
+     */
+    commandId: z.string().min(1).optional(),
+    /**
+     * The business time the caller's fact carries, fixed across its retries: the Role fold keeps
+     * the newest, so a late copy of an earlier fact never overwrites a later one.
+     */
+    occurredAtMs: z.number().int().nonnegative().optional(),
     /** Same contract as `authzAttachBindingsInputSchema.requireProjection`. */
     requireProjection: z.boolean().optional(),
   })
@@ -835,6 +847,23 @@ export interface AuthzOffboardInputSchema extends Named<
 export const authzOffboardInputSchema: AuthzOffboardInputSchema =
   authzOffboardInputSchemaDefinition;
 export type AuthzOffboardInput = z.infer<typeof authzOffboardInputSchema>;
+
+/**
+ * `AuthzApi.recordUserDeactivated` (ADR-210): the deactivation stamp user stored, handed over by
+ * the deactivation itself so standing changes before it returns; the fact folded later repeats it.
+ */
+const authzUserDeactivatedInputSchemaDefinition = z
+  .object({
+    userId: z.string().min(1),
+    occurredAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export interface AuthzUserDeactivatedInputSchema extends Named<
+  typeof authzUserDeactivatedInputSchemaDefinition
+> {}
+export const authzUserDeactivatedInputSchema: AuthzUserDeactivatedInputSchema =
+  authzUserDeactivatedInputSchemaDefinition;
+export type AuthzUserDeactivatedInput = z.infer<typeof authzUserDeactivatedInputSchema>;
 
 const offboardCountsSchemaDefinition = z
   .object({

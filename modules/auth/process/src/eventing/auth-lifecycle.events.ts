@@ -3,11 +3,15 @@ import {
   appPageOpenedEventDataSchema,
   SESSION_STARTED_EVENT_TYPE,
   sessionStartedEventDataSchema,
+  SIGN_UP_BLOCKED_EVENT_TYPE,
+  SIGN_UP_BLOCKED_EVENT_VERSION,
+  signUpBlockedEventDataSchema,
   SIGNED_UP_EVENT_TYPE,
   signedUpEventDataSchema,
   SSO_AUTO_ADDED_EVENT_TYPE,
   ssoAutoAddedEventDataSchema,
 } from "@langwatch/auth-contract";
+import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import { EventSchema } from "@langwatch/eventing";
 import { z } from "zod";
 
@@ -20,6 +24,7 @@ export const RECORD_SESSION_STARTED_COMMAND_TYPE = "lw.auth.record_session_start
 export const RECORD_SSO_AUTO_ADDED_COMMAND_TYPE = "lw.auth.record_sso_auto_added" as const;
 export const RECORD_SIGNED_UP_COMMAND_TYPE = "lw.auth.record_signed_up" as const;
 export const RECORD_APP_PAGE_OPENED_COMMAND_TYPE = "lw.auth.record_app_page_opened" as const;
+export const RECORD_SIGN_UP_BLOCKED_COMMAND_TYPE = "lw.auth.record_sign_up_blocked" as const;
 
 /** A member of some organization minted a session; the tenant is the person. */
 export const recordSessionStartedCommandDataSchema = sessionStartedEventDataSchema;
@@ -36,6 +41,12 @@ export type RecordSignedUpCommandData = z.infer<typeof recordSignedUpCommandData
 /** A person opened an app page in the browser; the tenant is the person. */
 export const recordAppPageOpenedCommandDataSchema = appPageOpenedEventDataSchema;
 export type RecordAppPageOpenedCommandData = z.infer<typeof recordAppPageOpenedCommandDataSchema>;
+
+/** A sign-up auth refused as abuse; no person exists yet, so the tenant is the platform. */
+export const recordSignUpBlockedCommandDataSchema = signUpBlockedEventDataSchema.safeExtend({
+  tenantId: z.literal(PLATFORM_TENANT_ID),
+});
+export type RecordSignUpBlockedCommandData = z.infer<typeof recordSignUpBlockedCommandDataSchema>;
 
 const event = <Type extends string, Data extends z.ZodTypeAny>(type: Type, data: Data) =>
   z.object({
@@ -62,3 +73,12 @@ export type AppPageOpenedEvent = z.infer<typeof appPageOpenedEventSchema>;
 export type SessionStartedEvent = z.infer<typeof sessionStartedEventSchema>;
 export type SsoAutoAddedEvent = z.infer<typeof ssoAutoAddedEventSchema>;
 export type SignedUpEvent = z.infer<typeof signedUpEventSchema>;
+
+/** Versioned on its own: it joined the pipeline after the milestones above. */
+export const signUpBlockedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(SIGN_UP_BLOCKED_EVENT_TYPE),
+  version: z.literal(SIGN_UP_BLOCKED_EVENT_VERSION),
+  data: signUpBlockedEventDataSchema,
+});
+export type SignUpBlockedEvent = z.infer<typeof signUpBlockedEventSchema>;

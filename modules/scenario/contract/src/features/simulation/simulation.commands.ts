@@ -2,8 +2,10 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { scenarioCriterionResultSchema } from "../../scenario-criterion-result.ts";
+import { redTeamRunReportSchema } from "../../scenario.ts";
 import { scenarioEvaluationResultSchema } from "../../schemas/event-schemas.ts";
 import { scenarioRunHooksSchema } from "../execution/scenario-hooks.ts";
+import { runReporterSchema } from "../run/run-actor.ts";
 import { runEvaluatorsSchema } from "../run/scenario-run-evaluators.ts";
 import {
   simulationQueuedTargetSchema,
@@ -57,6 +59,8 @@ const simulationMessageSnapshotSchemaDefinition = z.object({
   messages: z.array(simulationMessageSchema),
   traceIds: z.array(z.string()).default([]),
   status: z.string().optional(),
+  /** Who reported these messages; grading reads their traces as this reporter sees them. */
+  reportedBy: runReporterSchema.optional(),
 });
 export interface SimulationMessageSnapshotSchema extends Named<
   typeof simulationMessageSnapshotSchemaDefinition
@@ -86,6 +90,8 @@ const simulationTextMessageEndSchemaDefinition = z.object({
   message: z.record(z.string(), z.unknown()).optional(),
   traceId: z.string().optional(),
   messageIndex: z.number().optional(),
+  /** Who reported this message; grading reads its trace as this reporter sees it. */
+  reportedBy: runReporterSchema.optional(),
 });
 export interface SimulationTextMessageEndSchema extends Named<
   typeof simulationTextMessageEndSchemaDefinition
@@ -145,6 +151,10 @@ export type SimulationRecordAgentInstance = z.infer<typeof simulationRecordAgent
 const simulationRecordHooksSchemaDefinition = z.object({
   ...simulationRunIdentitySchema.shape,
   hooks: scenarioRunHooksSchema,
+  /** The run's identity, carried on the fact so a suite run can match it to its item. */
+  scenarioId: z.string().optional(),
+  batchRunId: z.string().optional(),
+  scenarioSetId: z.string().optional(),
 });
 export interface SimulationRecordHooksSchema extends Named<
   typeof simulationRecordHooksSchemaDefinition
@@ -152,6 +162,18 @@ export interface SimulationRecordHooksSchema extends Named<
 export const simulationRecordHooksSchema: SimulationRecordHooksSchema =
   simulationRecordHooksSchemaDefinition;
 export type SimulationRecordHooks = z.infer<typeof simulationRecordHooksSchema>;
+
+/** A red team run's report, reported by the child. */
+const simulationRecordRedTeamReportSchemaDefinition = z.object({
+  ...simulationRunIdentitySchema.shape,
+  report: redTeamRunReportSchema,
+});
+export interface SimulationRecordRedTeamReportSchema extends Named<
+  typeof simulationRecordRedTeamReportSchemaDefinition
+> {}
+export const simulationRecordRedTeamReportSchema: SimulationRecordRedTeamReportSchema =
+  simulationRecordRedTeamReportSchemaDefinition;
+export type SimulationRecordRedTeamReport = z.infer<typeof simulationRecordRedTeamReportSchema>;
 
 /** A voice run LangWatch ended at the maximum call duration, reported by the child. */
 export const simulationRecordCutAtLimitSchema = simulationRunIdentitySchema;

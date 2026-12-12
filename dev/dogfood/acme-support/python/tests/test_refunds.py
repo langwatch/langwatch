@@ -12,7 +12,7 @@ import scenario
 
 from app.agent import acme_support, answer_turn
 
-scenario.configure(default_model="openai/gpt-5-mini")
+scenario.configure(default_model="openai/gpt-6-luna")
 
 
 class FreePlanAgent(scenario.AgentAdapter):

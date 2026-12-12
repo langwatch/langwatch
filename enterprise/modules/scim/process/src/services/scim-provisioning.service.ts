@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+import { toLedgerActor } from "@langwatch/authorization";
 import type { AuthzGrantsService } from "@langwatch/authz-contract";
 import {
   type ScimCreateUserRequest,
@@ -8,19 +9,13 @@ import {
 } from "@langwatch/enterprise-scim-contract";
 import { ScimProtocolError } from "@langwatch/enterprise-scim-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
-import type { OrganizationApi } from "@langwatch/organization-contract";
 import {
   EmailAlreadyRegisteredError,
   type UserProfile,
   type UserApi,
 } from "@langwatch/user-contract";
 
-import type { ScimSeatRepository } from "../repositories/scim-seat.repository.ts";
-import type {
-  ScimRepository,
-  ScimUserRecord,
-  ScimUserResourceRecord,
-} from "../repositories/scim.repository.ts";
+import type { ScimRepository, ScimUserResourceRecord } from "../repositories/scim.repository.ts";
 import { ScimAdmissionService } from "./scim-admission.service.ts";
 import { ScimCostCenterService, type ScimCostCenterFacts } from "./scim-cost-center.service.ts";
 import type { ScimOrganizationAdministration } from "./scim-deprovision.service.ts";
@@ -30,6 +25,7 @@ import type {
 } from "./scim-directory-identity.service.ts";
 import type { ScimGrantsService } from "./scim-grants.service.ts";
 import { ScimMembershipAccessService } from "./scim-membership-access.service.ts";
+import { ScimOrganizationUserService } from "./scim-organization-user.service.ts";
 import { ScimUserListingService } from "./scim-user-listing.service.ts";
 import { ScimUserPatchService } from "./scim-user-patch.service.ts";
 
@@ -41,22 +37,15 @@ import { ScimUserPatchService } from "./scim-user-patch.service.ts";
  * sign in with.
  */
 export type ScimUserProvisioning = Pick<UserApi, "findById" | "findByEmail" | "create">;
+
+/** Who a directory push mints an account as: SCIM's system principal. */
+const SCIM_MINT_ACTOR = toLedgerActor({ type: "system", name: "scim" });
+import type { ScimMembers } from "../channels/scim-channels.registry.ts";
 import { assertScimOrganizationId } from "../rules/scim-organization-scope.rules.ts";
 import { scimErrorDocument } from "../rules/scim-refusal.rules.ts";
-import {
-  isResourceChange,
-  isUniqueViolation,
-  nameFromScimRequest,
-  scimUserOf,
-} from "../rules/scim-user.rules.ts";
+import { isResourceChange, nameFromScimRequest, scimUserOf } from "../rules/scim-user.rules.ts";
+import type { ScimSeats } from "./scim-seat-lease.service.ts";
 import type { ScimSyncLifecycle } from "./scim-sync-lifecycle.service.ts";
-
-/** The person this organization holds, and what it says about them. */
-type ScimOrganizationUser = {
-  user: ScimUserRecord;
-  resource: ScimUserResourceRecord | null;
-  hasMembership: boolean;
-};
 
 /** A replaced or patched person, and whether the push changed anything we hold. */
 export type ScimUserWrite = { user: ScimUser; changed: boolean };
@@ -70,6 +59,7 @@ export class ScimProvisioningService {
   private readonly patches: ScimUserPatchService;
   private readonly authority: Pick<ScimDirectoryIdentityService, "assertWritable">;
   private readonly admission: ScimAdmissionService;
+  private readonly organizationUsers: ScimOrganizationUserService;
 
   private constructor({
     prisma,
@@ -92,17 +82,18 @@ export class ScimProvisioningService {
     users: ScimUserProvisioning;
     costCenterFacts: ScimCostCenterFacts;
     organization: ScimOrganizationAdministration;
-    members: Pick<OrganizationApi, "deleteMember">;
+    members: ScimMembers;
     lifecycle: ScimSyncLifecycle;
     provenOffboarding: boolean;
     authority: Pick<ScimDirectoryIdentityService, "assertWritable">;
-    seats: ScimSeatRepository;
+    seats: ScimSeats;
     plans: Pick<EntitlementApi, "getActivePlan">;
     connections: ScimHeldConnections;
   }) {
     this.prisma = prisma;
     this.authority = authority;
     this.userService = users;
+    this.organizationUsers = ScimOrganizationUserService.create({ prisma, users });
     this.membershipAccess = ScimMembershipAccessService.create({
       prisma,
       writer,
@@ -121,6 +112,7 @@ export class ScimProvisioningService {
       plans,
       connections,
       membershipAccess: this.membershipAccess,
+      members,
     });
     this.costCenters = ScimCostCenterService.create(costCenterFacts);
     this.patches = ScimUserPatchService.create(this.costCenters);
@@ -133,11 +125,11 @@ export class ScimProvisioningService {
     users: ScimUserProvisioning;
     costCenterFacts: ScimCostCenterFacts;
     organization: ScimOrganizationAdministration;
-    members: Pick<OrganizationApi, "deleteMember">;
+    members: ScimMembers;
     lifecycle: ScimSyncLifecycle;
     provenOffboarding: boolean;
     authority: Pick<ScimDirectoryIdentityService, "assertWritable">;
-    seats: ScimSeatRepository;
+    seats: ScimSeats;
     plans: Pick<EntitlementApi, "getActivePlan">;
     connections: ScimHeldConnections;
   }): ScimProvisioningService {
@@ -163,73 +155,30 @@ export class ScimProvisioningService {
   }
 
   /**
-   * The person as this organization holds them. A deleted resource answers for
-   * nobody even while the account and its other organizations carry on.
+   * A concurrent push that loses the mint answers as the sequential duplicate does. On a verified
+   * domain the directory is the proof, so the account is born confirmed (ADR-220 decision 6).
+   * Minted under SCIM's actor, so the created fact names a directory push (ADR-221 v11).
    */
-  private async findOrganizationUser(
-    organizationId: string,
-    id: string,
-  ): Promise<ScimOrganizationUser | null> {
-    const [resource, membership] = await Promise.all([
-      this.prisma.findUserResource({ organizationId, userId: id }),
-      this.prisma.findMembership({ organizationId, userId: id }),
-    ]);
-    if (resource?.deletedAt || (!resource && !membership)) return null;
-
-    const user = await this.userService.findById({ id });
-
-    return user ? { user, resource, hasMembership: membership !== null } : null;
-  }
-
-  /** A name one person already answers to in this organization is refused, not taken. */
-  private async assertUserNameIsFree({
+  private async mintUser({
     organizationId,
-    userId,
-    userName,
+    name,
+    email,
   }: {
     organizationId: string;
-    userId?: string;
-    userName: string;
-  }): Promise<void> {
-    const holder = await this.prisma.findUserByResourceName({ organizationId, userName });
-    const conflicting =
-      (holder !== null && holder.id !== userId) ||
-      (await this.prisma.hasLegacyNameConflict({ organizationId, userId, userName }));
-
-    if (conflicting) {
-      this.scimError({
-        status: "409",
-        scimType: "uniqueness",
-        detail: "User name already exists in this organization",
-      });
-    }
-  }
-
-  /** The store's own uniqueness is the last word, and it reads as 409 too. */
-  private async saveResource(input: {
-    organizationId: string;
-    userId: string;
-    userName: string;
-    name: string | null;
-    active: boolean;
-  }): Promise<ScimUserResourceRecord> {
+    name: string;
+    email: string;
+  }): Promise<UserProfile> {
+    const addressConfirmed = await this.admission.isAddressOnProvenDomain({
+      organizationId,
+      email,
+    });
     try {
-      return await this.prisma.saveUserResource(input);
-    } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
-
-      return this.scimError({
-        status: "409",
-        scimType: "uniqueness",
-        detail: "User name already exists in this organization",
+      return await this.userService.create({
+        name,
+        email,
+        addressConfirmed,
+        actor: SCIM_MINT_ACTOR,
       });
-    }
-  }
-
-  /** A concurrent push that loses the mint answers as the sequential duplicate does. */
-  private async mintUser(input: { name: string; email: string }): Promise<UserProfile> {
-    try {
-      return await this.userService.create(input);
     } catch (error) {
       if (!(error instanceof EmailAlreadyRegisteredError)) throw error;
 
@@ -283,7 +232,7 @@ export class ScimProvisioningService {
       }
     }
 
-    await this.assertUserNameIsFree({
+    await this.organizationUsers.assertUserNameIsFree({
       organizationId,
       ...(existingUser ? { userId: existingUser.id } : {}),
       userName: request.userName,
@@ -291,7 +240,8 @@ export class ScimProvisioningService {
 
     const name = nameFromScimRequest(request);
     // Minting the account is the only global state a directory push writes.
-    const user = existingUser ?? (await this.mintUser({ name, email: request.userName }));
+    const user =
+      existingUser ?? (await this.mintUser({ organizationId, name, email: request.userName }));
     const active = request.active !== false;
     if (active && !returning) {
       await this.admission.admit({ userId: user.id, organizationId });
@@ -302,7 +252,7 @@ export class ScimProvisioningService {
       });
     }
 
-    const resource = await this.saveResource({
+    const resource = await this.organizationUsers.saveResource({
       organizationId,
       userId: user.id,
       userName: request.userName,
@@ -315,12 +265,7 @@ export class ScimProvisioningService {
 
   async getUser({ id, organizationId }: { id: string; organizationId: string }): Promise<ScimUser> {
     assertScimOrganizationId(organizationId);
-    const found = await this.findOrganizationUser(organizationId, id);
-
-    if (!found) {
-      return this.scimError({ status: "404", detail: "User not found" });
-    }
-
+    const found = await this.organizationUsers.getOrganizationUser({ organizationId, id });
     return scimUserOf(found.user, found.resource);
   }
 
@@ -343,13 +288,12 @@ export class ScimProvisioningService {
     connectionId?: string | null;
   }): Promise<ScimUserWrite> {
     assertScimOrganizationId(organizationId);
-    const found = await this.findOrganizationUser(organizationId, id);
-
-    if (!found) {
-      return this.scimError({ status: "404", detail: "User not found" });
-    }
-
-    await this.assertUserNameIsFree({ organizationId, userId: id, userName: request.userName });
+    const found = await this.organizationUsers.getOrganizationUser({ organizationId, id });
+    await this.organizationUsers.assertUserNameIsFree({
+      organizationId,
+      userId: id,
+      userName: request.userName,
+    });
     const active = request.active !== false;
     const removedAccess = !active && found.hasMembership;
 
@@ -368,7 +312,7 @@ export class ScimProvisioningService {
       });
     }
 
-    const resource = await this.saveResource({
+    const resource = await this.organizationUsers.saveResource({
       organizationId,
       userId: id,
       userName: request.userName,
@@ -394,19 +338,18 @@ export class ScimProvisioningService {
     connectionId?: string | null;
   }): Promise<ScimUserWrite> {
     assertScimOrganizationId(organizationId);
-    const found = await this.findOrganizationUser(organizationId, id);
-
-    if (!found) {
-      return this.scimError({ status: "404", detail: "User not found" });
-    }
-
+    const found = await this.organizationUsers.getOrganizationUser({ organizationId, id });
     const patched = this.patches.fold({
       operations: patchRequest.Operations,
       active: found.resource?.active ?? found.user.deactivatedAt === null,
       name: found.resource ? found.resource.name : found.user.name,
       userName: found.resource?.userName ?? found.user.email ?? "",
     });
-    await this.assertUserNameIsFree({ organizationId, userId: id, userName: patched.userName });
+    await this.organizationUsers.assertUserNameIsFree({
+      organizationId,
+      userId: id,
+      userName: patched.userName,
+    });
 
     const removedAccess = patched.deactivating && found.hasMembership;
     if (removedAccess) {
@@ -422,7 +365,7 @@ export class ScimProvisioningService {
       }
     }
 
-    const resource = await this.saveResource({
+    const resource = await this.organizationUsers.saveResource({
       organizationId,
       userId: id,
       userName: patched.userName,
@@ -446,12 +389,7 @@ export class ScimProvisioningService {
     connectionId?: string | null;
   }): Promise<void> {
     assertScimOrganizationId(organizationId);
-    const found = await this.findOrganizationUser(organizationId, id);
-
-    if (!found) {
-      return this.scimError({ status: "404", detail: "User not found" });
-    }
-
+    const found = await this.organizationUsers.getOrganizationUser({ organizationId, id });
     if (found.hasMembership) {
       await this.membershipAccess.removeOrganizationAccess({
         userId: id,

@@ -3,6 +3,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { MODEL_ROLES } from "./catalog/model-feature-registry.ts";
+import type { ModelImportOutcome } from "./model-listing-import.ts";
 
 export const MODEL_PROVIDER_FEATURE_ID = "model-provider" as const;
 export const DEFAULT_AZURE_API_VERSION = "2025-04-01-preview";
@@ -70,6 +71,11 @@ const modelProviderSchemaDefinition = z
      * expression sources. Null means the provider's registry default applies (ADR-129).
      */
     langySkipPermissionsModels: z.array(z.string()).nullable().optional(),
+    /**
+     * The ids the provider's model listing carried on the last save that imported from it. An id
+     * here missing from the custom model lists was removed by the user, so no import adds it back.
+     */
+    lastListedModelIds: z.array(z.string()).nullable().optional(),
     deploymentMapping: z.record(z.string(), z.string()).nullable().optional(),
     healthStatus: z.enum(["UNKNOWN", "HEALTHY", "DEGRADED", "CIRCUIT_OPEN"]).optional(),
     circuitOpenedAt: z.date().nullable().optional(),
@@ -82,6 +88,9 @@ const modelProviderSchemaDefinition = z
 export interface ModelProviderSchema extends Named<typeof modelProviderSchemaDefinition> {}
 export const modelProviderSchema: ModelProviderSchema = modelProviderSchemaDefinition;
 export type ModelProvider = z.infer<typeof modelProviderSchema>;
+
+/** A save's answer: the stored row, and what it imported from the provider's model listing. */
+export type ModelProviderSave = ModelProvider & { modelImport?: ModelImportOutcome };
 
 const modelProviderSummarySchemaDefinition = modelProviderSchema
   .safeExtend({
@@ -189,6 +198,17 @@ export const modelProviderTenantInputSchema: ModelProviderTenantInputSchema =
   modelProviderTenantInputSchemaDefinition;
 export type ModelProviderTenantInput = z.infer<typeof modelProviderTenantInputSchema>;
 
+/** The API key and person a write came in as: where a new row's lineage starts (ADR-210). */
+const modelProviderRequesterSchemaDefinition = z
+  .object({ apiKeyId: z.string().min(1).nullable(), userId: z.string().min(1).nullable() })
+  .strict();
+export interface ModelProviderRequesterSchema extends Named<
+  typeof modelProviderRequesterSchemaDefinition
+> {}
+export const modelProviderRequesterSchema: ModelProviderRequesterSchema =
+  modelProviderRequesterSchemaDefinition;
+export type ModelProviderRequester = z.infer<typeof modelProviderRequesterSchema>;
+
 const modelProviderWriteInputSchemaDefinition = modelProviderTenantInputSchema
   .safeExtend({
     id: z.string().min(1).optional(),
@@ -212,6 +232,7 @@ const modelProviderWriteInputSchemaDefinition = modelProviderTenantInputSchema
     rateLimitRpd: z.number().int().nonnegative().nullable().optional(),
     fallbackPriorityGlobal: z.number().int().nullable().optional(),
     providerConfig: z.record(z.string(), z.unknown()).nullable().optional(),
+    requestedBy: modelProviderRequesterSchema.optional(),
   })
   .strict();
 export interface ModelProviderWriteInputSchema extends Named<
@@ -674,6 +695,22 @@ export interface ModelCostSchema extends Named<typeof modelCostSchemaDefinition>
 export const modelCostSchema: ModelCostSchema = modelCostSchemaDefinition;
 export type ModelCost = z.infer<typeof modelCostSchema>;
 
+/** The rates a call is priced at once its prompt passes `promptTokensAbove`; the rest stay base. */
+const modelCostRateTierSchemaDefinition = z
+  .object({
+    promptTokensAbove: z.number().int().positive(),
+    inputCostPerToken: z.number().optional(),
+    outputCostPerToken: z.number().optional(),
+    cacheReadCostPerToken: z.number().optional(),
+    cacheCreationCostPerToken: z.number().optional(),
+    cacheCreation1hCostPerToken: z.number().optional(),
+    inputAudioCostPerToken: z.number().optional(),
+  })
+  .strict();
+export interface ModelCostRateTierSchema extends Named<typeof modelCostRateTierSchemaDefinition> {}
+export const modelCostRateTierSchema: ModelCostRateTierSchema = modelCostRateTierSchemaDefinition;
+export type ModelCostRateTier = z.infer<typeof modelCostRateTierSchema>;
+
 /** A catalog rate used to price one observed model invocation. */
 const modelCostRateSchemaDefinition = z
   .object({
@@ -695,6 +732,10 @@ const modelCostRateSchemaDefinition = z
     outputImageCostPerToken: z.number().optional(),
     inputCostPerCharacter: z.number().optional(),
     inputCostPerSecond: z.number().optional(),
+    /** USD per web search tool call, billed apart from the tokens the search results add. */
+    webSearchCostPerQuery: z.number().optional(),
+    /** Long-context rates, lowest threshold first (model-price-long-context-tiers.feature). */
+    tiers: z.array(modelCostRateTierSchema).optional(),
   })
   .strict();
 export interface ModelCostRateSchema extends Named<typeof modelCostRateSchemaDefinition> {}
@@ -725,6 +766,8 @@ const modelCostEstimateInputSchemaDefinition = z
     model: z.string().optional(),
     promptTokens: z.number().nullable(),
     completionTokens: z.number().nullable(),
+    /** One call's prompt size, for counts summed over calls sharing a tier; 0 prices base. */
+    promptTokensForTier: z.number().min(0).optional(),
   })
   .strict();
 export interface ModelCostEstimateInputSchema extends Named<

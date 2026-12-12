@@ -11,7 +11,14 @@ export const SIGNED_UP_EVENT_TYPE = "lw.auth.signed_up" as const;
 export const APP_PAGE_OPENED_EVENT_TYPE = "lw.auth.app_page_opened" as const;
 
 /** The pages whose opening is announced. */
-export const appPageSchema = z.enum(["me_sessions"]);
+export const appPageSchema = z.enum([
+  "me_sessions",
+  "me_overview",
+  "settings_usage",
+  "settings_plans",
+  "settings_subscription",
+  "governance_costs",
+]);
 export type AppPage = z.infer<typeof appPageSchema>;
 
 /** A member of some organization minted a session; the tenant is the person. */
@@ -33,6 +40,8 @@ const ssoAutoAddedEventDataSchemaDefinition = z.object({
   userId: z.string().min(1),
   organizationId: z.string().min(1),
   organizationName: z.string(),
+  /** The role the person was admitted with; absent on events stored before it was recorded. */
+  role: z.string().optional(),
   occurredAt: z.number().int().nonnegative(),
 });
 export interface SsoAutoAddedEventDataSchema extends Named<
@@ -65,3 +74,40 @@ export interface AppPageOpenedEventDataSchema extends Named<
 export const appPageOpenedEventDataSchema: AppPageOpenedEventDataSchema =
   appPageOpenedEventDataSchemaDefinition;
 export type AppPageOpenedEventData = z.infer<typeof appPageOpenedEventDataSchema>;
+
+/**
+ * A sign-up auth refused itself: a rate limit or a failed human check (ADR-228 decision 1). It
+ * carries no address; a peer reads that once by `blockId` through `AuthApi.findBlockedSignUp`.
+ */
+export const SIGN_UP_BLOCKED_EVENT_TYPE = "lw.auth.sign_up_blocked" as const;
+export const SIGN_UP_BLOCKED_EVENT_VERSION = "2026-12-09" as const;
+
+/** Why auth refused a sign-up as abuse; throwaway and banned domains are organization's. */
+export const BLOCKED_SIGN_UP_REASONS = [
+  "caller_rate_limited",
+  "all_callers_rate_limited",
+  "address_rate_limited",
+  "challenge_failed",
+] as const;
+export const blockedSignUpReasonSchema = z.enum(BLOCKED_SIGN_UP_REASONS);
+export type BlockedSignUpReason = z.infer<typeof blockedSignUpReasonSchema>;
+
+/** The way in the refused sign-up came by. */
+export const BLOCKED_SIGN_UP_DOORS = ["email", "google", "passkey"] as const;
+export const blockedSignUpDoorSchema = z.enum(BLOCKED_SIGN_UP_DOORS);
+export type BlockedSignUpDoor = z.infer<typeof blockedSignUpDoorSchema>;
+
+/** Ids and enums only (§9); `country` is Cloudflare's coarse country code, when it named one. */
+const signUpBlockedEventDataSchemaDefinition = z.object({
+  blockId: z.string().min(1),
+  reason: blockedSignUpReasonSchema,
+  door: blockedSignUpDoorSchema,
+  country: z.string().nullable(),
+  occurredAt: z.number().int().nonnegative(),
+});
+export interface SignUpBlockedEventDataSchema extends Named<
+  typeof signUpBlockedEventDataSchemaDefinition
+> {}
+export const signUpBlockedEventDataSchema: SignUpBlockedEventDataSchema =
+  signUpBlockedEventDataSchemaDefinition;
+export type SignUpBlockedEventData = z.infer<typeof signUpBlockedEventDataSchema>;

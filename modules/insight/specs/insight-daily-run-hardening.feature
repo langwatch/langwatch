@@ -47,6 +47,30 @@ Feature: The daily insights run before a wider rollout
       Then the line says there were no new traces, so Langy was not asked
       And a run where Langy found nothing still reads "nothing new"
 
+  # ADR-220: the scheduled half of the door's email check on Run now; read per run, never cached.
+  Rule: An organisation nobody in has confirmed an address costs no model call
+
+    @integration
+    Scenario: A scheduled run for an organisation with no confirmed member asks Langy nothing
+      Given an installation that sends email
+      And a schedule on a project whose organisation holds no member with a confirmed address
+      When the schedule's day comes and its run is carried out
+      Then it is recorded as skipped with the reason organization_unconfirmed
+      And Langy is never called and the project's traces are never asked
+
+    @integration
+    Scenario: The next scheduled run after a member confirms asks Langy
+      Given a schedule whose last run was skipped with the reason organization_unconfirmed
+      When the organisation gains a member with a confirmed address
+      Then the next day's run asks Langy and files what it found
+
+    @integration
+    Scenario: An installation that sends no email runs every schedule
+      Given an installation that sends no email
+      And a schedule on a project whose organisation holds no member with a confirmed address
+      When the schedule's day comes and its run is carried out
+      Then Langy is asked and what it found is filed
+
   Rule: A schedule skipped on 7 scheduled days in a row turns itself off
 
     @unit
@@ -76,9 +100,9 @@ Feature: The daily insights run before a wider rollout
       And an operator's run that files starts it over
 
     @unit
-    Scenario: A skipped run on a From LangWatch board is no skipped day
+    Scenario: A run recorded as template_board is no skipped day on a rebuild
       Given a count of 6 skipped days
-      When a scheduled run is skipped with the reason template_board
+      When a rebuild folds a scheduled run recorded with the retired reason template_board
       Then the count is still 6
       And it is still 6 after two more such days
 
@@ -199,6 +223,24 @@ Feature: The daily insights run before a wider rollout
       Given a run's recorded outcome
       When the audit subscriber is handed it twice
       Then both writes carry the same key, an audit key stamped with the run's slot
+
+    @unit
+    Scenario: An outcome stored before key layouts were recorded keeps its legacy audit key
+      Given a run's recorded outcome that names no key layout
+      When the audit subscriber is handed it
+      Then the line's key is written in the v1-legacy layout, the key that outcome always had
+
+    @unit
+    Scenario: A new run's outcome records the v2 key layout
+      Given a run that ends for the first time
+      When its outcome is recorded
+      Then the outcome names the v2 key layout
+
+    @unit
+    Scenario: A new run's outcome delivered twice writes one audit line in the v2 layout
+      Given a run's recorded outcome that names the v2 key layout
+      When the audit subscriber is handed it twice
+      Then both writes carry the same key, written in the v2 layout and stamped with the run's slot
 
     @unit
     Scenario: Each recorded outcome is counted by outcome and reason

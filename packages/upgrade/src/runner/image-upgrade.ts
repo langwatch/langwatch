@@ -52,6 +52,7 @@ import {
 import { upgradeReadHintMessage, type UpgradeReadHintPublish } from "./run-hint.ts";
 import { redactSecrets, UPGRADE_NEXT_ACTION, UPGRADE_STATUS_COMMAND } from "./run-log.ts";
 import {
+  type ClickHouseTargetState,
   gooseAppliedStepIds,
   isPrivateTarget,
   PRIVATE_TARGET_PREFIX,
@@ -86,13 +87,18 @@ export type ImageUpgradeInputs = Readonly<{
 /** Rows as JSON; a database goose has not created yet holds none (upgrade-command.feature). */
 export function sqlReader({
   client,
+  signal,
 }: {
   client: Pick<ClickHouseClient, "query">;
+  /** Abandons a query in flight once the upgrade loses its lease. */
+  signal?: AbortSignal;
 }): UpgradeClickHouse {
+  const abort = signal ? { abort_signal: signal } : {};
   return {
     async queryRows<Row extends object>(sql: string): Promise<Row[]> {
       try {
-        return await (await client.query({ query: sql, format: "JSONEachRow" })).json<Row>();
+        const result = await client.query({ query: sql, format: "JSONEachRow", ...abort });
+        return await result.json<Row>();
       } catch (error) {
         if (error instanceof ClickHouseError && error.type === "UNKNOWN_DATABASE") return [];
         throw error;
@@ -229,17 +235,21 @@ async function migrateClickHouse({
   upTo,
   signal,
   skipTargets,
+  only,
 }: {
   inputs: ImageUpgradeInputs;
   upTo?: number;
   signal: AbortSignal;
   /** Targets the runner holds back this run: a down private target is waited for once. */
   skipTargets?: ReadonlySet<string>;
+  /** The only targets to migrate, as the runner's catch-up names them; absent: every target. */
+  only?: ReadonlySet<string>;
 }): Promise<SchemaTargetReport[]> {
   const { config, targets } = clickhouseTargets(inputs);
   const settings = config.settings;
   const reports: SchemaTargetReport[] = [];
-  for (const target of targets.filter(({ name }) => !skipTargets?.has(name))) {
+  const chosen = targets.filter(({ name }) => (only?.has(name) ?? true) && !skipTargets?.has(name));
+  for (const target of chosen) {
     let error: string | null = null;
     try {
       await runMigrations(
@@ -252,19 +262,109 @@ async function migrateClickHouse({
         }),
       );
     } catch (failure) {
-      error = String(failure instanceof Error ? failure.message : failure)
-        .split(target.url)
-        .join("<redacted>");
+      error = redactedFailure({ failure, secrets: [target.url] });
     }
-    const client = createClient({
-      url: parseConnectionUrl({ connectionUrl: target.url }).databaseUrl,
+    const { applied, error: readError } = await readGooseApplied({ ...target, signal });
+    reports.push({
+      engine: "clickhouse",
+      target: target.name,
+      ok: error === null,
+      error,
+      applied,
+      ...(readError === null ? {} : { readError }),
     });
-    const applied = await gooseAppliedStepIds({ clickhouse: sqlReader({ client }) })
-      .catch(() => null)
-      .finally(() => client.close());
-    reports.push({ engine: "clickhouse", target: target.name, ok: error === null, error, applied });
   }
   return reports;
+}
+
+/** A failure's message with each URL given, and any other credential, redacted. */
+function redactedFailure({
+  failure,
+  secrets,
+}: {
+  failure: unknown;
+  secrets: readonly string[];
+}): string {
+  let message = String(failure instanceof Error ? failure.message : failure);
+  for (const secret of secrets) message = message.split(secret).join("<redacted>");
+  return redactSecrets(message);
+}
+
+/**
+ * A private target's goose history read waits as briefly as its apply, so a dead route never
+ * stalls the run; shared waits the client's default, then goose its full connect window.
+ */
+const PRIVATE_READ_TIMEOUT_MS = PRIVATE_TARGET_WAIT_SECONDS * 1000;
+
+/** Opens the reader one goose history read queries, then closes. */
+export type GooseHistoryConnect = (config: {
+  url: string;
+  requestTimeoutMs?: number;
+  signal?: AbortSignal;
+}) => { clickhouse: UpgradeClickHouse; close(): Promise<void> };
+
+/** The image's reader: a ClickHouse client over `sqlReader`. */
+const connectClickHouse: GooseHistoryConnect = ({ url, requestTimeoutMs, signal }) => {
+  const timeout = requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs };
+  const client = createClient({ url, ...timeout });
+  return { clickhouse: sqlReader({ client, signal }), close: () => client.close() };
+};
+
+/**
+ * The step ids goose records on one target. A missing database reads empty: the URL names it, so
+ * ClickHouse answers UNKNOWN_DATABASE, which `sqlReader` reads as no rows. Any other failure, a
+ * malformed URL included, reads as null with its error: the target is caught up, the run goes on.
+ */
+async function readGooseApplied({
+  name,
+  url,
+  signal,
+  connect = connectClickHouse,
+}: {
+  name: string;
+  url: string;
+  signal?: AbortSignal;
+  connect?: GooseHistoryConnect;
+}): Promise<Pick<ClickHouseTargetState, "applied" | "error">> {
+  const timeout = isPrivateTarget({ target: name })
+    ? { requestTimeoutMs: PRIVATE_READ_TIMEOUT_MS }
+    : {};
+  const secrets = [url];
+  let client: ReturnType<GooseHistoryConnect> | undefined;
+  try {
+    const { databaseUrl } = parseConnectionUrl({ connectionUrl: url });
+    secrets.push(databaseUrl);
+    client = connect({ url: databaseUrl, signal, ...timeout });
+    const applied = await gooseAppliedStepIds({ clickhouse: client.clickhouse });
+    return { applied, error: null };
+  } catch (failure) {
+    return { applied: null, error: redactedFailure({ failure, secrets }) };
+  } finally {
+    // A failed close must not replace the read's result and fail the run.
+    await client?.close().catch(() => undefined);
+  }
+}
+
+/** Goose's history on each configured target the runner does not hold, read at once, in order. */
+export async function readClickHouseTargets({
+  inputs,
+  skipTargets,
+  signal,
+  connect = connectClickHouse,
+}: {
+  inputs: Pick<ImageUpgradeInputs, "environment">;
+  skipTargets?: ReadonlySet<string>;
+  signal?: AbortSignal;
+  connect?: GooseHistoryConnect;
+}): Promise<ClickHouseTargetState[]> {
+  const { targets } = clickhouseTargets(inputs);
+  const reading = targets.filter(({ name }) => !skipTargets?.has(name));
+  return Promise.all(
+    reading.map(async ({ name, url }) => ({
+      target: name,
+      ...(await readGooseApplied({ name, url, signal, connect })),
+    })),
+  );
 }
 
 /**
@@ -333,6 +433,10 @@ function oneReleaseApplier({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeS
     },
     resolveRolledBack: ({ migration, signal }) =>
       resolvePrismaRolledBack({ inputs, migration, signal }),
+    readClickHouseTargets: ({ skipTargets, signal }) =>
+      readClickHouseTargets({ inputs, skipTargets, signal }),
+    catchUpClickHouse: ({ targets, signal }) =>
+      migrateClickHouse({ inputs, signal, only: targets }),
   };
 }
 
@@ -552,6 +656,7 @@ export async function withImageUpgradeRunner<Result>({
         release,
         steps: imageSteps({ release: release ?? "0.0.0", tree }),
         prismaFolders: imagePrismaFolders(),
+        gooseFiles: tree.gooseFiles,
       },
       // Registered on the ledger, run only here: tenant steps are ops' pass (S6-WIRE).
       codeSteps: inputs.steps.filter(isMigrationStep),
@@ -583,8 +688,8 @@ export async function withImageUpgradeRunner<Result>({
   }
 }
 
-/** One upgrade run, narrated from its first line to its closing lines; never throws a failure. */
-export function runImageUpgrade({
+/** One upgrade run, narrated from first line to closing lines; a failed run is an outcome. */
+export async function runImageUpgrade({
   inputs,
   signal,
 }: {

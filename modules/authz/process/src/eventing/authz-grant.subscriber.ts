@@ -1,7 +1,10 @@
 import { SYSTEM_ACTORS } from "@langwatch/authorization";
 import {
+  API_KEY_OWN_GRANT_COMMAND_PREFIX,
+  BRAID_AUDIT_TARGET_KIND,
   GRANT_ATTACHED_EVENT_TYPE,
   GRANT_REVOKED_EVENT_TYPE,
+  GRANT_SOURCE_BRAID,
   GRANT_ROLE_CHANGED_EVENT_TYPE,
   ROLE_DEFINED_EVENT_TYPE,
   ROLE_DELETED_EVENT_TYPE,
@@ -15,6 +18,8 @@ import {
   type AuthzAuditTrailRepository,
   type AuthzAuditRow,
 } from "../repositories/authz-audit-trail.repository.ts";
+import type { AuthzLedgerReadRepository } from "../repositories/authz-ledger-read.repository.ts";
+import { SYSTEM_API_KEY_ROLE_KIND } from "../repositories/eventing/eventing.authz-read.mapper.ts";
 import type { AuthzGrantsEvent } from "./authz-grant.events.ts";
 
 const AUTHZ_AUDIT_ACTION_PREFIX = "authz.grants." as const;
@@ -58,6 +63,7 @@ const AUDIT_METADATA_FIELDS: Record<AuditableEventType, readonly string[]> = {
     "source",
     "legacyRole",
     "condition",
+    "replacesGrantId",
   ],
   [GRANT_ROLE_CHANGED_EVENT_TYPE]: ["grantId", "from", "to"],
   [GRANT_REVOKED_EVENT_TYPE]: ["grantId", "selector", "reason"],
@@ -92,8 +98,29 @@ function isAuditable(event: AuthzGrantsEvent): boolean {
   return true;
 }
 
-function rowId(eventId: string): string {
-  return `authz-evt-${eventId}`;
+/**
+ * An API key's own role definition and its grants, sent under its create's stable id, are audited
+ * on their fact (the caller's idempotency key), as the event log keeps one: a retry appends again
+ * under that key but a new event id, and writes no second row. An edit and others keep theirs.
+ */
+function rowId(event: AuthzGrantsEvent): string {
+  if (!event.idempotencyKey || !isKeyedOnFact(event)) return `authz-evt-${event.id}`;
+  return `authz-evt-${event.tenantId}:${event.aggregateId}:${event.idempotencyKey}`;
+}
+
+function isKeyedOnFact(event: AuthzGrantsEvent): boolean {
+  if (!event.idempotencyKey?.startsWith(API_KEY_OWN_GRANT_COMMAND_PREFIX)) return false;
+  if (event.type === ROLE_DEFINED_EVENT_TYPE) return event.data.kind === SYSTEM_API_KEY_ROLE_KIND;
+  return event.type === GRANT_ATTACHED_EVENT_TYPE && event.data.principal.type === "apiKey";
+}
+
+/**
+ * A row keyed on its fact is dated by the first append that wrote it (the insert keeps the first
+ * row): its fixed business time can predate the write and land behind an export's settled
+ * watermark. Others keep `occurredAt`. ADR-092.
+ */
+function auditedAtMs(event: AuthzGrantsEvent): number {
+  return event.idempotencyKey && isKeyedOnFact(event) ? event.createdAt : event.occurredAt;
 }
 
 function toRow(event: AuthzGrantsEvent): AuthzAuditRow {
@@ -107,8 +134,8 @@ function toRow(event: AuthzGrantsEvent): AuthzAuditRow {
     throw new UnmappedAuthzAuditEventError(event.type);
   }
   return {
-    id: rowId(event.id),
-    createdAt: Temporal.Instant.fromEpochMilliseconds(event.occurredAt),
+    id: rowId(event),
+    createdAt: Temporal.Instant.fromEpochMilliseconds(auditedAtMs(event)),
     userId: actor?.type === "user" ? actor.id : null,
     organizationId: event.tenantId,
     action: `${AUTHZ_AUDIT_ACTION_PREFIX}${verb}`,
@@ -135,18 +162,82 @@ function metadata(event: AuthzGrantsEvent): Record<string, unknown> {
   return metadata;
 }
 
+type BraidReads = Pick<AuthzLedgerReadRepository, "findBraids">;
+
 interface EventingAuthzAuditAdapterOptions {
   store: AuthzAuditTrailRepository;
+  /** ADR-201 §2: a revoked braid's projects and condition, read from authz's own projection. */
+  braids?: BraidReads;
+}
+
+/**
+ * ADR-201 §8: a braid's entry is filed under the braid and its owner, so its audit link finds it.
+ * An attach says it is a braid's by its own source; a revoke names only the grant, so the braid
+ * is read back from authz's projection, which also gives the entry both projects and the condition.
+ */
+async function withBraidTerms({
+  row,
+  event,
+  braids,
+}: {
+  row: AuthzAuditRow;
+  event: AuthzGrantsEvent;
+  braids: BraidReads | undefined;
+}): Promise<AuthzAuditRow> {
+  if (event.type === GRANT_ATTACHED_EVENT_TYPE) {
+    if (event.data.source !== GRANT_SOURCE_BRAID) return row;
+    return braidRow({ row, grantId: event.data.grantId, ownerProjectId: event.data.scope.id });
+  }
+  if (event.type !== GRANT_REVOKED_EVENT_TYPE || !braids) return row;
+  const [braid] = await braids.findBraids({
+    organizationId: event.tenantId,
+    grantId: event.data.grantId,
+    includeRevoked: true,
+  });
+  if (!braid) return row;
+  return braidRow({
+    row,
+    grantId: event.data.grantId,
+    ownerProjectId: braid.ownerProjectId,
+    terms: {
+      principal: { type: "project", id: braid.readerProjectId },
+      scope: { type: "PROJECT", id: braid.ownerProjectId },
+      ...(braid.condition ? { condition: braid.condition } : {}),
+    },
+  });
+}
+
+function braidRow({
+  row,
+  grantId,
+  ownerProjectId,
+  terms = {},
+}: {
+  row: AuthzAuditRow;
+  grantId: string;
+  ownerProjectId: string;
+  terms?: Record<string, unknown>;
+}): AuthzAuditRow {
+  return {
+    ...row,
+    projectId: ownerProjectId,
+    targetKind: BRAID_AUDIT_TARGET_KIND,
+    targetId: grantId,
+    metadata: { ...row.metadata, ...terms },
+  };
 }
 
 /** Class-backed Eventing subscriber; replay never invokes event subscribers. */
 export class EventingAuthzAuditAdapter {
   readonly events = AUTHZ_AUDIT_EVENT_TYPES;
 
-  private constructor(private readonly store: AuthzAuditTrailRepository) {}
+  private constructor(
+    private readonly store: AuthzAuditTrailRepository,
+    private readonly braids: BraidReads | undefined,
+  ) {}
 
   static create(options: EventingAuthzAuditAdapterOptions): EventingAuthzAuditAdapter {
-    return new EventingAuthzAuditAdapter(options.store);
+    return new EventingAuthzAuditAdapter(options.store, options.braids);
   }
 
   when(event: AuthzGrantsEvent): boolean {
@@ -155,6 +246,8 @@ export class EventingAuthzAuditAdapter {
 
   async handler(event: AuthzGrantsEvent, _context?: TriggerContext<unknown>): Promise<void> {
     if (!isAuditable(event)) return;
-    await this.store.insert(toRow(event));
+    await this.store.insert(
+      await withBraidTerms({ row: toRow(event), event, braids: this.braids }),
+    );
   }
 }

@@ -27,6 +27,9 @@ export type ApiKeyCreateRecord = {
   isSystemManaged?: boolean;
   /** The browser session minting a docs session key, so its sign-out revokes it. */
   createdByBrowserSessionId?: string | null;
+  /** The person and the requesting key this key descends from (ADR-210). */
+  lineageUserId?: string | null;
+  lineageApiKeyId?: string | null;
   startsDisabled: boolean;
   grants: ApiKeyScope[];
 };
@@ -39,12 +42,31 @@ export type ApiKeyUpdateRecord = {
   revokedAt?: Instant | null;
   lastUsedAt?: Instant;
   hashedSecret?: string;
+  lookupId?: string;
+};
+
+/** A key a suspension revoked: enough to forget its answer and release its grants. */
+export type SuspensionRevokedKey = Pick<ApiKeyRow, "id" | "organizationId" | "lookupId">;
+
+/** What the auth path reads about a key's ancestor: whether it is live, its kind and its parent. */
+export type KeyLiveness = {
+  revokedAt: Instant | null;
+  expiresAt: Instant | null;
+  createdAt: Instant;
+  name: string;
+  isSystemManaged: boolean;
+  parentApiKeyId: string | null;
 };
 
 /** Private persistence boundary for the API-key aggregate. */
 export abstract class ApiKeyRepository {
   abstract create(input: ApiKeyCreateRecord): Promise<ApiKeyRow>;
-  abstract activate(input: { id: string }): Promise<ApiKeyRow>;
+  /**
+   * Activates a key written revoked, unless something revoked it for a cause meanwhile.
+   * @throws {ApiKeyNotFoundError} when the key belongs to another organization
+   * @throws {ApiKeyAlreadyRevokedError} when a suspension or a revoke reached it first
+   */
+  abstract activate(input: { id: string; organizationId: string }): Promise<ApiKeyRow>;
   abstract findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null>;
   abstract findById(input: { id: string }): Promise<ApiKeyRow | null>;
   abstract findByIdInOrganization(input: {
@@ -53,6 +75,11 @@ export abstract class ApiKeyRepository {
   }): Promise<ApiKeyRow | null>;
   abstract findForUser(input: { organizationId: string; userId: string }): Promise<ApiKeyRow[]>;
   abstract findForOrganization(input: { organizationId: string }): Promise<ApiKeyRow[]>;
+  /** Every key of the organization, system and revoked ones included: live first, then newest. */
+  abstract findEveryKeyInOrganization(input: {
+    organizationId: string;
+    limit: number;
+  }): Promise<ApiKeyRow[]>;
   abstract update(input: ApiKeyUpdateRecord): Promise<ApiKeyRow>;
   /**
    * Marks a key revoked, keeping the FIRST cause ever recorded: the fence
@@ -63,6 +90,26 @@ export abstract class ApiKeyRepository {
     id: string;
     organizationId: string;
     cause: ApiKeyRevocationCause;
+  }): Promise<ApiKeyRow>;
+  /**
+   * Suspension (ADR-209): revokes every live key the person owns, in any organization, and every
+   * live key of the organizations named, fenced on `revokedAt` like `revoke`. Answers only the
+   * keys this call revoked, so a rerun answers none.
+   */
+  abstract revokeForSuspension(input: {
+    userId: string;
+    organizationIds: readonly string[];
+    cause: ApiKeyRevocationCause;
+  }): Promise<SuspensionRevokedKey[]>;
+  /**
+   * Swaps a live key's secret for a new lookup id and hash, fenced on `revokedAt` like
+   * `revoke`. Throws `ApiKeyAlreadyRevokedError` when no live key of that id is in the org.
+   */
+  abstract rotateSecret(input: {
+    id: string;
+    organizationId: string;
+    lookupId: string;
+    hashedSecret: string;
   }): Promise<ApiKeyRow>;
   abstract updateLastUsedAt(input: { id: string }): Promise<void>;
   abstract upgradeHash(input: { id: string; hashedSecret: string }): Promise<void>;
@@ -103,13 +150,11 @@ export abstract class ApiKeyRepository {
     organizationId: string;
   }): Promise<{ id: string }[]>;
   /**
-   * Whether one key is still usable, by id, without its bindings. The auth
-   * path asks this about a key's parent on every request presenting a
-   * session-minted key, so it reads only the two columns that decide it.
+   * Whether one key is still usable, by id, without its bindings, and whether it is a docs
+   * session key and since when. The auth path asks this about a key's parent on every request
+   * presenting a session-minted key, so it reads only the columns that decide it.
    */
-  abstract findLivenessById(input: {
-    id: string;
-  }): Promise<{ revokedAt: Instant | null; expiresAt: Instant | null } | null>;
+  abstract findLivenessById(input: { id: string }): Promise<KeyLiveness | null>;
   /**
    * One member's live keys of one system-managed name that the named browser sessions minted,
    * across every organization they belong to: sign-out knows the person, not the organization.
@@ -119,6 +164,12 @@ export abstract class ApiKeyRepository {
     name: string;
     browserSessionIds: readonly string[];
   }): Promise<{ id: string; organizationId: string }[]>;
+  /** An organization's unrevoked system-managed keys of one name made by `createdAtOrBefore`. */
+  abstract findLiveSystemManagedByName(input: {
+    organizationId: string;
+    name: string;
+    createdAtOrBefore: Instant;
+  }): Promise<{ id: string }[]>;
   /** One organization's unrevoked CLI login keys past their session at `now`. */
   abstract findElapsedLoginKeys(input: {
     organizationId: string;

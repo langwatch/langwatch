@@ -8,4 +8,25 @@ export abstract class CodingAgentTraceSessionRepository {
     tenantId: string;
     traceId: string;
   }): Promise<CodingAgentTraceSessionRecord | null>;
+
+  /** The session's traces inside the window, newest first, one per trace, at most `limit`. */
+  abstract findRecentBySessionId(input: {
+    tenantId: string;
+    sessionId: string;
+    fromMs: number;
+    toMs: number;
+    limit: number;
+  }): Promise<CodingAgentTraceSessionRecord[]>;
+
+  /**
+   * Deletes these traces' per-trace rows on the tenant: their session mapping and the session
+   * events they produced (ADR-217). The session rows, which span many traces, stay.
+   */
+  abstract eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
+
+  /** The sessions holding any of these traces, from their mapping and their session events. */
+  abstract sessionIdsOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]>;
 }

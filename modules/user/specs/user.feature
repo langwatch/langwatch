@@ -28,6 +28,23 @@ Feature: Canonical user lifecycle
     Then one is deactivated and the other is refused
     And one active operator remains
 
+  # ops's platform-operator seed asks this before granting an unverified account (Rogerio, 2026-10-19).
+  @unit @integration
+  Scenario: The install's first-created account is answered by id
+    Given accounts created one after another, some since deactivated
+    When asked whether an account is the install's first-created one
+    Then only the earliest-created account answers yes, deactivated or not
+    And with no account at all none does
+
+  # Erasure deletes the row, so user keeps the erased account's creation time alone (Rogerio, 2026-10-19).
+  @unit @integration
+  Scenario: An erased first account leaves no account first-created
+    Given accounts created one after another
+    When the first of them is erased
+    Then the erasure keeps that account's creation time and nothing else about it
+    And no remaining account answers yes to being the install's first-created one
+    And erasing a later account leaves the first one first-created
+
   # Addresses are stored lower-cased (Alex, 2026-10-13): every lookup is a plain match on the
   # unique index first; only a miss asks again case aside, for rows not lower-cased yet.
   @unit
@@ -84,6 +101,37 @@ Feature: Canonical user lifecycle
     And an operator is deactivated while another active operator remains
 
   @unit
+  Scenario: A suspended account is reactivated only once its suspension hold is released
+    Given an account deactivated with a suspension hold (ADR-209)
+    When anyone reactivates it while the hold is set
+    Then it is refused with "user_suspended" and the account stays deactivated
+    When the hold is released
+    Then the account can be reactivated
+
+  @unit @integration
+  Scenario: A hold belongs to the suspension that set it
+    Given suspension "A" held an account and suspension "B" set the hold after it
+    When suspension "A" releases its hold
+    Then the account stays held by "B" and cannot be reactivated
+    When suspension "B" releases its hold
+    Then the account can be reactivated
+
+  @integration
+  Scenario: A hold changes hands only from the suspension holding it
+    Given suspension "C" holds an account
+    When suspension "A" hands its hold to suspension "B"
+    Then the account stays held by "C"
+    When suspension "C" hands its hold to suspension "B"
+    Then the account is held by "B"
+
+  @unit
+  Scenario: A hold set while a reactivation is under way still keeps the account deactivated
+    Given a reactivation found no suspension hold on the account
+    And a suspension holds the account before the reactivation writes
+    When the reactivation writes
+    Then it is refused with "user_suspended" and nothing is recorded
+
+  @unit
   Scenario: An impersonated session cannot reactivate any account
     Given a platform operator impersonating a customer
     When they reactivate a deactivated account
@@ -133,6 +181,19 @@ Feature: Canonical user lifecycle
     When an account is minted by the directory (SSO, OAuth, SCIM), a credential, a passkey or a registration
     Then exactly one "lw.user.created" intent is committed to user's fact outbox with the account row, carrying no address or name
     And it is keyed by the user alone, so a redelivery or the seed step records nothing new
+
+  # Better Auth writes social and single sign-on accounts itself; auth's after-create hook asks.
+  @unit
+  Scenario: An account Better Auth wrote records user's created fact once
+    Given an account Better Auth wrote without passing a mint
+    When auth asks user to record its created fact, once or again on a retried sign-in
+    Then exactly one "lw.user.created" intent is committed to user's fact outbox, stamped with the row's stored creation time
+    And an id with no account is refused, so auth can log it
+
+  @unit
+  Scenario: An account Better Auth wrote is a sign-up to the first-user seed
+    When user records the created fact of an account Better Auth wrote
+    Then the fact is not marked backfilled, so a self-hosted install's first such user becomes platform operator
 
   @unit
   Scenario: A mint answers while the event bus is down
@@ -187,6 +248,14 @@ Feature: Canonical user lifecycle
     When the step runs
     Then the account is recorded reactivated at the run's start
     And an active account whose log ends in a reactivation, or holds no deactivation, records nothing
+
+  @unit
+  Scenario: The created-facts step reads user's log from a process that only sends commands
+    Given a process whose event store refuses every read, as the one running upgrade steps does
+    And an account whose log holds a deactivation and then a reactivation
+    When a page of accounts' standing facts is read
+    Then they are answered through the event read seat in one read, oldest first, in each account's own tenant
+    And the same read through the lifecycle pipeline's own event store is refused by name
 
   @unit
   Scenario: Running the seed step twice records once
@@ -253,6 +322,73 @@ Feature: Canonical user lifecycle
     Given an account that is confirmed, or one awaiting confirmation that has been signed into
     When an address proof asks to adopt it
     Then the answer names why, and nothing about the account changes
+
+  # A completed password reset proves the mailbox too (ADR-220 decision 6). It set the password
+  # just now, so that stays; being signed into does not refuse it, as a stranger may have been.
+  # The caller confirms the address last, once identity retired the same ways in (ADR-220 v13).
+  @integration
+  Scenario: A completed password reset adopts an unconfirmed account, keeping only the password it set
+    Given an account awaiting confirmation that has been signed into
+    And it holds a password, another linked sign-in method and a passkey
+    When a completed password reset adopts it
+    Then in one transaction the linked method and the passkey are gone, and the address stays unconfirmed
+    And the password and its organization membership are kept
+    And confirming the address afterwards confirms it
+
+  @integration
+  Scenario: A completed password reset leaves a confirmed account's sign-in methods alone
+    Given a confirmed account, or one that holds another address now
+    When a completed password reset asks to adopt it
+    Then the answer names why, and nothing about the account changes
+
+  # A single sign-on on a domain its organization verified proves the address too (ADR-220
+  # decision 6). Only the link that vouched stays, matched by provider and account id: a social
+  # link or another subject set before the proof may come from a provider that never checked it.
+  @integration
+  Scenario: A single sign-on adopts an unconfirmed account, keeping only the link that vouched
+    Given an account awaiting confirmation that has been signed into
+    And it holds a password, a social link, two subjects on one connection and a passkey
+    When a single sign-on through one of those subjects adopts it
+    Then in one transaction every other way in is gone, and the address stays unconfirmed
+    And the vouching link, unchanged, and its organization membership are kept
+
+  # Two-step enrolment is open to an unconfirmed account; one left behind would lock the owner of
+  # the address out of the account their proof just adopted.
+  @integration
+  Scenario: Adopting an account by a proof removes the two-step verification enrolled before it
+    Given an account awaiting confirmation with an authenticator app enrolled for two-step verification
+    When a completed password reset or a single sign-on adopts it
+    Then in the same transaction the authenticator app is gone and two-step verification is off
+
+  @integration
+  Scenario: A single sign-on leaves a confirmed account's sign-in methods alone
+    Given a confirmed account, or one that holds another address now
+    When a single sign-on asks to adopt it
+    Then the answer names why, and nothing about the account changes
+
+  # The arrival ends the account's sessions BEFORE it adopts, so a failed ending commits nothing
+  # (ADR-220 decision 6); this count tells it whether there is anything to end them for.
+  @integration
+  Scenario: Before a single sign-on adopts an account it learns what the adoption would remove
+    Given an account awaiting confirmation holding a password, other links, a passkey and an authenticator app
+    When a single sign-on asks what adopting it would remove
+    Then the answer counts each of them and nothing about the account changes
+    And a confirmed account, or one that holds another address now, counts nothing
+
+  # The second session ending runs only when the adoption reports a removal (ADR-220 decision 6),
+  # so it reports everything it removed, as many as asking first counted.
+  @integration
+  Scenario: An adoption by a proof reports every way in and two-step enrolment it removed
+    Given an account awaiting confirmation whose only removable method is an authenticator app
+    When a single sign-on asks what adopting it would remove, then adopts it
+    Then the adoption reports as many removals as the question counted, and not zero
+
+  # Auth refuses a session while a sign-up waits for its mailed link; any proof ends that wait.
+  @integration
+  Scenario: Confirming an address by any proof ends the sign-up's wait for its mailed link
+    Given an account whose sign-up still waits for its mailed confirmation link
+    When an address proof confirms it, or a completed password reset or a single sign-on adopts it and then confirms it
+    Then the sign-up no longer waits, on the memory backend as on Postgres
 
   Rule: Every backend the feature stores accounts in answers the same way
 
@@ -388,6 +524,20 @@ Feature: Canonical user lifecycle
       And the issue action is disabled with a "Setting up your workspace" hint
       And the personal workspace is read again
 
+    # /coding-agents renders before its organisation resolves; a placeholder id would be answered FORBIDDEN.
+    @integration
+    Scenario: The trace ingest section waits for the organisation before reading
+      Given /coding-agents has rendered and its organisation has not resolved yet
+      When the trace ingest section renders
+      Then it sends no ingestion template or key read
+      And no read names a placeholder organisation
+
+    @integration
+    Scenario: The trace ingest section reads for the organisation once it resolves
+      Given /coding-agents whose organisation has resolved
+      When the trace ingest section renders
+      Then it reads the ingestion templates and keys for that organisation
+
     @unit
     Scenario: Uploading an avatar while the personal project is still being created
       Given a first visit whose personal workspace is still being created
@@ -397,14 +547,14 @@ Feature: Canonical user lifecycle
   Rule: The personal workspace offers the Langy ask only to a reader who may start a Langy turn
 
     @integration
-    Scenario: A reader who may start a Langy turn is offered Explore via Langy on /me
+    Scenario: A reader who may start a Langy turn is offered Explore via Langy on /coding-agents
       Given a reader holding "langy:create" where Langy is rolled out
       When the personal workspace host is asked whether the assistant can be asked
       Then it answers yes
       And asking it hands the prompt to Langy's ask
 
     @integration
-    Scenario: A reader who may not start a Langy turn is not offered Explore via Langy on /me
+    Scenario: A reader who may not start a Langy turn is not offered Explore via Langy on /coding-agents
       Given a reader without "langy:create", or where Langy is not rolled out
       When the personal workspace host is asked whether the assistant can be asked
       Then it answers no
@@ -431,3 +581,31 @@ Feature: Canonical user lifecycle
     And her account address routes to that connection
     When "ivy" opens her Password settings
     Then they do not offer to set a password
+
+  # /api/v1/me/project is an identity-only read: it asks no permission, so a key that holds only
+  # "traces:create" can still name the project it writes to (a client builds its traces link).
+  Rule: Any API key bound to a project reads that project's identity at /api/v1/me/project
+
+    @integration
+    Scenario: An ingestion key reads the identity of the project it is bound to
+      Given an ingestion key holding only "traces:create" on a project
+      When it asks GET /api/v1/me/project with "Authorization: Bearer <key>"
+      Then it answers 200 with that project's id, name, slug and whether it is personal
+
+    @integration
+    Scenario: A legacy project key reads the identity of its project
+      Given a project's legacy key
+      When it asks GET /api/v1/me/project
+      Then it answers 200 with that project's identity
+
+    @integration
+    Scenario: A key cannot read the identity of a project it is not bound to
+      Given ingestion keys on two projects
+      When the second project's key asks GET /api/v1/me/project naming the first project with X-Project-Id
+      Then it is refused with 401 and no project identity
+
+    @integration
+    Scenario: A revoked key is refused the project's identity
+      Given an ingestion key that was revoked
+      When it asks GET /api/v1/me/project
+      Then it is refused with 401 and no project identity

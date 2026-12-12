@@ -1,5 +1,5 @@
 import { LEGACY_PROJECT_KEY_SCOPE_FLAGS } from "@langwatch/api-key-contract";
-import type { Entitlements } from "@langwatch/api/access";
+import type { Entitlements, ReviewSubject } from "@langwatch/api/access";
 import type { ApiDoor, RestCaller, RestIdentity } from "@langwatch/api/hosting";
 import {
   ForbiddenError,
@@ -10,8 +10,13 @@ import {
   routeTemplateOf,
 } from "@langwatch/api/rest";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
-import type { AuthApi } from "@langwatch/auth-contract";
-import { PermissionDeniedError, type Actor, type Authorization } from "@langwatch/authorization";
+import { AccountUnderReviewError, type AuthApi } from "@langwatch/auth-contract";
+import {
+  PermissionDeniedError,
+  type Actor,
+  type Authorization,
+  type AuthzDeclaredScopeId,
+} from "@langwatch/authorization";
 import {
   AuthzScopeNotFoundError,
   type AuthzApi,
@@ -22,14 +27,14 @@ import {
   isEnterpriseTier,
   type EntitlementApi,
 } from "@langwatch/entitlement-contract";
-import {
-  IdentityMfaEnrollmentRequiredError,
-  type IdentityApi,
-  type OrganizationMfaStanding,
-} from "@langwatch/identity-contract";
+import type { IdentityApi } from "@langwatch/identity-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
 import { ApiDoorAuditService } from "./api-door-audit.service.ts";
+import { ApiDoorEmailConfirmationService } from "./api-door-email-confirmation.service.ts";
+import { ApiDoorSecondFactorService } from "./api-door-second-factor.service.ts";
 import {
   ApiRestCredentialsService,
   type ApiRestCredentialPeers,
@@ -59,10 +64,20 @@ export type ApiDoorPeers = Readonly<{
   > &
     ApiRestCredentialPeers["authz"] &
     Pick<AuthzApi, "getScope" | "can" | "authorize" | "authorizeInternal">;
+  /** Also the email check's confirmed member (ADR-220) and the review hold's answers (ADR-223). */
   organizations: Pick<
     OrganizationApi,
-    "getSettings" | "getOrganizationIdByTeamId" | "findPersonalTeamOwners"
+    | "getSettings"
+    | "getOrganizationIdByTeamId"
+    | "findPersonalTeamOwners"
+    | "holdsConfirmedMember"
+    | "isUnderReview"
+    | "isOrganizationUnderReview"
   >;
+  /** Whose address is confirmed, for the door's email check (ADR-220). */
+  users: Pick<UserApi, "findById">;
+  /** Whether this installation sends email at all; with none, nobody is refused (ADR-220). */
+  mail: Pick<NotificationService, "getMailDelivery">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auditLog: Pick<AuditLogApi, "record">;
   featureFlags: ApiRestCredentialPeers["featureFlags"];
@@ -79,11 +94,12 @@ export class ApiDoorService {
   readonly #credentials: ApiRestCredentialsService;
   readonly #sessions: BrowserSessionVerificationService;
   readonly #audit: ApiDoorAuditService;
+  readonly #emailConfirmation: ApiDoorEmailConfirmationService;
+  readonly #secondFactor: ApiDoorSecondFactorService;
   readonly #callerCredentials = new WeakMap<RestCaller, ApiOrganizationCredential["resolved"]>();
   readonly #projectCredentials = new WeakMap<RestCaller, ApiProjectCredential>();
   /** The route each project caller came in on, as `METHOD /path/:param`. */
   readonly #projectRoutes = new WeakMap<RestCaller, string>();
-  readonly #standings = new Map<string, Promise<OrganizationMfaStanding>>();
 
   private constructor(peers: ApiDoorPeers) {
     this.#peers = peers;
@@ -97,6 +113,18 @@ export class ApiDoorService {
     });
     this.#sessions = BrowserSessionVerificationService.create({ sessions: peers.sessions });
     this.#audit = ApiDoorAuditService.create({ authz: peers.authz, auditLog: peers.auditLog });
+    this.#emailConfirmation = ApiDoorEmailConfirmationService.create({
+      users: peers.users,
+      organizations: peers.organizations,
+      mail: peers.mail,
+      audit: this.#audit,
+    });
+    this.#secondFactor = ApiDoorSecondFactorService.create({
+      twoStep: peers.twoStep,
+      identity: peers.identity,
+      authz: peers.authz,
+      organizations: peers.organizations,
+    });
   }
 
   door(): ApiDoor {
@@ -135,8 +163,30 @@ export class ApiDoorService {
       organizationOf: async (scope) => (await this.#audit.findOrganizationIds(scope))[0] ?? null,
       projectKindOf: (projectId) => this.#projectKindOf(projectId),
       authorization: (input) => this.#mintProof(input),
-      assertSecondFactor: (input) => this.#assertSecondFactor(input),
+      assertSecondFactor: (input) => this.#secondFactor.assertSecondFactor(input),
+      assertEmailConfirmed: (input) => this.#emailConfirmation.assertEmailConfirmed(input),
+      assertReviewSettled: (input) => this.#assertReviewSettled(input),
     };
+  }
+
+  /**
+   * The review hold: a gated declaration waits until organization accepts the account. A credential
+   * mint asks it fail-closed, so a review that cannot be read holds it; a declaration that runs
+   * code asks it with the runner gate (ADR-223 decision 3).
+   */
+  async #assertReviewSettled(subject: ReviewSubject): Promise<void> {
+    const { organizations } = this.#peers;
+    const failClosed = subject.failClosed === true;
+    const runsCode = subject.runsCode === true;
+    const held =
+      "userId" in subject
+        ? await organizations.isUnderReview({ userId: subject.userId, failClosed, runsCode })
+        : await organizations.isOrganizationUnderReview({
+            organizationId: subject.organizationId,
+            failClosed,
+            runsCode,
+          });
+    if (held) throw new AccountUnderReviewError();
   }
 
   /** A project's kind, read with its scope (ADR-177); an unknown project has none. */
@@ -172,83 +222,6 @@ export class ApiDoorService {
     if (!authorization) throw new Error("authz minted no proof for a project read");
 
     return authorization;
-  }
-
-  /**
-   * Main's mfa-gate: the flag before any read, the standing next, and only a refusal pays for
-   * the personal-workspace read, since nobody's own workspace is held by an employer's rule.
-   */
-  async #assertSecondFactor({
-    userId,
-    sessionId,
-    organizationId,
-    scope,
-  }: Parameters<NonNullable<ApiDoor["authz"]["assertSecondFactor"]>>[0]): Promise<void> {
-    if (!this.#peers.twoStep.offersTwoStepVerification()) return;
-
-    const standing = await this.#standing({ userId, sessionId, organizationId });
-    if (standing.satisfaction.satisfied) return;
-    if (await this.#isPersonal({ organizationId, scope })) return;
-
-    throw new IdentityMfaEnrollmentRequiredError(
-      `organization ${organizationId} requires a second factor and ${userId} cannot yet prove one`,
-    );
-  }
-
-  /**
-   * A batch over several scopes of one organization reads the standing once: concurrent askers
-   * share one read, and nothing is kept after it settles, so a later request reads afresh. Only
-   * the standing is shared; the scope-dependent exemption stays with each asker.
-   */
-  #standing({
-    userId,
-    sessionId,
-    organizationId,
-  }: {
-    userId: string;
-    sessionId: string | null;
-    organizationId: string;
-  }): Promise<OrganizationMfaStanding> {
-    const key = JSON.stringify([userId, sessionId, organizationId]);
-    const known = this.#standings.get(key);
-    if (known) return known;
-
-    const read = this.#peers.identity
-      .getOrganizationMfaStanding({ userId, organizationId, sessionId })
-      .finally(() => this.#standings.delete(key));
-    this.#standings.set(key, read);
-
-    return read;
-  }
-
-  /** A personal project always hangs from its owner's personal team, so the team answers. */
-  async #isPersonal({
-    organizationId,
-    scope,
-  }: {
-    organizationId: string;
-    scope: Readonly<{ tier: "organization" | "project" | "team"; id: string }>;
-  }): Promise<boolean> {
-    if (scope.tier === "organization") return false;
-
-    const teamId =
-      scope.tier === "team"
-        ? scope.id
-        : await this.#peers.authz.getScope({ projectId: scope.id }).then(
-            (resolved) => (resolved.type === "project" ? resolved.teamId : null),
-            (error: unknown) => {
-              if (AuthzScopeNotFoundError.is(error)) return null;
-              throw error;
-            },
-          );
-    if (teamId === null) return false;
-
-    const personal = await this.#peers.organizations.findPersonalTeamOwners({
-      organizationId,
-      teamIds: [teamId],
-    });
-
-    return personal.length > 0;
   }
 
   #projectDoor(): RestIdentity {
@@ -363,19 +336,24 @@ export class ApiDoorService {
     };
   }
 
+  /** ADR-201 §9: a project's plan is its organization's, read through the door's own resolver. */
+  async #planOrganizationOf(scope: AuthzDeclaredScopeId): Promise<string | undefined> {
+    if (scope.tier === "organization") return scope.id;
+    if (scope.tier === "team") {
+      return this.#peers.organizations.getOrganizationIdByTeamId({ teamId: scope.id });
+    }
+
+    return (await this.#audit.findOrganizationIds({ tier: "project", id: scope.id }))[0];
+  }
+
   /** Composed here because authz and organization cannot depend on entitlement without a cycle. */
   #planEntitlements(): Entitlements {
-    const { entitlements: plans, organizations } = this.#peers;
+    const { entitlements: plans } = this.#peers;
 
     return {
       holds: async ({ entitlement, scope }) => {
-        if (scope.tier === "project") {
-          throw new Error(`No plan gate reads a project's organization yet (${scope.id})`);
-        }
-        const organizationId =
-          scope.tier === "organization"
-            ? scope.id
-            : await organizations.getOrganizationIdByTeamId({ teamId: scope.id });
+        const organizationId = await this.#planOrganizationOf(scope);
+        if (organizationId === undefined) return false;
         const plan = await plans.getActivePlan({ organizationId });
 
         // ADR-072: billing events are sold under the webhook platform's own plan flag.

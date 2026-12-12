@@ -148,10 +148,24 @@ export const DECLARED_OWNERSHIP: DeclaredOwnership = {
   ],
   shared: [
     {
+      table: "trace_removals",
+      owner: "trace",
+      readers: ["analytics"],
+      reason:
+        "analytics' LangWatchQL views leave removed traces out in their own SQL; an *Api call cannot sit inside a view (ADR-217 §4)",
+    },
+    {
       table: "trace_analytics",
       owner: "trace",
       readers: ["analytics"],
       reason: "trace folds it from its facts for analytics' dashboards to read (EF-5, 2026-10-07)",
+    },
+    {
+      table: "span_analytics",
+      owner: "trace",
+      readers: ["analytics"],
+      reason:
+        "trace folds the light span columns for analytics' chart SQL, which reads them beside stored_spans in one statement; an *Api call cannot sit inside it",
     },
     {
       table: "trace_analytics_rollup",

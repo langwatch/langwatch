@@ -102,7 +102,7 @@ export interface LangWatchSpanOptions extends SpanOptions {
  */
 export interface LangWatchSpan extends Span {
   /**
-   * Records a `langwatch.evaluation.custom` event, matching the Python SDK's `add_evaluation`.
+   * Records a `gen_ai.evaluation.result` event, matching the Python SDK's `add_evaluation`.
    * @param params - Evaluation params; only `name` is required. {@link AddEvaluationParams}
    * @returns this
    */

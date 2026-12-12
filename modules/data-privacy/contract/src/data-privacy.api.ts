@@ -1,12 +1,21 @@
 import { moduleApi } from "@langwatch/module";
 import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import type { PiiCallInput, PiiDetection, PiiRedaction } from "./data-privacy.pii-calls.ts";
+import type {
+  PiiEvaluationAccess,
+  PiiEvaluationOnModel,
+  PiiEvaluationOnModelInput,
+} from "./data-privacy.pii-evaluation.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
   DataPrivacyConfig,
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
   DataPrivacyScope,
+  PiiRedactionOutcomeCount,
+  PiiRedactionOutcomeQuery,
+  PiiRedactionUsageCount,
   PrivacyPolicyRequestMemo,
   ResolvedDataPrivacy,
 } from "./data-privacy.ts";
@@ -30,12 +39,22 @@ export type DataPrivacyLogRecord = {
   attributes: Record<string, string>;
   resourceAttributes: Record<string, string>;
   attributeNames?: Record<string, string>;
+  /**
+   * The record this is, which the PII redaction model's priced request id is derived from: a
+   * repeat of the same text in another record is another call (ADR-201).
+   */
+  recordKey?: string;
 };
 
 export type DataPrivacyMetricAttributes = {
   attributes: Record<string, string>;
   resourceAttributes: Record<string, string>;
   attributeNames?: Record<string, string>;
+  /**
+   * The record this is, which the PII redaction model's priced request id is derived from: a
+   * repeat of the same text in another record is another call (ADR-201).
+   */
+  recordKey?: string;
 };
 
 /** What one span's content drop removed: the only record of it, as the span is stored stripped. */
@@ -99,6 +118,22 @@ export interface DataPrivacyApi {
     input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
   ): Promise<DataPrivacyPolicy>;
   removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void>;
+  /**
+   * Records an organization admin's acceptance of the PII Redaction Model's price, which a
+   * priced Cloud organization needs before Strict runs on the model (ADR-201 decision 15). The
+   * door authorizes the organization; a second acceptance keeps the first.
+   */
+  acceptPiiRedactionModel(
+    input: { organizationId: string } & DataPrivacyCallerInput,
+  ): Promise<void>;
+
+  /**
+   * A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin
+   * accepted the price, then priced per character once per `requestKey`.
+   */
+  detectPii(input: PiiCallInput): Promise<PiiDetection>;
+  /** As `detectPii`, answering the text with each entity replaced by its type marker. */
+  redactPii(input: PiiCallInput): Promise<PiiRedaction>;
 
   /**
    * True when this project's resolved policy drops any span content at
@@ -106,6 +141,13 @@ export interface DataPrivacyApi {
    * media, so bytes are never stored for content the policy will discard.
    */
   dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+  /** Every organization's tallied PII redaction model outcomes per UTC day over the range. */
+  countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
+  /**
+   * Every organization's tallied PII redaction model usage per UTC day, use and outcome over the
+   * range, with characters, calls and held repeats. Tallied from release 2026-12-09 on.
+   */
+  findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
 
   redactLog(
     input: DataPrivacyLogRecord,
@@ -125,6 +167,13 @@ export interface DataPrivacyApi {
     piiRedactionLevel: DataPrivacyPiiRedactionLevel;
     tenantId: string;
   }): Promise<void>;
+  /**
+   * Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan.
+   * `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
+   */
+  evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
+  /** Whether the project's organization can run the PII evaluator, for the picker (ADR-213). */
+  getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
   /** Strips the content the project's policy never stores; fail-open, never throws. */
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;
 }

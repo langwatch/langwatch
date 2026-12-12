@@ -39,6 +39,7 @@ export function langyTurnDeps(over: LangyTurnDepsOverrides = {}): LangyTurnServi
     promptProjectId: over.promptProjectId,
     models: createApiFixture(over.models, "models"),
     projects: createApiFixture(over.projects ?? projectsOfKind("application"), "projects"),
+    teamGate: optional(over.teamGate, "teamGate"),
     worker: nullable(over.worker, "worker"),
     tokenBuffer: over.tokenBuffer
       ? createApiFixture(over.tokenBuffer, "tokenBuffer")
@@ -61,7 +62,14 @@ export function langyTurnDeps(over: LangyTurnDepsOverrides = {}): LangyTurnServi
     handoffStore: over.handoffStore
       ? createApiFixture(over.handoffStore, "handoffStore")
       : rows.turnHandoff,
+    localWork: createApiFixture(
+      over.localWork ?? { cancelTurn: async () => undefined },
+      "localWork",
+    ),
     messages: nullable(over.messages, "messages"),
+    ...(over.endedTurnWait
+      ? { endedTurnWait: over.endedTurnWait as { waitMs: number; pollMs: number } }
+      : {}),
   };
 }
 
@@ -97,12 +105,17 @@ export function conversationDetail(over: Partial<ConversationDetail> = {}): Conv
     lastModel: null,
     eventCursor: null,
     origin: "interactive",
+    visibility: "private",
+    access: "open",
     ...over,
   };
 }
 
-/** A project lookup answering one project of the given kind. */
-export function projectsOfKind(kind: string): Pick<ProjectApi, "findById"> {
+/** A project lookup answering one project of the given kind, a person's own when `isPersonal`. */
+export function projectsOfKind(
+  kind: string,
+  { isPersonal = false }: { isPersonal?: boolean } = {},
+): Pick<ProjectApi, "findById"> {
   const project: Project = {
     id: "proj-1",
     name: "Project",
@@ -125,7 +138,7 @@ export function projectsOfKind(kind: string): Pick<ProjectApi, "findById"> {
     s3SecretAccessKey: null,
     s3Bucket: null,
     archivedAt: null,
-    isPersonal: false,
+    isPersonal,
     ownerUserId: null,
     personalFeatures: {},
     departmentId: null,

@@ -6,16 +6,28 @@
  */
 import { createDecipheriv, createECDH, createHmac, randomBytes, type ECDH } from "node:crypto";
 
-import { DispatchError, InMemoryProcessStore } from "@langwatch/eventing";
+import {
+  DispatchError,
+  InMemoryProcessStore,
+  SCHEDULED_SINGLETON_PROJECT_ID,
+} from "@langwatch/eventing";
 import {
   WebPushEndpointRefusedError,
   webPushSubscriptionInputSchema,
 } from "@langwatch/notification-contract";
-import { describe, expect, it } from "vitest";
+import { type Instant, Temporal } from "@langwatch/time";
+import { context, trace } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MemoryWebPushGatewayChannel } from "../../channels/memory/memory.web-push-gateway.channel.ts";
 import { OutboxWebPushQueue } from "../../eventing/web-push.pipeline.ts";
-import { WEB_PUSH_PROCESS_NAME } from "../../eventing/web-push.process.ts";
+import { WEB_PUSH_PROCESS_NAME, webPushUserOf } from "../../eventing/web-push.process.ts";
 import { MemoryWebPushVapidKeyRepository } from "../../repositories/memory/memory.notification.repositories.ts";
 import { MemoryWebPushSubscriptionRepository } from "../../repositories/memory/memory.web-push-subscription.repository.ts";
 import {
@@ -80,7 +92,7 @@ function decryptPush(body: Uint8Array, receiver: { ecdh: ECDH; auth: Buffer }): 
   return padded.subarray(0, padded.lastIndexOf(2)).toString("utf8");
 }
 
-function setup(settings: VapidSettings = SETTINGS) {
+function setup(settings: VapidSettings = SETTINGS, now?: () => Instant) {
   const subscriptions = MemoryWebPushSubscriptionRepository.create();
   const vapidKeys = MemoryWebPushVapidKeyRepository.create();
   const gateway = MemoryWebPushGatewayChannel.create();
@@ -92,17 +104,19 @@ function setup(settings: VapidSettings = SETTINGS) {
     gateway,
     settings,
     queue: () => queue,
+    ...(now ? { now } : {}),
   });
   return { service, subscriptions, vapidKeys, gateway, processStore };
 }
 
 const FCM = "https://fcm.googleapis.com/fcm/send/";
 
-function sendFor(subscriptionId: string, overrides: Partial<WebPushSend> = {}): WebPushSend {
+function sendFor(subscriptionId: string, overrides: Partial<WebPushSend> = {}) {
   return {
+    userId: "ada",
     subscriptionId,
     topic: webPushTopicHeader("langy:conversation-1"),
-    urgency: "high",
+    urgency: "high" as const,
     ttlSeconds: 86_400,
     message: {
       title: "Langy finished",
@@ -218,7 +232,10 @@ describe("given a person subscribed on two browsers", () => {
     await service.request(request);
     await service.request(request);
     for (const row of await queuedSends(processStore, "ada")) {
-      await service.send(webPushSendSchema.parse(row.payload));
+      await service.send({
+        ...webPushSendSchema.parse(row.payload),
+        userId: webPushUserOf(row.processKey),
+      });
     }
 
     expect(gateway.sent.map((sent) => sent.endpoint).toSorted()).toEqual([
@@ -304,6 +321,36 @@ describe("given a subscribed browser", () => {
     expect(row?.lastSuccessAt).toBeInstanceOf(Date);
   });
 
+  describe("when the push service answers a send", () => {
+    const exporter = new InMemorySpanExporter();
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    });
+    beforeAll(() => {
+      context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+      trace.setGlobalTracerProvider(provider);
+    });
+    afterAll(async () => {
+      await provider.shutdown();
+      trace.disable();
+      context.disable();
+    });
+
+    /** @scenario "Each send records the push service's answer on its span" */
+    it.each([201, 410])("records %i on the send's span", async (status) => {
+      const { service, gateway, subscriptionId } = await subscribed();
+      gateway.answerWith({ status });
+
+      await trace.getTracer("test").startActiveSpan("dispatch", async (span) => {
+        await service.send(sendFor(subscriptionId));
+        span.end();
+      });
+
+      const [span] = exporter.getFinishedSpans().slice(-1);
+      expect(span?.attributes["http.response.status_code"]).toBe(status);
+    });
+  });
+
   /** @scenario "A device the push service no longer knows is deleted" */
   it.each([404, 410])("deletes the browser and does not retry on %i", async (status) => {
     const { service, gateway, subscriptions, subscriptionId } = await subscribed();
@@ -346,6 +393,18 @@ describe("given a subscribed browser", () => {
     await expect(service.send(sendFor(subscriptionId))).rejects.toMatchObject({
       retryable: true,
     });
+  });
+
+  /** @scenario "A send never reaches the browser's next person" */
+  it("sends nothing to a browser another person took over", async () => {
+    const { service, gateway, receiver, subscriptionId } = await subscribed();
+    await service.subscribe({ userId: "grace", subscription: receiver.subscription });
+
+    await service.send(sendFor(subscriptionId));
+    expect(gateway.sent).toEqual([]);
+
+    await service.send({ ...sendFor(subscriptionId), userId: "grace" });
+    expect(gateway.sent).toHaveLength(1);
   });
 
   /** @scenario "A device deleted before its send is skipped" */
@@ -394,5 +453,74 @@ describe("the VAPID contact", () => {
       "https://app.acme.test",
     );
     expect(vapidSubject({ publicBaseUrl: "http://localhost:5560" })).toBe("https://langwatch.ai");
+  });
+});
+
+describe("given a push that belongs to no project", () => {
+  /** @scenario "A push of no project waits under the framework's own tenant" */
+  it("queues it under the framework's own tenant", async () => {
+    const { service, processStore } = setup();
+    await service.subscribe({ userId: "ada", subscription: browser(`${FCM}ada`).subscription });
+
+    await service.request({
+      userId: "ada",
+      projectId: null,
+      idempotencyKey: "staff-access-requested:1",
+      topic: "staff-access:1",
+      message: { title: "laptop agent asks for access", body: "Open it.", url: "/", tag: "t" },
+    });
+
+    const queued = await processStore.findMessagesByRef({
+      ref: {
+        processName: WEB_PUSH_PROCESS_NAME,
+        projectId: SCHEDULED_SINGLETON_PROJECT_ID,
+        processKey: "user:ada",
+      },
+    });
+    expect(queued).toHaveLength(1);
+    await expect(queuedSends(processStore, "ada")).resolves.toEqual([]);
+  });
+});
+
+describe("given a push that expires", () => {
+  const now = Temporal.Instant.from("2026-11-02T10:00:00Z");
+  const expiring = (msLeft: number) => now.epochMilliseconds + msLeft;
+
+  async function send(expiresAtMs: number) {
+    const { service, subscriptions, gateway } = setup(SETTINGS, () => now);
+    await service.subscribe({ userId: "ada", subscription: browser(`${FCM}ada`).subscription });
+    const [stored] = await subscriptions.findByUser("ada");
+    await service.send(sendFor(stored!.id, { expiresAtMs }));
+    return gateway.sent;
+  }
+
+  /** @scenario "A push is never kept past its expiry" */
+  it("asks the push service to keep it only until then", async () => {
+    const [request] = await send(expiring(90_000));
+
+    expect(request?.headers.TTL).toBe("80");
+  });
+
+  /** @scenario "A push that expired while it waited is not sent" */
+  it.each([0, -1])("sends nothing with %i ms left", async (msLeft) => {
+    await expect(send(expiring(msLeft))).resolves.toEqual([]);
+  });
+
+  /** @scenario "The lookups before a push count against its expiry" */
+  it.each([
+    { lookupMs: 60_000, ttls: ["20"] },
+    { lookupMs: 90_000, ttls: [] },
+  ])("counts $lookupMs ms spent on lookups", async ({ lookupMs, ttls }) => {
+    let at = now;
+    const { service, subscriptions, gateway } = setup(SETTINGS, () => at);
+    await service.subscribe({ userId: "ada", subscription: browser(`${FCM}ada`).subscription });
+    const [stored] = await subscriptions.findByUser("ada");
+
+    const sending = service.send(sendFor(stored!.id, { expiresAtMs: expiring(90_000) }));
+    // The send is waiting on its first lookup here; the clock moves on before any answers.
+    at = now.add({ milliseconds: lookupMs });
+    await sending;
+
+    expect(gateway.sent.map(({ headers }) => headers.TTL)).toEqual(ttls);
   });
 });

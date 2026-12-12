@@ -2,9 +2,11 @@ import {
   AUXILIARY_SESSION_FACT,
   type CodingAgentSessionContextUsage,
   classifyToolCall,
+  isUsableSessionTitle,
   type SessionWorkingContext,
 } from "@langwatch/coding-agent-contract";
 
+import { SESSION_SET_LIMIT } from "../rules/coding-agent-removed-traces.rules.ts";
 import type { SessionTitleSource } from "../rules/coding-agent-session-state-mapper.rules.ts";
 import { contextUsageKey } from "../rules/coding-agent-session-usage-key.rules.ts";
 
@@ -154,7 +156,7 @@ export interface CodingAgentSessionData {
 
 /** Ordered steps retained in a bounded session summary. */
 const MAX_STEPS = 100;
-export const MAX_SET = 50;
+export const MAX_SET = SESSION_SET_LIMIT;
 /**
  * How many working contexts one session's usage record holds; wider than `MAX_SET` because a branch
  * per pull request reaches fifty in weeks. A record of exactly this size reads as saturated.
@@ -166,6 +168,9 @@ const TITLE_RANK: Record<SessionTitleSource, number> = {
   generated: 2,
   name: 3,
 };
+/** Claude's made-up name for an unnamed session: its folder, a dash, two hex characters. */
+const PLACEHOLDER_NAME = /^(.+)-[0-9a-f]{2}$/;
+const CLAUDE_CODE_AGENT = "claude_code";
 const TRUNCATING_STOP_REASONS = new Set(["max_tokens", "refusal"]);
 const CACHE_REBUILD_RATIO_THRESHOLD = 0.5;
 const CACHE_REBUILD_MIN_TOKENS = 1_000;
@@ -379,11 +384,38 @@ export class CodingAgentSessionStateProjection {
   }): CodingAgentSessionData {
     const title = value?.trim() || null;
     if (title === null) return state;
-    if (source === "prompt" && state.title !== null) return state;
+    if (source === "name" && this.isPlaceholderName({ state, name: title })) return state;
+    const holdsPlaceholder =
+      state.titleSource === "name" && this.isPlaceholderName({ state, name: state.title });
+    if (holdsPlaceholder) return { ...state, title, titleSource: source };
+    if (source === "prompt" && isUsableSessionTitle(state.title)) return state;
     const untitledRank = state.title !== null ? TITLE_RANK.generated : 0;
     const current = state.titleSource !== null ? TITLE_RANK[state.titleSource] : untitledRank;
     if (TITLE_RANK[source] < current) return state;
     return { ...state, title, titleSource: source };
+  }
+
+  /**
+   * Whether a claude session's name is the placeholder claude makes up for it: the folder it
+   * runs in and two hex characters (`langwatch-1c`). Older hooks posted it as the session's
+   * name. Other agents' names are never read this way.
+   */
+  isPlaceholderName({
+    state,
+    name,
+  }: {
+    state: Pick<CodingAgentSessionData, "agent" | "repositoryName" | "gitWorktree">;
+    name: string | null;
+  }): boolean {
+    if (name === null || state.agent !== CLAUDE_CODE_AGENT) return false;
+    const match = PLACEHOLDER_NAME.exec(name.trim());
+    if (match === null) return false;
+    const folder = match[1]?.toLowerCase();
+    const worktreeFolder = state.gitWorktree?.split(/[\\/]/).filter(Boolean).at(-1);
+    return [state.repositoryName, worktreeFolder].some(
+      (candidate) =>
+        candidate !== null && candidate !== undefined && candidate.toLowerCase() === folder,
+    );
   }
 
   private appendStep(
@@ -477,10 +509,13 @@ export class CodingAgentSessionStateProjection {
     state: next,
     attrs,
     fallbackDurationMs,
+    countsFreshInput = false,
   }: {
     state: CodingAgentSessionData;
     attrs: Record<string, unknown>;
     fallbackDurationMs: number;
+    /** The call's context is its whole prompt, fresh input included, not its cache alone. */
+    countsFreshInput?: boolean;
   }): CodingAgentSessionData {
     const agentId = this.coerceString(attrs.agent_id);
     if (agentId !== null) Object.assign(next, this.recordSubAgent(next, agentId));
@@ -492,7 +527,10 @@ export class CodingAgentSessionStateProjection {
 
     const cacheReadTokens = this.number(attrs.cache_read_tokens);
     const cacheCreationTokens = this.number(attrs.cache_creation_tokens);
-    const contextTokens = cacheReadTokens + cacheCreationTokens;
+    const contextTokens =
+      cacheReadTokens +
+      cacheCreationTokens +
+      (countsFreshInput ? this.number(attrs.input_tokens) : 0);
     // The first call is never a "rebuild" — there is nothing to reuse yet,
     // so a cold cache isn't the session's fault. `previousCallContextTokens`
     // starts at 0, which doubles as that gate.

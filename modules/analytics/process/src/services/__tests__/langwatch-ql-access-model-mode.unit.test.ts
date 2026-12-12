@@ -1,10 +1,8 @@
 /** Rendered by default, SQL on request; each mode provisions only what it owns (ADR-159). */
 import { describe, expect, it } from "vitest";
 
-import {
-  LangWatchQLSelfProvisioningService,
-  type LwqlAccessModelMode,
-} from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
+import type { LwqlAccessModelMode } from "../../features/provisioning/services/langwatch-ql-collection-binding.service.ts";
+import { LangWatchQLSelfProvisioningService } from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import type { LangWatchQLNames } from "../langwatch-ql-access-model.service.ts";
 
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
@@ -83,11 +81,14 @@ describe("selfHostedClickHouseProvisioningStatements access-statement gating", (
 
     /** @scenario "In sql mode the converge runs the full DDL access path" */
     it("emits the restricted user, profile, grants, row policies and named collection", () => {
-      expect(sql.some((s) => s.includes("CREATE USER OR REPLACE langwatch_lwql"))).toBe(true);
+      expect(sql.some((s) => s.includes("CREATE USER IF NOT EXISTS langwatch_lwql"))).toBe(true);
+      expect(sql.some((s) => s.includes("ALTER USER langwatch_lwql"))).toBe(true);
       expect(sql.some((s) => s.includes("CREATE SETTINGS PROFILE"))).toBe(true);
       expect(sql.some((s) => s.includes("ROW POLICY"))).toBe(true);
       expect(sql.some((s) => s.startsWith("GRANT SELECT"))).toBe(true);
-      expect(sql.some((s) => s.includes("CREATE NAMED COLLECTION lwql_postgres"))).toBe(true);
+      expect(
+        sql.some((s) => s.includes("CREATE NAMED COLLECTION IF NOT EXISTS lwql_postgres")),
+      ).toBe(true);
     });
   });
 });

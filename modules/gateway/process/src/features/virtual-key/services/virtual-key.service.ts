@@ -4,6 +4,8 @@
  * caller may ask of a key rather than a second copy of the invariants.
  */
 
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ScopeInput, VirtualKeyWithScopes } from "@langwatch/gateway-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { type Instant, nowInstant } from "@langwatch/time";
@@ -14,12 +16,15 @@ import type { GatewayKeyBudgetRepository } from "../../../repositories/gateway-k
 import type { GatewayTransactionRepository } from "../../../repositories/gateway-transaction.repository.ts";
 import type {
   GatewayLicensedKey,
+  GatewayVirtualKeyOpsRow,
   GatewayVirtualKeyRepository,
 } from "../../../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayGovernanceSignals } from "../../../services/gateway-governance-events.service.ts";
 import type { GatewayScopeResolutionService } from "../../../services/gateway-scope-resolution.service.ts";
 import { VirtualKeyBudgetService } from "./virtual-key-budget.service.ts";
 import type { GatewayVirtualKeyCrypto } from "./virtual-key-crypto.service.ts";
+import { VirtualKeyLangwatchModelsService } from "./virtual-key-langwatch-models.service.ts";
+import { VirtualKeyLineageService } from "./virtual-key-lineage.service.ts";
 import { VirtualKeyProvisioningService } from "./virtual-key-provisioning.service.ts";
 import { VirtualKeyRotationService } from "./virtual-key-rotation.service.ts";
 import { VirtualKeyStatusService } from "./virtual-key-status.service.ts";
@@ -38,6 +43,7 @@ export class VirtualKeyService {
   private readonly provisioning: VirtualKeyProvisioningService;
   private readonly rotation: VirtualKeyRotationService;
   private readonly status: VirtualKeyStatusService;
+  private readonly langwatchModels: VirtualKeyLangwatchModelsService;
 
   private constructor({
     repository,
@@ -45,13 +51,16 @@ export class VirtualKeyService {
     provisioning,
     rotation,
     status,
+    langwatchModels,
   }: {
     repository: GatewayVirtualKeyRepository;
     crypto: GatewayVirtualKeyCrypto;
     provisioning: VirtualKeyProvisioningService;
     rotation: VirtualKeyRotationService;
     status: VirtualKeyStatusService;
+    langwatchModels: VirtualKeyLangwatchModelsService;
   }) {
+    this.langwatchModels = langwatchModels;
     this.repository = repository;
     this.crypto = crypto;
     this.provisioning = provisioning;
@@ -69,11 +78,18 @@ export class VirtualKeyService {
     auditLog: GatewayAuditRepository;
     crypto: GatewayVirtualKeyCrypto;
     governanceSignals?: GatewayGovernanceSignals;
+    /** The standing a create is refused on (ADR-210). */
+    standing: Pick<AuthzApi, "getStanding">;
+    /** The requesting key a new key's person is read from (ADR-210). */
+    apiKeys: Pick<ApiKeyApi, "findById">;
+    /** The outbound address policy a credential's endpoint is checked against at write. */
+    destinationPolicy?: Readonly<{ blockLocal: boolean; allowedHosts: readonly string[] }>;
   }): VirtualKeyService {
     const validation = VirtualKeyValidationService.create({
       repository: input.repository,
       scopeResolution: input.scopeResolution,
       projects: input.projects,
+      ...(input.destinationPolicy ? { destinationPolicy: input.destinationPolicy } : {}),
     });
     const budgets = VirtualKeyBudgetService.create({
       keyBudgets: input.keyBudgets,
@@ -93,7 +109,11 @@ export class VirtualKeyService {
     return new VirtualKeyService({
       repository: input.repository,
       crypto: input.crypto,
-      provisioning: VirtualKeyProvisioningService.create({ ...shared, crypto: input.crypto }),
+      provisioning: VirtualKeyProvisioningService.create({
+        ...shared,
+        crypto: input.crypto,
+        lineages: VirtualKeyLineageService.create(input),
+      }),
       rotation: VirtualKeyRotationService.create({
         transactions: input.transactions,
         repository: input.repository,
@@ -104,6 +124,13 @@ export class VirtualKeyService {
         governanceSignals: input.governanceSignals,
       }),
       status: VirtualKeyStatusService.create(shared),
+      langwatchModels: VirtualKeyLangwatchModelsService.create({
+        transactions: input.transactions,
+        repository: input.repository,
+        changeEvents: input.changeEvents,
+        auditLog: input.auditLog,
+        crypto: input.crypto,
+      }),
     });
   }
 
@@ -163,14 +190,41 @@ export class VirtualKeyService {
     return vk;
   }
 
+  /** The organization's keys among these ids, product-managed ones too: staff reads only. */
+  findByIdsInternal(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<VirtualKeyWithScopes[]> {
+    return this.repository.findByIdsInOrganization(input);
+  }
+
+  /** Every key a project reaches, product-managed ones too, oldest first: staff reads only. */
+  findRefsForProjectInternal(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]> {
+    return this.repository.findRefsForProject(input);
+  }
+
+  /** The keys among these ids in any organization, no key material: staff reads only. */
+  findOpsRowsByIdsInternal(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsRow[]> {
+    return this.repository.findOpsRowsByIds(input);
+  }
+
   /** Used by the `/resolve-key` hot path — do not expose on public tRPC. */
   async findByHashedSecretInternal(hashedSecret: string): Promise<VirtualKeyWithScopes | null> {
     return this.repository.findByHashedSecret(hashedSecret);
   }
 
   /** Used by internal Gateway transports after their format check succeeds. */
-  async findBySecretInternal(secret: string): Promise<VirtualKeyWithScopes | null> {
-    return this.findByHashedSecretInternal(this.crypto.hashSecret(secret));
+  async findBySecretInternal(
+    secret: string,
+  ): Promise<(VirtualKeyWithScopes & { presentedPreviousSecret: boolean }) | null> {
+    const hashedSecret = this.crypto.hashSecret(secret);
+    const found = await this.findByHashedSecretInternal(hashedSecret);
+    return found
+      ? { ...found, presentedPreviousSecret: found.hashedSecret !== hashedSecret }
+      : null;
   }
 
   /** Mints a key, its scopes and its optional cap in one transaction. */
@@ -191,6 +245,32 @@ export class VirtualKeyService {
   /** Terminal stop: the key dies and its own caps are archived. */
   async revoke(input: RevokeVirtualKeyInput): Promise<VirtualKeyWithScopes> {
     return this.status.revoke(input);
+  }
+
+  /** Suspension (ADR-209): every unrevoked key of the organization, counted. */
+  async revokeOrganization(input: {
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }> {
+    return this.status.revokeOrganization(input);
+  }
+
+  /** Suspension (ADR-209): the person's unrevoked keys in these organizations, counted. */
+  async revokeOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }> {
+    return this.status.revokeOfUser(input);
+  }
+
+  /** The project's managed model key a LangWatch API key resolves to, made once (ruling 8). */
+  async ensureLangwatchModelsKeyInternal(input: {
+    id: string;
+    organizationId: string;
+    projectId: string;
+  }): Promise<VirtualKeyWithScopes> {
+    return this.langwatchModels.ensure(input);
   }
 
   /** Ends a product-managed key for the feature that owns it. Safe to repeat. */

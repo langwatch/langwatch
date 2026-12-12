@@ -4,6 +4,7 @@
  * no actions the badges sit over the preview. Cards carry no data status.
  */
 
+import { AGENT_KIND_CHIP_LABELS, TRUNK_QUESTIONS } from "@langwatch/analytics-catalogue";
 import {
   Box,
   Button,
@@ -18,7 +19,6 @@ import type { ReactNode } from "react";
 
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import { opensElsewhere } from "../../../../ui/elements/analytics-link.tsx";
-import { AGENT_KIND_CHIP_LABELS, TRUNK_QUESTIONS } from "../../catalogue/index.ts";
 import type { LibraryTemplate } from "../../model/template-library.ts";
 import { TRUNK_ICONS, TRUNK_PALETTES } from "./catalogue-filters.tsx";
 import { TemplatePreview } from "./template-preview.tsx";
@@ -171,12 +171,15 @@ export function AddTemplateButton({
   name,
   isCreating,
   addedHref,
+  inProject = true,
   onCreate,
 }: {
   name: string;
   isCreating: boolean;
   /** The address of the board this project already made from the template, if any. */
   addedHref: string | undefined;
+  /** False at the organization level, where the board is the member's own, in no project. */
+  inProject?: boolean;
   onCreate: () => void;
 }) {
   const host = useAnalyticsHost();
@@ -204,13 +207,13 @@ export function AddTemplateButton({
       size="sm"
       variant="solid"
       colorPalette="accent"
-      aria-label={`Add ${name} to this project`}
+      aria-label={inProject ? `Add ${name} to this project` : `Add ${name}`}
       loading={isCreating}
       loadingText="Adding…"
       onClick={onCreate}
     >
       <Plus size={14} aria-hidden />
-      Add to this project
+      {inProject ? "Add to this project" : "Add"}
     </Button>
   );
 }

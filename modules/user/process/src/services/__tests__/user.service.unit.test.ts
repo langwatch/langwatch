@@ -2,7 +2,13 @@ import type { AuthApi } from "@langwatch/auth-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { fromDate, toDate, type Instant } from "@langwatch/time";
-import { USER_AVATAR_MAX_BYTES, type UserFullProfile } from "@langwatch/user-contract";
+import {
+  USER_AVATAR_MAX_BYTES,
+  UserSuspendedError,
+  type InboxHolder,
+  type UserFullProfile,
+  type UserProfile,
+} from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 
@@ -53,16 +59,23 @@ const NOW = fromDate(new Date(42));
 class StubRepository implements UserRepository {
   countUsage = vi.fn(async () => ({ emailDomains: {} }));
   countUsageAmong = vi.fn(async () => ({ emailDomains: {} }));
+  findSignedInSince = vi.fn(async () => []);
   hasAccountOnDomain = vi.fn(async () => false);
+  findCreatedSince = vi.fn(async (): Promise<UserProfile[]> => []);
+  findAccountsOnDomain = vi.fn(async () => []);
   hasAnyAccount = vi.fn(async () => true);
+  findFirstCreatedId = vi.fn(async (): Promise<string | null> => user.id);
   findBackfillPage = vi.fn(async () => []);
   findMixedCaseAddressPage = vi.fn(async () => []);
   replaceAddress = vi.fn(async () => "replaced" as const);
   findProfiles = vi.fn(async () => [user]);
   findById = vi.fn(async (): Promise<UserFullProfile | null> => user);
+  searchProfiles = vi.fn(async (): Promise<UserFullProfile[]> => []);
   findByEmail = vi.fn(async (): Promise<UserFullProfile[]> => [user]);
   findByEmailAnyCase = vi.fn(async (): Promise<UserFullProfile[]> => []);
+  findInboxHolders = vi.fn(async (): Promise<InboxHolder[]> => []);
   create = vi.fn(async () => user);
+  appendCreatedFact = vi.fn(async () => undefined);
   updateProfile = vi.fn(async () => user);
   findAccountInfo = vi.fn(async () => ({ createdAt: user.createdAt }));
   createCredentialUser = vi.fn(async () => ({
@@ -76,6 +89,18 @@ class StubRepository implements UserRepository {
   markPasswordResetRequired = vi.fn(async () => 0);
   setFirstPassword = vi.fn(async () => "set" as const);
   adoptUnconfirmed = vi.fn(async () => "adopted" as const);
+  markEmailConfirmed = vi.fn(async () => "confirmed" as const);
+  adoptByPasswordReset = vi.fn(async () => ({
+    outcome: "adopted" as const,
+    droppedWaysIn: 0,
+    removedAccountIds: [],
+  }));
+  adoptByFederatedSignIn = vi.fn(async () => ({
+    outcome: "adopted" as const,
+    droppedWaysIn: 0,
+    removedAccountIds: [],
+  }));
+  countFederatedAdoptionDrops = vi.fn(async () => 0);
   findPasskeyNudgeStatus = vi.fn(async () => ({
     hasPasskey: false,
     twoStepEnabled: false,
@@ -104,6 +129,10 @@ class StubRepository implements UserRepository {
   setLastHomePath = vi.fn(async () => undefined);
   readClock = vi.fn(async () => NOW);
   setDeactivatedAt = vi.fn(async () => user);
+  holdForSuspension = vi.fn(async () => undefined);
+  releaseSuspensionHold = vi.fn(async () => undefined);
+  isSuspensionHeld = vi.fn(async () => false);
+  reactivateUnlessHeld = vi.fn(async (): Promise<UserProfile> => user);
   deactivateWhileOthersActive = vi.fn(async (): Promise<UserDeactivationOutcome> => ({
     outcome: "deactivated",
     user,
@@ -257,10 +286,18 @@ describe("UserService", () => {
   it("clears the deactivation stamp when a user is reactivated", async () => {
     const { service, repository } = createService();
     await service.reactivate({ id: "user-1", actor: { type: "system", id: null } });
-    expect(repository.setDeactivatedAt).toHaveBeenCalledWith({
-      id: "user-1",
-      deactivatedAt: null,
-    });
+    expect(repository.reactivateUnlessHeld).toHaveBeenCalledWith({ id: "user-1" });
+  });
+
+  /** @scenario "A hold set while a reactivation is under way still keeps the account deactivated" */
+  it("refuses a reactivation whose write finds a hold, and records nothing", async () => {
+    const { service, repository } = createService();
+    repository.reactivateUnlessHeld.mockRejectedValueOnce(new UserSuspendedError("user-1"));
+
+    await expect(
+      service.reactivate({ id: "user-1", actor: { type: "system", id: null } }),
+    ).rejects.toMatchObject({ code: "user_suspended" });
+    expect(repository.setDeactivatedAt).not.toHaveBeenCalled();
   });
 
   /** @scenario "Changing an email stores the normalized address" */
@@ -399,6 +436,18 @@ describe("given a company domain a self-hosted install reported", () => {
     await expect(service.hasAccountOnDomain({ domain: "%" })).resolves.toBe(false);
     await expect(service.hasAccountOnDomain({ domain: "  " })).resolves.toBe(false);
     expect(repository.hasAccountOnDomain).not.toHaveBeenCalled();
+  });
+});
+
+describe("given the install's first-created account", () => {
+  /** @scenario "The install's first-created account is answered by id" */
+  it("answers yes for that account only, and no when there is none", async () => {
+    const { service, repository } = createService();
+
+    await expect(service.isFirstCreatedAccount({ userId: user.id })).resolves.toBe(true);
+    await expect(service.isFirstCreatedAccount({ userId: "user-later" })).resolves.toBe(false);
+    repository.findFirstCreatedId.mockResolvedValue(null);
+    await expect(service.isFirstCreatedAccount({ userId: user.id })).resolves.toBe(false);
   });
 });
 
@@ -624,6 +673,23 @@ describe("findByEmail()", () => {
       repository.findByEmail.mockResolvedValue([]);
 
       await expect(service.findByEmail({ email: "nobody@example.com" })).resolves.toBeNull();
+    });
+  });
+});
+
+describe("setLangyCodeAccessPreference()", () => {
+  describe("given a person who ticks the remember box on the code access card", () => {
+    /** @scenario "The person's record stores and clears the remembered choice" */
+    it("stores GitHub, then clears it, with the choice each call carried", async () => {
+      const { service, repository } = createService();
+
+      await service.setLangyCodeAccessPreference({ id: user.id, preference: "github" });
+      await service.setLangyCodeAccessPreference({ id: user.id, preference: null });
+
+      expect(repository.setLangyCodeAccessPreference.mock.calls).toEqual([
+        [user.id, "github"],
+        [user.id, null],
+      ]);
     });
   });
 });

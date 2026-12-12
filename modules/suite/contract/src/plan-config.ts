@@ -1,6 +1,6 @@
 // Run plan config and comparison keys.
 
-import type { RunParameterValues } from "@langwatch/scenario-contract";
+import { parameterValueText, type RunParameterValues } from "@langwatch/scenario-contract";
 
 import type { SuiteScope } from "./suite.scope.ts";
 import type { SuiteTarget } from "./suite.ts";
@@ -13,6 +13,9 @@ export type PlanConfig = {
   repeatCount: number;
   simulatorModel: string | null;
   judgeModel: string | null;
+  /** The judge's trace wait in ms; unset leaves it to the scenario or the project. */
+  traceQuietPeriodMs?: number | null;
+  traceWaitTimeoutMs?: number | null;
 };
 
 /**
@@ -70,6 +73,8 @@ export function configurationKey(params: {
     `x${config.repeatCount}`,
     config.simulatorModel ?? "",
     config.judgeModel ?? "",
+    config.traceQuietPeriodMs ?? "",
+    config.traceWaitTimeoutMs ?? "",
     parametersKey(params.parameters),
   ].join("|");
 }
@@ -77,7 +82,7 @@ export function configurationKey(params: {
 // Parameter overrides as `k=v` pairs.
 export function parametersKey(parameters: RunParameterValues | undefined): string {
   return Object.entries(parameters ?? {})
-    .map(([name, value]) => `${name}=${value}`)
+    .map(([name, value]) => `${name}=${parameterValueText(value)}`)
     .toSorted()
     .join(",");
 }

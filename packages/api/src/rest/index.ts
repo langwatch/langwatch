@@ -34,10 +34,13 @@ export {
 export {
   browserSessionContext,
   callerAddressContext,
+  callerCountryContext,
   defineRestRouter,
   permissionOf,
   projectRequestContext,
   type FeatureApiWitness,
+  type RestBodyLimit,
+  type RestBodyLimitResolver,
   type RestDeprecation,
   type RestDoorCredential,
   type RestLegacyKeyScopes,
@@ -47,6 +50,7 @@ export {
   type RestPermissionReach,
   type RestPermissionTarget,
   type RestRouteAnswers,
+  type RestSendsToUrl,
   type RestTransportDeclaration,
   type RestTransportRoute,
 } from "./declaration.ts";
@@ -63,6 +67,17 @@ export {
   type RestConfirmationReceipt,
   type RestConfirmationRequest,
 } from "./confirmation.ts";
+export {
+  bindStaffAccessGate,
+  openStaffAccessGate,
+  type RestStaffAccessGate,
+  type RestStaffAccessIdentity,
+  type RestStaffAccessOutcome,
+  type RestStaffAccessRefusal,
+  type RestStaffAccessReceipt,
+  type RestStaffAccessRequest,
+  type StaffAccessGateBinding,
+} from "./staff-access.ts";
 export { canonicalOtlpRequest, withOtlpPathAliases } from "./otlp-path-alias.ts";
 
 export {
@@ -109,8 +124,10 @@ export {
 } from "./idempotency.ts";
 export type {
   IdempotencyReceiptCreateInput,
+  IdempotencyReceiptFence,
   IdempotencyReceiptPersistence,
   IdempotencyReceiptRecord,
+  IdempotencyReceiptUpdate,
 } from "./repositories/prisma/prisma.idempotency-receipt.ts";
 
 export { recordRequestPrincipal } from "./request-principal.ts";
@@ -161,6 +178,7 @@ export {
   browserCallerOfRequest,
   browserSessionOfRequest,
   callerAddressOfRequest,
+  callerCountryOfRequest,
   credentialPrincipalOf,
   credentialPrincipalOfToken,
   keyCredentialOfRequest,
@@ -220,6 +238,7 @@ export {
   DECLARED_ANSWER,
   declined,
   ENDPOINT_INPUT,
+  legacyErrorOf,
   ENDPOINT_ROUTE,
   errorSchema,
   FALLBACK_API_ERROR_TYPE,

@@ -9,8 +9,11 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import type { EvaluationRunProjectionRepository } from "../../repositories/evaluation-run-projection.repository.ts";
+import type { TraceRunsErasure } from "../../repositories/evaluation.repository.ts";
 import { MemoryEvaluationAnalyticsFoldCacheRepository } from "../../repositories/memory/memory.evaluation.repositories.ts";
+import { EvaluationErasedTraceService } from "../../services/evaluation-erased-trace.service.ts";
 import { EvaluationAnalyticsFoldProjection } from "../evaluation-analytics-fold.projection.ts";
 import {
   EvaluationProcessingStoresAdapter,
@@ -49,6 +52,8 @@ const run: EvaluationRunData = {
 };
 
 function storesReading(defaultRetentionDays: () => number) {
+  const erasedTraces = new ErasedTraces();
+  const erasures: TraceRunsErasure[] = [];
   const runs: UpsertEvaluationRunCommand[] = [];
   const authorizeFoldRead = vi.fn(async ({ projectId }: { projectId: string }) =>
     ownProof({ projectId }),
@@ -77,9 +82,21 @@ function storesReading(defaultRetentionDays: () => number) {
     defaultRetentionDays,
     tenantRetention: { resolve: async () => null },
     authorizeFoldRead,
+    erasedTraces: EvaluationErasedTraceService.create({ traces: erasedTraces.api }),
+    eraseTraces: async (input) => {
+      erasures.push(input);
+    },
   }).buildStores();
 
-  return { stores, runs, analytics, authorizeFoldRead, findRunByEvaluationId };
+  return {
+    stores,
+    runs,
+    erasures,
+    analytics,
+    erasedTraces,
+    authorizeFoldRead,
+    findRunByEvaluationId,
+  };
 }
 
 describe("given evaluation's run fold store", () => {
@@ -99,6 +116,46 @@ describe("given evaluation's run fold store", () => {
       expect(lookup).not.toHaveProperty("tenantId");
       expect(lookup?.evaluationId).toBe("evaluation-1");
       expect(lookup && projectIdsReadBy(lookup.authorization)).toEqual([TENANT]);
+    });
+  });
+});
+
+describe("given evaluation's fold stores and a trace deleted forever", () => {
+  const ofTrace = (traceId: string) => ({ ...run, traceId, label: "personal data" });
+  const analyticsOf = (traceId: string) => ({
+    ...EvaluationAnalyticsFoldProjection.create({
+      store: { store: async () => {}, get: async () => ({ kind: "empty" }) },
+    }).init(),
+    traceId,
+    label: "personal data",
+  });
+
+  describe("when an evaluation recorded before the deletion is folded after it", () => {
+    it("erases its run and event again, writes no analytics row, and keeps another trace's", async () => {
+      const { stores, erasures, analytics, erasedTraces } = storesReading(() => 30);
+      erasedTraces.deleteForever({ projectId: TENANT, traceId: "trace-erased" });
+
+      for (const traceId of ["trace-erased", "trace-kept"]) {
+        await stores.evalRunStore.store(ofTrace(traceId), context);
+        await stores.evaluationAnalyticsStore.store(analyticsOf(traceId), context);
+      }
+
+      expect(erasures).toEqual([
+        { tenantId: TENANT, traceIds: ["trace-erased"], evaluationIds: ["evaluation-1"] },
+      ]);
+      expect(analytics.map(({ row }) => row.traceId)).toEqual(["trace-kept"]);
+    });
+
+    it("hands the cache a state without the verdict and its label", async () => {
+      const { stores, erasedTraces } = storesReading(() => 30);
+      erasedTraces.deleteForever({ projectId: TENANT, traceId: "trace-erased" });
+
+      const cached = await stores.evaluationAnalyticsStore.store(
+        { ...analyticsOf("trace-erased"), score: 1, passed: true },
+        context,
+      );
+
+      expect(cached).toMatchObject({ label: null, score: null, passed: null });
     });
   });
 });

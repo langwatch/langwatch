@@ -1,4 +1,10 @@
-import type { SignInMethodPolicy } from "@langwatch/identity-contract";
+import type {
+  AdoptionRetirement,
+  RetireWaysInAfterAdoptionInput,
+  VerifyProvedAddressInput,
+  SignInMethodPolicy,
+} from "@langwatch/identity-contract";
+import type { OrganizationUserRole } from "@langwatch/organization-contract";
 
 /**
  * The ONE Better Auth instance and its collaborators. Instance is a port (not
@@ -42,6 +48,14 @@ export abstract class BetterAuthIdentityCeremonies {
   abstract createAccountIdentifier(account: BetterAuthAccountRow): Promise<BetterAuthAccountPin>;
 
   abstract beforeAccountDelete(account: BetterAuthAccountRow): Promise<void>;
+
+  /** After a proof's adoption (ADR-220, 6): identity retires the ways in it removed but `keep`. */
+  abstract retireWaysInAfterAdoption(
+    input: RetireWaysInAfterAdoptionInput,
+  ): Promise<AdoptionRetirement>;
+
+  /** The adoption's last identity step, once nothing removed is left live: verify the address. */
+  abstract verifyProvedAddressAfterAdoption(input: VerifyProvedAddressInput): Promise<void>;
 }
 
 /** The `Account` fields a ceremony reads. Structural on purpose. */
@@ -68,20 +82,12 @@ export abstract class BetterAuthAnnouncements {
   /** An error that was caught and swallowed, reported where operators look. */
   abstract reportError(error: unknown): void;
 
-  /** The signup notification the team watches. */
-  abstract announceSignup(input: {
-    userId: string;
-    userName: string;
-    userEmail: string;
-    organizationId: string;
-    organizationName: string;
-  }): void;
-
   /** Nurturing, when a new user joins an organization through its domain. Ids only. */
   abstract ssoAutoAddNurturing(input: {
     userId: string;
     organizationId: string;
     organizationName: string;
+    role: OrganizationUserRole;
   }): void;
 
   /** Nurturing, once per session a member of some organization mints. Ids only. */

@@ -1,17 +1,16 @@
 /**
  * Engine's streaming studio route on project's own Lambda; uses object storage for large payloads.
  */
-import { createLogger } from "@langwatch/observability";
-import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
-import { nowInstant } from "@langwatch/time";
-import { WorkflowExecutionFailedError } from "@langwatch/workflow-contract";
-
 import {
   LWA_DEFAULT_STATUS,
   LWA_PRELUDE_SEPARATOR_LENGTH,
   findLwaPreludeSeparator,
   readLwaPreludeStatus,
-} from "../rules/lambda-web-adapter-stream.rules.ts";
+} from "@langwatch/aws-client";
+import { createLogger } from "@langwatch/observability";
+import { nowInstant } from "@langwatch/time";
+import { WorkflowExecutionFailedError } from "@langwatch/workflow-contract";
+
 import { STUDIO_STAGING_PREFIX } from "../rules/nlp-lambda-config.rules.ts";
 import { s3CacheKeyHeaders } from "../rules/s3-cache-key.rules.ts";
 import { sealStagedPayload } from "../rules/staged-payload-seal.rules.ts";
@@ -43,12 +42,11 @@ type LambdaWorkflowStudioStreamOptions = Readonly<{
   staging?: NlpPayloadStaging | undefined;
   stagingThresholdBytes: number;
   stagingTtlSeconds: number;
-  /** The engine hop's shared credential, as the process resolved it. */
-  internalSecret?: string | undefined;
   /** Main's `S3_KEY_SALT`; unset sends no per-project cache key. */
   cacheKeySalt?: string | undefined;
 }>;
 
+/** Carries no shared engine secret: user code in the project's function can read its invokes. */
 export class LambdaWorkflowStudioStreamChannel implements WorkflowStudioStream {
   static create(options: LambdaWorkflowStudioStreamOptions): LambdaWorkflowStudioStreamChannel {
     return new LambdaWorkflowStudioStreamChannel(options);
@@ -61,7 +59,9 @@ export class LambdaWorkflowStudioStreamChannel implements WorkflowStudioStream {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       "X-LangWatch-Origin": input.origin,
-      ...nlpInternalSecretHeaders({ secret: this.options.internalSecret }),
+      // The Lambda Web Adapter turns these into the request's headers, so the bindings reach
+      // nlpgo in the same header as on the HTTP route, and stay there when the body is staged.
+      ...input.privateEndpointsHeaders,
       ...s3CacheKeyHeaders({
         projectId: input.projectId,
         salt: this.options.cacheKeySalt,

@@ -10,6 +10,11 @@ import type { Instant } from "@langwatch/time";
 
 import type { OrganizationAdmission } from "./admission-seat.ts";
 import type {
+  BanEmailDomainsActor,
+  BannedEmailDomain,
+  BannedEmailDomainOnListed,
+} from "./banned-email-domains.ts";
+import type {
   GroupDetail,
   GroupListItem,
   GroupMembershipView,
@@ -31,6 +36,19 @@ import type {
   RenameOrganizationGroupInput,
   RemoveOrganizationGroupGrantInput,
 } from "./features/group/group.ts";
+import type {
+  HeldMemberships,
+  MyAccessRequest,
+  OpenSeatRequests,
+  RecordRefusedSignInInput,
+  RefusedSignInOutcome,
+  CompleteSeatApprovalInput,
+  RequestSeatAccessInput,
+  SeatApprovalCompletion,
+  SeatApprovalWithSeat,
+  SeatRequestResolved,
+  SeatRequestScope,
+} from "./features/seat-request/seat-request.ts";
 import type { TeamWithProjects } from "./features/team/team.responses.ts";
 import type {
   CreateOrganizationTeamWithMembersInput,
@@ -51,8 +69,10 @@ import type {
   UpdateOrganizationTeamWithMembersInput,
 } from "./features/team/team.ts";
 import type { LimitCheckResult, LimitType } from "./license-limit-type.ts";
+import type { OrganizationInviteFact, OrganizationOpsSnapshot } from "./organization-ops.ts";
 import type {
   PendingInvitationForCaller,
+  OrganizationOpenInviteRefs,
   PendingInvitationsByEmail,
   PendingInvitationsForCaller,
   InviteLanding,
@@ -64,6 +84,10 @@ import type {
   OrganizationListedInvite,
   OrganizationInvitedMemberIds,
   OrganizationPendingInviteApplied,
+  OrganizationApiRemoveMemberInput,
+  OrganizationHeldSeats,
+  OrganizationMemberRemoved,
+  OrganizationSeatRemovalPreview,
 } from "./organization.responses.ts";
 import type {
   Organization,
@@ -97,6 +121,7 @@ import type {
   OrganizationJoinSetting,
   SignInSecurityPolicy,
   SignUpVerdict,
+  DocsPlaygroundPolicy,
 } from "./organization.ts";
 import type * as organizationModule from "./organization.ts";
 import type {
@@ -107,7 +132,27 @@ import type {
   PersonalWorkspace,
   PersonalWorkspaceFeaturesInput,
 } from "./personal-workspace.ts";
+import type {
+  PlusAddressChange,
+  PlusAddressDomainsActor,
+  PlusAddressDomainsChanged,
+  PlusAddressDomainsOverview,
+} from "./plus-address-domains.ts";
 import type { ScopeGraphOrganization } from "./scope-graph.ts";
+import type { OrganizationSeatPeak } from "./seat-peak.ts";
+import type {
+  ChangeMemberRoleWithSeatInput,
+  MemberRoleWithSeatResult,
+  PendingSeatRoleChange,
+  SeatRoleChangeOutcome,
+} from "./seat-role-change.ts";
+import type {
+  SignUpCardDoor,
+  SignUpReview,
+  SignUpScreeningGatewayKeysCheck,
+  SignUpScreeningRequest,
+  SignUpScreeningResult,
+} from "./sign-up-screening.ts";
 
 export interface OrganizationCaller {
   readonly id: string;
@@ -139,6 +184,17 @@ export type OrganizationUpdatedMember = OrganizationRestMemberSummary &
     teams: OrganizationRestMemberTeamBinding[];
     teamsLeftWithoutAdmin: { id: string; name: string }[];
   }>;
+/** One organization as an operator tells it apart from others with the same name. */
+export type OrganizationOperatorSummary = Readonly<{
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: Instant;
+  memberCount: number;
+  /** The addresses of the administrators who can still sign in. */
+  administratorEmails: string[];
+}>;
+
 export type OrganizationProvisioningSummary = Readonly<{
   id: string;
   name: string;
@@ -175,16 +231,35 @@ export type OrganizationWithMembersAndTheirTeams = Organization & {
  */
 export type OrganizationInviteValidation = "strict" | "lenient";
 
-/** An organization's seats: full, lite and Developer (ADR-171), live invitations included. */
+/**
+ * An organization's seats: full, lite and Developer (ADR-171), live invitations included.
+ * `fullMembers` includes the seats held after a removal (seat-rotation.feature).
+ */
 export type OrganizationMemberSeats = Readonly<{
   fullMembers: number;
   liteMembers: number;
   developers: number;
 }>;
 
+/** Who held a seat in a window: the full-seat members now, and the people who left in it. */
+export type OrganizationSeatOccupants = Readonly<{
+  fullSeatHolderIds: readonly string[];
+  departedIds: readonly string[];
+}>;
+
 /** One invitation batch as a transport asks for it, with the mode it chose. */
+/**
+ * The Turnstile token a browser door carried and the caller's resolved address: auth checks it
+ * before an invitation is accepted or sent from the browser (ADR-211 v5).
+ */
+export type OrganizationHumanCheck = Readonly<{
+  token: string | undefined;
+  callerAddress: string | null;
+}>;
+
+/** `humanCheck` is the browser door's; a management-API key and server-side callers carry none. */
 export type OrganizationApiCreateInvitationsInput = OrganizationApiCreateInvitesInput &
-  Readonly<{ validation: OrganizationInviteValidation }>;
+  Readonly<{ validation: OrganizationInviteValidation; humanCheck?: OrganizationHumanCheck }>;
 
 /** One administrator, as a peer that must name them reads them. */
 export interface OrganizationAdministrator {
@@ -256,10 +331,69 @@ export interface OrganizationApi {
   }>;
   /**
    * Whether this address may create a new account on the installation
-   * (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`). The default settings answer without a read;
+   * (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, the banned domains). One indexed read at least;
    * `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
    */
-  checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
+  checkSignUp(
+    input: Readonly<{ email: string; hasAnyAccount: boolean; door?: SignUpCardDoor }>,
+  ): Promise<SignUpVerdict>;
+  /**
+   * Puts a door's refusal on the person's sign-up card, for a door that asked `checkSignUp`
+   * with no door because a later check could still let the sign-up in (ADR-228). Never throws.
+   */
+  recordSignUpRefusal(
+    input: Readonly<{
+      email: string;
+      door: SignUpCardDoor;
+      verdict: Extract<SignUpVerdict, { allowed: false }>;
+    }>,
+  ): Promise<void>;
+  /**
+   * Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat
+   * within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed`
+   * when it could not run, which never refuses.
+   */
+  screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult>;
+  /**
+   * Records the account a door wrote after its screening (ADR-223 decision 5), in the same step
+   * as the write. Never throws: a link that fails is reported and the sign-up goes on.
+   */
+  linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
+  /**
+   * Records the account a door just wrote on its address's sign-up card (ADR-228), screened or
+   * not, so erasing the account finds a refusal card. Never throws: a link that fails is reported.
+   */
+  linkSignUpAccount(input: Readonly<{ userId: string; email: string }>): Promise<void>;
+  /** Each named account's latest screening, for the Ops users list; unscreened ones are absent. */
+  findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
+  /**
+   * Staff accepted the account's sign-up: every open review on it is cleared and recorded as an
+   * accepted fact (ADR-223 decision 3). Answers how many reviews it cleared.
+   */
+  acceptSignUpReview(
+    input: Readonly<{ userId: string; operatorId: string }>,
+  ): Promise<{ accepted: number }>;
+  /**
+   * Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with
+   * the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never
+   * throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
+   */
+  isUnderReview(
+    input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
+  ): Promise<boolean>;
+  /**
+   * Whether a key with no person behind it is held in this organization: while any member waits on
+   * sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened
+   * first, never in a paying organization. Never throws: a failed read answers as `isUnderReview`.
+   */
+  isOrganizationUnderReview(
+    input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>,
+  ): Promise<boolean>;
+  /**
+   * Whether the sign-up screening's two AI gateway keys are set and accepted by the gateway, for
+   * the Ops checkup (ADR-223). Answers states only, never a key.
+   */
+  checkSignUpScreeningGatewayKeys(): Promise<SignUpScreeningGatewayKeysCheck>;
   /**
    * The invitation waiting for a caller who belongs to no organization yet, on an
    * installation where accounts are created by invitation. Only addresses the account
@@ -278,10 +412,67 @@ export interface OrganizationApi {
   findPendingInvitationsByEmail(
     input: Readonly<{ email: string }>,
   ): Promise<PendingInvitationsByEmail>;
+  /**
+   * Every invitation on one address, in any organization, still open (pending, waiting for
+   * approval or payment pending, and not expired); no code leaves. An operator-scope read.
+   */
+  findPendingInvitesForEmail(
+    input: Readonly<{ email: string }>,
+  ): Promise<OrganizationOpenInviteRefs>;
   deleteMember(
     input: Readonly<{ organizationId: string; userId: string }>,
     by: OrganizationCaller | null,
   ): Promise<void>;
+  /**
+   * Removes a member; when their seat frees at once and a full seat fits, gives it to the person
+   * waiting the caller named (seat-rotation.feature).
+   */
+  removeMember(
+    input: OrganizationApiRemoveMemberInput,
+    by: OrganizationCaller,
+  ): Promise<OrganizationMemberRemoved>;
+  /** What removing this member does to their seat, and who waits for it: the remove dialog. */
+  getSeatRemovalPreview(
+    input: Readonly<{ organizationId: string; userId: string }>,
+  ): Promise<OrganizationSeatRemovalPreview>;
+  /** The seats removed, disabled or demoted people still hold: the Users list's greyed rows. */
+  listHeldSeats(input: Readonly<{ organizationId: string }>): Promise<OrganizationHeldSeats>;
+  /**
+   * Keeps the full seat of a member about to leave by a path that deletes the membership row
+   * itself (directory offboarding), so leaving and coming back costs the same seat. Asked
+   * before that path runs; nothing when the seat frees at once (seat-rotation.feature).
+   */
+  holdSeatOfDepartingMember(
+    input: Readonly<{ organizationId: string; userId: string }>,
+  ): Promise<void>;
+  /**
+   * A person admitted back within their seat hold, by a path that writes the membership row
+   * itself (directory provisioning), takes the held seat: its date stays and the hold goes.
+   */
+  takeBackHeldSeat(input: Readonly<{ organizationId: string; userId: string }>): Promise<void>;
+  /**
+   * Opens the seat request of an admission a caller wrote itself (directory provisioning) when a
+   * full seat was asked for and Lite or held was given (seat-requests.feature). A repeat only
+   * fills a missing request.
+   */
+  openSeatRequestForAdmission(
+    input: Readonly<{ organizationId: string; userId: string; admission: OrganizationAdmission }>,
+  ): Promise<void>;
+  /**
+   * Takes the organization's seat lease for a caller that writes a seat-holding row itself (a
+   * directory admission): waits while another seat change holds it, then refuses
+   * seat_change_busy. The holder renews it every `renewEveryMs` and releases it in a finally.
+   */
+  acquireSeatLease(
+    input: Readonly<{ organizationId: string }>,
+  ): Promise<Readonly<{ holder: string; renewEveryMs: number }>>;
+  /**
+   * Pushes this holder's lease expiry out again; false when the lease is no longer this
+   * holder's, so a caller about to write a seat-holding row must not write it.
+   */
+  renewSeatLease(input: Readonly<{ organizationId: string; holder: string }>): Promise<boolean>;
+  /** Drops this holder's seat lease, and only its own. */
+  releaseSeatLease(input: Readonly<{ organizationId: string; holder: string }>): Promise<void>;
   setMemberDisabled(
     input: Readonly<{ organizationId: string; userId: string; disabled: boolean }>,
     by: OrganizationCaller | null,
@@ -339,6 +530,17 @@ export interface OrganizationApi {
    */
   findConfiguredSignInSecurityPolicies(): Promise<SignInSecurityPolicy[]>;
   /**
+   * Whether members may connect the docs playground (ADR-185); api-key asks at mint and on every
+   * docs session key it authenticates. An unknown organization reads as off.
+   */
+  getDocsPlaygroundPolicy(input: { organizationId: string }): Promise<DocsPlaygroundPolicy>;
+  /** Turning it off records a fact on which api-key revokes the organisation's live docs keys. */
+  saveDocsPlaygroundPolicy(input: {
+    organizationId: string;
+    docsPlaygroundSessionsEnabled: boolean;
+    changedByUserId?: string | null;
+  }): Promise<void>;
+  /**
    * The organization's pricing model and currency, for workers deciding on its behalf. A system
    * read: no caller. An unknown organization has no model and the schema's default currency.
    */
@@ -356,6 +558,13 @@ export interface OrganizationApi {
   isInstantEvalsOptedIn(input: { organizationId: string }): Promise<boolean>;
   /** The organization's own Instant Evals consent; a second call keeps the first record. */
   recordInstantEvalsOptIn(input: { organizationId: string; userId: string }): Promise<void>;
+  /** Whether an organization admin accepted the PII Redaction Model's price (ADR-201). */
+  isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean>;
+  /** An admin's acceptance of that price (ADR-201); a second call keeps the first record. */
+  recordPiiRedactionModelAcceptance(input: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void>;
   /** Replaces the record, leaving every other sign-up answer where it is. */
   writeGuidedOnboardingState(input: {
     organizationId: string;
@@ -440,6 +649,49 @@ export interface OrganizationApi {
       origin?: OrganizationJoinOrigin;
     }>,
   ): Promise<OrganizationAdmission>;
+  /**
+   * After an identity provider refused a sign-in tied to an address: `seat_limit` when an
+   * arrival would be held pending (a seat request is opened, flagged refused), else records a
+   * refusal notice.
+   */
+  recordRefusedSignIn(input: RecordRefusedSignInInput): Promise<RefusedSignInOutcome>;
+  /** The organization's open seat requests and how a seat is approved for it (ruling R6). */
+  listOpenSeatRequests(input: Readonly<{ organizationId: string }>): Promise<OpenSeatRequests>;
+  /** Gives the person the full seat they asked for; refuses `member_seat_limit_reached`. */
+  approveSeatRequest(input: SeatRequestScope, by: OrganizationCaller): Promise<SeatRequestResolved>;
+  /**
+   * Approve, buying the one full seat it needs where the organization pays per seat in Stripe;
+   * answers the Stripe page when Stripe needs the customer first.
+   */
+  approveSeatRequestWithSeat(
+    input: SeatRequestScope,
+    by: OrganizationCaller,
+  ): Promise<SeatApprovalWithSeat>;
+  /** After the Stripe page: approves once the seat is paid; `waiting` while it is still open. */
+  completeSeatApproval(
+    input: CompleteSeatApprovalInput,
+    by: OrganizationCaller,
+  ): Promise<SeatApprovalCompletion>;
+  /**
+   * A member refused for want of a full seat asks for one; an open request answers as it is.
+   * Refuses `seat_request_full_member` when the caller holds a full seat already, and
+   * `seat_request_no_email` when their account has no email address.
+   */
+  requestSeatAccess(
+    input: RequestSeatAccessInput,
+    by: OrganizationCaller,
+  ): Promise<MyAccessRequest>;
+  /** The caller's own latest seat request in the organization. */
+  getMyAccessRequest(
+    input: Readonly<{ organizationId: string }>,
+    by: OrganizationCaller,
+  ): Promise<MyAccessRequest>;
+  /** Closes the request; the membership stays as it is. */
+  declineSeatRequest(input: SeatRequestScope, by: OrganizationCaller): Promise<SeatRequestResolved>;
+  /** Whether this person holds an open seat request in the organization. */
+  isSeatRequested(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;
+  /** The caller's memberships they cannot use, with whom to contact (ruling R2). */
+  getHeldMemberships(by: OrganizationCaller): Promise<HeldMemberships>;
   isMember(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;
   memberOrganizationIds(
     input: Readonly<{ userId: string; organizationIds: string[] }>,
@@ -448,13 +700,17 @@ export interface OrganizationApi {
    * Every organization this person belongs to. Asked by a peer deciding something about the person
    * rather than about a listed organization.
    */
-  organizationIdsForMember(input: Readonly<{ userId: string }>): Promise<string[]>;
+  organizationIdsForMember(
+    input: Readonly<{ userId: string; activeOnly?: boolean }>,
+  ): Promise<string[]>;
   /** The organization an email domain is claimed by for SSO, or null when none claims it. */
   findBySsoDomain(
     input: Readonly<{ domain: string }>,
   ): Promise<{ id: string; name: string; ssoProvider: string | null } | null>;
   /** How many organizations this person has a membership row in, disabled ones included. */
   countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number>;
+  /** Whether an active member confirmed their address: an ownerless key's email check (ADR-220). */
+  holdsConfirmedMember(input: Readonly<{ organizationId: string }>): Promise<boolean>;
   getOrganizationMembers(input: GetOrganizationMembersInput): Promise<string[]>;
   getOldestTeamId(input: GetOldestTeamInput): Promise<string>;
   /** Throws `organization_not_found_for_team` when no organization owns the team. */
@@ -549,6 +805,28 @@ export interface OrganizationApi {
     }>,
     by: OrganizationCaller | null,
   ): Promise<{ teamsLeftWithoutAdmin: { id: string; name: string }[] }>;
+  /**
+   * A role change that needs one more full seat: refused by name before any charge when the
+   * change itself is refused, then the seat is bought and the role written
+   * (role-change-seat.feature).
+   */
+  changeMemberRoleWithSeat(
+    input: Readonly<ChangeMemberRoleWithSeatInput>,
+    by: OrganizationCaller,
+  ): Promise<MemberRoleWithSeatResult>;
+  /** Applies a change waiting on its seat payment once that is paid; idempotent. */
+  completeSeatRoleChange(
+    input: Readonly<{ organizationId: string; changeId: string }>,
+  ): Promise<SeatRoleChangeOutcome>;
+  /** The member's latest change waiting on a seat payment, or null. */
+  pendingSeatRoleChange(
+    input: Readonly<{ organizationId: string; userId: string }>,
+  ): Promise<PendingSeatRoleChange>;
+  /** Keeps a seat role change the offer refused for two live subscriptions, for its admin. */
+  recordBlockedRoleChange(
+    input: Readonly<{ organizationId: string; userId: string; role: OrganizationUserRole }>,
+    by: OrganizationCaller,
+  ): Promise<{ recorded: boolean }>;
   getAuditLogs(
     input: Readonly<{
       organizationId: string;
@@ -689,7 +967,7 @@ export interface OrganizationApi {
     input: Readonly<{ organizationId: string }>,
   ): Promise<OrganizationListedInvite[]>;
   acceptInvitation(
-    input: Readonly<{ inviteCode: string }>,
+    input: Readonly<{ inviteCode: string; humanCheck: OrganizationHumanCheck }>,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteAccepted>;
   /**
@@ -708,7 +986,8 @@ export interface OrganizationApi {
     input: Readonly<{ userId: string; organizationId: string; email: string }>,
   ): Promise<OrganizationPendingInviteApplied>;
   /**
-   * Refuses, writing nothing, invitations that would confer more than `by` holds: the check
+   * Refuses, writing nothing, invitations to an address that is already a member
+   * (`already_organization_member`) or that would confer more than `by` holds: the check
    * {@link createPaymentPendingInvites} makes, for a caller that must ask before its own write.
    */
   checkInvitesWithinCaller(
@@ -745,6 +1024,62 @@ export interface OrganizationApi {
    * included, disabled memberships excluded. The one count a licence and a plan read.
    */
   countMemberSeats(input: Readonly<{ organizationId: string }>): Promise<OrganizationMemberSeats>;
+  /**
+   * The people who held a seat since `since`: today's full-seat members, and everyone
+   * removed or disabled since then. Read by the Ops seat sharing check.
+   */
+  findSeatOccupantsSince(
+    input: Readonly<{ organizationId: string; since: number }>,
+  ): Promise<OrganizationSeatOccupants>;
+  /**
+   * The most full and Lite Member seats held at once in each month, beside the plan's caps
+   * (ADR-002). For our own team on the ops console; `counted: false` until counting opened.
+   */
+  getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak>;
+  /** Every email domain a platform operator banned from signing up, newest first (ADR-218). */
+  findBannedEmailDomains(): Promise<BannedEmailDomain[]>;
+  /** Which of these stored domain names are banned now: one indexed read, no operator lookup. */
+  findListedBannedEmailDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
+  /**
+   * Bans 1 to 25 domains from signing up; each bans its subdomains too. By default all or none;
+   * `onListed: "skip"` leaves a listed domain as it is and answers only the rows it wrote.
+   * @throws {BannedEmailDomainInvalidError} for a name that is not a domain
+   * @throws {BannedEmailDomainBareSuffixError} for one label or a common public suffix (`co.uk`)
+   * @throws {BannedEmailDomainMailProviderError} for a consumer mail provider like `gmail.com`
+   * @throws {BannedEmailDomainDuplicateError} for a domain already banned, unless skipped
+   */
+  banEmailDomains(
+    input: Readonly<{
+      domains: readonly string[];
+      reason: string | null;
+      by: BanEmailDomainsActor;
+      onListed?: BannedEmailDomainOnListed;
+    }>,
+  ): Promise<BannedEmailDomain[]>;
+  /**
+   * Lets a banned domain sign up again; never reached by an agent (ADR-218, decision 6).
+   * @throws {BannedEmailDomainNotFoundError} when the domain is not banned
+   */
+  unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void>;
+  /** The domains that allow plus-addressed sign-ups, newest first, and whether the rule applies. */
+  findPlusAddressDomains(): Promise<PlusAddressDomainsOverview>;
+  /** Which of these stored domain names are on the allowlist now: one indexed read. */
+  findListedPlusAddressDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
+  /**
+   * Allows or removes 1 to 25 domains (ADR-221). An operator's signed change claims its nonce
+   * once, then is all or none; an agent's skips a domain already in that state and names it.
+   * @throws {PlusAddressDomainDecisionUsedError} when the operator's nonce was already claimed
+   * @throws {PlusAddressDomainInvalidError} and the other name refusals, before anything is written
+   * @throws {PlusAddressDomainDuplicateError} or {PlusAddressDomainNotFoundError} for an operator
+   */
+  changePlusAddressDomains(
+    input: Readonly<{
+      change: PlusAddressChange;
+      domains: readonly string[];
+      reason: string | null;
+      by: PlusAddressDomainsActor;
+    }>,
+  ): Promise<PlusAddressDomainsChanged>;
   /** Whether one more of a limited resource fits the organization's plan, for this caller. */
   checkLimit(
     input: Readonly<{ organizationId: string; limitType: LimitType }>,
@@ -844,6 +1179,24 @@ export interface OrganizationApi {
    * fleet-wide scans. No limit reads them all; `next` is null on the last page.
    */
   listAllIds(input?: OrganizationIdPageInput): Promise<OrganizationIdPage>;
+  /** Organizations whose name, slug or id holds the query; system organizations left out. */
+  searchForOperators(
+    input: Readonly<{ query: string; limit: number }>,
+  ): Promise<OrganizationOperatorSummary[]>;
+  /** The same summaries for these ids; an id with no organization is left out. */
+  findForOperators(
+    input: Readonly<{ organizationIds: readonly string[] }>,
+  ): Promise<OrganizationOperatorSummary[]>;
+  /**
+   * One organization for a staff investigation: ids, counts and its creation time, never a name,
+   * slug or address (ADR-202, ops functions). Throws `OrganizationNotFoundError`.
+   */
+  getOpsSnapshot(input: Readonly<{ organizationId: string }>): Promise<OrganizationOpsSnapshot>;
+  /**
+   * Every invitation of one organization, whatever its status, newest first, as ids, flags and
+   * times: never an address, a code or a link (ADR-202, ops functions). Empty when none.
+   */
+  findInviteFacts(input: Readonly<{ organizationId: string }>): Promise<OrganizationInviteFact[]>;
 }
 
 export const OrganizationApi = moduleApi<OrganizationApi>()("organization");

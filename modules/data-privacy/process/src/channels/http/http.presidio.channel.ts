@@ -3,12 +3,14 @@ import {
   type PiiDetectionOutcome,
   type PiiDetectionRequest,
 } from "@langwatch/evaluation-contract";
-import { batchEvaluationResultSchema } from "@langwatch/evaluator-contract";
 
+import { httpStatusDetailOf, withErrorDetail } from "../../rules/pii-redaction-model.rules.ts";
+import {
+  PII_DETECTION_PATH,
+  presidioDetectionBody,
+  readPresidioDetectionAnswer,
+} from "../../rules/presidio-exchange.rules.ts";
 import type { PresidioChannel } from "../presidio.channel.ts";
-
-const PII_DETECTION_PATH = "/presidio/pii_detection/evaluate";
-const PII_DETECTION_MIN_THRESHOLD = 0.5;
 
 /** Main's `clearPresidio` exchange: one inline JSON POST, never staged (main never staged it). */
 export class HttpPresidioChannel implements PresidioChannel {
@@ -25,30 +27,26 @@ export class HttpPresidioChannel implements PresidioChannel {
     const response = await fetch(`${this.endpoint}${PII_DETECTION_PATH}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        data: input.texts.map((text) => ({ input: text })),
-        settings: {
-          entities: Object.fromEntries(input.entities.map((name) => [name.toLowerCase(), true])),
-          min_threshold: PII_DETECTION_MIN_THRESHOLD,
-        },
-        env: {},
-      }),
+      body: presidioDetectionBody(input),
       signal: input.signal,
+    }).catch((error: unknown) => {
+      // Marked only: an abort at the time cap is still told apart by its class name.
+      throw error instanceof Error ? withErrorDetail({ error, detail: "network" }) : error;
     });
     if (!response.ok) {
-      throw new LangevalsPiiDetectionError(await response.text());
+      throw withErrorDetail({
+        error: new LangevalsPiiDetectionError(await response.text()),
+        detail: httpStatusDetailOf(response.status),
+      });
     }
 
-    const answer: unknown = await response.json();
-    const parsed = batchEvaluationResultSchema.safeParse(answer);
-    if (!parsed.success || parsed.data.length !== input.texts.length) {
-      throw new LangevalsPiiDetectionError(
-        `Unexpected batch response: expected ${input.texts.length} results, got ${
-          Array.isArray(answer) ? answer.length : "non-array"
-        }`,
-      );
-    }
-
-    return { kind: "detected", results: parsed.data };
+    const answer: unknown = await response.json().catch((error: unknown) => {
+      // Only a body that is not JSON: an abort while it is read stays a timeout.
+      throw error instanceof SyntaxError ? withErrorDetail({ error, detail: "malformed" }) : error;
+    });
+    return {
+      kind: "detected",
+      results: readPresidioDetectionAnswer({ answer, expected: input.texts.length }),
+    };
   }
 }

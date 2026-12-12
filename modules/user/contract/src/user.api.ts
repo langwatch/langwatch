@@ -1,18 +1,24 @@
 import { moduleApi } from "@langwatch/module";
 
 import type { MeProject, UserAvatarRestParams } from "./user-rest.schemas.ts";
+import type { UserSignInAccount } from "./user-sign-in-account.ts";
 import type { UserBudgetIncreaseRequested, UserHomePagePickerState } from "./user.responses.ts";
 import type {
   UserCodeAccessPreference,
   UserApiRequestBudgetIncreaseInput,
 } from "./user.schemas.ts";
 import type {
+  AdoptByFederatedSignInInput,
   AdoptUnconfirmedAccountOutcome,
   CreatePasskeyUserInput,
   CreateUserInput,
   CreatedUser,
   CredentialAccountInput,
+  EmailConfirmationOutcome,
+  InboxHolder,
+  MarkEmailConfirmedInput,
   PasswordHolder,
+  ProofAdoption,
   RemoveUserAvatarInput,
   RotateUserPasswordInput,
   SetOwnAvatarInput,
@@ -29,6 +35,7 @@ import type {
   UpdateUserEmailInput,
   UpdateUserProfileInput,
   UserAccountInfo,
+  UserAccountOnDomain,
   UserAvatarResult,
   UserAvatarUrl,
   UserIdInput,
@@ -40,6 +47,7 @@ import type {
   UserSsoStatus,
   UserTourPreference,
   UserNotificationPreference,
+  UserNotificationPreferenceSaved,
   UserNotificationTopicInput,
   SetUserNotificationPreferenceInput,
 } from "./user.ts";
@@ -78,13 +86,30 @@ export interface UserApi {
   getNotificationPreference(input: UserNotificationTopicInput): Promise<UserNotificationPreference>;
   setNotificationPreference(
     input: SetUserNotificationPreferenceInput,
-  ): Promise<UserNotificationPreference>;
+  ): Promise<UserNotificationPreferenceSaved>;
   /** Whether the account behind an id holds the platform-operator grant. */
   isOperator(input: { userId: string }): Promise<boolean>;
+  /** Accounts whose id, name or address holds the query, for a platform operator's search. */
+  searchForOperators(input: { query: string; limit: number }): Promise<UserProfile[]>;
   /** The account holding an address, matched on its stored lower-cased form, however typed. */
   findByEmail(input: UserEmailInput): Promise<UserProfile | null>;
+  /**
+   * The accounts stored under any spelling of one inbox (`inboxOf` in
+   * organization-contract), oldest first.
+   */
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]>;
+  /**
+   * The accounts behind one address, matched the way sign-in matches it, as ids, method codes,
+   * flags and times only (ADR-202). Empty when there is none or the text is no address.
+   */
+  findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]>;
   /** Mints a directory account with no sign-in method of its own. */
   create(input: CreateUserInput): Promise<UserProfile>;
+  /**
+   * Commits the created fact for an account Better Auth wrote itself (social and single sign-on
+   * sign-up), which never passes a mint here. Keyed by the user, so a repeat records nothing new.
+   */
+  recordCreated(input: UserIdInput): Promise<void>;
   /** Mints an account whose only sign-in method is the passkey about to be registered. */
   createPasskeyUser(input: CreatePasskeyUserInput): Promise<CreatedUser>;
   /**
@@ -92,6 +117,28 @@ export interface UserApi {
    * and drops every sign-in method set before the proof; memberships stay (rulings 2026-10-06).
    */
   adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountOutcome>;
+  /**
+   * Confirms the account's address in place, only while it still holds `email`, keeping every
+   * sign-in method. Called by the owner of a flow that proved it (ADR-220 decisions 6 and 7).
+   */
+  markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
+  /**
+   * A completed password reset proves the address: an unconfirmed account drops every link,
+   * passkey and two-step enrolment but the password the reset set, in one transaction, and stays
+   * unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220, 6).
+   */
+  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
+  /**
+   * A single sign-on that vouches for the address proves it: an unconfirmed account drops every
+   * way in and two-step enrolment but `vouchedBy`, in one transaction, and stays unconfirmed for
+   * the caller to confirm last. A confirmed account keeps them all (ADR-220 decision 6).
+   */
+  adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
+  /**
+   * What that adoption would remove now, committing nothing: each way in but `vouchedBy`, each
+   * passkey and two-step enrolment. Zero once confirmed or holding another address.
+   */
+  countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number>;
   /** Mints the account auth's register door cleared, its address proof already spent (D-A1U-2). */
   registerCredentialAccount(input: CredentialAccountInput): Promise<CreatedUser>;
   hasPassword(input: UserIdInput): Promise<boolean>;
@@ -124,7 +171,19 @@ export interface UserApi {
   deactivate(input: UserLifecycleChangeInput): Promise<UserProfile>;
   /** Records a written retirement as user's fact, at the instant the database stamped. */
   recordDeactivated(input: UserLifecycleChangeInput): Promise<void>;
+  /** Refuses `user_suspended` while a suspension holds the account (ADR-209). */
   reactivate(input: UserLifecycleChangeInput): Promise<UserProfile>;
+  /**
+   * Sets or releases a suspension's hold on the account, so no other path reactivates it. The
+   * hold belongs to the suspension that set it last; a release by another clears nothing. With
+   * `from`, the hold changes hands only while suspension `from` still holds it.
+   */
+  setSuspensionHold(input: {
+    id: string;
+    held: boolean;
+    suspensionId: string;
+    from?: string;
+  }): Promise<void>;
   /** Restores a retired account. Operators only. */
   reactivateAccount(input: { userId: string; caller: UserCaller }): Promise<void>;
   setAvatar(input: SetUserAvatarInput): Promise<UserAvatarResult>;
@@ -154,10 +213,32 @@ export interface UserApi {
   countUsage(): Promise<UserUsageCount>;
   /** The same figures for one organization, counted over the members the caller names. */
   countUsageForMembers(input: { memberUserIds: readonly string[] }): Promise<UserUsageCount>;
+  /** Which of these people last signed in at or after `since` (epoch ms). */
+  findSignedInSince(input: {
+    userIds: readonly string[];
+    since: number;
+  }): Promise<readonly string[]>;
   /** Whether anybody with an address on this domain has an account; no address leaves. */
   hasAccountOnDomain(input: { domain: string }): Promise<boolean>;
+  /**
+   * Accounts created at or after `since` (epoch ms), newest first, install-wide for an
+   * operator's read.
+   * `limit` is clamped to 1..500.
+   */
+  findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]>;
+  /**
+   * Accounts whose address is on `domain` or a subdomain of it, oldest first, install-wide; only
+   * ids and creation times leave. Callers pass the lower-case ASCII form; the Unicode form
+   * matches too. `limit` is clamped to 1..500.
+   */
+  findAccountsOnDomain(input: { domain: string; limit: number }): Promise<UserAccountOnDomain[]>;
   /** Whether the installation holds any account at all; false only on a fresh install. */
   hasAnyAccount(): Promise<boolean>;
+  /**
+   * Whether this account is the install's first-created one, deactivated or not. Once the first
+   * account was erased no remaining one is.
+   */
+  isFirstCreatedAccount(input: { userId: string }): Promise<boolean>;
 }
 
 export const UserApi = moduleApi<UserApi>()("user");

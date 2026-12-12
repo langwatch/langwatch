@@ -1,7 +1,9 @@
 import { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
 import { LambdaClient } from "@aws-sdk/client-lambda";
 import { fromTokenFile } from "@aws-sdk/credential-providers";
+import { GatewayApi } from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
+import type { BoundApis } from "@langwatch/process";
 import { nlpInternalSecret, type ScopedSecrets } from "@langwatch/secrets";
 import {
   nlpLambdaFleetFromSecret,
@@ -11,6 +13,7 @@ import {
 
 import {
   buildStudioLambdaConfig,
+  studioLambdaEgress,
   studioLambdaConfigFingerprint,
 } from "../../rules/nlp-lambda-config.rules.ts";
 import { AwsNlpLambdaArnResolverChannel } from "../aws.nlp-lambda-arn-resolver.channel.ts";
@@ -52,13 +55,17 @@ function fleetClientCredentials(credentials: NlpLambdaFleetCredentials) {
  */
 export class HttpWorkflowChannels {
   static readonly requires = [] as const;
+  /** Bound to gateway, not a peer, so gateway may keep depending on workflow (record §5). */
+  static readonly binds = { spend: GatewayApi } as const;
 
   static async create({
     config,
     secrets,
+    bound,
   }: {
     config: WorkflowServerConfig;
     secrets: ScopedSecrets;
+    bound: BoundApis<typeof HttpWorkflowChannels.binds>;
   }): Promise<WorkflowChannels> {
     const named = await secrets.into(nlpLambdaFleetSecret, (raw) =>
       nlpLambdaFleetFromSecret.safeParse(raw),
@@ -69,6 +76,7 @@ export class HttpWorkflowChannels {
       logger.error({ reason }, "the named NLP Lambda fleet is unusable; studio runs will refuse");
 
       return {
+        spend: bound.spend,
         engine: {
           kind: "single",
           stream: UnconfiguredWorkflowStudioStreamAdapter.create({ reason }),
@@ -78,8 +86,6 @@ export class HttpWorkflowChannels {
       };
     }
 
-    // The engine hop's shared credential (ADR-132); the process holds the same handle.
-    const internalSecret = await secrets.into(nlpInternalSecret, (secret) => secret);
     const cacheKeySalt = await secrets.into(s3KeySaltSecret, (salt) => salt);
     if (named.data) {
       const fields = named.data;
@@ -98,6 +104,8 @@ export class HttpWorkflowChannels {
         codeBlockTimeoutRawValue: config.nlpCodeBlockTimeoutSeconds,
         stagingThresholdBytesRawValue: config.stagingThresholdBytes,
         stagingTtlSecondsRawValue: config.stagingTtlSeconds,
+        egress: studioLambdaEgress(config),
+        privateEndpointsVerifyKey: config.privateEndpointsVerifyKey,
       });
       const credentials = fleetClientCredentials(lambdaConfig.credentials);
       const lambda = new LambdaClient({
@@ -114,6 +122,7 @@ export class HttpWorkflowChannels {
       const logs = new CloudWatchLogsClient({ region: lambdaConfig.region, credentials });
 
       return {
+        spend: bound.spend,
         engine: {
           kind: "lambda",
           resolver: AwsNlpLambdaArnResolverChannel.create({
@@ -130,7 +139,6 @@ export class HttpWorkflowChannels {
           configFingerprint: studioLambdaConfigFingerprint(lambdaConfig),
           stagingThresholdBytes: lambdaConfig.stagingThresholdBytes,
           stagingTtlSeconds: lambdaConfig.stagingTtlSeconds,
-          internalSecret,
           cacheKeySalt,
           close: () => {
             lambda.destroy();
@@ -144,6 +152,7 @@ export class HttpWorkflowChannels {
     const serviceUrl = config.nlpServiceUrl;
     if (!serviceUrl) {
       return {
+        spend: bound.spend,
         engine: {
           kind: "single",
           stream: UnconfiguredWorkflowStudioStreamAdapter.create(),
@@ -153,7 +162,12 @@ export class HttpWorkflowChannels {
       };
     }
 
+    // The single shared service's credential (ADR-132), read only here: a per-project function
+    // never receives it, since user code there can read its invokes.
+    const internalSecret = await secrets.into(nlpInternalSecret, (secret) => secret);
+
     return {
+      spend: bound.spend,
       engine: {
         kind: "single",
         stream: HttpWorkflowStudioStreamAdapter.create({

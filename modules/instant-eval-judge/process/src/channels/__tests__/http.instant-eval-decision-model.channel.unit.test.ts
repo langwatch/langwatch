@@ -76,6 +76,20 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
       expect(judgement.skippedReason).toBeUndefined();
     });
 
+    it("hands the provider's own tokens back for the spend ledger", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(200, {
+          answers: { annoyed: { type: "noul", noul: 0.8 } },
+          usage: { input_tokens: 99, output_tokens: 5 },
+        });
+
+      const judgement = await classify();
+
+      expect(judgement.providerUsage).toEqual({ inputTokens: 99, outputTokens: 5 });
+    });
+
     it("sends the organization's key", async () => {
       let authorization: unknown;
       agent
@@ -118,6 +132,39 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
       });
 
       expect(headers["api-key"]).toBe("azure-key");
+      expect(headers.authorization).toBeUndefined();
+      expect(judgement.verdicts).toEqual([{ questionId: "annoyed", probability: 0.7 }]);
+    });
+  });
+
+  describe("when the model is Gemini's", () => {
+    /** @scenario "A Gemini decision model is sent to Gemini with the key in Google's own header" */
+    it("sends the key in x-goog-api-key and never as a bearer token", async () => {
+      const geminiOrigin = "https://generativelanguage.googleapis.com";
+      const geminiPath = "/v1beta/decisions";
+      let headers: Record<string, string> = {};
+      agent
+        .get(geminiOrigin)
+        .intercept({ path: geminiPath, method: "POST" })
+        .reply(200, (request) => {
+          headers = request.headers as Record<string, string>;
+          return { answers: { annoyed: { type: "noul", noul: 0.7, confidence: 0.7 } } };
+        });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: {
+          model: "gemini/decisions:gemini-decision-1",
+          wire: "gemini_decisions",
+          providerModel: "gemini-decision-1",
+          endpoint: `${geminiOrigin}${geminiPath}`,
+          authHeader: "goog_api_key",
+          apiKey: "gemini-key",
+        },
+      });
+
+      expect(headers["x-goog-api-key"]).toBe("gemini-key");
       expect(headers.authorization).toBeUndefined();
       expect(judgement.verdicts).toEqual([{ questionId: "annoyed", probability: 0.7 }]);
     });
@@ -191,6 +238,123 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
 
       expect(judgement.skippedReason).toBe("classifier_rate_limited");
       expect(waits).toEqual([1_000, 1_000]);
+    });
+  });
+
+  describe("when the AI gateway meters the model and answers 429", () => {
+    /** @scenario "A decision model the AI gateway meters is sent once and writes no spend row of its own" */
+    it("sends once and skips as classifier_rate_limited", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(429, {}, { headers: { "retry-after": "1" } });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_rate_limited");
+      expect(waits).toEqual([]);
+    });
+  });
+
+  describe("when the AI gateway meters the model and answers 402, the key's budget spent", () => {
+    /** @scenario "A gateway-metered decision model whose key budget is spent is skipped as rate limited" */
+    it("sends once and skips as classifier_rate_limited, not as a refused key", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(402, { error: { type: "budget_exceeded", message: "budget exceeded" } });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_rate_limited");
+      expect(waits).toEqual([]);
+    });
+  });
+
+  describe("when the AI gateway relays the provider's own 402", () => {
+    /** @scenario "A gateway-metered decision model whose key budget is spent is skipped as rate limited" */
+    it("skips as classifier_key_invalid, so the caller reports it", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(402, { error: { type: "insufficient_credit", message: "top up" } });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_key_invalid");
+    });
+  });
+
+  describe("when the caller passes its trace context", () => {
+    const TRACE = {
+      traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+      metadata: { screening_door: "email" },
+    };
+
+    function headersOfEveryCall(decisionModel: InstantEvalOwnDecisionModel) {
+      const seen: Record<string, string>[] = [];
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply((request) => {
+          seen.push(Object.fromEntries(Object.entries(request.headers as Record<string, string>)));
+          return { statusCode: 429, data: {} };
+        })
+        .persist();
+      return channel()
+        .classify({ text: "I am fed up", questions: [QUESTION], decisionModel })
+        .then(() => seen);
+    }
+
+    /** @scenario "A gateway-metered decision model sends its caller's trace context to the gateway" */
+    it("sends the traceparent and the metadata to a gateway-metered model, once", async () => {
+      const seen = await headersOfEveryCall({
+        ...MODEL,
+        meteredBy: "gateway",
+        gatewayTrace: TRACE,
+      });
+
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.traceparent).toBe(TRACE.traceparent);
+      expect(JSON.parse(seen[0]?.["x-langwatch-metadata"] ?? "null")).toEqual(TRACE.metadata);
+    });
+
+    /** @scenario "A gateway-metered decision model sends its caller's trace context to the gateway" */
+    it("never sends either header to a customer's own model", async () => {
+      const seen = await headersOfEveryCall({ ...MODEL, gatewayTrace: TRACE });
+
+      expect(seen.length).toBeGreaterThan(0);
+      for (const headers of seen) {
+        expect(headers).not.toHaveProperty("traceparent");
+        expect(headers).not.toHaveProperty("x-langwatch-metadata");
+      }
+    });
+  });
+
+  describe("when the AI gateway meters the model and answers 404", () => {
+    /** @scenario "A gateway-metered decision model's 404 is a failure, not a model the account lacks" */
+    it("skips as classifier_failed, not as classifier_not_configured", async () => {
+      agent.get(ORIGIN).intercept({ path: PATH, method: "POST" }).reply(404, {});
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_failed");
     });
   });
 

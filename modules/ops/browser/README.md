@@ -109,6 +109,7 @@ Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 | `pages/ops/upgrades`                    | `/ops/upgrades` (route table)                    | –        | –       | `ops:view`   | –     |
 | `pages/ops/projections/[runId]`         | `/ops/projections/:runId` (route table)          | –        | –       | `ops:view`   | –     |
 | `pages/ops/operators`                   | `/ops/operators` (route table)                   | –        | –       | `ops:manage` | –     |
+| `pages/ops/banned-email-domains`        | `/ops/banned-email-domains` (route table)        | –        | –       | `ops:manage` | –     |
 | `pages/ops/users`                       | `/ops/users` (route table)                       | –        | –       | `ops:manage` | –     |
 | `pages/ops/organizations`               | `/ops/organizations` (route table)               | –        | –       | `ops:manage` | –     |
 | `pages/ops/projects`                    | `/ops/projects` (route table)                    | –        | –       | `ops:manage` | –     |
@@ -118,6 +119,7 @@ Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 | `pages/ops/cloud/licenses`              | `/ops/cloud/licenses` (route table)              | –        | –       | `ops:manage` | –     |
 | `pages/ops/cloud/self-hosted-instances` | `/ops/cloud/self-hosted-instances` (route table) | –        | –       | `ops:manage` | –     |
 | `pages/ops/cloud/bug-reports`           | `/ops/cloud/bug-reports` (route table)           | –        | –       | `ops:manage` | –     |
+| `pages/ops/cloud/seat-use`              | `/ops/cloud/seat-use` (route table)              | –        | –       | `ops:manage` | –     |
 
 A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`; the screen declares no `path`.
 

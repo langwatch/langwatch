@@ -156,6 +156,8 @@ const spendUsageSchemaDefinition = z.object({
   output_image_tokens: z.number().int().min(0).default(0),
   /** Images the response carried. Observability only, never priced. */
   image_count: z.number().int().min(0).default(0),
+  /** Web search tool calls the provider ran, each priced at the model's per-query rate. */
+  web_search_requests: z.number().int().min(0).default(0),
 });
 export interface SpendUsageSchema extends Named<typeof spendUsageSchemaDefinition> {}
 export const spendUsageSchema: SpendUsageSchema = spendUsageSchemaDefinition;
@@ -187,6 +189,50 @@ export interface GatewayPricedSpend {
   /** Epoch milliseconds. */
   readonly occurredAt: number;
 }
+
+/**
+ * One provider call LangWatch itself made with an organization's stored model provider
+ * credentials (an evaluator, topic clustering, a decision model). Quantities only: the spine
+ * rates them against the model registry like any drained outcome. @see ADR-193
+ */
+const gatewayProviderUsageSchemaDefinition = z.object({
+  /** Addresses the call; a repeat under the same id is one ledger row. */
+  requestId: z.string().min(1),
+  projectId: z.string().min(1),
+  /** The registry model id the call ran, provider prefixed (`openai/text-embedding-3-large`). */
+  model: z.string().min(1),
+  /** The stored provider row; absent resolves the row serving `model` for the project. */
+  modelProviderId: z.string().optional(),
+  /** What made the call: `evaluation`, `topic_clustering`, ... */
+  requestType: z.string().min(1),
+  usage: spendUsageSchema,
+  durationMs: z.number().min(0).optional(),
+  /** Epoch milliseconds. */
+  occurredAt: z.number().int(),
+});
+export interface GatewayProviderUsageSchema extends Named<
+  typeof gatewayProviderUsageSchemaDefinition
+> {}
+/** Parses a usage a writer hands to a queue or an outbox to retry (ADR-193). */
+export const gatewayProviderUsageSchema: GatewayProviderUsageSchema =
+  gatewayProviderUsageSchemaDefinition;
+export type GatewayProviderUsage = Readonly<z.input<typeof gatewayProviderUsageSchema>>;
+
+/**
+ * How long a writer retries a provider usage the ledger did not take (ADR-193): 5 s doubling to
+ * a 30 minute cap, 21 attempts spanning 6 h 12 min 35 s, then the outbox message is dead.
+ */
+export const PROVIDER_USAGE_RETRY_MAX_ATTEMPTS = 21;
+
+export function providerUsageRetryDelayMs({ attempt }: { attempt: number }): number {
+  return Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 30 * 60 * 1000);
+}
+
+/** Recorded, or why not: no spend pipeline, or a project with no team to bill. */
+export type GatewayProviderUsageResult =
+  | { status: "recorded" }
+  | { status: "unavailable" }
+  | { status: "unattributed" };
 
 /** Whether the outcome reached the spine. Unavailable on a deployment with no
  *  spend pipeline registered, which is a fact about the process, not a fault. */

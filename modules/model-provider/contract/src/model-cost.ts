@@ -4,7 +4,44 @@ import {
   modelCostEstimateInputSchema,
   type ModelCostEstimateInput,
   type ModelCostRate,
+  type ModelCostRateTier,
 } from "./model-provider.ts";
+
+/** The rate tiers leave base: everything but the tier list itself. */
+type BaseRate = Omit<ModelCostRate, "tiers">;
+
+/**
+ * The rates one call is priced at: the base rate overlaid by the highest tier its prompt passes.
+ * Spec: modules/model-provider/specs/model-price-long-context-tiers.feature
+ */
+function rateForPromptSize({
+  rate,
+  promptTokens,
+}: {
+  rate: ModelCostRate;
+  promptTokens: number;
+}): BaseRate {
+  const { tiers, ...base } = rate;
+  const tier = (tiers ?? []).reduce<ModelCostRateTier | undefined>(
+    (highest, candidate) =>
+      promptTokens > candidate.promptTokensAbove &&
+      (!highest || candidate.promptTokensAbove > highest.promptTokensAbove)
+        ? candidate
+        : highest,
+    undefined,
+  );
+  if (!tier) return base;
+  return {
+    ...base,
+    inputCostPerToken: tier.inputCostPerToken ?? base.inputCostPerToken,
+    outputCostPerToken: tier.outputCostPerToken ?? base.outputCostPerToken,
+    cacheReadCostPerToken: tier.cacheReadCostPerToken ?? base.cacheReadCostPerToken,
+    cacheCreationCostPerToken: tier.cacheCreationCostPerToken ?? base.cacheCreationCostPerToken,
+    cacheCreation1hCostPerToken:
+      tier.cacheCreation1hCostPerToken ?? base.cacheCreation1hCostPerToken,
+    inputAudioCostPerToken: tier.inputAudioCostPerToken ?? base.inputAudioCostPerToken,
+  };
+}
 
 const ATTR = {
   cacheReadTokens: "gen_ai.usage.cache_read.input_tokens",
@@ -62,8 +99,21 @@ export const computeCost = (input: {
   outputImageTokens?: number;
   inputCharacters?: number;
   audioSeconds?: number;
+  /** Web search tool calls, each billed a flat rate on top of the tokens. */
+  webSearchRequests?: number;
+  /** One call's prompt size when the counts sum calls sharing a tier; 0 prices base. */
+  promptTokensForTier?: number;
 }): number | undefined => {
-  const rate = input.rate;
+  const cacheWrite1h = Math.max(0, input.cacheCreation1hTokens);
+  const cacheWriteTotal = Math.max(Math.max(0, input.cacheCreationTokens), cacheWrite1h);
+  const promptTokens =
+    input.promptTokensForTier ??
+    input.inputTokens +
+      input.cacheReadTokens +
+      cacheWriteTotal +
+      input.inputAudioTokens +
+      (input.inputImageTokens ?? 0);
+  const rate = rateForPromptSize({ rate: input.rate, promptTokens });
   const hasAnyRate =
     !!rate.inputCostPerToken ||
     !!rate.outputCostPerToken ||
@@ -75,7 +125,8 @@ export const computeCost = (input: {
     !!rate.inputAudioCostPerToken ||
     !!rate.outputAudioCostPerToken ||
     !!rate.inputImageCostPerToken ||
-    !!rate.outputImageCostPerToken;
+    !!rate.outputImageCostPerToken ||
+    !!rate.webSearchCostPerQuery;
   if (!hasAnyRate) return undefined;
 
   const inputRate = rate.inputCostPerToken ?? 0;
@@ -85,8 +136,22 @@ export const computeCost = (input: {
   const cacheReadRate = rate.cacheReadCostPerToken ?? inputRate;
   const cacheCreationRate = rate.cacheCreationCostPerToken ?? inputRate;
   const cacheCreation1hRate = rate.cacheCreation1hCostPerToken ?? cacheCreationRate;
-  const cacheWrite1h = Math.max(0, input.cacheCreation1hTokens);
-  const cacheWriteTotal = Math.max(Math.max(0, input.cacheCreationTokens), cacheWrite1h);
+
+  // One billing unit per rate: a span can report tokens, characters and a duration at once,
+  // and pricing more than one of them charges the same request twice. Tokens win, then
+  // characters, then seconds.
+  const isTokenPriced =
+    !!rate.inputCostPerToken ||
+    !!rate.outputCostPerToken ||
+    !!rate.cacheReadCostPerToken ||
+    !!rate.cacheCreationCostPerToken ||
+    !!rate.cacheCreation1hCostPerToken ||
+    !!rate.inputAudioCostPerToken ||
+    !!rate.outputAudioCostPerToken ||
+    !!rate.inputImageCostPerToken ||
+    !!rate.outputImageCostPerToken;
+  const characterRate = isTokenPriced ? 0 : (rate.inputCostPerCharacter ?? 0);
+  const secondRate = isTokenPriced || characterRate ? 0 : (rate.inputCostPerSecond ?? 0);
 
   return (
     input.inputTokens * inputRate +
@@ -98,8 +163,9 @@ export const computeCost = (input: {
     input.cacheReadTokens * cacheReadRate +
     cacheWrite1h * cacheCreation1hRate +
     (cacheWriteTotal - cacheWrite1h) * cacheCreationRate +
-    (input.inputCharacters ?? 0) * (rate.inputCostPerCharacter ?? 0) +
-    (input.audioSeconds ?? 0) * (rate.inputCostPerSecond ?? 0)
+    (input.inputCharacters ?? 0) * characterRate +
+    (input.audioSeconds ?? 0) * secondRate +
+    (input.webSearchRequests ?? 0) * (rate.webSearchCostPerQuery ?? 0)
   );
 };
 
@@ -141,6 +207,25 @@ const buildSafeRegex = (pattern: string): RegExp | null => {
   return compiled;
 };
 
+/**
+ * The winning rate (`null` for none) per model name, kept per cost list and keyed by the list
+ * itself. A cost list is immutable once passed in: build a new array to change a price.
+ */
+type RememberedMatches = Map<string, ModelCostRate | null>;
+const costListMatches = new WeakMap<readonly ModelCostRate[], RememberedMatches>();
+const MATCHES_PER_COST_LIST_MAX_ENTRIES = 2_000;
+/** Longer names are matched but not remembered, so span-supplied names cannot grow the memory. */
+const REMEMBERED_MODEL_NAME_MAX_LENGTH = 256;
+
+const matchesFor = (costs: readonly ModelCostRate[]): RememberedMatches => {
+  let matches = costListMatches.get(costs);
+  if (!matches) {
+    matches = new Map();
+    costListMatches.set(costs, matches);
+  }
+  return matches;
+};
+
 const findModelCost = (
   model: string,
   costs: readonly ModelCostRate[],
@@ -172,10 +257,26 @@ export const findMatchingModelCost = (
   model: string,
   costs: readonly ModelCostRate[],
 ): ModelCostRate[] => {
-  const match =
-    findCandidateModelCost({ candidate: model, costs }) ??
-    findSubtypeStrippedModelCost({ model, costs }) ??
-    findBedrockModelCost({ model, costs });
+  const matches = matchesFor(costs);
+  // `null` remembers a miss, so an unknown model is not rescanned on every span.
+  let match = matches.get(model);
+  if (match !== undefined) {
+    // Re-insert on a hit, so the least recently used name is the one a full list drops.
+    matches.delete(model);
+    matches.set(model, match);
+  } else {
+    match =
+      findCandidateModelCost({ candidate: model, costs }) ??
+      findSubtypeStrippedModelCost({ model, costs }) ??
+      findBedrockModelCost({ model, costs }) ??
+      null;
+    if (model.length > REMEMBERED_MODEL_NAME_MAX_LENGTH) return match ? [match] : [];
+    // Drop the least recently used name only, so a burst of new names never flushes busy ones.
+    const oldest =
+      matches.size >= MATCHES_PER_COST_LIST_MAX_ENTRIES ? matches.keys().next() : undefined;
+    if (oldest && !oldest.done) matches.delete(oldest.value);
+    matches.set(model, match);
+  }
   return match ? [match] : [];
 };
 
@@ -315,6 +416,9 @@ export const estimateModelCost = (
         outputImageTokens,
         inputCharacters,
         audioSeconds,
+        ...(parsed.promptTokensForTier === undefined
+          ? {}
+          : { promptTokensForTier: parsed.promptTokensForTier }),
       }) ?? 0)
     : 0;
   if (computed > 0) return computed;
