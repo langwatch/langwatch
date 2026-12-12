@@ -99,32 +99,44 @@ export class ModelProviderJudgeStructuredService {
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
         ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
       });
+      // The SDK already parsed the arguments with the schema; parsing again re-runs transforms.
       const verdict = result.toolCalls.find((call) => call.toolName === VERDICT_TOOL);
       if (!verdict) throw new Error("The judge model answered without calling the verdict tool");
-      return { model, object: input.schema.parse(verdict.input), usage: result.usage };
+      if (verdict.invalid) throw verdict.error;
+      // The SDK types a generic schema's arguments as unknown; it validated them against `Schema`.
+      const object = verdict.input as z.infer<Schema>;
+      return { model, object, usage: result.usage };
     });
 
     const usage = judgeUsageOf(answered.usage);
-    const cost = judgeCostOf({
-      model: answered.model,
-      usage,
-      projectRates: await this.projectRates(input.projectId),
-      catalogueRates: getStaticModelCostRates(),
-    });
-    const costUsd = cost.priced ? cost.usd : null;
+    const projectRates = await this.projectRates(input.projectId);
+    const cost = projectRates.readable
+      ? judgeCostOf({
+          model: answered.model,
+          usage,
+          projectRates: projectRates.rates,
+          catalogueRates: getStaticModelCostRates(),
+        })
+      : undefined;
+    const costUsd = cost?.priced ? cost.usd : null;
     return { object: answered.object, model: answered.model, usage, costUsd };
   }
 
-  /** An unreadable rule set prices from the catalogue alone: the verdict never fails on it. */
-  private async projectRates(projectId: string): Promise<ModelCostRate[]> {
+  /**
+   * An unreadable rule set leaves the call unpriced, never failed: a project rule may name the
+   * model, and the catalogue price would then be wrong.
+   */
+  private async projectRates(
+    projectId: string,
+  ): Promise<{ readable: true; rates: ModelCostRate[] } | { readable: false }> {
     try {
-      return modelCostRatesOf(await this.costRules.listCosts({ projectId }));
+      return {
+        readable: true,
+        rates: modelCostRatesOf(await this.costRules.listCosts({ projectId })),
+      };
     } catch (error) {
-      this.logger.warn(
-        { projectId, error },
-        "custom model costs unreadable; pricing from catalogue",
-      );
-      return [];
+      this.logger.warn({ projectId, error }, "custom model costs unreadable; judge call unpriced");
+      return { readable: false };
     }
   }
 }

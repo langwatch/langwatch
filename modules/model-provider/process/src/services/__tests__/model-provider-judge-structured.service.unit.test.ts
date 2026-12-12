@@ -59,7 +59,12 @@ function chatting(): MockLanguageModelV3 {
 function harness({
   model = MULTIMODAL_MODEL,
   provider = answering(JSON.stringify({ reasoning: "Polite and correct.", verdict: true })),
-}: { model?: string; provider?: MockLanguageModelV3 } = {}) {
+  listCosts = async () => [],
+}: {
+  model?: string;
+  provider?: MockLanguageModelV3;
+  listCosts?: ModelProviderApi["listCosts"];
+} = {}) {
   const execution = ModelProviderExecutionHandleService.create({
     modelProviders: createApiFixture<ModelProviderApi>(),
     projects: createApiFixture<ProjectApi>(),
@@ -71,7 +76,7 @@ function harness({
   const service = ModelProviderJudgeStructuredService.create({
     execution,
     aiCallFailures: AiCallFailureService.create(),
-    costRules: createApiFixture<ModelProviderApi>({ listCosts: async () => [] }),
+    costRules: createApiFixture<ModelProviderApi>({ listCosts }),
     logger: createTestLogger().logger,
   });
   return { judge: service.judge.bind(service), provider, resolveWithModel };
@@ -114,6 +119,32 @@ describe("ModelProviderJudgeStructuredService", () => {
       80 * (rate?.outputCostPerToken ?? 0);
     expect(expected).toBeGreaterThan(0);
     expect(answer.costUsd).toBeCloseTo(expected, 12);
+  });
+
+  /** @scenario "Project cost rules that cannot be read leave the call unpriced, not catalogue priced" */
+  it("answers the verdict with a null cost when the project's rules cannot be read", async () => {
+    const { judge } = harness({
+      listCosts: async () => {
+        throw new Error("database unavailable");
+      },
+    });
+
+    const answer = await judge(request);
+
+    expect(answer.object).toEqual({ reasoning: "Polite and correct.", verdict: true });
+    expect(answer.costUsd).toBeNull();
+  });
+
+  /** @scenario "A schema that transforms its input answers the transformed verdict once" */
+  it("returns the schema's output as the SDK parsed it, without parsing it again", async () => {
+    const { judge } = harness({ provider: answering(JSON.stringify({ score: "5" })) });
+
+    const answer = await judge({
+      ...request,
+      schema: z.object({ score: z.string().transform((value) => Number(value) * 2) }),
+    });
+
+    expect(answer.object).toEqual({ score: 10 });
   });
 
   /** @scenario "Image and audio parts reach the model as content parts" */

@@ -27,6 +27,18 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the cost is priced at the project's rule, not the catalogue's
 
   @unit
+  Scenario: Project cost rules that cannot be read leave the call unpriced, not catalogue priced
+    Given the project's stored cost rules cannot be read
+    When the evaluation module asks for a verdict
+    Then the answer carries the verdict and a null cost
+
+  @unit
+  Scenario: A schema that transforms its input answers the transformed verdict once
+    Given a schema that doubles the score the model answers
+    When the model answers a score of 5
+    Then the verdict carries a score of 10, not 20 and not a refusal
+
+  @unit
   Scenario: Image and audio parts reach the model as content parts
     Given a judge model the catalogue lists as reading images and audio
     When the evaluation module asks for a verdict on a message with text, an image and an audio clip

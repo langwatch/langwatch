@@ -4,10 +4,6 @@ import type { z } from "zod";
 
 import type { DecisionModelResolution } from "./catalog/decision-models.ts";
 import type { CostRuleMatchingSpansPreview, ModelLimits } from "./model-cost-preview.ts";
-import type {
-  ModelProviderJudgeStructuredInput,
-  ModelProviderJudgeStructuredResult,
-} from "./model-provider-judge.ts";
 import type { PlatformProviderEntry } from "./model-provider-platform-chain.ts";
 import type {
   ModelProviderCodexSignInCompletion,
@@ -38,6 +34,8 @@ import type {
   ModelProviderExecution,
   ModelProviderExecutionParameters,
   ModelProviderExecutionPrepareInput,
+  ModelProviderJudgeStructuredInput,
+  ModelProviderJudgeStructuredResult,
   ModelProviderStructuredGenerationInput,
   ModelProviderTextGenerationInput,
   ModelProviderListOrganizationInput,

@@ -1,7 +1,6 @@
 export * from "./model-provider.ts";
 export * from "./model-provider.errors.ts";
 export * from "./model-provider.api.ts";
-export * from "./model-provider-judge.ts";
 export * from "./model-provider-wire-format.ts";
 export * from "./model-provider-credential.ts";
 export * from "./model-provider-platform-chain.ts";
