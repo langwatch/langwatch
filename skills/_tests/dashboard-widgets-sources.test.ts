@@ -159,10 +159,14 @@ describe("the dashboard-widgets skill on time bounds, design and completeness", 
 
     expect(examples).toHaveLength(1);
     const [example] = examples;
+    expect(example).toContain('import { Leaderboard } from "@langwatch/charts"');
+    expect(example).toContain("LW.useDashboardContext()");
+    expect(example).toContain("startDate: timeWindow.start, endDate: timeWindow.end");
     expect(example).toContain("<Leaderboard");
     expect(example).toContain("navigateTo={{");
     expect(example).not.toContain("<LwqlChart");
     expect(rendered).not.toContain('kind="leaderboard"');
+    expect(rendered).toContain("so a board card names its component");
   });
 });
 
