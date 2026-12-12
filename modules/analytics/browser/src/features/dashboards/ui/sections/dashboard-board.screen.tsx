@@ -507,9 +507,13 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
             dashboardId={board.id}
             period={period}
             isSaving={boardWidgets.isSaving}
+            saveRefusal={boardWidgets.saveRefusal}
             {...(editor.asks ? { asks: editor.asks } : {})}
             onAsk={editor.ask}
-            onClose={editor.close}
+            onClose={() => {
+              boardWidgets.clearSaveRefusal();
+              editor.close();
+            }}
             onSave={(edited) => void saveEdited(edited)}
           />
         )}

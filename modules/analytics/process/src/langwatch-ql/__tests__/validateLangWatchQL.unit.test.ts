@@ -861,6 +861,8 @@ describe("validateLangWatchQL given a violation whose refusal should name what e
       "APP_FUNCTION_ALIAS_REQUIRED",
       "APP_FUNCTION_ARGUMENT",
       "APP_FUNCTION_GATED",
+      // Raised after validation behind a flag: langwatch-ql-time-range-required.unit.test.ts.
+      "TIME_RANGE_REQUIRED",
     ]);
     expect([...covered].toSorted()).toEqual([...LWQL_VIOLATION_CODES].toSorted());
   });

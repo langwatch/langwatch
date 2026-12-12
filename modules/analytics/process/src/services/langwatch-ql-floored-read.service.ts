@@ -16,6 +16,7 @@ import type {
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import { floorLangWatchQLDedup } from "../rules/lwql-dedup-floor.rules.ts";
 import { isUnreachableServerRefusal } from "../rules/lwql-unreachable-server.rules.ts";
+import type { LangWatchQLKeyedFloorGate } from "../rules/lwql-view-dedup-shape.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 
 const logger = createLogger("langwatch:analytics:lwql");
@@ -52,14 +53,17 @@ export class LangWatchQLFlooredReadService {
     request,
     database,
     views,
+    keyedFloor = false,
   }: {
     executor: LangWatchQLExecutorRepository;
     request: LangWatchQLExecutionRequest;
     /** Where unqualified view names resolve. */
     database: string;
     views: readonly LangWatchQLViewDefinition[];
+    /** The keyed floors the run reads: the release flags on for every project it reads. */
+    keyedFloor?: LangWatchQLKeyedFloorGate;
   }): Promise<LangWatchQLExecutionResult> {
-    const floored = floorLangWatchQLDedup({ sql: request.sql, database, views });
+    const floored = floorLangWatchQLDedup({ sql: request.sql, database, views, keyedFloor });
     if (floored === request.sql) return executor.execute(request);
     return executor.execute({ ...request, sql: floored }).catch((error: unknown) => {
       if (!isTwinNotReady(error)) throw error;

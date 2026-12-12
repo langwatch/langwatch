@@ -53,6 +53,8 @@ export type Run = {
   exceptionCode: number;
   durationMs: number;
   rowsRead: number;
+  /** Uncompressed bytes the read took from storage, from `system.query_log.read_bytes`. */
+  bytesRead: number;
   refusal?: string;
 };
 
@@ -109,9 +111,10 @@ export async function readQueryLogRun({
         exception_code: string;
         query_duration_ms: string;
         read_rows: string;
+        read_bytes: string;
       }>(
         harness.admin,
-        `SELECT type, memory_usage, exception_code, query_duration_ms, read_rows ` +
+        `SELECT type, memory_usage, exception_code, query_duration_ms, read_rows, read_bytes ` +
           `FROM system.query_log ` +
           `WHERE log_comment = '${comment}' AND type != 'QueryStart' ` +
           `ORDER BY event_time_microseconds DESC LIMIT 1`,
@@ -125,6 +128,7 @@ export async function readQueryLogRun({
         exceptionCode: Number(entry.exception_code),
         durationMs: Number(entry.query_duration_ms),
         rowsRead: Number(entry.read_rows),
+        bytesRead: Number(entry.read_bytes),
       };
     },
     { timeout: 15_000, interval: 250 },

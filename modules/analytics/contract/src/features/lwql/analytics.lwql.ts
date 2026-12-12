@@ -314,6 +314,11 @@ export type LangWatchQLRunContext = Readonly<{
    * (ADR-189); it never changes what the query reads.
    */
   telemetry?: LangWatchQLRunTelemetry;
+  /**
+   * Set only by a service's own fixed statement that needs no period, with why; never by a
+   * transport. Lets it read a view `release_lwql_require_time_bound` would refuse unbounded.
+   */
+  timeBoundExemption?: Readonly<{ reason: string }>;
 }>;
 
 /**
@@ -497,6 +502,16 @@ export abstract class LangWatchQLService {
   abstract validate(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement;
   /** For a run about to start: the placement gate, then the route, then the statement on it. */
   abstract validateForRun(input: LangWatchQLValidationInput): Promise<LangWatchQLAcceptedStatement>;
+  /**
+   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`; the run reads
+   * `projects`, or `projectId` alone when none are named.
+   */
+  abstract assertSavedTimeBound(input: {
+    projectId: string;
+    projects?: readonly string[] | null | undefined;
+    sql: string;
+    protections: LangWatchQLProtections;
+  }): Promise<void>;
   abstract execute(
     input: LangWatchQLExecuteInput & LangWatchQLEvalGate,
   ): Promise<LangWatchQLQueryResult>;

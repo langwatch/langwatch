@@ -62,8 +62,8 @@ Feature: Langy tells an idle project from a broken pipeline
   Scenario: The coding-agent-cost skill checks an empty window before reporting
     Given the rendered skill
     When the session queries return no rows in the window
-    Then the skill tells the agent to look up the newest session event in any window
-    And it states how old that event is, or that no session event ever arrived
+    Then the skill tells the agent to look up the newest session event in the last 90 days
+    And it states how old that event is, or that no session event arrived in those 90 days
 
   @unit
   Scenario: The coding-agent-cost skill names the Claude Code telemetry setup

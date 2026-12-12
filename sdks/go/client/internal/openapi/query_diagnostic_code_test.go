@@ -21,3 +21,19 @@ func TestQueryAnswerDecodesADiagnosticCodeALaterReleaseAdds(t *testing.T) {
 		t.Fatalf("rows = %d, want 1", len(rows))
 	}
 }
+
+// An answer whose UNBOUNDED_TIME_RANGE note carries a meta still decodes, and its code is the
+// known, valid one.
+func TestQueryAnswerDecodesTheUnboundedTimeRangeDiagnostic(t *testing.T) {
+	body := []byte(`{"rows":[{"n":3}],"diagnostics":[{"code":"UNBOUNDED_TIME_RANGE",` +
+		`"message":"traces was read with no condition on OccurredAt.",` +
+		`"meta":{"view":"traces","timeColumn":"OccurredAt"}}]}`)
+	var response PostApiV1QueryResponse
+	if err := json.Unmarshal(body, &response.JSON200); err != nil {
+		t.Fatalf("decoding an answer with UNBOUNDED_TIME_RANGE failed: %v", err)
+	}
+	diagnostic := (*response.JSON200.Diagnostics)[0]
+	if diagnostic.Code != UNBOUNDEDTIMERANGE || !diagnostic.Code.Valid() {
+		t.Fatalf("code = %q, want the known UNBOUNDED_TIME_RANGE", diagnostic.Code)
+	}
+}

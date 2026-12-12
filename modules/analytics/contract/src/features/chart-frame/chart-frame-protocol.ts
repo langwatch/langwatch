@@ -106,6 +106,11 @@ export interface ChartQueryError {
    * they lack, such as "cost:view". The host then shows "no access", not a failure.
    */
   readonly missingGates?: readonly string[];
+  /**
+   * The server's own next step for this refusal, naming the view and the fix: a limit
+   * refusal's lead tip, or a `TIME_RANGE_REQUIRED` rewrite. Shown to a reader who can edit.
+   */
+  readonly hint?: string;
 }
 
 // ---------------------------------------------------------------------------

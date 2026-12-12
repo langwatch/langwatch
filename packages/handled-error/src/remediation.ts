@@ -221,9 +221,9 @@ const registry = {
   },
   query_memory_exceeded: {
     tips: [
-      "Narrow the time range",
-      "Add filters to reduce the amount of data scanned",
-      "Request fewer attribute/metadata fields",
+      "In LWQL, query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
+      "On spans or logs, leave out wide columns such as attributes, input, output or log bodies",
+      "On spans or logs, add a filter or aggregate rather than reading raw rows",
     ],
   },
   query_scan_limit_exceeded: {

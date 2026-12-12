@@ -535,22 +535,41 @@ describe("given the views pinned to latest-in-order", () => {
   });
 
   /** @scenario "A floored twin of a latest-in-order view reads the source from its bound before LIMIT 1 BY" */
-  it.each(["traces", "evaluations", "simulations"])(
-    "provisions no twin for %s, a latest-in-order view that declares no floor column",
-    (name) => {
-      const view = pickLwqlViewByName(name);
-      if (!view) throw new Error(`${name} is not in the catalog`);
+  it("provisions no twin for a latest-in-order view whose dedup declares no floor column", () => {
+    const unfloored: LangWatchQLViewDefinition = {
+      ...PROJECT_ID_VIEW,
+      name: "scratch_versions",
+      sourceTable: "scratch_versions",
+      tenantColumn: "TenantId",
+      dedup: {
+        strategy: "latest-in-order",
+        keyColumns: ["TenantId", "ObjectId"],
+        versionColumn: "UpdatedAt",
+      },
+      columns: [
+        ...PROJECT_ID_VIEW.columns.map((column) => ({
+          ...column,
+          sourceColumns: [column.name],
+        })),
+        {
+          name: "UpdatedAt",
+          type: "DateTime64(3)",
+          description: "When this version was written.",
+          gates: [],
+          sourceColumns: ["UpdatedAt"],
+        },
+      ],
+    };
 
-      expect(
-        twinStatements.flooredViewStatements({
-          names: NAMES,
-          sourceDatabase: SOURCE_DATABASE,
-          view,
-          dedup: SHIPPED_LWQL_DEDUP,
-        }),
-      ).toEqual([]);
-    },
-  );
+    expect(
+      twinStatements.flooredViewStatements({
+        names: NAMES,
+        sourceDatabase: SOURCE_DATABASE,
+        view: unfloored,
+        dedup: SHIPPED_LWQL_DEDUP,
+      }),
+    ).toEqual([]);
+  });
 
   it("orders trace_metrics by its whole sort key and breaks a version tie on Version", () => {
     const sql = render("trace_metrics");
