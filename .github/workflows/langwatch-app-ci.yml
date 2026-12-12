@@ -1278,6 +1278,19 @@ jobs:
         timeout-minutes: 5
         run: go run ./cmd/waitcontainers -start-log "$RUNNER_TEMP/datastores.log" -timeout 240s postgres redis
 
+      # The suites that boot the real nlpgo service compile `./cmd/service` into
+      # .vitest-tmp/ first, a cold Go build of two to three minutes per shard. The
+      # binary carries a stamp of the sources it was built from and is reused when
+      # they match (specs/ci/nlpgo-test-binary-reuse.feature), so it only has to
+      # survive between runs. The key hashes a superset of what the stamp digests
+      # (packages/test-harness/src/nlpgo-subprocess.ts): an equal key always means
+      # a usable binary, and a change to any of them builds and saves a new one.
+      - name: Cache the compiled nlpgo test binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vitest-tmp
+          key: ${{ runner.os }}-${{ runner.arch }}-nlpgo-testbin-${{ hashFiles('services/nlpgo/**', 'cmd/service/**', 'pkg/**', 'sdks/go/**', 'services/go.mod', 'services/go.sum', 'cmd/go.mod', 'cmd/go.sum', 'go.work', 'go.work.sum') }}
+
       # BUILD_TIME is set job-wide and the ClickHouse migrator returns early
       # under it, so the whole upgrade runs here with it unset, once.
       - name: Run the upgrade (Postgres and ClickHouse migrations)

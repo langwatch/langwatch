@@ -6,6 +6,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { nowInstant } from "@langwatch/time";
+
 /** Files whose bytes the Go build reads. Anything else cannot change output. */
 function isBuildInput(name: string): boolean {
   return (
@@ -122,4 +124,85 @@ export function cachedBinaryIsUsable({
 }): boolean {
   if (!fs.existsSync(binaryPath)) return false;
   return readStamp(stampPath) === currentDigest;
+}
+
+/** How long a lock without an owner pid may sit before it counts as abandoned. */
+const UNOWNED_LOCK_GRACE_MS = 10_000;
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Whether the process that took the lock at `lockPath` is still running. */
+function lockOwnerIsAlive(lockPath: string): boolean {
+  let pid: number;
+  try {
+    pid = Number(fs.readFileSync(path.join(lockPath, "pid"), "utf8"));
+  } catch {
+    // Taken but its pid not yet written, or never written by an owner that died.
+    try {
+      return nowInstant().epochMilliseconds - fs.statSync(lockPath).mtimeMs < UNOWNED_LOCK_GRACE_MS;
+    } catch {
+      return false;
+    }
+  }
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Takes the lock, or reports it held by a live process; a dead owner's lock is cleared. */
+function tryTakeLock(lockPath: string): "taken" | "held" | "cleared" {
+  try {
+    fs.mkdirSync(lockPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (lockOwnerIsAlive(lockPath)) return "held";
+    fs.rmSync(lockPath, { recursive: true, force: true });
+    return "cleared";
+  }
+  fs.writeFileSync(path.join(lockPath, "pid"), String(process.pid));
+  return "taken";
+}
+
+/**
+ * Runs `build` unless `isBuilt` holds, one process at a time: vitest workers
+ * start test files together, and each compiling the binary cost a cold Go
+ * build apiece. A waiter re-checks `isBuilt` and reuses the winner's output.
+ */
+export function buildOnce({
+  lockPath,
+  isBuilt,
+  build,
+  timeoutMs,
+  pollMs = 500,
+}: {
+  lockPath: string;
+  isBuilt: () => boolean;
+  build: () => void;
+  timeoutMs: number;
+  pollMs?: number;
+}): void {
+  const deadline = nowInstant().epochMilliseconds + timeoutMs;
+  while (!isBuilt()) {
+    const lock = tryTakeLock(lockPath);
+    if (lock === "taken") {
+      try {
+        if (!isBuilt()) build();
+      } finally {
+        fs.rmSync(lockPath, { recursive: true, force: true });
+      }
+      return;
+    }
+    if (lock === "held") {
+      if (nowInstant().epochMilliseconds > deadline) {
+        throw new Error(`gave up after ${timeoutMs}ms waiting for the build lock at ${lockPath}`);
+      }
+      sleepSync(pollMs);
+    }
+  }
 }

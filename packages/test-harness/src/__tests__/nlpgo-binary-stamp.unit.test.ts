@@ -1,10 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  buildOnce,
   cachedBinaryIsUsable,
   digestGoSources,
   readStamp,
@@ -230,6 +232,89 @@ describe("nlpgo test binary stamp", () => {
       expect(digestGoSources({ watchDirs: withMissing, watchFiles, root })).toBe(
         digestGoSources({ watchDirs, watchFiles, root }),
       );
+    });
+  });
+});
+
+describe("building the nlpgo test binary once", () => {
+  let dir: string;
+  let lockPath: string;
+  let builtMarker: string;
+  let builds: number;
+
+  const isBuilt = () => existsSync(builtMarker);
+  const build = () => {
+    builds += 1;
+    writeFileSync(builtMarker, "binary");
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "nlpgo-build-once-"));
+    lockPath = path.join(dir, "nlpgo-test.lock");
+    builtMarker = path.join(dir, "nlpgo-test");
+    builds = 0;
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe("given another process is compiling the binary", () => {
+    /** @scenario "A test waits for a compile already running and reuses its binary" */
+    it("waits for that compile and does not compile again", async () => {
+      // A real second process holds the lock, as a sibling vitest worker would.
+      const holder = spawn(
+        process.execPath,
+        [
+          "-e",
+          [
+            "const fs = require('node:fs');",
+            "const [lock, built] = process.argv.slice(1);",
+            "fs.mkdirSync(lock);",
+            "fs.writeFileSync(lock + '/pid', String(process.pid));",
+            "setTimeout(() => { fs.writeFileSync(built, 'binary'); fs.rmSync(lock, { recursive: true }); }, 1500);",
+          ].join(""),
+          lockPath,
+          builtMarker,
+        ],
+        { stdio: "ignore" },
+      );
+      const exited = new Promise((resolve) => holder.once("exit", resolve));
+      while (!existsSync(path.join(lockPath, "pid"))) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+
+      buildOnce({ lockPath, isBuilt, build, timeoutMs: 30_000, pollMs: 50 });
+      await exited;
+
+      expect(builds).toBe(0);
+      expect(isBuilt()).toBe(true);
+    });
+  });
+
+  describe("given a lock left by a process that died mid-compile", () => {
+    /** @scenario "A compile left behind by a test that died does not block the next one" */
+    it("takes the lock over and compiles", async () => {
+      const dead = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+      await new Promise((resolve) => dead.once("exit", resolve));
+      mkdirSync(lockPath);
+      writeFileSync(path.join(lockPath, "pid"), String(dead.pid));
+
+      buildOnce({ lockPath, isBuilt, build, timeoutMs: 5_000, pollMs: 50 });
+
+      expect(builds).toBe(1);
+      expect(existsSync(lockPath)).toBe(false);
+    });
+  });
+
+  describe("given nothing is compiling and no binary exists", () => {
+    /** @scenario "A change to anything the service is built from rebuilds it" */
+    it("compiles once and reuses the result on the next ask", () => {
+      buildOnce({ lockPath, isBuilt, build, timeoutMs: 5_000 });
+      buildOnce({ lockPath, isBuilt, build, timeoutMs: 5_000 });
+
+      expect(builds).toBe(1);
+      expect(existsSync(lockPath)).toBe(false);
     });
   });
 });

@@ -86,3 +86,18 @@ Feature: The compiled nlpgo test binary survives between CI runs
       Given the service fails to compile
       When a test asks for the nlpgo service again
       Then the service is compiled again rather than a broken binary reused
+
+  Rule: tests that start together compile the service once
+
+    @unit
+    Scenario: A test waits for a compile already running and reuses its binary
+      Given another test is already compiling the service
+      When a test asks for the nlpgo service
+      Then it waits for that compile to finish
+      And no second compile runs
+
+    @unit
+    Scenario: A compile left behind by a test that died does not block the next one
+      Given a test died while compiling the service
+      When a test asks for the nlpgo service
+      Then the service is compiled again
