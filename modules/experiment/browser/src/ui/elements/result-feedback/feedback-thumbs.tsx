@@ -36,6 +36,8 @@ export function FeedbackThumbs({
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
   // The thumb last pressed, for a save that lands before the saved verdict is listed.
   const pressed = useRef<Verdict>("up");
+  // The verdict last sent while its write is open, since the list on screen lags behind it.
+  const requested = useRef<Verdict | null>(null);
   const own = ownFeedbackOf(entries);
   const {
     draftRef,
@@ -62,7 +64,12 @@ export function FeedbackThumbs({
     pressed.current = verdict;
     draftRef.current = null;
     // Only the verdict changes here; the saved comment stays as the server has it.
-    if (own?.verdict !== verdict) void onRate({ verdict, comment: undefined });
+    if ((requested.current ?? own?.verdict) !== verdict) {
+      requested.current = verdict;
+      void Promise.resolve(onRate({ verdict, comment: undefined })).finally(() => {
+        if (requested.current === verdict) requested.current = null;
+      });
+    }
     setOpen(true);
   };
 

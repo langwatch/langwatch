@@ -43,13 +43,15 @@ function build(initial: Record<string, StoredResultCell[]> = {}) {
   const foreign = new Map<string, StoredResultCell[]>();
   const findCellOfTrace = vi.fn(
     async (input: {
+      tenantId: string;
       experimentId: string;
       traceId: string;
       targetId: string;
       rowIndex: number;
     }) => {
-      if (input.experimentId !== EXPERIMENT) return null;
-      for (const [runId, cells] of stored) {
+      // Runs of any other experiment answer too, so a service asking the wrong one finds a cell.
+      const runs = input.experimentId === EXPERIMENT ? stored : foreign;
+      for (const [runId, cells] of runs) {
         const matching = cells.filter(
           (item) => item.traceId === input.traceId && item.targetId === input.targetId,
         );
@@ -77,7 +79,7 @@ function build(initial: Record<string, StoredResultCell[]> = {}) {
     },
     newId: () => `feedback_${++next}`,
   });
-  return { service, feedback, findStoredCells, stored, foreign };
+  return { service, feedback, findStoredCells, findCellOfTrace, stored, foreign };
 }
 
 const rate = (
@@ -211,10 +213,13 @@ describe("ExperimentResultFeedbackService", () => {
 
   /** @scenario "A trace of another experiment is still refused" */
   it("refuses a trace that only another experiment stored", async () => {
-    const { service, foreign } = build({ run_1: [] });
+    const { service, foreign, findCellOfTrace } = build({ run_1: [] });
     foreign.set("run_9", [cell()]);
 
     await expect(rate(service, ANA)).rejects.toBeInstanceOf(ExperimentResultNotStoredError);
+    expect(findCellOfTrace).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: PROJECT, experimentId: EXPERIMENT }),
+    );
   });
 
   /** @scenario "A traceless rating of a cell that now has a trace is refused as changed" */

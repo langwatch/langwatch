@@ -518,7 +518,6 @@ export interface ResultFeedbackOwnedListSchema extends Named<
 > {}
 export const resultFeedbackOwnedListSchema: ResultFeedbackOwnedListSchema =
   resultFeedbackOwnedListSchemaDefinition;
-export type ResultFeedbackOwnedList = z.infer<typeof resultFeedbackOwnedListSchema>;
 
 /** The verdict as the caller's own row stands after a set. */
 const resultFeedbackSavedSchemaDefinition = z.object({
@@ -530,4 +529,3 @@ export interface ResultFeedbackSavedSchema extends Named<
 > {}
 export const resultFeedbackSavedSchema: ResultFeedbackSavedSchema =
   resultFeedbackSavedSchemaDefinition;
-export type ResultFeedbackSaved = z.infer<typeof resultFeedbackSavedSchema>;

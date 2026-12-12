@@ -391,3 +391,9 @@ Feature: People rate a stored output with a thumb and a comment
   Scenario: Thumbs are not offered without a run to rate in
     Given a board with outputs but no run id
     Then rating is not offered
+
+  @integration
+  Scenario: A quick change of mind saves the last thumb pressed
+    Given a thumb whose save has not finished
+    When the person presses the other thumb and then the first again
+    Then the last press is sent too

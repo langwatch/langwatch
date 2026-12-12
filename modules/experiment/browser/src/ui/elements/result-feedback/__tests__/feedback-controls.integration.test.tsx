@@ -77,6 +77,24 @@ describe("FeedbackThumbs", () => {
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
   });
 
+  /** @scenario A quick change of mind saves the last thumb pressed */
+  it("sends the last thumb pressed while the first write is still open", () => {
+    const onRate = vi.fn().mockReturnValue(new Promise(() => {}));
+    const thumbs = (entries: FeedbackEntry[]) => (
+      <FeedbackThumbs targetId="target-a" entries={entries} onRate={onRate} onRemove={vi.fn()} />
+    );
+    const { rerender } = renderWithDesignSystem(thumbs([]));
+    const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+    press(/thumbs up/i);
+    // The list on screen shows the first press while the second is still queued.
+    rerender(thumbs([entry({ verdict: "up" })]));
+    press(/thumbs down/i);
+    press(/thumbs up/i);
+
+    expect(onRate.mock.calls.map(([call]) => call.verdict)).toEqual(["up", "down", "up"]);
+  });
+
   it("names the action and marks the person's own thumb as pressed", () => {
     renderThumbs([entry({ verdict: "up" })]);
 
