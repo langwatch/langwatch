@@ -31,6 +31,7 @@ import { isRatableCell, type CellFeedback } from "../../../../model/result-feedb
 import { EvaluatorResultCell } from "../../../elements/evaluator/evaluator-result-cell.tsx";
 import { FeedbackMarker } from "../../../elements/result-feedback/feedback-marker.tsx";
 import { FeedbackThumbs } from "../../../elements/result-feedback/feedback-thumbs.tsx";
+import { useEscapeHold } from "../../../elements/result-feedback/use-escape-hold.ts";
 import { EvaluatorChip } from "./evaluator-chip.tsx";
 
 // Max characters to display for performance reasons
@@ -537,6 +538,7 @@ export function TargetCellContent({
   const [isErrorExpanded, setIsErrorExpanded] = useState(false);
   // A feedback popover is open: Escape closes it, not the expanded cell behind it.
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const isFeedbackHeld = useEscapeHold(isFeedbackOpen);
 
   // Check if content overflows
   useEffect(() => {
@@ -583,7 +585,7 @@ export function TargetCellContent({
   }, []);
 
   useEscapeKey({
-    enabled: closesOnEscape({ isOutputExpanded, isFeedbackOpen }),
+    enabled: closesOnEscape({ isOutputExpanded, isFeedbackOpen: isFeedbackHeld }),
     onEscape: handleCloseExpanded,
   });
 

@@ -1,5 +1,6 @@
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, HStack, Text } from "@langwatch/design-system/primitives";
+import { useRef } from "react";
 import { LuMessageSquare, LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
 import {
@@ -34,17 +35,28 @@ export function FeedbackMarker({
   entries: readonly FeedbackEntry[];
   mayRate: boolean;
 }) {
+  const draftRef = useRef<string | null>(null);
   const isGone = entries.length === 0;
   // A marker that empties while open closes with its last entry.
   const { isOpen: isShown, setOpen } = useReportedOpen({ onOpenChange, isHidden: isGone });
   if (isGone) return null;
   const { up, down, hasComment } = summariseFeedback(entries);
   const own = ownFeedbackOf(entries);
+  // Dismissed with a typed comment: it is saved, never dropped.
+  const dismiss = () => {
+    const draft = draftRef.current;
+    draftRef.current = null;
+    const isChanged = draft !== null && draft.trim() !== (own?.comment ?? "").trim();
+    if (own && mayRate && isChanged) {
+      void onRate({ verdict: own.verdict, comment: draft });
+    }
+    setOpen(false);
+  };
 
   return (
     <Popover.Root
       open={isShown}
-      onOpenChange={({ open }) => setOpen(open)}
+      onOpenChange={({ open }) => (open ? setOpen(true) : dismiss())}
       positioning={{ placement: "bottom-start" }}
       lazyMount
       unmountOnExit
@@ -57,6 +69,7 @@ export function FeedbackMarker({
           color="fg.muted"
           aria-label={markerLabelOf(entries)}
           onClick={(event) => event.stopPropagation()}
+          data-feedback-control
           data-testid={`feedback-marker-${targetId}`}
         >
           <HStack gap={1}>
@@ -79,6 +92,7 @@ export function FeedbackMarker({
       <FeedbackPopoverContent>
         <FeedbackPanel
           entries={entries}
+          draftRef={draftRef}
           canEdit={mayRate && own !== undefined}
           onSave={async (comment) => {
             const isKept = own ? await onRate({ verdict: own.verdict, comment }) : true;

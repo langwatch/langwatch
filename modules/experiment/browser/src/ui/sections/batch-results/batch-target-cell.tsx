@@ -28,6 +28,7 @@ import {
 import { formatTargetOutput } from "../../../model/format-target-output.ts";
 import { isRatableCell } from "../../../model/result-feedback.ts";
 import { EvaluatorResultCell } from "../../elements/evaluator/evaluator-result-cell.tsx";
+import { useEscapeHold } from "../../elements/result-feedback/use-escape-hold.ts";
 import type { BatchEvaluatorResult, BatchTargetOutput } from "../batch-evaluation-results.types.ts";
 import {
   type BatchCellFailure,
@@ -523,8 +524,9 @@ export function BatchTargetCell({
   ...rest
 }: BatchTargetCellProps) {
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const isFeedbackHeld = useEscapeHold(isFeedbackOpen);
   const { cellRef, isExpanded, position, expand, close } = useExpandedCell({
-    isEscapeHeld: isFeedbackOpen,
+    isEscapeHeld: isFeedbackHeld,
   });
   const { isRevealed, revealHandlers } = useHoverReveal({ onExpand: expand });
   // {output: "hello"} reads "hello"; {pizza: false} reads as formatted JSON.

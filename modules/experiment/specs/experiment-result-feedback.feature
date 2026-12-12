@@ -319,3 +319,21 @@ Feature: People rate a stored output with a thumb and a comment
     Given the lists of two runs read within the last five minutes
     When the person rates a cell on the second run and goes back to the first
     Then the first run's list is read again and shows the verdict
+
+  @integration
+  Scenario: Tab leaves the thumbs after Save or Remove while a table cell is selected
+    Given a selected table cell whose thumbs popover is open
+    When the person saves with the keyboard and presses Tab
+    Then focus moves to the next control instead of staying on the thumb
+
+  @integration
+  Scenario: Escape closes only the popover of an expanded cell
+    Given an expanded cell with its thumbs popover open
+    When the person presses Escape once
+    Then the popover closes and the expanded cell stays open
+
+  @integration
+  Scenario: A typed comment is saved when the popover is dismissed by a click away
+    Given the thumbs popover is open with a typed comment
+    When the person clicks elsewhere
+    Then the comment is saved with the verdict

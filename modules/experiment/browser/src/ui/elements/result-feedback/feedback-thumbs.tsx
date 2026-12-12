@@ -35,14 +35,25 @@ export function FeedbackThumbs({
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
   // The thumb last pressed, for a save that lands before the saved verdict is listed.
   const pressed = useRef<Verdict>("up");
+  const draftRef = useRef<string | null>(null);
   const own = ownFeedbackOf(entries);
   const { isOpen, setOpen } = useReportedOpen({ onOpenChange });
   const close = () => {
+    draftRef.current = null;
     setOpen(false);
     thumbs.current[own?.verdict ?? "up"]?.focus();
   };
+  // Dismissed by a click away or Escape: a typed comment is saved, never dropped.
+  const dismiss = () => {
+    const draft = draftRef.current;
+    if (draft !== null && draft.trim() !== (own?.comment ?? "").trim()) {
+      void onRate({ verdict: own?.verdict ?? pressed.current, comment: draft });
+    }
+    close();
+  };
   const press = (verdict: Verdict) => {
     pressed.current = verdict;
+    draftRef.current = null;
     // Only the verdict changes here; the saved comment stays as the server has it.
     if (own?.verdict !== verdict) onRate({ verdict, comment: undefined });
     setOpen(true);
@@ -77,14 +88,14 @@ export function FeedbackThumbs({
   return (
     <Popover.Root
       open={isOpen}
-      onOpenChange={({ open }) => (open ? setOpen(true) : close())}
-      positioning={{ placement: "bottom-end" }}
+      onOpenChange={({ open }) => (open ? setOpen(true) : dismiss())}
+      positioning={{ placement: "top-end" }}
       lazyMount
       unmountOnExit
       initialFocusEl={() => commentRef.current}
     >
       <Popover.Anchor asChild>
-        <HStack gap={0.5}>
+        <HStack gap={0.5} data-feedback-control>
           {thumb("up")}
           {thumb("down")}
         </HStack>
@@ -94,6 +105,7 @@ export function FeedbackThumbs({
           entries={entries}
           canEdit
           commentRef={commentRef}
+          draftRef={draftRef}
           onSave={async (comment) => {
             const isKept = await onRate({ verdict: own?.verdict ?? pressed.current, comment });
             if (isKept !== false) close();

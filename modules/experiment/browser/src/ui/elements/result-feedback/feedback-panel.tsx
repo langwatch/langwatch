@@ -1,6 +1,6 @@
 import { formatTimeAgo } from "@langwatch/browser-host/format-time-ago";
 import { Button, HStack, Text, Textarea, VStack } from "@langwatch/design-system/primitives";
-import { type KeyboardEvent, type RefObject, useState } from "react";
+import { type KeyboardEvent, type MutableRefObject, type RefObject, useState } from "react";
 import { LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
 import {
@@ -54,12 +54,15 @@ export function FeedbackPanel({
   entries,
   canEdit,
   commentRef,
+  draftRef,
   onSave,
   onRemove,
 }: {
   entries: readonly FeedbackEntry[];
   canEdit: boolean;
   commentRef?: RefObject<HTMLTextAreaElement | null>;
+  /** Kept up to date with what is typed, so a dismissal can still save it. */
+  draftRef?: MutableRefObject<string | null>;
   /** Resolves once the save is settled; the box stays open, with its text, until then. */
   onSave: (comment: string | undefined) => void | Promise<void>;
   onRemove: () => void;
@@ -69,11 +72,28 @@ export function FeedbackPanel({
   const [typed, setTyped] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const colleagues = entries.filter((entry) => !entry.isOwn);
+  const save = async () => {
+    setIsSaving(true);
+    try {
+      await onSave(typed ?? undefined);
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   return (
     <VStack align="stretch" gap={3} data-testid="feedback-panel" onKeyDown={keepKeysHere}>
       {canEdit && (
         <VStack align="stretch" gap={2}>
+          {own && !isPendingEntry(own) && (
+            <HStack gap={1.5} textStyle="caption" color="fg.muted" data-testid="feedback-own-label">
+              <VerdictIcon verdict={own.verdict} />
+              <Text fontWeight="medium" color="fg">
+                You
+              </Text>
+              <Text>{formatTimeAgo(own.updatedAt) ?? ""}</Text>
+            </HStack>
+          )}
           <Textarea
             ref={commentRef}
             size="sm"
@@ -82,7 +102,16 @@ export function FeedbackPanel({
             maxLength={COMMENT_MAX_LENGTH}
             placeholder="Add a comment (optional)"
             aria-label="Comment on this output"
-            onChange={(event) => setTyped(event.target.value)}
+            onChange={(event) => {
+              setTyped(event.target.value);
+              if (draftRef) draftRef.current = event.target.value;
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !isSaving) {
+                event.preventDefault();
+                void save();
+              }
+            }}
           />
           <HStack justify="space-between">
             <Button
@@ -93,19 +122,7 @@ export function FeedbackPanel({
             >
               Remove
             </Button>
-            <Button
-              size="xs"
-              colorPalette="blue"
-              disabled={isSaving}
-              onClick={async () => {
-                setIsSaving(true);
-                try {
-                  await onSave(typed ?? undefined);
-                } finally {
-                  setIsSaving(false);
-                }
-              }}
-            >
+            <Button size="xs" colorPalette="blue" disabled={isSaving} onClick={() => void save()}>
               Save
             </Button>
           </HStack>

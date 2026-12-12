@@ -27,7 +27,7 @@ export function useReportedOpen({
 /** The popover frame both feedback controls share: 360 px wide, scrolling when tall. */
 export function FeedbackPopoverContent({ children }: { children: ReactNode }) {
   return (
-    <Popover.Content width="360px" maxWidth="calc(100vw - 32px)">
+    <Popover.Content width="360px" maxWidth="calc(100vw - 32px)" data-feedback-control>
       <Popover.Body maxHeight="min(60vh, 420px)" overflowY="auto">
         {children}
       </Popover.Body>
