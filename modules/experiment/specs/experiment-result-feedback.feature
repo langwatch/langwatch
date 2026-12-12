@@ -81,6 +81,12 @@ Feature: People rate a stored output with a thumb and a comment
     Then the verdict is saved against the run that stored it
 
   @unit
+  Scenario: A shared trace on several rows is never guessed across runs
+    Given a trace shared by several rows of another run, none the one asked for
+    When a person rates it
+    Then the answer is a changed refusal and nothing is saved
+
+  @unit
   Scenario: A trace of another experiment is still refused
     Given a trace stored only by another experiment
     When a person rates it

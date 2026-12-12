@@ -135,7 +135,7 @@ export function FeedbackPanel({
           ))}
         </VStack>
       )}
-      {!canEdit && colleagues.length === 0 && own && <ColleagueVerdict entry={own} />}
+      {!canEdit && own && <ColleagueVerdict entry={own} />}
     </VStack>
   );
 }

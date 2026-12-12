@@ -190,12 +190,14 @@ describe.skipIf(!clickHouseUrl)("reading a run's stored cells (real ClickHouse)"
       experimentId,
       traceId: "trace_2",
       targetId: "target_b",
+      rowIndex: 2,
     });
     const foreign = await repository.findCellOfTrace({
       tenantId,
       experimentId: "another_experiment",
       traceId: "trace_2",
       targetId: "target_b",
+      rowIndex: 2,
     });
 
     expect(found).toMatchObject({ runId, cell: { rowIndex: 2, traceId: "trace_2" } });

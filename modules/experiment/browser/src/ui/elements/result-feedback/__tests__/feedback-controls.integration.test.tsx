@@ -303,6 +303,23 @@ describe("FeedbackMarker", () => {
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
+  /** @scenario A reader without the annotation permission reads the verdicts but cannot rate */
+  it("also lists the reader's own verdict when a colleague has rated too", async () => {
+    const user = userEvent.setup();
+    renderMarker({
+      entries: [
+        entry({ id: "a", comment: "Mine, before my seat changed" }),
+        entry({ id: "b", isOwn: false, comment: "Theirs", author: { id: "u2", name: "Ana" } }),
+      ],
+      mayRate: false,
+    });
+
+    await user.click(screen.getByRole("button", { name: /Feedback: 2 up/ }));
+
+    expect(await screen.findByText("Mine, before my seat changed")).toBeVisible();
+    expect(screen.getByText("Theirs")).toBeVisible();
+  });
+
   /** @scenario A marker forgets the comment it saved */
   it("does not send a saved draft again when the marker is reopened and dismissed", async () => {
     const user = userEvent.setup();

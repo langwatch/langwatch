@@ -101,6 +101,54 @@ describe("PrismaGdprUserDataEraseRepository's erased fact", () => {
     );
   });
 
+  /** @scenario "Erasing a user keeps the verdicts they gave on stored outputs, without their name" */
+  it("deletes the feedback of the projects the user owned, by project", async () => {
+    const calls: { model: string; method: string; args: unknown }[] = [];
+    const delegate = (model: string) =>
+      new Proxy(
+        {},
+        {
+          get: (_target, method: string) => async (args?: unknown) => {
+            calls.push({ model, method, args });
+            return method === "findMany" ? [] : { count: 0, createdAt: ACCOUNT_CREATED_AT };
+          },
+        },
+      );
+    const base: PrismaClient = prismaDouble({
+      user: { delete: vi.fn(async () => ({ createdAt: ACCOUNT_CREATED_AT })) },
+      userErasure: { create: vi.fn(async (args: { data: unknown }) => args.data) },
+      processManagerOutbox: {
+        createMany: vi.fn(async () => ({ count: 1 })),
+        findMany: vi.fn(async () => []),
+      },
+      $transaction: vi.fn(async (callback: (prisma: PrismaClient) => Promise<unknown>) =>
+        callback(client),
+      ),
+    });
+    // Every other table answers generically and is recorded.
+    const client: PrismaClient = new Proxy(base, {
+      get: (target, name: string) =>
+        name.startsWith("$") || /^(user|userErasure|processManager\w+)$/.test(name)
+          ? Reflect.get(target, name)
+          : delegate(name),
+    });
+    const repository = PrismaGdprUserDataEraseRepository.create({ database: client });
+
+    await repository.eraseUserAndOwnedResources({ ...ERASE, projectIds: ["project_1"] });
+
+    expect(
+      calls.filter(
+        (call) => call.model === "experimentResultFeedback" && call.method === "deleteMany",
+      ),
+    ).toEqual([
+      {
+        model: "experimentResultFeedback",
+        method: "deleteMany",
+        args: { where: { projectId: { in: ["project_1"] } } },
+      },
+    ]);
+  });
+
   /** @scenario "An erasure records user's erased fact with the erase" */
   it("appends the erased fact in the erase's transaction, after the user row goes", async () => {
     const { repository, writes, state, outboxRows } = databaseRecording();

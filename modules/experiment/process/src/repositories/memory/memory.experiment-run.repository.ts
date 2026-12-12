@@ -131,13 +131,15 @@ export class MemoryExperimentRunRepository extends ExperimentRunRepository {
     experimentId,
     traceId,
     targetId,
+    rowIndex,
   }: {
     tenantId: string;
     experimentId: string;
     traceId: string;
     targetId: string;
-  }): Promise<{ runId: string; cell: StoredResultCell } | null> {
-    const item = this.findEveryItem().find(
+    rowIndex: number;
+  }): Promise<{ runId: string; cell: StoredResultCell; distinctRows: number } | null> {
+    const matching = this.findEveryItem().filter(
       (candidate) =>
         candidate.TenantId === tenantId &&
         candidate.ExperimentId === experimentId &&
@@ -145,8 +147,10 @@ export class MemoryExperimentRunRepository extends ExperimentRunRepository {
         candidate.TraceId === traceId &&
         candidate.TargetId === targetId,
     );
+    const item = matching.find((candidate) => candidate.RowIndex === rowIndex) ?? matching[0];
     if (!item) return null;
     return {
+      distinctRows: new Set(matching.map((candidate) => candidate.RowIndex)).size,
       runId: item.RunId,
       cell: {
         rowIndex: item.RowIndex,

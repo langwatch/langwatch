@@ -126,7 +126,7 @@ export class ExperimentResultFeedbackService {
     input: SetResultFeedbackInput,
   ): Promise<{ cell: StoredResultCell; runId: string }> {
     const { projectId, experimentId, runId, rowIndex, traceId } = input;
-    const wanted = traceId ? traceId : null;
+    const wanted = traceId || null;
     const cells = await this.options.runs.findStoredCells({
       tenantId: projectId,
       experimentId,
@@ -144,9 +144,16 @@ export class ExperimentResultFeedbackService {
           experimentId,
           targetId: input.targetId,
           traceId: wanted,
+          rowIndex,
         })
       : null;
-    if (elsewhere) return elsewhere;
+    if (elsewhere) {
+      // Several rows share the trace and none is the one asked for: never guess.
+      if (elsewhere.cell.rowIndex !== rowIndex && elsewhere.distinctRows > 1) {
+        throw new ExperimentResultChangedError({ runId, rowIndex });
+      }
+      return { cell: elsewhere.cell, runId: elsewhere.runId };
+    }
     throw new ExperimentResultNotStoredError({ runId, rowIndex });
   }
 
@@ -166,7 +173,7 @@ function pickCell({
   input: SetResultFeedbackInput;
 }): { kind: "found"; cell: StoredResultCell } | { kind: "absent" | "ambiguous" } {
   const { rowIndex, targetId, runId } = input;
-  const wanted = input.traceId ? input.traceId : null;
+  const wanted = input.traceId || null;
   const found = cells.filter(
     (cell) => cell.targetId === targetId && (wanted ? getTraceId(cell) === wanted : true),
   );
@@ -175,8 +182,9 @@ function pickCell({
   const cell = preferred[0] ?? (fitting.length === 1 ? fitting[0] : undefined);
   if (!cell) return { kind: fitting.length > 1 ? "ambiguous" : "absent" };
   // A traceless request must not rate a cell that has since been given a trace.
-  if (!wanted && getTraceId(cell) !== "")
+  if (!wanted && getTraceId(cell) !== "") {
     throw new ExperimentResultChangedError({ runId, rowIndex });
+  }
   return { kind: "found", cell };
 }
 

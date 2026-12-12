@@ -641,7 +641,8 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
     experimentId: string;
     traceId: string;
     targetId: string;
-  }): Promise<{ runId: string; cell: StoredResultCell } | null> {
+    rowIndex: number;
+  }): Promise<{ runId: string; cell: StoredResultCell; distinctRows: number } | null> {
     const client = await this.options.resolveClient(input.tenantId);
     if (!client) return null;
     const runsResult = await client.query({
@@ -679,8 +680,8 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
             "TargetId = {targetId:String}",
           ],
         })}
-        ORDER BY OccurredAt DESC
-        LIMIT 1
+        ORDER BY RowIndex = {rowIndex:UInt32} DESC, OccurredAt DESC
+        LIMIT 200
       `,
       query_params: {
         tenantId: input.tenantId,
@@ -689,11 +690,18 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
         maxOccurredAt: range.maxOccurredAt,
         traceId: input.traceId,
         targetId: input.targetId,
+        rowIndex: input.rowIndex,
       },
       format: "JSONEachRow",
     });
-    const item = (await result.json<StoredCellRow & { RunId: string }>())[0];
-    return item ? { runId: item.RunId, cell: storedCellOf(item) } : null;
+    const items = await result.json<StoredCellRow & { RunId: string }>();
+    const item = items[0];
+    if (!item) return null;
+    return {
+      runId: item.RunId,
+      cell: storedCellOf(item),
+      distinctRows: new Set(items.map((candidate) => Number(candidate.RowIndex))).size,
+    };
   }
 
   private async requireClient(projectId: string): Promise<ExperimentClickHouseClient> {

@@ -47,7 +47,9 @@ export abstract class ExperimentRunRepository {
     experimentId: string;
     traceId: string;
     targetId: string;
-  }): Promise<{ runId: string; cell: StoredResultCell } | null>;
+    /** The row asked for: a cell on it is preferred over another row sharing the trace. */
+    rowIndex: number;
+  }): Promise<{ runId: string; cell: StoredResultCell; distinctRows: number } | null>;
 
   abstract findAll(input: ExperimentRunListInput): Promise<Record<string, ExperimentRun[]>>;
   abstract findAggregates(

@@ -42,13 +42,25 @@ function build(initial: Record<string, StoredResultCell[]> = {}) {
   );
   const foreign = new Map<string, StoredResultCell[]>();
   const findCellOfTrace = vi.fn(
-    async (input: { experimentId: string; traceId: string; targetId: string }) => {
-      const book = input.experimentId === EXPERIMENT ? stored : foreign;
-      for (const [runId, cells] of book) {
-        const found = cells.find(
+    async (input: {
+      experimentId: string;
+      traceId: string;
+      targetId: string;
+      rowIndex: number;
+    }) => {
+      if (input.experimentId !== EXPERIMENT) return null;
+      for (const [runId, cells] of stored) {
+        const matching = cells.filter(
           (item) => item.traceId === input.traceId && item.targetId === input.targetId,
         );
-        if (found && input.experimentId === EXPERIMENT) return { runId, cell: found };
+        const found = matching.find((item) => item.rowIndex === input.rowIndex) ?? matching[0];
+        if (found) {
+          return {
+            runId,
+            cell: found,
+            distinctRows: new Set(matching.map((item) => item.rowIndex)).size,
+          };
+        }
       }
       return null;
     },
@@ -173,6 +185,28 @@ describe("ExperimentResultFeedbackService", () => {
 
     expect(saved).toMatchObject({ runId: "run_0", traceId: "trace_1" });
     expect(feedback.findEvery()).toHaveLength(1);
+  });
+
+  /** @scenario "A shared trace on several rows is never guessed across runs" */
+  it("refuses to guess a row when the trace is shared and the run lacks the cell", async () => {
+    const { service, feedback } = build({
+      run_1: [],
+      run_0: [cell({ rowIndex: 1 }), cell({ rowIndex: 2 })],
+    });
+
+    await expect(rate(service, ANA)).rejects.toBeInstanceOf(ExperimentResultChangedError);
+    expect(feedback.findEvery()).toHaveLength(0);
+  });
+
+  it("takes the asked row when a shared trace is found in another run", async () => {
+    const { service } = build({
+      run_1: [],
+      run_0: [cell({ rowIndex: 1 }), cell({ rowIndex: 0 })],
+    });
+
+    const saved = await rate(service, ANA);
+
+    expect(saved).toMatchObject({ runId: "run_0", rowIndex: 0 });
   });
 
   /** @scenario "A trace of another experiment is still refused" */
