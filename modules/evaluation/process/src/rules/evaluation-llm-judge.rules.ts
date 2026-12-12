@@ -21,6 +21,7 @@ import {
   type LlmJudgeContent,
   llmJudgeFittedContentOf,
   llmJudgeOmissionNoteOf,
+  llmJudgeTokenBudgetOf,
 } from "./evaluation-llm-judge-budget.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
@@ -105,14 +106,50 @@ export function llmJudgeSettingsOf({
   };
 }
 
-/** `{{name}}` in the prompt filled with the mapped value of that name; unknown names stay. */
-function filledPrompt({ prompt, data }: { prompt: string; data: Record<string, unknown> }): string {
-  return prompt.replace(/\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g, (whole, name: string) => {
-    if (!Object.hasOwn(data, name)) return whole;
-    const value = data[name];
-    if (value === undefined || value === null) return "";
-    return typeof value === "string" ? value : JSON.stringify(value);
-  });
+const PLACEHOLDER = /\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g;
+const CONTENT_KEYS = ["input", "output", "contexts"] as const;
+type ContentKey = (typeof CONTENT_KEYS)[number];
+
+/** The content fields the prompt names: their text goes into the task instead of a section. */
+function namedContentOf(prompt: string): Set<ContentKey> {
+  const names = new Set([...prompt.matchAll(PLACEHOLDER)].map((match) => match[1]));
+  return new Set(CONTENT_KEYS.filter((key) => names.has(key)));
+}
+
+/** `{{name}}` in the prompt filled with the value of that name; unknown names stay. */
+function filledPrompt({
+  prompt,
+  values,
+}: {
+  prompt: string;
+  values: Record<string, string>;
+}): string {
+  return prompt.replace(PLACEHOLDER, (whole, name: string) =>
+    Object.hasOwn(values, name) ? (values[name] ?? "") : whole,
+  );
+}
+
+function contextsTextOf(contexts: readonly string[]): string {
+  return contexts.map((context, index) => `${index + 1}. ${context}`).join("\n");
+}
+
+/** The text of every mapped name, the content ones as fitted, so each is counted once. */
+function placeholderValuesOf({
+  data,
+  content,
+}: {
+  data: Record<string, unknown>;
+  content: LlmJudgeContent;
+}): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const [name, value] of Object.entries(data)) {
+    if (value === undefined || value === null) values[name] = "";
+    else values[name] = typeof value === "string" ? value : JSON.stringify(value);
+  }
+  if (Object.hasOwn(data, "input")) values.input = content.input;
+  if (Object.hasOwn(data, "output")) values.output = content.output;
+  if (Object.hasOwn(data, "contexts")) values.contexts = contextsTextOf(content.contexts);
+  return values;
 }
 
 function categoryList(categories: readonly LlmJudgeCategory[]): string {
@@ -127,17 +164,17 @@ function scoreRangeLine({ min, max }: Pick<LlmJudgeSettings, "min" | "max">): st
   return `\n\nThe score runs from ${min ?? 0} to ${max ?? 1}.`;
 }
 
-/** The task as the judge reads it: the filled prompt, with what each result type asks. */
+/** The task with what each result type asks: the evaluator's own prompt, or it filled. */
 function taskOf({
   resultType,
   settings,
-  data,
+  values,
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
-  data: Record<string, unknown>;
+  values?: Record<string, string> | undefined;
 }): string {
-  const prompt = filledPrompt({ prompt: settings.prompt, data });
+  const prompt = values ? filledPrompt({ prompt: settings.prompt, values }) : settings.prompt;
   if (resultType === "category") return `${prompt}\n\n${categoryList(settings.categories)}`;
   if (resultType === "score") return `${prompt}${scoreRangeLine(settings)}`;
   return prompt;
@@ -155,13 +192,19 @@ function contentOf(data: Record<string, unknown>): LlmJudgeContent {
   return { input: textOf(data.input), output: textOf(data.output), contexts };
 }
 
-/** The content sections, in langevals' order: input, output, then numbered contexts. */
-function sectionsOf({ input, output, contexts }: LlmJudgeContent): string {
+/** The sections of the content the prompt does not name, in langevals' order. */
+function sectionsOf({
+  content: { input, output, contexts },
+  named,
+}: {
+  content: LlmJudgeContent;
+  named: Set<ContentKey>;
+}): string {
   const sections = [
-    ...(input ? [`# Input\n${input}`] : []),
-    ...(output ? [`# Output\n${output}`] : []),
-    ...(contexts.length > 0
-      ? [`# Contexts\n${contexts.map((context, index) => `${index + 1}. ${context}`).join("\n")}`]
+    ...(input && !named.has("input") ? [`# Input\n${input}`] : []),
+    ...(output && !named.has("output") ? [`# Output\n${output}`] : []),
+    ...(contexts.length > 0 && !named.has("contexts")
+      ? [`# Contexts\n${contextsTextOf(contexts)}`]
       : []),
   ];
   return sections.join("\n\n");
@@ -212,7 +255,10 @@ export type LlmJudgeRequest =
     }
   | { kind: "skip"; details: string };
 
-/** The judge call for one run: the prompt as the system turn, the mapped data as the user turn. */
+/**
+ * The judge call for one run: the evaluator's own prompt as the system turn; the content and
+ * the prompt filled with it as the user turn. Content the prompt names is sent and counted once.
+ */
 export function llmJudgeRequestOf({
   resultType,
   settings,
@@ -229,15 +275,25 @@ export function llmJudgeRequestOf({
   if (!content.input && !content.output && content.contexts.length === 0) {
     return { kind: "skip", details: "No content to evaluate" };
   }
-  const task = taskOf({ resultType, settings, data });
-  const system = resultType === "pass_fail" ? `${task}\n\n${RESULT_FRAMING}` : task;
+  const instructions = taskOf({ resultType, settings });
+  const system = resultType === "pass_fail" ? `${instructions}\n\n${RESULT_FRAMING}` : instructions;
+  const named = namedContentOf(settings.prompt);
+  const blank: LlmJudgeContent = { input: "", output: "", contexts: [] };
+  const unfilled = taskOf({
+    resultType,
+    settings,
+    values: placeholderValuesOf({ data, content: blank }),
+  });
   const fitted = llmJudgeFittedContentOf({
     content,
-    maxTokens: settings.maxTokens,
-    reservedTexts: [system, task],
+    budget: llmJudgeTokenBudgetOf({ maxTokens: settings.maxTokens, model: settings.model }),
+    reservedTexts: [system, unfilled],
   });
   if (fitted.kind === "skip") return fitted;
-  const text = `${sectionsOf(fitted.content)}\n\n# Task\n${task}`;
+  const values = placeholderValuesOf({ data, content: fitted.content });
+  const sections = sectionsOf({ content: fitted.content, named });
+  const task = taskOf({ resultType, settings, values });
+  const text = sections ? `${sections}\n\n# Task\n${task}` : `# Task\n${task}`;
 
   return {
     kind: "ask",

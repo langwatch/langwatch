@@ -253,3 +253,22 @@ export function evaluatorTypeAliasOfVersion({
   if (read.kind !== "engine") return NO_ALIAS;
   return evaluatorTypeAliasOfEngine({ engine: read.engine, evaluatorId, workflowId });
 }
+
+/** Whether a version's results have failing answers to apply, and the judge engine naming them. */
+export type EvaluatorVerdictReading =
+  | { kind: "fails_on_answers"; engine: EvaluatorJudgeEngine }
+  | { kind: "no_failing_answers" };
+
+/**
+ * The judge engine whose failing answers decide `passed` for a version's results (ADR-238). The
+ * judge kind does not change the answers, so no model is read.
+ */
+export function readVerdictEngine(
+  version: EvaluatorLegacyFields & { engine?: unknown },
+): EvaluatorVerdictReading {
+  const read = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
+  if (read.kind !== "engine" || !isJudgeEngine(read.engine) || !read.engine.failOn?.length) {
+    return { kind: "no_failing_answers" };
+  }
+  return { kind: "fails_on_answers", engine: read.engine };
+}

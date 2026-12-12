@@ -49,8 +49,17 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   Scenario: The judge reads the prompt as instructions and the mapped trace data as content
     Given an LLM judge whose prompt names {{output}}
     When it judges a trace with an input and an output
-    Then the user turn carries the input and output sections and the task
-    And {{output}} in the prompt is filled with the trace's output
+    Then the system turn is the evaluator's own prompt, with {{output}} unfilled
+    And the user turn carries the input section and the task with {{output}} filled
+    And the output is sent once, inside the task, not again as its own section
+
+  @unit
+  Scenario: The judge's schema and deadline survive the model provider's call
+    Given the model provider's own judgeStructured over a model that answers the verdict tool
+    When a pass/fail, a score and a category judge each run
+    Then the verdict tool sent carries the boolean, the number or the category labels as an enum
+    And the call carries its deadline
+    And a label outside the categories records an error, not a verdict
 
   @unit
   Scenario: A category judge lists its categories and may only answer one of them
@@ -84,6 +93,33 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a judge whose prompt alone fills its max tokens
     When it runs
     Then the run is skipped saying the prompt leaves no room, and no model is called
+
+  @unit
+  Scenario: Max tokens of 0 reads as the default budget
+    Given a judge whose max tokens is 0
+    When it judges a short trace
+    Then the run is judged within the default budget, not skipped
+
+  @unit
+  Scenario: The judge's budget is capped by its model's window less room for the answer
+    Given a judge on a model whose input window is 128000 tokens, with no max tokens set
+    When it judges a trace longer than that window
+    Then the content is cut to 128000 tokens less the 8192 kept for the answer
+    And the run's details name that budget
+
+  @unit
+  Scenario: Content the prompt names is fitted to the budget and sent once
+    Given a judge whose prompt names {{output}} and a trace whose output is over its max tokens
+    When it judges the trace
+    Then {{output}} is filled with the output cut keeping both ends, counted once in the budget
+    And the output stays out of the system turn
+
+  @unit
+  Scenario: Contexts over the budget keep whole contexts from both ends with a marker
+    Given ten contexts over their share of the judge's budget
+    When they are fitted
+    Then whole contexts are kept from the start and the end, with one marker for those left out
+    And a single context over its half is cut keeping its own ends
 
   # --- The verdict ---
 
@@ -129,7 +165,14 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   Scenario: The verdict goes through the shared result augmenter
     Given a trace whose ingestion dropped a PII category
     When the LLM judge answers
-    Then the result passes through the same augmenter as every other evaluator
+    Then the run records the result the shared augmenter returns for that category
+
+  @unit
+  Scenario: The evaluate API and guardrails read the judge's failing answers too
+    Given an LLM judge evaluator whose failOn is "true"
+    When the evaluate API runs it, by its slug or by a monitor's, or a gateway guardrail checks it
+    Then the run is handed the judge engine its evaluator version resolved
+    And a true answer fails the run, and the guardrail blocks the call
 
   # --- Errors ---
 

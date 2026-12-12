@@ -97,6 +97,7 @@ import { EvaluationMonitorJudgmentsService } from "../features/execution/service
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
+import { EvaluationVerdictRunService } from "../features/execution/services/evaluation-verdict-run.service.ts";
 import { EvaluationMonitorLookupService } from "../features/monitors/services/evaluation-monitor-lookup.service.ts";
 import { MonitorErrorRateService } from "../features/monitors/services/monitor-error-rate.service.ts";
 import { MonitorTrendService } from "../features/monitors/services/monitor-trend.service.ts";
@@ -530,7 +531,7 @@ export class EvaluationModule implements EvaluationApiContract {
               }),
             }),
         },
-        runner: { runEvaluation: (input) => execution.executeForData(input) },
+        runner: EvaluationVerdictRunService.create({ execution }),
         warmup: {
           probe: ({ projectId }) =>
             dependencies.workflows.postStudioEvent({

@@ -29,20 +29,26 @@
    engine, a guardrail call, a re-score or an `executeForData` run stays on the path it took before.
 2. **The judge.** Settings are read as today (`prompt`, `model`, `categories`, `min`, `max`), each
    unset one at its catalogue default; a saved empty category list stays empty and skips the
-   run. The content is fitted to the evaluator's `max_tokens` the way langevals'
-   `fit_judge_content` does it (cut keeping both ends, a note in `details`, a skip when the prompt
-   leaves no room). The system turn is the prompt (with the category list, or the
-   score range, or the pass/fail polarity framing ported from langevals); the user turn holds the
-   mapped input, output and contexts read exactly as the langevals request reads them, then the
-   task. `{{name}}` in the prompt is filled with the mapped value of that name. The verdict tool is
-   `{reasoning, result}`, `{reasoning, score}` or `{reasoning, label: enum}`.
+   run. The budget is langevals' `judge_token_budget`: `max_tokens` (the default when unset or 0),
+   capped by the model's catalogue window less 8192 tokens kept for the answer. The content is
+   fitted to it the way `fit_judge_content` does it (fields cut keeping both ends, contexts kept
+   whole from both ends with a marker as `fit_contexts` does, a note in `details`, a skip when the
+   prompt leaves no room). The system turn is the evaluator's own prompt (with the category list,
+   or the score range, or the pass/fail polarity framing ported from langevals); the user turn
+   holds the mapped input, output and contexts read exactly as the langevals request reads them,
+   then the task. `{{name}}` is filled only in the user turn's task; a content field the prompt
+   names is filled with its fitted text and not repeated as a section, so it is sent and counted
+   once. The verdict tool is `{reasoning, result}`, `{reasoning, score}` or
+   `{reasoning, label: enum}`.
 3. **failOn.** `llm_judge` and `decision` engines gain an optional `failOn: string[]`. A pass/fail
    judge answers `"true"` or `"false"` and fails on `["false"]` unless marked otherwise; a category
    judge fails on the labels listed, and records no verdict with none listed; a score judge records
    its score and takes no `failOn`. `passed` is derived from `failOn`, never from free text.
-   The online run applies `failOn` to every judge engine's result in one place
-   (`failOnApplied`, in the outcome service), so a decision model and a flag-off langevals run
-   read it too. A pass/fail answer is kept as the label, so applying it twice changes nothing.
+   `failOnApplied` applies it wherever a verdict leaves: the online outcome service, and the
+   runner behind the evaluate API, dataset evaluations and gateway guardrails, which are handed
+   the judge engine the saved evaluator or monitor resolved (`verdictEngine`). A decision model
+   and a langevals run read it too, and a guardrail blocks on the same answers a monitor fails.
+   A pass/fail answer is kept as the label, so applying it twice changes nothing.
 4. **Writes.** `evaluators.create` and `evaluators.update` take `failOn` (absent keeps, null or
    empty clears). It is stored on the engine column, so only while the project records engines
    (`release_online_evaluations_foundations`); otherwise the save is refused rather than dropping

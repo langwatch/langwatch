@@ -3,7 +3,7 @@
  * wire schemas those doors publish stay beside their declaration; these are the
  * shapes the operations themselves take.
  */
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { EvaluatorEngine, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
 /**
  * What the evaluator runtime is handed. Two arms: a built-in evaluator takes
@@ -22,6 +22,8 @@ export type EvaluationMonitorSummary = Readonly<{
   enabled: boolean;
   /** The evaluator version the monitor resolves; null when it has no evaluator or no versions. */
   evaluatorVersion: number | null;
+  /** The judge engine whose failing answers decide `passed`; null when it marks none. */
+  verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
 
 /** One saved evaluator, resolved for a run of it. */
@@ -33,6 +35,8 @@ export type SavedEvaluatorResolution = Readonly<{
   requiredFields?: string[] | undefined;
   /** The version that runs: the pinned one, else the latest; null when it has none. */
   evaluatorVersion: number | null;
+  /** The judge engine whose failing answers decide `passed`; null when it marks none. */
+  verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
 
 /** One row addressed by the slug it carries inside a project. */
@@ -55,6 +59,8 @@ export type RunEvaluatorInput = Readonly<{
   signal?: AbortSignal | undefined;
   /** Set only on a guardrail check: which part of the call it judges (ADR-174 decision 16). */
   guardrailDirection?: GuardrailCheckDirection | undefined;
+  /** The judge engine whose failing answers decide `passed` (ADR-238); absent, the result's own. */
+  verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
 
 /** The part of a gateway call a guardrail check judges, as the data plane names it. */
@@ -75,6 +81,8 @@ export type GuardrailCheckInput = Readonly<{
   evaluatorVersion?: number | null;
   /** The guardrail, and the monitor its cost is recorded against. */
   guardrail: Readonly<{ id: string; name: string; monitorId: string }>;
+  /** The judge engine whose failing answers decide `passed`, as the monitor resolved it. */
+  verdictEngine?: EvaluatorEngine | null | undefined;
   signal?: AbortSignal | undefined;
   deadlineMs?: number | undefined;
 }>;

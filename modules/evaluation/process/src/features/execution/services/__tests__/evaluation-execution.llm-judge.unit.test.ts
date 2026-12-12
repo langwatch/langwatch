@@ -10,6 +10,7 @@ import {
   ModelNotConfiguredError,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
+import { judgeStructuredAnswering as realJudgeStructured } from "@langwatch/model-provider-process/testing";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
@@ -64,13 +65,18 @@ function buildService({
   answer = TRUE_VERDICT,
   trace = buildTrace(),
   augmentResult = ({ result }: { result: unknown }) => result,
+  models,
 }: {
   flag?: () => Promise<boolean>;
   answer?: () => Promise<unknown>;
   trace?: Trace;
   augmentResult?: (input: { result: unknown }) => unknown;
+  /** The real judge-structured path in place of the stand-in. */
+  models?: Pick<ModelProviderApi, "judgeStructured">;
 } = {}) {
-  const { judgeStructured, calls } = judgeStructuredAnswering(answer);
+  const answered = judgeStructuredAnswering(answer);
+  const { calls } = answered;
+  const judgeStructured = models?.judgeStructured ?? answered.judgeStructured;
   const evaluate = vi
     .fn<LangevalsEvaluatorService["evaluate"]>()
     .mockResolvedValue({ status: "processed", score: 1, passed: true, details: "langevals" });
@@ -187,22 +193,32 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
     describe("when the trace's ingestion dropped a PII category", () => {
       /** @scenario The verdict goes through the shared result augmenter */
-      it("passes the verdict through the shared augmenter with the dropped categories", async () => {
-        const { service, augment } = buildService({
+      it("records the result the augmenter returns for the dropped categories", async () => {
+        const { service } = buildService({
           trace: buildTrace({
             privacy: { droppedCategories: ["EMAIL_ADDRESS"] },
           } as Partial<Trace>),
+          augmentResult: (input) => {
+            const { result, droppedCategories } = input as {
+              result: Record<string, unknown>;
+              droppedCategories: string[];
+            };
+            if (droppedCategories.length === 0) return result;
+            return {
+              ...result,
+              passed: false,
+              details: `Dropped: ${droppedCategories.join(", ")}`,
+            };
+          },
         });
 
-        await service.execute(judgeRun);
+        const result = await service.execute(judgeRun);
 
-        expect(augment).toHaveBeenCalledWith(
-          expect.objectContaining({
-            evaluatorType: "langevals/llm_boolean",
-            droppedCategories: ["EMAIL_ADDRESS"],
-            result: expect.objectContaining({ passed: true }),
-          }),
-        );
+        expect(result).toMatchObject({
+          status: "processed",
+          passed: false,
+          details: "Dropped: EMAIL_ADDRESS",
+        });
       });
     });
 
@@ -292,6 +308,63 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       expect(calls).toHaveLength(0);
       expect(evaluate).toHaveBeenCalledTimes(1);
       expect(result.status).toBe("processed");
+    });
+  });
+
+  describe("given the model provider's real judgeStructured over a stand-in model", () => {
+    const realJudge = (toolArguments: Record<string, unknown>) => {
+      const real = realJudgeStructured({ model: MODEL, toolArguments });
+      return { service: buildService({ models: real.models }).service, wireCalls: real.wireCalls };
+    };
+    const categoryRun = {
+      ...judgeRun,
+      evaluatorType: "langevals/llm_category",
+      settings: {
+        model: MODEL,
+        prompt: "Did the agent solve it?",
+        categories: [
+          { name: "solved", description: "Solved" },
+          { name: "unsolved", description: "Not solved" },
+        ],
+      },
+      monitor: monitorWith({ kind: "llm_judge", resultType: "category" }),
+    };
+
+    /** @scenario The judge's schema and deadline survive the model provider's call */
+    it("sends a pass/fail verdict tool with a deadline and records the answer", async () => {
+      const { service, wireCalls } = realJudge({ reasoning: "Polite.", result: true });
+
+      const result = await service.execute(judgeRun);
+
+      const [call] = wireCalls();
+      expect(call?.hasDeadline).toBe(true);
+      expect(call?.tools).toContain('"result":{"type":"boolean"');
+      expect(result).toMatchObject({ status: "processed", passed: true, details: "Polite." });
+    });
+
+    it("sends a score verdict tool and records the score", async () => {
+      const { service, wireCalls } = realJudge({ reasoning: "Mostly right.", score: 0.8 });
+
+      const result = await service.execute({
+        ...judgeRun,
+        evaluatorType: "langevals/llm_score",
+        monitor: monitorWith({ kind: "llm_judge", resultType: "score" }),
+      });
+
+      expect(wireCalls()[0]?.tools).toContain('"score":{"type":"number"');
+      expect(result).toMatchObject({ status: "processed", score: 0.8 });
+    });
+
+    it("sends the category labels as an enum, and records an error for a label outside it", async () => {
+      const solved = realJudge({ reasoning: "Done.", label: "solved" });
+      const invented = realJudge({ reasoning: "Unsure.", label: "maybe" });
+
+      const answered = await solved.service.execute(categoryRun);
+      const refused = await invented.service.execute(categoryRun);
+
+      expect(solved.wireCalls()[0]?.tools).toContain('"enum":["solved","unsolved"]');
+      expect(answered).toMatchObject({ status: "processed", label: "solved" });
+      expect(refused).toMatchObject({ status: "error" });
     });
   });
 });

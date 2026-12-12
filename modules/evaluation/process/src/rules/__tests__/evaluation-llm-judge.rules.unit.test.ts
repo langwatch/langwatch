@@ -3,14 +3,23 @@
  * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
  */
 import type { EvaluatorJudgeEngine } from "@langwatch/evaluator-contract";
+import { estimateTokensFromBytes } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import {
+  fitContexts,
+  LLM_JUDGE_ANSWER_RESERVE_TOKENS,
+  llmJudgeTokenBudgetOf,
+} from "../evaluation-llm-judge-budget.rules.ts";
 import {
   failOnApplied,
   llmJudgeRequestOf,
   llmJudgeResultOf,
   llmJudgeSettingsOf,
 } from "../evaluation-llm-judge.rules.ts";
+
+/** A catalogue model whose input window is 128000 tokens. */
+const WINDOW_128K_MODEL = "mistralai/mistral-small-3.1-24b-instruct";
 
 const CATEGORIES = [
   { name: "solved", description: "The agent solved the problem" },
@@ -37,7 +46,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
   describe("given a judge whose prompt names {{output}}", () => {
     describe("when it judges a trace with an input and an output", () => {
       /** @scenario The judge reads the prompt as instructions and the mapped trace data as content */
-      it("sends the sections and the task, with {{output}} filled in the prompt", () => {
+      it("fills {{output}} only in the user turn, and sends the output once", () => {
         const settings = llmJudgeSettingsOf({
           resultType: "pass_fail",
           settings: { model: "openai/gpt-6-luna", prompt: "Return false when {{output}} is rude" },
@@ -51,9 +60,10 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         );
 
         expect(userTextOf(request)).toBe(
-          "# Input\nhi\n\n# Output\ngo away\n\n# Task\nReturn false when go away is rude",
+          "# Input\nhi\n\n# Task\nReturn false when go away is rude",
         );
-        expect(request.system).toContain("Return false when go away is rude");
+        expect(request.system).toContain("Return false when {{output}} is rude");
+        expect(request.system).not.toContain("go away");
         expect(request.system).toContain("never invert it");
         expect(request.schema.parse({ reasoning: "r", result: false })).toEqual({
           reasoning: "r",
@@ -153,6 +163,97 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
       expect(request).toMatchObject({ kind: "skip" });
       expect(request.kind === "skip" && request.details).toContain("leaves no room");
+    });
+
+    /** @scenario Max tokens of 0 reads as the default budget */
+    it("reads max tokens 0 as the default budget, never a skip", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Rude?", max_tokens: 0 },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output: "x" } }),
+      );
+
+      expect(request.note).toBeUndefined();
+    });
+  });
+
+  describe("given a judge on a model whose window is 128k tokens and a trace over it", () => {
+    /** @scenario The judge's budget is capped by its model's window less room for the answer */
+    it("cuts the content to the window less the answer reserve", () => {
+      const output = `OPENING ${"filler ".repeat(100_000)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { model: WINDOW_128K_MODEL, prompt: "Rude?" },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+
+      expect(llmJudgeTokenBudgetOf({ maxTokens: undefined, model: WINDOW_128K_MODEL })).toBe(
+        128_000 - LLM_JUDGE_ANSWER_RESERVE_TOKENS,
+      );
+      expect(estimateTokensFromBytes(userTextOf(request))).toBeLessThanOrEqual(119_808);
+      expect(userTextOf(request)).toContain("ENDING");
+      expect(request.note).toMatch(/maximum of 119808 tokens/);
+    });
+  });
+
+  describe("given a prompt naming {{output}} and a trace whose output is over the budget", () => {
+    /** @scenario Content the prompt names is fitted to the budget and sent once */
+    it("fills the prompt with the cut output, counted once, and keeps it out of the system turn", () => {
+      const output = `OPENING ${"filler ".repeat(4_000)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Return false when {{output}} is rude", max_tokens: 2_000 },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+      const text = userTextOf(request);
+
+      expect(text.startsWith("# Task\nReturn false when OPENING")).toBe(true);
+      expect(text.match(/OPENING/g)).toHaveLength(1);
+      expect(text).toContain("ENDING is rude");
+      expect(estimateTokensFromBytes(text) + estimateTokensFromBytes(request.system)).toBeLessThan(
+        2_000,
+      );
+      expect(request.system).not.toContain("filler");
+      expect(request.note).toMatch(/maximum of 2000 tokens/);
+    });
+  });
+
+  describe("given many contexts over their share of the budget", () => {
+    /** @scenario Contexts over the budget keep whole contexts from both ends with a marker */
+    it("keeps whole contexts from the start and the end and marks the ones left out", () => {
+      const contexts = Array.from(
+        { length: 10 },
+        (_, index) => `context ${index} ${"x".repeat(400)}`,
+      );
+
+      const fitted = fitContexts({ contexts, budget: 450 });
+
+      expect(fitted.contexts[0]).toBe(contexts[0]);
+      expect(fitted.contexts.at(-1)).toBe(contexts[9]);
+      expect(fitted.contexts).toContain(
+        `[... 6 contexts, ${fitted.omitted} tokens, omitted from the middle to fit the length limit ...]`,
+      );
+      expect(fitted.contexts).toHaveLength(5);
+    });
+
+    it("cuts a single context larger than its half keeping its own ends", () => {
+      const only = `START ${"y".repeat(8_000)} FINISH`;
+
+      const fitted = fitContexts({ contexts: [only], budget: 400 });
+
+      expect(fitted.contexts).toHaveLength(1);
+      expect(fitted.contexts[0]).toContain("START");
+      expect(fitted.contexts[0]).toContain("FINISH");
+      expect(fitted.omitted).toBeGreaterThan(0);
     });
   });
 

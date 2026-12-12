@@ -257,5 +257,31 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
         expect(refusal.message).toContain("online evaluations");
       });
     });
+
+    describe("when the evaluate API resolves a judge saved with failing answers", () => {
+      /** @scenario The evaluate API and guardrails read the judge's failing answers too */
+      it("hands the run the judge engine with its failing answers, and none without them", async () => {
+        const { app } = createEvaluatorTestApp({ foundations: true });
+        await createCategoryJudge(app, ["unsolved"]);
+        await app.create({
+          id: "evaluator_b",
+          projectId,
+          name: "Rude",
+          type: "evaluator",
+          config: booleanConfig(),
+          caller: ada,
+        });
+
+        const marked = await app.resolveForExecution({ projectId, idOrSlug: "evaluator_c" });
+        const plain = await app.resolveForExecution({ projectId, idOrSlug: "evaluator_b" });
+
+        expect(marked.verdictEngine).toEqual({
+          kind: "llm_judge",
+          resultType: "category",
+          failOn: ["unsolved"],
+        });
+        expect(plain.verdictEngine).toBeNull();
+      });
+    });
   });
 });
