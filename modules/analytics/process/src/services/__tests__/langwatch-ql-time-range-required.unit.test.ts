@@ -506,15 +506,17 @@ describe("given a statement being saved", () => {
   async function saveRefusal({
     sql,
     releaseFlags = REQUIRE_ON,
-    projectIds = ["project-1"],
+    projectId = "project-1",
+    projects,
   }: {
     sql: string;
     releaseFlags?: LangWatchQLFlagLookup;
-    projectIds?: readonly string[];
+    projectId?: string;
+    projects?: readonly string[];
   }): Promise<unknown> {
     const { service } = serviceWith({ releaseFlags });
     try {
-      await service.assertSavedTimeBound({ projectIds, sql, protections: EVERYTHING });
+      await service.assertSavedTimeBound({ projectId, projects, sql, protections: EVERYTHING });
       return undefined;
     } catch (error) {
       return error;
@@ -546,7 +548,7 @@ describe("given a statement being saved", () => {
 
     await expect(
       service.assertSavedTimeBound({
-        projectIds: ["project-1"],
+        projectId: "project-1",
         sql: "SELECT count() AS n FROM traces",
         protections: EVERYTHING,
       }),
@@ -558,10 +560,24 @@ describe("given a statement being saved", () => {
     const sql = "SELECT count() AS n FROM traces";
     const onForFirst: LangWatchQLFlagLookup = ({ flag, projectId }) =>
       Promise.resolve(flag === "release_lwql_require_time_bound" && projectId === "project-1");
-    const projectIds = ["project-1", "project-2"];
+    const projects = ["project-1", "project-2"];
 
-    expect(await saveRefusal({ sql, releaseFlags: onForFirst, projectIds })).toBeUndefined();
-    expect(await saveRefusal({ sql, projectIds })).toMatchObject({ code: "lwql_not_permitted" });
+    expect(await saveRefusal({ sql, releaseFlags: onForFirst, projects })).toBeUndefined();
+    expect(await saveRefusal({ sql, projects })).toMatchObject({ code: "lwql_not_permitted" });
+  });
+
+  /** @scenario "Saving a statement its run would refuse for want of a time window is refused with the same reason" */
+  it("judges a statement that names no projects under its own project's flag", async () => {
+    const sql = "SELECT count() AS n FROM traces";
+    const onForFirst: LangWatchQLFlagLookup = ({ flag, projectId }) =>
+      Promise.resolve(flag === "release_lwql_require_time_bound" && projectId === "project-1");
+
+    expect(
+      await saveRefusal({ sql, releaseFlags: onForFirst, projectId: "project-2" }),
+    ).toBeUndefined();
+    expect(await saveRefusal({ sql, releaseFlags: onForFirst, projects: [] })).toMatchObject({
+      code: "lwql_not_permitted",
+    });
   });
 
   /** @scenario "Saving a statement its run would refuse for want of a time window is refused with the same reason" */

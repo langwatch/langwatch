@@ -1434,7 +1434,8 @@ export class AnalyticsModule
     const protections =
       input.protections ?? (await this.resolveProjectProtections({ projectId: input.projectId }));
     await this.#dependencies.langWatchQL.assertSavedTimeBound({
-      projectIds: input.projects?.length ? input.projects : [input.projectId],
+      projectId: input.projectId,
+      projects: input.projects,
       sql: input.sql,
       protections,
     });

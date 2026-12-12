@@ -290,16 +290,18 @@ export class LangWatchQLService {
   }
 
   /**
-   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED` while
-   * `release_lwql_require_time_bound` is on for every project that run reads, the run's own rule
-   * (analytics ADR-010). Any other refusal is the run's, so with the flag off a save is unchanged.
+   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED` while the flag is on for
+   * every project that run reads (`projects`, or `projectId` when none is named), the run's own
+   * rule (analytics ADR-010). Any other refusal is the run's: flag off, a save is unchanged.
    */
   assertSavedTimeBound({
-    projectIds,
+    projectId,
+    projects,
     sql,
     protections,
   }: {
-    readonly projectIds: readonly string[];
+    readonly projectId: string;
+    readonly projects?: readonly string[] | null | undefined;
     readonly sql: string;
     readonly protections: LangWatchQLProtections;
   }): Promise<void> {
@@ -307,7 +309,7 @@ export class LangWatchQLService {
       sql,
       database: this.deps.database,
       protections,
-      projectIds,
+      projectIds: projects?.length ? projects : [projectId],
     });
   }
 

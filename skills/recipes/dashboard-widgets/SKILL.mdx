@@ -56,7 +56,7 @@ Every query reads the dashboard's own period: bound the view's time column with 
 - The reserved bound names `{dashboard_context_period_start:DateTime}`, `{dashboard_context_period_end:DateTime}`, `{dashboard_context_granularity_seconds:UInt32}` and `{dashboard_context_timezone:String}` (the reader's time zone, see "Time" below) are opt-in: use them in a query's SQL and the executor fills them from the page's own time window automatically. The `dashboard_context_` prefix is reserved — supplied by the dashboard, read-only; author-declared params are separate. **Do not** add them to that query's `parameters` array, and never pass them yourself in a `LW.query` call — either mistake is refused with `dashboard_widget_query_reserved_param` / a schema validation error. On the dashboard-widgets authoring page, that window comes from a session-only range chip (1h / 24h / 7d / 30d, default 24h, resets on reload) — a query using the reserved bounds automatically re-runs when the chip changes. On a dashboard, a pinned widget instead follows that dashboard's own period selector.
 - `sources` lists the trace origins `{dashboard_context_sources:Array(String)}` is bound to, from `application`, `simulation`, `evaluation`, `sample`, `coding_agent`, `ai_tool`, `gateway`, `workflow`, `playground`, `langy` and `other` (any origin not listed). A query that names none counts `["application"]`, and a new widget is stored with that. Add an origin when the question is about those traces: `langy` for the user's own conversations with Langy (`TraceName = 'langy.turn'`, Langy's failed or refused requests), `simulation` for scenario runs. Without it, such a widget is always empty. An unknown name is refused.
 - A query is kept to its `sources` **only where its SQL reads `{dashboard_context_sources:Array(String)}`**, for example `WHERE Source IN {dashboard_context_sources:Array(String)}` (the `Source` column of `trace_metrics` and `evaluation_metrics` is the origin: `application` for a missing one, `other` for an unlisted one; reach the other views through `(TenantId, TraceId) IN (SELECT TenantId, TraceId FROM trace_metrics WHERE Source IN {dashboard_context_sources:Array(String)} AND OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime})`). A query that does not read it counts every origin, and the editor says "The SQL does not read {dashboard_context_sources}".
-- **Read the answer.** Every run answers with `params`, a flat map of each placeholder the SQL declares by its SQL name (`dashboard_context_sources`, `dashboard_context_projects`, your own) plus the `period`. Read `diagnostics` too: `SOURCES_IGNORED` means the query counts every origin whatever `sources` holds, `SHARE_WINDOW_LIMITED` means a project shared only from some date on, so the rows start later than the period asked for, `GRANULARITY_COARSENED` means the step ran coarser than asked, and `SLOW_QUERY` means the database spent 5 s or more on the query, or it read a third of a limit: its message says what it read, the likely heavy part and the fixes. Apply only the fixes that keep the answer the widget asks for (its period, projects and sources stay as they are) and run it again before you save the widget. A refusal, or a memory limit (`query_memory_exceeded`), means rewrite the query narrower (a shorter window, fewer groups, pre-aggregate) and never save it as it is. A `SLOW_QUERY` that no safe fix shortens may be saved, with the person told it is slow and why. `coding_session_events` grouped per agent is heavy: keep the window to about 3 days and say so in the widget's (i) text.
+- **Read the answer.** Every run answers with `params`, a flat map of each placeholder the SQL declares by its SQL name (`dashboard_context_sources`, `dashboard_context_projects`, your own) plus the `period`. Read `diagnostics` too: `SOURCES_IGNORED` means the query counts every origin whatever `sources` holds, `SHARE_WINDOW_LIMITED` means a project shared only from some date on, so the rows start later than the period asked for, `GRANULARITY_COARSENED` means the step ran coarser than asked, and `SLOW_QUERY` means the database spent 5 s or more on the query, or it read a third of a limit: its message says what it read, the likely heavy part and the fixes. Apply only the fixes that keep the answer the widget asks for (its period, projects and sources stay as they are) and run it again before you save the widget. A refusal, or a memory limit (`query_memory_exceeded`), means rewrite the query narrower (fewer columns, fewer groups, pre-aggregate) over the same period and never save it as it is. A `SLOW_QUERY` that no safe fix shortens may be saved, with the person told it is slow and why. `coding_session_events` grouped per agent follows the dashboard period like any other query: if a run is refused with `query_memory_exceeded`, rewrite it narrower (fewer columns, group in a subquery bounded by the period) rather than shortening the window.
 - `projects` lists the project ids the query reads, bound to `{dashboard_context_projects:Array(String)}`. A query that names none reads its board's project. Name only projects the user can read; a project the writer cannot read, one that does not exist and one of another organization are all refused with `project_not_found` (404) and no id. A widget does not store `"all"` (it is for `langwatch query --projects all` and `run_query`, never in a queries file or `widget add --projects`); name the ids.
 - `{dashboard_context_sources:Array(String)}` and `{dashboard_context_projects:Array(String)}` are reserved like the period names: type `Array(String)`, never in `parameters`, never passed by you, and never assigned or aliased in the SQL (`SET param_…`, `WITH … AS dashboard_context_projects`) — all are refused with `lwql_reserved_parameter_supplied`.
 - Your own bind parameters use the same ClickHouse-style SQL placeholder syntax as `lwql-charts` (`{since:DateTime}`, `{model:String}`, …), declared with their JS type in `parameters`.
@@ -160,6 +160,8 @@ export default function Widget() {
 
 `LW.navigate(target, params)` sends the user to another LangWatch page from inside a widget. `target` is a route key, never a path: `"traces"` and `"trace"` take `params` keyed by filter field ids (e.g. `"metadata.user_id"`) or `traceId`, which the host resolves into the Trace Explorer URL; `"scenarios"`, `"onlineEvaluations"`, `"annotations"`, `"gatewayVirtualKeys"`, `"codingSessions"` and `"modelCosts"` (Settings, Model costs) open that page and take no params; `"metadataDocs"` opens the metadata and labels docs page in a new tab.
 
+`"traces"` opens the Explorer's default window unless `params` carries both `startDate` and `endDate` (epoch ms). Pass the dashboard period, `LW.useDashboardContext().timeWindow` (`start`, `end`), for a total, and a point's own bucket for a point, as the worked example below does.
+
 `Leaderboard` wraps this for you: pass `navigateTo={{ target, params: (row) => ({ ... }) }}` and a row click navigates. An unknown `target` is ignored rather than erroring.
 
 ## Step 4: Add the widget to a dashboard, then prove it renders
@@ -214,17 +216,21 @@ Meets the Design rules: a grey line for the trend with the newest day in `chart-
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
 const color = (name) => `var(--chakra-colors-${name})`;
-const openTraces = () => LW.navigate("traces", {});
+const DAY_MS = 24 * 60 * 60 * 1000;
+const openTraces = (startDate, endDate) => LW.navigate("traces", { startDate, endDate });
+const openDay = (row) => row && openTraces(row.start, row.start + DAY_MS);
 // A button styled as text keeps the browser's focus ring.
 const asText = { background: "none", border: 0, padding: 0, textAlign: "left", cursor: "pointer" };
 
 export default function Widget() {
+  const { timeWindow } = LW.useDashboardContext();
   const daily = LW.useChartQuery("daily_traces", {});
   const before = LW.useChartQuery("previous_traces", {});
 
   if (daily.data === null || before.data === null) return null;
 
   const rows = daily.data.map((row) => ({
+    start: LW.parseTime(row.day).getTime(),
     day: LW.formatTime(row.day, { month: "short", day: "numeric" }),
     traces: Number(row.traces),
   }));
@@ -239,12 +245,19 @@ export default function Widget() {
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", gap: 4 }}>
-      <button onClick={openTraces} style={{ ...asText, fontSize: 13, color: color("fg") }}>
+      <button
+        onClick={() => openTraces(timeWindow.start, timeWindow.end)}
+        style={{ ...asText, fontSize: 13, color: color("fg") }}
+      >
         {total.toLocaleString()} traces{trend}
       </button>
       <div style={{ flex: 1, minHeight: 0 }}>
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={rows} onClick={openTraces} style={{ cursor: "pointer" }}>
+          <LineChart
+            data={rows}
+            onClick={(chart) => openDay(rows[chart?.activeTooltipIndex])}
+            style={{ cursor: "pointer" }}
+          >
             <XAxis dataKey="day" tick={{ fontSize: 10, fill: color("fg-subtle") }} />
             <Tooltip
               contentStyle={{ background: color("bg-card"), border: `1px solid ${color("border-card")}` }}

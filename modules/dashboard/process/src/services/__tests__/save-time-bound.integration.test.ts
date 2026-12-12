@@ -46,8 +46,8 @@ const NOTHING_VISIBLE: LangWatchQLProtections = { catalogue: { permissions: [] }
 
 /**
  * The widget and chart services over memory, judged by the real service under the flag, which is
- * on for `requiredFor`. A save without protections is judged under `projectProtections`, as the
- * analytics app judges it under the project's own.
+ * on for `requiredFor`. `projectProtections` stands in for the app's resolution of the project's
+ * own protections (analytics-save-time-bound.unit.test.ts covers the real one).
  */
 function setUp({
   requiredFor = [],
@@ -65,12 +65,8 @@ function setUp({
       ),
   });
   const analytics = createDashboardTestAnalytics({
-    assertLangWatchQLTimeBoundOnSave: ({ projectId, projects, sql, protections }) =>
-      langWatchQL.assertSavedTimeBound({
-        projectIds: projects?.length ? projects : [projectId],
-        sql,
-        protections: protections ?? projectProtections,
-      }),
+    assertLangWatchQLTimeBoundOnSave: ({ protections, ...save }) =>
+      langWatchQL.assertSavedTimeBound({ ...save, protections: protections ?? projectProtections }),
   });
   const widgetRepository = MemoryDashboardWidgetRepository.create();
   const widgets = DashboardWidgetService.create({

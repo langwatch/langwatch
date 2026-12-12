@@ -236,6 +236,8 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When it runs, with the release flags off or on
     Then it is refused as lwql_reserved_parameter_supplied, HTTP 400, naming the parameter
     And a double-quoted name that holds an escape is named as written, since ClickHouse decodes it and the parser does not
+    And a double-quoted alias holding an escape that spells no twin parameter, as "a\x41", is refused the same way
+    And a backslash inside a string literal, as match(TraceName, '\\d+') or LIKE 'a\\_b', is no name and runs
     And the executor receives no statement
 
   # One window rule: the floor rewrite and the window report read the same lower-bound recogniser.

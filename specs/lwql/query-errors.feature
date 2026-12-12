@@ -137,6 +137,8 @@ Feature: A query error tells the caller how to fix it
       When a statement that reads a whole-history view with no usable lower bound is saved
       Then the save is refused with HTTP 400 lwql_not_permitted and the TIME_RANGE_REQUIRED violations its run would get
       And with the flag on for only some of those projects it saves, as its run would run
+      And a statement that names no projects is judged by its own project's flag
+      And a save that carries no protections is judged under the project's own
       And a bounded statement saves without asking the flag store
       And a statement the policy refuses for another reason, or any statement with the flag off or not wired, saves as before
 
