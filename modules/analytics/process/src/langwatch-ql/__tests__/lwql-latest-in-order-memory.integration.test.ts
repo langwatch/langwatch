@@ -8,6 +8,11 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
+import {
+  LangWatchQLExecutorRepository,
+  type LangWatchQLExecutionRequest,
+  type LangWatchQLExecutionResult,
+} from "../../repositories/langwatch-ql-executor.repository.ts";
 import { lwqlLogComment } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
 import { LangWatchQLFlooredReadService } from "../../services/langwatch-ql-floored-read.service.ts";
 import {
@@ -20,14 +25,19 @@ import {
 } from "./attribution-widgets-measurement.ts";
 import {
   type LangWatchQLClickHouseHarness,
+  selectRows,
   startLangWatchQLClickHouse,
 } from "./lwql-clickhouse-harness.ts";
 import { readingFinalTwins } from "./lwql-final-twins.ts";
 import {
+  HISTORY_DAYS,
   HISTORY_ROWS,
   latestAgentOf,
   latestCostOf,
   latestDurationOf,
+  type LongHistoryTenant,
+  longHistoryTenant,
+  mapLongHistoryTenant,
   PAYLOAD_BYTES,
   provisionLongHistoryViews,
   RECENT_ROWS,
@@ -43,6 +53,8 @@ const flooredRead = LangWatchQLFlooredReadService.create();
 /** Runs of each read; the comparisons read their median peak. */
 const RUNS = 3;
 const CASE_TIMEOUT_MS = 120_000;
+/** Each seeded row is written twice (lwql-latest-in-order-memory-seed.ts). */
+const VERSIONS_PER_ROW = 2;
 /** Made once per file run: system.query_log persists in a reused container. */
 const INVOCATION = randomUUID().replaceAll("-", "");
 
@@ -86,8 +98,30 @@ const CODING_ATTRIBUTE: Expected = {
   rows: RECENT.map((t) => ({ RecordId: recordIdOf(t), Agent: latestAgentOf(t) })),
 };
 
-/** A read's SQL as the caller writes it, given the FINAL twins' database, and its answer. */
-type Read = { sql: (twins: string) => string; expected: Expected };
+/** The tenant whose history runs twice as far back at the same density, read the same way. */
+const DOUBLED = longHistoryTenant("latest-in-order-memory-2x");
+const TRACE_SCALAR_2X: Expected = {
+  ...TRACE_SCALAR,
+  rows: RECENT.map((t) => ({
+    TraceId: traceIdOf(t, DOUBLED.tenantId),
+    TotalDurationMs: latestDurationOf(t),
+  })),
+};
+const TRACE_ATTRIBUTE_2X: Expected = {
+  ...TRACE_ATTRIBUTE,
+  rows: RECENT.map((t) => ({ TraceId: traceIdOf(t, DOUBLED.tenantId), Agent: latestAgentOf(t) })),
+};
+
+/**
+ * A read's SQL as the caller writes it, given the FINAL twins' database, and its answer; sent
+ * with `release_lwql_keyed_floor` on when `keyedFloor`, as `tenant` (the shared seed's if absent).
+ */
+type Read = {
+  sql: (twins: string) => string;
+  expected: Expected;
+  keyedFloor?: boolean;
+  tenant?: LongHistoryTenant;
+};
 
 /** The FINAL reads name the `traces` twin; the rest are sent as the user writes them. */
 const READS = {
@@ -105,6 +139,28 @@ const READS = {
   "traces (FINAL), attribute": {
     sql: (twins: string) => readingFinalTwins({ sql: TRACE_ATTRIBUTE_READ, database: twins }),
     expected: TRACE_ATTRIBUTE,
+  },
+  "traces (keyed floor), scalar": {
+    sql: () => TRACE_SCALAR_READ("traces"),
+    expected: TRACE_SCALAR,
+    keyedFloor: true,
+  },
+  "traces (keyed floor), attribute": {
+    sql: () => TRACE_ATTRIBUTE_READ,
+    expected: TRACE_ATTRIBUTE,
+    keyedFloor: true,
+  },
+  "traces (keyed floor, 2x history), scalar": {
+    sql: () => TRACE_SCALAR_READ("traces"),
+    expected: TRACE_SCALAR_2X,
+    keyedFloor: true,
+    tenant: DOUBLED,
+  },
+  "traces (keyed floor, 2x history), attribute": {
+    sql: () => TRACE_ATTRIBUTE_READ,
+    expected: TRACE_ATTRIBUTE_2X,
+    keyedFloor: true,
+    tenant: DOUBLED,
   },
   "coding_session_events, scalar": { sql: () => CODING_SCALAR_READ, expected: CODING_SCALAR },
   "coding_session_events, attribute": {
@@ -131,6 +187,56 @@ const COMPARISONS: readonly { shipped: ReadLabel; against: ReadLabel }[] = [
 
 const medianRowsRead = (runs: readonly Run[]): number =>
   runs.map((run) => run.rowsRead).toSorted((a, b) => a - b)[Math.floor(runs.length / 2)] ?? 0;
+const medianBytesRead = (runs: readonly Run[]): number =>
+  runs.map((run) => run.bytesRead).toSorted((a, b) => a - b)[Math.floor(runs.length / 2)] ?? 0;
+
+/**
+ * A bar `ratio` times a measured peak, never tighter than 8 MiB above it, over the peaks
+ * ADR-006's 2026-12-11 amendment records under Measured.
+ */
+const allowed = (peak: number, ratio: number) => Math.max(peak * ratio, peak + 8 * 2 ** 20);
+
+/**
+ * Each question through the keyed floor: as the shared tenant, as the tenant with twice the
+ * history, and the same read sent as written. `bytesBelow`: the share of the as-written read's
+ * bytes the floor must stay under; a scalar read is mostly the key columns the key check reads.
+ */
+const KEYED_READS = [
+  {
+    question: "scalar",
+    keyed: "traces (keyed floor), scalar",
+    doubled: "traces (keyed floor, 2x history), scalar",
+    asWritten: "traces (LIMIT 1 BY), scalar",
+    bytesBelow: 1,
+  },
+  {
+    question: "attribute",
+    keyed: "traces (keyed floor), attribute",
+    doubled: "traces (keyed floor, 2x history), attribute",
+    asWritten: "traces (LIMIT 1 BY), attribute",
+    bytesBelow: 0.5,
+  },
+] as const satisfies readonly {
+  question: string;
+  keyed: ReadLabel;
+  doubled: ReadLabel;
+  asWritten: ReadLabel;
+  bytesBelow: number;
+}[];
+
+/** Keeps each statement it was handed, then runs it on the shipped executor. */
+class RecordingExecutor extends LangWatchQLExecutorRepository {
+  readonly sent: string[] = [];
+
+  constructor(private readonly executor: LangWatchQLExecutorRepository) {
+    super();
+  }
+
+  execute(request: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult> {
+    this.sent.push(request.sql);
+    return this.executor.execute(request);
+  }
+}
 
 /**
  * Peak memory wobbles run to run; once #10227 lands the two sides sit within it.
@@ -141,41 +247,45 @@ const PEAK_NOISE_FACTOR = 1.1;
 const sortedBy = ({ key, rows }: { key: string; rows: readonly Row[] }) =>
   rows.toSorted((a, b) => String(a[key]).localeCompare(String(b[key])));
 
-type Measured = { runs: Run[]; rows: readonly Row[] | undefined };
+type Measured = { runs: Run[]; rows: readonly Row[] | undefined; sent: readonly string[] };
 
 describe("given a project with six months of traces and coding-agent events, each written twice with KB payloads", () => {
   let harness: LangWatchQLClickHouseHarness;
   let executor: ClickHouseLangWatchQLExecutorRepository;
   let finalTwins: string;
   let seedSeconds = Number.NaN;
+  let doubledSeedSeconds = Number.NaN;
   let runCount = 0;
   const measurements = new Map<ReadLabel, Promise<Measured>>();
 
   /** One run as the service sends it: the floored read and the shipped executor, as the tenant. */
   async function runOnce(
     label: ReadLabel,
-  ): Promise<{ run: Run; rows: readonly Row[] | undefined }> {
+  ): Promise<{ run: Run; rows: readonly Row[] | undefined; sent: readonly string[] }> {
     runCount += 1;
-    const projectIds = [`${TENANT.tenantId}-${INVOCATION}-run-${runCount}`];
+    const { tenant = TENANT, keyedFloor = false } = readOf(label);
+    const projectIds = [`${tenant.tenantId}-${INVOCATION}-run-${runCount}`];
+    const recording = new RecordingExecutor(executor);
     let rows: readonly Row[] | undefined;
     let refusal: string | undefined;
     try {
       const result = await flooredRead.execute({
-        executor,
+        executor: recording,
         request: {
           sql: readOf(label).sql(finalTwins),
-          tenantCapability: TENANT.keyHash,
+          tenantCapability: tenant.keyHash,
           projectIds,
         },
         database: harness.names.database,
         views: VIEWS,
+        keyedFloor,
       });
       rows = result.rows;
     } catch (error) {
       refusal = String((error as { code?: unknown } | null)?.code ?? error);
     }
     const run = await readQueryLogRun({ harness, comment: lwqlLogComment({ projectIds }) });
-    return { run: refusal === undefined ? run : { ...run, refusal }, rows };
+    return { run: refusal === undefined ? run : { ...run, refusal }, rows, sent: recording.sent };
   }
 
   /** Each read runs RUNS times a file run, shared by every test; the first run's rows are kept. */
@@ -185,12 +295,14 @@ describe("given a project with six months of traces and coding-agent events, eac
     const pending = (async () => {
       const runs: Run[] = [];
       let rows: readonly Row[] | undefined;
+      let sent: readonly string[] = [];
       for (let n = 0; n < RUNS; n++) {
         const result = await runOnce(label);
         runs.push(result.run);
         rows ??= result.rows;
+        sent = result.sent;
       }
-      return { runs, rows };
+      return { runs, rows, sent };
     })();
     measurements.set(label, pending);
     return pending;
@@ -213,6 +325,14 @@ describe("given a project with six months of traces and coding-agent events, eac
     });
     finalTwins = await provisionLongHistoryViews({ harness });
     seedSeconds = await seedLongHistory({ harness });
+    await mapLongHistoryTenant({ harness, tenant: DOUBLED });
+    doubledSeedSeconds = await seedLongHistory({
+      harness,
+      tenantId: DOUBLED.tenantId,
+      historyRows: 2 * HISTORY_ROWS,
+      historyDays: 2 * HISTORY_DAYS,
+      tables: ["trace_summaries"],
+    });
     executor = ClickHouseLangWatchQLExecutorRepository.create({
       connection: {
         ...harness.restrictedConnection(),
@@ -231,6 +351,7 @@ describe("given a project with six months of traces and coding-agent events, eac
         medianPeakMiB: mib(median(runs)),
         peakMiBPerRun: runs.map((run) => mib(run.peakBytes)).join(" / "),
         readRows: runs.map((run) => run.rowsRead).join(" / "),
+        readMiB: runs.map((run) => mib(run.bytesRead)).join(" / "),
         durationMs: runs.map((run) => run.durationMs).join(" / "),
         exceptionCode: [...new Set(runs.map((run) => run.exceptionCode))].join(", "),
       });
@@ -240,6 +361,15 @@ describe("given a project with six months of traces and coding-agent events, eac
       seed: {
         seconds: Number(seedSeconds.toFixed(1)),
         historyRows: HISTORY_ROWS,
+        recentRows: RECENT_ROWS,
+        versionsPerRow: 2,
+        payloadBytes: PAYLOAD_BYTES,
+        historyDays: HISTORY_DAYS,
+      },
+      doubled: {
+        seconds: Number(doubledSeedSeconds.toFixed(1)),
+        historyRows: 2 * HISTORY_ROWS,
+        historyDays: 2 * HISTORY_DAYS,
         recentRows: RECENT_ROWS,
         versionsPerRow: 2,
         payloadBytes: PAYLOAD_BYTES,
@@ -286,6 +416,56 @@ describe("given a project with six months of traces and coding-agent events, eac
         CASE_TIMEOUT_MS,
       );
     }
+  });
+
+  describe("when one day of traces is read through the keyed floor", () => {
+    /** Uncompressed bytes a row of the key and time columns holds, from the parts on disk. */
+    async function keyAndTimeBytesPerRow(): Promise<number> {
+      const columns = await selectRows<{ bytes: string; rows: string }>(
+        harness.admin,
+        "SELECT sum(column_data_uncompressed_bytes) AS bytes, sum(rows) AS rows " +
+          `FROM system.parts_columns WHERE database = '${harness.factDatabase}' ` +
+          "AND table = 'trace_summaries' AND active " +
+          "AND column IN ('TenantId', 'TraceId', 'OccurredAt') GROUP BY column",
+      );
+      return columns.reduce((total, { bytes, rows }) => total + Number(bytes) / Number(rows), 0);
+    }
+
+    /** @scenario "A small read on traces through the keyed floor costs its window, not its history" */
+    it.each(KEYED_READS)(
+      "sends the $question read to traces__floor and reads under $bytesBelow of the bytes it reads as written",
+      async ({ keyed, asWritten, bytesBelow }) => {
+        const floored = await measured(keyed);
+        const written = await measured(asWritten);
+        const context = `${keyed} ${described(floored.runs)} against ${asWritten} ${described(written.runs)}`;
+
+        expect(floored.sent.at(-1), context).toContain("traces__floor(lwql_floor = ");
+        expect(written.sent.at(-1), context).not.toContain("__floor");
+        expect(medianBytesRead(floored.runs), context).toBeLessThan(
+          medianBytesRead(written.runs) * bytesBelow,
+        );
+      },
+      CASE_TIMEOUT_MS,
+    );
+
+    /** @scenario "A small read on traces through the keyed floor costs its window, not its history" */
+    it.each(KEYED_READS)(
+      "keeps the $question read's peak within 1.25x and its added bytes to the key and time columns at twice the history",
+      async ({ keyed, doubled }) => {
+        const once = (await measured(keyed)).runs;
+        const twice = (await measured(doubled)).runs;
+        expectAnswered({ runs: twice, context: doubled });
+        const addedKeyAndTime = VERSIONS_PER_ROW * HISTORY_ROWS * (await keyAndTimeBytesPerRow());
+        const growth = medianBytesRead(twice) - medianBytesRead(once);
+        const context =
+          `${keyed} ${described(once)} against ${doubled} ${described(twice)}; ` +
+          `bytes read grew ${growth}, the added history's key and time columns hold ${Math.round(addedKeyAndTime)}`;
+
+        expect(median(twice), context).toBeLessThanOrEqual(allowed(median(once), 1.25));
+        expect(growth, context).toBeLessThanOrEqual(addedKeyAndTime * 1.1);
+      },
+      CASE_TIMEOUT_MS,
+    );
   });
 
   describe("when one day of coding_session_events is read", () => {

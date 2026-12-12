@@ -536,7 +536,7 @@ const presentations = {
   },
   query_memory_exceeded: {
     title: "This search was too large",
-    describe: () => "Narrow the time range, add a filter, or select fewer fields.",
+    describe: () => "Narrow the search so it reads less, then try again.",
   },
   query_scan_limit_exceeded: {
     title: "This query read too much data",

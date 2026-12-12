@@ -8,3 +8,4 @@
 - [ADR-006: The views the stock widgets read keep each row's latest version without FINAL, over columns the projections write](./006-stock-widget-views-latest-in-order.md)
 - [ADR-007: A view over a retraction-pair projection keeps the rows whose signs sum above zero](./007-settled-dedup-for-retraction-pair-projections.md)
 - [ADR-008: Heavy LangWatchQL reads finish under a ceiling sized to the time budget, and engine-table pools cover a statement that names a table twice](./008-lwql-heavy-reads-and-engine-pools.md)
+- [ADR-010: A read of a whole-history view needs a lower bound its scan can use, and a limit refusal says which views it read](./010-lwql-required-time-window.md)

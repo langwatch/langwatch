@@ -195,6 +195,7 @@ import {
   type LangWatchQLQueryScope,
 } from "../services/langwatch-ql-query-scope.service.ts";
 import { LangWatchQLReadableProjectsService } from "../services/langwatch-ql-readable-projects.service.ts";
+import { LangWatchQLReleaseFlagsService } from "../services/langwatch-ql-release-flags.service.ts";
 import { LangWatchQLRunScopeService } from "../services/langwatch-ql-run-scope.service.ts";
 import { LangWatchQLRunTelemetryService } from "../services/langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLValidationReportService } from "../services/langwatch-ql-validation-report.service.ts";
@@ -797,6 +798,10 @@ export class AnalyticsModule
       hydration,
       judging: setup.channels.judge,
       runTelemetry,
+      releaseFlags: LangWatchQLReleaseFlagsService.lookupOver({
+        featureFlags: setup.dependencies.featureFlags,
+        projects: setup.dependencies.projects,
+      }),
     });
     setup.resources.own("Analytics LangWatchQL identity", () => langWatchQL.close());
     const app = new AnalyticsModule(
@@ -1418,6 +1423,22 @@ export class AnalyticsModule
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement> {
     return this.#dependencies.langWatchQL.validateForRun(input);
+  }
+
+  async assertLangWatchQLTimeBoundOnSave(input: {
+    projectId: string;
+    projects?: readonly string[] | null | undefined;
+    sql: string;
+    protections?: LangWatchQLProtections;
+  }): Promise<void> {
+    const protections =
+      input.protections ?? (await this.resolveProjectProtections({ projectId: input.projectId }));
+    await this.#dependencies.langWatchQL.assertSavedTimeBound({
+      projectId: input.projectId,
+      projects: input.projects,
+      sql: input.sql,
+      protections,
+    });
   }
 
   /** Where span_metrics' history starts, from trace's span_analytics replay (ADR-006). */

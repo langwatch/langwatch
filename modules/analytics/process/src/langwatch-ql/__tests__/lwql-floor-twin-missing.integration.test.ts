@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import type { LangWatchQLQueryResult } from "@langwatch/analytics-contract";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type * as Observability from "@langwatch/observability";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
@@ -33,6 +34,26 @@ import {
   startLangWatchQLClickHouse,
   TENANT_A,
 } from "./lwql-clickhouse-harness.ts";
+
+const { warnings } = vi.hoisted(() => ({ warnings: [] as unknown[][] }));
+
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  return {
+    ...actual,
+    createLogger: (name: string) => {
+      const real = actual.createLogger(name);
+      return new Proxy(real, {
+        get: (target, property, receiver) =>
+          property === "warn"
+            ? (...args: unknown[]) => {
+                warnings.push(args);
+              }
+            : Reflect.get(target, property, receiver),
+      });
+    },
+  };
+});
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const VIEWS = LWQL_VIEW_CATALOG.filter((view) => view.name === "trace_metrics");
@@ -227,5 +248,117 @@ describe("given a dated trace_metrics widget read through the shipped executor",
       expect(refusal?.code).toBe("lwql_unavailable");
       expect(refusal?.reasons?.[0]).toMatchObject({ code: "46", type: "UNKNOWN_FUNCTION" });
     });
+  });
+});
+
+describe("given a bounded traces read while release_lwql_keyed_floor is on", () => {
+  const TRACES = LWQL_VIEW_CATALOG.filter((view) => view.name === "traces");
+  const KEYED_TWIN = flooredViewName("traces");
+  const FALLBACK = "LangWatchQL floored view not readable yet; sent the statement as written";
+  const TRACE_VERSIONS: { trace: string; day: number; version: number; name: string }[] = [
+    { trace: "keyed-missing-1", day: 1, version: 1, name: "stale" },
+    { trace: "keyed-missing-1", day: 2, version: 2, name: "latest" },
+    { trace: "keyed-missing-2", day: 4, version: 1, name: "latest" },
+    { trace: "keyed-missing-before", day: -3, version: 1, name: "latest" },
+  ];
+  const BOUNDED = `SELECT TraceId, TraceName FROM traces WHERE OccurredAt >= toDateTime64('${at(PERIOD_START)}', 3) ORDER BY TraceId`;
+  let harness: LangWatchQLClickHouseHarness;
+  let shipped: ClickHouseLangWatchQLExecutorRepository;
+
+  async function read(): Promise<{ result: LangWatchQLQueryResult; sent: readonly string[] }> {
+    const executor = new RecordingExecutor(shipped);
+    const service = LangWatchQLService.create({
+      runTelemetry: TEST_RUN_TELEMETRY,
+      placement: ADMIT_EVERY_PLACEMENT,
+      executor,
+      database: harness.names.database,
+      views: TRACES,
+      releaseFlags: ({ flag }) => Promise.resolve(flag === "release_lwql_keyed_floor"),
+    });
+    const result = await service.executeForProjects({
+      projects: [{ id: TENANT, lwqlKey: TENANT_A.rawSecret }],
+      protections: {
+        catalogue: EVERY_CATALOGUE_PERMISSION,
+        canSeeCosts: true,
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+      },
+      sql: BOUNDED,
+    });
+    return { result, sent: executor.requests.map((request) => request.sql) };
+  }
+
+  const fallbacks = () => warnings.filter((args) => args.at(-1) === FALLBACK);
+
+  beforeAll(async () => {
+    harness = await startLangWatchQLClickHouse({ suite: "keyed_twin_missing", facts: "migrated" });
+    const { names, factDatabase: facts } = harness;
+    await harness.applyAsAdmin(
+      viewProvisioning.setupStatements({
+        names,
+        sourceDatabase: facts,
+        views: TRACES,
+        dedup: SHIPPED_LWQL_DEDUP,
+      }),
+    );
+    await harness.applyAccessModel({ views: TRACES, sourceDatabase: facts });
+    for (const { trace, day, version, name } of TRACE_VERSIONS) {
+      await harness.admin.insert({
+        table: `${facts}.trace_summaries`,
+        format: "JSONEachRow",
+        values: [
+          {
+            ProjectionId: trace,
+            TenantId: TENANT,
+            TraceId: trace,
+            Version: String(version),
+            OccurredAt: at(PERIOD_START + day * DAY),
+            CreatedAt: at(PERIOD_START + day * DAY),
+            UpdatedAt: at(PERIOD_START + 6 * DAY + version * 60_000),
+            TraceName: name,
+            _retention_days: 0,
+          },
+        ],
+      });
+    }
+    shipped = ClickHouseLangWatchQLExecutorRepository.create({
+      connection: {
+        ...harness.restrictedConnection(),
+        database: names.database,
+        tenantSetting: names.tenantSetting,
+      },
+    });
+  }, 600_000);
+
+  afterAll(async () => {
+    await shipped?.close();
+    await harness?.stop();
+  });
+
+  /** @scenario "A bounded traces read on a deployment missing its keyed twin answers as written" */
+  it("reads the keyed twin and warns nothing while it is provisioned; as written, warning once, after it is dropped", async () => {
+    warnings.length = 0;
+    const withTwin = await read();
+
+    expect(withTwin.sent).toHaveLength(1);
+    expect(withTwin.sent[0]).toContain("__floor(lwql_floor =");
+    expect(fallbacks()).toEqual([]);
+    expect(withTwin.result.rows).toEqual([
+      { TraceId: "keyed-missing-1", TraceName: "latest" },
+      { TraceId: "keyed-missing-2", TraceName: "latest" },
+    ]);
+
+    await harness.applyAsAdmin([`DROP VIEW IF EXISTS ${harness.names.database}.${KEYED_TWIN}`]);
+    warnings.length = 0;
+    const withoutTwin = await read();
+
+    expect(withoutTwin.sent).toHaveLength(2);
+    expect(withoutTwin.sent[0]).toContain(`${KEYED_TWIN}(`);
+    expect(withoutTwin.sent[1]).toMatch(/FROM traces\b/);
+    expect(withoutTwin.sent[1]).not.toContain("__floor");
+    expect(withoutTwin.result.rows).toEqual(withTwin.result.rows);
+    expect(fallbacks()).toHaveLength(1);
+    const [fields] = fallbacks()[0] ?? [];
+    expect(fields).toEqual({ refusal: "lwql_unavailable" });
   });
 });

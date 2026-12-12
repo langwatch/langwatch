@@ -151,7 +151,9 @@ def sync_detailed(
 
      Changes a dashboard widget's name, code, queries, description or source. A field the body leaves out
     keeps its stored value, so code alone keeps the queries and the source is kept unless the body names
-    one. A body with none of these fields is refused.
+    one. A body with none of these fields is refused. While release_lwql_require_time_bound is on for
+    every project a query reads, a sent query that reads a whole-history view with no usable lower bound
+    on its time column is refused here with the TIME_RANGE_REQUIRED violation its run would get.
 
     Args:
         project_id (str):
@@ -198,7 +200,9 @@ def sync(
 
      Changes a dashboard widget's name, code, queries, description or source. A field the body leaves out
     keeps its stored value, so code alone keeps the queries and the source is kept unless the body names
-    one. A body with none of these fields is refused.
+    one. A body with none of these fields is refused. While release_lwql_require_time_bound is on for
+    every project a query reads, a sent query that reads a whole-history view with no usable lower bound
+    on its time column is refused here with the TIME_RANGE_REQUIRED violation its run would get.
 
     Args:
         project_id (str):
@@ -239,7 +243,9 @@ async def asyncio_detailed(
 
      Changes a dashboard widget's name, code, queries, description or source. A field the body leaves out
     keeps its stored value, so code alone keeps the queries and the source is kept unless the body names
-    one. A body with none of these fields is refused.
+    one. A body with none of these fields is refused. While release_lwql_require_time_bound is on for
+    every project a query reads, a sent query that reads a whole-history view with no usable lower bound
+    on its time column is refused here with the TIME_RANGE_REQUIRED violation its run would get.
 
     Args:
         project_id (str):
@@ -284,7 +290,9 @@ async def asyncio(
 
      Changes a dashboard widget's name, code, queries, description or source. A field the body leaves out
     keeps its stored value, so code alone keeps the queries and the source is kept unless the body names
-    one. A body with none of these fields is refused.
+    one. A body with none of these fields is refused. While release_lwql_require_time_bound is on for
+    every project a query reads, a sent query that reads a whole-history view with no usable lower bound
+    on its time column is refused here with the TIME_RANGE_REQUIRED violation its run would get.
 
     Args:
         project_id (str):

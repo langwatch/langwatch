@@ -33309,7 +33309,7 @@
             }
           }
         },
-        "description": "Saves a React source file and the named LangWatchQL queries it runs as one dashboard widget, with an optional description the card shows behind its info icon and an optional prompt Langy is drafted with when asked about it. `source` records where the widget came from; without it, the widget is recorded as made through the API. The queries' shape is validated against the widget schema; their SQL is governed at run time by LW.query inside the sandbox, not at save.",
+        "description": "Saves a React source file and the named LangWatchQL queries it runs as one dashboard widget, with an optional description the card shows behind its info icon and an optional prompt Langy is drafted with when asked about it. `source` records where the widget came from; without it, the widget is recorded as made through the API. The queries' shape is validated against the widget schema, and their SQL runs only when the widget renders, through LW.query inside the sandbox. While release_lwql_require_time_bound is on for every project a query reads, a query that reads a whole-history view with no usable lower bound on its time column is refused here with the TIME_RANGE_REQUIRED violation its run would get.",
         "summary": "Create a dashboard widget",
         "tags": [
           "Analytics / LangWatchQL"
@@ -34935,7 +34935,7 @@
             }
           }
         },
-        "description": "Changes a dashboard widget's name, code, queries, description or source. A field the body leaves out keeps its stored value, so code alone keeps the queries and the source is kept unless the body names one. A body with none of these fields is refused.",
+        "description": "Changes a dashboard widget's name, code, queries, description or source. A field the body leaves out keeps its stored value, so code alone keeps the queries and the source is kept unless the body names one. A body with none of these fields is refused. While release_lwql_require_time_bound is on for every project a query reads, a sent query that reads a whole-history view with no usable lower bound on its time column is refused here with the TIME_RANGE_REQUIRED violation its run would get.",
         "summary": "Update a dashboard widget",
         "tags": [
           "Analytics / LangWatchQL"
