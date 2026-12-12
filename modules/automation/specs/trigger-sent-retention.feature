@@ -28,8 +28,20 @@ Feature: Trigger-sent retention
     Given more expired fire rows than one run may delete
     When the prune intent runs
     Then each delete asks for at most five thousand rows
-    And the run stops once it reaches its cap of two hundred thousand rows
-    And it prunes its own delivered outbox rows older than a week
+    And the run stops once it reaches its cap of one million rows
+    And the next run carries on with the rest
+
+  @unit
+  Scenario: A backlog of one and a half million expired rows drains within two daily runs
+    Given a table with 1,600,000 expired fire rows and the registered batch size and cap
+    When the prune runs on two consecutive wakes
+    Then every expired row is gone after the second run
+
+  @unit
+  Scenario: The trigger-sent prune stops at its wall-clock budget
+    Given every delete statement is slow
+    When the prune runs past its ten minute budget
+    Then it issues no further delete and leaves the rest for the next run
 
   @unit
   Scenario: The trigger-sent prune stops at the first short batch

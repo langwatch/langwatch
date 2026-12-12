@@ -2,16 +2,14 @@ import { formatPiiMarker } from "@langwatch/redaction";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
+import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
 import { clearingOfAnswer } from "../../rules/pii-analysis.rules.ts";
 import { PII_REDACTION_MODEL_TIMEOUT_MS } from "../../rules/pii-redaction-model.rules.ts";
 import {
   piiRedactionCostNanoUsd,
   piiRedactionSpendRequestId,
 } from "../../rules/pii-redaction-spend.rules.ts";
-import {
-  clearSplitSpan,
-  PII_REDACTION_MODEL_PIECE_CHARACTERS,
-} from "../../rules/pii-redaction-split.rules.ts";
+import { PII_REDACTION_MODEL_PIECE_CHARACTERS } from "../../rules/pii-redaction-split.rules.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import {
   PROJECT_ID,
@@ -24,7 +22,12 @@ import {
   setup,
   piecesOf,
 } from "./pii-redaction-model.split-setup.fixture.ts";
-import { type FakeTurn, filler, plantedText } from "./pii-redaction-split.fixture.ts";
+import {
+  clearSplitSpan,
+  type FakeTurn,
+  filler,
+  plantedText,
+} from "./pii-redaction-split.fixture.ts";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -153,7 +156,9 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
 
   /** @scenario "The whole span passes the size limits before held texts are left out" */
   it("prices a held text beside new whitespace on the whole span, calling no model", async () => {
-    const { clear, priced, splitModel } = setup();
+    const { clear, priced, splitModel } = setup({
+      pieceAnswers: MemoryPiiPieceAnswerRepository.create(),
+    });
     const held = filler(9_000);
     await clear([held], { recordKey: "trace:first" });
     const sent = splitModel.calls.length;
@@ -181,7 +186,9 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
 
   /** @scenario "The whole span passes the size limits before held texts are left out" */
   it("prices a span whose every text is held on all its characters, calling no model", async () => {
-    const { clear, priced, single } = setup();
+    const { clear, priced, single } = setup({
+      pieceAnswers: MemoryPiiPieceAnswerRepository.create(),
+    });
     const text = filler(6_000);
     await clear([text], { recordKey: "trace-1:span-1" });
 
@@ -200,7 +207,10 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
       { pii: "Maria van der Berg", entity: "PERSON" },
       filler(2_082, 50_000),
     ]);
-    const { clear, splitModel, priced } = setup({ planted });
+    const { clear, splitModel, priced } = setup({
+      planted,
+      pieceAnswers: MemoryPiiPieceAnswerRepository.create(),
+    });
     const spans = Array.from({ length: 10 }, (_, span) => [
       prompt,
       filler(24_000, 100_000 * (span + 1)),
@@ -457,6 +467,22 @@ describe("PiiRedactionModelService, where splitting is on (ADR-207 v3)", () => {
 
     expect(afterShort).toBe(0);
     expect(flagReads()).toBe(1);
+  });
+
+  /** @scenario "With splitting on, only the 8,000 character limit routes a batch, to one call or to split calls" */
+  it("sends 8,000 characters in one call and every longer batch in split calls", async () => {
+    const { clear, contexts, fallbacks } = setup();
+
+    await clear([filler(8_000)]);
+    const afterShort = [...contexts];
+    await clear([filler(8_001)]);
+    await clear([filler(4_000), filler(4_001)]);
+    await clear([filler(32_001)]);
+
+    expect(afterShort).toEqual(["single"]);
+    expect(contexts.slice(1).every((context) => context === "split")).toBe(true);
+    expect(contexts.length).toBeGreaterThan(4);
+    expect(fallbacks).toEqual([]);
   });
 
   /** @scenario "Split calls go to the model's one endpoint, each naming its context" */

@@ -90,6 +90,7 @@ export class EvaluationExecutionOutcomeService {
         data: { ...data, evaluatorType: prepared.evaluatorType },
         error,
         evaluatorVersion: prepared.evaluatorVersion,
+        engine: prepared.engine,
       });
     }
   }
@@ -167,6 +168,7 @@ export class EvaluationExecutionOutcomeService {
     const columns = await this.deps.resultColumns?.forOnlineRun({
       projectId: data.tenantId,
       evaluatorType: prepared.evaluatorType,
+      engine: prepared.engine,
       threadId: data.threadId ?? result.evaluationThreadId,
       judged: result.status === "processed",
       cost: result.cost,
@@ -195,10 +197,12 @@ export class EvaluationExecutionOutcomeService {
     data,
     error,
     evaluatorVersion,
+    engine,
   }: {
     data: ExecuteEvaluationCommandData;
     error: unknown;
     evaluatorVersion: number | null;
+    engine: PreparedEvaluation["engine"];
   }): Promise<EvaluationProcessingEvent[]> {
     if (HandledError.isHandled(error) && error.retryable) {
       if (!isEvaluatorNotUp(error)) throw error;
@@ -209,6 +213,7 @@ export class EvaluationExecutionOutcomeService {
     const columns = await this.deps.resultColumns?.forOnlineRun({
       projectId: data.tenantId,
       evaluatorType: data.evaluatorType,
+      engine,
       threadId: data.threadId,
       judged: false,
     });

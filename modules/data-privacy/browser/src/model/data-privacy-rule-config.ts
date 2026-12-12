@@ -175,6 +175,8 @@ export function buildRuleConfig({
   piiChoice,
   piiEntities,
   piiExceptPatterns,
+  piiFields,
+  piiSkipCategories,
   secretsChoice,
   secretsPatterns,
   customAttributes,
@@ -184,6 +186,8 @@ export function buildRuleConfig({
   piiChoice: PiiChoice;
   piiEntities: string[];
   piiExceptPatterns: string[];
+  piiFields: string[];
+  piiSkipCategories: ContentCategory[];
   secretsChoice: SecretsChoice;
   secretsPatterns: string[];
   customAttributes: CustomAttributeFormRow[];
@@ -192,13 +196,13 @@ export function buildRuleConfig({
   const config: DataPrivacyConfig = {};
   if (Object.keys(categories).length > 0) config.categories = categories;
   if (piiChoice !== "inherit") {
-    const exceptions =
-      piiChoice === "disabled" ? [] : piiExceptPatterns.map((p) => p.trim()).filter(Boolean);
-    config.pii = {
+    config.pii = piiConfig({
       level: piiChoice,
-      ...(piiChoice === "custom" ? { entities: [...piiEntities].toSorted() } : {}),
-      ...(exceptions.length > 0 ? { exceptPatterns: exceptions } : {}),
-    };
+      piiEntities,
+      piiExceptPatterns,
+      piiFields,
+      piiSkipCategories,
+    });
   }
   if (secretsChoice !== "inherit") {
     const patterns = secretsPatterns.map((p) => p.trim()).filter(Boolean);
@@ -213,6 +217,54 @@ export function buildRuleConfig({
   }
   return config;
 }
+
+/** The PII block of a rule that sets a level; each list only where its level uses it. */
+function piiConfig({
+  level,
+  piiEntities,
+  piiExceptPatterns,
+  piiFields,
+  piiSkipCategories,
+}: Pick<RuleFormState, "piiEntities" | "piiExceptPatterns" | "piiFields" | "piiSkipCategories"> & {
+  level: PiiLevel;
+}): NonNullable<DataPrivacyConfig["pii"]> {
+  const exceptions =
+    level === "disabled" ? [] : piiExceptPatterns.map((p) => p.trim()).filter(Boolean);
+  const scopesModel = scopesPiiModel(level);
+  const fields = scopesModel ? validPiiFields(piiFields) : [];
+  const skipCategories = scopesModel
+    ? CONTENT_CATEGORIES.filter((category) => piiSkipCategories.includes(category))
+    : [];
+  return {
+    level,
+    ...(level === "custom" ? { entities: [...piiEntities].toSorted() } : {}),
+    ...(exceptions.length > 0 ? { exceptPatterns: exceptions } : {}),
+    ...(fields.length > 0 ? { fields } : {}),
+    ...(skipCategories.length > 0 ? { skipCategories } : {}),
+  };
+}
+
+/** Whether a level runs deep detection, so model fields and skipped categories apply. */
+export function scopesPiiModel(level: PiiChoice): boolean {
+  return level === "strict" || level === "custom";
+}
+
+/** The most model fields one rule holds, as the contract allows. */
+export const PII_FIELDS_MAX = 50;
+
+/** Trimmed, non-empty and distinct field names, in the order the admin typed them. */
+export function validPiiFields(fields: string[]): string[] {
+  return [...new Set(fields.map((field) => field.trim()).filter(Boolean))];
+}
+
+/** Why a model field name is refused, or null when it is accepted. */
+export function piiFieldError(field: string): string | null {
+  return field.trim().length > PII_FIELD_MAX_LENGTH
+    ? `A field name holds at most ${PII_FIELD_MAX_LENGTH} characters`
+    : null;
+}
+
+const PII_FIELD_MAX_LENGTH = 128;
 
 function categoriesConfig({
   dispositions,
@@ -263,6 +315,10 @@ export interface RuleFormState {
   piiEntities: string[];
   /** Do-not-redact exception regexes, meaningful at any redacting level. */
   piiExceptPatterns: string[];
+  /** JSON keys whose values alone go to deep detection; strict and custom only. */
+  piiFields: string[];
+  /** Content categories deep detection never reads; strict and custom only. */
+  piiSkipCategories: ContentCategory[];
   secretsChoice: SecretsChoice;
   secretsPatterns: string[];
   customAttributes: CustomAttributeFormRow[];
@@ -287,6 +343,8 @@ export function inheritFormState(): RuleFormState {
     piiChoice: "inherit",
     piiEntities: [],
     piiExceptPatterns: [],
+    piiFields: [],
+    piiSkipCategories: [],
     secretsChoice: "inherit",
     secretsPatterns: [],
     customAttributes: [],
@@ -348,6 +406,8 @@ export function configToFormState(config: DataPrivacyConfig): RuleFormState {
     piiChoice: config.pii?.level ?? "inherit",
     piiEntities: [...(config.pii?.entities ?? [])],
     piiExceptPatterns: [...(config.pii?.exceptPatterns ?? [])],
+    piiFields: [...(config.pii?.fields ?? [])],
+    piiSkipCategories: [...(config.pii?.skipCategories ?? [])],
     secretsChoice: secretsChoiceOf(config.secrets),
     secretsPatterns: [...(config.secrets?.customPatterns ?? [])],
     customAttributes: (config.customAttributes ?? []).map((rule) => ({
@@ -432,6 +492,13 @@ function piiSummaryParts(pii: NonNullable<DataPrivacyConfig["pii"]>): string[] {
   const exceptions = pii.exceptPatterns?.length ?? 0;
   if (exceptions > 0) {
     parts.push(exceptions === 1 ? "1 PII exception" : `${exceptions} PII exceptions`);
+  }
+  const fields = pii.fields?.length ?? 0;
+  if (fields > 0) {
+    parts.push(fields === 1 ? "Deep detection on 1 field" : `Deep detection on ${fields} fields`);
+  }
+  for (const category of pii.skipCategories ?? []) {
+    parts.push(`${CATEGORY_SUMMARY_LABELS[category]} skip deep detection`);
   }
   return parts;
 }

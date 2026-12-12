@@ -2,6 +2,7 @@
  * @vitest-environment node
  * The PII model's answer for a piece it already checked, reused instead of a call (ADR-213 v3).
  * Spec: modules/data-privacy/specs/pii-piece-answer-reuse.feature
+ * Spec: modules/data-privacy/specs/pii-line-answer-reuse.feature
  */
 import { describe, expect, it } from "vitest";
 
@@ -164,7 +165,7 @@ describe("given a span of 20,000 characters one process cleared in pieces", () =
   const planted = [email("ana@example.com")];
 
   describe("when another process redacts the same span", () => {
-    /** @scenario "A long span's repeated pieces are not sent again" */
+    /** @scenario "A long span sent again in another process is not sent to the model" */
     it("clears it the same way without calling the model", async () => {
       const shared = MemoryPiiPieceAnswerRepository.create();
       const one = setup({ planted, slots: undefined, pieceAnswers: shared });
@@ -178,10 +179,7 @@ describe("given a span of 20,000 characters one process cleared in pieces", () =
       expect(second).toEqual(first);
       expect(first[0]?.includes("[EMAIL_ADDRESS]")).toBe(true);
       expect(other.splitModel.calls).toHaveLength(0);
-      expect(other.usage.at(-1)).toMatchObject({
-        outcome: "ok",
-        heldCalls: one.splitModel.calls.length,
-      });
+      expect(other.usage.at(-1)).toMatchObject({ outcome: "held", held: 1 });
     });
   });
 });

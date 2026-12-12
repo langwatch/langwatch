@@ -13,7 +13,11 @@ import { HelpCircle, Plus } from "lucide-react";
 
 import { inheritedHint, PII_VALUE_LABELS } from "../../model/data-privacy-labels.ts";
 import { secretPatternError } from "../../model/data-privacy-patterns.ts";
-import type { PiiChoice, RuleFormState } from "../../model/data-privacy-rule-config.ts";
+import {
+  type PiiChoice,
+  type RuleFormState,
+  scopesPiiModel,
+} from "../../model/data-privacy-rule-config.ts";
 import {
   ESSENTIAL_PII_ENTITY_LABELS,
   ESSENTIAL_PII_SUMMARY,
@@ -27,9 +31,13 @@ import {
 import { PatternListField } from "../elements/pattern-list-field.tsx";
 import { PiiEntityToggleGroup } from "../elements/pii-entity-toggle-group.tsx";
 import { StrictRuleBasedNote } from "../elements/strict-rule-based-note.tsx";
+import { PiiModelScopeFields } from "./pii-model-scope-fields.tsx";
 import { PiiRedactionLevelDetail } from "./pii-redaction-level-detail.tsx";
 
-type PiiFields = Pick<RuleFormState, "piiChoice" | "piiEntities" | "piiExceptPatterns">;
+type PiiFields = Pick<
+  RuleFormState,
+  "piiChoice" | "piiEntities" | "piiExceptPatterns" | "piiFields" | "piiSkipCategories"
+>;
 
 const piiChoiceCollection = createListCollection<{
   value: PiiChoice;
@@ -169,6 +177,13 @@ export function PiiRedactionFields({
             onToggle={toggleEntity}
           />
         </VStack>
+      )}
+      {scopesPiiModel(form.piiChoice) && (
+        <PiiModelScopeFields
+          form={form}
+          level={form.piiChoice === "custom" ? "custom" : "strict"}
+          onChange={onChange}
+        />
       )}
       {form.piiChoice !== "inherit" && form.piiChoice !== "disabled" && (
         <PiiExceptions

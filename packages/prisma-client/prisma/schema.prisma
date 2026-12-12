@@ -4757,6 +4757,8 @@ model Evaluator {
   slug                  String? // Human-readable identifier for guardrails API
   type                  String // "evaluator" (built-in) | "workflow" (custom)
   config                Json // Settings for built-in, or empty for workflow
+  /// How the evaluator judges (evaluatorEngineSchema, ADR-234); null until a write records it.
+  engine                Json?
   workflowId            String? // For "workflow" type - top level for joins
   workflow              Workflow?          @relation(fields: [workflowId], references: [id])
   copiedFromEvaluatorId String?
@@ -4787,6 +4789,8 @@ model EvaluatorVersion {
   name          String
   type          String
   config        Json
+  /// The engine this version snapshots (ADR-234); null for versions written before it.
+  engine        Json?
   workflowId    String?
   commitMessage String?
   authorId      String?

@@ -33,6 +33,7 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 import { EvaluatorCodeService } from "./evaluator-code.service.ts";
+import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
 import { EvaluatorNativeService } from "./evaluator-native.service.ts";
@@ -48,6 +49,8 @@ type EvaluatorServiceOptions = {
   generateId: (kind: string) => string;
   /** Resolves `slug:label` addresses for execution. */
   versions: EvaluatorVersionService;
+  /** The engine a save records; absent, saves record none and readers derive it. */
+  engines?: Pick<EvaluatorEngineService, "forSave">;
 };
 
 function evaluatorResultFieldType(identifier: string): string {
@@ -217,10 +220,16 @@ export class EvaluatorService {
       }
     }
 
+    const engine = await this.options.engines?.forSave({
+      projectId: input.projectId,
+      type: parsed.data,
+      config,
+    });
     return this.options.repository.create({
       ...input,
       type: parsed.data,
       config,
+      ...engine,
       author: evaluatorWriteAuthorOf(input.caller),
     });
   }
@@ -265,12 +274,21 @@ export class EvaluatorService {
       });
     }
 
+    const engine =
+      input.data.config !== undefined || input.data.type !== undefined
+        ? await this.options.engines?.forSave({
+            projectId: input.projectId,
+            type: input.data.type ?? existing.type,
+            config: input.data.config ?? existing.config,
+          })
+        : undefined;
     return this.options.repository.update({
       id: input.id,
       projectId: input.projectId,
       data: input.data,
       commitMessage: input.commitMessage,
       author: evaluatorWriteAuthorOf(input.caller),
+      ...engine,
     });
   }
 

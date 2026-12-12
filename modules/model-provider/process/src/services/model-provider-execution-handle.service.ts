@@ -184,6 +184,13 @@ export class ModelProviderExecutionHandleService {
   static async getVercelAIModel(
     input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions,
   ): Promise<LanguageModel> {
+    return (await ModelProviderExecutionHandleService.prepareVercelAIModel(input)).handle;
+  }
+
+  /** The handle and the model id the cascade resolved, provider prefixed, for pricing the call. */
+  static async prepareVercelAIModel(
+    input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions,
+  ): Promise<{ handle: LanguageModel; model: string }> {
     const { projectId, model, featureKey = "prompt.create_default" } = input;
     const project = await input.projects.findWithTeam(projectId);
 
@@ -222,11 +229,12 @@ export class ModelProviderExecutionHandleService {
         throw new ModelExecutionUnavailableError({ model: model_, featureKey });
       }
 
-      return input.codexHandles.resolve({
+      const handle = await input.codexHandles.resolve({
         projectId,
         model: model_,
         featureKey,
       });
+      return { handle, model: model_ };
     }
 
     const litellmParams = await prepareLitellmParams(input.modelProviders, null, {
@@ -245,7 +253,7 @@ export class ModelProviderExecutionHandleService {
         input.privateEndpointsHeaders ??
         (await input.privateEndpoints?.headersForProject({ projectId })),
     });
-    return input.metering
+    const metered = input.metering
       ? input.metering.metered(handle, {
           projectId,
           model: model_,
@@ -253,9 +261,16 @@ export class ModelProviderExecutionHandleService {
           featureKey,
         })
       : handle;
+    return { handle: metered, model: model_ };
   }
 
   resolve(input: ModelProviderExecutionHandleInput): Promise<LanguageModel> {
     return ModelProviderExecutionHandleService.getVercelAIModel({ ...this.options, ...input });
+  }
+
+  resolveWithModel(
+    input: ModelProviderExecutionHandleInput,
+  ): Promise<{ handle: LanguageModel; model: string }> {
+    return ModelProviderExecutionHandleService.prepareVercelAIModel({ ...this.options, ...input });
   }
 }
