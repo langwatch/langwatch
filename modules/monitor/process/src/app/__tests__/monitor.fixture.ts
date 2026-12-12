@@ -3,6 +3,7 @@
  * real decisions and none of the datastores. An operation the test did not
  * stub refuses by name rather than answering undefined; ports are recording doubles.
  */
+import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   EvaluatorNotFoundError,
@@ -94,13 +95,20 @@ export class FakeMonitorEvaluators {
   }
 }
 
-/** The operator's settings-recovery rollback switch, off until a test turns it on or breaks it. */
+/**
+ * The operator's settings-recovery rollback switch, off until a test turns it on or breaks it,
+ * and release_online_evaluations_foundations, off until a test turns it on.
+ */
 export class FakeRecoverySwitch {
   recoveryDisabled = false;
+  onlineEvaluationsFoundations = false;
   unreadable = false;
 
   async isEnabled(flagKey: string): Promise<boolean> {
     if (this.unreadable) throw new Error("flag store unreachable");
+    if (flagKey === "release_online_evaluations_foundations") {
+      return this.onlineEvaluationsFoundations;
+    }
 
     return flagKey === "ops_evaluator_settings_recovery_disabled" && this.recoveryDisabled;
   }
@@ -155,6 +163,8 @@ export function createMonitorTestApp(
     projects?: ProjectApi;
     users?: UserApi;
     notifications?: NotificationService;
+    /** Describes a statement; absent, every describe refuses by name. */
+    analytics?: AnalyticsApi;
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -183,9 +193,12 @@ export function createMonitorTestApp(
       workflows: createApiFixture<WorkflowApi>({
         deleteUncommitted: (reference) => replication.deleteUncommitted(reference),
       }),
-      projects: input.projects ?? createApiFixture<ProjectApi>(),
+      projects:
+        input.projects ??
+        createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
       users: input.users ?? createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: input.notifications ?? createApiFixture<NotificationService>(),
+      analytics: input.analytics ?? createApiFixture<AnalyticsApi>(),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorTestSetup["secrets"]>(),

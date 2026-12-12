@@ -167,6 +167,10 @@ await it("reveals the final setup tab horizontally while preserving vertical scr
       try {
         const page = await context.newPage();
         await page.goto(base + "coding-agents/overview");
+        // Keys reach the tabs only once their island has run; it loads at the first idle moment.
+        await page
+          .locator('script[data-island="tabs"][data-loaded]')
+          .waitFor({ state: "attached" });
         const tabs = page.locator('#content [role="tablist"]').first();
         await tabs.scrollIntoViewIfNeeded();
         await tabs.getByRole("tab").first().focus();
@@ -238,6 +242,8 @@ await it("captions each response example briefly and keeps the full description 
         const panel = page.locator("[data-response-status]:not([hidden])");
         for (const status of ["200", "400"]) {
           await page.getByRole("tab", { name: status, exact: true }).click();
+          // The tabs island loads on the first click and replays it once it arrives.
+          await page.locator(`[data-response-status="${status}"]:not([hidden])`).waitFor();
           assert.equal(await panel.getAttribute("data-response-status"), status);
           const caption = await panel.evaluate((node) => {
             const [description, meta] = node.querySelectorAll(":scope > div > p");

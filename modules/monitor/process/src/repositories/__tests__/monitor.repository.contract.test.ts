@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
  * @see specs/monitor-service.feature
  */
 import { evaluatorSchema } from "@langwatch/evaluator-contract";
-import { MonitorNotFoundError } from "@langwatch/monitor-contract";
+import { MonitorNotFoundError, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import {
   PrismaConfigService,
   PrismaConnectionService,
@@ -21,6 +21,8 @@ import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { fromDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
+import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 import { PrismaMonitorRepository } from "../prisma/prisma.monitor.repository.ts";
@@ -35,6 +37,25 @@ type Backend = Readonly<{
 }>;
 
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
+
+/** A match plan as the monitor module derives and stores it. */
+const STORED_PLAN: MonitorMatchPlan = {
+  version: 1,
+  mode: "streaming",
+  conditions: [
+    {
+      text: "Attributes['metadata.channel'] = 'web'",
+      kind: "attribute",
+      reads: ["trace"],
+      runsOn: "arriving_trace",
+      dependsOn: null,
+    },
+  ],
+  end: null,
+  reads: ["trace"],
+  dependsOn: [],
+  variables: [],
+};
 
 function contractCases(backend: Backend): void {
   const creation = (
@@ -354,6 +375,79 @@ function contractCases(backend: Backend): void {
       expect(second.name).toBe("Answer relevancy v2");
     });
   });
+
+  describe("when a monitor carries an online evaluation query", () => {
+    const query = {
+      query: "SELECT TraceId FROM traces WHERE Attributes['metadata.channel'] = 'web'",
+      endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      schedule: null,
+      dailyCapUsd: 1.5,
+      matchPlan: STORED_PLAN,
+    };
+
+    /** @scenario "The query fields are stored beside the monitor and read back as written" */
+    it("stores the query fields and reads them back", async () => {
+      const written = await backend
+        .repository()
+        .create({ ...creation(), ...query, level: "thread" as const });
+
+      const read = await backend
+        .repository()
+        .findById({ id: written.id, projectId: backend.projectId() });
+      expect(read).toMatchObject({ level: "thread", ...query });
+    });
+
+    /** @scenario "The query fields are stored beside the monitor and read back as written" */
+    it("keeps the fields an update leaves out and clears the ones it sends as null", async () => {
+      const written = await backend.repository().create({ ...creation(), ...query });
+      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+
+      await backend.repository().update({
+        ...rest,
+        id: monitorId,
+        slug,
+        dailyCapUsd: null,
+        endRule: null,
+      });
+
+      const read = await backend
+        .repository()
+        .findById({ id: monitorId, projectId: backend.projectId() });
+      expect(read).toMatchObject({ query: query.query, matchPlan: STORED_PLAN });
+      expect(read?.dailyCapUsd ?? null).toBeNull();
+      expect(read?.endRule ?? null).toBeNull();
+    });
+
+    /** @scenario "A batch online evaluation never runs on an arriving trace" */
+    it("leaves a batch monitor out of the monitors run on each message", async () => {
+      const batch = await backend.repository().create({ ...creation(), level: "batch" as const });
+      const traced = await backend.repository().create(creation());
+
+      const ids = (await backend.repository().findEnabledOnMessage(backend.projectId())).map(
+        (monitor) => monitor.id,
+      );
+      expect(ids).toContain(traced.id);
+      expect(ids).not.toContain(batch.id);
+    });
+
+    /** @scenario "A batch online evaluation never runs as a guardrail" */
+    it("leaves a batch monitor out of the guardrails of its evaluator", async () => {
+      const evaluatorId = backend.evaluatorId();
+      const guardrail = creation({ executionMode: "AS_GUARDRAIL", evaluatorId });
+      const batch = await backend.repository().create({ ...guardrail, level: "batch" as const });
+      const traced = await backend
+        .repository()
+        .create(creation({ executionMode: "AS_GUARDRAIL", evaluatorId }));
+
+      const ids = (
+        await backend
+          .repository()
+          .findEnabledGuardrails({ projectId: backend.projectId(), evaluatorIds: [evaluatorId] })
+      ).map((monitor) => monitor.id);
+      expect(ids).toContain(traced.id);
+      expect(ids).not.toContain(batch.id);
+    });
+  });
 }
 
 describe("given the memory monitor repository", () => {
@@ -509,6 +603,79 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       ["team", { slug: namespace }],
       ["organization", { slug: namespace }],
     ]);
+  });
+
+  describe("when a stored query setting has a shape this release cannot read", () => {
+    /** @scenario "A stored setting this release cannot read is read as unset" */
+    it("reads it as unset instead of failing the read", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const written = await repository.create({
+        id: id("monitor"),
+        projectId,
+        name: "Future shape",
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE",
+        evaluatorId,
+        slug: `slug-${randomUUID()}`,
+      });
+      await database().monitor.update({
+        where: { id: written.id, projectId },
+        data: { endRule: { endsOn: "a later release" }, matchPlan: { version: 2 } },
+      });
+
+      const read = await repository.findById({ id: written.id, projectId });
+      expect(read?.endRule).toBeNull();
+      expect(read?.matchPlan).toBeNull();
+      await expect(
+        repository.findUnreadableQuerySettings({ id: written.id, projectId }),
+      ).resolves.toEqual(["endRule"]);
+    });
+
+    /** @scenario "A copy of a monitor with a stored setting this release cannot read is refused" */
+    it("refuses to copy it, so the replica never stores the setting as unset", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const written = await repository.create({
+        id: id("monitor"),
+        projectId,
+        name: "Future shape copied",
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE",
+        evaluatorId,
+        level: "thread",
+        slug: `slug-${randomUUID()}`,
+      });
+      await database().monitor.update({
+        where: { id: written.id, projectId },
+        data: { endRule: { endsOn: "a later release" } },
+      });
+      const service = MonitorService.create({
+        repository,
+        evaluators: new FakeMonitorEvaluators([]),
+        featureFlags: new FakeRecoverySwitch(),
+        users: { getProfiles: async () => [] },
+        generateId: () => id("monitor"),
+      });
+
+      await expect(
+        service.replicate({
+          sourceMonitorId: written.id,
+          sourceProjectId: projectId,
+          targetProjectId: otherProjectId,
+          evaluatorId: null,
+        }),
+      ).rejects.toMatchObject({
+        meta: { issues: [{ field: "endRule", code: "query_setting_unreadable" }] },
+      });
+      await expect(repository.findAll({ projectId: otherProjectId })).resolves.toHaveLength(0);
+    });
   });
 
   contractCases({

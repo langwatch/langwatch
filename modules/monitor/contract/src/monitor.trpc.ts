@@ -4,6 +4,7 @@
  */
 import { defineTrpcContract } from "@langwatch/module";
 
+import { monitorDescribeQueryInputSchema, monitorQueryDescriptionSchema } from "./monitor-query.ts";
 import {
   monitorApiCopyInputSchema,
   monitorApiCreateInputSchema,
@@ -56,4 +57,9 @@ export const monitorTrpc = defineTrpcContract("monitors")
   .mutation("copy")
   .withInput(monitorApiCopyInputSchema)
   .withOutput(monitorSchema)
+
+  /** Parses a draft query on each edit: no ClickHouse, no write (ADR-235). */
+  .query("describeQuery")
+  .withInput(monitorDescribeQueryInputSchema)
+  .withOutput(monitorQueryDescriptionSchema)
   .build();

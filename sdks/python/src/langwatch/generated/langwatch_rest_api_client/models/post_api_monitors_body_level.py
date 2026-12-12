@@ -2,6 +2,8 @@ from enum import Enum
 
 
 class PostApiMonitorsBodyLevel(str, Enum):
+    BATCH = "batch"
+    CONVERSATION = "conversation"
     THREAD = "thread"
     TRACE = "trace"
 

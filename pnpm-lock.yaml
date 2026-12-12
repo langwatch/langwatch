@@ -12191,6 +12191,9 @@ importers:
 
   modules/monitor/contract:
     dependencies:
+      '@langwatch/analytics-contract':
+        specifier: workspace:*
+        version: link:../../analytics/contract
       '@langwatch/config':
         specifier: workspace:*
         version: link:../../../packages/config
@@ -12222,6 +12225,9 @@ importers:
 
   modules/monitor/process:
     dependencies:
+      '@langwatch/analytics-contract':
+        specifier: workspace:*
+        version: link:../../analytics/contract
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api

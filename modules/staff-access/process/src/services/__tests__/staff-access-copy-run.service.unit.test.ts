@@ -200,6 +200,74 @@ describe("StaffAccessCopyRunService.execute", () => {
     );
   });
 
+  describe("when a monitor holds an online evaluation query", () => {
+    const query = {
+      query: "SELECT TraceId FROM traces WHERE TraceName = 'web'",
+      schedule: { cron: "0 9 * * 1", timezone: "Europe/Amsterdam", windowDays: 7 },
+      dailyCapUsd: 2,
+    };
+    const replanOfCopy = () =>
+      run.plan({ source: ACME, target: GLOBEX, projects: [sourceProjectId], grant: FULL_GRANT });
+
+    /** @scenario "A monitor is copied with its level and online evaluation query" */
+    it("copies a batch monitor as a batch with its query, schedule and cap", async () => {
+      const judge = catalog.data.evaluators.find((row) => row.projectId === sourceProjectId);
+      catalog.addMonitor({
+        projectId: sourceProjectId,
+        name: "Weekly batch",
+        evaluatorId: judge?.id ?? null,
+        level: "batch",
+        query,
+      });
+
+      const { items } = await executeAll(await replanOfCopy());
+
+      expect(items.find((item) => item.kind === "monitor")?.outcome).toBe("copied");
+      const copied = catalog.data.monitors.find((row) => row.projectId !== sourceProjectId);
+      expect(copied).toMatchObject({ level: "batch", ...query, enabled: false });
+    });
+
+    /** @scenario "A monitor whose query the target cannot hold is skipped" */
+    it("skips it when the target does not have the query fields", async () => {
+      catalog.addMonitor({
+        projectId: sourceProjectId,
+        name: "Weekly batch",
+        evaluatorId: null,
+        level: "batch",
+        query,
+      });
+      catalog.monitorRules.queryFields = false;
+
+      const { items } = await executeAll(await replanOfCopy());
+
+      expect(items.find((item) => item.kind === "monitor")).toMatchObject({
+        outcome: "skipped",
+        reason: "monitor_query_not_copied",
+      });
+      expect(catalog.data.monitors.filter((row) => row.projectId !== sourceProjectId)).toEqual([]);
+    });
+
+    /** @scenario "A monitor with a stored query setting this release cannot read is skipped" */
+    it("skips it rather than copying it without that setting", async () => {
+      const monitor = catalog.addMonitor({
+        projectId: sourceProjectId,
+        name: "Future end rule",
+        evaluatorId: null,
+        level: "thread",
+        query: { query: query.query },
+      });
+      catalog.monitorRules.unreadable.set(monitor.id, ["endRule"]);
+
+      const { items } = await executeAll(await replanOfCopy());
+
+      expect(items.find((item) => item.kind === "monitor")).toMatchObject({
+        outcome: "skipped",
+        reason: "monitor_query_not_copied",
+      });
+      expect(catalog.data.monitors.filter((row) => row.projectId !== sourceProjectId)).toEqual([]);
+    });
+  });
+
   /** @scenario "A project whose copy in the target was archived is not copied into again" */
   it("skips a project whose earlier target was archived, with everything in it", async () => {
     await executeAll(plan);

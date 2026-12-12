@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:31`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:36`; nothing else in this package is public.
 
 #### `list`
 
@@ -28,6 +28,38 @@ One monitor. Throws `MonitorNotFoundError` when the project has none.
 
 ```typescript
 getById(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
+```
+
+#### `listForReaders`
+
+Every monitor as a reader of the project sees it: the query fields only where the project has release_online_evaluations_foundations, and always the stored level (ADR-235 decision 5).
+
+```typescript
+listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
+```
+
+#### `getForReaders`
+
+{@link getById} as a reader sees it, the same way.
+
+```typescript
+getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
+```
+
+#### `findUnreadableQuerySettings`
+
+Stored query settings this release cannot read, which {@link list} shows as unset.
+
+```typescript
+findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]>;
+```
+
+#### `describeQuery`
+
+A draft query's match plan, or the issues that keep it from being saved (ADR-235).
+
+```typescript
+describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription>;
 ```
 
 #### `findById`
@@ -168,7 +200,7 @@ countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<Mo
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/monitor.rest.ts:96`       |
+| Declared at | `src/transport/monitor.rest.ts:102`      |
 | Base URL    | `/api/monitors`, twin `/api/v1/monitors` |
 | Addressing  | dated                                    |
 | Credential  | project                                  |
@@ -178,72 +210,72 @@ countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<Mo
 
 List all online evaluation monitors for the project
 
-Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:100`.
+Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:106`.
 
 Answers at `/api/monitors`, `/api/v1/monitors`; also, undocumented, `/api/monitors/2026-08-07`, `/api/v1/monitors/2026-08-07`, `/api/monitors/latest`, `/api/v1/monitors/latest`.
 
 ```typescript
-// Response: z.array(monitorRestResponseSchema) (inline, src/transport/monitor.rest.ts:102)
+// Response: z.array(monitorRestResponseSchema) (inline, src/transport/monitor.rest.ts:108)
 ```
 
 #### `GET /:id` · `getApiMonitorsById`
 
 Get a monitor by its ID
 
-Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:114`.
+Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:120`.
 
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 
 ```typescript
-// Params: monitorRestIdParamsSchema, ../contract/src/monitor-rest.schemas.ts:26
+// Params: monitorRestIdParamsSchema, ../contract/src/monitor-rest.schemas.ts:57
 interface Params {
   id: string;
 }
-type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:125
+type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:169
 ```
 
 #### `POST /` · `postApiMonitors`
 
 Create a new online evaluation monitor
 
-Permission `evaluations:create`. Declared at `src/transport/monitor.rest.ts:136`.
+Permission `evaluations:create`. Declared at `src/transport/monitor.rest.ts:142`.
 
 Answers at `/api/monitors`, `/api/v1/monitors`; also, undocumented, `/api/monitors/2026-08-07`, `/api/v1/monitors/2026-08-07`, `/api/monitors/latest`, `/api/v1/monitors/latest`.
 
 ```typescript
-type Body = z.infer<typeof monitorRestCreateInputSchema>; // ../contract/src/monitor-rest.schemas.ts:148
-type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:125
+type Body = z.infer<typeof monitorRestCreateInputSchema>; // ../contract/src/monitor-rest.schemas.ts:195
+type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:169
 ```
 
 #### `PATCH /:id` · `patchApiMonitorsById`
 
 Update a monitor (name, enabled state, settings, etc.)
 
-Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:174`.
+Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:184`.
 
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:26
-type Body = z.infer<typeof monitorRestUpdateInputSchema>; // ../contract/src/monitor-rest.schemas.ts:171
-type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:125
+type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:57
+type Body = z.infer<typeof monitorRestUpdateInputSchema>; // ../contract/src/monitor-rest.schemas.ts:219
+type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:169
 ```
 
 #### `POST /:id/toggle` · `postApiMonitorsByIdToggle`
 
 Enable or disable a monitor
 
-Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:201`.
+Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:211`.
 
 Answers at `/api/monitors/:id/toggle`, `/api/v1/monitors/:id/toggle`; also, undocumented, `/api/monitors/2026-08-07/:id/toggle`, `/api/v1/monitors/2026-08-07/:id/toggle`, `/api/monitors/latest/:id/toggle`, `/api/v1/monitors/latest/:id/toggle`.
 
 ```typescript
-type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:26
-// Body: monitorRestToggleInputSchema, ../contract/src/monitor-rest.schemas.ts:178
+type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:57
+// Body: monitorRestToggleInputSchema, ../contract/src/monitor-rest.schemas.ts:226
 interface Body {
   enabled: boolean;
 }
-// Response: monitorRestToggledSchema, ../contract/src/monitor-rest.schemas.ts:184
+// Response: monitorRestToggledSchema, ../contract/src/monitor-rest.schemas.ts:232
 interface Response {
   id: string;
   enabled: boolean;
@@ -254,13 +286,13 @@ interface Response {
 
 Delete a monitor
 
-Permission `evaluations:manage`. Declared at `src/transport/monitor.rest.ts:222`.
+Permission `evaluations:manage`. Declared at `src/transport/monitor.rest.ts:232`.
 
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:26
-// Response: monitorRestDeletedSchema, ../contract/src/monitor-rest.schemas.ts:190
+type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:57
+// Response: monitorRestDeletedSchema, ../contract/src/monitor-rest.schemas.ts:238
 interface Response {
   id: string;
   deleted: boolean;
@@ -271,7 +303,7 @@ interface Response {
 
 ### `monitors`
 
-Contract `../contract/src/monitor.trpc.ts:20`, router `src/transport/monitor.trpc.ts:10`.
+Contract `../contract/src/monitor.trpc.ts:21`, router `src/transport/monitor.trpc.ts:10`.
 
 | Procedure                   | Kind     | Gate                            | Input                                   | Output                           |
 | --------------------------- | -------- | ------------------------------- | --------------------------------------- | -------------------------------- |
@@ -283,67 +315,72 @@ Contract `../contract/src/monitor.trpc.ts:20`, router `src/transport/monitor.trp
 | `monitors.toggle`           | mutation | Permission `evaluations:update` | `monitorApiToggleInputSchema`           | `monitorWriteAcknowledgedSchema` |
 | `monitors.delete`           | mutation | Permission `evaluations:delete` | `monitorApiMonitorInputSchema`          | `monitorWriteAcknowledgedSchema` |
 | `monitors.copy`             | mutation | Permission `evaluations:manage` | `monitorApiCopyInputSchema`             | `monitorSchema`                  |
+| `monitors.describeQuery`    | query    | Permission `evaluations:view`   | `monitorDescribeQueryInputSchema`       | `monitorQueryDescriptionSchema`  |
 
 ```typescript
 // monitors.getAllForProject
-// Input: monitorApiProjectInputSchema, ../contract/src/monitor-trpc.schemas.ts:22
+// Input: monitorApiProjectInputSchema, ../contract/src/monitor-trpc.schemas.ts:23
 interface Input {
   projectId: string;
 }
-// Output: monitorWithEvaluatorSchema.array() (inline, ../contract/src/monitor.trpc.ts:23)
+// Output: monitorWithEvaluatorSchema.array() (inline, ../contract/src/monitor.trpc.ts:24)
 
 // monitors.getById
-// Input: monitorApiMonitorInputSchema, ../contract/src/monitor-trpc.schemas.ts:33
+// Input: monitorApiMonitorInputSchema, ../contract/src/monitor-trpc.schemas.ts:34
 interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:123
+type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:140
 
 // monitors.isNameAvailable
-// Input: monitorApiNameAvailabilityInputSchema, ../contract/src/monitor-trpc.schemas.ts:68
+// Input: monitorApiNameAvailabilityInputSchema, ../contract/src/monitor-trpc.schemas.ts:69
 interface Input {
   projectId: string;
   checkId?: string;
   name: string;
 }
-// Output: monitorNameAvailabilitySchema, ../contract/src/monitor-trpc.schemas.ts:145
+// Output: monitorNameAvailabilitySchema, ../contract/src/monitor-trpc.schemas.ts:148
 interface Output {
   available: boolean;
 }
 
 // monitors.create
-type Input = z.infer<typeof monitorApiCreateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:100
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:113
+type Input = z.infer<typeof monitorApiCreateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:102
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:130
 
 // monitors.update
-type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:123
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:113
+type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:126
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:130
 
 // monitors.toggle
-// Input: monitorApiToggleInputSchema, ../contract/src/monitor-trpc.schemas.ts:44
+// Input: monitorApiToggleInputSchema, ../contract/src/monitor-trpc.schemas.ts:45
 interface Input {
   id: string;
   projectId: string;
   enabled: boolean;
 }
-// Output: monitorWriteAcknowledgedSchema, ../contract/src/monitor-trpc.schemas.ts:137
+// Output: monitorWriteAcknowledgedSchema, ../contract/src/monitor-trpc.schemas.ts:140
 interface Output {
   success: true;
 }
 
 // monitors.delete
-type Input = z.infer<typeof monitorApiMonitorInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:33
-type Output = z.infer<typeof monitorWriteAcknowledgedSchema>; // ../contract/src/monitor-trpc.schemas.ts:137
+type Input = z.infer<typeof monitorApiMonitorInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:34
+type Output = z.infer<typeof monitorWriteAcknowledgedSchema>; // ../contract/src/monitor-trpc.schemas.ts:140
 
 // monitors.copy
-// Input: monitorApiCopyInputSchema, ../contract/src/monitor-trpc.schemas.ts:57
+// Input: monitorApiCopyInputSchema, ../contract/src/monitor-trpc.schemas.ts:58
 interface Input {
   monitorId: string;
   projectId: string;
   sourceProjectId: string;
 }
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:113
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:130
+
+// monitors.describeQuery
+type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:215
+type Output = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:240
 ```
 
 ## Sockets

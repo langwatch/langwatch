@@ -11,15 +11,15 @@ Monitors: the checks that run an evaluator over incoming traces, their definitio
 | Classification | core (`modules/catalogue.json`)                                                                       |
 | Subjects       | monitor                                                                                               |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)           |
-| Api token      | `MonitorApi` = `moduleApi<MonitorApi>()("monitor")`, `contract/src/monitor.api.ts:71` (21 operations) |
+| Api token      | `MonitorApi` = `moduleApi<MonitorApi>()("monitor")`, `contract/src/monitor.api.ts:87` (25 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                            |
 
 ## What monitor owns
 
-| Kind           | Name                        | Declared at                                                       |
-| -------------- | --------------------------- | ----------------------------------------------------------------- |
-| Postgres table | `Monitor`                   | `process/src/repositories/prisma/prisma.monitor.repository.ts:80` |
-| Config         | `publicBaseUrl` (BASE_HOST) | `contract/src/monitor.config.ts:5`                                |
+| Kind           | Name                        | Declared at                                                        |
+| -------------- | --------------------------- | ------------------------------------------------------------------ |
+| Postgres table | `Monitor`                   | `process/src/repositories/prisma/prisma.monitor.repository.ts:127` |
+| Config         | `publicBaseUrl` (BASE_HOST) | `contract/src/monitor.config.ts:5`                                 |
 
 Anything else monitor needs belongs to another module and is reached through its `*Api`.
 
@@ -27,6 +27,7 @@ Anything else monitor needs belongs to another module and is reached through its
 
 | Name            | Token                 | Module                                    |
 | --------------- | --------------------- | ----------------------------------------- |
+| `analytics`     | `AnalyticsApi`        | [analytics](../analytics/README.md)       |
 | `evaluators`    | `EvaluatorApi`        | [evaluator](../evaluator/README.md)       |
 | `featureFlags`  | `FeatureFlagApi`      | [feature-flag](../feature-flag/README.md) |
 | `notifications` | `NotificationService` | [notification](../notification/README.md) |
