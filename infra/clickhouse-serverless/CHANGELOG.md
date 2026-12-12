@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/langwatch/langwatch/compare/clickhouse-serverless-image@v0.6.0...clickhouse-serverless-image@v0.6.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** bump Go to 1.27.5 and golang.org/x/net to 0.64.0 for govulncheck ([#10510](https://github.com/langwatch/langwatch/issues/10510)) ([78f4991](https://github.com/langwatch/langwatch/commit/78f4991171d6ffb8343ce40c32b6bfb25f9e6957))
+
 ## [0.6.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless-image@v0.5.1...clickhouse-serverless-image@v0.6.0) (2026-12-07)
 
 
