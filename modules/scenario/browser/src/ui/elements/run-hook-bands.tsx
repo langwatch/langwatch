@@ -251,8 +251,8 @@ function TooLarge({ what }: { what: string }) {
   return <Note>{what} was over 64 KiB, so the run keeps no copy of it.</Note>;
 }
 
-function ChangesTooLarge({ hook }: { hook: string }) {
-  return <Note>The {hook}'s changes were over a size limit, so the run keeps none of them.</Note>;
+function ChangesTooLarge({ hook }: { hook: "Setup" | "Teardown" }) {
+  return <Note>{hook}'s changes were over a limit, so the run keeps no copy of them.</Note>;
 }
 
 /** How a band's title line reads one status: its icon, colour and word, and whether time shows. */
@@ -309,7 +309,7 @@ export function SetupBand({
           <ChangeList changes={result.changes} testId="hook-setup-changes" />
         </Box>
       )}
-      {result.changesTooLarge && <ChangesTooLarge hook="setup" />}
+      {result.changesTooLarge && <ChangesTooLarge hook="Setup" />}
       {ok && reportsChanges && !hasChanges(result.changes) && !result.changesTooLarge && (
         <Note>Setup reported no changes.</Note>
       )}
@@ -384,7 +384,7 @@ export function TeardownBand({
           <ChangeList changes={result.changes} testId="hook-teardown-changes" />
         </Box>
       )}
-      {result.changesTooLarge && <ChangesTooLarge hook="teardown" />}
+      {result.changesTooLarge && <ChangesTooLarge hook="Teardown" />}
       {summary && (
         <Text textStyle="xs" color="fg" data-testid="hook-teardown-summary">
           {summary}

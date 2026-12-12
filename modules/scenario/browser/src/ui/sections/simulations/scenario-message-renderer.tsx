@@ -51,7 +51,11 @@ export function ScenarioMessageRenderer({
   );
 
   const audioPlaybackFor = useConversationAudio(parts);
-  const placed = placeCallChanges({ parts, calls: callChanges });
+  const placed = placeCallChanges({
+    parts,
+    calls: callChanges.filter((call) => call.changes.length > 0),
+  });
+  const droppedTurns = callChanges.filter((call) => call.changesTooLarge === true);
 
   return (
     <>
@@ -77,6 +81,11 @@ export function ScenarioMessageRenderer({
           <BandLabel>Changed on turn {call.turn + 1}</BandLabel>
           <ChangeList changes={call.changes} testId="turn-changes" />
         </VStack>
+      ))}
+      {droppedTurns.map((call) => (
+        <Text key={call.turn} fontSize="xs" color="fg.muted" data-testid="turn-changes-dropped">
+          Turn {call.turn + 1}'s changes were over a limit, so the run keeps no copy of them.
+        </Text>
       ))}
       {callsTooLarge && (
         <Text fontSize="xs" color="fg.muted" data-testid="turn-changes-too-large">

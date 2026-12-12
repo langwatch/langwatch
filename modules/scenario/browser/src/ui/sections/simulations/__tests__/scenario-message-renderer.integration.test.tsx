@@ -307,6 +307,25 @@ describe("<ScenarioMessageRenderer/>", () => {
     });
   });
 
+  describe("when the run dropped one turn's changes as over a limit", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("says that turn's changes were not kept and lists no changes for it", () => {
+      renderWithDesignSystem(
+        <ScenarioMessageRenderer
+          messages={[]}
+          variant="drawer"
+          projectId={PROJECT_ID}
+          callChanges={[{ turn: 1, changes: [], changesTooLarge: true }]}
+        />,
+      );
+
+      expect(screen.getByTestId("turn-changes-dropped")).toHaveTextContent(
+        "Turn 2's changes were over a limit, so the run keeps no copy of them.",
+      );
+      expect(screen.queryByTestId("turn-changes-unplaced")).toBeNull();
+    });
+  });
+
   // ------------------------------------------------------------------------- #4138 —
   // post-extraction `input_audio` URL shape.
   describe("when an assistant audio message arrives in the post-extraction url shape (#4138)", () => {

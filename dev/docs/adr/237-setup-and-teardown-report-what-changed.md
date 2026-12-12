@@ -102,6 +102,10 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
   langwatch/tasks#1326.
 - The run record caps call-block changes at 64 KiB in all and flags `callsTooLarge` when it drops
   turns.
+- The run record also checks each hook's and each call block's `changes` against the same limits
+  (`changesSchema`), because `/api/scenario-events` takes them unchecked. Over a limit it keeps
+  none of that hook's or that turn's changes and flags `changesTooLarge` on it. Unlike
+  `callsTooLarge`, it keeps no part that fits, because a cut list would read as complete.
 
 ### Who sees what
 
@@ -153,12 +157,13 @@ Existing agents keep working.
 
 - The connector's setup check accepts `changes` beside `state` and `secrets`.
 - In the SDKs, the new shape is an answer with at least one key, every key `changes` or `state`,
-  `changes` a list when present and `state` an object when present, so `{ state: {...} }` alone
-  is the new shape too. Anything else is old-style state, as today
+  `changes` absent, null or a list, and `state` absent, null or an object, so `{ state: {...} }`
+  alone is the new shape too. Anything else is old-style state, as today
   (`sdks/python/src/langwatch/agent/`, `sdks/typescript/src/agent/state.ts`).
 - The result frame gains `changes` beside `state`
   (`modules/agent/contract/src/connected-agent.protocol.ts`), additively, so `protocol` stays 1.
-  The platform checks only that `changes` is a list of strings; it enforces no limit.
+  The relay checks only that `changes` is a list of strings; the run applies the limits, and the
+  run record drops and flags changes over one.
 - `ScenarioHookResult` gains `changes`
   (`modules/scenario/contract/src/features/execution/scenario-hooks.ts`).
 - When setup returns no `changes`, the judge still sees the state as today, and the run page shows

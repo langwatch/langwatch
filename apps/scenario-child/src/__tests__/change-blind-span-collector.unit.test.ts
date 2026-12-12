@@ -40,7 +40,7 @@ describe("ChangeBlindSpanCollector", () => {
   });
 
   describe("when the scenario library's collector gains a method", () => {
-    /** @scenario "A connector call block's changes attach to their turn" */
+    /** @scenario "The judge's change-blind span collector forwards every collector method" */
     it("forwards every method of the library's collector to the one the tracer feeds", () => {
       const methodsOf = (prototype: object) =>
         Object.getOwnPropertyNames(prototype).filter((name) => name !== "constructor");

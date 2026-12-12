@@ -268,6 +268,15 @@ Feature: Scenario run hooks: setup and teardown
       Then the Setup band shows "The state was over 64 KiB, so the run keeps no copy of it."
       And it shows no state JSON and no "Created" list
 
+    @integration
+    Scenario: Hook changes over a limit show the note
+      Given a setup with a state whose changes were over a limit
+      When the run is opened
+      Then the Setup band shows "Setup's changes were over a limit, so the run keeps no copy of them."
+      And it does not show "Setup reported no changes." or the hint to return changes
+      And it shows no "Created" list, and the state is folded under "Handoff state"
+      And a teardown whose changes were over a limit shows "Teardown's changes were over a limit, so the run keeps no copy of them."
+
   Rule: Timeouts
 
     @unit
@@ -422,6 +431,8 @@ Feature: Scenario run hooks: setup and teardown
       When the result is recorded
       Then the record keeps none of the changes and marks them as too large
       And changes at a limit and within every other one are kept as they came
+      And a call block turn whose changes break a limit keeps none of them and is marked on its own
+      And the conversation says that turn's changes were over a limit
 
     @integration
     Scenario: The processor records hooks off the child's result line
@@ -527,6 +538,12 @@ Feature: Scenario run hooks: setup and teardown
       Then the second turn's span has a "scenario.change" event with the summary "Refunded order ord_7"
       And the run's hooks record the changes "Refunded order ord_7" under turn 1
       And the simulated user and the judge are not shown them, neither in a note nor in the trace the judge reads
+
+    @unit
+    Scenario: The judge's change-blind span collector forwards every collector method
+      Given the scenario library's judge span collector
+      When the change-blind collector that wraps it is checked
+      Then it forwards every method the library's collector has to the collector the tracer feeds
 
     @integration
     Scenario: A connected agent's setup changes reach the judge's note

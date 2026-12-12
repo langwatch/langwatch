@@ -5,11 +5,7 @@
 
 import { createHash } from "node:crypto";
 
-import {
-  checkChangesLimits,
-  HOOK_CALLS_MAX_BYTES,
-  STATE_MAX_BYTES,
-} from "@langwatch/agent-contract";
+import { changesSchema, HOOK_CALLS_MAX_BYTES, STATE_MAX_BYTES } from "@langwatch/agent-contract";
 import type {
   ScenarioCallChanges,
   ScenarioHookResult,
@@ -32,13 +28,17 @@ export function adapterDeclaresHooks(adapterData: TargetAdapterData): boolean {
 /** The longest hook error a run record keeps; an SDK's own error text can be any length. */
 export const MAX_HOOK_ERROR_LENGTH = 1000;
 
-/** The child environment flag a run that calls hooks needs; nothing for any other run. */
+/** The child environment flag a run that calls hooks needs; an empty object for any other run. */
 export function hookCallsEnvironment(adapterData: TargetAdapterData): { callsHooks?: true } {
   return adapterDeclaresHooks(adapterData) ? { callsHooks: true } : {};
 }
 
 function isOverCap(value: unknown): boolean {
   return Buffer.byteLength(JSON.stringify(value), "utf8") > STATE_MAX_BYTES;
+}
+
+function withinChangesLimits(changes: readonly string[]): boolean {
+  return changesSchema.validate(changes);
 }
 
 /** One hook result with a value over the cap dropped whole and marked, never cut; the error cut. */
@@ -48,7 +48,7 @@ function capHookResult(result: ScenarioHookResult): ScenarioHookResult {
   if (error !== undefined) kept.error = error.slice(0, MAX_HOOK_ERROR_LENGTH);
   if (changes !== undefined) {
     // The scenario-events route takes changes unchecked, so both ingest paths check them here.
-    if (checkChangesLimits({ subject: "hook", changes }).ok) kept.changes = changes;
+    if (withinChangesLimits(changes)) kept.changes = changes;
     else kept.changesTooLarge = true;
   }
   if (state !== undefined) {
@@ -62,13 +62,19 @@ function capHookResult(result: ScenarioHookResult): ScenarioHookResult {
   return kept;
 }
 
-/** Each call's changes are within their limits, but a long run can report on every turn. */
+/** One call's changes, dropped whole and marked when they break a limit, as a hook's are. */
+function capCallChanges(call: ScenarioCallChanges): ScenarioCallChanges {
+  if (withinChangesLimits(call.changes)) return call;
+  return { turn: call.turn, changes: [], changesTooLarge: true };
+}
+
+/** Each call's changes within their limits, and the calls within 64 KiB in all. */
 function capCalls(
   calls: readonly ScenarioCallChanges[],
 ): Pick<ScenarioRunHooks, "calls" | "callsTooLarge"> {
   const kept: ScenarioCallChanges[] = [];
   let bytes = 2; // the list's brackets
-  for (const call of calls) {
+  for (const call of calls.map(capCallChanges)) {
     bytes += Buffer.byteLength(JSON.stringify(call), "utf8") + (kept.length > 0 ? 1 : 0);
     if (bytes > HOOK_CALLS_MAX_BYTES) break;
     kept.push(call);

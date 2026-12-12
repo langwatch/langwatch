@@ -65,6 +65,31 @@ describe("runHooksViewOf()", () => {
     });
   });
 
+  describe("given a setup with a state whose changes were over a limit", () => {
+    /** @scenario "Hook changes over a limit show the note" */
+    it("does not ask for changes, since setup did report them", () => {
+      const view = runHooksViewOf({
+        metadata: {
+          langwatch: {
+            targetReferenceId: "agent_shop",
+            targetType: "connected",
+            hooks: {
+              setup: {
+                status: "ok",
+                durationMs: 1,
+                state: { accountId: "acct_42" },
+                changesTooLarge: true,
+              },
+            },
+          },
+        },
+        status: ScenarioRunStatus.SUCCESS,
+      });
+
+      expect(view.asksForChanges).toBe(false);
+    });
+  });
+
   describe("given a run whose call block reported changes on a turn", () => {
     /** @scenario "A call block's changes show under their turn" */
     it("reads them off the run", () => {

@@ -53,6 +53,8 @@ export type ScenarioHookResult = z.infer<typeof scenarioHookResultSchema>;
 const scenarioCallChangesSchemaDefinition = z.object({
   turn: z.number().int().nonnegative(),
   changes: hookChangesSchema,
+  /** The turn's changes broke a limit, so the record keeps none of them and `changes` is empty. */
+  changesTooLarge: z.boolean().optional(),
 });
 export interface ScenarioCallChangesSchema extends Named<
   typeof scenarioCallChangesSchemaDefinition
