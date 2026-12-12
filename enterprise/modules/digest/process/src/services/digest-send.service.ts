@@ -48,6 +48,7 @@ import {
   renderDigestMail,
 } from "../rules/digest-mail.rules.ts";
 import type { DigestRowsMode } from "../rules/digest-rows.rules.ts";
+import { DIGEST_TEST_VERSIONS } from "../rules/digest-test.rules.ts";
 import { plannableWeek, sendableWeek } from "../rules/digest-week.rules.ts";
 import type { DigestUnsubscribeService } from "./digest-unsubscribe.service.ts";
 import type { DigestWeekService } from "./digest-week.service.ts";
@@ -68,19 +69,6 @@ class DigestPlanIncompleteError extends Error {
 const logger = createLogger("langwatch:digest");
 
 const MEMBER_PAGE = 500;
-
-/**
- * What each staff test version composes, whatever the member's arm, and the template it must
- * send: a test never falls back to another version (ADR-004, amendment 2026-12-12).
- */
-const TEST_VERSIONS: Record<
-  DigestTestTemplate,
-  Readonly<{ mode: DigestRowsMode; arm: DigestArm; templateId: DigestTemplateId }>
-> = {
-  auto: { mode: "auto", arm: "feed", templateId: "digest-week" },
-  "every-row": { mode: "every-row", arm: "feed", templateId: "digest-week" },
-  stats: { mode: "auto", arm: "simple-stats", templateId: "digest-traces-week" },
-};
 
 /** The release flag that turns the weekly send on, one organization at a time (ADR-006). */
 export const WEEKLY_DIGEST_FLAG = "release_weekly_digest_enabled";
@@ -281,8 +269,7 @@ export class DigestSendService {
   /**
    * A member's last week in one organization, mailed to the operator alone, its signed unsubscribe
    * header naming the operator; no send is recorded. It respects opt-out like the weekly send, but not
-   * arming, so a test can come first. `template: "every-row"` sends every row with data, uncapped;
-   * `"stats"` the simple stats email, or nothing to send where no visible project had traces.
+   * arming, so a test can come first. `template` picks the version, as `DIGEST_TEST_VERSIONS` says.
    * With `deliverTo: "person"` it goes to the member instead, its unsubscribe header naming them.
    */
   async sendTest({
@@ -317,7 +304,7 @@ export class DigestSendService {
     const isoWeek = sendableWeek(this.deps.now());
     // The member's own view: the operator sees what the member would be sent.
     const memberWeek = await this.#weekOf({ organizationId, isoWeek, ...member });
-    const version = TEST_VERSIONS[template];
+    const version = DIGEST_TEST_VERSIONS[template];
     const composed = await this.#compose({
       memberWeek,
       member,
@@ -327,7 +314,6 @@ export class DigestSendService {
       // Its own campaign keeps staff clicks out of both versions' counts (ADR-004).
       campaign: "weekly-digest-test",
     });
-    // The weekly send falls back to the feed when no project had traces; a test does not.
     if (!composed || composed.template.templateId !== version.templateId) {
       throw new DigestNothingToSendError(userId);
     }
