@@ -978,6 +978,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LastError: { content: "output" },
       LastModel: "inherit",
       Origin: "inherit",
+      ScopeType: "inherit",
+      Visibility: "inherit",
       PendingHandoffToken: "omit", // secret
       PendingHandoffTurnId: "inherit",
       RunToken: "omit", // secret

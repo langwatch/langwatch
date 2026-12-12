@@ -1761,6 +1761,8 @@ export const prismaModelFieldCatalogue = {
     "Title",
     "TitleSource",
     "Origin",
+    "ScopeType",
+    "Visibility",
     "Status",
     "IsShared",
     "SharedAt",

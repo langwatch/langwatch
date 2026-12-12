@@ -3683,6 +3683,12 @@ model LangyConversationProjection {
   /// module acting for them with nobody at the keyboard. A row folded before the column
   /// existed reads as interactive.
   Origin               String                     @default("interactive") @map("origin")
+  /// The kind of project the conversation belongs to (ADR-232): llm_ops_project,
+  /// gateway_project, governance_project or personal_project. Null when none was recorded,
+  /// so the project decides it.
+  ScopeType            String?                    @map("scopeType")
+  /// team or private (ADR-232). Null on a row folded before the column, which reads as private.
+  Visibility           String?                    @map("visibility")
   Status               String                     @map("status")
   IsShared             Boolean                    @default(false) @map("isShared")
   SharedAt             Float?                     @map("sharedAt")

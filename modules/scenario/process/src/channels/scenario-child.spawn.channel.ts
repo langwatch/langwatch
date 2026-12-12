@@ -112,8 +112,8 @@ function resolveProductionSpawn(packageRoot: string): SpawnConfig {
     };
   }
 
-  // No tsx fallback here: production images prune dev dependencies, so `pnpm exec tsx`
-  // would try `pnpm install` and fail minutes later with an unrelated error. Fail now.
+  // No tsx fallback here: production images prune dev dependencies, so the tsx loader
+  // would be missing and the child fail later with an unrelated error. Fail now.
   const message =
     "Pre-compiled scenario child process bundle NOT FOUND at " +
     `${bundlePath}. The image must build @langwatch/scenario-child ` +
@@ -123,8 +123,8 @@ function resolveProductionSpawn(packageRoot: string): SpawnConfig {
 }
 
 /**
- * tsx loaded into node itself, one process: under `pnpm exec tsx` a stop's SIGTERM ended pnpm and
- * left the run's own process talking to the agent until it finished on its own.
+ * One node process with the tsx loader, never `pnpm exec tsx`: pnpm took the worker's IPC
+ * channel and handed none on, and a stop's SIGTERM ended pnpm but left the run's own process going.
  */
 function resolveDevelopmentSpawn(sourcePath: string): SpawnConfig {
   return {

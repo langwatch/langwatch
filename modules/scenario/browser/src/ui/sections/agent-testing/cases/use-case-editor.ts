@@ -23,12 +23,9 @@ import {
 } from "@langwatch/scenario-contract";
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useAgents } from "../../../../behavior/agents/use-agents.ts";
 import { api, type Scenario } from "../../../../behavior/scenario-api.ts";
 import { useScenario } from "../../../../behavior/scenarios/use-scenario.ts";
 import {
-  type DeclaredFixtureType,
-  declaredFixtureTypesOf,
   definitionsFromDraft,
   draftFromDefinitions,
   draftFromJson,
@@ -53,7 +50,7 @@ export type CaseDraft = {
   /** One criterion per line, as the judge reads them. */
   criteria: string;
   labels: string[];
-  /** The declared parameters, a row each: a scalar or a fixture. Secrets stay on the scenario. */
+  /** The declared parameters, a row each. Secrets stay on the scenario. */
   parameters: ScenarioParameterDraft;
   /** The parameters as one JSON object, as typed, while they are viewed that way. */
   parametersJson: string | null;
@@ -199,18 +196,13 @@ export type CaseEditorState = {
   inlineDeclarations: InlineDeclaration[];
   /** The attack a red team scenario runs, or null for a standard one. */
   redTeam: RedTeamConfig | null;
-  /** What a save would refuse about the parameters, per row, and what the server refused. */
+  /** What a save would refuse about the parameters, per row. */
   parameterProblems: ParameterDraftProblem[];
   /** Why the JSON view cannot go back to rows, while it is open. */
   parametersJsonProblem: string | undefined;
-  /** The fixture types the project's connectors declare, which "+ Fixture" offers. */
-  fixtureTypes: DeclaredFixtureType[];
   /** What the stored scenario declares, for the type each scalar is read as. */
   existingParameters: ScenarioParameterDefinition[];
 };
-
-/** A fixture the server refused, by name; it stays on its row until the parameters change. */
-type ParameterRefusal = { name: string; path: string; message: string };
 
 /**
  * The draft the dialog holds. It is seeded once per scenario the dialog opens on, so a
@@ -282,9 +274,8 @@ function useCaseWrites({
   const scenarioUtils = scenarioClient.useUtils();
   const [staleVersion, setStaleVersion] = useState<number | null>(null);
   const [fieldsError, setFieldsError] = useState<string | null>(null);
-  const [parameterRefusal, setParameterRefusal] = useState<ParameterRefusal | null>(null);
 
-  /** A refusal about the field values or a fixture reads where it belongs; anything else toasts. */
+  /** A refusal about the field values reads where it belongs; anything else toasts. */
   const surfaceError = useCallback((error: unknown, fallbackTitle: string) => {
     const handled = readHandledError(error);
     if (
@@ -293,13 +284,6 @@ function useCaseWrites({
     ) {
       setFieldsError(describeError({ error }));
       return;
-    }
-    if (handled?.code === "scenario_parameter_fixture_schema_invalid") {
-      const { name, path, reason } = handled.meta;
-      if (typeof name === "string" && typeof path === "string" && typeof reason === "string") {
-        setParameterRefusal({ name, path, message: `${path} ${reason}` });
-        return;
-      }
     }
     showErrorToast({ error, fallbackTitle });
   }, []);
@@ -342,8 +326,6 @@ function useCaseWrites({
     setStaleVersion,
     fieldsError,
     setFieldsError,
-    parameterRefusal,
-    setParameterRefusal,
   };
 }
 
@@ -408,20 +390,6 @@ function useCaseProblem({
       judgeTraceWaitProblemOf(draft.traceWait)
     );
   }, [draft, inlineDeclarations, parameterProblem]);
-}
-
-/** A server refusal on the row of the fixture it names, while that row is still there. */
-function refusalProblems({
-  refusal,
-  draft,
-}: {
-  refusal: ParameterRefusal | null;
-  draft: ScenarioParameterDraft;
-}): ParameterDraftProblem[] {
-  if (!refusal) return [];
-  const row = draft.findIndex((entry) => entry.name.trim() === refusal.name);
-  if (row === -1) return [];
-  return [{ row, path: refusal.path, message: refusal.message }];
 }
 
 /** Why the JSON view cannot go back to rows, or nothing while it is closed or reads cleanly. */
@@ -537,21 +505,18 @@ function useCaseErrorReset({
   scenarioId,
   setStaleVersion,
   setFieldsError,
-  setParameterRefusal,
 }: {
   open: boolean;
   scenarioId: string | null;
   setStaleVersion: (value: number | null) => void;
   setFieldsError: (value: string | null) => void;
-  setParameterRefusal: (value: ParameterRefusal | null) => void;
 }) {
   useEffect(() => {
     if (open) {
       setStaleVersion(null);
       setFieldsError(null);
-      setParameterRefusal(null);
     }
-  }, [open, scenarioId, setStaleVersion, setFieldsError, setParameterRefusal]);
+  }, [open, scenarioId, setStaleVersion, setFieldsError]);
 }
 
 /**
@@ -563,14 +528,10 @@ function useCaseDerived({
   suites,
   draft,
   scenario,
-  fixtureTypes,
-  parameterRefusal,
 }: {
   suites: TestSuiteEntry[];
   draft: CaseDraft;
   scenario: Scenario | undefined;
-  fixtureTypes: readonly DeclaredFixtureType[];
-  parameterRefusal: ParameterRefusal | null;
 }) {
   const fieldDefinitions = useMemo(
     () => suites.find((suite) => suite.id === draft.testSuiteId)?.fields ?? [],
@@ -591,13 +552,10 @@ function useCaseDerived({
       }),
     [draft.situation, draft.parameters, existingParameters],
   );
-  const parameterProblems = [
-    ...draftProblems({
-      draft: draft.parameters,
-      fixtureTypes: fixtureTypes.map(({ type }) => type),
-    }),
-    ...refusalProblems({ refusal: parameterRefusal, draft: draft.parameters }),
-  ];
+  const parameterProblems = draftProblems({
+    draft: draft.parameters,
+    existing: existingParameters,
+  });
   const parametersJsonProblem = parametersJsonProblemOf(draft.parametersJson);
   const problem = useCaseProblem({
     draft,
@@ -661,21 +619,12 @@ export function useCaseEditor({
     scenarioId,
   });
 
-  const {
-    draft,
-    setDraft: setDraftState,
-    version,
-    seedCount,
-    seedFrom,
-  } = useCaseDraft({
+  const { draft, setDraft, version, seedCount, seedFrom } = useCaseDraft({
     open,
     scenarioId,
     testSuiteId,
     scenario,
   });
-
-  const { data: agents } = useAgents({ projectId, enabled: open });
-  const fixtureTypes = declaredFixtureTypesOf(agents ?? []);
 
   const {
     createMutation,
@@ -684,15 +633,7 @@ export function useCaseEditor({
     setStaleVersion,
     fieldsError,
     setFieldsError,
-    parameterRefusal,
-    setParameterRefusal,
   } = useCaseWrites({ projectId, onSaved, runAfterSave });
-
-  // An edit of the parameters answers the server's refusal of them, so it stops being shown.
-  const setDraft = (update: Partial<CaseDraft>) => {
-    if (update.parameters !== undefined) setParameterRefusal(null);
-    setDraftState(update);
-  };
 
   const {
     fieldDefinitions,
@@ -701,7 +642,7 @@ export function useCaseEditor({
     problem,
     parameterProblems,
     parametersJsonProblem,
-  } = useCaseDerived({ suites, draft, scenario, fixtureTypes, parameterRefusal });
+  } = useCaseDerived({ suites, draft, scenario });
 
   const customize = useCaseCustomizeBlocks({
     seedCount,
@@ -710,7 +651,7 @@ export function useCaseEditor({
     hasInlineParameters: inlineDeclarations.length > 0,
   });
 
-  useCaseErrorReset({ open, scenarioId, setStaleVersion, setFieldsError, setParameterRefusal });
+  useCaseErrorReset({ open, scenarioId, setStaleVersion, setFieldsError });
 
   const save = useCaseSave({
     problem,
@@ -748,7 +689,6 @@ export function useCaseEditor({
     redTeam: scenario?.kind === "red_team" ? (scenario.redTeam ?? null) : null,
     parameterProblems,
     parametersJsonProblem,
-    fixtureTypes,
     existingParameters,
   };
 }
