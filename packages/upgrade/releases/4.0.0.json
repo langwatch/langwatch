@@ -1,0 +1,93 @@
+{
+  "release": "4.0.0",
+  "previous": "3.35.0",
+  "cutAt": "2026-12-12T17:25:47+01:00",
+  "steps": [
+    {
+      "id": "prisma:20261209120000_pii_redaction_daily_usage",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: pii redaction daily usage"
+    },
+    {
+      "id": "prisma:20261209130000_dashboards_v2_data_from",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "dashboard",
+      "description": "Postgres schema: dashboards v2 data from"
+    },
+    {
+      "id": "prisma:20261209130001_dashboard_sidebar_placement",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "dashboard",
+      "description": "Postgres schema: dashboard sidebar placement"
+    },
+    {
+      "id": "prisma:20261209130002_private_model_endpoints",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: private model endpoints"
+    },
+    {
+      "id": "prisma:20261209130002_sign_up_card",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: sign up card"
+    },
+    {
+      "id": "prisma:20261209130003_simulation_suite_max_parallel",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: simulation suite max parallel"
+    },
+    {
+      "id": "prisma:20261211143017_langy_conversation_scope_visibility",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: langy conversation scope visibility"
+    },
+    {
+      "id": "prisma:20261212100000_evaluator_engine",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "evaluator",
+      "description": "Postgres schema: evaluator engine"
+    },
+    {
+      "id": "clickhouse:00141",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "evaluation",
+      "description": "ClickHouse schema: evaluation runs result columns"
+    },
+    {
+      "id": "clickhouse:00142",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "suite",
+      "description": "ClickHouse schema: suite runs held back runs"
+    },
+    {
+      "id": "coding-agent:reprice-long-context-session-costs",
+      "kind": "data",
+      "mode": "background",
+      "owner": "coding-agent",
+      "description": "Recomputes the cost of stored coding agent sessions so calls with long prompts are priced at their long-context rates.",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "coding-agent:reprice-long-context-call-costs",
+      "kind": "data",
+      "mode": "background",
+      "owner": "coding-agent",
+      "description": "Recomputes the cost of each stored coding agent model call so calls with long prompts are priced at their long-context rates.",
+      "needsOldWritersGone": true
+    }
+  ]
+}
