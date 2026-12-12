@@ -5,8 +5,9 @@
 
 import { createHash } from "node:crypto";
 
-import { STATE_MAX_BYTES } from "@langwatch/agent-contract";
+import { changesSchema, HOOK_CALLS_MAX_BYTES, STATE_MAX_BYTES } from "@langwatch/agent-contract";
 import type {
+  ScenarioCallChanges,
   ScenarioHookResult,
   ScenarioRunHooks,
   TargetAdapterData,
@@ -27,7 +28,7 @@ export function adapterDeclaresHooks(adapterData: TargetAdapterData): boolean {
 /** The longest hook error a run record keeps; an SDK's own error text can be any length. */
 export const MAX_HOOK_ERROR_LENGTH = 1000;
 
-/** The child environment flag a run that calls hooks needs; nothing for any other run. */
+/** The child environment flag a run that calls hooks needs; an empty object for any other run. */
 export function hookCallsEnvironment(adapterData: TargetAdapterData): { callsHooks?: true } {
   return adapterDeclaresHooks(adapterData) ? { callsHooks: true } : {};
 }
@@ -36,11 +37,20 @@ function isOverCap(value: unknown): boolean {
   return Buffer.byteLength(JSON.stringify(value), "utf8") > STATE_MAX_BYTES;
 }
 
+function withinChangesLimits(changes: readonly string[]): boolean {
+  return changesSchema.validate(changes);
+}
+
 /** One hook result with a value over the cap dropped whole and marked, never cut; the error cut. */
 function capHookResult(result: ScenarioHookResult): ScenarioHookResult {
-  const { state, returned, error, ...rest } = result;
+  const { state, returned, changes, error, ...rest } = result;
   const kept: ScenarioHookResult = { ...rest };
   if (error !== undefined) kept.error = error.slice(0, MAX_HOOK_ERROR_LENGTH);
+  if (changes !== undefined) {
+    // The scenario-events route takes changes unchecked, so both ingest paths check them here.
+    if (withinChangesLimits(changes)) kept.changes = changes;
+    else kept.changesTooLarge = true;
+  }
   if (state !== undefined) {
     if (isOverCap(state)) kept.stateTooLarge = true;
     else kept.state = state;
@@ -52,17 +62,41 @@ function capHookResult(result: ScenarioHookResult): ScenarioHookResult {
   return kept;
 }
 
-/** The run's hook results as the run record may keep them. */
+/** One call's changes, dropped whole and marked when they break a limit, as a hook's are. */
+function capCallChanges(call: ScenarioCallChanges): ScenarioCallChanges {
+  if (withinChangesLimits(call.changes)) return call;
+  return { turn: call.turn, changes: [], changesTooLarge: true };
+}
+
+/** Each call's changes within their limits, and the calls within 64 KiB in all. */
+function capCalls(
+  calls: readonly ScenarioCallChanges[],
+): Pick<ScenarioRunHooks, "calls" | "callsTooLarge"> {
+  const kept: ScenarioCallChanges[] = [];
+  let bytes = 2; // the list's brackets
+  for (const call of calls.map(capCallChanges)) {
+    bytes += Buffer.byteLength(JSON.stringify(call), "utf8") + (kept.length > 0 ? 1 : 0);
+    if (bytes > HOOK_CALLS_MAX_BYTES) break;
+    kept.push(call);
+  }
+  return {
+    ...(kept.length > 0 ? { calls: kept } : {}),
+    ...(kept.length < calls.length ? { callsTooLarge: true } : {}),
+  };
+}
+
+/** The run's hook results as the run record keeps them, each value within its limit. */
 export function capRunHooks(hooks: ScenarioRunHooks): ScenarioRunHooks {
   return {
     ...(hooks.setup ? { setup: capHookResult(hooks.setup) } : {}),
     ...(hooks.teardown ? { teardown: capHookResult(hooks.teardown) } : {}),
+    ...capCalls(hooks.calls ?? []),
   };
 }
 
-/** Whether a child's result line carried any hook result worth recording. */
+/** Whether a child's result line carried hook results or call block changes worth recording. */
 export function hasHookResults(hooks: ScenarioRunHooks | undefined): hooks is ScenarioRunHooks {
-  return Boolean(hooks?.setup || hooks?.teardown);
+  return Boolean(hooks?.setup || hooks?.teardown || hooks?.calls?.length || hooks?.callsTooLarge);
 }
 
 /** A short digest of hook results, blind to key order, so an unchanged resend digests the same. */

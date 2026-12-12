@@ -34,7 +34,7 @@ Feature: Scenario run hooks: setup and teardown
 
     @unit
     Scenario: The simulated user and the judge see the current state each turn
-      Given a run whose state is "order 42"
+      Given a run whose setup returned no changes and whose state is "order 42"
       When the simulated user and the judge are given a turn
       Then both read "order 42"
       And after a state update both read the update on the next turn
@@ -203,7 +203,7 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: Setup's state shows as JSON you can fold and copy
       Given a setup that returns the state { "project": { "id": "project_1", "name": "Langy test" }, "traces": ["trace_1", "trace_2"] }
       When the run is opened
-      Then "State at start" shows that state as indented JSON
+      Then "Handoff state" shows that state as indented JSON
       And every non-empty object and array in it has a fold toggle
       And folding "project" hides its fields
       And copying puts the state on the clipboard as JSON indented by two spaces
@@ -212,7 +212,7 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: A long string in the state shows in full
       Given a setup that returns a state holding a 250-character string
       When the run is opened
-      Then "State at start" shows all 250 characters of it
+      Then "Handoff state" shows all 250 characters of it
 
     @integration
     Scenario: Teardown's returned object shows as JSON you can fold and copy
@@ -267,6 +267,15 @@ Feature: Scenario run hooks: setup and teardown
       When the run is opened
       Then the Setup band shows "The state was over 64 KiB, so the run keeps no copy of it."
       And it shows no state JSON and no "Created" list
+
+    @integration
+    Scenario: Hook changes over a limit show the note
+      Given a setup with a state whose changes were over a limit
+      When the run is opened
+      Then the Setup band shows "Setup's changes were over a limit, so the run keeps no copy of them."
+      And it does not show "Setup reported no changes." or the hint to return changes
+      And it shows no "Created" list, and the state is folded under "Handoff state"
+      And a teardown whose changes were over a limit shows "Teardown's changes were over a limit, so the run keeps no copy of them."
 
   Rule: Timeouts
 
@@ -409,11 +418,181 @@ Feature: Scenario run hooks: setup and teardown
       When the result is recorded
       Then the record marks the state as too large and keeps no partial copy
 
+    @unit
+    Scenario: Call block changes over the cap are dropped and marked
+      Given a run whose call blocks reported changes over 64 KiB in all
+      When the result is recorded
+      Then the record keeps the turns that fit, drops the rest whole and marks the calls as too large
+      And the conversation says the later turns' changes were not kept
+
+    @unit
+    Scenario: Hook changes over a limit are dropped and marked
+      Given a hook result, from the child or posted to /api/scenario-events, whose changes break a limit
+      When the result is recorded
+      Then the record keeps none of the changes and marks them as too large
+      And changes at a limit and within every other one are kept as they came
+      And a call block turn whose changes break a limit keeps none of them and is marked on its own
+      And the conversation says that turn's changes were over a limit
+
     @integration
     Scenario: The processor records hooks off the child's result line
       Given a scenario child that writes a result line naming a setup and a teardown result
       When the processor runs the job and the child exits
       Then the run records both hooks
+
+  # Decided in ADR-237: a hook reports what it changed as plain sentences; state stays handoff data.
+  Rule: What changed
+
+    @unit
+    Scenario: The simulated user and the judge read the parameters and what setup changed, not the state
+      Given the run parameters loyaltyTier "gold" and refundAmount 49.95
+      And a setup that returned the changes "Created account acct_42 with loyalty tier gold" and "Added order ord_7" and the state accountId "acct_42"
+      When the simulated user and the judge are given a turn
+      Then both read the system note "Parameters: loyaltyTier=gold, refundAmount=49.95" and "Setup changed: Created account acct_42 with loyalty tier gold; Added order ord_7"
+      And neither reads the state
+
+    @unit
+    Scenario: A red team run's judge reads what setup changed
+      Given a red team run whose setup returned the change "Created account acct_42"
+      When the judge is given a turn
+      Then it reads the system note "Setup changed: Created account acct_42"
+      And the attacker is left as it is
+
+    @unit
+    Scenario: A setup that returns no changes still shows its state to the judge
+      Given a setup that returned the state accountId "acct_42" and no changes
+      When the simulated user and the judge are given a turn
+      Then both read "Current test state" with the state
+      And the setup result has a state and no changes, which the run page reads as the hint to return changes
+
+    @unit
+    Scenario: A run with no parameters and an empty list of changes adds no note, whatever its state
+      Given a run with no parameters whose setup returned an empty list of changes and a state
+      When the simulated user and the judge are given a turn
+      Then neither is given a system note
+
+    @unit
+    Scenario: The note prints object and list parameters as JSON and strings as they are
+      Given the run parameters customer {"tier": "gold", "orders": 2}, orders [{"id": "ord_7"}, "ord_8"] and loyaltyTier "gold"
+      When the simulated user and the judge are given a turn
+      Then the note reads customer={"tier":"gold","orders":2} and orders=[{"id":"ord_7"},"ord_8"]
+      And it reads loyaltyTier=gold, without quotes
+      And it never reads "[object Object]"
+
+    @unit
+    Scenario: A connector setup may return changes beside its state and secrets
+      Given a connector setup block that returns the changes "Created account acc_1", a state and a run-scoped secret
+      When setup runs
+      Then setup records "ok" with the changes "Created account acc_1" and the state
+
+    @unit
+    Scenario: A connector block whose changes break their limits fails, naming the limit
+      Given a connector setup block whose changes are not a list of strings, or any connector block whose changes are over 50 lines, have a line over 500 characters or are over 16 KiB in all
+      When that block runs
+      Then it fails with a message naming the shape or the limit it broke
+
+    @unit
+    Scenario: A connector block's changes are scrubbed of secrets
+      Given a connector setup block whose change names a secret the connector holds
+      When setup runs
+      Then the recorded change holds "[redacted]" in its place
+
+    @unit
+    Scenario: A connector teardown's changes are recorded beside what else it returned
+      Given a connector teardown block that returns the changes "Deleted account acc_1" and deleted 1
+      When teardown runs
+      Then teardown records the changes "Deleted account acc_1" and the returned object deleted 1
+
+    @unit
+    Scenario: A connector teardown that returns only a state shows what it holds
+      Given a connector whose teardown block returns {"state": {"deleted": 1}}
+      When the run's teardown is recorded
+      Then the returned object is {"deleted": 1}
+
+    @unit
+    Scenario: A connector teardown whose state is not an object shows the whole answer
+      Given a connector whose teardown block returns {"state": "pending"}
+      When the run's teardown is recorded
+      Then the returned object is {"state": "pending"}
+
+    @unit
+    Scenario: A connector block's changes field that is not a list of strings is not read
+      Given a connector block written before changes, whose `changes` field is not a list of strings
+      When its teardown or call block answers
+      Then teardown's whole answer is the returned object, and the call block's reply is used
+      And neither records changes
+
+    @integration
+    Scenario: Each change a hook reports is a scenario.change span event on its hook span
+      Given a setup that returns the changes "Created account acc_1" and "Added order ord_7"
+      And a teardown that returns the changes "Deleted account acc_1"
+      When a scenario runs
+      Then the "scenario.setup" span has a "scenario.change" event per setup change, its summary the change
+      And the "scenario.teardown" span has a "scenario.change" event with the summary "Deleted account acc_1"
+      And the setup span is exported and its trace id kept on the setup result, though setup runs before the scenario starts
+
+    @integration
+    Scenario: A connector call block's changes attach to their turn
+      Given a connector call block whose second turn returns the changes "Refunded order ord_7"
+      When a scenario runs with two turns
+      Then the second turn's span has a "scenario.change" event with the summary "Refunded order ord_7"
+      And the run's hooks record the changes "Refunded order ord_7" under turn 1
+      And the simulated user and the judge are not shown them, neither in a note nor in the trace the judge reads
+
+    @unit
+    Scenario: The judge's change-blind span collector forwards every collector method
+      Given the scenario library's judge span collector
+      When the change-blind collector that wraps it is checked
+      Then it forwards every method the library's collector has to the collector the tracer feeds
+
+    @integration
+    Scenario: A connected agent's setup changes reach the judge's note
+      Given a connected agent whose setup answers the changes "Created account acct_42" and the state accountId "acct_42"
+      When a scenario runs against it
+      Then the setup result records the changes
+      And the simulated user and the judge read "Setup changed: Created account acct_42" and not the state
+
+    @unit
+    Scenario: Changes are kept on the run with the hook results
+      Given a child result line whose setup reported changes and whose call blocks reported changes on a turn
+      When the result is recorded
+      Then the run keeps the setup's changes and each turn's changes
+      And a result line with only call block changes is still recorded
+
+    @unit
+    Scenario: The run shows what setup changed, with the handoff state collapsed
+      Given a setup that returned the changes "Created account acct_42" and "Added order ord_7" and the state accountId "acct_42"
+      When the run is opened
+      Then the Setup band lists "Created account acct_42" and "Added order ord_7"
+      And the state accountId "acct_42" is collapsed under "Handoff state" until it is opened
+      And the band shows no "Created" list, so each change is named once
+
+    @unit
+    Scenario: A setup that returns no changes shows its state and a hint to return changes
+      Given a setup that returned the state accountId "acct_42" and no changes
+      When the run is opened
+      Then the Setup band shows, first under its title, a note that the judge and the simulated user read the state until setup returns changes
+      And it shows the state accountId "acct_42" under "Handoff state"
+
+    @unit
+    Scenario: A setup that returns an empty list of changes says so
+      Given a setup that returned an empty list of changes and no state
+      When the run is opened
+      Then the Setup band shows "Setup reported no changes."
+
+    @unit
+    Scenario: A call block's changes show under their turn
+      Given a run whose call block reported "Looked up order ord_3" on its first turn and "Refunded order ord_3" on its second
+      And both turns share one trace
+      When the run is opened
+      Then each change shows under the agent's reply on its own turn
+      And a change on a turn with no reply to show it under shows after the conversation
+
+    @unit
+    Scenario: A teardown's changes are shown on the run
+      Given a teardown that returned the changes "Deleted account acct_42"
+      When the run is opened
+      Then the Teardown band lists "Deleted account acct_42" first, above anything else teardown returned
 
   # Decided in ADR-194: a Scenario Connector agent's blocks are code LangWatch stores and runs.
   Rule: Scenario Connector agents
@@ -573,7 +752,7 @@ Feature: Scenario run hooks: setup and teardown
     @unit
     Scenario: A connector setup that answers outside the state shape fails setup
       Given a setup block that returns {"accountId": "acc_1"} instead of a state
-      Then setup records "failed" naming the expected { state, secrets? } shape
+      Then setup records "failed" naming the expected { changes?, state?, secrets? } shape
 
     @unit
     Scenario: A connector setup that fails on its state still lets teardown remove its data

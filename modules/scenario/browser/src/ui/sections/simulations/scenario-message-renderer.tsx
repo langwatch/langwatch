@@ -1,11 +1,15 @@
-import type { SimulationMessage } from "@langwatch/scenario-contract";
+import { Text, VStack } from "@langwatch/design-system/primitives";
+import type { ScenarioCallChanges, SimulationMessage } from "@langwatch/scenario-contract";
 import { type DisplayPart, flattenMessages } from "@langwatch/trace-contract/conversation";
 import { useMemo } from "react";
 
 import { ConversationThread } from "../../../behavior/lent-trace.tsx";
 import { useSequentialAudioPlayback } from "../../../behavior/use-sequential-audio-playback.ts";
 import type { StreamingMessage } from "../../../behavior/use-simulation-streaming-state.ts";
+import { placeCallChanges } from "../../../model/run-hooks.ts";
 import type { NextSpeaker } from "../../elements/next-speaker.ts";
+import { ChangeList } from "../../elements/run-hook-bands.tsx";
+import { BandLabel } from "../../elements/run-hook-state.tsx";
 import { TypingBubble } from "../../elements/typing-bubble.tsx";
 import { MediaPart } from "../media-part.tsx";
 import { RunTurnSeparator } from "./run-turn-separator.tsx";
@@ -20,12 +24,16 @@ export interface ScenarioMessageRendererProps {
   typingRole?: NextSpeaker;
   /** A voice run the reader placed themselves, so their turns read as "You". */
   isHumanCaller?: boolean;
+  /** What the call block reported it changed on each turn, shown under that turn's reply. */
+  callChanges?: readonly ScenarioCallChanges[];
+  /** The run dropped the later turns' changes as over the cap. */
+  callsTooLarge?: boolean;
 }
 
 /**
- * A scenario run's transcript. Flattening and rendering live in the shared
- * conversation renderer; this component's job is swapped roles (`user` is
- * the simulated user, `assistant` the agent) plus media and turn separators.
+ * A scenario run's transcript, drawn by the shared conversation renderer. This adds swapped roles
+ * (`user` is the simulated user, `assistant` the agent), media, turn separators and what each
+ * turn's call block changed (ADR-237).
  */
 export function ScenarioMessageRenderer({
   messages,
@@ -34,6 +42,8 @@ export function ScenarioMessageRenderer({
   projectId,
   typingRole,
   isHumanCaller = false,
+  callChanges = [],
+  callsTooLarge = false,
 }: ScenarioMessageRendererProps) {
   const parts = useMemo(
     () => flattenMessages(overlayPreviews(messages, streamingMessages ?? [])),
@@ -41,6 +51,11 @@ export function ScenarioMessageRenderer({
   );
 
   const audioPlaybackFor = useConversationAudio(parts);
+  const placed = placeCallChanges({
+    parts,
+    calls: callChanges.filter((call) => call.changes.length > 0),
+  });
+  const droppedTurns = callChanges.filter((call) => call.changesTooLarge === true);
 
   return (
     <>
@@ -56,7 +71,27 @@ export function ScenarioMessageRenderer({
         renderTurnSeparator={({ index, traceId }) =>
           traceId ? <RunTurnSeparator index={index} traceId={traceId} /> : null
         }
+        renderPartActions={(part) => {
+          const changes = placed.underPart.get(part.id);
+          return changes ? <ChangeList changes={changes} testId="turn-changes" /> : null;
+        }}
       />
+      {placed.unplaced.map((call) => (
+        <VStack key={call.turn} align="stretch" gap={0} data-testid="turn-changes-unplaced">
+          <BandLabel>Changed on turn {call.turn + 1}</BandLabel>
+          <ChangeList changes={call.changes} testId="turn-changes" />
+        </VStack>
+      ))}
+      {droppedTurns.map((call) => (
+        <Text key={call.turn} fontSize="xs" color="fg.muted" data-testid="turn-changes-dropped">
+          Turn {call.turn + 1}'s changes were over a limit, so the run keeps no copy of them.
+        </Text>
+      ))}
+      {callsTooLarge && (
+        <Text fontSize="xs" color="fg.muted" data-testid="turn-changes-too-large">
+          Later turns' changes were over 64 KiB in all, so the run keeps no copy of them.
+        </Text>
+      )}
       {typingRole ? (
         <TypingBubble role={typingRole} size={variant === "grid" ? "compact" : "regular"} />
       ) : null}

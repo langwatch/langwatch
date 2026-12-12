@@ -110,5 +110,5 @@ The hook record gains `input`; state stays capped by `STATE_MAX_BYTES` (`connect
 
 ## References
 
-- ADR-128, ADR-180, ADR-194 (open in PR 9236), ADR-210 "setup and teardown report what changed" (open in PR 10193)
+- ADR-128, ADR-180, ADR-194 (open in PR 9236), ADR-237 "setup and teardown report what changed" (open in PR 10197)
 - Specs: `modules/agent/specs/scenario-{hooks-protocol,connector-agent}.feature`

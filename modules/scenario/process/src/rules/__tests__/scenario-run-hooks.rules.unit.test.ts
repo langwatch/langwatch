@@ -2,6 +2,7 @@
  * Which runs call hooks, and how their results are kept on the run (ADR-180).
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
+import { HOOK_CHANGE_MAX_LENGTH, HOOK_CHANGES_MAX_LINES } from "@langwatch/agent-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -37,6 +38,139 @@ describe("capRunHooks()", () => {
         stateTooLarge: true,
         returned: { deleted: 3 },
       });
+    });
+  });
+});
+
+describe("capRunHooks() with reported changes", () => {
+  describe("when the call blocks' changes are over 64 KiB in all", () => {
+    /** @scenario "Call block changes over the cap are dropped and marked" */
+    it("keeps the turns that fit, drops the rest whole and marks them", () => {
+      // Each turn is within every per-call limit (32 lines of 500 characters, about 16 KiB), so
+      // only the 64 KiB total drops the fifth.
+      const turn = (index: number) => ({
+        turn: index,
+        changes: Array.from({ length: 32 }, () => "x".repeat(HOOK_CHANGE_MAX_LENGTH)),
+      });
+      const capped = capRunHooks({ calls: [0, 1, 2, 3, 4].map(turn) });
+
+      expect(capped.calls).toEqual([0, 1, 2, 3].map(turn));
+      expect(capped.callsTooLarge).toBe(true);
+    });
+  });
+
+  describe("when setup and a call block reported changes", () => {
+    /** @scenario "Changes are kept on the run with the hook results" */
+    it("keeps the setup's changes and each turn's changes", () => {
+      const capped = capRunHooks({
+        setup: { status: "ok", durationMs: 5, changes: ["Created account acc_1"] },
+        calls: [{ turn: 1, changes: ["Refunded order ord_7"] }],
+      });
+
+      expect(capped).toEqual({
+        setup: { status: "ok", durationMs: 5, changes: ["Created account acc_1"] },
+        calls: [{ turn: 1, changes: ["Refunded order ord_7"] }],
+      });
+    });
+  });
+
+  describe("when only call blocks reported changes", () => {
+    /** @scenario "Changes are kept on the run with the hook results" */
+    it("still counts as a result worth recording, and an empty list does not", () => {
+      expect(hasHookResults({ calls: [{ turn: 0, changes: ["Refunded order ord_7"] }] })).toBe(
+        true,
+      );
+      expect(hasHookResults({ calls: [] })).toBe(false);
+      expect(capRunHooks({ calls: [] })).toEqual({});
+    });
+  });
+});
+
+describe("capRunHooks() with a hook's changes near their limits", () => {
+  const atLimit = Array.from({ length: HOOK_CHANGES_MAX_LINES }, (_, index) => `Change ${index}`);
+
+  describe("when setup's changes are exactly at the line limit", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("keeps them as they came", () => {
+      const capped = capRunHooks({ setup: { status: "ok", durationMs: 5, changes: atLimit } });
+
+      expect(capped.setup).toEqual({ status: "ok", durationMs: 5, changes: atLimit });
+    });
+  });
+
+  describe("when a line is exactly at the length limit", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("keeps it", () => {
+      const longest = ["x".repeat(HOOK_CHANGE_MAX_LENGTH)];
+      const capped = capRunHooks({ teardown: { status: "ok", durationMs: 5, changes: longest } });
+
+      expect(capped.teardown?.changes).toEqual(longest);
+      expect(capped.teardown?.changesTooLarge).toBeUndefined();
+    });
+  });
+
+  describe("when setup's changes are one line over the limit", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("keeps none of them and marks them as too large", () => {
+      const capped = capRunHooks({
+        setup: { status: "ok", durationMs: 5, changes: [...atLimit, "One too many"] },
+      });
+
+      expect(capped.setup).toEqual({ status: "ok", durationMs: 5, changesTooLarge: true });
+    });
+  });
+
+  describe("when a teardown change is one character too long", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("keeps none of them and marks them as too large, leaving the rest of the result", () => {
+      const capped = capRunHooks({
+        teardown: {
+          status: "ok",
+          durationMs: 5,
+          returned: { deleted: 1 },
+          changes: ["Deleted account acct_42", "x".repeat(HOOK_CHANGE_MAX_LENGTH + 1)],
+        },
+      });
+
+      expect(capped.teardown).toEqual({
+        status: "ok",
+        durationMs: 5,
+        returned: { deleted: 1 },
+        changesTooLarge: true,
+      });
+    });
+  });
+});
+
+describe("capRunHooks() with a call block's changes near their limits", () => {
+  const atLimit = Array.from({ length: HOOK_CHANGES_MAX_LINES }, (_, index) => `Change ${index}`);
+
+  describe("when one turn's changes are at the line limit and another's are one line over", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("keeps the turn at the limit and drops and marks only the turn over it", () => {
+      const capped = capRunHooks({
+        calls: [
+          { turn: 0, changes: atLimit },
+          { turn: 1, changes: [...atLimit, "One too many"] },
+        ],
+      });
+
+      expect(capped.calls).toEqual([
+        { turn: 0, changes: atLimit },
+        { turn: 1, changes: [], changesTooLarge: true },
+      ]);
+      expect(capped.callsTooLarge).toBeUndefined();
+    });
+  });
+
+  describe("when a turn's change is one character too long", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("drops and marks that turn's changes", () => {
+      const capped = capRunHooks({
+        calls: [{ turn: 2, changes: ["x".repeat(HOOK_CHANGE_MAX_LENGTH + 1)] }],
+      });
+
+      expect(capped.calls).toEqual([{ turn: 2, changes: [], changesTooLarge: true }]);
     });
   });
 });

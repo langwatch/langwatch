@@ -9,6 +9,9 @@ from attrs import field as _attrs_field
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.post_api_scenario_events_body_type_9_hooks_calls_item import (
+        PostApiScenarioEventsBodyType9HooksCallsItem,
+    )
     from ..models.post_api_scenario_events_body_type_9_hooks_setup import PostApiScenarioEventsBodyType9HooksSetup
     from ..models.post_api_scenario_events_body_type_9_hooks_teardown import PostApiScenarioEventsBodyType9HooksTeardown
 
@@ -22,10 +25,14 @@ class PostApiScenarioEventsBodyType9Hooks:
     Attributes:
         setup (PostApiScenarioEventsBodyType9HooksSetup | Unset):
         teardown (PostApiScenarioEventsBodyType9HooksTeardown | Unset):
+        calls (list[PostApiScenarioEventsBodyType9HooksCallsItem] | Unset):
+        calls_too_large (bool | Unset):
     """
 
     setup: PostApiScenarioEventsBodyType9HooksSetup | Unset = UNSET
     teardown: PostApiScenarioEventsBodyType9HooksTeardown | Unset = UNSET
+    calls: list[PostApiScenarioEventsBodyType9HooksCallsItem] | Unset = UNSET
+    calls_too_large: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -37,6 +44,15 @@ class PostApiScenarioEventsBodyType9Hooks:
         if not isinstance(self.teardown, Unset):
             teardown = self.teardown.to_dict()
 
+        calls: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.calls, Unset):
+            calls = []
+            for calls_item_data in self.calls:
+                calls_item = calls_item_data.to_dict()
+                calls.append(calls_item)
+
+        calls_too_large = self.calls_too_large
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
@@ -44,11 +60,18 @@ class PostApiScenarioEventsBodyType9Hooks:
             field_dict["setup"] = setup
         if teardown is not UNSET:
             field_dict["teardown"] = teardown
+        if calls is not UNSET:
+            field_dict["calls"] = calls
+        if calls_too_large is not UNSET:
+            field_dict["callsTooLarge"] = calls_too_large
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.post_api_scenario_events_body_type_9_hooks_calls_item import (
+            PostApiScenarioEventsBodyType9HooksCallsItem,
+        )
         from ..models.post_api_scenario_events_body_type_9_hooks_setup import PostApiScenarioEventsBodyType9HooksSetup
         from ..models.post_api_scenario_events_body_type_9_hooks_teardown import (
             PostApiScenarioEventsBodyType9HooksTeardown,
@@ -69,9 +92,22 @@ class PostApiScenarioEventsBodyType9Hooks:
         else:
             teardown = PostApiScenarioEventsBodyType9HooksTeardown.from_dict(_teardown)
 
+        _calls = d.pop("calls", UNSET)
+        calls: list[PostApiScenarioEventsBodyType9HooksCallsItem] | Unset = UNSET
+        if _calls is not UNSET:
+            calls = []
+            for calls_item_data in _calls:
+                calls_item = PostApiScenarioEventsBodyType9HooksCallsItem.from_dict(calls_item_data)
+
+                calls.append(calls_item)
+
+        calls_too_large = d.pop("callsTooLarge", UNSET)
+
         post_api_scenario_events_body_type_9_hooks = cls(
             setup=setup,
             teardown=teardown,
+            calls=calls,
+            calls_too_large=calls_too_large,
         )
 
         post_api_scenario_events_body_type_9_hooks.additional_properties = d

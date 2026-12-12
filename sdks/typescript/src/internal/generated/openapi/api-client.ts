@@ -3061,6 +3061,8 @@ export interface operations {
                         state?: {
                             [key: string]: unknown;
                         } | null;
+                        /** @description What a setup or teardown hook said it changed, one plain sentence per line. */
+                        changes?: string[];
                         instance: {
                             hostname: string;
                             label: string | null;
@@ -14320,7 +14322,7 @@ export interface operations {
                             note?: string | null;
                             /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                             scenarioVersion?: number | null;
-                            /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks. */
+                            /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes. */
                             hooks?: {
                                 setup?: {
                                     /** @enum {string} */
@@ -14333,8 +14335,10 @@ export interface operations {
                                     returned?: {
                                         [key: string]: unknown;
                                     };
+                                    changes?: string[];
                                     stateTooLarge?: boolean;
                                     returnedTooLarge?: boolean;
+                                    changesTooLarge?: boolean;
                                     error?: string;
                                     refused?: boolean;
                                 };
@@ -14349,11 +14353,19 @@ export interface operations {
                                     returned?: {
                                         [key: string]: unknown;
                                     };
+                                    changes?: string[];
                                     stateTooLarge?: boolean;
                                     returnedTooLarge?: boolean;
+                                    changesTooLarge?: boolean;
                                     error?: string;
                                     refused?: boolean;
                                 };
+                                calls?: {
+                                    turn: number;
+                                    changes: string[];
+                                    changesTooLarge?: boolean;
+                                }[];
+                                callsTooLarge?: boolean;
                             };
                             /** Format: uri */
                             platformUrl: string;
@@ -14447,7 +14459,7 @@ export interface operations {
                         note?: string | null;
                         /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                         scenarioVersion?: number | null;
-                        /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks. */
+                        /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes. */
                         hooks?: {
                             setup?: {
                                 /** @enum {string} */
@@ -14460,8 +14472,10 @@ export interface operations {
                                 returned?: {
                                     [key: string]: unknown;
                                 };
+                                changes?: string[];
                                 stateTooLarge?: boolean;
                                 returnedTooLarge?: boolean;
+                                changesTooLarge?: boolean;
                                 error?: string;
                                 refused?: boolean;
                             };
@@ -14476,11 +14490,19 @@ export interface operations {
                                 returned?: {
                                     [key: string]: unknown;
                                 };
+                                changes?: string[];
                                 stateTooLarge?: boolean;
                                 returnedTooLarge?: boolean;
+                                changesTooLarge?: boolean;
                                 error?: string;
                                 refused?: boolean;
                             };
+                            calls?: {
+                                turn: number;
+                                changes: string[];
+                                changesTooLarge?: boolean;
+                            }[];
+                            callsTooLarge?: boolean;
                         };
                         /** Format: uri */
                         platformUrl: string;

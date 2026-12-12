@@ -3045,6 +3045,9 @@ from .get_api_simulation_runs_by_scenario_run_id_response_200 import GetApiSimul
 from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks import (
     GetApiSimulationRunsByScenarioRunIdResponse200Hooks,
 )
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_calls_item import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksCallsItem,
+)
 from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup import (
     GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup,
 )
@@ -3103,6 +3106,9 @@ from .get_api_simulation_runs_by_scenario_run_id_response_404 import GetApiSimul
 from .get_api_simulation_runs_response_200 import GetApiSimulationRunsResponse200
 from .get_api_simulation_runs_response_200_runs_item import GetApiSimulationRunsResponse200RunsItem
 from .get_api_simulation_runs_response_200_runs_item_hooks import GetApiSimulationRunsResponse200RunsItemHooks
+from .get_api_simulation_runs_response_200_runs_item_hooks_calls_item import (
+    GetApiSimulationRunsResponse200RunsItemHooksCallsItem,
+)
 from .get_api_simulation_runs_response_200_runs_item_hooks_setup import (
     GetApiSimulationRunsResponse200RunsItemHooksSetup,
 )
@@ -9036,6 +9042,7 @@ from .post_api_scenario_events_body_type_7 import PostApiScenarioEventsBodyType7
 from .post_api_scenario_events_body_type_8 import PostApiScenarioEventsBodyType8
 from .post_api_scenario_events_body_type_9 import PostApiScenarioEventsBodyType9
 from .post_api_scenario_events_body_type_9_hooks import PostApiScenarioEventsBodyType9Hooks
+from .post_api_scenario_events_body_type_9_hooks_calls_item import PostApiScenarioEventsBodyType9HooksCallsItem
 from .post_api_scenario_events_body_type_9_hooks_setup import PostApiScenarioEventsBodyType9HooksSetup
 from .post_api_scenario_events_body_type_9_hooks_setup_returned import PostApiScenarioEventsBodyType9HooksSetupReturned
 from .post_api_scenario_events_body_type_9_hooks_setup_state import PostApiScenarioEventsBodyType9HooksSetupState
@@ -13509,6 +13516,7 @@ __all__ = (
     "GetApiSimulationRunsBatchesListResponse200BatchesItem",
     "GetApiSimulationRunsByScenarioRunIdResponse200",
     "GetApiSimulationRunsByScenarioRunIdResponse200Hooks",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksCallsItem",
     "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup",
     "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupReturned",
     "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupState",
@@ -13531,6 +13539,7 @@ __all__ = (
     "GetApiSimulationRunsResponse200",
     "GetApiSimulationRunsResponse200RunsItem",
     "GetApiSimulationRunsResponse200RunsItemHooks",
+    "GetApiSimulationRunsResponse200RunsItemHooksCallsItem",
     "GetApiSimulationRunsResponse200RunsItemHooksSetup",
     "GetApiSimulationRunsResponse200RunsItemHooksSetupReturned",
     "GetApiSimulationRunsResponse200RunsItemHooksSetupState",
@@ -16322,6 +16331,7 @@ __all__ = (
     "PostApiScenarioEventsBodyType8",
     "PostApiScenarioEventsBodyType9",
     "PostApiScenarioEventsBodyType9Hooks",
+    "PostApiScenarioEventsBodyType9HooksCallsItem",
     "PostApiScenarioEventsBodyType9HooksSetup",
     "PostApiScenarioEventsBodyType9HooksSetupReturned",
     "PostApiScenarioEventsBodyType9HooksSetupState",

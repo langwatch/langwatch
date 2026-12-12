@@ -254,6 +254,78 @@ describe("<ScenarioMessageRenderer/>", () => {
     });
   });
 
+  describe("when a call block reported changes on two turns that share one trace", () => {
+    /** @scenario "A call block's changes show under their turn" */
+    it("shows each turn's changes under its reply, and a turn with no reply after them", () => {
+      const message = (id: string, role: "user" | "assistant", content: string) =>
+        ({ id, role, trace_id: "trace_1", content }) as SimulationMessage;
+      renderWithDesignSystem(
+        <ScenarioMessageRenderer
+          messages={[
+            message("m1", "user", "Refund my order"),
+            message("m2", "assistant", "Which order?"),
+            message("m3", "user", "Order 3"),
+            message("m4", "assistant", "Refunded."),
+          ]}
+          variant="drawer"
+          projectId={PROJECT_ID}
+          callChanges={[
+            { turn: 0, changes: ["Looked up order ord_3"] },
+            { turn: 1, changes: ["Refunded order ord_3"] },
+            { turn: 2, changes: ["Sent the receipt"] },
+          ]}
+        />,
+      );
+
+      expect(screen.getByText("Which order?").nextElementSibling).toHaveTextContent(
+        "Looked up order ord_3",
+      );
+      expect(screen.getByText("Refunded.").nextElementSibling).toHaveTextContent(
+        "Refunded order ord_3",
+      );
+      const unplaced = screen.getByTestId("turn-changes-unplaced");
+      expect(unplaced).toHaveTextContent("Changed on turn 3");
+      expect(unplaced).toHaveTextContent("Sent the receipt");
+      expect(screen.getAllByTestId("turn-changes")).toHaveLength(3);
+    });
+  });
+
+  describe("when the run dropped later turns' changes as over the cap", () => {
+    /** @scenario "Call block changes over the cap are dropped and marked" */
+    it("says the later turns' changes were not kept", () => {
+      renderWithDesignSystem(
+        <ScenarioMessageRenderer
+          messages={[]}
+          variant="drawer"
+          projectId={PROJECT_ID}
+          callChanges={[]}
+          callsTooLarge
+        />,
+      );
+
+      expect(screen.getByTestId("turn-changes-too-large")).toHaveTextContent("over 64 KiB");
+    });
+  });
+
+  describe("when the run dropped one turn's changes as over a limit", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("says that turn's changes were not kept and lists no changes for it", () => {
+      renderWithDesignSystem(
+        <ScenarioMessageRenderer
+          messages={[]}
+          variant="drawer"
+          projectId={PROJECT_ID}
+          callChanges={[{ turn: 1, changes: [], changesTooLarge: true }]}
+        />,
+      );
+
+      expect(screen.getByTestId("turn-changes-dropped")).toHaveTextContent(
+        "Turn 2's changes were over a limit, so the run keeps no copy of them.",
+      );
+      expect(screen.queryByTestId("turn-changes-unplaced")).toBeNull();
+    });
+  });
+
   // ------------------------------------------------------------------------- #4138 —
   // post-extraction `input_audio` URL shape.
   describe("when an assistant audio message arrives in the post-extraction url shape (#4138)", () => {

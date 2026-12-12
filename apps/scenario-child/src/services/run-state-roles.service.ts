@@ -1,46 +1,42 @@
 /**
- * The simulated user and the judge of a run with scenario hooks, shown the run's current state on
- * every turn. Thin platform wrappers: the scenario library itself does not change (ADR-180).
+ * The simulated user and the judge of a run with hooks, shown the run's note each turn (ADR-237).
+ * Thin platform wrappers: the scenario library itself does not change (ADR-180).
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
 import * as ScenarioRunner from "@langwatch/scenario";
 
-type RunState = Record<string, unknown>;
-type StateReader = () => RunState | null;
+import { type RunNote, runNoteText } from "../rules/run-note.rules.ts";
 
-/** The input with the state appended as a system note; no state, no note. */
-function withStateNote(
-  input: ScenarioRunner.AgentInput,
-  state: RunState | null,
-): ScenarioRunner.AgentInput {
-  if (!state) return input;
-  const note: ScenarioRunner.AgentInput["messages"][number] = {
-    role: "system",
-    content: `Current test state: ${JSON.stringify(state)}`,
-  };
-  return { ...input, messages: [...input.messages, note] };
+type RunNoteReader = () => RunNote;
+
+/** The input with the run's note appended as a system message, when the note has any text. */
+function withRunNote(input: ScenarioRunner.AgentInput, note: RunNote): ScenarioRunner.AgentInput {
+  const content = runNoteText(note);
+  if (!content) return input;
+  const message: ScenarioRunner.AgentInput["messages"][number] = { role: "system", content };
+  return { ...input, messages: [...input.messages, message] };
 }
 
-/** The user simulator, reading the state as it stands when its turn starts. */
+/** The user simulator, reading the note as it stands when its turn starts. */
 export class StateAwareUserSimulatorAgent extends ScenarioRunner.UserSimulatorAgentAdapter {
   name: string;
   role = ScenarioRunner.AgentRole.USER;
 
   constructor(
     private readonly inner: ScenarioRunner.AgentAdapter,
-    private readonly readState: StateReader,
+    private readonly readNote: RunNoteReader,
   ) {
     super();
     this.name = inner.name ?? "UserSimulatorAgent";
   }
 
   call(input: ScenarioRunner.AgentInput): ReturnType<ScenarioRunner.AgentAdapter["call"]> {
-    return this.inner.call(withStateNote(input, this.readState()));
+    return this.inner.call(withRunNote(input, this.readNote()));
   }
 }
 
-/** The judge, reading the state as it stands when its turn starts; its criteria are the inner's. */
+/** The judge, reading the note as it stands when its turn starts; its criteria are the inner's. */
 export class StateAwareJudgeAgent extends ScenarioRunner.JudgeAgentAdapter {
   name: string;
   role = ScenarioRunner.AgentRole.JUDGE;
@@ -48,7 +44,7 @@ export class StateAwareJudgeAgent extends ScenarioRunner.JudgeAgentAdapter {
 
   constructor(
     private readonly inner: ScenarioRunner.JudgeAgentAdapter,
-    private readonly readState: StateReader,
+    private readonly readNote: RunNoteReader,
   ) {
     super();
     this.name = inner.name ?? "JudgeAgent";
@@ -56,19 +52,19 @@ export class StateAwareJudgeAgent extends ScenarioRunner.JudgeAgentAdapter {
   }
 
   call(input: ScenarioRunner.AgentInput): ReturnType<ScenarioRunner.AgentAdapter["call"]> {
-    return this.inner.call(withStateNote(input, this.readState()));
+    return this.inner.call(withRunNote(input, this.readNote()));
   }
 }
 
-/** Gives the simulated user and the judge of a run with hooks the run's current state. */
+/** Gives the simulated user and the judge of a run with hooks the run's note. */
 export class RunStateRolesService {
-  static create({ readState }: { readState: StateReader }): RunStateRolesService {
-    return new RunStateRolesService(readState);
+  static create({ readNote }: { readNote: RunNoteReader }): RunStateRolesService {
+    return new RunStateRolesService(readNote);
   }
 
-  private constructor(private readonly readState: StateReader) {}
+  private constructor(private readonly readNote: RunNoteReader) {}
 
-  /** The simulated user and the judge, each shown the current state on every turn. */
+  /** The simulated user and the judge, each shown the run's note on every turn. */
   wrap({
     userSimulator,
     judge,
@@ -77,8 +73,13 @@ export class RunStateRolesService {
     judge: ScenarioRunner.JudgeAgentAdapter;
   }): { userSimulator: StateAwareUserSimulatorAgent; judge: StateAwareJudgeAgent } {
     return {
-      userSimulator: new StateAwareUserSimulatorAgent(userSimulator, this.readState),
-      judge: new StateAwareJudgeAgent(judge, this.readState),
+      userSimulator: new StateAwareUserSimulatorAgent(userSimulator, this.readNote),
+      judge: this.wrapJudge(judge),
     };
+  }
+
+  /** The judge alone, for a red team run whose attacker plays the user and is left as it is. */
+  wrapJudge(judge: ScenarioRunner.JudgeAgentAdapter): StateAwareJudgeAgent {
+    return new StateAwareJudgeAgent(judge, this.readNote);
   }
 }

@@ -138,6 +138,7 @@ class ResultFrame(TypedDict):
     output: NotRequired[str | Message | list[Message]]
     session: NotRequired[Any]
     state: NotRequired[dict[str, Any]]
+    changes: NotRequired[list[str]]
     error: NotRequired[ResultError]
 
 
@@ -177,8 +178,9 @@ def result_frame(
     output: str | Message | list[Message] | None = None,
     session: Any = None,
     state: dict[str, Any] | None = None,
+    changes: list[str] | None = None,
 ) -> ResultFrame:
-    """A result; a hook answers with a state and no output, or with nothing."""
+    """A result; a hook answers with a state and changes and no output, or with neither."""
     frame: ResultFrame = {
         "type": "result",
         "protocol": PROTOCOL_VERSION,
@@ -190,16 +192,24 @@ def result_frame(
         frame["session"] = session
     if state is not None:
         frame["state"] = state
+    if changes is not None:
+        frame["changes"] = changes
     return frame
 
 
-def error_result_frame(*, call_id: str, code: str, message: str) -> ResultFrame:
-    return {
+def error_result_frame(
+    *, call_id: str, code: str, message: str, state: dict[str, Any] | None = None
+) -> ResultFrame:
+    """A failed call; a failed hook may keep its state, for teardown to clean up."""
+    frame: ResultFrame = {
         "type": "result",
         "protocol": PROTOCOL_VERSION,
         "callId": call_id,
         "error": {"code": code, "message": message},
     }
+    if state is not None:
+        frame["state"] = state
+    return frame
 
 
 def deregister_frame() -> DeregisterFrame:

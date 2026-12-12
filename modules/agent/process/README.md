@@ -633,7 +633,7 @@ Answers at `/api/v1/agents/:id/call`.
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
 type Body = z.infer<typeof relayCallBodySchema>; // ../contract/src/connected-agent.call.ts:61
-type Response = z.infer<typeof relayCallResponseSchema>; // ../contract/src/connected-agent.call.ts:81
+type Response = z.infer<typeof relayCallResponseSchema>; // ../contract/src/connected-agent.call.ts:85
 ```
 
 ## tRPC transport
