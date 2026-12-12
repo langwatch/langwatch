@@ -139,6 +139,8 @@ class HostServiceTraceHost extends TraceHostApi {
 type ProjectRecord = {
   presenceEnabled: boolean | undefined;
   organizationPresenceEnabled: boolean | undefined;
+  /** The slug of the organization the project sits in: a copied link names it as `?org=`. */
+  organizationSlug: string | undefined;
   projectNames: ReadonlyMap<string, string>;
 };
 
@@ -159,6 +161,7 @@ function useProjectRecord(input: {
     const record: ProjectRecord = {
       presenceEnabled: void 0,
       organizationPresenceEnabled: void 0,
+      organizationSlug: void 0,
       projectNames,
     };
     for (const organization of graph.data ?? []) {
@@ -168,6 +171,7 @@ function useProjectRecord(input: {
           if (project.id !== input.projectId) continue;
           record.presenceEnabled = project.presenceEnabled;
           record.organizationPresenceEnabled = organization.presenceEnabled;
+          record.organizationSlug = organization.slug;
         }
       }
     }
@@ -213,13 +217,15 @@ function projectReading(input: {
 function organizationReading(input: {
   id: string | undefined;
   name: string | undefined;
+  slug: string | undefined;
   presenceEnabled: boolean | undefined;
 }): TraceHostOrganization | undefined {
   if (input.id === void 0) return void 0;
-  const { name, presenceEnabled } = input;
+  const { name, slug, presenceEnabled } = input;
   return {
     id: input.id,
     ...(name ? { name } : {}),
+    ...(slug ? { slug } : {}),
     ...(presenceEnabled === void 0 ? {} : { presenceEnabled }),
   };
 }
@@ -252,7 +258,7 @@ export default function TraceHostMount({ children }: { children?: ReactNode }) {
   const actorEmail = actor?.email;
   const actorImage = actor?.image;
   const record = useProjectRecord({ projectId, enabled: actorId !== void 0 });
-  const { presenceEnabled, organizationPresenceEnabled, projectNames } = record;
+  const { presenceEnabled, organizationPresenceEnabled, organizationSlug, projectNames } = record;
   const firstMessage = useFirstMessage({ projectId, enabled: actorId !== void 0 });
 
   const host = useMemo(
@@ -270,6 +276,7 @@ export default function TraceHostMount({ children }: { children?: ReactNode }) {
           organization: organizationReading({
             id: organizationId,
             name: organizationName,
+            slug: organizationSlug,
             presenceEnabled: organizationPresenceEnabled,
           }),
           team:
@@ -307,6 +314,7 @@ export default function TraceHostMount({ children }: { children?: ReactNode }) {
       firstMessage,
       presenceEnabled,
       organizationPresenceEnabled,
+      organizationSlug,
       projectNames,
       organizationId,
       organizationName,

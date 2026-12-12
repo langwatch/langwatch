@@ -8,6 +8,7 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ModelProviderHostProvider } from "../../../model/model-provider-host.ts";
 import { FakeModelProviderHost, renderWithModelProviderHost } from "../../../testing.tsx";
 import { DefaultModelsSection } from "../default-models-section.tsx";
 import "@testing-library/jest-dom/vitest";
@@ -129,6 +130,21 @@ function renderSection({
       displayNames={displayNames}
     />,
     host,
+  );
+}
+
+/** The section under another host, for a rerender after the address changed. */
+function sectionUnder(host: FakeModelProviderHost) {
+  return (
+    <ModelProviderHostProvider value={host}>
+      <DefaultModelsSection
+        filter={{ kind: "all" }}
+        enabledProviderKeys={null}
+        noProvidersConfigured={false}
+        hierarchy={HIERARCHY}
+        displayNames={{}}
+      />
+    </ModelProviderHostProvider>
   );
 }
 
@@ -297,16 +313,16 @@ describe("given the Default Models table", () => {
         });
       });
 
-      /** @scenario "Without LangWatch Instant (preview), the Instant Evals column reads Not set" */
-      it("reads Not set where nothing is set, never LangWatch Instant (preview)", () => {
+      /** @scenario "Without LangWatch Instant (preview), the Instant Evals column asks for a decision model" */
+      it("reads Choose a decision model where nothing is set, never LangWatch Instant (preview)", () => {
         renderSection();
 
         const cell = screen.getByTestId("config-row-cfg_acme_org-cell-instant_evals");
-        expect(cell.textContent).toBe("Not set");
+        expect(cell.textContent).toBe("Choose a decision model");
       });
 
-      /** @scenario "Without LangWatch Instant (preview), the Instant Evals column reads Not set" */
-      it("reads Not set where the row pins LangWatch Instant (preview)", () => {
+      /** @scenario "Without LangWatch Instant (preview), the Instant Evals column asks for a decision model" */
+      it("reads Choose a decision model where the row pins LangWatch Instant (preview)", () => {
         mockGetDefaultModels.mockReturnValue({
           data: {
             ...FAKE_PAYLOAD,
@@ -322,7 +338,7 @@ describe("given the Default Models table", () => {
         renderSection();
 
         expect(screen.getByTestId("config-row-cfg_acme_org-cell-instant_evals").textContent).toBe(
-          "Not set",
+          "Choose a decision model",
         );
       });
 
@@ -425,6 +441,130 @@ describe("given the Default Models table", () => {
           CUSTOM_DISPLAY_NAME,
         );
       });
+    });
+  });
+});
+
+describe("given the page is opened on the Instant Evals setup address", () => {
+  const setupHost = () => new FakeModelProviderHost({ query: { setup: "instant-evals" } });
+
+  beforeEach(() => {
+    mockInstantEvalAccess.mockReturnValue({
+      data: { hostedReleased: false, offer: "not_in_license" },
+      isLoading: false,
+    });
+  });
+  afterEach(() => cleanup());
+
+  describe("when the organization has a config", () => {
+    /** @scenario "The Instant Evals setup address opens the decision model picker" */
+    it("opens the organization's config once, on the Instant Evals picker", () => {
+      mockGetDefaultModels.mockReturnValue({ data: FAKE_PAYLOAD, isLoading: false });
+      const host = setupHost();
+      renderSection({ host });
+
+      expect(host.drawerOpens).toEqual([
+        {
+          drawer: "defaultModelOverride",
+          params: { editingId: "cfg_acme_org", focusRole: "INSTANT_EVALS" },
+          withoutQuery: ["setup"],
+        },
+      ]);
+    });
+  });
+
+  describe("when the organization has no config", () => {
+    /** @scenario "The Instant Evals setup address opens the decision model picker" */
+    it("opens a new config at the organization scope, on the Instant Evals picker", () => {
+      mockGetDefaultModels.mockReturnValue({
+        data: { ...FAKE_PAYLOAD, configs: [FAKE_PAYLOAD.configs[1]!] },
+        isLoading: false,
+      });
+      const host = setupHost();
+      renderSection({ host });
+
+      expect(host.drawerOpens).toEqual([
+        {
+          drawer: "defaultModelOverride",
+          params: { scopeType: "ORGANIZATION", scopeId: "org-1", focusRole: "INSTANT_EVALS" },
+          withoutQuery: ["setup"],
+        },
+      ]);
+    });
+  });
+
+  describe("when the address already opens a provider form", () => {
+    /** @scenario "The Instant Evals setup address never replaces a drawer the address already opens" */
+    it("leaves the provider form open and only drops the setup key", () => {
+      mockGetDefaultModels.mockReturnValue({ data: FAKE_PAYLOAD, isLoading: false });
+      const host = new FakeModelProviderHost({
+        query: {
+          setup: "instant-evals",
+          "drawer.open": "editModelProvider",
+          "drawer.provider": "inception",
+        },
+      });
+      renderSection({ host });
+
+      expect(host.drawerOpens).toEqual([]);
+      expect(host.queryWrites).toEqual([
+        {
+          setup: undefined,
+          "drawer.open": "editModelProvider",
+          "drawer.provider": "inception",
+        },
+      ]);
+    });
+  });
+
+  describe("when the address still names an organization to switch to", () => {
+    /** @scenario "The Instant Evals setup address waits for the organization it names" */
+    it("opens nothing and keeps the setup key until the switch has happened", () => {
+      mockGetDefaultModels.mockReturnValue({ data: FAKE_PAYLOAD, isLoading: false });
+      const host = new FakeModelProviderHost({
+        query: { setup: "instant-evals", org: "acme" },
+      });
+      renderSection({ host });
+
+      expect(host.drawerOpens).toEqual([]);
+      expect(host.queryWrites).toEqual([]);
+    });
+
+    /** @scenario "The Instant Evals setup address waits for the organization it names" */
+    it("opens the named organization's config once the switch has dropped org", () => {
+      mockGetDefaultModels.mockReturnValue({ data: FAKE_PAYLOAD, isLoading: false });
+      const before = new FakeModelProviderHost({ query: { setup: "instant-evals", org: "beta" } });
+      const { rerender } = renderSection({ host: before });
+      const after = new FakeModelProviderHost({
+        query: { setup: "instant-evals" },
+        scope: {
+          organizationId: "org-2",
+          teamId: "team-1",
+          projectId: "proj-1",
+          projectSlug: "web-app",
+        },
+      });
+
+      rerender(sectionUnder(after));
+
+      expect(before.drawerOpens).toEqual([]);
+      expect(after.drawerOpens).toEqual([
+        {
+          drawer: "defaultModelOverride",
+          params: { editingId: "cfg_acme_org", focusRole: "INSTANT_EVALS" },
+          withoutQuery: ["setup"],
+        },
+      ]);
+    });
+  });
+
+  describe("when the address has no setup query", () => {
+    it("opens no drawer", () => {
+      mockGetDefaultModels.mockReturnValue({ data: FAKE_PAYLOAD, isLoading: false });
+      const host = new FakeModelProviderHost();
+      renderSection({ host });
+
+      expect(host.drawerOpens).toEqual([]);
     });
   });
 });

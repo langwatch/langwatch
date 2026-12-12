@@ -11,16 +11,24 @@ import userEvent from "@testing-library/user-event";
 import { type Location, MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { clearFlowCallbacks, useDrawer } from "../../../behavior/use-drawer.ts";
+import { clearFlowCallbacks, updateDrawerParams, useDrawer } from "../../../behavior/use-drawer.ts";
 import { CurrentDrawer } from "../current-drawer.tsx";
 
-function ReadableDrawer({ subject }: { subject?: string }) {
-  const { closeDrawer, canGoBack, goBack } = useDrawer();
+function ReadableDrawer({ subject, picked }: { subject?: string; picked?: string }) {
+  const { closeDrawer, canGoBack, goBack, openDrawer } = useDrawer();
+  const markAndOpenOther = () => {
+    updateDrawerParams({ picked: "before leaving" }, { push: false });
+    openDrawer(OtherToken, {}, { replace: false });
+  };
   return (
     <div>
       <p>reading {subject ?? "nothing"}</p>
+      {picked && <p>picked {picked}</p>}
       <button type="button" onClick={closeDrawer}>
         close
+      </button>
+      <button type="button" onClick={markAndOpenOther}>
+        mark and open other
       </button>
       {canGoBack && (
         <button type="button" onClick={goBack}>
@@ -32,10 +40,13 @@ function ReadableDrawer({ subject }: { subject?: string }) {
 }
 
 function OtherDrawer() {
-  const { canGoBack, goBack } = useDrawer();
+  const { canGoBack, goBack, goBackWith } = useDrawer();
   return (
     <div>
       <p>the other drawer</p>
+      <button type="button" onClick={() => goBackWith({ picked: "the result" })}>
+        hand back
+      </button>
       {canGoBack && (
         <button type="button" onClick={goBack}>
           back
@@ -206,6 +217,56 @@ describe("the drawer host", () => {
 
         expect(await screen.findByText("reading a trace")).toBeInTheDocument();
       });
+    });
+  });
+
+  describe("given a reader who walked from one drawer into another", () => {
+    describe("when the second drawer goes back with a result", () => {
+      /** @scenario "A sub-flow hands a result back to the drawer that opened it" */
+      it("returns to the first drawer with its parameters and the result", async () => {
+        mount("/acme/traces");
+        const user = userEvent.setup();
+
+        await user.click(screen.getByRole("button", { name: "open readable" }));
+        await screen.findByText("reading a trace");
+        await user.click(screen.getByRole("button", { name: "open other" }));
+        await screen.findByText("the other drawer");
+
+        await user.click(screen.getByRole("button", { name: "hand back" }));
+
+        expect(await screen.findByText("reading a trace")).toBeInTheDocument();
+        expect(screen.getByText("picked the result")).toBeInTheDocument();
+        expect(screen.queryByText("the other drawer")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "back" })).not.toBeInTheDocument();
+      });
+    });
+  });
+
+  describe("given a drawer that set a parameter on itself before opening another", () => {
+    let user: ReturnType<typeof userEvent.setup>;
+    beforeEach(async () => {
+      mount("/acme/traces");
+      user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "open readable" }));
+      await screen.findByText("reading a trace");
+      await user.click(screen.getByRole("button", { name: "mark and open other" }));
+      await screen.findByText("the other drawer");
+    });
+
+    /** @scenario "A parameter a drawer set on itself before a sub-flow is there when it comes back" */
+    it("holds that parameter again when the second drawer goes back", async () => {
+      await user.click(await screen.findByRole("button", { name: "back" }));
+
+      expect(await screen.findByText("reading a trace")).toBeInTheDocument();
+      expect(screen.getByText("picked before leaving")).toBeInTheDocument();
+    });
+
+    /** @scenario "A parameter a drawer set on itself before a sub-flow is there when it comes back" */
+    it("holds that parameter again after the browser's back button", async () => {
+      await user.click(screen.getByRole("button", { name: "browser back" }));
+
+      expect(await screen.findByText("reading a trace")).toBeInTheDocument();
+      expect(screen.getByText("picked before leaving")).toBeInTheDocument();
     });
   });
 
