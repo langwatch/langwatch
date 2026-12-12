@@ -138,6 +138,53 @@ describe("FeedbackThumbs", () => {
     expect(onRate).toHaveBeenLastCalledWith({ verdict: "down", comment: "bad" });
   });
 
+  /** @scenario A thumb pressed over a typed comment saves both */
+  it.each(["up", "down"] as const)("sends the typed comment with thumbs %s", async (verdict) => {
+    const user = userEvent.setup();
+    const { onRate } = renderThumbs([entry({ verdict: "up" })]);
+    fireEvent.click(screen.getByRole("button", { name: /thumbs up/i }));
+    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "bad");
+
+    // A bare click: no pointer-down, so the popover has not been dismissed yet.
+    fireEvent.click(screen.getByTestId(`feedback-${verdict}-target-a`));
+
+    expect(onRate.mock.calls).toEqual([[{ verdict, comment: "bad" }]]);
+  });
+
+  /** @scenario The same thumb is sent again once its verdict is gone */
+  it("sends the thumb again when the cell shows no verdict while a write is open", () => {
+    const onRate = vi.fn().mockReturnValue(new Promise(() => {}));
+    const thumbs = (entries: FeedbackEntry[]) => (
+      <FeedbackThumbs targetId="target-a" entries={entries} onRate={onRate} onRemove={vi.fn()} />
+    );
+    const { rerender } = renderWithDesignSystem(thumbs([]));
+    fireEvent.click(screen.getByRole("button", { name: /thumbs down/i }));
+    rerender(thumbs([entry({ verdict: "down" })]));
+    rerender(thumbs([]));
+    fireEvent.click(screen.getByRole("button", { name: /thumbs down/i }));
+
+    expect(onRate).toHaveBeenCalledTimes(2);
+  });
+
+  /** @scenario The same thumb is sent again once its verdict is gone */
+  it("sends the thumb again straight after Remove", async () => {
+    const user = userEvent.setup();
+    const onRate = vi.fn().mockReturnValue(new Promise(() => {}));
+    renderWithDesignSystem(
+      <FeedbackThumbs
+        targetId="target-a"
+        entries={[entry({ verdict: "up" })]}
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /thumbs down/i }));
+    await user.click(await screen.findByRole("button", { name: /remove/i }));
+    fireEvent.click(screen.getByRole("button", { name: /thumbs down/i }));
+
+    expect(onRate.mock.calls.map(([call]) => call.verdict)).toEqual(["down", "down"]);
+  });
+
   it("names the action and marks the person's own thumb as pressed", () => {
     renderThumbs([entry({ verdict: "up" })]);
 

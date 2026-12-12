@@ -45,6 +45,7 @@ export function FeedbackThumbs({
   const chosenVerdict = () => requested.current ?? own?.verdict ?? pressed.current;
   const {
     draftRef,
+    takeDraft,
     dismiss: saveDraft,
     discard,
   } = useFeedbackDraft({
@@ -66,13 +67,16 @@ export function FeedbackThumbs({
   };
   const press = (verdict: Verdict) => {
     pressed.current = verdict;
-    draftRef.current = null;
-    // Only the verdict changes here; the saved comment stays as the server has it.
-    if ((requested.current ?? own?.verdict) !== verdict) {
+    // A very short click lands before the popover is dismissed, so a typed comment goes along.
+    // Without one the comment is left out, and stays as the server has it.
+    const comment = takeDraft();
+    // With no verdict on screen (removed, or another run's output) an open write is not this one.
+    const current = own && (requested.current ?? own.verdict);
+    if (current !== verdict || comment !== undefined) {
       requested.current = verdict;
       writes.current += 1;
       const write = writes.current;
-      void Promise.resolve(onRate({ verdict, comment: undefined })).finally(() => {
+      void Promise.resolve(onRate({ verdict, comment })).finally(() => {
         if (writes.current === write) requested.current = null;
       });
     }
@@ -132,6 +136,7 @@ export function FeedbackThumbs({
             if (isKept !== false) close();
           }}
           onRemove={() => {
+            requested.current = null;
             if (own) onRemove(own);
             close();
           }}

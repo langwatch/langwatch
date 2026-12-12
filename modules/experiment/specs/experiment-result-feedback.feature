@@ -403,3 +403,15 @@ Feature: People rate a stored output with a thumb and a comment
     Given a thumb whose save has not finished
     When the person presses the other thumb, types a comment and saves or dismisses it
     Then the comment is sent with the thumb pressed last
+
+  @integration
+  Scenario: A thumb pressed over a typed comment saves both
+    Given the comment box holds a comment that is not saved
+    When the person clicks a thumb of the same cell
+    Then the comment is sent with that thumb
+
+  @integration
+  Scenario: The same thumb is sent again once its verdict is gone
+    Given a thumb whose save has not finished
+    When the verdict is removed, or the cell shows another run's output
+    Then pressing the same thumb sends it again

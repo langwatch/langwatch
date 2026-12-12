@@ -17,17 +17,27 @@ export function useFeedbackDraft({
   verdictOf: () => FeedbackEntry["verdict"] | undefined;
   canSave: boolean;
   onRate: FeedbackActions["onRate"];
-}): { draftRef: RefObject<string | null>; dismiss: () => void; discard: () => void } {
+}): {
+  draftRef: RefObject<string | null>;
+  /** Hands over the typed comment once, or undefined when nothing changed. */
+  takeDraft: () => string | undefined;
+  dismiss: () => void;
+  discard: () => void;
+} {
   const draftRef = useRef<string | null>(null);
   const latest = useRef({ own, verdictOf, canSave, onRate });
   latest.current = { own, verdictOf, canSave, onRate };
-  const saveDraft = () => {
+  const takeDraft = () => {
     const draft = draftRef.current;
     draftRef.current = null;
+    if (draft === null || draft.trim() === (latest.current.own?.comment ?? "").trim()) return;
+    return draft;
+  };
+  const saveDraft = () => {
+    const draft = takeDraft();
     const current = latest.current;
     const verdict = current.verdictOf();
-    if (draft === null || !current.canSave || !verdict) return;
-    if (draft.trim() === (current.own?.comment ?? "").trim()) return;
+    if (draft === undefined || !current.canSave || !verdict) return;
     void current.onRate({ verdict, comment: draft });
   };
   const saveOnUnmount = useRef(saveDraft);
@@ -35,6 +45,7 @@ export function useFeedbackDraft({
   useEffect(() => () => saveOnUnmount.current(), []);
   return {
     draftRef,
+    takeDraft,
     dismiss: saveDraft,
     discard: () => {
       draftRef.current = null;
