@@ -34,7 +34,7 @@ sendMyTests(input: Operated): Promise<DigestMyTests>;
 
 #### `sendTestFor`
 
-Mails the operator, or with `deliverTo: "person"` the person at their own address, as tests, the person's week in each organization they are an active member of: what they would get, or every row with data ("every-row"), skipped where it has none. An address no account has is refused with `digest_person_not_found`.
+Mails the operator, or with `deliverTo: "person"` the person at their own address, as tests, the person's week in each organization they are an active member of: what they would get, every row with data ("every-row") or the simple stats email ("stats"), skipped where it has none. An address no account has is refused with `digest_person_not_found`.
 
 ```typescript
 sendTestFor(input: DigestSendTestForInput & Operated): Promise<DigestTestsFor>;
@@ -116,9 +116,9 @@ Authenticated: the caller is the deployment's operator, not a tenant: the ops op
 Answers at `/api/digest/owner-tests`.
 
 ```typescript
-// Body: digestNoInputSchema, ../contract/src/digest.ts:24
+// Body: digestNoInputSchema, ../contract/src/digest.ts:25
 type Body = Record<string, unknown>;
-type Response = z.infer<typeof digestMyTestsSchema>; // ../contract/src/digest.ts:87
+type Response = z.infer<typeof digestMyTestsSchema>; // ../contract/src/digest.ts:88
 ```
 
 ### `digestUnsubscribeRest`
@@ -139,7 +139,7 @@ Public: RFC 8058 one-click unsubscribe from the weekly digest: the email arrives
 Answers at `/api/digest/unsubscribe`.
 
 ```typescript
-// Query: digestTokenQuerySchema, ../contract/src/digest.ts:129
+// Query: digestTokenQuerySchema, ../contract/src/digest.ts:130
 interface Query {
   token: string;
 }
@@ -156,7 +156,7 @@ Public: RFC 8058 one-click unsubscribe from the weekly digest: the email arrives
 Answers at `/api/digest/unsubscribe`.
 
 ```typescript
-type Query = z.infer<typeof digestTokenQuerySchema>; // ../contract/src/digest.ts:129
+type Query = z.infer<typeof digestTokenQuerySchema>; // ../contract/src/digest.ts:130
 // Response: inline, src/transport/digest-unsubscribe.rest.ts:76
 type Response = unknown;
 ```
@@ -170,7 +170,7 @@ Public: RFC 8058 one-click unsubscribe from the weekly digest: the email arrives
 Answers at `/api/digest/resubscribe`.
 
 ```typescript
-type Query = z.infer<typeof digestTokenQuerySchema>; // ../contract/src/digest.ts:129
+type Query = z.infer<typeof digestTokenQuerySchema>; // ../contract/src/digest.ts:130
 // Response: inline, src/transport/digest-unsubscribe.rest.ts:94
 type Response = unknown;
 ```
@@ -191,39 +191,39 @@ Contract `../contract/src/digest.trpc.ts:18`, router `src/transport/digest.trpc.
 
 ```typescript
 // digest.sendTest
-// Input: digestSendTestInputSchema, ../contract/src/digest.ts:41
+// Input: digestSendTestInputSchema, ../contract/src/digest.ts:42
 interface Input {
   organizationId: string;
   userId: string;
 }
-// Output: digestAcknowledgedSchema, ../contract/src/digest.ts:124
+// Output: digestAcknowledgedSchema, ../contract/src/digest.ts:125
 interface Output {
   ok: true;
 }
 
 // digest.sendMyTests
-type Input = z.infer<typeof digestNoInputSchema>; // ../contract/src/digest.ts:24
-type Output = z.infer<typeof digestMyTestsSchema>; // ../contract/src/digest.ts:87
+type Input = z.infer<typeof digestNoInputSchema>; // ../contract/src/digest.ts:25
+type Output = z.infer<typeof digestMyTestsSchema>; // ../contract/src/digest.ts:88
 
 // digest.sendTestFor
-// Input: digestSendTestForInputSchema, ../contract/src/digest.ts:107
+// Input: digestSendTestForInputSchema, ../contract/src/digest.ts:108
 interface Input {
   email: string;
-  template: "auto" | "every-row";
+  template: "auto" | "every-row" | "stats";
   deliverTo?: "me" | "person";
 }
-type Output = z.infer<typeof digestTestsForSchema>; // ../contract/src/digest.ts:116
+type Output = z.infer<typeof digestTestsForSchema>; // ../contract/src/digest.ts:117
 
 // digest.getMyPreference
-type Input = z.infer<typeof digestNoInputSchema>; // ../contract/src/digest.ts:24
-// Output: digestPreferenceSchema, ../contract/src/digest.ts:29
+type Input = z.infer<typeof digestNoInputSchema>; // ../contract/src/digest.ts:25
+// Output: digestPreferenceSchema, ../contract/src/digest.ts:30
 interface Output {
   subscribed: boolean;
 }
 
 // digest.setMyPreference
-type Input = z.infer<typeof digestPreferenceSchema>; // ../contract/src/digest.ts:29
-type Output = z.infer<typeof digestPreferenceSchema>; // ../contract/src/digest.ts:29
+type Input = z.infer<typeof digestPreferenceSchema>; // ../contract/src/digest.ts:30
+type Output = z.infer<typeof digestPreferenceSchema>; // ../contract/src/digest.ts:30
 ```
 
 ## Sockets
