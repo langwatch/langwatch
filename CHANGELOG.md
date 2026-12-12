@@ -1,5 +1,93 @@
 # Changelog
 
+## [4.0.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.35.0...langwatch@v4.0.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **scenario:** drop fixtures — parameters take plain or JSON values ([#10483](https://github.com/langwatch/langwatch/issues/10483))
+
+### Features
+
+* **agent:** declare setup inputs once in SDK code (ADR-226 slice 1) ([#10421](https://github.com/langwatch/langwatch/issues/10421)) ([15440fb](https://github.com/langwatch/langwatch/commit/15440fb1e458ac523f59480319e8462bf5226379))
+* **auth:** password sign-in passes the human check sign-up already asks ([#10448](https://github.com/langwatch/langwatch/issues/10448)) ([23dd979](https://github.com/langwatch/langwatch/commit/23dd97965f7eed665a5e38fb0797916c4a48aa2f))
+* **dashboards:** stack widgets into one column on narrow screens ([#10441](https://github.com/langwatch/langwatch/issues/10441)) ([339ab3d](https://github.com/langwatch/langwatch/commit/339ab3d1db6ca78f39aa30f899a2229aaed1bfe4))
+* **dashboards:** v4: stars, per-member areas, Data from, new Langy chat per board ([#10453](https://github.com/langwatch/langwatch/issues/10453)) ([13c934b](https://github.com/langwatch/langwatch/commit/13c934b50c3ff62b75af443a98eb05410c37f8be))
+* **data-privacy:** faster PII guardrail checks, with 15 s on the gateway ([#10431](https://github.com/langwatch/langwatch/issues/10431)) ([0a49072](https://github.com/langwatch/langwatch/commit/0a4907256296efb950299872ba8e21dc51156c27))
+* **data-privacy:** record how long PII model calls wait for a slot ([#10454](https://github.com/langwatch/langwatch/issues/10454)) ([7902720](https://github.com/langwatch/langwatch/commit/79027204477a77048998308e9990fa43bdeb8300))
+* **data-privacy:** reuse PII model answers per line for a day ([#10536](https://github.com/langwatch/langwatch/issues/10536)) ([8cfaef4](https://github.com/langwatch/langwatch/commit/8cfaef44a260679edffa9bb70de4e003eaab950a))
+* **data-privacy:** reuse the PII model's answer for a piece it already checked ([#10437](https://github.com/langwatch/langwatch/issues/10437)) ([8b11bcf](https://github.com/langwatch/langwatch/commit/8b11bcf6335ead92713e3fc3aebbe4d58602be02))
+* **data-privacy:** send only listed JSON fields to the PII redaction model ([#10537](https://github.com/langwatch/langwatch/issues/10537)) ([3614cd9](https://github.com/langwatch/langwatch/commit/3614cd93b5e764e6945f1a1dc6ba2c13ef05ca14))
+* **digest:** turn the weekly digest on per organization with a release flag ([#10452](https://github.com/langwatch/langwatch/issues/10452)) ([8121dfa](https://github.com/langwatch/langwatch/commit/8121dfafe931a007a3fdf511bef2d67e4460ddca))
+* **evaluation:** make gen_ai.evaluation.result the one evaluation shape ([#10496](https://github.com/langwatch/langwatch/issues/10496)) ([00c765a](https://github.com/langwatch/langwatch/commit/00c765ac30aba08643573d596578538855c6967c))
+* **evaluation:** record result columns on every online evaluation run ([#10491](https://github.com/langwatch/langwatch/issues/10491)) ([c245b18](https://github.com/langwatch/langwatch/commit/c245b18eec330109adafd9e61b437107f7a8d575))
+* **evaluator:** engine union on evaluator versions, evaluatorType derived (ADR-234) ([#10538](https://github.com/langwatch/langwatch/issues/10538)) ([481dc57](https://github.com/langwatch/langwatch/commit/481dc57e50d6e1833332453669471d01eb36bdb8))
+* **langy:** team Langy scope, membership, team key and read paths (phase 2) ([#10515](https://github.com/langwatch/langwatch/issues/10515)) ([4921c12](https://github.com/langwatch/langwatch/commit/4921c120ea55dce5ed42641e797db2c5f92416e8))
+* **model-provider:** judgeStructured answers a verdict with its usage and cost ([#10540](https://github.com/langwatch/langwatch/issues/10540)) ([020f319](https://github.com/langwatch/langwatch/commit/020f319699c708a94aa39ed438f4a12fae1131eb))
+* **notification:** show the LangWatch icon on push notifications and record the push service answer ([#10520](https://github.com/langwatch/langwatch/issues/10520)) ([b90879a](https://github.com/langwatch/langwatch/commit/b90879a58b6328e99c30173d2e4eedb9c6ad84ef))
+* **organization:** one sign-up card per person in #new-signups, edited in place ([#10450](https://github.com/langwatch/langwatch/issues/10450)) ([cf669cf](https://github.com/langwatch/langwatch/commit/cf669cff48974045e4972340f2e1da6113dc9b3d))
+* **scenario:** drop fixtures — parameters take plain or JSON values ([#10483](https://github.com/langwatch/langwatch/issues/10483)) ([d27ae3f](https://github.com/langwatch/langwatch/commit/d27ae3fb9e2de97c36fba56c131a47e480c9ee24))
+* **scenario:** run drawer revamp: foldable hook JSON, parameters first, resizable drawers, dark log ([#10412](https://github.com/langwatch/langwatch/issues/10412)) ([9450c3e](https://github.com/langwatch/langwatch/commit/9450c3ed5a47f86755daa5a657d7395a65cd2264))
+* **scenario:** the judge reads its own run's trace through the worker ([#10482](https://github.com/langwatch/langwatch/issues/10482)) ([44344e8](https://github.com/langwatch/langwatch/commit/44344e8f3defa24d0064d46813775041b9c93498))
+* **security:** private model endpoints over PrivateLink, staff own the addresses, customers own the names ([#9740](https://github.com/langwatch/langwatch/issues/9740)) ([f82a785](https://github.com/langwatch/langwatch/commit/f82a785345228c8e27196e8f8f666fd50f5c4ab9))
+* **staff-access:** ops functions to prove online evaluation fixes in prod ([#10494](https://github.com/langwatch/langwatch/issues/10494)) ([66eea0d](https://github.com/langwatch/langwatch/commit/66eea0d766a909c14be024ec27621295b7ddcff6))
+* **staff-access:** pii.usage_by_org ops function with per-org PII model usage tally ([#10473](https://github.com/langwatch/langwatch/issues/10473)) ([eb3c2d3](https://github.com/langwatch/langwatch/commit/eb3c2d36f660c65c3ef48e791ea3adf92e2132b8))
+* **staff-access:** read allowlisted histograms in platform.metric_rate ([#10456](https://github.com/langwatch/langwatch/issues/10456)) ([80dfdcd](https://github.com/langwatch/langwatch/commit/80dfdcd243c941c022937062160874a961e4332d))
+* **stored-object:** bound per-user use of the image proxy ([#10393](https://github.com/langwatch/langwatch/issues/10393)) ([0741dd0](https://github.com/langwatch/langwatch/commit/0741dd05d7fb979dc4c84cbfe319a9e563530c93))
+* **suite:** run a suite's scenarios one at a time ([#10469](https://github.com/langwatch/langwatch/issues/10469)) ([d8b9ded](https://github.com/langwatch/langwatch/commit/d8b9dedfea7bb27054f900676452e2c36acfe86f))
+* **trace:** reserve langwatch.conversation.ended for online evaluation matching ([#10502](https://github.com/langwatch/langwatch/issues/10502)) ([aae9700](https://github.com/langwatch/langwatch/commit/aae970060e4e8ef1b295f4c666ae5afbcdc358d6))
+* **ui:** add dark-mode-safe email logo ([#10203](https://github.com/langwatch/langwatch/issues/10203)) ([cdfe1fd](https://github.com/langwatch/langwatch/commit/cdfe1fd7175eca35418e2687580ce815286b5ea9))
+
+
+### Bug Fixes
+
+* **analytics:** name topics in charts grouped by topic ([#10415](https://github.com/langwatch/langwatch/issues/10415)) ([947d616](https://github.com/langwatch/langwatch/commit/947d616dae09e32657ffa9b5f2c7f0f73c09b9ab))
+* **api:** the connect host serves only the connect routes ([#10347](https://github.com/langwatch/langwatch/issues/10347)) ([9f65483](https://github.com/langwatch/langwatch/commit/9f6548346ae77778262c45ed03c6f333043c4d85))
+* **auth:** refuse costly and outbound features until the email is confirmed ([#10242](https://github.com/langwatch/langwatch/issues/10242)) ([d3e9645](https://github.com/langwatch/langwatch/commit/d3e96450fadc95ddd82df089147da14262611709))
+* **clickhouse-migrations:** renumber the duplicate migration 141 to 142 ([#10498](https://github.com/langwatch/langwatch/issues/10498)) ([107fbb2](https://github.com/langwatch/langwatch/commit/107fbb20cfdc7cac25f4213f3451b2fa1a085bb1))
+* **clickhouse:** a private ClickHouse that hangs fails fast and never sheds the shared store ([#10493](https://github.com/langwatch/langwatch/issues/10493)) ([86a9ac4](https://github.com/langwatch/langwatch/commit/86a9ac4441d8ee0628bceda27051e118e56aecf2))
+* **data-privacy:** bring the PII service under its ceiling and page the usage list ([#10475](https://github.com/langwatch/langwatch/issues/10475)) ([6281990](https://github.com/langwatch/langwatch/commit/6281990288d0d116553593e8183608994ff0b7b1))
+* **data-privacy:** mask a name across every piece of a long Strict text ([#10416](https://github.com/langwatch/langwatch/issues/10416)) ([f5dd659](https://github.com/langwatch/langwatch/commit/f5dd6594b6491a8a179fd538a47a16ac2520462c))
+* **data-privacy:** send a text of up to 8,000 whole in a split span so a repeat is held ([#10438](https://github.com/langwatch/langwatch/issues/10438)) ([e761d70](https://github.com/langwatch/langwatch/commit/e761d70dcf67ed256bd86a4fb4a0a29162cc4abe))
+* **data-privacy:** wait for room when the PII model is full instead of falling back to Presidio ([#10426](https://github.com/langwatch/langwatch/issues/10426)) ([78b1e3e](https://github.com/langwatch/langwatch/commit/78b1e3ee409c4c3ae35f459b74826c7220b152c7))
+* **deps:** bump Go to 1.27.5 and golang.org/x/net to 0.64.0 for govulncheck ([#10510](https://github.com/langwatch/langwatch/issues/10510)) ([78f4991](https://github.com/langwatch/langwatch/commit/78f4991171d6ffb8343ce40c32b6bfb25f9e6957))
+* **evaluation:** score REST traces whose origin is resolved late, and accept an origin on the collector ([#10480](https://github.com/langwatch/langwatch/issues/10480)) ([dc9c07c](https://github.com/langwatch/langwatch/commit/dc9c07cf37659ad6e6e776f18f97ef8f8c16c9b8))
+* **evaluator:** keep a fixed model default instead of the project chat model ([#10323](https://github.com/langwatch/langwatch/issues/10323)) ([d5c9be3](https://github.com/langwatch/langwatch/commit/d5c9be3ea56b977d7e50659d2f6450d3ec5fe882))
+* **gateway:** read the PII redaction ledger without FINAL and bound each server's read ([#10479](https://github.com/langwatch/langwatch/issues/10479)) ([9cc35c9](https://github.com/langwatch/langwatch/commit/9cc35c972948fcc6398ec12e22aec4c7af5e8f8b))
+* **instant-eval:** redeliver the finish when recording it fails ([#10445](https://github.com/langwatch/langwatch/issues/10445)) ([802974f](https://github.com/langwatch/langwatch/commit/802974f24495edb2872497d4946defdef9806868))
+* keep the daily TriggerSent prune wake and record evaluator versions on workbench verdicts ([#10535](https://github.com/langwatch/langwatch/issues/10535)) ([1085cad](https://github.com/langwatch/langwatch/commit/1085cad3cd6b663980e864eda379e21501ec69c7))
+* **langy:** a companion dialog clears the widened dock, not the default width ([#10425](https://github.com/langwatch/langwatch/issues/10425)) ([2005f76](https://github.com/langwatch/langwatch/commit/2005f76cd18c81f8be0a22361451b1376956e84e))
+* **lwql:** stop query_memory_exceeded at the source: floor the reads, say why, require a window ([#10525](https://github.com/langwatch/langwatch/issues/10525)) ([2c82d6d](https://github.com/langwatch/langwatch/commit/2c82d6d2764391e2a60bf0e01501ea7fa5351431))
+* **model-provider:** price long prompts at long-context tiers ([#10300](https://github.com/langwatch/langwatch/issues/10300)) ([88a3c99](https://github.com/langwatch/langwatch/commit/88a3c995651ab3a399446fa2481c3799464ced12))
+* **nlpgo:** close studio evaluation runs that were refused or stopped ([#10472](https://github.com/langwatch/langwatch/issues/10472)) ([81f6605](https://github.com/langwatch/langwatch/commit/81f6605dc3d6c04099e9693b68cb1c00a0a3d3ce))
+* **nurturing:** store a trace day whose trace id holds a NUL byte, and dead-letter a spent trace-day job ([#10507](https://github.com/langwatch/langwatch/issues/10507)) ([9af9f98](https://github.com/langwatch/langwatch/commit/9af9f9824a9f60765330fff2cbd31ba71714d4d4))
+* **redaction:** redact a typed password that starts with $ or holds a lone &lt; or &gt; ([#10478](https://github.com/langwatch/langwatch/issues/10478)) ([5bddef5](https://github.com/langwatch/langwatch/commit/5bddef5521cc8518df0d7158d05fb3ecc9a441ef))
+* **saas:** refuse usage reports carrying malformed text ([#10330](https://github.com/langwatch/langwatch/issues/10330)) ([0c165a0](https://github.com/langwatch/langwatch/commit/0c165a0f792fb8293b7d8d858f008a227e7fcee7))
+* **scenario:** grading reads a run's traces as its reporter sees them ([#10481](https://github.com/langwatch/langwatch/issues/10481)) ([d021dc1](https://github.com/langwatch/langwatch/commit/d021dc1c898d57c1c1a7723247a26bf627efd2c2))
+* **security:** fix CVE-2026-135499 (jsonpath-plus) ([#10484](https://github.com/langwatch/langwatch/issues/10484)) ([4d7b93c](https://github.com/langwatch/langwatch/commit/4d7b93cf38e7fb5676b416addf216b26461e620f))
+* **staff-access:** org.evaluator_errors answers only the product's own evaluator words and ids ([#10247](https://github.com/langwatch/langwatch/issues/10247)) ([32e4e20](https://github.com/langwatch/langwatch/commit/32e4e2056d1713eeff8adc8089b4b91d970f99d2))
+* **tests:** move test models from retired gpt-5-mini/nano to gpt-6-luna ([#10527](https://github.com/langwatch/langwatch/issues/10527)) ([de81fdd](https://github.com/langwatch/langwatch/commit/de81fddc8bebc59af87e156036bad2924ecc9af9))
+* **workflow:** cancel a Studio evaluation's rows wherever its Stop lands ([#10477](https://github.com/langwatch/langwatch/issues/10477)) ([fbca406](https://github.com/langwatch/langwatch/commit/fbca40633b91a3e570c77850800a61d53a00d4dd))
+
+
+### Miscellaneous
+
+* **langevals:** read the engine proxy from the service's own settings ([#10489](https://github.com/langwatch/langwatch/issues/10489)) ([9a5f150](https://github.com/langwatch/langwatch/commit/9a5f150144dc0474bd1fbf188509c6dd8de79542))
+* **main:** release ksuid-python 1.1.1 ([#10470](https://github.com/langwatch/langwatch/issues/10470)) ([a6c3f86](https://github.com/langwatch/langwatch/commit/a6c3f8688c1884ef6fb927548502b92680310d53))
+* **main:** release python-sdk 2.2.0 ([#10366](https://github.com/langwatch/langwatch/issues/10366)) ([ec3498c](https://github.com/langwatch/langwatch/commit/ec3498c3ab26342385e72ccc1f0dfdf5ab3d2357))
+
+
+### Documentation
+
+* **adr:** operators allow a domain the throwaway list wrongly refuses ([#10444](https://github.com/langwatch/langwatch/issues/10444)) ([46301a2](https://github.com/langwatch/langwatch/commit/46301a22932eb722f29847922eb6041817e15d75))
+* **adr:** propose the Scenario Agent Connector (ADR-194) ([#9236](https://github.com/langwatch/langwatch/issues/9236)) ([dc593a7](https://github.com/langwatch/langwatch/commit/dc593a7dcb21d0446aacd452e12c58d3ed01d97c))
+* **langy:** team Langy decision records and feature files (phase 1) ([#10511](https://github.com/langwatch/langwatch/issues/10511)) ([a4fe217](https://github.com/langwatch/langwatch/commit/a4fe217b848c185df3792507b509ed2ce007b3a9))
+
+
+### Code Refactoring
+
+* **langy:** one shared hook for drawers that wait for a floating Langy ([#10458](https://github.com/langwatch/langwatch/issues/10458)) ([f1b2a2d](https://github.com/langwatch/langwatch/commit/f1b2a2d90e02086789277f9592d789d58ad937a0))
+
 ## [3.35.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.34.0...langwatch@v3.35.0) (2026-12-07)
 
 
