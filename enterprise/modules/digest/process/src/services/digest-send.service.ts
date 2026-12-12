@@ -69,6 +69,19 @@ const logger = createLogger("langwatch:digest");
 
 const MEMBER_PAGE = 500;
 
+/**
+ * What each staff test version composes, whatever the member's arm, and the template it must
+ * send: a test never falls back to another version (ADR-004, amendment 2026-12-12).
+ */
+const TEST_VERSIONS: Record<
+  DigestTestTemplate,
+  Readonly<{ mode: DigestRowsMode; arm: DigestArm; templateId: DigestTemplateId }>
+> = {
+  auto: { mode: "auto", arm: "feed", templateId: "digest-week" },
+  "every-row": { mode: "every-row", arm: "feed", templateId: "digest-week" },
+  stats: { mode: "auto", arm: "simple-stats", templateId: "digest-traces-week" },
+};
+
 /** The release flag that turns the weekly send on, one organization at a time (ADR-006). */
 export const WEEKLY_DIGEST_FLAG = "release_weekly_digest_enabled";
 
@@ -304,19 +317,20 @@ export class DigestSendService {
     const isoWeek = sendableWeek(this.deps.now());
     // The member's own view: the operator sees what the member would be sent.
     const memberWeek = await this.#weekOf({ organizationId, isoWeek, ...member });
+    const version = TEST_VERSIONS[template];
     const composed = await this.#compose({
       memberWeek,
       member,
       recipient: { userId: recipientId, sendId: `test:${isoWeek}` },
-      mode: template === "every-row" ? "every-row" : "auto",
-      // The version staff chose, whatever the member's arm. Its own campaign keeps staff clicks
-      // out of both versions' counts (ADR-004).
-      arm: template === "stats" ? "simple-stats" : "feed",
+      mode: version.mode,
+      arm: version.arm,
+      // Its own campaign keeps staff clicks out of both versions' counts (ADR-004).
       campaign: "weekly-digest-test",
     });
-    // The weekly send falls back to the feed when no project had traces; a stats test does not.
-    const fellBack = template === "stats" && composed?.template.templateId !== "digest-traces-week";
-    if (!composed || fellBack) throw new DigestNothingToSendError(userId);
+    // The weekly send falls back to the feed when no project had traces; a test does not.
+    if (!composed || composed.template.templateId !== version.templateId) {
+      throw new DigestNothingToSendError(userId);
+    }
     await this.deps.mail.send(
       await renderDigestMail({
         mail: {

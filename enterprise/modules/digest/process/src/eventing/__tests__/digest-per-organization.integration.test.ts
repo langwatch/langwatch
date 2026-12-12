@@ -695,6 +695,28 @@ describe("an operator sending themself another person's digests", () => {
     });
   });
 
+  describe("when they deliver a person's every-row tests to the person", () => {
+    /** @scenario "Staff send a person their every-row digests" */
+    it("mails the person their feed tests at their own address and the operator nothing", async () => {
+      await memberInBothOrganizationsThisMonday();
+
+      const answer = await testsFor({
+        email: emailOf(MEMBER),
+        template: "every-row",
+        deliverTo: "person",
+      });
+
+      expect(answer.organizations.map((each) => each.outcome)).toEqual(["sent", "sent"]);
+      expect(digest.mail.map((mail) => [mail.to, mail.templateId])).toEqual([
+        [emailOf(MEMBER), "digest-week"],
+        [emailOf(MEMBER), "digest-week"],
+      ]);
+      expect(
+        digest.mail.every((mail) => mail.test && mail.email.subject.startsWith("[Test] ")),
+      ).toBe(true);
+    });
+  });
+
   describe("when they ask for the simple stats email where the person has no traces", () => {
     /** @scenario "A stats test where no visible project had traces is skipped, not sent" */
     it("sends the stats email where there are traces and skips the organization with none", async () => {

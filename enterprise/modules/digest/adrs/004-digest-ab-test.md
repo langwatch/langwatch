@@ -57,4 +57,6 @@ feed the person would get), `every-row` (the feed, every row with data) or `stat
 as the weekly send does, but never falls back to the feed: without one it is refused as nothing to
 send, reported as skipped. Delivery to the operator or the person, the [Test] subject, the test
 campaign and the unwritten `DigestSend` row are unchanged. The owner's agent endpoint (ADR-005)
-still sends only what the owner would get.
+still sends only what the owner would get. A staff-access `digest.send_test` call may now ask
+up to three tests, one per version, so at five calls an hour an organization's ceiling goes from
+10 to 15 test emails an hour, each only to the member's own address.

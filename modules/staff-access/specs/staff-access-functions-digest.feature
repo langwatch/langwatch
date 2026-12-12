@@ -13,7 +13,7 @@ Feature: The digest test send ops function
   @integration
   Scenario: digest.send_test mails test digests to a member of the approved organization
     Given a redeemed "org:support" session on ACME naming "digest.send_test", approved with the name typed
-    When the agent calls "digest.send_test" for an ACME member with the "auto" and "every-row" templates
+    When the agent calls "digest.send_test" for an ACME member with the "auto", "every-row" and "stats" templates
     Then the digest module is asked for that member's tests in ACME, with Olivia as the approver
     And a "staffAccess.write" row naming the function is in ACME's audit log before the digest is asked
     And it answers the member's user id and each template's outcome, never an address

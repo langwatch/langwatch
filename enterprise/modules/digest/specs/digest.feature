@@ -880,6 +880,13 @@ Feature: Weekly digest emails
     And the operator is sent nothing
 
   @integration
+  Scenario: Staff send a person their every-row digests
+    Given a member in two organizations, each with a traced project, and an operator
+    When the operator sends the member's digests with every row to the person
+    Then the member receives one feed test per organization at their own address, marked [Test]
+    And the operator is sent nothing
+
+  @integration
   Scenario: A stats test where no visible project had traces is skipped, not sent
     Given a member of two organizations, one of which had no traces on any project they may view
     When the operator sends themself the member's digests as the simple stats email

@@ -1133,7 +1133,8 @@ function digestStandIn({
         tests: input.templates.map((template) => ({
           template,
           outcome: "sent" as const,
-          templateId: "digest-week" as const,
+          templateId:
+            template === "stats" ? ("digest-traces-week" as const) : ("digest-week" as const),
         })),
       };
     },
