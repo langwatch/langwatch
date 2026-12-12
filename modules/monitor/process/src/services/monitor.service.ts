@@ -10,6 +10,7 @@ import {
   MonitorEvaluatorRequiredError,
   MonitorNotFoundError,
   MonitorParametersUnusedError,
+  MonitorQueryInvalidError,
   monitorCreateInputSchema,
   monitorEnabledGuardrailInputSchema,
   monitorExecutionModeSchema,
@@ -22,23 +23,27 @@ import {
   monitorToggleInputSchema,
   monitorUpdateInputSchema,
   enabledGuardrailMonitorSchema,
+  storedMonitorLevel,
   type EnabledGuardrailMonitor,
   type Monitor,
   type MonitorCreateInput,
   type MonitorEnabledGuardrailInput,
   type MonitorExperimentUpsertInput,
   type MonitorIdInput,
+  type MonitorMatchPlan,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
   type MonitorReplicationInput,
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
+import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -206,13 +211,24 @@ export class MonitorService {
     return this.options.repository.findAllByIds(input);
   }
 
+  findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]> {
+    return this.options.repository.findUnreadableQuerySettings(input);
+  }
+
   async toggle(input: MonitorToggleInput): Promise<{ success: true }> {
     await this.options.repository.setEnabled(monitorToggleInputSchema.parse(input));
 
     return { success: true };
   }
 
-  async create(input: MonitorCreateInput): Promise<Monitor> {
+  /** `matchPlan` is derived from the query by the caller, never taken from a writer. */
+  async create({
+    matchPlan,
+    ...input
+  }: MonitorCreateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
     const parsed = monitorCreateInputSchema.parse(input);
 
     if (!parsed.evaluatorId) throw new MonitorEvaluatorRequiredError();
@@ -228,6 +244,8 @@ export class MonitorService {
 
     return this.options.repository.create({
       ...parsed,
+      ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
+      ...(matchPlan === undefined ? {} : { matchPlan }),
       id,
       name,
       slug: `${slugify(name)}-${id.slice(-5)}`,
@@ -235,7 +253,10 @@ export class MonitorService {
     });
   }
 
-  async update(input: MonitorUpdateInput): Promise<Monitor> {
+  async update({
+    matchPlan,
+    ...input
+  }: MonitorUpdateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
 
     if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
@@ -249,6 +270,8 @@ export class MonitorService {
 
     return this.options.repository.update({
       ...parsed,
+      ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
+      ...(matchPlan === undefined ? {} : { matchPlan }),
       slug: slugify(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
@@ -368,6 +391,13 @@ export class MonitorService {
       id: parsed.sourceMonitorId,
       projectId: parsed.sourceProjectId,
     });
+    const unreadable = await this.options.repository.findUnreadableQuerySettings({
+      id: source.id,
+      projectId: parsed.sourceProjectId,
+    });
+    if (unreadable.length > 0) {
+      throw new MonitorQueryInvalidError(unreadable.map(unreadableQuerySettingIssue));
+    }
 
     if (parsed.evaluatorId) {
       await this.options.evaluators.getById({

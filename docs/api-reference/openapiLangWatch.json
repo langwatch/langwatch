@@ -110084,6 +110084,333 @@
                       "platformUrl": {
                         "type": "string",
                         "format": "uri"
+                      },
+                      "query": {
+                        "description": "The LangWatchQL statement, where the project has the query fields.",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "endRule": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "onEndedAttribute": {
+                                "type": "boolean"
+                              },
+                              "alsoEndsWhen": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "quietMinutes": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 10080
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "onEndedAttribute",
+                              "alsoEndsWhen",
+                              "quietMinutes"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "schedule": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "cron": {
+                                "type": "string"
+                              },
+                              "timezone": {
+                                "type": "string"
+                              },
+                              "windowDays": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 90
+                              }
+                            },
+                            "required": [
+                              "cron",
+                              "timezone",
+                              "windowDays"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "dailyCapUsd": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "matchPlan": {
+                        "description": "Which conditions run on the arriving trace and which need the conversation or the window.",
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "version": {
+                                "type": "number",
+                                "const": 1
+                              },
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "streaming",
+                                  "microbatch",
+                                  "conversation_end",
+                                  "scheduled"
+                                ]
+                              },
+                              "conditions": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "text": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "attribute",
+                                        "trace_field",
+                                        "model",
+                                        "text_contains",
+                                        "span",
+                                        "evaluation",
+                                        "period",
+                                        "custom"
+                                      ]
+                                    },
+                                    "reads": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "enum": [
+                                          "trace",
+                                          "trace_content",
+                                          "spans",
+                                          "span_content",
+                                          "evaluations"
+                                        ]
+                                      }
+                                    },
+                                    "runsOn": {
+                                      "type": "string",
+                                      "enum": [
+                                        "arriving_trace",
+                                        "trace_microbatch",
+                                        "conversation",
+                                        "window"
+                                      ]
+                                    },
+                                    "dependsOn": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "text",
+                                    "kind",
+                                    "reads",
+                                    "runsOn",
+                                    "dependsOn"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "end": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "onEndedAttribute": {
+                                        "type": "boolean"
+                                      },
+                                      "quietMinutes": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "conditions": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "text": {
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "type": "string",
+                                              "enum": [
+                                                "attribute",
+                                                "trace_field",
+                                                "model",
+                                                "text_contains",
+                                                "span",
+                                                "evaluation",
+                                                "period",
+                                                "custom"
+                                              ]
+                                            },
+                                            "reads": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "trace",
+                                                  "trace_content",
+                                                  "spans",
+                                                  "span_content",
+                                                  "evaluations"
+                                                ]
+                                              }
+                                            },
+                                            "runsOn": {
+                                              "type": "string",
+                                              "enum": [
+                                                "arriving_trace",
+                                                "trace_microbatch",
+                                                "conversation",
+                                                "window"
+                                              ]
+                                            },
+                                            "dependsOn": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "text",
+                                            "kind",
+                                            "reads",
+                                            "runsOn",
+                                            "dependsOn"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "onEndedAttribute",
+                                      "quietMinutes",
+                                      "conditions"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "reads": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "trace",
+                                    "trace_content",
+                                    "spans",
+                                    "span_content",
+                                    "evaluations"
+                                  ]
+                                }
+                              },
+                              "dependsOn": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "variables": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "appFunction": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "text": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "appFunction",
+                                    "text"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "version",
+                              "mode",
+                              "conditions",
+                              "end",
+                              "reads",
+                              "dependsOn",
+                              "variables"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -110240,6 +110567,333 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement, where the project has the query fields.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endRule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "onEndedAttribute": {
+                              "type": "boolean"
+                            },
+                            "alsoEndsWhen": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "quietMinutes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "onEndedAttribute",
+                            "alsoEndsWhen",
+                            "quietMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "schedule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cron": {
+                              "type": "string"
+                            },
+                            "timezone": {
+                              "type": "string"
+                            },
+                            "windowDays": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 90
+                            }
+                          },
+                          "required": [
+                            "cron",
+                            "timezone",
+                            "windowDays"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "dailyCapUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "matchPlan": {
+                      "description": "Which conditions run on the arriving trace and which need the conversation or the window.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "type": "number",
+                              "const": 1
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "streaming",
+                                "microbatch",
+                                "conversation_end",
+                                "scheduled"
+                              ]
+                            },
+                            "conditions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "attribute",
+                                      "trace_field",
+                                      "model",
+                                      "text_contains",
+                                      "span",
+                                      "evaluation",
+                                      "period",
+                                      "custom"
+                                    ]
+                                  },
+                                  "reads": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "trace",
+                                        "trace_content",
+                                        "spans",
+                                        "span_content",
+                                        "evaluations"
+                                      ]
+                                    }
+                                  },
+                                  "runsOn": {
+                                    "type": "string",
+                                    "enum": [
+                                      "arriving_trace",
+                                      "trace_microbatch",
+                                      "conversation",
+                                      "window"
+                                    ]
+                                  },
+                                  "dependsOn": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "text",
+                                  "kind",
+                                  "reads",
+                                  "runsOn",
+                                  "dependsOn"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "end": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "onEndedAttribute": {
+                                      "type": "boolean"
+                                    },
+                                    "quietMinutes": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "conditions": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "text": {
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "attribute",
+                                              "trace_field",
+                                              "model",
+                                              "text_contains",
+                                              "span",
+                                              "evaluation",
+                                              "period",
+                                              "custom"
+                                            ]
+                                          },
+                                          "reads": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "trace",
+                                                "trace_content",
+                                                "spans",
+                                                "span_content",
+                                                "evaluations"
+                                              ]
+                                            }
+                                          },
+                                          "runsOn": {
+                                            "type": "string",
+                                            "enum": [
+                                              "arriving_trace",
+                                              "trace_microbatch",
+                                              "conversation",
+                                              "window"
+                                            ]
+                                          },
+                                          "dependsOn": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "text",
+                                          "kind",
+                                          "reads",
+                                          "runsOn",
+                                          "dependsOn"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "onEndedAttribute",
+                                    "quietMinutes",
+                                    "conditions"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reads": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "trace",
+                                  "trace_content",
+                                  "spans",
+                                  "span_content",
+                                  "evaluations"
+                                ]
+                              }
+                            },
+                            "dependsOn": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "variables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "appFunction": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "appFunction",
+                                  "text"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "mode",
+                            "conditions",
+                            "end",
+                            "reads",
+                            "dependsOn",
+                            "variables"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -110369,10 +111023,13 @@
                   },
                   "level": {
                     "default": "trace",
+                    "description": "trace, conversation (sent as thread before), or batch.",
                     "type": "string",
                     "enum": [
                       "trace",
-                      "thread"
+                      "thread",
+                      "conversation",
+                      "batch"
                     ]
                   },
                   "threadIdleTimeout": {
@@ -110394,6 +111051,108 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "query": {
+                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endRule": {
+                    "description": "When a conversation ends, at level conversation.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "onEndedAttribute": {
+                            "type": "boolean"
+                          },
+                          "alsoEndsWhen": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "quietMinutes": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "onEndedAttribute",
+                          "alsoEndsWhen",
+                          "quietMinutes"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "schedule": {
+                    "description": "When a batch runs and over how many days, at level batch.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "cron": {
+                            "type": "string"
+                          },
+                          "timezone": {
+                            "type": "string"
+                          },
+                          "windowDays": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          }
+                        },
+                        "required": [
+                          "cron",
+                          "timezone",
+                          "windowDays"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "dailyCapUsd": {
+                    "description": "The most the online evaluation spends in a UTC day; null for no cap.",
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000
                       },
                       {
                         "type": "null"
@@ -110517,6 +111276,333 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement, where the project has the query fields.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endRule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "onEndedAttribute": {
+                              "type": "boolean"
+                            },
+                            "alsoEndsWhen": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "quietMinutes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "onEndedAttribute",
+                            "alsoEndsWhen",
+                            "quietMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "schedule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cron": {
+                              "type": "string"
+                            },
+                            "timezone": {
+                              "type": "string"
+                            },
+                            "windowDays": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 90
+                            }
+                          },
+                          "required": [
+                            "cron",
+                            "timezone",
+                            "windowDays"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "dailyCapUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "matchPlan": {
+                      "description": "Which conditions run on the arriving trace and which need the conversation or the window.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "type": "number",
+                              "const": 1
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "streaming",
+                                "microbatch",
+                                "conversation_end",
+                                "scheduled"
+                              ]
+                            },
+                            "conditions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "attribute",
+                                      "trace_field",
+                                      "model",
+                                      "text_contains",
+                                      "span",
+                                      "evaluation",
+                                      "period",
+                                      "custom"
+                                    ]
+                                  },
+                                  "reads": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "trace",
+                                        "trace_content",
+                                        "spans",
+                                        "span_content",
+                                        "evaluations"
+                                      ]
+                                    }
+                                  },
+                                  "runsOn": {
+                                    "type": "string",
+                                    "enum": [
+                                      "arriving_trace",
+                                      "trace_microbatch",
+                                      "conversation",
+                                      "window"
+                                    ]
+                                  },
+                                  "dependsOn": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "text",
+                                  "kind",
+                                  "reads",
+                                  "runsOn",
+                                  "dependsOn"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "end": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "onEndedAttribute": {
+                                      "type": "boolean"
+                                    },
+                                    "quietMinutes": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "conditions": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "text": {
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "attribute",
+                                              "trace_field",
+                                              "model",
+                                              "text_contains",
+                                              "span",
+                                              "evaluation",
+                                              "period",
+                                              "custom"
+                                            ]
+                                          },
+                                          "reads": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "trace",
+                                                "trace_content",
+                                                "spans",
+                                                "span_content",
+                                                "evaluations"
+                                              ]
+                                            }
+                                          },
+                                          "runsOn": {
+                                            "type": "string",
+                                            "enum": [
+                                              "arriving_trace",
+                                              "trace_microbatch",
+                                              "conversation",
+                                              "window"
+                                            ]
+                                          },
+                                          "dependsOn": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "text",
+                                          "kind",
+                                          "reads",
+                                          "runsOn",
+                                          "dependsOn"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "onEndedAttribute",
+                                    "quietMinutes",
+                                    "conditions"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reads": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "trace",
+                                  "trace_content",
+                                  "spans",
+                                  "span_content",
+                                  "evaluations"
+                                ]
+                              }
+                            },
+                            "dependsOn": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "variables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "appFunction": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "appFunction",
+                                  "text"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "mode",
+                            "conditions",
+                            "end",
+                            "reads",
+                            "dependsOn",
+                            "variables"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -110706,6 +111792,333 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement, where the project has the query fields.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endRule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "onEndedAttribute": {
+                              "type": "boolean"
+                            },
+                            "alsoEndsWhen": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "quietMinutes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "onEndedAttribute",
+                            "alsoEndsWhen",
+                            "quietMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "schedule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cron": {
+                              "type": "string"
+                            },
+                            "timezone": {
+                              "type": "string"
+                            },
+                            "windowDays": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 90
+                            }
+                          },
+                          "required": [
+                            "cron",
+                            "timezone",
+                            "windowDays"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "dailyCapUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "matchPlan": {
+                      "description": "Which conditions run on the arriving trace and which need the conversation or the window.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "type": "number",
+                              "const": 1
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "streaming",
+                                "microbatch",
+                                "conversation_end",
+                                "scheduled"
+                              ]
+                            },
+                            "conditions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "attribute",
+                                      "trace_field",
+                                      "model",
+                                      "text_contains",
+                                      "span",
+                                      "evaluation",
+                                      "period",
+                                      "custom"
+                                    ]
+                                  },
+                                  "reads": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "trace",
+                                        "trace_content",
+                                        "spans",
+                                        "span_content",
+                                        "evaluations"
+                                      ]
+                                    }
+                                  },
+                                  "runsOn": {
+                                    "type": "string",
+                                    "enum": [
+                                      "arriving_trace",
+                                      "trace_microbatch",
+                                      "conversation",
+                                      "window"
+                                    ]
+                                  },
+                                  "dependsOn": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "text",
+                                  "kind",
+                                  "reads",
+                                  "runsOn",
+                                  "dependsOn"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "end": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "onEndedAttribute": {
+                                      "type": "boolean"
+                                    },
+                                    "quietMinutes": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "conditions": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "text": {
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "attribute",
+                                              "trace_field",
+                                              "model",
+                                              "text_contains",
+                                              "span",
+                                              "evaluation",
+                                              "period",
+                                              "custom"
+                                            ]
+                                          },
+                                          "reads": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "trace",
+                                                "trace_content",
+                                                "spans",
+                                                "span_content",
+                                                "evaluations"
+                                              ]
+                                            }
+                                          },
+                                          "runsOn": {
+                                            "type": "string",
+                                            "enum": [
+                                              "arriving_trace",
+                                              "trace_microbatch",
+                                              "conversation",
+                                              "window"
+                                            ]
+                                          },
+                                          "dependsOn": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "text",
+                                          "kind",
+                                          "reads",
+                                          "runsOn",
+                                          "dependsOn"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "onEndedAttribute",
+                                    "quietMinutes",
+                                    "conditions"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reads": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "trace",
+                                  "trace_content",
+                                  "spans",
+                                  "span_content",
+                                  "evaluations"
+                                ]
+                              }
+                            },
+                            "dependsOn": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "variables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "appFunction": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "appFunction",
+                                  "text"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "mode",
+                            "conditions",
+                            "end",
+                            "reads",
+                            "dependsOn",
+                            "variables"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -110850,7 +112263,9 @@
                     "type": "string",
                     "enum": [
                       "trace",
-                      "thread"
+                      "thread",
+                      "conversation",
+                      "batch"
                     ]
                   },
                   "threadIdleTimeout": {
@@ -110872,6 +112287,108 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "query": {
+                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endRule": {
+                    "description": "When a conversation ends, at level conversation.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "onEndedAttribute": {
+                            "type": "boolean"
+                          },
+                          "alsoEndsWhen": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "quietMinutes": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "onEndedAttribute",
+                          "alsoEndsWhen",
+                          "quietMinutes"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "schedule": {
+                    "description": "When a batch runs and over how many days, at level batch.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "cron": {
+                            "type": "string"
+                          },
+                          "timezone": {
+                            "type": "string"
+                          },
+                          "windowDays": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          }
+                        },
+                        "required": [
+                          "cron",
+                          "timezone",
+                          "windowDays"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "dailyCapUsd": {
+                    "description": "The most the online evaluation spends in a UTC day; null for no cap.",
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000
                       },
                       {
                         "type": "null"

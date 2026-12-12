@@ -1146,6 +1146,12 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       EvaluatorLabel: { source: "evaluatorLabel" },
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },
+      // The online evaluation query fields (ADR-235) stay unpublished while behind their flag.
+      query: "omit",
+      endRule: "omit",
+      schedule: "omit",
+      dailyCapUsd: "omit",
+      matchPlan: "omit",
     },
   }),
   notifications: defineTableCatalogue({
