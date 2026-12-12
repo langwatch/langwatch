@@ -1,0 +1,321 @@
+/**
+ * The workbench's results view: which rows show and in what order once a run has results.
+ * Lives in the table's own state, so it is never saved, never undone, and resets on reload.
+ */
+import type { ExecutionScope } from "@langwatch/experiment-contract";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+import {
+  DEFAULT_RESULTS_VIEW,
+  failedRowIndices,
+  hasRunResults,
+  isResultsViewActive,
+  normaliseResultsView,
+  type ResultsView,
+  type ResultsSummary,
+  summariseResults,
+  visibleRowIndices,
+} from "../../model/experiments-v3/results-view.ts";
+import type {
+  EvaluationResults,
+  EvaluatorConfig,
+  TargetConfig,
+} from "../../model/experiments-v3/types.ts";
+import { keepOnlyShownRows, selectOnlyRows } from "./use-evaluations-v3-store.ts";
+
+type ExecuteFailedRows = (scope: ExecutionScope) => unknown;
+
+export type ResultsViewApi = {
+  view: ResultsView;
+  /** Replaces the view; callers pass the whole next view. */
+  setView: (view: ResultsView) => void;
+  clearView: () => void;
+  isActive: boolean;
+  /** The dataset's real rows, without the empty trailing one. */
+  rowCount: number;
+  hasResults: boolean;
+  isRunning: boolean;
+  targets: TargetConfig[];
+  evaluators: EvaluatorConfig[];
+  /** Dataset indices to render, in display order. */
+  visibleRows: number[];
+  /** How many shown rows are ticked, for the header checkboxes. */
+  selectionState: (args: { selectedRows: Set<number> }) => {
+    all: boolean;
+    some: boolean;
+  };
+  /** Rows by verdict within the view's target only, for the Show group. */
+  showCounts: { all: number; failed: number; passed: number };
+  /** Rows by verdict within the view's target and evaluator scope. */
+  counts: { all: number; failed: number; passed: number };
+  /** Failed rows per target, over the whole dataset. */
+  failedByTarget: Record<string, number>;
+  /** The shown rows for keyboard stepping, or nothing while every row shows. */
+  keyboardRowOrder: number[] | undefined;
+  /** Failed rows per evaluator, within the view's target. */
+  failedByEvaluator: Record<string, number>;
+  /** Evaluators that produced a numeric score, so a score sort is worth offering. */
+  scoredEvaluatorIds: Set<string>;
+  /** Menus report opening and closing; counts are only worked out while one is open. */
+  setMenuOpen: (open: boolean) => void;
+  /** Reruns the failed rows of a scope: every target, or one target's cells. */
+  rerunFailed: (scope: { targetId?: string; evaluatorId?: string }) => void;
+  /** Ticks exactly the rows now showing. */
+  selectVisibleRows: () => void;
+};
+
+const EMPTY_SUMMARY: ResultsSummary = {
+  counts: { all: 0, failed: 0, passed: 0 },
+  showCounts: { all: 0, failed: 0, passed: 0 },
+  failedByTarget: {},
+  failedByEvaluator: {},
+  scoredEvaluatorIds: new Set(),
+};
+
+export const ResultsViewContext = createContext<ResultsViewApi | null>(null);
+
+/** The results view, or nothing where no table provides one. */
+export const useResultsViewContext = (): ResultsViewApi | null => useContext(ResultsViewContext);
+
+/**
+ * The results the rows were last ordered from while a run goes with a view on, so shown rows
+ * hold still; live otherwise. A view turned on mid-run holds the results at that moment.
+ */
+const useRunStartResults = ({
+  results,
+  freezes,
+}: {
+  results: EvaluationResults;
+  freezes: boolean;
+}): EvaluationResults => {
+  // A run clears the cells it reruns in the same update that marks it running.
+  // The snapshot is taken after commit, so it is the last results shown before holding.
+  const lastLive = useRef(results);
+  useEffect(() => {
+    if (!freezes) lastLive.current = results;
+  }, [results, freezes]);
+  return freezes ? lastLive.current : results;
+};
+
+/** The menus' counts cost a full pass, so they are worked out only while a menu is open. */
+const useMenuSummary = ({
+  targets,
+  evaluators,
+  results,
+  rowCount,
+  targetId,
+  evaluatorId,
+}: {
+  targets: TargetConfig[];
+  evaluators: EvaluatorConfig[];
+  results: EvaluationResults;
+  rowCount: number;
+  targetId?: string;
+  evaluatorId?: string;
+}) => {
+  const [openMenus, setOpenMenus] = useState(0);
+  const setMenuOpen = useCallback(
+    (open: boolean) => setOpenMenus((count) => Math.max(0, count + (open ? 1 : -1))),
+    [],
+  );
+  const summary = useMemo(
+    () =>
+      openMenus > 0
+        ? summariseResults({ targets, evaluators, results, rowCount, targetId, evaluatorId })
+        : EMPTY_SUMMARY,
+    [openMenus, targets, evaluators, results, rowCount, targetId, evaluatorId],
+  );
+  return { summary, setMenuOpen };
+};
+
+const rerunScope = ({
+  targetId,
+  rowIndices,
+}: {
+  targetId?: string;
+  rowIndices: number[];
+}): ExecutionScope =>
+  targetId === undefined
+    ? { type: "rows", rowIndices }
+    : { type: "target-rows", targetIds: [targetId], rowIndices };
+
+/** Without a view every real row counts; with one, only the rows showing. */
+const selectionOf = ({
+  selectedRows,
+  shownRows,
+  rowCount,
+}: {
+  selectedRows: Set<number>;
+  shownRows: number[] | undefined;
+  rowCount: number;
+}): { all: boolean; some: boolean } => {
+  const total = shownRows ? shownRows.length : rowCount;
+  const selected = shownRows
+    ? shownRows.filter((row) => selectedRows.has(row)).length
+    : selectedRows.size;
+  return { all: total > 0 && selected === total, some: selected > 0 && selected < total };
+};
+
+export const useResultsView = ({
+  targets,
+  evaluators,
+  results,
+  rowCount,
+  displayRowCount,
+  activeDatasetId,
+  execute,
+  isExecutionRunning,
+}: {
+  targets: TargetConfig[];
+  evaluators: EvaluatorConfig[];
+  results: EvaluationResults;
+  rowCount: number;
+  displayRowCount: number;
+  activeDatasetId: string;
+  execute: ExecuteFailedRows;
+  isExecutionRunning: boolean;
+}): ResultsViewApi => {
+  const [stored, setStored] = useState({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
+  // A different dataset starts from a clean view, and coming back does not restore the old one.
+  if (stored.datasetId !== activeDatasetId) {
+    setStored({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
+  }
+  const view = useMemo(
+    () => normaliseResultsView({ view: stored.view, targets, evaluators }),
+    [stored, targets, evaluators],
+  );
+  const setView = useCallback(
+    (next: ResultsView) => setStored({ datasetId: activeDatasetId, view: next }),
+    [activeDatasetId],
+  );
+  const clearView = useCallback(() => setView(DEFAULT_RESULTS_VIEW), [setView]);
+
+  const isActive = isResultsViewActive(view);
+  const isRunning = (results.executingCells?.size ?? 0) > 0;
+  const holdsRows = isRunning && isActive;
+  const hasResults = useMemo(
+    () => hasRunResults({ results }) || isRunning || isExecutionRunning,
+    [results, isRunning, isExecutionRunning],
+  );
+
+  const orderResults = useRunStartResults({
+    results,
+    freezes: holdsRows,
+  });
+  const allRows = useMemo(
+    () => Array.from({ length: displayRowCount }, (_, i) => i),
+    [displayRowCount],
+  );
+  // An inactive view keeps the same array across streamed results, so consumers do not re-render.
+  const visibleRows = useMemo(
+    () =>
+      isActive
+        ? visibleRowIndices({
+            view,
+            rowCount,
+            displayRowCount,
+            targets,
+            evaluators,
+            results: orderResults,
+          })
+        : allRows,
+    [isActive, view, rowCount, displayRowCount, targets, evaluators, orderResults, allRows],
+  );
+
+  // Selection and the focused cell only point at shown rows: a new view or new rows prune them.
+  useEffect(() => {
+    if (isActive) keepOnlyShownRows({ shownRows: visibleRows });
+  }, [isActive, activeDatasetId, visibleRows]);
+
+  const settledResults = useDeferredValue(results);
+  const { summary, setMenuOpen } = useMenuSummary({
+    targets,
+    evaluators,
+    results: holdsRows ? orderResults : settledResults,
+    rowCount,
+    targetId: view.targetId,
+    evaluatorId: view.evaluatorId,
+  });
+  const { counts, showCounts, failedByTarget, failedByEvaluator, scoredEvaluatorIds } = summary;
+
+  const rerunFailed = useCallback(
+    ({ targetId, evaluatorId }: { targetId?: string; evaluatorId?: string }) => {
+      const rowIndices = failedRowIndices({
+        targets,
+        evaluators,
+        results,
+        rowCount,
+        targetId,
+        evaluatorId,
+      });
+      if (rowIndices.length === 0) return;
+      void execute(rerunScope({ targetId, rowIndices }));
+    },
+    [execute, targets, evaluators, results, rowCount],
+  );
+
+  const selectVisibleRows = useCallback(() => {
+    selectOnlyRows({ rowIndices: visibleRows });
+  }, [visibleRows]);
+  const selectionState = useCallback(
+    ({ selectedRows }: { selectedRows: Set<number> }) =>
+      selectionOf({ selectedRows, shownRows: isActive ? visibleRows : undefined, rowCount }),
+    [isActive, visibleRows, rowCount],
+  );
+
+  return useMemo(
+    () => ({
+      view,
+      setView,
+      clearView,
+      isActive,
+      rowCount,
+      hasResults,
+      isRunning: isRunning || isExecutionRunning,
+      targets,
+      evaluators,
+      visibleRows,
+      selectionState,
+      showCounts,
+      keyboardRowOrder: isActive ? visibleRows : undefined,
+      counts,
+      failedByTarget,
+      failedByEvaluator,
+      scoredEvaluatorIds,
+      setMenuOpen,
+      rerunFailed,
+      selectVisibleRows,
+    }),
+    [
+      view,
+      setView,
+      clearView,
+      isActive,
+      rowCount,
+      hasResults,
+      isRunning,
+      isExecutionRunning,
+      targets,
+      evaluators,
+      visibleRows,
+      selectionState,
+      showCounts,
+      counts,
+      failedByTarget,
+      failedByEvaluator,
+      scoredEvaluatorIds,
+      setMenuOpen,
+      rerunFailed,
+      selectVisibleRows,
+    ],
+  );
+};

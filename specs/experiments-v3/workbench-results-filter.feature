@@ -1,0 +1,320 @@
+Feature: Workbench results filter, sort and rerun failed
+  As a user reviewing a run in the evaluations workbench
+  I want to show only failed rows, sort the results and rerun the failures
+  So that I can find and fix what went wrong without scrolling through every row
+
+  # Known limit: if a held run ends while a cell is being edited and its row no longer
+  # matches the view, the row leaves the table and the inline editor closes with it.
+
+  Background:
+    Given a workbench with a dataset, targets and evaluators
+
+  # ============================================================================
+  # Row status
+  # ============================================================================
+
+  @unit
+  Scenario: A row with a failed evaluator counts as failed
+    Given an evaluator failed on a row
+    Then the row is failed
+
+  @unit
+  Scenario: A row whose evaluator errored counts as failed
+    Given an evaluator errored on a row
+    Then the row is failed
+
+  @unit
+  Scenario: A row whose target errored counts as failed
+    Given a target errored on a row
+    Then the row is failed
+
+  @unit
+  Scenario: A row counts as passed only when every evaluator that ran passed
+    Given one evaluator passed on a row and another is still pending
+    Then the row is not passed
+    And once every evaluator passed the row is passed
+
+  @unit
+  Scenario: Rows not run, still running or only skipped are neither passed nor failed
+    Given rows that were never run, are running, or only have skipped results
+    Then none of them is passed or failed
+
+  @unit
+  Scenario: The evaluator filter narrows failures to one evaluator
+    Given two evaluators failing on different rows
+    When I look at one evaluator
+    Then only the rows that evaluator failed are failed
+
+  @unit
+  Scenario: The target filter only looks at the chosen target
+    Given a row that fails on one target and passes on another
+    When I look at the passing target
+    Then the row is passed
+
+  @unit
+  Scenario: An evaluator-as-target result counts towards the row status
+    Given a target that is an evaluator and failed on a row
+    Then the row is failed
+
+  @unit
+  Scenario: The empty trailing row is never counted or shown when a filter is active
+    Given the workbench shows its empty trailing row
+    When a filter or sort is active
+    Then the empty trailing row is hidden and not counted
+
+  # ============================================================================
+  # Sort
+  # ============================================================================
+
+  @unit
+  Scenario: Sorting by evaluator score puts missing scores last and keeps dataset order for ties
+    Given rows with scores, ties and no score
+    When I sort by the evaluator score
+    Then rows without a score come last and ties stay in dataset order
+
+  @unit
+  Scenario: Failures-first sort orders failed, then unscored, then passed rows
+    Given failed, unscored and passed rows
+    When I sort failures first
+    Then failed rows come first and passed rows last
+
+  # ============================================================================
+  # Rerun failed and view state
+  # ============================================================================
+
+  @unit
+  Scenario: An evaluator target can be filtered on and sorted by its score
+    Given a target that is itself an evaluator, with its results in the target outputs
+    Then it is listed as an evaluator to filter on, offers a score sort and sorts rows by score
+
+  @unit
+  Scenario: Rerun failed collects failed rows across the whole dataset, not just visible rows
+    Given a filter that hides some failed rows
+    Then the failed rows to rerun include the hidden ones
+
+  @unit
+  Scenario: A filter on a removed target or evaluator falls back to all rows
+    Given a filter on a target that was removed
+    Then the view falls back to all rows with no sort
+
+  @integration
+  Scenario: Keyboard navigation moves between visible rows only
+    Given a filter that shows rows 3 and 7
+    When I press the down arrow on row 3
+    Then the selection moves to row 7
+
+  # ============================================================================
+  # Workbench behaviour
+  # ============================================================================
+
+  @integration
+  Scenario: The results filter shows counts for all, failed and passed rows
+    Given a run with failed and passed rows
+    When I open the results filter
+    Then it shows the counts for all, failed and passed rows
+
+  @integration
+  Scenario: Filtering to failed rows hides passing rows
+    Given a run with failed and passed rows
+    When I filter to failed rows
+    Then only the failed rows are shown
+
+  @integration
+  Scenario: Editing a cell while filtered edits the right dataset row
+    Given the filter shows dataset rows 3 and 7
+    When I edit a cell in the first shown row
+    Then dataset row 3 changed
+
+  @integration
+  Scenario: Running selected rows while filtered runs the right dataset rows
+    Given the filter shows dataset rows 3 and 7
+    When I select both and run them
+    Then the run covers dataset rows 3 and 7
+
+  @integration
+  Scenario: Select all while filtered selects only the visible rows
+    Given the filter shows some of the rows
+    When I tick the header checkbox
+    Then only the visible rows are selected
+
+  @integration
+  Scenario: Rerun failed under an evaluator filter says it reruns every evaluator
+    Given a run with failed rows
+    When I filter by one evaluator and open the results filter
+    Then the rerun action says it reruns the rows with all evaluators
+
+  @integration
+  Scenario: Rerun failed reruns only failed rows
+    Given a run with failed and passed rows
+    When I choose rerun failed
+    Then the run covers the failed rows only
+
+  @integration
+  Scenario: Rerun failed for one target uses the target-rows scope
+    Given a run with failed and passed rows
+    When I choose rerun failed from one target's menu
+    Then the run covers that target's failed rows only
+
+  @integration
+  Scenario: Rerun failed is hidden when no row failed
+    Given a run with no failed rows
+    Then rerun failed is not offered
+
+  @integration
+  Scenario: Rerun failed is disabled while a run is going
+    Given a run with failed rows
+    When a run is going
+    Then rerun failed is disabled
+
+  @integration
+  Scenario: Clearing the filter and sort restores dataset order
+    Given a filter and sort are active
+    When I clear them
+    Then every row shows in dataset order
+
+  @integration
+  Scenario: A filter with no matches shows an empty message with a clear action
+    Given a filter that matches no row
+    Then I see an empty message with a clear filter action
+
+  @integration
+  Scenario: The results filter is disabled before any run
+    Given a workbench that was never run
+    Then the results filter is disabled
+
+  @integration
+  Scenario: Switching dataset resets the filter
+    Given a failed filter is active
+    When I switch to another dataset
+    Then all rows show again
+
+  @integration
+  Scenario: Changing the filter does not change the persisted workbench state
+    Given a saved workbench state
+    When I change the filter and sort
+    Then the persisted workbench state is unchanged
+
+  @integration
+  Scenario: Changing the filter drops hidden rows from the selection
+    Given rows are selected and a filter then hides some of them
+    When I run or delete the selected rows
+    Then only the rows I can see are run or deleted
+
+  @integration
+  Scenario: Picking a target alone counts as an active filter
+    Given a run with failures on one target
+    When I pick that target and keep the status on all
+    Then the trigger shows the filter with a clear action
+    And rerun failed names that target
+
+  @integration
+  Scenario: A cell on a row the filter hides is deselected
+    Given a cell is selected on a row
+    When a filter hides that row
+    Then no cell is selected
+
+  @integration
+  Scenario: Coming back to a dataset does not restore its old filter
+    Given a failed filter is active on a dataset
+    When I switch to another dataset and back
+    Then all rows show
+
+  @integration
+  Scenario: Rows hold still during a run and reorder once it ends
+    Given a failed filter is active and a run is going
+    When a shown row passes during the run
+    Then the shown rows do not change until the run ends
+
+  @integration
+  Scenario: The menu counts match the held rows during a run
+    Given a failed filter is active and a run has cleared the failed rows
+    When I open the menu
+    Then the failed count matches the shown rows and rerun failed is disabled
+
+  @integration
+  Scenario: A view turned on mid-run orders rows from the results at that moment
+    Given a run is going and row 7 still fails while row 3 is rerunning
+    When I choose the failed filter
+    Then only row 7 shows, matching the counts
+
+  @integration
+  Scenario: An aborted run releases the held rows
+    Given a failed filter is active and a run is going
+    When the run is aborted
+    Then the shown rows follow the results again
+
+  @integration
+  Scenario: A selected row that leaves the filter after a run is no longer selected
+    Given a failed filter is active and a shown row is selected
+    When the row's result changes so it leaves the filter
+    Then the selection is empty
+
+  @integration
+  Scenario: The results filter stays usable during a full run
+    Given a failed filter is active
+    When a full run clears every result
+    Then the results filter is still enabled
+
+  @unit
+  Scenario: The menu counts come from one pass over the results
+    Given results for several targets and evaluators
+    Then the counts per view, target and evaluator match the single-row verdicts
+
+  @unit
+  Scenario: Counting a large dataset gives the right totals
+    Given 2000 rows, 3 targets and 5 evaluators
+    Then the failed and passed counts add up to every row
+
+  @unit
+  Scenario: The model reports which evaluators produced a score
+    Given one evaluator gave scores and another only pass or fail
+    Then only the scoring evaluator is reported as scored
+
+  @unit
+  Scenario: The trigger summary names the evaluator, target or sort in use
+    Given views that filter by evaluator, by target or sort by score
+    Then each summary names what is applied
+
+  @integration
+  Scenario: The trigger is labelled and its summary names the target in use
+    Given a run with results
+    When I narrow the view to one target only
+    Then the trigger is named "Filter and sort results" and does not say "Sorted"
+
+  @integration
+  Scenario: The results menu lists no score sort when evaluators only pass or fail
+    Given a run whose evaluators only pass or fail
+    When I open the results filter
+    Then no score sort is listed
+
+  @unit
+  Scenario: A comparison judge is never counted as a failed target
+    Given a comparison judge target whose run errored
+    Then the row is not failed and the judge is not offered as a target or evaluator
+
+  @unit
+  Scenario: The Show counts ignore the picked evaluator
+    Given a view narrowed to one evaluator
+    Then the Show group counts failed rows over every evaluator
+
+  @unit
+  Scenario: A target's menus offer only the results graded on it
+    Given a prompt target and an evaluator target
+    Then a prompt target lists the evaluators only and an evaluator target adds its own id
+
+  @integration
+  Scenario: The view can still be cleared after the results are cleared
+    Given a failed filter is on
+    When the results are cleared
+    Then the trigger is disabled and a clear button is still shown
+
+
+  @unit
+  Scenario: Sort labels do not repeat the word score
+    Given an evaluator whose name already ends in score
+    Then its sort labels name it once
+
+  @integration
+  Scenario: The virtualized body renders only the filtered rows
+    Given a virtualized table body showing 3 filtered rows of a larger dataset
+    Then it sizes the virtualizer to the shown rows and labels each row with its dataset index
