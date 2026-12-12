@@ -2,6 +2,7 @@
  * A staff session reads and sets which texts reach the PII redaction model on one rule (ADR-202).
  * @see modules/data-privacy/specs/pii-model-field-scope.feature
  */
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyConfig, DataPrivacyScope } from "@langwatch/data-privacy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -29,7 +30,7 @@ async function withRules(rules: readonly { scope: DataPrivacyScope; config: Data
       checkScopeLineage: async () => ({ kind: "consistent" }),
     }),
     departments: MemoryDataPrivacyDirectoryRepository.create({ scopeOrganizationId: null }),
-    apiKeys: { listAll: async () => [] },
+    apiKeys: createApiFixture<ApiKeyApi>({}),
   });
   for (const { scope, config } of rules) {
     await service.setForScope({
@@ -41,11 +42,14 @@ async function withRules(rules: readonly { scope: DataPrivacyScope; config: Data
     });
   }
   const stored = () => repository.findAllInOrganization({ organizationId });
+  /** Stores a rule without the service, so its policy cache is not cleared. */
+  const storeQuietly = (scope: DataPrivacyScope, config: DataPrivacyConfig) =>
+    repository.upsertForScope({ organizationId, scope, personalOnly: false, config });
   const configAt = async (scope: DataPrivacyScope) =>
     (await stored()).find(
       (rule) => rule.scopeType === scope.scopeType && rule.scopeId === scope.scopeId,
     )?.config;
-  return { service, stored, configAt };
+  return { service, stored, configAt, storeQuietly };
 }
 
 const codeOf = (promise: Promise<unknown>) =>
@@ -116,6 +120,27 @@ describe("DataPrivacyService model scope for staff", () => {
         skipCategories: [],
       });
       expect((await configAt(ORGANIZATION))?.pii?.fields).toEqual(fifty);
+    });
+  });
+
+  describe("given a policy cached at the Essential level", () => {
+    /** @scenario "The staff read takes the level and its tier from the same stored rules" */
+    it("answers the Strict project rule stored since, at the project tier", async () => {
+      const { service, storeQuietly } = await withRules([
+        { scope: ORGANIZATION, config: { pii: { level: "essential" } } },
+      ]);
+      await expect(service.getResolvedForProject({ projectId })).resolves.toMatchObject({
+        pii: { level: "essential" },
+      });
+      await storeQuietly(PROJECT, { pii: { level: "strict", fields: ["user_name"] } });
+
+      await expect(service.getPiiModelScope({ organizationId, projectId })).resolves.toEqual({
+        projectId,
+        level: "strict",
+        fields: ["user_name"],
+        skipCategories: [],
+        setAt: "PROJECT",
+      });
     });
   });
 

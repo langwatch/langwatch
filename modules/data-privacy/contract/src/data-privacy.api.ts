@@ -7,13 +7,14 @@ import type {
   PiiEvaluationOnModel,
   PiiEvaluationOnModelInput,
 } from "./data-privacy.pii-evaluation.ts";
-import type { PiiModelScope, PiiModelScopeWrite } from "./data-privacy.pii-model-scope.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
   DataPrivacyConfig,
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
   DataPrivacyScope,
+  PiiModelScope,
+  PiiModelScopeWrite,
   PiiRedactionOutcomeCount,
   PiiRedactionOutcomeQuery,
   PiiRedactionUsageCount,

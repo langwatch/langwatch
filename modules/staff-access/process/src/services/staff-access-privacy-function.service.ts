@@ -39,7 +39,10 @@ export class StaffAccessPrivacyFunctionService {
     return new StaffAccessPrivacyFunctionService(deps);
   }
 
-  /** Pages the organization's projects first, so data privacy resolves the page's only. */
+  /**
+   * One named project is asked before any paging, so a project of another organization is refused
+   * whatever the cursor says; otherwise the organization's projects are paged first.
+   */
   private async piiModelScope({
     input,
     organizationId,
@@ -47,10 +50,14 @@ export class StaffAccessPrivacyFunctionService {
     input: StaffAccessFunctionInput<"privacy.pii_model_scope">;
     organizationId: string;
   }): Promise<StaffAccessFunctionOutput<"privacy.pii_model_scope">> {
-    const projectIds =
-      input.projectId === undefined
-        ? await this.deps.projects.listIdsByOrganization({ organizationId })
-        : [input.projectId];
+    if (input.projectId !== undefined) {
+      const scope = await this.deps.dataPrivacy.getPiiModelScope({
+        organizationId,
+        projectId: input.projectId,
+      });
+      return { items: [scope], total: 1, truncated: false, nextCursor: null };
+    }
+    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
     const page = pageOf({
       rows: projectIds,
       keyOf: (projectId) => projectId,

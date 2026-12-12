@@ -87,6 +87,16 @@ describe("the PII model scope ops functions", () => {
       ]);
       expect(writesOf(w)).toEqual([]);
     });
+
+    /** @scenario "privacy.pii_model_scope refuses a project of another organization whatever the cursor" */
+    it("answers project_not_found for a Globex project even with a cursor past it", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:metadata"], name: READ });
+      const projectId = `${GLOBEX.id}_project`;
+      const cursor = Buffer.from(JSON.stringify({ f: READ, k: projectId })).toString("base64url");
+
+      await expect(codeOf(call({ projectId, cursor }))).resolves.toBe("project_not_found");
+    });
   });
 
   describe("given a redeemed org:support session on ACME naming privacy.set_pii_model_scope", () => {

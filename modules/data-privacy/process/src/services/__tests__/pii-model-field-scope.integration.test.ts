@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 /**
  * @vitest-environment node
@@ -161,7 +162,7 @@ describe.skipIf(!databaseUrl)("given a Strict rule with model fields stored in P
         }),
         lineage: createApiFixture<AuthzApi>({}),
         departments: MemoryDataPrivacyDirectoryRepository.create({ scopeOrganizationId: null }),
-        apiKeys: { listAll: async () => [] },
+        apiKeys: createApiFixture<ApiKeyApi>({ listAll: async () => [] }),
       });
       await repository.upsertForScope({
         organizationId,

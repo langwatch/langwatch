@@ -6,13 +6,13 @@ import {
   buildDataPrivacyChain,
   type ContentCategory,
   PiiModelScopeNeedsStrictError,
+  resolveDataPrivacy,
   type DataPrivacyConfig,
   type DataPrivacyPolicy,
   type DataPrivacyScope,
   type DataPrivacyScopeFacts,
   type PiiModelScope,
   type PiiModelScopeTarget,
-  type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
 
 /** The rule a target names for this project. */
@@ -28,16 +28,18 @@ export function piiModelScopeTargetOf({
   return { scopeType, scopeId: facts.organizationId };
 }
 
-/** The project's scope as resolved, with the tier of the nearest rule that sets PII. */
+/**
+ * The project's scope resolved from one read of the organization's rules, with the tier of the
+ * nearest rule that sets PII, so the level and its tier always come from the same rows.
+ */
 export function piiModelScopeOf({
   facts,
   rules,
-  resolved,
 }: {
   facts: DataPrivacyScopeFacts;
   rules: readonly DataPrivacyPolicy[];
-  resolved: ResolvedDataPrivacy;
 }): PiiModelScope {
+  const resolved = resolveDataPrivacy({ rows: [...rules], facts });
   const setter = buildDataPrivacyChain(facts).find((candidate) =>
     rules.some(
       (rule) =>

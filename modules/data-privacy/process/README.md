@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:70`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:71`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 

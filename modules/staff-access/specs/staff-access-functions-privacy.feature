@@ -19,6 +19,12 @@ Feature: The PII model scope ops functions
     Then data privacy is asked for ACME's projects only, and each answers its level, fields, skipped categories and tier
 
   @integration
+  Scenario: privacy.pii_model_scope refuses a project of another organization whatever the cursor
+    Given a redeemed "org:metadata" session on ACME naming "privacy.pii_model_scope"
+    When the agent names a project of Globex with a cursor that points past it
+    Then it is refused with "project_not_found"
+
+  @integration
   Scenario: privacy.set_pii_model_scope writes the scope through data privacy after the audit row
     Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_scope", approved with the name typed
     When the agent sets the fields "user_name" and "counterparty" and skips "system" on ACME's organization rule for "acme-support"

@@ -185,11 +185,10 @@ export class DataPrivacyService {
     projectId: string;
   }): Promise<PiiModelScope> {
     const facts = await this.projectFactsIn(input);
-    const [rules, resolved] = await Promise.all([
-      this.resolution.listOrganizationRules({ organizationId: facts.organizationId }),
-      this.resolution.getResolvedForProject({ projectId: facts.projectId }),
-    ]);
-    return piiModelScopeOf({ facts, rules, resolved });
+    const rules = await this.resolution.listOrganizationRules({
+      organizationId: facts.organizationId,
+    });
+    return piiModelScopeOf({ facts, rules });
   }
 
   /**

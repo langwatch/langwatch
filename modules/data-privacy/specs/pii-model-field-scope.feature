@@ -248,6 +248,12 @@ Feature: Sending only chosen fields to the PII redaction model
     And the answer is the project's scope, naming the organization as the tier that sets it
 
   @unit
+  Scenario: The staff read takes the level and its tier from the same stored rules
+    Given a project whose policy was resolved and cached at the Essential level
+    When a Strict project rule is stored without clearing that cache
+    Then the staff read answers the Strict level set at the project tier
+
+  @unit
   Scenario: Staff clear the model scope with empty lists
     Given a project rule at the Strict level that lists fields and skips a category
     When a staff session sets no fields and no skipped category on the project rule
