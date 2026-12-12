@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -781,4 +782,92 @@ func TestPrepareRefusesARegisterItCannotRead(t *testing.T) {
 		require.Error(t, err, name)
 		assert.Contains(t, strings.Join(FailureLines(err), "\n"), "::error file=.github/"+name+"::cannot read it", name)
 	}
+}
+
+// spawnRecorder is a fake Spawn: it records each command and exits with the code given per package.
+type spawnRecorder struct {
+	mu    sync.Mutex
+	calls [][]string
+	codes map[string]int
+}
+
+func (s *spawnRecorder) spawn(args, _ []string, _ io.Writer) (func() int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, args)
+	code := 0
+	for name, c := range s.codes {
+		if slices.Contains(args, name) {
+			code = c
+		}
+	}
+	return func() int { return code }, nil
+}
+
+// huntRoot is a workspace whose @fix/a splits its integration script in two and whose
+// @fix/b browser script is not vitest.
+func huntRoot(t *testing.T, env Env) *Plan {
+	t.Helper()
+	root := t.TempDir()
+	writeManifest(t, root, filepath.Join("packages", "a"), `{"scripts":{"test":"vitest run","test:integration":"vitest run --config int"}}`)
+	writeManifest(t, root, filepath.Join("packages", "b"), `{"scripts":{"test:browser":"playwright test"}}`)
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".github"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".github", "package-suites.excluded"), []byte("# none\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".github", "package-suites.split"), []byte("@fix/a  test:integration  2\n"), 0o600))
+	plan, err := Prepare(Inputs{Root: root, Env: env, Out: io.Discard, ListProjects: func() ([]PnpmProject, error) {
+		return []PnpmProject{
+			{Name: "@fix/a", Path: filepath.Join(root, "packages", "a")},
+			{Name: "@fix/b", Path: filepath.Join(root, "packages", "b")},
+		}, nil
+	}})
+	require.NoError(t, err)
+	return plan
+}
+
+// @scenario "A failing integration suite fails the package and names the script"
+func TestExecuteFailsTheRunWhenASuiteExitsNonZero(t *testing.T) {
+	env := Env{Concurrency: "2"}
+	plan := huntRoot(t, env)
+	spawned := &spawnRecorder{codes: map[string]int{"@fix/a": 2}}
+	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+	code := Execute(plan, Execution{Env: env, Spawn: spawned.spawn, Cores: 1, Out: out, ErrOut: errOut})
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out.String(), "::error::@fix/a failed (pnpm run test).")
+	assert.Contains(t, out.String(), "::error::@fix/a failed (pnpm run test:integration --shard=1/2).")
+	assert.Contains(t, errOut.String(), "::error::3 package suite(s) failed and are not registered.")
+	assert.Contains(t, spawned.calls, []string{"exec", "nx", "run-many", "--targets", "test", "--projects", "@fix/a", "--excludeTaskDependencies", "--outputStyle=stream-without-prefixes"})
+}
+
+// @scenario "The suite runner shuffles only scripts that end in vitest"
+// @scenario "A part's log group and report name its shard"
+func TestExecuteInTheHuntShufflesVitestScriptsAndSkipsTheRest(t *testing.T) {
+	reports := t.TempDir()
+	env := Env{Concurrency: "2", VitestArgs: " --sequence.shuffle  --sequence.seed=7 ", ReportDir: reports}
+	plan := huntRoot(t, env)
+	spawned := &spawnRecorder{}
+	out := &bytes.Buffer{}
+	code := Execute(plan, Execution{Env: env, Spawn: spawned.spawn, Cores: 1, Out: out, ErrOut: io.Discard})
+	assert.Equal(t, 0, code)
+	report := func(script string, part *Part) string {
+		return "--outputFile.json=" + filepath.Join(reports, ReportFileName("@fix/a", script, part))
+	}
+	extra := []string{"--sequence.shuffle", "--sequence.seed=7", "--reporter=default", "--reporter=json"}
+	assert.ElementsMatch(t, [][]string{
+		append(append([]string{"--filter", "@fix/a", "run", "test"}, extra...), report("test", nil)),
+		append(append([]string{"--filter", "@fix/a", "run", "test:integration", "--shard=1/2"}, extra...), report("test:integration", &Part{Index: 1, Total: 2})),
+		append(append([]string{"--filter", "@fix/a", "run", "test:integration", "--shard=2/2"}, extra...), report("test:integration", &Part{Index: 2, Total: 2})),
+	}, spawned.calls)
+	assert.Contains(t, out.String(), "not a vitest script, not run in the flaky-test hunt: @fix/b test:browser")
+	assert.Contains(t, out.String(), "All 4 package suites passed.")
+}
+
+func TestPrintPlanPrintsEveryShard(t *testing.T) {
+	plan := huntRoot(t, Env{Shard: "1/3", Concurrency: "2"})
+	out := &bytes.Buffer{}
+	PrintPlan(plan, out)
+	for _, line := range []string{"Shard 1/3: ", "Shard 2/3: ", "Shard 3/3: "} {
+		assert.Contains(t, out.String(), line)
+	}
+	assert.Contains(t, out.String(), "  @fix/a test:integration 1/2 (")
+	assert.Contains(t, out.String(), "  @fix/b (")
 }

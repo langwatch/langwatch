@@ -196,9 +196,12 @@ jobs:
               # feeds. These entries cover every action this file uses
               # (`grep -o "uses: \./\.github/actions/[a-z-]*"`).
               - '.github/actions/detect-changes/**'
+              - '.github/actions/helm-subchart-cache/**'
+              - '.github/actions/nx-cache/**'
               - '.github/actions/nx-remote-cache/**'
               - '.github/actions/post-required-status/**'
               - '.github/actions/prepare-generated-files/**'
+              - '.github/actions/prune-pr-caches/**'
               - '.github/actions/setup-pnpm-node/**'
               - 'cmd/waitcontainers/**'
               - 'cmd/paymentsim/**'
