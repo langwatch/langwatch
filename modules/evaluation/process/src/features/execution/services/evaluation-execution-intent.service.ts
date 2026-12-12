@@ -114,6 +114,7 @@ export class EvaluationExecutionIntentService {
     const columns = await this.parts.resultColumns?.forOnlineRun({
       projectId: data.tenantId,
       evaluatorType,
+      engine: resolved?.engine,
       threadId: data.threadId,
       judged: false,
     });

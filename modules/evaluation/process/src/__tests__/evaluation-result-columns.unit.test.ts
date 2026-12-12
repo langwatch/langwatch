@@ -131,6 +131,21 @@ describe("Feature: An online evaluation run records its result columns", () => {
         ),
       ).toEqual(["llm_judge", "code", "specialised", "specialised", null, null]);
     });
+
+    /** @scenario Each evaluator type records its engine */
+    it("records the resolved version's engine when there is one", () => {
+      const engineOf = (engine: Parameters<typeof onlineEvaluationResultColumns>[0]["engine"]) =>
+        onlineEvaluationResultColumns({
+          evaluatorType: "langevals/llm_boolean",
+          engine,
+          threadId: undefined,
+          judged: true,
+        }).engine;
+
+      expect(engineOf({ kind: "decision", resultType: "pass_fail" })).toBe("decision");
+      expect(engineOf({ kind: "code", source: "workflow" })).toBeNull();
+      expect(engineOf(null)).toBe("llm_judge");
+    });
   });
 
   describe("given a judge that charges in another currency", () => {

@@ -149,6 +149,7 @@ describe("EvaluatorCodeService execute at a version", () => {
     name: savedEvaluator.name,
     type: "code" as const,
     config: { ...(savedEvaluator.config as Record<string, unknown>), code: "version one code" },
+    engine: null,
     workflowId: null,
     commitMessage: null,
     authorId: null,

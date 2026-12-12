@@ -118,6 +118,7 @@ export class EvaluatorVersionService {
         name: row.name,
         type: row.type,
         config: row.config,
+        engine: row.engine,
         workflowId: row.workflowId,
       }),
       pinned: row.version,
@@ -148,6 +149,7 @@ export class EvaluatorVersionService {
       name: latest.name,
       type: latest.type,
       config: latest.config,
+      engine: latest.engine,
       workflowId: latest.workflowId,
       version: latest.version,
     });
@@ -172,6 +174,7 @@ export class EvaluatorVersionService {
       name: row.name,
       type: row.type,
       config: row.config,
+      engine: row.engine,
       workflowId: row.workflowId,
       version: row.version,
     });
