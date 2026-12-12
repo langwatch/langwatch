@@ -45,9 +45,14 @@ export interface RunHooksView {
 
 const NO_CALLS: readonly ScenarioCallChanges[] = [];
 
+/** Whether a hook reported changes, including changes the record dropped as over a limit. */
+export function hookReportsChanges(result: ScenarioHookResult): boolean {
+  return result.changes !== undefined || result.changesTooLarge === true;
+}
+
 /** Whether setup returned a state and no changes, so the judge reads the state until it does. */
 export function setupAsksForChanges(setup: ScenarioHookResult | null): boolean {
-  if (setup?.status !== "ok" || setup.changes !== undefined) return false;
+  if (setup?.status !== "ok" || hookReportsChanges(setup)) return false;
   return Object.keys(setup.state ?? {}).length > 0;
 }
 

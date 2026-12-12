@@ -14,7 +14,7 @@ export type RunNote = {
   setupChanges?: readonly string[];
 };
 
-/** The note's text, or null when there is nothing to tell. */
+/** The note's text, or null when there are no parameters, state or changes to tell. */
 export function runNoteText({ params, state, setupChanges }: RunNote): string | null {
   const lines: string[] = [];
   const entries = Object.entries(params);

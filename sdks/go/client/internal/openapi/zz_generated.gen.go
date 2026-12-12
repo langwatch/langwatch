@@ -62696,6 +62696,7 @@ type PostApiScenarioEventsJSONBody9 struct {
 		CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
 		Setup         *struct {
 			Changes          *[]string                                      `json:"changes,omitempty"`
+			ChangesTooLarge  *bool                                          `json:"changesTooLarge,omitempty"`
 			DurationMs       float32                                        `json:"durationMs"`
 			Error            *string                                        `json:"error,omitempty"`
 			Refused          *bool                                          `json:"refused,omitempty"`
@@ -62708,6 +62709,7 @@ type PostApiScenarioEventsJSONBody9 struct {
 		} `json:"setup,omitempty"`
 		Teardown *struct {
 			Changes          *[]string                                         `json:"changes,omitempty"`
+			ChangesTooLarge  *bool                                             `json:"changesTooLarge,omitempty"`
 			DurationMs       float32                                           `json:"durationMs"`
 			Error            *string                                           `json:"error,omitempty"`
 			Refused          *bool                                             `json:"refused,omitempty"`
@@ -208973,7 +208975,7 @@ type GetApiSimulationRunsResponse struct {
 			Description  *string `json:"description"`
 			DurationInMs float32 `json:"durationInMs"`
 
-			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
+			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's `changes` over a changes limit are dropped and flagged `changesTooLarge`; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 			Hooks *struct {
 				Calls *[]struct {
 					Changes []string `json:"changes"`
@@ -208982,6 +208984,7 @@ type GetApiSimulationRunsResponse struct {
 				CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
 				Setup         *struct {
 					Changes          *[]string                                                   `json:"changes,omitempty"`
+					ChangesTooLarge  *bool                                                       `json:"changesTooLarge,omitempty"`
 					DurationMs       float32                                                     `json:"durationMs"`
 					Error            *string                                                     `json:"error,omitempty"`
 					Refused          *bool                                                       `json:"refused,omitempty"`
@@ -208994,6 +208997,7 @@ type GetApiSimulationRunsResponse struct {
 				} `json:"setup,omitempty"`
 				Teardown *struct {
 					Changes          *[]string                                                      `json:"changes,omitempty"`
+					ChangesTooLarge  *bool                                                          `json:"changesTooLarge,omitempty"`
 					DurationMs       float32                                                        `json:"durationMs"`
 					Error            *string                                                        `json:"error,omitempty"`
 					Refused          *bool                                                          `json:"refused,omitempty"`
@@ -209206,7 +209210,7 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 		Description  *string `json:"description"`
 		DurationInMs float32 `json:"durationInMs"`
 
-		// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
+		// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's `changes` over a changes limit are dropped and flagged `changesTooLarge`; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 		Hooks *struct {
 			Calls *[]struct {
 				Changes []string `json:"changes"`
@@ -209215,6 +209219,7 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 			CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
 			Setup         *struct {
 				Changes          *[]string                                                              `json:"changes,omitempty"`
+				ChangesTooLarge  *bool                                                                  `json:"changesTooLarge,omitempty"`
 				DurationMs       float32                                                                `json:"durationMs"`
 				Error            *string                                                                `json:"error,omitempty"`
 				Refused          *bool                                                                  `json:"refused,omitempty"`
@@ -209227,6 +209232,7 @@ type GetApiSimulationRunsByScenarioRunIdResponse struct {
 			} `json:"setup,omitempty"`
 			Teardown *struct {
 				Changes          *[]string                                                                 `json:"changes,omitempty"`
+				ChangesTooLarge  *bool                                                                     `json:"changesTooLarge,omitempty"`
 				DurationMs       float32                                                                   `json:"durationMs"`
 				Error            *string                                                                   `json:"error,omitempty"`
 				Refused          *bool                                                                     `json:"refused,omitempty"`
@@ -249774,7 +249780,7 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 				Description  *string `json:"description"`
 				DurationInMs float32 `json:"durationInMs"`
 
-				// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
+				// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's `changes` over a changes limit are dropped and flagged `changesTooLarge`; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 				Hooks *struct {
 					Calls *[]struct {
 						Changes []string `json:"changes"`
@@ -249783,6 +249789,7 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 					CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
 					Setup         *struct {
 						Changes          *[]string                                                   `json:"changes,omitempty"`
+						ChangesTooLarge  *bool                                                       `json:"changesTooLarge,omitempty"`
 						DurationMs       float32                                                     `json:"durationMs"`
 						Error            *string                                                     `json:"error,omitempty"`
 						Refused          *bool                                                       `json:"refused,omitempty"`
@@ -249795,6 +249802,7 @@ func ParseGetApiSimulationRunsResponse(rsp *http.Response) (*GetApiSimulationRun
 					} `json:"setup,omitempty"`
 					Teardown *struct {
 						Changes          *[]string                                                      `json:"changes,omitempty"`
+						ChangesTooLarge  *bool                                                          `json:"changesTooLarge,omitempty"`
 						DurationMs       float32                                                        `json:"durationMs"`
 						Error            *string                                                        `json:"error,omitempty"`
 						Refused          *bool                                                          `json:"refused,omitempty"`
@@ -250001,7 +250009,7 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 			Description  *string `json:"description"`
 			DurationInMs float32 `json:"durationInMs"`
 
-			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
+			// Hooks What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's `changes` over a changes limit are dropped and flagged `changesTooLarge`; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.
 			Hooks *struct {
 				Calls *[]struct {
 					Changes []string `json:"changes"`
@@ -250010,6 +250018,7 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 				CallsTooLarge *bool `json:"callsTooLarge,omitempty"`
 				Setup         *struct {
 					Changes          *[]string                                                              `json:"changes,omitempty"`
+					ChangesTooLarge  *bool                                                                  `json:"changesTooLarge,omitempty"`
 					DurationMs       float32                                                                `json:"durationMs"`
 					Error            *string                                                                `json:"error,omitempty"`
 					Refused          *bool                                                                  `json:"refused,omitempty"`
@@ -250022,6 +250031,7 @@ func ParseGetApiSimulationRunsByScenarioRunIdResponse(rsp *http.Response) (*GetA
 				} `json:"setup,omitempty"`
 				Teardown *struct {
 					Changes          *[]string                                                                 `json:"changes,omitempty"`
+					ChangesTooLarge  *bool                                                                     `json:"changesTooLarge,omitempty"`
 					DurationMs       float32                                                                   `json:"durationMs"`
 					Error            *string                                                                   `json:"error,omitempty"`
 					Refused          *bool                                                                     `json:"refused,omitempty"`

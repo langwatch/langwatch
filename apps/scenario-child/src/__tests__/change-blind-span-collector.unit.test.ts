@@ -38,4 +38,18 @@ describe("ChangeBlindSpanCollector", () => {
       expect(digest).not.toContain("scenario.change");
     });
   });
+
+  describe("when the scenario library's collector gains a method", () => {
+    /** @scenario "A connector call block's changes attach to their turn" */
+    it("forwards every method of the library's collector to the one the tracer feeds", () => {
+      const methodsOf = (prototype: object) =>
+        Object.getOwnPropertyNames(prototype).filter((name) => name !== "constructor");
+
+      const forwarded = methodsOf(ChangeBlindSpanCollector.prototype);
+
+      expect(forwarded).toEqual(
+        expect.arrayContaining(methodsOf(ScenarioRunner.JudgeSpanCollector.prototype)),
+      );
+    });
+  });
 });

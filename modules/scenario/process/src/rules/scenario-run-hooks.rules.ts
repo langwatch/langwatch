@@ -5,7 +5,11 @@
 
 import { createHash } from "node:crypto";
 
-import { HOOK_CALLS_MAX_BYTES, STATE_MAX_BYTES } from "@langwatch/agent-contract";
+import {
+  checkChangesLimits,
+  HOOK_CALLS_MAX_BYTES,
+  STATE_MAX_BYTES,
+} from "@langwatch/agent-contract";
 import type {
   ScenarioCallChanges,
   ScenarioHookResult,
@@ -39,9 +43,14 @@ function isOverCap(value: unknown): boolean {
 
 /** One hook result with a value over the cap dropped whole and marked, never cut; the error cut. */
 function capHookResult(result: ScenarioHookResult): ScenarioHookResult {
-  const { state, returned, error, ...rest } = result;
+  const { state, returned, changes, error, ...rest } = result;
   const kept: ScenarioHookResult = { ...rest };
   if (error !== undefined) kept.error = error.slice(0, MAX_HOOK_ERROR_LENGTH);
+  if (changes !== undefined) {
+    // The scenario-events route takes changes unchecked, so both ingest paths check them here.
+    if (checkChangesLimits({ subject: "hook", changes }).ok) kept.changes = changes;
+    else kept.changesTooLarge = true;
+  }
   if (state !== undefined) {
     if (isOverCap(state)) kept.stateTooLarge = true;
     else kept.state = state;
@@ -70,7 +79,7 @@ function capCalls(
   };
 }
 
-/** The run's hook results as the run record keeps them; each hook's changes come in capped. */
+/** The run's hook results as the run record keeps them, each value within its limit. */
 export function capRunHooks(hooks: ScenarioRunHooks): ScenarioRunHooks {
   return {
     ...(hooks.setup ? { setup: capHookResult(hooks.setup) } : {}),

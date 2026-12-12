@@ -180,7 +180,7 @@ def result_frame(
     state: dict[str, Any] | None = None,
     changes: list[str] | None = None,
 ) -> ResultFrame:
-    """A result; a hook answers with a state and changes and no output, or with nothing."""
+    """A result; a hook answers with a state and changes and no output, or with neither."""
     frame: ResultFrame = {
         "type": "result",
         "protocol": PROTOCOL_VERSION,

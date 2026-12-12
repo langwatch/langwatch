@@ -1,6 +1,6 @@
 /**
- * A global tracer provider that exports to memory, for one test file. Files that mock nothing share
- * a worker, and OpenTelemetry refuses a second global registration, so a file that left its own
+ * A global tracer provider that exports to memory, for one test file. Files without mocks share a
+ * worker, and OpenTelemetry refuses a second global registration, so a file that left its own
  * registered would take the next file's spans.
  */
 

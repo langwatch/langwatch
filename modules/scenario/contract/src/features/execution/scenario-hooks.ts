@@ -31,11 +31,13 @@ const scenarioHookResultSchemaDefinition = z.object({
   state: hookObjectSchema.optional(),
   /** What teardown returned. */
   returned: hookObjectSchema.optional(),
-  /** What the hook said it changed; absent when it reported nothing. */
+  /** What the hook said it changed; absent when it reported no changes. */
   changes: hookChangesSchema.optional(),
   /** The state or the returned object was over the cap, so the record keeps no copy of it. */
   stateTooLarge: z.boolean().optional(),
   returnedTooLarge: z.boolean().optional(),
+  /** The changes broke a limit, so the record keeps none of them. */
+  changesTooLarge: z.boolean().optional(),
   error: z.string().optional(),
   /** The connector was refused before any block ran, so this hook had no test data to touch. */
   refused: z.boolean().optional(),

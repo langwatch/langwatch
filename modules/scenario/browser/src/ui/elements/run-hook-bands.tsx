@@ -34,6 +34,7 @@ import {
   createdEntitiesOf,
   formatHookDuration,
   type HookTone,
+  hookReportsChanges,
   setupAsksForChanges,
   teardownSummaryOf,
 } from "../../model/run-hooks.ts";
@@ -250,6 +251,10 @@ function TooLarge({ what }: { what: string }) {
   return <Note>{what} was over 64 KiB, so the run keeps no copy of it.</Note>;
 }
 
+function ChangesTooLarge({ hook }: { hook: string }) {
+  return <Note>The {hook}'s changes were over a size limit, so the run keeps none of them.</Note>;
+}
+
 /** How a band's title line reads one status: its icon, colour and word, and whether time shows. */
 interface BandFrame {
   icon: LucideIcon;
@@ -284,7 +289,7 @@ export function SetupBand({
   const ok = result.status === "ok";
   const frame = SETUP_FRAME[result.status];
   // A setup that reports changes names what it did there, so its state is only handoff data.
-  const reportsChanges = result.changes !== undefined;
+  const reportsChanges = hookReportsChanges(result);
   const foldsState = ok && reportsChanges && hasKeys(result.state);
   const created = reportsChanges ? [] : createdEntitiesOf({ state: result.state });
   return (
@@ -304,7 +309,8 @@ export function SetupBand({
           <ChangeList changes={result.changes} testId="hook-setup-changes" />
         </Box>
       )}
-      {ok && reportsChanges && !hasChanges(result.changes) && (
+      {result.changesTooLarge && <ChangesTooLarge hook="setup" />}
+      {ok && reportsChanges && !hasChanges(result.changes) && !result.changesTooLarge && (
         <Note>Setup reported no changes.</Note>
       )}
       {created.length > 0 && <HookCreatedList entities={created} />}
@@ -378,6 +384,7 @@ export function TeardownBand({
           <ChangeList changes={result.changes} testId="hook-teardown-changes" />
         </Box>
       )}
+      {result.changesTooLarge && <ChangesTooLarge hook="teardown" />}
       {summary && (
         <Text textStyle="xs" color="fg" data-testid="hook-teardown-summary">
           {summary}

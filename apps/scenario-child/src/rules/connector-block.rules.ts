@@ -318,7 +318,7 @@ export type ConnectorSetupAnswer = {
 
 /**
  * Setup's answer, checked: `changes` (ADR-237), `state` (an object, at most 64 KiB) and run-scoped
- * `secrets` (a valid name, not a project secret's, to a string), nothing else. Never throws: the
+ * `secrets` (a valid name, not a project secret's, to a string), no other key. Never throws: the
  * usable part is kept beside the first problem, so a failed setup's data can still be torn down.
  */
 export function connectorSetupAnswer({

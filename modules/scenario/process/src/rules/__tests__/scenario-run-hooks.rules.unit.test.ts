@@ -2,6 +2,7 @@
  * Which runs call hooks, and how their results are kept on the run (ADR-180).
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
+import { HOOK_CHANGE_MAX_LENGTH, HOOK_CHANGES_MAX_LINES } from "@langwatch/agent-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -76,6 +77,62 @@ describe("capRunHooks() with reported changes", () => {
       );
       expect(hasHookResults({ calls: [] })).toBe(false);
       expect(capRunHooks({ calls: [] })).toEqual({});
+    });
+  });
+});
+
+describe("capRunHooks() with a hook's changes near their limits", () => {
+  const atLimit = Array.from({ length: HOOK_CHANGES_MAX_LINES }, (_, index) => `Change ${index}`);
+
+  describe("when setup's changes are exactly at the line limit", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("keeps them as they came", () => {
+      const capped = capRunHooks({ setup: { status: "ok", durationMs: 5, changes: atLimit } });
+
+      expect(capped.setup).toEqual({ status: "ok", durationMs: 5, changes: atLimit });
+    });
+  });
+
+  describe("when a line is exactly at the length limit", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("keeps it", () => {
+      const longest = ["x".repeat(HOOK_CHANGE_MAX_LENGTH)];
+      const capped = capRunHooks({ teardown: { status: "ok", durationMs: 5, changes: longest } });
+
+      expect(capped.teardown?.changes).toEqual(longest);
+      expect(capped.teardown?.changesTooLarge).toBeUndefined();
+    });
+  });
+
+  describe("when setup's changes are one line over the limit", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("keeps none of them and marks them as too large", () => {
+      const capped = capRunHooks({
+        setup: { status: "ok", durationMs: 5, changes: [...atLimit, "One too many"] },
+      });
+
+      expect(capped.setup).toEqual({ status: "ok", durationMs: 5, changesTooLarge: true });
+    });
+  });
+
+  describe("when a teardown change is one character too long", () => {
+    /** @scenario "Hook changes over a limit are dropped and marked" */
+    it("keeps none of them and marks them as too large, leaving the rest of the result", () => {
+      const capped = capRunHooks({
+        teardown: {
+          status: "ok",
+          durationMs: 5,
+          returned: { deleted: 1 },
+          changes: ["Deleted account acct_42", "x".repeat(HOOK_CHANGE_MAX_LENGTH + 1)],
+        },
+      });
+
+      expect(capped.teardown).toEqual({
+        status: "ok",
+        durationMs: 5,
+        returned: { deleted: 1 },
+        changesTooLarge: true,
+      });
     });
   });
 });

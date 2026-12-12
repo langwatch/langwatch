@@ -416,6 +416,13 @@ Feature: Scenario run hooks: setup and teardown
       Then the record keeps the turns that fit, drops the rest whole and marks the calls as too large
       And the conversation says the later turns' changes were not kept
 
+    @unit
+    Scenario: Hook changes over a limit are dropped and marked
+      Given a hook result, from the child or posted to /api/scenario-events, whose changes break a limit
+      When the result is recorded
+      Then the record keeps none of the changes and marks them as too large
+      And changes at a limit and within every other one are kept as they came
+
     @integration
     Scenario: The processor records hooks off the child's result line
       Given a scenario child that writes a result line naming a setup and a teardown result

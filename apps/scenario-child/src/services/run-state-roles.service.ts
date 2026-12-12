@@ -10,7 +10,7 @@ import { type RunNote, runNoteText } from "../rules/run-note.rules.ts";
 
 type RunNoteReader = () => RunNote;
 
-/** The input with the run's note appended as a system message; nothing to tell, no note. */
+/** The input with the run's note appended as a system message, when the note has any text. */
 function withRunNote(input: ScenarioRunner.AgentInput, note: RunNote): ScenarioRunner.AgentInput {
   const content = runNoteText(note);
   if (!content) return input;

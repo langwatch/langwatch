@@ -6,9 +6,11 @@
 
 > One line: setup returns `{ changes, state }` and teardown returns `{ changes }`. `changes` is a
 > short list of plain sentences the judge, the simulated user and the run page read; `state` is
-> handoff data for the turns and teardown. Teams fully in code set up and tear down in pytest or
-> vitest, with factories in their own code and the Scenario SDK's per-test list of what they
-> created, deleted in reverse. LangWatch fills in no data.
+> handoff data for the turns and teardown.
+
+> Teams fully in code set up and tear down in pytest or vitest, with factories in their own code
+> and the Scenario SDK's per-test list of what they created, deleted in reverse. LangWatch fills
+> in no data.
 
 ## What the owner asked for
 
@@ -150,9 +152,10 @@ A team whose scenarios live in pytest or vitest needs no hooks and no connector:
 Existing agents keep working.
 
 - The connector's setup check accepts `changes` beside `state` and `secrets`.
-- In the SDKs, an answer whose only keys are `changes` and `state`, with `changes` a list, is the
-  new shape. Anything else is old-style state, as today (`sdks/python/src/langwatch/agent/`,
-  `sdks/typescript/src/agent/state.ts`).
+- In the SDKs, the new shape is an answer with at least one key, every key `changes` or `state`,
+  `changes` a list when present and `state` an object when present, so `{ state: {...} }` alone
+  is the new shape too. Anything else is old-style state, as today
+  (`sdks/python/src/langwatch/agent/`, `sdks/typescript/src/agent/state.ts`).
 - The result frame gains `changes` beside `state`
   (`modules/agent/contract/src/connected-agent.protocol.ts`), additively, so `protocol` stays 1.
   The platform checks only that `changes` is a list of strings; it enforces no limit.
@@ -192,9 +195,10 @@ Two PRs:
 
 1. **langwatch**: this decision record and the platform side (the contract and scenario child:
    schemas, checks, the system note, span events; the Python and TypeScript `langwatch` SDK
-   return shapes; the run page), plus the hooks page and both agent reference pages. The scenarios
-   and connect-agent skills, the in-code and hybrid cookbooks, `test-data.mdx` (which will
-   document the run tag, factories and per-test list) and lines 85 and 87 of
+   return shapes; the run page), plus the hooks page and both agent reference pages.
+
+   The scenarios and connect-agent skills, the in-code and hybrid cookbooks, `test-data.mdx`
+   (which will document the run tag, factories and per-test list) and lines 85 and 87 of
    `scenario-connector.mdx` are updated in this PR after langwatch/langwatch#10528 merges, because
    that PR edits the same files. The in-app cookbook's "State at start" label, now "Handoff state",
    is updated with them.

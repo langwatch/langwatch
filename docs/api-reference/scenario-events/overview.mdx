@@ -67,7 +67,9 @@ A test runner sends this event to report the setup and teardown it ran for a sce
   - `traceId`: The trace the hook ran under, if there was one.
   - `state`: Setup's state, or the state teardown was given.
   - `returned`: What teardown returned.
+  - `changes`: What the hook changed, a list of plain sentences: at most 50, each at most 500 characters, 16 KiB in all.
   - `stateTooLarge` and `returnedTooLarge`: `true` when the state or the returned object was over the size limit, so no copy is kept.
+  - `changesTooLarge`: `true` when the changes broke one of their limits, so none of them is kept.
   - `error`: The error message of a hook that did not end `ok`.
   - `refused`: `true` when the hook was refused before it ran.
 
