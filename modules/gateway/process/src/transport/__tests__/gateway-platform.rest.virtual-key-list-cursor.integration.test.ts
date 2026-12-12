@@ -35,13 +35,13 @@ import {
 const ORGANIZATION_ID = "org_1";
 const PROJECT_ID = "project_1";
 const OTHER_PROJECT_ID = "project_2";
-/** Newest first: the hidden key sits last on a two-row first page. */
+/** Newest first: the other project's key sits last on a two-row first page. */
 const KEYS = [
   { id: "vk_a_older", projectId: PROJECT_ID, createdAtMs: 1_760_000_111_111 },
-  { id: "vk_b_hidden", projectId: OTHER_PROJECT_ID, createdAtMs: 1_760_000_222_222 },
+  { id: "vk_b_other", projectId: OTHER_PROJECT_ID, createdAtMs: 1_760_000_222_222 },
   { id: "vk_c_newer", projectId: PROJECT_ID, createdAtMs: 1_760_000_333_333 },
 ] as const;
-const HIDDEN = KEYS[1];
+const OTHER_PROJECT_KEY = KEYS[1];
 
 const secrets = new ScopedSecrets(async (handle, build) =>
   build(handle.id === "LW_VIRTUAL_KEY_PEPPER" ? "test-virtual-key-pepper" : undefined),
@@ -184,9 +184,9 @@ async function mountedKeyList() {
 }
 
 describe("the virtual-key list's page cursor", () => {
-  describe("given a caller whose first page reads past a key it may not see", () => {
-    /** @scenario A virtual key list's cursor names no key its caller was not served */
-    it("hands out a cursor that names no key it was not served", async () => {
+  describe("given a caller with keys in two projects", () => {
+    /** @scenario A virtual key list's cursor is sealed and tied to its list */
+    it("hands out an opaque cursor", async () => {
       const list = await mountedKeyList();
 
       const first = await list();
@@ -195,14 +195,20 @@ describe("the virtual-key list's page cursor", () => {
       expect(first.body.data?.map((row) => row.id)).toEqual(["vk_c_newer"]);
       const cursor = first.body.next_cursor ?? "";
       expect(cursor).not.toBe("");
-      const hiddenCreatedAt = Temporal.Instant.fromEpochMilliseconds(HIDDEN.createdAtMs);
-      const unseen = [HIDDEN.id, String(HIDDEN.createdAtMs), hiddenCreatedAt.toString()];
+      const otherProjectCreatedAt = Temporal.Instant.fromEpochMilliseconds(
+        OTHER_PROJECT_KEY.createdAtMs,
+      );
+      const unseen = [
+        OTHER_PROJECT_KEY.id,
+        String(OTHER_PROJECT_KEY.createdAtMs),
+        otherProjectCreatedAt.toString(),
+      ];
       for (const reading of readingsOf(cursor)) {
         for (const value of unseen) expect(reading).not.toContain(value);
       }
     });
 
-    /** @scenario A virtual key list's cursor names no key its caller was not served */
+    /** @scenario A virtual key list's cursor is sealed and tied to its list */
     it("returns the next page when that cursor is followed", async () => {
       const list = await mountedKeyList();
       const first = await list();
@@ -214,7 +220,7 @@ describe("the virtual-key list's page cursor", () => {
       expect(second.body.next_cursor).toBeNull();
     });
 
-    /** @scenario A virtual key list's cursor names no key its caller was not served */
+    /** @scenario A virtual key list's cursor is sealed and tied to its list */
     it("refuses that cursor altered by one character as an invalid cursor", async () => {
       const list = await mountedKeyList();
       const cursor = (await list()).body.next_cursor ?? "";
@@ -228,7 +234,7 @@ describe("the virtual-key list's page cursor", () => {
   });
 
   describe("given a keyset cursor this list did not seal", () => {
-    /** @scenario A virtual key list's cursor names no key its caller was not served */
+    /** @scenario A virtual key list's cursor is sealed and tied to its list */
     it("refuses it as an invalid cursor", async () => {
       const list = await mountedKeyList();
 
