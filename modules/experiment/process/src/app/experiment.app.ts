@@ -21,6 +21,7 @@ import {
   type ExperimentCaller,
   type ExperimentRunLookupInput,
   type ListResultFeedbackInput,
+  type RunFeedbackResponse,
   type RemoveResultFeedbackInput,
   type ResultFeedbackEntry,
   type ResultFeedbackList,
@@ -581,6 +582,28 @@ export class ExperimentModule implements ExperimentApi {
 
   listResultFeedback(input: ListResultFeedbackInput): Promise<ResultFeedbackList> {
     return this.#resultFeedback().list(input);
+  }
+
+  /** The verified verdicts on a run's outputs, for the experiment a slug or id names. */
+  async listResultFeedbackBySlug(
+    input: Readonly<{ projectId: string; slug: string; runId: string }>,
+  ): Promise<RunFeedbackResponse> {
+    const { projectId, slug, runId } = input;
+    const experiment = await this.#dependencies.experiments.getBySlugOrId({
+      projectId,
+      slugOrId: slug,
+    });
+    const { entries, isTruncated } = await this.#resultFeedback().list({
+      projectId,
+      experimentId: experiment.id,
+      runId,
+    });
+    return {
+      feedback: entries
+        .filter((entry) => entry.isStoredInRun)
+        .map(({ isStoredInRun: _stored, runId: _run, ...entry }) => entry),
+      isTruncated,
+    };
   }
 
   #resultFeedback(): NonNullable<ExperimentAppDependencies["resultFeedback"]> {

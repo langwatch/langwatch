@@ -115,6 +115,8 @@ type Harness = {
   folded?: ExperimentRunProgressState[];
   /** What a run starts with when it names no concurrency; the fixed default of 10 unless given. */
   concurrency?: ExperimentRunConcurrencyService;
+  /** The people's verdicts service; absent where a test rates nothing. */
+  resultFeedback?: ExperimentAppDependencies["resultFeedback"];
 };
 
 const processServices: ExecutionDataServices = {
@@ -200,6 +202,7 @@ async function harness({
   worker = () => [],
   registers = true,
   folded: held = [],
+  resultFeedback,
   concurrency = ExperimentRunConcurrencyService.create({
     activity: MemoryExperimentRunActivityRepository.create(),
     config: { runConcurrency: 10, projectCellBudget: 10 },
@@ -224,6 +227,7 @@ async function harness({
     workbenchObserver: { recordExperimentRan: vi.fn(), reportError: vi.fn() },
     workflowEvaluations: createApiFixture<WorkflowEvaluationService>({}, "workflowEvaluations"),
     runProcessing: pipeline.runProcessing,
+    ...(resultFeedback ? { resultFeedback } : {}),
   };
   const app = ExperimentModule.createForTesting(dependencies);
 
@@ -1471,5 +1475,72 @@ describe("/api/evaluations/v3/*, the SDKs' older name for the workbench doors", 
     const alias = await answerOf(await (await harness()).legacyExecute(body));
 
     expect(alias).toEqual(canonical);
+  });
+});
+
+describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
+  const entry = (overrides: { id?: string; isStoredInRun?: boolean }) => ({
+    id: "feedback-1",
+    rowIndex: 0,
+    targetId: "target-a",
+    traceId: "trace-1",
+    runId: "run-0",
+    verdict: "down" as const,
+    comment: "Too curt",
+    author: { id: "user-2", name: "Ana" },
+    createdAt: 1,
+    updatedAt: 2,
+    isStoredInRun: true,
+    ...overrides,
+  });
+
+  /** @scenario "The REST read returns the run's verified verdicts" */
+  it("answers the verdicts the run still holds, without the ones not stored yet", async () => {
+    const list = vi.fn(async () => ({
+      entries: [entry({}), entry({ id: "feedback-2", isStoredInRun: false })],
+      isTruncated: false,
+    }));
+    const { request } = await harness({
+      experiments: { getBySlugOrId: async () => ({ id: "experiment-1" }) as Experiment },
+      resultFeedback: { list, set: vi.fn(), remove: vi.fn() },
+    });
+
+    const response = await request("/checkout-eval/runs/run-1/feedback");
+
+    expect(response.status).toBe(200);
+    expect(list).toHaveBeenCalledWith({
+      projectId: PROJECT,
+      experimentId: "experiment-1",
+      runId: "run-1",
+    });
+    expect(await response.json()).toEqual({
+      feedback: [
+        {
+          id: "feedback-1",
+          rowIndex: 0,
+          targetId: "target-a",
+          traceId: "trace-1",
+          verdict: "down",
+          comment: "Too curt",
+          author: { id: "user-2", name: "Ana" },
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      ],
+      isTruncated: false,
+    });
+  });
+
+  it("answers 404 for an experiment the project does not have", async () => {
+    const { request } = await harness({
+      experiments: {
+        getBySlugOrId: async () => {
+          throw new NotFoundError("experiment_not_found", { resource: "Experiment", id: "nope" });
+        },
+      },
+      resultFeedback: { list: vi.fn(), set: vi.fn(), remove: vi.fn() },
+    });
+
+    expect((await request("/nope/runs/run-1/feedback")).status).toBe(404);
   });
 });

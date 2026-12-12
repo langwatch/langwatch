@@ -62,12 +62,21 @@ const MAIN_PROCEDURES = [
   ["getExperimentBatchEvaluationRun", "query", "experiments:view"],
 ] as const;
 
+/** Added after the rewrite: people's thumbs and comments on stored outputs. */
+const FEEDBACK_PROCEDURES = [
+  ["listResultFeedback", "query", "experiments:view"],
+  ["setResultFeedback", "mutation", "annotations:create"],
+  ["removeResultFeedback", "mutation", "annotations:create"],
+] as const;
+
+const PROCEDURES = [...MAIN_PROCEDURES, ...FEEDBACK_PROCEDURES];
+
 describe("given the experiments tRPC namespace", () => {
   describe("when the declaration is read", () => {
-    it("declares the same twenty procedures, in the same kinds, as before the rewrite", () => {
+    it("declares the same twenty procedures, in the same kinds, as before the rewrite, then three", () => {
       expect(
         Object.entries(experimentsTrpc.members).map(([name, member]) => [name, member.kind]),
-      ).toEqual(MAIN_PROCEDURES.map(([name, kind]) => [name, kind]));
+      ).toEqual(PROCEDURES.map(([name, kind]) => [name, kind]));
     });
 
     it("answers under the namespace the browser has always called", () => {
@@ -84,13 +93,14 @@ describe("given the experiments tRPC namespace", () => {
   });
 
   describe("when the server half is mounted", () => {
+    /** @scenario "Rating needs the annotation permission and reading needs the view permission" */
     it("binds every declared procedure once, on the permission it answered before", () => {
       expect(
         Object.keys(experimentsTrpc.members).map((name, index) => [
           name,
           accessDeclaredBy(experimentTrpcTransport)[index],
         ]),
-      ).toEqual(MAIN_PROCEDURES.map(([name, , permission]) => [name, permission]));
+      ).toEqual(PROCEDURES.map(([name, , permission]) => [name, permission]));
     });
   });
 });
@@ -170,6 +180,12 @@ describe("given the experiment REST families", () => {
         ["get", "/runs", "getApiExperimentsRuns", "evaluations:view"],
         ["get", "/runs/:runId", "getApiExperimentsRunsByRunId", "evaluations:view"],
         ["get", "/runs/:runId/results", "getApiExperimentsRunsByRunIdResults", "evaluations:view"],
+        [
+          "get",
+          "/:experimentSlug/runs/:runId/feedback",
+          "getApiExperimentsBySlugRunsByRunIdFeedback",
+          "experiments:view",
+        ],
         [
           "get",
           "/:slug/workbench-state",

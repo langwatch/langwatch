@@ -6,6 +6,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { resultFeedbackEntrySchema } from "./experiment-result-feedback.ts";
 import { experimentRunCompletenessSchema } from "./experiment-run.ts";
 import type { WorkbenchCredential } from "./experiment.api.ts";
 import type { EvaluationV3Event } from "./workbench/execution/types.ts";
@@ -77,6 +78,39 @@ const runResultsQuerySchemaDefinition = z.object({
 });
 export interface RunResultsQuerySchema extends Named<typeof runResultsQuerySchemaDefinition> {}
 export const runResultsQuerySchema: RunResultsQuerySchema = runResultsQuerySchemaDefinition;
+
+/** `GET /api/experiments/:experimentSlug/runs/:runId/feedback`: both names are in the path. */
+const runFeedbackParamsSchemaDefinition = z.object({
+  experimentSlug: z.string().min(1).describe("The experiment's slug, or its id"),
+  runId: z.string().min(1).describe("The run whose outputs were rated"),
+});
+export interface RunFeedbackParamsSchema extends Named<typeof runFeedbackParamsSchemaDefinition> {}
+export const runFeedbackParamsSchema: RunFeedbackParamsSchema = runFeedbackParamsSchemaDefinition;
+
+const runFeedbackResponseSchemaDefinition = z.object({
+  feedback: z
+    .array(
+      z.object({
+        id: z.string(),
+        rowIndex: resultFeedbackEntrySchema.shape.rowIndex,
+        targetId: resultFeedbackEntrySchema.shape.targetId,
+        traceId: resultFeedbackEntrySchema.shape.traceId,
+        verdict: resultFeedbackEntrySchema.shape.verdict,
+        comment: resultFeedbackEntrySchema.shape.comment,
+        author: resultFeedbackEntrySchema.shape.author,
+        createdAt: resultFeedbackEntrySchema.shape.createdAt.describe("Epoch milliseconds"),
+        updatedAt: resultFeedbackEntrySchema.shape.updatedAt.describe("Epoch milliseconds"),
+      }),
+    )
+    .describe("Only verdicts on outputs this run still holds, newest first"),
+  isTruncated: z.boolean().describe("More verdicts exist than were read; the newest are shown"),
+});
+export interface RunFeedbackResponseSchema extends Named<
+  typeof runFeedbackResponseSchemaDefinition
+> {}
+export const runFeedbackResponseSchema: RunFeedbackResponseSchema =
+  runFeedbackResponseSchemaDefinition;
+export type RunFeedbackResponse = z.infer<typeof runFeedbackResponseSchema>;
 
 const workbenchStateQuerySchemaDefinition = z.object({
   fields: z
