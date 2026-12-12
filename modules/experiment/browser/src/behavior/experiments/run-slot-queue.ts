@@ -9,37 +9,49 @@ export type RunSlotQueue = {
   subscribe: (listener: () => void) => () => void;
 };
 
+type SlotState = { active: Set<string>; waiting: string[]; limit: number };
+
+function promote({ state }: { state: SlotState }) {
+  while (state.active.size < state.limit && state.waiting.length > 0) {
+    state.active.add(state.waiting.shift()!);
+  }
+}
+
+function enqueue({ state, id, urgent }: { state: SlotState; id: string; urgent: boolean }) {
+  if (state.active.has(id)) return false;
+  const queued = state.waiting.indexOf(id);
+  // An opened row moves to the head of the line; it never goes past the limit.
+  if (queued >= 0 && !(urgent && queued > 0)) return false;
+  if (queued >= 0) state.waiting.splice(queued, 1);
+  if (urgent) state.waiting.unshift(id);
+  else state.waiting.push(id);
+  promote({ state });
+  return true;
+}
+
+function dequeue({ state, id }: { state: SlotState; id: string }) {
+  const queued = state.waiting.indexOf(id);
+  if (queued >= 0) state.waiting.splice(queued, 1);
+  const wasActive = state.active.delete(id);
+  if (!wasActive && queued < 0) return false;
+  promote({ state });
+  return true;
+}
+
 export function createRunSlotQueue(limit: number): RunSlotQueue {
-  const active = new Set<string>();
-  const waiting: string[] = [];
+  const state: SlotState = { active: new Set(), waiting: [], limit };
   const listeners = new Set<() => void>();
   const notify = () => {
     for (const listener of listeners) listener();
   };
-  const promote = () => {
-    while (active.size < limit && waiting.length > 0) active.add(waiting.shift()!);
-  };
   return {
     request: ({ id, urgent = false }) => {
-      if (active.has(id)) return;
-      const queued = waiting.indexOf(id);
-      // An opened row moves to the head of the line; it never goes past the limit.
-      if (queued >= 0 && !(urgent && queued > 0)) return;
-      if (queued >= 0) waiting.splice(queued, 1);
-      if (urgent) waiting.unshift(id);
-      else waiting.push(id);
-      promote();
-      notify();
+      if (enqueue({ state, id, urgent })) notify();
     },
     release: (id) => {
-      const queued = waiting.indexOf(id);
-      if (queued >= 0) waiting.splice(queued, 1);
-      const wasActive = active.delete(id);
-      if (!wasActive && queued < 0) return;
-      promote();
-      notify();
+      if (dequeue({ state, id })) notify();
     },
-    granted: (id) => active.has(id),
+    granted: (id) => state.active.has(id),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

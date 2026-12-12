@@ -91,18 +91,14 @@ export function ExperimentRunsTable({
                   )}
                 </Table.Cell>
                 <Table.Cell>
-                  {change ? (
-                    <ChangeChip
-                      change={describeChange({
-                        delta: change.delta,
-                        kind: metric.kind,
-                        against: change.againstRunNumber,
-                      })}
-                    />
+                  {status === "running" ? (
+                    <Text color="fg.muted">still running</Text>
                   ) : (
-                    <Text color="fg.muted">
-                      {index === 0 ? "first run" : `no ${metric.label} score`}
-                    </Text>
+                    <ChangeOrNote
+                      change={change}
+                      kind={metric.kind}
+                      note={index === 0 ? "first run" : `no ${metric.label} score`}
+                    />
                   )}
                 </Table.Cell>
                 <Table.Cell textAlign="end" color="fg.muted" fontVariantNumeric="tabular-nums">
@@ -122,5 +118,22 @@ export function ExperimentRunsTable({
         </Text>
       )}
     </Box>
+  );
+}
+
+function ChangeOrNote({
+  change,
+  kind,
+  note,
+}: {
+  change: { delta: number; againstRunNumber: number } | undefined;
+  kind: ListMetric["kind"];
+  note: string;
+}) {
+  if (!change) return <Text color="fg.muted">{note}</Text>;
+  return (
+    <ChangeChip
+      change={describeChange({ delta: change.delta, kind, against: change.againstRunNumber })}
+    />
   );
 }

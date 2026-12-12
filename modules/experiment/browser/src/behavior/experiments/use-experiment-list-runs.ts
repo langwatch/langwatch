@@ -39,8 +39,8 @@ function useRunSlot({
 
 /**
  * Every run of one list row, without items. Every row waits for a slot, so at most the
- * limit are in flight; an open row (`urgent`) goes first. Cached five minutes; a failure leaves the list's row.
- * `requeue` sends a closed row back through the slots to fetch again.
+ * limit are in flight; an open row (`urgent`) goes first. Cached five minutes; a failure
+ * leaves the list's row. `requeue` sends a closed row back through the slots to fetch again.
  */
 export function useExperimentListRuns({
   projectId,
@@ -72,14 +72,24 @@ export function useExperimentListRuns({
   // A cached answer older than the cache time is "settled" at once but refetches right after, so
   // the slot is kept until nothing is being fetched.
   const settled = (query.isSuccess || query.isError) && query.fetchStatus === "idle";
-  useEffect(() => {
-    if (granted && settled) slots.release(experimentId);
-  }, [granted, settled, slots, experimentId]);
-  /** Marks the cached runs out of date and queues the row for a fresh call. */
+  const behind = useRef(false);
   const requeue = useCallback(() => {
-    void utils.experiments.getExperimentBatchEvaluationRuns.invalidate({ projectId, experimentId });
+    // A call in flight is left alone (a second one would break the cap); it is redone once it ends.
+    behind.current = true;
     setRound((current) => current + 1);
-  }, [utils, projectId, experimentId]);
+  }, []);
+  const fetching = query.fetchStatus === "fetching";
+  useEffect(() => {
+    if (granted && settled && !behind.current) slots.release(experimentId);
+  }, [granted, settled, slots, experimentId, round]);
+  useEffect(() => {
+    if (!behind.current || fetching) return;
+    behind.current = false;
+    void utils.experiments.getExperimentBatchEvaluationRuns.invalidate(
+      { projectId, experimentId },
+      { cancelRefetch: false },
+    );
+  }, [round, fetching, utils, projectId, experimentId]);
   return { ...query, requeue };
 }
 

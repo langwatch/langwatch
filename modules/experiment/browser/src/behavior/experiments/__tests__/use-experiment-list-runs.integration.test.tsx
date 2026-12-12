@@ -21,8 +21,10 @@ vi.mock("../../experiment-api.ts", () => {
         return {
           experiments: {
             getExperimentBatchEvaluationRuns: {
-              invalidate: ({ experimentId }: { experimentId: string }) =>
-                client.invalidateQueries({ queryKey: keyOf(experimentId) }),
+              invalidate: (
+                { experimentId }: { experimentId: string },
+                options?: { cancelRefetch?: boolean },
+              ) => client.invalidateQueries({ queryKey: keyOf(experimentId) }, options),
             },
           },
         };
@@ -186,6 +188,30 @@ describe("given a list whose rows call useExperimentListRuns", () => {
       await afterwards(() => view.getByText("toggle").click());
       expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
     });
+  });
+
+  describe("when a row whose call is in flight is requeued with four slots busy", () => {
+    for (const cached of [true, false]) {
+      /** @scenario An opened row waits in the same four slots, at the head of the line */
+      it(`starts no fifth call, then reads again once it ends (cached: ${cached})`, async () => {
+        const rowIds = ["e1", "e2", "e3", "e4", "e5"];
+        const { slots, wrap } = setup({ ids: rowIds, cached });
+        const requeues: Record<string, () => void> = {};
+        render(
+          wrap(
+            rowIds.map((id) => (
+              <Row key={id} id={id} slots={slots} onRequeue={(fn) => (requeues[id] = fn)} />
+            )),
+          ),
+        );
+        await flush();
+        await afterwards(() => requeues.e1!());
+        expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+        await afterwards(() => inFlight()[0]!.resolve());
+        expect(inFlight().length).toBeLessThanOrEqual(4);
+        expect(calls().filter((call) => call.id === "e1")).toHaveLength(2);
+      });
+    }
   });
 
   describe("when a call fails", () => {

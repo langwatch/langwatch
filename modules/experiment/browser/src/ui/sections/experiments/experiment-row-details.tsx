@@ -121,7 +121,9 @@ export function ExperimentRowDetails({
             No runs yet.
           </Text>
         )}
-        {(runsQuery.isLoading || items.isLoading || (hasRuns && !fresh && !!runsQuery.data)) && (
+        {(runsQuery.isLoading ||
+          items.isLoading ||
+          (hasRuns && !fresh && !!runsQuery.data && !runsQuery.isError)) && (
           <SkeletonRows rows={2} label="Loading targets" />
         )}
         {runsQuery.isError && (

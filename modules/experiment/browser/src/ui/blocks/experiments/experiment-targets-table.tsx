@@ -46,13 +46,28 @@ export function ExperimentTargetsTable({
       (entry) => decidedItems({ target: entry.target, metric }) < MIN_DECIDED_ITEMS_TO_CALL,
     );
   const tieNote = isRate ? tieNoteOf({ ranked, tooFew }) : undefined;
+  const rivalCanBeBeaten = ranked.some(
+    (entry) =>
+      entry.rank !== 1 &&
+      decidedItems({ target: entry.target, metric }) >= MIN_DECIDED_ITEMS_TO_CALL,
+  );
   const unscored = targets.filter(
     (target) => !ranked.some((entry) => entry.target.id === target.id),
   );
-  const leaderGap =
+  const rawGap =
     isRate && best && second && !tieNote
       ? gapOf({ a: best.target, b: second.target, metric, delta: best.value - second.value })
       : undefined;
+  // A gap inside noise is never a lead: say it is too thin to call instead of naming a top target.
+  const leaderGap = rawGap?.inNoise ? undefined : rawGap;
+  const thinNote =
+    rawGap?.inNoise && tooFew
+      ? {
+          lead: "Too few items to call a winner:",
+          rest: `a target needs at least ${MIN_DECIDED_ITEMS_TO_CALL} scored items.`,
+        }
+      : undefined;
+  const note = tieNote ?? thinNote;
   return (
     <Box paddingY={2}>
       <Text textStyle="bodySm">
@@ -77,12 +92,12 @@ export function ExperimentTargetsTable({
           </Text>
         )}
       </Text>
-      {tieNote && (
+      {note && (
         <Text textStyle="bodySm" color="fg.muted">
           <Text as="span" fontWeight="medium" color="fg">
-            {tieNote.lead}
+            {note.lead}
           </Text>{" "}
-          {tieNote.rest}
+          {note.rest}
         </Text>
       )}
       <PanelTable marginTop={1}>
@@ -114,7 +129,8 @@ export function ExperimentTargetsTable({
                 crowned={
                   isRate &&
                   rank === 1 &&
-                  !tieNote &&
+                  !note &&
+                  rivalCanBeBeaten &&
                   ranked.length > 1 &&
                   decidedItems({ target, metric }) >= MIN_DECIDED_ITEMS_TO_CALL
                 }

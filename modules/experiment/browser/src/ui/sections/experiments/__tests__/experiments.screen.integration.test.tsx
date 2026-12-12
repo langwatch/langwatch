@@ -14,6 +14,8 @@ const server = vi.hoisted(() => ({
   runs: {} as Record<string, unknown>,
   /** Every runs call fails. */
   runsError: false,
+  /** A failing runs call keeps the data it cached earlier. */
+  keepDataOnError: false,
   /** Experiments whose runs call fails. */
   failing: new Set<string>(),
   /** Experiments whose runs call has not answered yet. */
@@ -90,7 +92,10 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
             isError: done && failed,
             error: done && failed ? new Error("boom") : null,
             refetch: runsRefetch,
-            data: done && !failed ? { runs: server.runs[experimentId] ?? [] } : undefined,
+            data:
+              done && (!failed || server.keepDataOnError)
+                ? { runs: server.runs[experimentId] ?? [] }
+                : undefined,
           };
         },
       },
@@ -189,6 +194,7 @@ beforeEach(() => {
     data: { experiments: [listRow()], totalHits: 1 },
   };
   server.runsError = false;
+  server.keepDataOnError = false;
   server.failing = new Set();
   server.held = new Set();
   server.runsCalls = [];
@@ -537,6 +543,28 @@ describe("given the experiments list", () => {
   });
 
   describe("when the latest run is running or stopped", () => {
+    /** @scenario A running row shows how far it is */
+    it("shows no change chip for the running run in the history", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const live = { createdAt: NOW - 1000, updatedAt: NOW, finishedAt: null };
+      server.list.data = {
+        experiments: [
+          listRow({
+            runsSummary: { count: 2, primaryMetric: null, latestRun: { timestamps: live } },
+          }),
+        ],
+        totalHits: 1,
+      };
+      server.runs = {
+        e1: [runOf("r1", 1000, 0.9), { ...runOf("r2", NOW - 1000, 0.5), timestamps: live }],
+      };
+      renderWithDesignSystem(<ExperimentsPage />);
+      await user.click(screen.getByTestId("experiment-row-e1"));
+      const details = screen.getByTestId("experiment-details-e1");
+      expect(within(details).getByText("still running")).toBeTruthy();
+      expect(within(details).queryByText(/pt worse/)).toBeNull();
+    });
+
     it("says Running for a recent unfinished run", () => {
       // The runs call fails, so the row reads from the list alone.
       server.runsError = true;
@@ -579,6 +607,21 @@ describe("given the experiments list", () => {
       expect(within(details).getByText("Couldn't load the runs of this experiment")).toBeTruthy();
       expect(within(details).queryByText("No scored runs yet.")).toBeNull();
       expect(screen.getByText("80.0%")).toBeTruthy();
+    });
+  });
+
+  describe("when cached runs are behind the list and the refresh fails", () => {
+    /** @scenario A failed runs request is an error, not an empty result */
+    it("shows the error banner and no loading skeleton", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      server.runsError = true;
+      server.keepDataOnError = true;
+      server.runs = { e1: [runOf("r1", 1000, 0.7)] };
+      renderWithDesignSystem(<ExperimentsPage />);
+      await user.click(screen.getByTestId("experiment-row-e1"));
+      const details = screen.getByTestId("experiment-details-e1");
+      expect(within(details).getByText("Couldn't load the runs of this experiment")).toBeTruthy();
+      expect(within(details).queryByText("Loading targets")).toBeNull();
     });
   });
 
@@ -855,6 +898,33 @@ describe("given an opened row with several targets", () => {
     expect(behind.getByText("23 errors")).toBeTruthy();
     expect(behind.getByText(/“empty output”/)).toBeTruthy();
     expect(within(screen.getByTestId("target-row-gpt-a")).getByText("none")).toBeTruthy();
+  });
+
+  /** @scenario Too few items are never crowned */
+  it("crowns no target and names no top one when its only rival has too few items", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const big = target({ id: "gpt-a", passed: 90 });
+    const small = target({ id: "gpt-b", passed: 4 });
+    const keep = <T extends { index: number }>(rows: T[]) => rows.filter((row) => row.index < 5);
+    server.run = {
+      experimentId: "e1",
+      runId: "r2",
+      projectId: "project_1",
+      targets: ["gpt-a", "gpt-b"].map((id) => ({
+        id,
+        name: id,
+        type: "prompt",
+        model: `openai/${id}`,
+      })),
+      dataset: [...big.dataset, ...keep(small.dataset)],
+      evaluations: [...big.evaluations, ...keep(small.evaluations)],
+    };
+    renderWithDesignSystem(<ExperimentsPage />);
+    await user.click(screen.getByTestId("experiment-row-e1"));
+    const details = screen.getByTestId("experiment-details-e1");
+    expect(within(details).queryByText("best")).toBeNull();
+    expect(within(details).queryByText(/ahead, too few items/)).toBeNull();
+    expect(within(details).getByText("Too few items to call a winner:")).toBeTruthy();
   });
 
   /** @scenario A tie is said once above the target table */

@@ -15,7 +15,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then every row shows its pass rate and the evaluator's name at once
     And each row's runs are then requested once
     And a row with several runs shows its cost, the change against the run before and "Primary metric"
-    And the targets and items of a workbench row come from the latest run's recorded targets
+    And the targets of a workbench row come from the latest run's recorded targets, with no item count
 
   @integration
   Scenario: A row has one headline, open or closed
@@ -274,7 +274,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given a closed row whose cached runs the list has moved past
     When the list reports a newer run
     Then the row is queued for a fresh runs call instead of refetching at once
-    And an open row still refetches at once
+    And an open row goes to the head of the same line
 
   @unit
   Scenario: A finished run replaces the partial numbers of a running one
