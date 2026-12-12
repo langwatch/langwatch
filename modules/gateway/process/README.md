@@ -185,10 +185,10 @@ resetBudget(input: GatewayBudgetWriteAs<ResetGatewayBudgetInput>): Promise<Gatew
 
 #### `listBudgetPageWithHealth`
 
-A cursor page of an organization's budgets, with live health, for the credentialed listing. Personal budgets `reader` could not open are left out, and the page still fills to `limit`.
+A cursor page of an organization's budgets, with live health, for the credentialed listing. Personal budgets `reader` could not open are left out; the page fills to `limit` within a bounded number of reads, else comes back short with `nextCursor` after the last row read.
 
 ```typescript
-listBudgetPageWithHealth(input: { organizationId: string; reader: GatewayBudgetReader; limit: number; cursor: { createdAt: Instant; id: string } | null; scopeTypes?: readonly string[] | undefined; externalId?: string | undefined; }): Promise<GatewayBudgetPageWithHealth>;
+listBudgetPageWithHealth(input: { organizationId: string; reader: GatewayBudgetReader; limit: number; cursor: { createdAt: Instant; id: string } | null; scopeTypes?: readonly string[] | undefined; externalId?: string | undefined; }): Promise<GatewayOpenedBudgetPage>;
 ```
 
 #### `getBudgetWithHealth`
@@ -621,14 +621,18 @@ getDeploymentAddresses(): GatewayDeploymentAddresses;
 
 #### `usageSummary`
 
+Usage over `virtualKeyIds`, less other members' personal keys `reader` may not see.
+
 ```typescript
-usageSummary(input: { organizationId: string; virtualKeyIds: string[]; window: GatewayUsageWindow; }): Promise<GatewayUsageSummary>;
+usageSummary(input: { organizationId: string; reader: GatewayBudgetReader; virtualKeyIds: string[]; window: GatewayUsageWindow; }): Promise<GatewayUsageSummary>;
 ```
 
 #### `usageSummaryForVirtualKey`
 
+One key's usage; another member's personal key `reader` may not see is not found.
+
 ```typescript
-usageSummaryForVirtualKey(input: { organizationId: string; virtualKeyId: string; window: GatewayUsageWindow; model?: string; }): Promise<GatewayVirtualKeyUsageSummary>;
+usageSummaryForVirtualKey(input: { organizationId: string; reader: GatewayBudgetReader; virtualKeyId: string; window: GatewayUsageWindow; model?: string; }): Promise<GatewayVirtualKeyUsageSummary>;
 ```
 
 #### `budgetOverviewForUser`
@@ -655,10 +659,10 @@ spendByVirtualKey(input: { organizationId: string; virtualKeyIds: readonly strin
 
 #### `getVirtualKeySpend`
 
-One key's spend over the window, zero when it spent none; refused without a spend source.
+One key's spend over the window, zero when it spent none; refused without a spend source. Another member's personal key `reader` may not see is not found.
 
 ```typescript
-getVirtualKeySpend(input: { organizationId: string; virtualKeyId: string; window: GatewayUsageWindow; }): Promise<{ spentUsd: string; requests: number }>;
+getVirtualKeySpend(input: { organizationId: string; reader: GatewayBudgetReader; virtualKeyId: string; window: GatewayUsageWindow; }): Promise<{ spentUsd: string; requests: number }>;
 ```
 
 #### `loadDirectBudgetsForKeys`
@@ -695,7 +699,7 @@ listApplicableBudgetsForSelection(input: { selection: VirtualKeyApiApplicableBud
 
 #### `listVirtualKeySpendThisMonth`
 
-This month's spend and direct budget for every key the person sees; refused where the deployment has no spend source, rather than a $0.00 indistinguishable from no spend.
+This month's spend and direct budget for every key the person sees, less other members' personal keys they may not see the spend of; refused where the deployment has no spend source, rather than a $0.00 indistinguishable from no spend.
 
 ```typescript
 listVirtualKeySpendThisMonth(input: { organizationId: string; userId: string; }): Promise<VirtualKeySpendThisMonth>;
@@ -1110,7 +1114,7 @@ Answers at `/api/internal/gateway/bootstrap`.
 
 |             |                                              |
 | ----------- | -------------------------------------------- |
-| Declared at | `src/transport/gateway-platform.rest.ts:333` |
+| Declared at | `src/transport/gateway-platform.rest.ts:342` |
 | Base URL    | `/api/gateway/v1`                            |
 | Addressing  | v1-in-path                                   |
 | Credential  | project                                      |
@@ -1119,7 +1123,7 @@ Answers at `/api/internal/gateway/bootstrap`.
 
 List virtual keys
 
-Permission `virtualKeys:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:342`.
+Permission `virtualKeys:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:351`.
 
 Answers at `/api/gateway/v1/virtual-keys`.
 
@@ -1130,27 +1134,27 @@ interface Query {
   limit?: number;
   external_id?: string;
 }
-// Response: z.object({ data: z.array(gatewayVirtualKeyDtoSchema), next_cursor: gatewayNextCursorSchem… (inline, src/transport/gateway-platform.rest.ts:347)
+// Response: z.object({ data: z.array(gatewayVirtualKeyDtoSchema), next_cursor: gatewayNextCursorSchem… (inline, src/transport/gateway-platform.rest.ts:356)
 ```
 
 #### `POST /virtual-keys` · `postApiGatewayV1VirtualKeys`
 
 Create virtual key
 
-Permission `virtualKeys:create`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:374`.
+Permission `virtualKeys:create`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:383`.
 
 Answers at `/api/gateway/v1/virtual-keys`.
 
 ```typescript
 type Body = z.infer<typeof gatewayCreateVirtualKeySchema>; // ../contract/src/gateway-platform.schemas.ts:319
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema, secret: z.string().optional().describ… (inline, src/transport/gateway-platform.rest.ts:383)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema, secret: z.string().optional().describ… (inline, src/transport/gateway-platform.rest.ts:392)
 ```
 
 #### `GET /virtual-keys/:id` · `getApiGatewayV1VirtualKeysById`
 
 Get virtual key
 
-Permission `virtualKeys:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:444`.
+Permission `virtualKeys:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:453`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id`.
 
@@ -1159,14 +1163,14 @@ Answers at `/api/gateway/v1/virtual-keys/:id`.
 interface Params {
   id: string;
 }
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:448)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:457)
 ```
 
 #### `GET /virtual-keys/:id/spend` · `getApiGatewayV1VirtualKeysByIdSpend`
 
 Read a virtual key's spend
 
-Permission `gatewayUsage:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:461`.
+Permission `gatewayUsage:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:470`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id/spend`.
 
@@ -1193,21 +1197,21 @@ interface Response {
 
 Update virtual key
 
-Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:499`.
+Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:509`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id`.
 
 ```typescript
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
 type Body = z.infer<typeof gatewayUpdateVirtualKeySchema>; // ../contract/src/gateway-platform.schemas.ts:344
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:506)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:516)
 ```
 
 #### `POST /virtual-keys/:id/rotate` · `postApiGatewayV1VirtualKeysByIdRotate`
 
 Rotate virtual key secret
 
-Permission `virtualKeys:rotate`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:547`.
+Permission `virtualKeys:rotate`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:557`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id/rotate`.
 
@@ -1215,14 +1219,14 @@ Answers at `/api/gateway/v1/virtual-keys/:id/rotate`.
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
 // Body: gatewayRotateVirtualKeyBodySchema, ../contract/src/gateway-platform.schemas.ts:446
 type Body = Record<string, unknown>;
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema, secret: z.string() }) (inline, src/transport/gateway-platform.rest.ts:555)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema, secret: z.string() }) (inline, src/transport/gateway-platform.rest.ts:565)
 ```
 
 #### `POST /virtual-keys/:id/disable` · `postApiGatewayV1VirtualKeysByIdDisable`
 
 Disable virtual key
 
-Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:580`.
+Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:590`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id/disable`.
 
@@ -1232,14 +1236,14 @@ type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-
 interface Body {
   reason?: string;
 }
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:587)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:597)
 ```
 
 #### `POST /virtual-keys/:id/enable` · `postApiGatewayV1VirtualKeysByIdEnable`
 
 Enable virtual key
 
-Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:612`.
+Permission `virtualKeys:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:622`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id/enable`.
 
@@ -1247,14 +1251,14 @@ Answers at `/api/gateway/v1/virtual-keys/:id/enable`.
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
 // Body: gatewayEnableVirtualKeyBodySchema, ../contract/src/gateway-platform.schemas.ts:454
 type Body = Record<string, unknown>;
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:619)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:629)
 ```
 
 #### `POST /virtual-keys/:id/revoke` · `postApiGatewayV1VirtualKeysByIdRevoke`
 
 Revoke virtual key
 
-Permission `virtualKeys:delete`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:638`.
+Permission `virtualKeys:delete`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:648`.
 
 Answers at `/api/gateway/v1/virtual-keys/:id/revoke`.
 
@@ -1262,14 +1266,14 @@ Answers at `/api/gateway/v1/virtual-keys/:id/revoke`.
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
 // Body: gatewayRevokeVirtualKeyBodySchema, ../contract/src/gateway-platform.schemas.ts:462
 type Body = Record<string, unknown>;
-// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:645)
+// Response: z.object({ virtual_key: gatewayVirtualKeyDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:655)
 ```
 
 #### `GET /budgets` · `getApiGatewayV1Budgets`
 
 List budgets
 
-Permission `gatewayBudgets:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:666`.
+Permission `gatewayBudgets:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:676`.
 
 Answers at `/api/gateway/v1/budgets`.
 
@@ -1281,40 +1285,40 @@ interface Query {
   scope_type?: string;
   external_id?: string;
 }
-// Response: z.object({ data: z.array(gatewayPlatformBudgetDtoSchema), spend_available: z.boolean(), n… (inline, src/transport/gateway-platform.rest.ts:671)
+// Response: z.object({ data: z.array(gatewayPlatformBudgetDtoSchema), spend_available: z.boolean(), n… (inline, src/transport/gateway-platform.rest.ts:681)
 ```
 
 #### `GET /budgets/:id` · `getApiGatewayV1BudgetsById`
 
 Get budget
 
-Permission `gatewayBudgets:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:712`.
+Permission `gatewayBudgets:view`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:720`.
 
 Answers at `/api/gateway/v1/budgets/:id`.
 
 ```typescript
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
-// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema, spend_available: z.boolean() }) (inline, src/transport/gateway-platform.rest.ts:716)
+// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema, spend_available: z.boolean() }) (inline, src/transport/gateway-platform.rest.ts:724)
 ```
 
 #### `POST /budgets` · `postApiGatewayV1Budgets`
 
 Create budget
 
-Permission `gatewayBudgets:create`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:731`.
+Permission `gatewayBudgets:create`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:739`.
 
 Answers at `/api/gateway/v1/budgets`.
 
 ```typescript
 type Body = z.infer<typeof gatewayCreateBudgetSchema>; // ../contract/src/gateway-platform.schemas.ts:391
-// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:738)
+// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:746)
 ```
 
 #### `PATCH /budgets/:id` · `patchApiGatewayV1BudgetsById`
 
 Update budget
 
-Permission `gatewayBudgets:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:780`.
+Permission `gatewayBudgets:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:788`.
 
 Answers at `/api/gateway/v1/budgets/:id`.
 
@@ -1330,27 +1334,27 @@ interface Body {
   external_id?: string | null;
   metadata?: Record<string, string>;
 }
-// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:787)
+// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:795)
 ```
 
 #### `DELETE /budgets/:id` · `deleteApiGatewayV1BudgetsById`
 
 Archive budget
 
-Permission `gatewayBudgets:delete`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:816`.
+Permission `gatewayBudgets:delete`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:824`.
 
 Answers at `/api/gateway/v1/budgets/:id`.
 
 ```typescript
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
-// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:822)
+// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:830)
 ```
 
 #### `POST /budgets/:id/reset` · `postApiGatewayV1BudgetsByIdReset`
 
 Reset budget period
 
-Permission `gatewayBudgets:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:838`.
+Permission `gatewayBudgets:update`. Credential `api_key`. Declared at `src/transport/gateway-platform.rest.ts:846`.
 
 Answers at `/api/gateway/v1/budgets/:id/reset`.
 
@@ -1364,14 +1368,14 @@ interface Query {
 interface Body {
   reason?: string;
 }
-// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:846)
+// Response: z.object({ budget: gatewayPlatformBudgetDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:854)
 ```
 
 #### `GET /cache-rules` · `getApiGatewayV1CacheRules`
 
 List cache-control rules
 
-Permission `gatewayCacheRules:view`. Declared at `src/transport/gateway-platform.rest.ts:878`.
+Permission `gatewayCacheRules:view`. Declared at `src/transport/gateway-platform.rest.ts:886`.
 
 Answers at `/api/gateway/v1/cache-rules`.
 
@@ -1381,72 +1385,72 @@ interface Query {
   cursor?: string;
   limit?: number;
 }
-// Response: z.object({ data: z.array(gatewayPlatformCacheRuleDtoSchema), next_cursor: gatewayNextCurs… (inline, src/transport/gateway-platform.rest.ts:882)
+// Response: z.object({ data: z.array(gatewayPlatformCacheRuleDtoSchema), next_cursor: gatewayNextCurs… (inline, src/transport/gateway-platform.rest.ts:890)
 ```
 
 #### `GET /cache-rules/:id` · `getApiGatewayV1CacheRulesById`
 
 Get a cache rule
 
-Permission `gatewayCacheRules:view`. Declared at `src/transport/gateway-platform.rest.ts:910`.
+Permission `gatewayCacheRules:view`. Declared at `src/transport/gateway-platform.rest.ts:918`.
 
 Answers at `/api/gateway/v1/cache-rules/:id`.
 
 ```typescript
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
-// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:913)
+// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:921)
 ```
 
 #### `POST /cache-rules` · `postApiGatewayV1CacheRules`
 
 Create a cache rule
 
-Permission `gatewayCacheRules:create`. Declared at `src/transport/gateway-platform.rest.ts:925`.
+Permission `gatewayCacheRules:create`. Declared at `src/transport/gateway-platform.rest.ts:933`.
 
 Answers at `/api/gateway/v1/cache-rules`.
 
 ```typescript
 type Body = z.infer<typeof gatewayCreateCacheRuleSchema>; // ../contract/src/gateway-platform.schemas.ts:420
-// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:931)
+// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:939)
 ```
 
 #### `PATCH /cache-rules/:id` · `patchApiGatewayV1CacheRulesById`
 
 Update a cache rule
 
-Permission `gatewayCacheRules:update`. Declared at `src/transport/gateway-platform.rest.ts:960`.
+Permission `gatewayCacheRules:update`. Declared at `src/transport/gateway-platform.rest.ts:968`.
 
 Answers at `/api/gateway/v1/cache-rules/:id`.
 
 ```typescript
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
 type Body = z.infer<typeof gatewayUpdateCacheRuleSchema>; // ../contract/src/gateway-platform.schemas.ts:434
-// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:967)
+// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:975)
 ```
 
 #### `DELETE /cache-rules/:id` · `deleteApiGatewayV1CacheRulesById`
 
 Archive a cache rule
 
-Permission `gatewayCacheRules:delete`. Declared at `src/transport/gateway-platform.rest.ts:996`.
+Permission `gatewayCacheRules:delete`. Declared at `src/transport/gateway-platform.rest.ts:1004`.
 
 Answers at `/api/gateway/v1/cache-rules/:id`.
 
 ```typescript
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
-// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:1001)
+// Response: z.object({ cache_rule: gatewayPlatformCacheRuleDtoSchema }) (inline, src/transport/gateway-platform.rest.ts:1009)
 ```
 
 #### `GET /providers` · `getApiGatewayV1Providers`
 
 List provider bindings
 
-Permission `gatewayProviders:view`. Declared at `src/transport/gateway-platform.rest.ts:1025`.
+Permission `gatewayProviders:view`. Declared at `src/transport/gateway-platform.rest.ts:1033`.
 
 Answers at `/api/gateway/v1/providers`.
 
 ```typescript
-// Response: inline, src/transport/gateway-platform.rest.ts:1027
+// Response: inline, src/transport/gateway-platform.rest.ts:1035
 type Response = unknown;
 ```
 
@@ -1454,14 +1458,14 @@ type Response = unknown;
 
 Bind a model provider to the gateway
 
-Permission `gatewayProviders:manage`. Declared at `src/transport/gateway-platform.rest.ts:1040`.
+Permission `gatewayProviders:manage`. Declared at `src/transport/gateway-platform.rest.ts:1048`.
 
 Answers at `/api/gateway/v1/providers`.
 
 ```typescript
 // Body: gatewayRetiredProviderBindingBodySchema, ../contract/src/gateway-platform.schemas.ts:470
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/gateway-platform.rest.ts:1045
+// Response: inline, src/transport/gateway-platform.rest.ts:1053
 type Response = unknown;
 ```
 
@@ -1469,14 +1473,14 @@ type Response = unknown;
 
 Update provider binding
 
-Permission `gatewayProviders:update`. Declared at `src/transport/gateway-platform.rest.ts:1058`.
+Permission `gatewayProviders:update`. Declared at `src/transport/gateway-platform.rest.ts:1066`.
 
 Answers at `/api/gateway/v1/providers/:id`.
 
 ```typescript
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
 type Body = z.infer<typeof gatewayRetiredProviderBindingBodySchema>; // ../contract/src/gateway-platform.schemas.ts:470
-// Response: inline, src/transport/gateway-platform.rest.ts:1064
+// Response: inline, src/transport/gateway-platform.rest.ts:1072
 type Response = unknown;
 ```
 
@@ -1484,13 +1488,13 @@ type Response = unknown;
 
 Disable provider binding
 
-Permission `gatewayProviders:manage`. Declared at `src/transport/gateway-platform.rest.ts:1076`.
+Permission `gatewayProviders:manage`. Declared at `src/transport/gateway-platform.rest.ts:1084`.
 
 Answers at `/api/gateway/v1/providers/:id`.
 
 ```typescript
 type Params = z.infer<typeof gatewayIdParamsSchema>; // ../contract/src/gateway-platform.schemas.ts:438
-// Response: inline, src/transport/gateway-platform.rest.ts:1081
+// Response: inline, src/transport/gateway-platform.rest.ts:1089
 type Response = unknown;
 ```
 
@@ -1686,21 +1690,21 @@ Contract `../contract/src/features/budget/gateway-budget.trpc.ts:25`, router `sr
 
 ```typescript
 // gatewayBudgets.list
-// Input: gatewayBudgetApiOrganizationInputSchema, ../contract/src/features/budget/gateway.budget.ts:507
+// Input: gatewayBudgetApiOrganizationInputSchema, ../contract/src/features/budget/gateway.budget.ts:515
 interface Input {
   organizationId: string;
 }
 type Output = z.infer<typeof gatewayBudgetListSchema>; // ../contract/src/gateway.responses.ts:205
 
 // gatewayBudgets.listForProject
-// Input: gatewayBudgetApiProjectInputSchema, ../contract/src/features/budget/gateway.budget.ts:515
+// Input: gatewayBudgetApiProjectInputSchema, ../contract/src/features/budget/gateway.budget.ts:523
 interface Input {
   projectId: string;
 }
 type Output = z.infer<typeof gatewayBudgetListSchema>; // ../contract/src/gateway.responses.ts:205
 
 // gatewayBudgets.get
-// Input: gatewayBudgetApiBudgetInputSchema, ../contract/src/features/budget/gateway.budget.ts:526
+// Input: gatewayBudgetApiBudgetInputSchema, ../contract/src/features/budget/gateway.budget.ts:534
 interface Input {
   organizationId: string;
   id: string;
@@ -1708,7 +1712,7 @@ interface Input {
 type Output = z.infer<typeof gatewayBudgetDetailSchema>; // ../contract/src/gateway.responses.ts:231
 
 // gatewayBudgets.groupTargets
-type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:507
+type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:515
 // Output: gatewayBudgetGroupTargetsSchema, ../contract/src/gateway.responses.ts:243
 type Output = {
   id: string;
@@ -1717,15 +1721,15 @@ type Output = {
 }[];
 
 // gatewayBudgets.personalBudget
-type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:507
+type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:515
 type Output = z.infer<typeof gatewayPersonalBudgetSchema>; // ../contract/src/gateway.responses.ts:402
 
 // gatewayBudgets.create
-type Input = z.infer<typeof gatewayBudgetApiCreateInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:562
+type Input = z.infer<typeof gatewayBudgetApiCreateInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:570
 type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
 
 // gatewayBudgets.update
-// Input: gatewayBudgetApiUpdateInputSchema, ../contract/src/features/budget/gateway.budget.ts:577
+// Input: gatewayBudgetApiUpdateInputSchema, ../contract/src/features/budget/gateway.budget.ts:585
 interface Input {
   organizationId: string;
   id: string;
@@ -1738,11 +1742,11 @@ interface Input {
 type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
 
 // gatewayBudgets.archive
-type Input = z.infer<typeof gatewayBudgetApiBudgetInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:526
+type Input = z.infer<typeof gatewayBudgetApiBudgetInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:534
 type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
 
 // gatewayBudgets.reset
-// Input: gatewayBudgetApiResetInputSchema, ../contract/src/features/budget/gateway.budget.ts:589
+// Input: gatewayBudgetApiResetInputSchema, ../contract/src/features/budget/gateway.budget.ts:597
 interface Input {
   organizationId: string;
   id: string;
@@ -1872,10 +1876,10 @@ type Output = z.infer<typeof gatewaySpendEventPageSchema>; // ../contract/src/ga
 
 Contract `../contract/src/gateway-usage.trpc.ts:30`, router `src/transport/gateway-usage.trpc.ts:22`.
 
-| Procedure                           | Kind  | Gate                                                                                                                                                                                     | Input                                  | Output                                |
-| ----------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------- |
-| `gatewayUsage.summary`              | query | Service-authorized: gatewayUsage:view; usage is summed only over the keys the caller's membership in this organization makes visible; the membership filter in the resolver is the check | `usageSummaryInputSchema`              | `gatewayUsageSummarySchema`           |
-| `gatewayUsage.summaryForVirtualKey` | query | Service-authorized: gatewayUsage:view; the key is loaded within this organization and must be visible to the caller's membership set; a miss is answered as not found                    | `usageSummaryForVirtualKeyInputSchema` | `gatewayVirtualKeyUsageSummarySchema` |
+| Procedure                           | Kind  | Gate                                                                                                                                                                                                                                                                                                  | Input                                  | Output                                |
+| ----------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------- |
+| `gatewayUsage.summary`              | query | Service-authorized: gatewayUsage:view; usage is summed only over the keys the caller's membership in this organization makes visible, less other members' personal keys unless the caller holds virtualKeys:viewOtherPersonal at the organization; the membership filter in the resolver is the check | `usageSummaryInputSchema`              | `gatewayUsageSummarySchema`           |
+| `gatewayUsage.summaryForVirtualKey` | query | Service-authorized: gatewayUsage:view; the key is loaded within this organization and must be visible to the caller's membership set, and another member's personal key needs virtualKeys:viewOtherPersonal at the organization; a miss is answered as not found                                      | `usageSummaryForVirtualKeyInputSchema` | `gatewayVirtualKeyUsageSummarySchema` |
 
 ```typescript
 // gatewayUsage.summary
@@ -1903,18 +1907,18 @@ type Output = z.infer<typeof gatewayVirtualKeyUsageSummarySchema>; // ../contrac
 
 Contract `../contract/src/virtual-key.trpc.ts:24`, router `src/transport/virtual-key.trpc.ts:38`.
 
-| Procedure                       | Kind     | Gate                                                                                                                                                                                                                                                                                                                  | Input                                       | Output                              |
-| ------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------------- |
-| `virtualKeys.list`              | query    | Service-authorized: virtualKeys:view; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; only keys whose scopes intersect the caller's membership in this organization are returned                                                                              | `virtualKeyApiOrganizationInputSchema`      | inline                              |
-| `virtualKeys.get`               | query    | Service-authorized: virtualKeys:view; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; the key must exist in this organization and intersect the caller's membership set, and a miss is answered as not found                                                  | `virtualKeyApiKeyInputSchema`               | `virtualKeyCamelDtoSchema`          |
-| `virtualKeys.spendThisMonth`    | query    | Service-authorized: virtualKeys:view; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; spend is reported only for keys visible to the caller's membership in this organization                                                                                 | `virtualKeyApiOrganizationInputSchema`      | `virtualKeySpendThisMonthSchema`    |
-| `virtualKeys.applicableBudgets` | query    | Service-authorized: virtualKeys:view, virtualKeys:manage; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; for an existing key, its visibility in this organization, and for a draft, manage on every scope in it, both checked before any budget data is read | `virtualKeyApiApplicableBudgetsInputSchema` | `virtualKeyApplicableBudgetsSchema` |
-| `virtualKeys.create`            | mutation | Service-authorized: virtualKeys:manage; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; manage on every requested scope, and every scope anchored to this organization, both before the key is minted                                                         | `virtualKeyApiCreateInputSchema`            | `virtualKeyMintedSchema`            |
-| `virtualKeys.update`            | mutation | Service-authorized: virtualKeys:update, virtualKeys:manage; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; update on one of the key's existing scopes, plus manage on every new scope when re-scoping                                                        | `virtualKeyApiUpdateInputSchema`            | `virtualKeyCamelDtoSchema`          |
-| `virtualKeys.rotate`            | mutation | Service-authorized: virtualKeys:rotate; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; rotate on one of the key's existing scopes                                                                                                                            | `virtualKeyApiKeyInputSchema`               | `virtualKeyMintedSchema`            |
-| `virtualKeys.revoke`            | mutation | Service-authorized: virtualKeys:delete; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; delete on one of the key's existing scopes                                                                                                                            | `virtualKeyApiKeyInputSchema`               | `virtualKeyCamelDtoSchema`          |
-| `virtualKeys.disable`           | mutation | Service-authorized: virtualKeys:update; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; update on one of the key's existing scopes                                                                                                                            | `virtualKeyApiDisableInputSchema`           | `virtualKeyCamelDtoSchema`          |
-| `virtualKeys.enable`            | mutation | Service-authorized: virtualKeys:update; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; update on one of the key's existing scopes                                                                                                                            | `virtualKeyApiKeyInputSchema`               | `virtualKeyCamelDtoSchema`          |
+| Procedure                       | Kind     | Gate                                                                                                                                                                                                                                                                                                                                     | Input                                       | Output                              |
+| ------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------------- |
+| `virtualKeys.list`              | query    | Service-authorized: virtualKeys:view; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; only keys whose scopes intersect the caller's membership in this organization are returned                                                                                                 | `virtualKeyApiOrganizationInputSchema`      | inline                              |
+| `virtualKeys.get`               | query    | Service-authorized: virtualKeys:view; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; the key must exist in this organization and intersect the caller's membership set, and a miss is answered as not found                                                                     | `virtualKeyApiKeyInputSchema`               | `virtualKeyCamelDtoSchema`          |
+| `virtualKeys.spendThisMonth`    | query    | Service-authorized: virtualKeys:view; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; spend is reported only for keys visible to the caller's membership in this organization, and for another member's personal key only with virtualKeys:viewOtherPersonal at the organization | `virtualKeyApiOrganizationInputSchema`      | `virtualKeySpendThisMonthSchema`    |
+| `virtualKeys.applicableBudgets` | query    | Service-authorized: virtualKeys:view, virtualKeys:manage; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; for an existing key, its visibility in this organization, and for a draft, manage on every scope in it, both checked before any budget data is read                    | `virtualKeyApiApplicableBudgetsInputSchema` | `virtualKeyApplicableBudgetsSchema` |
+| `virtualKeys.create`            | mutation | Service-authorized: virtualKeys:manage; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; manage on every requested scope, and every scope anchored to this organization, both before the key is minted                                                                            | `virtualKeyApiCreateInputSchema`            | `virtualKeyMintedSchema`            |
+| `virtualKeys.update`            | mutation | Service-authorized: virtualKeys:update, virtualKeys:manage; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; update on one of the key's existing scopes, plus manage on every new scope when re-scoping                                                                           | `virtualKeyApiUpdateInputSchema`            | `virtualKeyCamelDtoSchema`          |
+| `virtualKeys.rotate`            | mutation | Service-authorized: virtualKeys:rotate; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; rotate on one of the key's existing scopes                                                                                                                                               | `virtualKeyApiKeyInputSchema`               | `virtualKeyMintedSchema`            |
+| `virtualKeys.revoke`            | mutation | Service-authorized: virtualKeys:delete; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; delete on one of the key's existing scopes                                                                                                                                               | `virtualKeyApiKeyInputSchema`               | `virtualKeyCamelDtoSchema`          |
+| `virtualKeys.disable`           | mutation | Service-authorized: virtualKeys:update; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; update on one of the key's existing scopes                                                                                                                                               | `virtualKeyApiDisableInputSchema`           | `virtualKeyCamelDtoSchema`          |
+| `virtualKeys.enable`            | mutation | Service-authorized: virtualKeys:update; the scopes a virtual key lives in are data the application loads, so the per-scope check happens there; update on one of the key's existing scopes                                                                                                                                               | `virtualKeyApiKeyInputSchema`               | `virtualKeyCamelDtoSchema`          |
 
 ```typescript
 // virtualKeys.list
