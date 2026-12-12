@@ -83,15 +83,37 @@ export function trimmedRange({ text, start, end }: { text: string } & Range): Ra
 /** Real line breaks, and `\n` or `\r` escapes a JSON string holds (an odd run of backslashes). */
 function lineBreaksOf(text: string): (Range & { skip?: false })[] {
   const breaks: Range[] = [];
-  for (const match of text.matchAll(/[\r\n]+|(\\+)(?:[nr]|u000[aAdD])/g)) {
-    const slashes = match[1];
-    if (slashes === undefined) {
-      breaks.push({ start: match.index, end: match.index + match[0].length });
-    } else if (slashes.length % 2 === 1) {
-      breaks.push({ start: match.index + slashes.length - 1, end: match.index + match[0].length });
-    }
+  let at = 0;
+  while (at < text.length) {
+    const found = breakAt({ text, at });
+    if (found.range) breaks.push(found.range);
+    at = found.end;
   }
   return breaks;
+}
+
+/**
+ * What starts at `at`: a run of real breaks, a run of backslashes with the escaped break after it
+ * (a break only when the run is odd), or another character. Each run is read once.
+ */
+function breakAt({ text, at }: { text: string; at: number }): { end: number; range?: Range } {
+  const char = text[at];
+  if (char !== "\r" && char !== "\n" && char !== "\\") return { end: at + 1 };
+  let end = at;
+  if (char !== "\\") {
+    while (end < text.length && (text[end] === "\r" || text[end] === "\n")) end++;
+    return { end, range: { start: at, end } };
+  }
+  while (end < text.length && text[end] === "\\") end++;
+  const escape = escapedBreakLength({ text, at: end });
+  if (escape === 0 || (end - at) % 2 === 0) return { end: end + escape };
+  return { end: end + escape, range: { start: end - 1, end: end + escape } };
+}
+
+/** The length of an escaped break's letters after its backslashes: `n`, `r` or `u000a`. */
+function escapedBreakLength({ text, at }: { text: string; at: number }): number {
+  if (text[at] === "n" || text[at] === "r") return 1;
+  return /^u000[aAdD]$/.test(text.slice(at, at + 5)) ? 5 : 0;
 }
 
 /**

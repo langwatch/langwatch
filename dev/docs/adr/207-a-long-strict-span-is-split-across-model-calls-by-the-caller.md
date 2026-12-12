@@ -260,8 +260,8 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     - Billing is unchanged: the span is priced on all its characters, held lines included
       (ADR-201). Usage `characters` counts the characters of text sent, an overlap of cut pieces
       once, and is 0 when nothing is sent; `held` counts texts with nothing sent.
-    - A line answered with different findings in two places of one batch is not kept: keeping
-      either would drop a name the model found in only one of them.
+    - A line answered in two places of one batch keeps every finding of both, and the write
+      replaces any earlier answer, so a name the model found in only one place is not dropped.
     - Only an answered span keeps lines; a span that falls back keeps none.
       **Trade-off, needs human review (masking):** a held line was answered with the context of the
       text it first came in. A name the model finds only from context (a first name alone, a

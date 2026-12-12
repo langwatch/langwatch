@@ -51,10 +51,10 @@ Feature: Strict redaction sends the PII model only the lines it has not answered
     Then the key is a keyed hash, the value holds only the entity, offsets and score, and it is kept for 24 hours
 
   @unit
-  Scenario: A line answered differently in two places of one batch is not kept
+  Scenario: A line answered differently in two places of one batch keeps every finding
     Given a batch holding the same line twice
     When the model finds a name in one place and none in the other
-    Then no answer is kept for that line and it is sent again next time
+    Then the line's kept answer holds the name, replacing any earlier answer for that line
 
   @unit
   Scenario: A line the model would read as JSON sends its text as before lines

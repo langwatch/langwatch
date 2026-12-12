@@ -83,27 +83,19 @@ export function clearPlannedBatch({
     findings += one.findings;
     lines.push(...one.lines);
   }
-  return { texts: cleared, findings, lines: agreedLineAnswers(lines) };
+  return { texts: cleared, findings, lines: unitedLineAnswers(lines) };
 }
 
 /**
- * One answer per line text; a line answered twice in a batch with different findings is not kept,
- * so a name the model found only in one of its places is not lost on the next span.
+ * One answer per line text, holding every finding of each place it was answered in: a name the
+ * model found in only one place is kept, and the kept answer replaces any earlier one.
  */
-export function agreedLineAnswers(lines: readonly LineAnswer[]): LineAnswer[] {
-  const byText = new Map<string, LineAnswer | "conflict">();
-  for (const line of lines) {
-    const kept = byText.get(line.text);
-    if (kept === undefined) byText.set(line.text, line);
-    else if (kept !== "conflict" && findingsKeyOf(kept) !== findingsKeyOf(line)) {
-      byText.set(line.text, "conflict");
-    }
+export function unitedLineAnswers(lines: readonly LineAnswer[]): LineAnswer[] {
+  const byText = new Map<string, PresidioFinding[]>();
+  for (const { text, findings } of lines) {
+    byText.set(text, [...(byText.get(text) ?? []), ...findings]);
   }
-  return [...byText.values()].filter((line) => line !== "conflict");
-}
-
-function findingsKeyOf({ findings }: LineAnswer): string {
-  return findings.map(({ entity_type, start, end }) => `${entity_type}:${start}:${end}`).join(",");
+  return [...byText].map(([text, findings]) => ({ text, findings: mergeOverlapping(findings) }));
 }
 
 /** One text cleared from its placed pieces and held lines, or from the model's masked text. */
@@ -217,22 +209,43 @@ function unprotected({
 
 const NESTED_MARKER = /<\[([A-Z][A-Z0-9_]*)\]>|\[\[([A-Z][A-Z0-9_]*)\]\]/g;
 
+/** Characters before a wrapped marker that place it in the original text. */
+const NESTED_MARKER_CONTEXT = 24;
+
 /**
  * The model's own masked text, which cannot be placed, with a marker it masked again put back:
- * `<[PERSON]>` and `[[PERSON]]` become `[PERSON]`, past as many of each as the text already held.
+ * `<[PERSON]>` and `[[PERSON]]` become `[PERSON]`, unless the text held it wrapped at that place.
  */
 export function withoutNestedMarkers({ text, cleared }: { text: string; cleared: string }): string {
   if (redactionMarkerRanges(text).length === 0) return cleared;
-  const already = new Map<string, number>();
-  for (const [nested] of text.matchAll(NESTED_MARKER)) {
-    already.set(nested, (already.get(nested) ?? 0) + 1);
+  let out = "";
+  let from = 0;
+  for (const match of cleared.matchAll(NESTED_MARKER)) {
+    const [nested, a, b] = match;
+    const kept = heldWrapped({ text, cleared, nested, at: match.index });
+    out += cleared.slice(from, match.index) + (kept ? nested : formatPiiMarker(String(a ?? b)));
+    from = match.index + nested.length;
   }
-  return cleared.replace(NESTED_MARKER, (nested: string, a?: string, b?: string) => {
-    const left = already.get(nested) ?? 0;
-    if (left === 0) return formatPiiMarker(String(a ?? b));
-    already.set(nested, left - 1);
-    return nested;
-  });
+  return out + cleared.slice(from);
+}
+
+/** Whether the text held `nested` after the same words the model's text has before it. */
+function heldWrapped({
+  text,
+  cleared,
+  nested,
+  at,
+}: {
+  text: string;
+  cleared: string;
+  nested: string;
+  at: number;
+}): boolean {
+  const before = cleared.slice(Math.max(0, at - NESTED_MARKER_CONTEXT), at);
+  const context = before.slice(Math.max(before.lastIndexOf("]"), before.lastIndexOf(">")) + 1);
+  if (at === 0) return text.startsWith(nested);
+  if (context === "") return text.includes(nested);
+  return text.includes(context + nested);
 }
 
 /**

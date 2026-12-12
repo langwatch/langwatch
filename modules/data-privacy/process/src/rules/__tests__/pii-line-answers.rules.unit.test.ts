@@ -3,8 +3,8 @@ import { redactionMarkerRanges } from "@langwatch/redaction";
 import { describe, expect, it } from "vitest";
 
 import {
-  agreedLineAnswers,
   clearPlannedBatch,
+  unitedLineAnswers,
   withoutNestedMarkers,
 } from "../pii-line-answers.rules.ts";
 import {
@@ -47,6 +47,18 @@ describe("layoutOf, given a long run of blank lines", () => {
     const lines = layoutOf(text).segments.map((s) => text.slice(s.start, s.end));
 
     expect(lines).toEqual(["first line", "last line"]);
+  });
+});
+
+describe("layoutOf, given a long run of backslashes with no escape after it", () => {
+  it("reads it in linear time and finds no break in it", () => {
+    const text = `start ${"\\".repeat(200_000)}x end\\nnext`;
+    const startedAt = performance.now();
+
+    const lines = layoutOf(text).segments.map((s) => text.slice(s.start, s.end));
+
+    expect(performance.now() - startedAt).toBeLessThan(500);
+    expect(lines).toEqual([text.slice(0, -"\\nnext".length), "next"]);
   });
 });
 
@@ -268,17 +280,21 @@ describe("clearPlannedBatch", () => {
   });
 
   describe("given a line the model answered differently in two places of one batch", () => {
-    /** @scenario "A line answered differently in two places of one batch is not kept" */
-    it("keeps no answer for it, and one answer for a line answered the same twice", () => {
+    /** @scenario "A line answered differently in two places of one batch keeps every finding" */
+    it("keeps one answer with the findings of both places", () => {
       const name = { entity_type: "PERSON", start: 0, end: 3, score: 0.9 };
+      const city = { entity_type: "LOCATION", start: 39, end: 44, score: 0.8 };
+      const text = "Ana asked about the plan again today in Paris";
       const lines = [
-        { text: "Ana asked about the plan again today, twice", findings: [name] },
-        { text: "Ana asked about the plan again today, twice", findings: [] },
+        { text, findings: [name] },
+        { text, findings: [city] },
+        { text, findings: [name] },
         { text: "The same line answered alike in both places", findings: [] },
         { text: "The same line answered alike in both places", findings: [] },
       ];
 
-      expect(agreedLineAnswers(lines)).toEqual([
+      expect(unitedLineAnswers(lines)).toEqual([
+        { text, findings: [name, city] },
         { text: "The same line answered alike in both places", findings: [] },
       ]);
     });
@@ -292,5 +308,12 @@ describe("withoutNestedMarkers", () => {
     const cleared = 'say "<[PERSON]>" to <[PERSON]>';
 
     expect(withoutNestedMarkers({ text, cleared })).toBe('say "<[PERSON]>" to [PERSON]');
+  });
+
+  it("keeps the wrapped marker at its own place when a plain one comes first", () => {
+    const text = "say [PERSON] then <[PERSON]>";
+    const cleared = "say <[PERSON]> then <[PERSON]>";
+
+    expect(withoutNestedMarkers({ text, cleared })).toBe("say [PERSON] then <[PERSON]>");
   });
 });
