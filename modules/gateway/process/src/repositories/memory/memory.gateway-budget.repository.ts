@@ -402,7 +402,9 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
       throw new GatewayScopeOrgMismatchError("model provider");
     }
 
-    const now = nowInstant();
+    // Truncate to milliseconds to match the real TIMESTAMP(3) columns; paging
+    // cursors round-trip through epoch milliseconds (see cache-rule twin).
+    const now = nowInstant().round({ smallestUnit: "millisecond", roundingMode: "trunc" });
     const projectId = input.scope.kind === "PROJECT" ? input.scope.projectId : null;
     const created = await this.store
       .atomically(async () => {

@@ -215,7 +215,9 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       externalId: input.externalId ?? null,
       hashedSecret: input.hashedSecret,
     });
-    const now = nowInstant();
+    // Truncate to milliseconds to match the real TIMESTAMP(3) columns; paging
+    // cursors round-trip through epoch milliseconds (see cache-rule twin).
+    const now = nowInstant().round({ smallestUnit: "millisecond", roundingMode: "trunc" });
     const key: GatewayVirtualKeyRecord = {
       id: input.id,
       organizationId: input.organizationId,
