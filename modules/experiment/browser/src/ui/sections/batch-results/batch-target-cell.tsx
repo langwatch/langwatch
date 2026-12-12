@@ -26,6 +26,7 @@ import {
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
 import { formatTargetOutput } from "../../../model/format-target-output.ts";
+import { isRatableCell } from "../../../model/result-feedback.ts";
 import { EvaluatorResultCell } from "../../elements/evaluator/evaluator-result-cell.tsx";
 import type { BatchEvaluatorResult, BatchTargetOutput } from "../batch-evaluation-results.types.ts";
 import {
@@ -34,6 +35,7 @@ import {
   expandedPositionOf,
   formatLatency,
   type RenderBatchEvaluatorResult,
+  type RenderResultFeedback,
   type RenderTracePeek,
   useEscapeKey,
 } from "./presentation.tsx";
@@ -59,6 +61,9 @@ type BatchTargetCellProps = {
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
   onOpenTrace?: (traceId: string) => void;
+  /** The run row this cell sits in, which people's verdicts are keyed on. */
+  rowIndex?: number;
+  renderFeedback?: RenderResultFeedback;
 };
 
 /** A single cost/latency readout in the action bar — same tooltip + text shell either way. */
@@ -94,7 +99,7 @@ const cellFailureOf = ({
   return error ? { title: error, description: "", raw: error } : null;
 };
 
-const useExpandedCell = () => {
+const useExpandedCell = ({ isEscapeHeld }: { isEscapeHeld: boolean }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const cellRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ top: 0, left: 0, width: 0 });
@@ -103,7 +108,7 @@ const useExpandedCell = () => {
     setIsExpanded(true);
   }, []);
   const close = useCallback(() => setIsExpanded(false), []);
-  useEscapeKey({ enabled: isExpanded, onEscape: close });
+  useEscapeKey({ enabled: isExpanded && !isEscapeHeld, onEscape: close });
   return { cellRef, isExpanded, position, expand, close };
 };
 
@@ -412,6 +417,32 @@ type CellBodyProps = Omit<BatchTargetCellProps, "rowHeight" | "describeFailure">
   onCopy: () => void;
   onExpand: () => void;
   onViewTrace: () => void;
+  /** A feedback popover is open: the action bar stays so the popover keeps its anchor. */
+  isFeedbackOpen: boolean;
+  onFeedbackOpenChange: (isOpen: boolean) => void;
+};
+
+/** A feedback part for a cell that holds a person-readable output of its own. */
+const feedbackOf = ({
+  props,
+  part,
+}: {
+  props: CellBodyProps;
+  part: "controls" | "marker";
+}): ReactNode => {
+  const { renderFeedback, rowIndex, targetOutput } = props;
+  if (!renderFeedback || rowIndex === undefined || props.isEvaluator) return null;
+  return renderFeedback({
+    part,
+    rowIndex,
+    targetOutput,
+    isRatable: isRatableCell({
+      hasOutput: props.output !== "",
+      hasError: props.failure !== null,
+      isRunning: false,
+    }),
+    onOpenChange: props.onFeedbackOpenChange,
+  });
 };
 
 /** The cell's contents, shared by the collapsed cell and its expanded overlay. */
@@ -420,39 +451,41 @@ const CellBody = (props: CellBodyProps) => {
   const traceId = showOutput ? targetOutput.traceId : null;
   return (
     <>
-      {(expanded || props.showActions) && (showOutput || showCostAndLatency) && (
-        <HStack
-          position="absolute"
-          top={-1}
-          right={-1}
-          gap={0.5}
-          zIndex={1}
-          className={expanded ? undefined : "cell-action-btn"}
-          opacity={expanded ? 1 : 0}
-          transition="opacity 0.15s"
-          bg="bg.subtle/90"
-          borderRadius="md"
-          px={0.5}
-        >
-          {showCostAndLatency && <CostAndLatency targetOutput={targetOutput} />}
-          {traceId && (
-            <TraceActions
-              traceId={traceId}
-              targetId={targetOutput.targetId}
-              onViewTrace={props.onViewTrace}
-              onOpenTrace={props.onOpenTrace}
-              renderTracePeek={props.renderTracePeek}
-            />
-          )}
-          {showOutput && props.output && (
-            <CopyButton
-              targetId={targetOutput.targetId}
-              hasCopied={props.hasCopied}
-              onCopy={props.onCopy}
-            />
-          )}
-        </HStack>
-      )}
+      {(expanded || props.showActions || props.isFeedbackOpen) &&
+        (showOutput || showCostAndLatency) && (
+          <HStack
+            position="absolute"
+            top={-1}
+            right={-1}
+            gap={0.5}
+            zIndex={1}
+            className={expanded ? undefined : "cell-action-btn"}
+            opacity={expanded || props.isFeedbackOpen ? 1 : 0}
+            transition="opacity 0.15s"
+            bg="bg.subtle/90"
+            borderRadius="md"
+            px={0.5}
+          >
+            {showCostAndLatency && <CostAndLatency targetOutput={targetOutput} />}
+            {traceId && (
+              <TraceActions
+                traceId={traceId}
+                targetId={targetOutput.targetId}
+                onViewTrace={props.onViewTrace}
+                onOpenTrace={props.onOpenTrace}
+                renderTracePeek={props.renderTracePeek}
+              />
+            )}
+            {showOutput && props.output && (
+              <CopyButton
+                targetId={targetOutput.targetId}
+                hasCopied={props.hasCopied}
+                onCopy={props.onCopy}
+              />
+            )}
+            {showOutput && feedbackOf({ props, part: "controls" })}
+          </HStack>
+        )}
       {showOutput && props.isEvaluator && !props.failure && targetOutput.output != null ? (
         <EvaluatorResultCell result={targetOutput.output} />
       ) : (
@@ -474,6 +507,7 @@ const CellBody = (props: CellBodyProps) => {
           renderEvaluatorResult={props.renderEvaluatorResult}
         />
       )}
+      {showOutput && feedbackOf({ props, part: "marker" })}
     </>
   );
 };
@@ -488,7 +522,10 @@ export function BatchTargetCell({
   onOpenTrace,
   ...rest
 }: BatchTargetCellProps) {
-  const { cellRef, isExpanded, position, expand, close } = useExpandedCell();
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const { cellRef, isExpanded, position, expand, close } = useExpandedCell({
+    isEscapeHeld: isFeedbackOpen,
+  });
   const { isRevealed, revealHandlers } = useHoverReveal({ onExpand: expand });
   // {output: "hello"} reads "hello"; {pizza: false} reads as formatted JSON.
   const output = formatTargetOutput(targetOutput.output);
@@ -514,6 +551,8 @@ export function BatchTargetCell({
     onCopy: copy,
     onExpand: expand,
     onViewTrace: handleViewTrace,
+    isFeedbackOpen,
+    onFeedbackOpenChange: setIsFeedbackOpen,
   };
 
   return (

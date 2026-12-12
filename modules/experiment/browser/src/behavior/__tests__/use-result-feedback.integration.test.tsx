@@ -1,0 +1,260 @@
+/**
+ * The feedback hook on the real tRPC client over a fetch the test answers, so the cache keys the
+ * optimistic writes use are the ones the list query reads.
+ * Spec: modules/experiment/specs/experiment-result-feedback.feature
+ * @vitest-environment jsdom
+ */
+import { QueryClient } from "@tanstack/react-query";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { httpLink } from "@trpc/client";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { feedbackOfCell, type FeedbackEntry } from "../../model/result-feedback.ts";
+import { experimentApi } from "../experiment-api.ts";
+import { useResultFeedback } from "../use-result-feedback.ts";
+
+const { showErrorToast } = vi.hoisted(() => ({ showErrorToast: vi.fn() }));
+
+vi.mock("@langwatch/browser-host/errors", () => ({ showErrorToast }));
+vi.mock("@langwatch/browser-host/session", () => ({
+  useSession: () => ({ user: { id: "user-me", name: "Me" } }),
+}));
+
+const TRPC_URL = "http://ui.test/api/trpc";
+const SCOPE = { projectId: "project-1", experimentId: "experiment-1" };
+const CELL = { rowIndex: 0, targetId: "target-a", traceId: "trace-1" };
+
+const entry = (overrides: Partial<FeedbackEntry>): FeedbackEntry => ({
+  id: "fb-1",
+  rowIndex: 0,
+  targetId: "target-a",
+  traceId: "trace-1",
+  runId: "run-1",
+  verdict: "up",
+  comment: null,
+  author: { id: "user-me", name: "Me" },
+  createdAt: 1,
+  updatedAt: 1,
+  isStoredInRun: true,
+  isOwn: true,
+  ...overrides,
+});
+
+type Call = { path: string; input: Record<string, unknown> };
+
+/** A fake server: `list` answers reads, `set` and `remove` answer writes with a response. */
+function fakeServer({
+  list,
+  set,
+  remove,
+}: {
+  list: (input: Record<string, unknown>) => FeedbackEntry[];
+  set?: (input: Record<string, unknown>, attempt: number) => Response;
+  remove?: () => Response;
+}) {
+  const calls: Call[] = [];
+  const fetch: typeof globalThis.fetch = async (request, init) => {
+    const url = new URL(request instanceof Request ? request.url : String(request));
+    const path = url.pathname.slice(new URL(TRPC_URL).pathname.length + 1);
+    const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+    const input: Record<string, unknown> =
+      body ?? JSON.parse(url.searchParams.get("input") ?? "{}");
+    calls.push({ path, input });
+    if (path === "experiments.listResultFeedback") {
+      return Response.json({ result: { data: { entries: list(input), isTruncated: false } } });
+    }
+    if (path === "experiments.setResultFeedback" && set) {
+      const attempt = calls.filter((call) => call.path === path).length;
+      return set(input, attempt);
+    }
+    if (path === "experiments.removeResultFeedback" && remove) return remove();
+    throw new Error(`unexpected call to ${path}`);
+  };
+  return { calls, links: [httpLink({ url: TRPC_URL, fetch })] };
+}
+
+const answered = (data: unknown) => Response.json({ result: { data } });
+const notStored = () =>
+  Response.json(
+    {
+      error: {
+        message: "not stored",
+        code: -32009,
+        data: {
+          code: "CONFLICT",
+          httpStatus: 409,
+          error: { code: "experiment_result_not_stored", httpStatus: 409, retryable: true },
+        },
+      },
+    },
+    { status: 409 },
+  );
+const refused = () =>
+  Response.json(
+    {
+      error: {
+        message: "no",
+        code: -32003,
+        data: { code: "FORBIDDEN", httpStatus: 403 },
+      },
+    },
+    { status: 403 },
+  );
+
+function renderFeedback({
+  links,
+  runId = "run-1",
+  storedOnly = false,
+}: {
+  links: ReturnType<typeof fakeServer>["links"];
+  runId?: string;
+  storedOnly?: boolean;
+}) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = experimentApi.createClient({ links });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <experimentApi.Provider client={client} queryClient={queryClient}>
+      {children}
+    </experimentApi.Provider>
+  );
+  return renderHook(
+    (props: { runId: string }) => useResultFeedback({ ...SCOPE, runId: props.runId, storedOnly }),
+    { wrapper, initialProps: { runId } },
+  );
+}
+
+const ownVerdictOf = (hook: { current: ReturnType<typeof useResultFeedback> }) =>
+  feedbackOfCell({ index: hook.current.index, cell: CELL })[0];
+
+describe("useResultFeedback", () => {
+  beforeEach(() => {
+    showErrorToast.mockReset();
+  });
+  afterEach(cleanup);
+
+  /** @scenario A thumb saves at once and opens the comment box */
+  it("shows a saved verdict at once and replaces it with what the server answered", async () => {
+    let stored: FeedbackEntry[] = [];
+    const server = fakeServer({
+      list: () => stored,
+      set: () => {
+        stored = [entry({ id: "fb-server", verdict: "down" })];
+        return answered(stored[0]);
+      },
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(server.calls).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.rate({ cell: CELL, verdict: "down", comment: undefined });
+    });
+
+    await waitFor(() => expect(ownVerdictOf(result)?.id).toBe("fb-server"));
+    const write = server.calls.find((call) => call.path === "experiments.setResultFeedback");
+    expect(write?.input).toMatchObject({ ...SCOPE, runId: "run-1", verdict: "down" });
+  });
+
+  /** @scenario A refused save puts the screen back */
+  it("puts the earlier verdict back and tells the person when the server refuses", async () => {
+    const earlier = entry({ id: "fb-earlier", verdict: "up", comment: "Good" });
+    const server = fakeServer({ list: () => [earlier], set: () => refused() });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(ownVerdictOf(result)?.id).toBe("fb-earlier"));
+
+    await act(async () => {
+      await result.current.rate({ cell: CELL, verdict: "down", comment: "Good" });
+    });
+
+    await waitFor(() => expect(showErrorToast).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(ownVerdictOf(result)?.verdict).toBe("up"));
+  });
+
+  /** @scenario A write the run has not stored yet is asked again */
+  it("asks again when the run has not stored the output yet", async () => {
+    let stored: FeedbackEntry[] = [];
+    const server = fakeServer({
+      list: () => stored,
+      set: (_input, attempt) => {
+        if (attempt === 1) return notStored();
+        stored = [entry({ id: "fb-server" })];
+        return answered(stored[0]);
+      },
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(server.calls).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.rate({ cell: CELL, verdict: "up", comment: undefined });
+    });
+
+    await waitFor(() => expect(ownVerdictOf(result)?.id).toBe("fb-server"), { timeout: 4000 });
+    const writes = server.calls.filter((call) => call.path === "experiments.setResultFeedback");
+    expect(writes).toHaveLength(2);
+    expect(showErrorToast).not.toHaveBeenCalled();
+  });
+
+  /** @scenario Removing a verdict is a button in the comment box */
+  it("removes only the verdict it is given", async () => {
+    let stored = [entry({ id: "fb-own" }), entry({ id: "fb-other", isOwn: false })];
+    const server = fakeServer({
+      list: () => stored,
+      remove: () => {
+        stored = stored.filter((item) => item.id !== "fb-own");
+        return answered({ id: "fb-own" });
+      },
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() =>
+      expect(feedbackOfCell({ index: result.current.index, cell: CELL })).toHaveLength(2),
+    );
+
+    await act(async () => {
+      await result.current.remove(stored[0]!);
+    });
+
+    await waitFor(() =>
+      expect(
+        feedbackOfCell({ index: result.current.index, cell: CELL }).map((item) => item.id),
+      ).toEqual(["fb-other"]),
+    );
+    const write = server.calls.find((call) => call.path === "experiments.removeResultFeedback");
+    expect(write?.input).toMatchObject({ ...SCOPE, id: "fb-own" });
+  });
+
+  /** @scenario A carried verdict stays after a rerun and a superseded one drops */
+  it("keeps a carried verdict across a run id change and drops one the server stopped listing", async () => {
+    const carried = entry({ id: "fb-carried", traceId: "trace-1" });
+    const superseded = entry({ id: "fb-old", traceId: "trace-2", targetId: "target-b" });
+    const server = fakeServer({
+      list: (input) => (input.runId === "run-1" ? [carried, superseded] : [carried]),
+    });
+    const { result, rerender } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(result.current.index.size).toBe(2));
+
+    rerender({ runId: "run-2" });
+
+    expect(ownVerdictOf(result)?.id).toBe("fb-carried");
+    await waitFor(() => expect(result.current.index.size).toBe(1));
+  });
+
+  /** @scenario A traced verdict stays listed while its cell is still being stored */
+  it("lists a verdict the run has not stored yet in the workbench but not on the results page", async () => {
+    const pending = entry({ isStoredInRun: false });
+    const workbench = renderFeedback({
+      links: fakeServer({ list: () => [pending] }).links,
+      storedOnly: false,
+    });
+    const results = renderFeedback({
+      links: fakeServer({ list: () => [pending] }).links,
+      storedOnly: true,
+    });
+
+    await waitFor(() => expect(ownVerdictOf(workbench.result)?.id).toBe("fb-1"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(results.result.current.index.size).toBe(0);
+    expect(ownVerdictOf(results.result)).toBeUndefined();
+  });
+});

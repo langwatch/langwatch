@@ -26,6 +26,7 @@ import {
 } from "../../../behavior/experiments-v3/use-workbench-proposal-handlers.ts";
 import { useWorkbenchUiActionHandlers } from "../../../behavior/experiments-v3/use-workbench-ui-action-handlers.ts";
 import { useWorkbenchUpdateListener } from "../../../behavior/experiments-v3/use-workbench-update-listener.ts";
+import { WorkbenchResultFeedbackScope } from "../../../behavior/workbench-result-feedback-scope.tsx";
 import { WORKBENCH_SECTION_BORDER } from "../../../model/dataset/dataset-table-styles.ts";
 import { type ProposalHandlers } from "../../../model/langy/langy-proposal-handlers.ts";
 import { AutosaveStatus } from "../../../ui/elements/experiments-v3/autosave-status.tsx";
@@ -266,11 +267,13 @@ export default function ExperimentsWorkbenchPage() {
           bg="bg.panel"
         >
           <Box position="absolute" inset={0} overflow="auto">
-            <EvaluationsV3Table
-              isLoadingExperiment={isLoadingExperiment}
-              isLoadingDatasets={isLoadingDatasets}
-              onOptimizeTarget={optimizeTarget}
-            />
+            <WorkbenchResultFeedbackScope>
+              <EvaluationsV3Table
+                isLoadingExperiment={isLoadingExperiment}
+                isLoadingDatasets={isLoadingDatasets}
+                onOptimizeTarget={optimizeTarget}
+              />
+            </WorkbenchResultFeedbackScope>
           </Box>
         </Box>
 

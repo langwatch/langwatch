@@ -1,0 +1,271 @@
+/**
+ * One list query per open run, and optimistic writes that put the screen back when the server
+ * refuses. A write the run has not stored yet is asked again a few times, a second apart.
+ * @see modules/experiment/specs/experiment-result-feedback.feature
+ */
+import { showErrorToast } from "@langwatch/browser-host/errors";
+import { readSlice } from "@langwatch/browser-host/global-store";
+import { useSession } from "@langwatch/browser-host/session";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
+import { nowEpochMs } from "@langwatch/time";
+import { WORKFLOW_HOST_SLICE, type WorkflowHostSlice } from "@langwatch/workflow-contract";
+import { keepPreviousData } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
+
+import {
+  EMPTY_FEEDBACK_INDEX,
+  type FeedbackCellRef,
+  type FeedbackEntry,
+  type FeedbackIndex,
+  indexFeedback,
+  RESULT_FEEDBACK_PERMISSION,
+} from "../model/result-feedback.ts";
+import { experimentApi } from "./experiment-api.ts";
+
+const NOT_STORED_RETRIES = 3;
+const NOT_STORED_RETRY_DELAY_MS = 1000;
+
+const useHostReader = readSlice<WorkflowHostSlice | null>({
+  name: WORKFLOW_HOST_SLICE,
+  absent: null,
+});
+
+/** Whether the reader may rate outputs; with no host published every control shows. */
+export function useMayRateResults(): boolean {
+  const host = useHostReader();
+  return host?.hasPermission(RESULT_FEEDBACK_PERMISSION) ?? true;
+}
+
+export type RateRequest = Readonly<{
+  cell: FeedbackCellRef;
+  verdict: "up" | "down";
+  comment: string | undefined;
+}>;
+
+export type ResultFeedbackHandle = Readonly<{
+  /** Verdicts by cell; empty until the list answers. */
+  index: FeedbackIndex;
+  mayRate: boolean;
+  rate: (request: RateRequest) => Promise<void>;
+  remove: (entry: FeedbackEntry) => Promise<void>;
+}>;
+
+type ListInput = { projectId: string; experimentId: string; runId: string };
+
+const isNotStored = (error: unknown): boolean =>
+  readHandledError(error)?.code === "experiment_result_not_stored";
+
+const withoutId = (entries: readonly FeedbackEntry[], id: string): FeedbackEntry[] =>
+  entries.filter((entry) => entry.id !== id);
+
+type ListUtils = ReturnType<typeof experimentApi.useUtils>["experiments"]["listResultFeedback"];
+
+/** Rewrites the cached list; a list not loaded yet starts empty. */
+const rewrite = ({
+  list,
+  input,
+  change,
+}: {
+  list: ListUtils;
+  input: ListInput;
+  change: (entries: FeedbackEntry[]) => FeedbackEntry[];
+}) =>
+  list.setData(input, (old) => ({
+    entries: change(old?.entries ?? []),
+    isTruncated: old?.isTruncated ?? false,
+  }));
+
+/** Whether an entry is the one a cell holds: by trace when it has one, else by row. */
+function matchesCell({ entry, cell }: { entry: FeedbackEntry; cell: FeedbackCellRef }): boolean {
+  return cell.traceId
+    ? entry.traceId === cell.traceId
+    : !entry.traceId && entry.rowIndex === cell.rowIndex;
+}
+
+/** What the screen shows while the server still has to confirm a verdict. */
+const optimisticEntryOf = ({
+  request,
+  input,
+  user,
+  own,
+}: {
+  request: RateRequest;
+  input: ListInput;
+  user: { id: string; name?: string | null };
+  own: FeedbackEntry | undefined;
+}): FeedbackEntry => {
+  const { cell, verdict, comment } = request;
+  const now = nowEpochMs();
+  return {
+    id: own?.id ?? `pending:${cell.targetId}:${cell.rowIndex}`,
+    rowIndex: cell.rowIndex,
+    targetId: cell.targetId,
+    traceId: cell.traceId ? cell.traceId : null,
+    runId: input.runId,
+    verdict,
+    comment: comment?.trim() ? comment.trim() : null,
+    author: { id: user.id, name: user.name ?? null },
+    createdAt: own?.createdAt ?? now,
+    updatedAt: now,
+    isStoredInRun: true,
+    isOwn: true,
+  };
+};
+
+/**
+ * A write shown at once and put back if the server refuses: `apply` changes the cached list,
+ * `settle` runs the call and returns what replaces it, and the list is read again either way.
+ */
+const writeOptimistically = async ({
+  list,
+  input,
+  apply,
+  settle,
+  rollback,
+  failureTitle,
+}: {
+  list: ListUtils;
+  input: ListInput;
+  apply: () => void;
+  settle: () => Promise<void>;
+  rollback: () => void;
+  failureTitle: string;
+}): Promise<void> => {
+  await list.cancel(input);
+  apply();
+  try {
+    await settle();
+  } catch (error) {
+    rollback();
+    showErrorToast({ error, fallbackTitle: failureTitle });
+  } finally {
+    void list.invalidate(input);
+  }
+};
+
+type ListInputOrNull = ListInput | null;
+
+/** The run's list of verdicts, indexed by cell. */
+function useFeedbackIndex({
+  input,
+  storedOnly,
+}: {
+  input: ListInputOrNull;
+  storedOnly: boolean;
+}): FeedbackIndex {
+  const query = experimentApi.experiments.listResultFeedback.useQuery(
+    input ?? { projectId: "", experimentId: "", runId: "" },
+    { enabled: input !== null, placeholderData: keepPreviousData },
+  );
+  const entries = query.data?.entries;
+  return useMemo(
+    () => (entries ? indexFeedback({ entries, storedOnly }) : EMPTY_FEEDBACK_INDEX),
+    [entries, storedOnly],
+  );
+}
+
+/** Saving a verdict: shown at once, asked again while the run has not stored the cell. */
+function useRate(input: ListInputOrNull): ResultFeedbackHandle["rate"] {
+  const { user } = useSession();
+  const list = experimentApi.useUtils().experiments.listResultFeedback;
+  const setFeedback = experimentApi.experiments.setResultFeedback.useMutation({
+    retry: (failureCount, error) => failureCount < NOT_STORED_RETRIES && isNotStored(error),
+    retryDelay: NOT_STORED_RETRY_DELAY_MS,
+  });
+  return useCallback(
+    async (request: RateRequest) => {
+      if (!input || !user) return;
+      const { cell, verdict, comment } = request;
+      const own = list
+        .getData(input)
+        ?.entries.find(
+          (entry) =>
+            entry.isOwn && entry.targetId === cell.targetId && matchesCell({ entry, cell }),
+        );
+      const optimistic = optimisticEntryOf({ request, input, user, own });
+      const put = (entry: FeedbackEntry) =>
+        rewrite({ list, input, change: (all) => [entry, ...withoutId(all, optimistic.id)] });
+      await writeOptimistically({
+        list,
+        input,
+        apply: () => put(optimistic),
+        settle: async () => {
+          put(
+            await setFeedback.mutateAsync({
+              ...input,
+              rowIndex: cell.rowIndex,
+              targetId: cell.targetId,
+              traceId: cell.traceId ? cell.traceId : null,
+              verdict,
+              ...(comment === undefined ? {} : { comment }),
+            }),
+          );
+        },
+        rollback: () =>
+          rewrite({
+            list,
+            input,
+            change: (all) => [...withoutId(all, optimistic.id), ...(own ? [own] : [])],
+          }),
+        failureTitle: "Couldn't save your feedback",
+      });
+    },
+    [input, user, list, setFeedback],
+  );
+}
+
+/** Taking back one's own verdict. */
+function useRemove(input: ListInputOrNull): ResultFeedbackHandle["remove"] {
+  const list = experimentApi.useUtils().experiments.listResultFeedback;
+  const removeFeedback = experimentApi.experiments.removeResultFeedback.useMutation();
+  return useCallback(
+    async (entry: FeedbackEntry) => {
+      if (!input) return;
+      await writeOptimistically({
+        list,
+        input,
+        apply: () => rewrite({ list, input, change: (all) => withoutId(all, entry.id) }),
+        settle: async () => {
+          await removeFeedback.mutateAsync({
+            projectId: input.projectId,
+            experimentId: input.experimentId,
+            id: entry.id,
+          });
+        },
+        rollback: () =>
+          rewrite({ list, input, change: (all) => [entry, ...withoutId(all, entry.id)] }),
+        failureTitle: "Couldn't remove your feedback",
+      });
+    },
+    [input, list, removeFeedback],
+  );
+}
+
+/**
+ * The list of one run's verdicts, and the writes that change it. Without a project, experiment
+ * and run there is nothing to read and every handle call is a no-op. The previous run's list stays
+ * while the next loads: a verdict is matched by its trace, so a carried one is still right.
+ */
+export function useResultFeedback({
+  projectId,
+  experimentId,
+  runId,
+  storedOnly,
+}: {
+  projectId: string | undefined;
+  experimentId: string | undefined;
+  runId: string | undefined;
+  /** The results page shows a verdict only once the run has stored the cell. */
+  storedOnly: boolean;
+}): ResultFeedbackHandle {
+  const input: ListInputOrNull = useMemo(
+    () => (projectId && experimentId && runId ? { projectId, experimentId, runId } : null),
+    [projectId, experimentId, runId],
+  );
+  return {
+    index: useFeedbackIndex({ input, storedOnly }),
+    mayRate: useMayRateResults(),
+    rate: useRate(input),
+    remove: useRemove(input),
+  };
+}

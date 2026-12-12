@@ -43,6 +43,12 @@ Feature: Erasing a user removes their personal data everywhere
     And the second board's Reports row keeps its chart at Only me with no author, so nobody sees it
 
   @unit
+  Scenario: Erasing a user keeps the verdicts they gave on stored outputs, without their name
+    Given a user who rated stored outputs of an experiment
+    When their erasure runs
+    Then their verdicts lose the author and stay, and the user row goes after that
+
+  @unit
   Scenario: Erasing a user with no blockers runs the erase transaction for the resolved user
     Given a user with no erasure blockers
     When erasure runs with execute set

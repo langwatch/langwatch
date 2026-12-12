@@ -83,6 +83,18 @@ const ACCOUNT_CREATED_AT = new Date("2024-01-01T00:00:00Z");
 const ERASE = { userId: "user-1", projectIds: [], soleOwnedTeamIds: [], soleOwnedOrgIds: [] };
 
 describe("PrismaGdprUserDataEraseRepository's erased fact", () => {
+  /** @scenario "Erasing a user keeps the verdicts they gave on stored outputs, without their name" */
+  it("detaches the author from the person's feedback before the user row goes", async () => {
+    const { repository, writes } = databaseRecording();
+
+    await repository.eraseUserAndOwnedResources(ERASE);
+
+    expect(writes.indexOf("experimentResultFeedback.updateMany")).toBeGreaterThanOrEqual(0);
+    expect(writes.indexOf("experimentResultFeedback.updateMany")).toBeLessThan(
+      writes.indexOf("user.delete"),
+    );
+  });
+
   /** @scenario "An erasure records user's erased fact with the erase" */
   it("appends the erased fact in the erase's transaction, after the user row goes", async () => {
     const { repository, writes, state, outboxRows } = databaseRecording();

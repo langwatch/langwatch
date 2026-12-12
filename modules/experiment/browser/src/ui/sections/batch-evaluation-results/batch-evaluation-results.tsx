@@ -17,6 +17,7 @@ import { useRunDatasetVersions } from "../../../behavior/batch-evaluation-result
 import { useShowComparisonLeaderboard } from "../../../behavior/batch-evaluation-results/use-show-comparison-leaderboard.ts";
 import { experimentApi } from "../../../behavior/experiment-api.ts";
 import { TraceIdPeek } from "../../../behavior/lent-trace.tsx";
+import { ResultFeedbackScope } from "../../../behavior/result-feedback-scope.tsx";
 import { useComparisonMode } from "../../../behavior/use-comparison-mode.ts";
 import { useResultDisplayPreferences } from "../../../behavior/use-result-display-preferences.ts";
 import { getRunDisplayName } from "../../../model/batch-evaluation-results.run-display-name.ts";
@@ -47,6 +48,7 @@ import {
 import { StoredObjectImage } from "../stored-object/stored-object-image.tsx";
 import { useResultsGrouping } from "../use-results-grouping.ts";
 import { BatchEvaluationResultsHeader } from "./batch-evaluation-results-header.tsx";
+import { renderResultFeedback } from "./results-cell-feedback.tsx";
 
 type BatchEvaluationResultsProps = {
   project?: UiHostProject;
@@ -561,24 +563,32 @@ export function BatchEvaluationResults({
           <Box flex={1} minHeight="300px" paddingX={2} paddingBottom={2}>
             <Card.Root width="100%" height="100%" overflow="hidden">
               <Card.Body padding={0} height="100%">
-                <BatchEvaluationResultsTable
-                  data={transformedData}
-                  isLoading={runDataQuery.isLoading && !compareMode}
-                  hiddenColumns={hiddenColumns}
-                  onToggleColumn={toggleColumn}
-                  comparisonData={comparisonData}
-                  targetColors={targetColors}
-                  showOutputs={fields.outputs}
-                  showEvaluations={fields.scores}
-                  showCostAndLatency={fields.costAndLatency}
-                  rowHeight={rowHeight}
-                  groupBy={groupBy}
-                  describeFailure={describeCellFailure}
-                  renderEvaluatorResult={renderEvaluatorResult}
-                  renderTracePeek={renderTracePeek}
-                  onOpenTrace={(traceId) => openDrawer("traceV2Details", { traceId })}
-                  renderDatasetImage={renderDatasetImage}
-                />
+                <ResultFeedbackScope
+                  projectId={project?.id}
+                  experimentId={experiment?.id}
+                  runId={compareMode ? undefined : selectedRunId}
+                  storedOnly
+                >
+                  <BatchEvaluationResultsTable
+                    data={transformedData}
+                    isLoading={runDataQuery.isLoading && !compareMode}
+                    hiddenColumns={hiddenColumns}
+                    onToggleColumn={toggleColumn}
+                    comparisonData={comparisonData}
+                    targetColors={targetColors}
+                    showOutputs={fields.outputs}
+                    showEvaluations={fields.scores}
+                    showCostAndLatency={fields.costAndLatency}
+                    rowHeight={rowHeight}
+                    groupBy={groupBy}
+                    describeFailure={describeCellFailure}
+                    renderEvaluatorResult={renderEvaluatorResult}
+                    renderTracePeek={renderTracePeek}
+                    renderFeedback={compareMode ? undefined : renderResultFeedback}
+                    onOpenTrace={(traceId) => openDrawer("traceV2Details", { traceId })}
+                    renderDatasetImage={renderDatasetImage}
+                  />
+                </ResultFeedbackScope>
               </Card.Body>
             </Card.Root>
           </Box>

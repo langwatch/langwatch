@@ -163,3 +163,63 @@ Feature: People rate a stored output with a thumb and a comment
     Given a run with a verdict
     When the project's key asks for the run's feedback
     Then the verdict is returned with its author
+
+  @integration
+  Scenario: A thumb saves at once and opens the comment box
+    Given a workbench cell with an output
+    When the person presses a thumb
+    Then the verdict is saved without a comment and the comment box opens
+
+  @integration
+  Scenario: Pressing the active thumb opens the comment box and keeps the verdict
+    Given a workbench cell the person already rated
+    When the person presses the active thumb
+    Then the comment box opens and nothing is saved or deleted
+
+  @integration
+  Scenario: Removing a verdict is a button in the comment box
+    Given an open comment box on the person's verdict
+    When the person presses Remove
+    Then only their verdict is removed
+
+  @integration
+  Scenario: A cell with no output, an error or a run in progress offers no thumbs
+    Given cells with no output, with an error and still running
+    When they are shown
+    Then none has a thumb
+
+  @integration
+  Scenario: A reader without the annotation permission reads the verdicts but cannot rate
+    Given a cell with colleagues' verdicts and a reader who may not rate
+    When the cell is shown
+    Then the marker opens a read-only list and there are no thumbs
+
+  @integration
+  Scenario: Escape closes the comment box and leaves the expanded cell open
+    Given an expanded cell with an open comment box
+    When the person presses Escape
+    Then only the comment box closes
+
+  @integration
+  Scenario: A refused save puts the screen back
+    Given a person's earlier verdict and a save the server refuses
+    When the person changes the verdict
+    Then the earlier verdict shows again and the person is told
+
+  @integration
+  Scenario: A write the run has not stored yet is asked again
+    Given a save the server first refuses as not stored yet
+    When the person presses a thumb
+    Then the save is asked again and then shows
+
+  @integration
+  Scenario: A carried verdict stays after a rerun and a superseded one drops
+    Given verdicts listed for one run
+    When the board's run id changes and the list is read again
+    Then the carried verdict is still shown and the superseded one is not
+
+  @integration
+  Scenario: The results page offers thumbs only on a cell the run stored for that target
+    Given a results row whose target stored no entry of its own
+    When the row is shown
+    Then the cell has no thumbs and no marker

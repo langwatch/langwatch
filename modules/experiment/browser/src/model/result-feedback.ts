@@ -1,0 +1,107 @@
+/**
+ * People's thumbs and comments on stored outputs, indexed by the cell they belong to.
+ * @see modules/experiment/specs/experiment-result-feedback.feature
+ */
+import type { ExperimentApiOutputs } from "./experiment-api-map.ts";
+
+export type FeedbackEntry =
+  ExperimentApiOutputs["experiments"]["listResultFeedback"]["entries"][number];
+
+/** The grant that lets a person rate an output; the server decides again. */
+export const RESULT_FEEDBACK_PERMISSION = "annotations:create";
+
+/** One cell of a table: where its output sits and the trace that made it, if any. */
+export type FeedbackCellRef = Readonly<{
+  rowIndex: number;
+  targetId: string;
+  traceId: string | null | undefined;
+}>;
+
+const KEY_SEPARATOR = "\n";
+
+const traceKeyOf = ({ targetId, traceId }: { targetId: string; traceId: string }): string =>
+  ["trace", targetId, traceId].join(KEY_SEPARATOR);
+
+const rowKeyOf = ({ targetId, rowIndex }: { targetId: string; rowIndex: number }): string =>
+  ["row", targetId, String(rowIndex)].join(KEY_SEPARATOR);
+
+/** Verdicts by cell: a traced one by target and trace, an untraced one by target and row. */
+export type FeedbackIndex = ReadonlyMap<string, readonly FeedbackEntry[]>;
+
+export const EMPTY_FEEDBACK_INDEX: FeedbackIndex = new Map();
+
+/**
+ * Indexes what the list answered. With `storedOnly` an entry the run has not stored yet is left
+ * out (the results page); the workbench keeps it so a verdict does not blink while a run saves.
+ */
+export function indexFeedback({
+  entries,
+  storedOnly,
+}: {
+  entries: readonly FeedbackEntry[];
+  storedOnly: boolean;
+}): FeedbackIndex {
+  const index = new Map<string, FeedbackEntry[]>();
+  for (const entry of entries) {
+    if (storedOnly && !entry.isStoredInRun) continue;
+    const key = entry.traceId
+      ? traceKeyOf({ targetId: entry.targetId, traceId: entry.traceId })
+      : rowKeyOf(entry);
+    index.set(key, [...(index.get(key) ?? []), entry]);
+  }
+  return index;
+}
+
+/**
+ * The verdicts on one cell. A traced cell matches on target and trace, wherever the run put its
+ * row; an untraced one on target and row, because nothing else names it.
+ */
+export function feedbackOfCell({
+  index,
+  cell,
+}: {
+  index: FeedbackIndex;
+  cell: FeedbackCellRef;
+}): readonly FeedbackEntry[] {
+  const key = cell.traceId
+    ? traceKeyOf({ targetId: cell.targetId, traceId: cell.traceId })
+    : rowKeyOf(cell);
+  return index.get(key) ?? [];
+}
+
+/** What the marker beside a cell's evaluator chips counts. */
+export type FeedbackSummary = Readonly<{ up: number; down: number; hasComment: boolean }>;
+
+export function summariseFeedback(entries: readonly FeedbackEntry[]): FeedbackSummary {
+  return {
+    up: entries.filter((entry) => entry.verdict === "up").length,
+    down: entries.filter((entry) => entry.verdict === "down").length,
+    hasComment: entries.some((entry) => Boolean(entry.comment)),
+  };
+}
+
+/** The reader's own verdict among a cell's, if they gave one. */
+export function ownFeedbackOf(entries: readonly FeedbackEntry[]): FeedbackEntry | undefined {
+  return entries.find((entry) => entry.isOwn);
+}
+
+/** Whether a cell may be rated: an output, no error, and not running. */
+export function isRatableCell({
+  hasOutput,
+  hasError,
+  isRunning,
+}: {
+  hasOutput: boolean;
+  hasError: boolean;
+  isRunning: boolean;
+}): boolean {
+  return hasOutput && !hasError && !isRunning;
+}
+
+/** What a cell needs to show its verdicts and change them. */
+export type CellFeedback = Readonly<{
+  entries: readonly FeedbackEntry[];
+  mayRate: boolean;
+  onRate: (input: { verdict: FeedbackEntry["verdict"]; comment: string | undefined }) => void;
+  onRemove: (entry: FeedbackEntry) => void;
+}>;
