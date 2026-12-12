@@ -116,6 +116,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
           row.projectId === input.projectId &&
           row.enabled &&
           row.executionMode === "AS_GUARDRAIL" &&
+          row.level !== "batch" &&
           row.evaluatorId !== null &&
           input.evaluatorIds.includes(row.evaluatorId),
       )

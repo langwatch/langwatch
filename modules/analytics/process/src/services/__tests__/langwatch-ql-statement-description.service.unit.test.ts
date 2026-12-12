@@ -190,6 +190,21 @@ describe("describeLangWatchQLStatement", () => {
     });
   });
 
+  describe("when the statement also groups", () => {
+    /** @scenario "A statement that also groups is described by its WHERE alone" */
+    it("lists the WHERE text alone as its condition", () => {
+      const description = describeStatement(
+        "SELECT TraceId FROM traces WHERE TraceName = 'web' GROUP BY TraceId",
+      );
+
+      expect(description.valid).toBe(true);
+      if (!description.valid) return;
+      expect(description.conditions.map((condition) => condition.text)).toEqual([
+        "TraceName = 'web'",
+      ]);
+    });
+  });
+
   describe("when a literal is an integer too large for a number", () => {
     /** @scenario "An integer literal keeps the digits it was written with" */
     it("keeps it as written, and small integers as numbers", () => {

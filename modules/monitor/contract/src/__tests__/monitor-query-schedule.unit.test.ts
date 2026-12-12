@@ -8,7 +8,6 @@ import { isFiveFieldCron, monitorScheduleSchema } from "../monitor-query.ts";
 
 describe("a batch schedule's cron", () => {
   describe("when each field is in range", () => {
-    /** @scenario "A schedule must be a five-field cron with every field in range" */
     it.each(["0 9 * * 1", "*/15 * * * *", "0 8-18/2 1,15 jan-jun mon-fri", "30 23 31 12 7"])(
       "accepts %s",
       (cron) => {
@@ -18,7 +17,6 @@ describe("a batch schedule's cron", () => {
   });
 
   describe("when a field is out of range or not a cron at all", () => {
-    /** @scenario "A schedule must be a five-field cron with every field in range" */
     it.each([
       "99 99 99 99 99",
       "foo bar baz qux quux",

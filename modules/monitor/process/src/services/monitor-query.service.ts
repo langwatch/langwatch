@@ -23,10 +23,13 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
+  endConditionIssues,
   endConditionStatement,
   MONITOR_QUERY_FIELDS,
+  monitorExecutionModeIssues,
   monitorQuerySettingIssues,
   monitorStatementIssues,
+  unreadableQuerySettingIssue,
   type MonitorQueryState,
   type MonitorStoredQuerySetting,
 } from "../rules/monitor-query.rules.ts";
@@ -53,6 +56,7 @@ export type MonitorQueryColumns = Readonly<{
 
 type MonitorWriteQueryFields = MonitorQueryWrite & {
   level?: MonitorLevelInput | undefined;
+  executionMode?: Monitor["executionMode"] | undefined;
   threadIdleTimeout?: number | null | undefined;
 };
 
@@ -61,7 +65,7 @@ const WRITE_FIELDS = ["query", "endRule", "schedule", "dailyCapUsd"] as const;
 /** The query fields as they stand after a write: each one written, else the stored one. */
 function stateAfter(
   write: MonitorWriteQueryFields,
-  existing: Pick<Monitor, "level" | MonitorQueryStateField> | undefined,
+  existing: MonitorQueryExisting | undefined,
 ): MonitorQueryState {
   return {
     level: monitorQueryLevelOf(
@@ -127,7 +131,7 @@ export class MonitorQueryService {
   async columnsFor(input: {
     projectId: string;
     write: MonitorWriteQueryFields;
-    existing?: Pick<Monitor, "level" | MonitorQueryStateField> | undefined;
+    existing?: MonitorQueryExisting | undefined;
     /** Stored settings this release reads as unset; a new plan cannot be derived without them. */
     unreadable?: readonly MonitorStoredQuerySetting[];
   }): Promise<MonitorQueryColumns> {
@@ -138,12 +142,18 @@ export class MonitorQueryService {
       throw new MonitorQueryInvalidError(touched.map((field) => unavailable(field)));
     }
     const state = stateAfter(write, existing);
-    const levelChanged =
-      existing !== undefined && monitorQueryLevelOf(existing.level) !== state.level;
-    const hasQueryFields = WRITE_FIELDS.some((field) => state[field] !== null);
-    if (touched.length === 0 && (!hasQueryFields || !levelChanged)) return {};
+    const executionMode = write.executionMode ?? existing?.executionMode;
+    const refused = monitorExecutionModeIssues({ level: state.level, executionMode });
+    if (refused.length > 0) throw new MonitorQueryInvalidError(refused);
+    if (
+      touched.length === 0 &&
+      !(await this.replansOnLevelChange({ projectId, state, existing }))
+    ) {
+      return {};
+    }
     const unknown = (input.unreadable ?? []).filter((field) => write[field] === undefined);
-    if (unknown.length > 0) throw new MonitorQueryInvalidError(unknown.map(unreadableIssue));
+    if (unknown.length > 0)
+      throw new MonitorQueryInvalidError(unknown.map(unreadableQuerySettingIssue));
 
     const planned = await this.plan({ projectId, state });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
@@ -151,15 +161,14 @@ export class MonitorQueryService {
   }
 
   /**
-   * The monitors as a reader of this project sees them: with the query fields and the level named
-   * `conversation` where the project has them, without either where it does not.
+   * The monitors as a reader of this project sees them: with the query fields where the project
+   * has them, without them where it does not. The level stays as stored (ADR-235 decision 5).
    */
   async forReaders<T extends Monitor>(input: { projectId: string; monitors: T[] }): Promise<T[]> {
     if (input.monitors.length === 0) return input.monitors;
     if (await this.isEnabled(input.projectId)) {
       return input.monitors.map((monitor) => ({
         ...monitor,
-        level: monitorQueryLevelOf(monitor.level),
         query: monitor.query ?? null,
         endRule: monitor.endRule ?? null,
         schedule: monitor.schedule ?? null,
@@ -172,6 +181,22 @@ export class MonitorQueryService {
       for (const field of MONITOR_QUERY_FIELDS) delete shown[field];
       return shown;
     });
+  }
+
+  /**
+   * Whether a write that names no query field still needs a new plan: the level changed on a
+   * monitor holding query fields. Without the flag the stored fields are left as they are.
+   */
+  private async replansOnLevelChange(input: {
+    projectId: string;
+    state: MonitorQueryState;
+    existing: MonitorQueryExisting | undefined;
+  }): Promise<boolean> {
+    const { projectId, state, existing } = input;
+    const levelChanged =
+      existing !== undefined && monitorQueryLevelOf(existing.level) !== state.level;
+    const hasQueryFields = WRITE_FIELDS.some((field) => state[field] !== null);
+    return levelChanged && hasQueryFields && (await this.isEnabled(projectId));
   }
 
   /** The match plan the fields describe, or every issue that keeps them from having one. */
@@ -195,9 +220,10 @@ export class MonitorQueryService {
         ...monitorStatementIssues({ field: "query", level: state.level, description: statement }),
       );
     }
-    if (ending) {
+    if (ending && state.endRule?.alsoEndsWhen) {
       issues.push(
         ...monitorStatementIssues({ field: "endRule", level: "trace", description: ending }),
+        ...endConditionIssues({ condition: state.endRule.alsoEndsWhen, description: ending }),
       );
     }
     if (issues.length > 0) return { issues };
@@ -219,6 +245,8 @@ export class MonitorQueryService {
 }
 
 type MonitorQueryStateField = (typeof WRITE_FIELDS)[number];
+type MonitorQueryExisting = Pick<Monitor, "level" | MonitorQueryStateField> &
+  Partial<Pick<Monitor, "executionMode">>;
 
 /**
  * Only the fields the write names, so one it leaves out stays as stored; and the idle timeout an
@@ -239,14 +267,6 @@ function writtenColumns(input: {
     ...(quietMinutes && write.threadIdleTimeout === undefined
       ? { threadIdleTimeout: quietMinutes * 60 }
       : {}),
-  };
-}
-
-function unreadableIssue(field: MonitorStoredQuerySetting): MonitorQueryIssue {
-  return {
-    field,
-    code: "query_setting_unreadable",
-    message: `This online evaluation's ${field} was saved by a newer release. Send it again to edit the query fields.`,
   };
 }
 

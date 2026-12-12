@@ -10,6 +10,7 @@ import {
   MonitorEvaluatorRequiredError,
   MonitorNotFoundError,
   MonitorParametersUnusedError,
+  MonitorQueryInvalidError,
   monitorCreateInputSchema,
   monitorEnabledGuardrailInputSchema,
   monitorExecutionModeSchema,
@@ -41,7 +42,10 @@ import { createLogger } from "@langwatch/observability";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
-import type { MonitorStoredQuerySetting } from "../rules/monitor-query.rules.ts";
+import {
+  unreadableQuerySettingIssue,
+  type MonitorStoredQuerySetting,
+} from "../rules/monitor-query.rules.ts";
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -389,6 +393,13 @@ export class MonitorService {
       id: parsed.sourceMonitorId,
       projectId: parsed.sourceProjectId,
     });
+    const unreadable = await this.options.repository.findUnreadableQuerySettings({
+      id: source.id,
+      projectId: parsed.sourceProjectId,
+    });
+    if (unreadable.length > 0) {
+      throw new MonitorQueryInvalidError(unreadable.map(unreadableQuerySettingIssue));
+    }
 
     if (parsed.evaluatorId) {
       await this.options.evaluators.getById({

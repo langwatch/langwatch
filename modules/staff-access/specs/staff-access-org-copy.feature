@@ -116,6 +116,19 @@ Feature: Copying an organization's setup into another organization
     Then the monitor is skipped with "evaluator_not_copied"
 
   @unit
+  Scenario: A monitor is copied with its level and online evaluation query
+    Given ACME has a batch monitor with a query, a schedule and a daily cap
+    When the copy runs
+    Then the copy in Globex is a disabled batch monitor with the same query, schedule and cap
+
+  @unit
+  Scenario: A monitor whose query the target cannot hold is skipped
+    Given ACME has a monitor with an online evaluation query
+    And Globex refuses the query, for example because it does not have the query fields
+    When the copy runs
+    Then the monitor is skipped with "monitor_query_not_copied", never copied without its query
+
+  @unit
   Scenario: A project whose copy in the target was archived is not copied into again
     Given ACME's project was copied into Globex and that copy was archived since
     When a copy plans ACME again

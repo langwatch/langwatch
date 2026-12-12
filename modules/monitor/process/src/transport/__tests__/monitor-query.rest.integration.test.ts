@@ -93,6 +93,25 @@ describe("the online evaluation query over REST", () => {
     });
   });
 
+  describe("when a batch create sends a schedule with every field out of range", () => {
+    /** @scenario "A schedule must be a five-field cron with every field in range" */
+    it("answers 422 validation_error before the application is touched", async () => {
+      const api = mountMonitorRest({ onlineEvaluationsFoundations: true, analytics: UNPARSEABLE });
+
+      const response = await api.post("/api/monitors", {
+        ...create,
+        level: "batch",
+        query: QUERY,
+        schedule: { cron: "99 99 99 99 99", timezone: "Europe/Amsterdam", windowDays: 7 },
+      });
+
+      expect(response.status).toBe(422);
+      const body: { code?: string } = await response.json();
+      expect(body.code).toBe("validation_error");
+      await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toEqual([]);
+    });
+  });
+
   describe("when the project does not have release_online_evaluations_foundations", () => {
     /** @scenario "Without the flag the REST API answers monitors as before" */
     it("answers each monitor without the query fields and with its stored level", async () => {
@@ -116,7 +135,7 @@ describe("the online evaluation query over REST", () => {
 
       const listed: Record<string, unknown>[] = await (await api.get("/api/monitors")).json();
 
-      expect(listed[0]).toMatchObject({ level: "conversation", query: QUERY, dailyCapUsd: 3 });
+      expect(listed[0]).toMatchObject({ level: "thread", query: QUERY, dailyCapUsd: 3 });
     });
   });
 });

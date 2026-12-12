@@ -79,6 +79,21 @@ export function monitorQuerySettingIssues(state: MonitorQueryState): MonitorQuer
   return issues;
 }
 
+/** How a monitor at this level may run: a batch runs on its schedule, never as a guardrail. */
+export function monitorExecutionModeIssues(input: {
+  level: MonitorQueryLevel;
+  executionMode: Monitor["executionMode"] | undefined;
+}): MonitorQueryIssue[] {
+  if (input.level !== "batch" || input.executionMode !== "AS_GUARDRAIL") return [];
+  return [
+    {
+      field: "level",
+      code: "batch_level_not_guardrail",
+      message: "A batch runs on its schedule, not on each guarded request. Run it ON_MESSAGE.",
+    },
+  ];
+}
+
 /** What a described statement may say for the level it runs at. */
 export function monitorStatementIssues(input: {
   field: "query" | "endRule";
@@ -140,6 +155,48 @@ export function unreadableQuerySettings(
     ({ field, schema }) =>
       stored[field] !== null && stored[field] !== undefined && !schema.validate(stored[field]),
   ).map(({ field }) => field);
+}
+
+/** Why a write or a copy is refused over a stored setting this release cannot read. */
+export function unreadableQuerySettingIssue(field: MonitorStoredQuerySetting): MonitorQueryIssue {
+  return {
+    field,
+    code: "query_setting_unreadable",
+    message: `This online evaluation's ${field} was saved by a newer release this one cannot read. Send it again to edit or copy the evaluation.`,
+  };
+}
+
+/** What may sit between an end condition's conjuncts: AND, whitespace and parentheses. */
+const CONJUNCT_GAP = /^[\s()]*(?:and)?[\s()]*$/i;
+
+/**
+ * Refuses an end condition that carries more than its WHERE, such as `1 = 1 GROUP BY TraceId`:
+ * once the described conjuncts are taken out of the text in order, only AND may be left.
+ */
+export function endConditionIssues(input: {
+  condition: string;
+  description: LangWatchQLStatementDescription;
+}): MonitorQueryIssue[] {
+  if (!input.description.valid) return [];
+  let rest = input.condition;
+  const gaps: string[] = [];
+  for (const { text } of input.description.conditions) {
+    const at = text === "" ? -1 : rest.indexOf(text);
+    if (at < 0) return [notSingleCondition()];
+    gaps.push(rest.slice(0, at));
+    rest = rest.slice(at + text.length);
+  }
+  gaps.push(rest);
+  return gaps.every((gap) => CONJUNCT_GAP.test(gap)) ? [] : [notSingleCondition()];
+}
+
+function notSingleCondition(): MonitorQueryIssue {
+  return {
+    field: "endRule",
+    code: "end_condition_not_single",
+    message:
+      "Write alsoEndsWhen as one condition over traces, with no GROUP BY, ORDER BY or LIMIT.",
+  };
 }
 
 /** The statement an end rule's condition is checked as: one condition over traces. */

@@ -41,6 +41,12 @@ Feature: Describe a stored LangWatchQL statement
     Then its conditions are the PREWHERE condition followed by the WHERE one
 
   @unit
+  Scenario: A statement that also groups is described by its WHERE alone
+    Given the statement "SELECT TraceId FROM traces WHERE TraceName = 'web' GROUP BY TraceId"
+    When it is described
+    Then its only condition is the WHERE text, so a consumer can tell the GROUP BY was left out
+
+  @unit
   Scenario: An integer literal keeps the digits it was written with
     Given a condition comparing with 9007199254740993, past the largest exact number
     When it is described

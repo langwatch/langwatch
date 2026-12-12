@@ -40,7 +40,7 @@ not recognise must still run, but not on every arriving trace.
    span or evaluation condition reads the matched trace's rows, bounded by tenant and trace id.
 5. **Levels.** `trace`, `conversation`, `batch`. `conversation` is stored as `thread`, so the
    evaluation runtime of this and the previous release keeps treating it as a thread monitor;
-   readers with the flag see `conversation`. A batch monitor needs a schedule and a query, and is
+   readers see `thread` too, the level the online evaluation drawer knows. A batch monitor needs a schedule and a query, and is
    left out of the monitors run on each message.
 6. **End rule.** At conversation level only: `onEndedAttribute` (the
    `langwatch.conversation.ended` attribute), an optional condition over traces, and quiet

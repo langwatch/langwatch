@@ -120,12 +120,16 @@ export function copyCatalog() {
     evaluatorId,
     experimentId = null,
     checkType = "langevals/exact_match",
+    level = "trace",
+    query = {},
   }: {
     projectId: string;
     name: string;
     evaluatorId: string | null;
     experimentId?: string | null;
     checkType?: string;
+    level?: MonitorWithEvaluator["level"];
+    query?: Partial<Pick<MonitorWithEvaluator, "query" | "endRule" | "schedule" | "dailyCapUsd">>;
   }) {
     const monitor = {
       id: fresh("monitor"),
@@ -141,8 +145,9 @@ export function copyCatalog() {
       parameters: {},
       mappings: null,
       sample: 1,
-      level: "trace",
+      level,
       threadIdleTimeout: null,
+      ...query,
       createdAt: AT,
       updatedAt: AT,
       evaluator: data.evaluators.find((evaluator) => evaluator.id === evaluatorId) ?? null,
@@ -313,6 +318,13 @@ export function copyCatalog() {
         name: input.name,
         evaluatorId: input.evaluatorId ?? null,
         checkType: input.checkType,
+        level: input.level === "conversation" ? "thread" : input.level,
+        query: {
+          query: input.query,
+          endRule: input.endRule,
+          schedule: input.schedule,
+          dailyCapUsd: input.dailyCapUsd,
+        },
       });
       const monitor = { ...made, enabled: input.enabled ?? true };
       data.monitors[data.monitors.indexOf(made)] = monitor;

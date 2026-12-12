@@ -298,10 +298,7 @@ export class MonitorModule implements MonitorApi {
       endRule: changes.endRule,
       schedule: changes.schedule,
       dailyCapUsd: changes.dailyCapUsd,
-      threadIdleTimeout:
-        changes.threadIdleTimeout !== undefined
-          ? changes.threadIdleTimeout
-          : existing.threadIdleTimeout,
+      threadIdleTimeout: changes.threadIdleTimeout,
     });
   }
 

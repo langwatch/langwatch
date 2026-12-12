@@ -183,6 +183,7 @@ export class PrismaMonitorRepository
         evaluatorId: { in: input.evaluatorIds },
         executionMode: "AS_GUARDRAIL",
         enabled: true,
+        level: { not: "batch" },
       },
       select: guardrailSelect,
     });

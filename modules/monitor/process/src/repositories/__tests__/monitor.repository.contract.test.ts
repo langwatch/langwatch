@@ -21,6 +21,8 @@ import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { fromDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
+import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 import { PrismaMonitorRepository } from "../prisma/prisma.monitor.repository.ts";
@@ -427,6 +429,24 @@ function contractCases(backend: Backend): void {
       expect(ids).toContain(traced.id);
       expect(ids).not.toContain(batch.id);
     });
+
+    /** @scenario "A batch online evaluation never runs as a guardrail" */
+    it("leaves a batch monitor out of the guardrails of its evaluator", async () => {
+      const evaluatorId = backend.evaluatorId();
+      const guardrail = creation({ executionMode: "AS_GUARDRAIL", evaluatorId });
+      const batch = await backend.repository().create({ ...guardrail, level: "batch" as const });
+      const traced = await backend
+        .repository()
+        .create(creation({ executionMode: "AS_GUARDRAIL", evaluatorId }));
+
+      const ids = (
+        await backend
+          .repository()
+          .findEnabledGuardrails({ projectId: backend.projectId(), evaluatorIds: [evaluatorId] })
+      ).map((monitor) => monitor.id);
+      expect(ids).toContain(traced.id);
+      expect(ids).not.toContain(batch.id);
+    });
   });
 }
 
@@ -613,6 +633,48 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       await expect(
         repository.findUnreadableQuerySettings({ id: written.id, projectId }),
       ).resolves.toEqual(["endRule"]);
+    });
+
+    /** @scenario "A copy of a monitor with a stored setting this release cannot read is refused" */
+    it("refuses to copy it, so the replica never stores the setting as unset", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const written = await repository.create({
+        id: id("monitor"),
+        projectId,
+        name: "Future shape copied",
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE",
+        evaluatorId,
+        level: "thread",
+        slug: `slug-${randomUUID()}`,
+      });
+      await database().monitor.update({
+        where: { id: written.id, projectId },
+        data: { endRule: { endsOn: "a later release" } },
+      });
+      const service = MonitorService.create({
+        repository,
+        evaluators: new FakeMonitorEvaluators([]),
+        featureFlags: new FakeRecoverySwitch(),
+        users: { getProfiles: async () => [] },
+        generateId: () => id("monitor"),
+      });
+
+      await expect(
+        service.replicate({
+          sourceMonitorId: written.id,
+          sourceProjectId: projectId,
+          targetProjectId: otherProjectId,
+          evaluatorId: null,
+        }),
+      ).rejects.toMatchObject({
+        meta: { issues: [{ field: "endRule", code: "query_setting_unreadable" }] },
+      });
+      await expect(repository.findAll({ projectId: otherProjectId })).resolves.toHaveLength(0);
     });
   });
 

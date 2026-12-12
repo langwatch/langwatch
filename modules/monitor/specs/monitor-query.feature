@@ -65,10 +65,10 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the save is refused with query_has_limit or query_parameter_unbound
 
   @unit
-  Scenario: The legacy level thread is read as conversation and still stored as thread
+  Scenario: The level thread is stored and read as thread
     When a monitor is saved with level "thread"
     Then it is stored with level "thread", so the evaluation runtime keeps treating it as a thread monitor
-    And a reader of the project sees level "conversation"
+    And a reader of the project sees level "thread", the one the online evaluation drawer knows
 
   @unit
   Scenario: Level conversation is stored as thread
@@ -99,6 +99,24 @@ Feature: An online evaluation is defined by a LangWatchQL query
   Scenario: An end rule's quiet minutes set the conversation idle timeout
     When a conversation-level monitor is saved with an end rule of 30 quiet minutes and no idle timeout
     Then the monitor's thread idle timeout is 1800 seconds
+    And a patch that sends only such an end rule sets it the same way
+
+  @unit
+  Scenario: A batch monitor is refused as a guardrail
+    When a batch monitor is saved with executionMode AS_GUARDRAIL
+    Then the save is refused with batch_level_not_guardrail
+
+  @unit
+  Scenario: Without the flag a level change leaves the stored query fields alone
+    Given a monitor with a query and an end rule, on a project that then loses the flag
+    When its level is changed to trace without any query field
+    Then the save goes through without describing the query again
+    And the stored query, end rule and match plan stay as they were
+
+  @unit
+  Scenario: An end condition is one condition, not a statement tail
+    When a conversation-level monitor is saved with the end condition "1 = 1 GROUP BY TraceId"
+    Then the save is refused with end_condition_not_single
 
   @unit
   Scenario: A write that leaves the query out keeps it
@@ -119,10 +137,10 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the save is refused with query_setting_unreadable on endRule, so the plan never drops the end rule
     And the same edit is accepted once it sends the end rule again
 
-  @unit
+  @integration
   Scenario: A schedule must be a five-field cron with every field in range
-    When a batch monitor is saved with the schedule "99 99 99 99 99"
-    Then the save is refused with validation_error
+    When a batch monitor is created over REST with the schedule "99 99 99 99 99"
+    Then the request is refused with 422 validation_error
 
   @unit
   Scenario: A copied monitor answers as the target project reads it
@@ -159,6 +177,18 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Given a batch monitor and a trace monitor in one project
     When the monitors that run on each message are read
     Then only the trace monitor is among them
+
+  @integration
+  Scenario: A batch online evaluation never runs as a guardrail
+    Given a batch monitor stored as an enabled guardrail
+    When the guardrails of its evaluator are read
+    Then it is not among them
+
+  @integration
+  Scenario: A copy of a monitor with a stored setting this release cannot read is refused
+    Given a monitor whose stored end rule has a shape a later release wrote
+    When it is copied to another project
+    Then the copy is refused with query_setting_unreadable, so the replica never stores the end rule as unset
 
   @integration
   Scenario: A stored setting this release cannot read is read as unset

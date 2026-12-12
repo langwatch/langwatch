@@ -86,6 +86,9 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
   "SELECT TraceId FROM traces WHERE has(Models, 'gpt-6-luna')": described({
     conditions: [USES_LUNA],
   }),
+  "SELECT TraceId FROM traces WHERE 1 = 1 GROUP BY TraceId": described({
+    conditions: [{ text: "1 = 1", expression: { kind: "other", text: "1 = 1" } }],
+  }),
 };
 
 const created: MonitorCreateInput = {
@@ -190,17 +193,17 @@ describe("the online evaluation query on a monitor", () => {
   });
 
   describe("when the level is written as thread or conversation", () => {
-    /** @scenario "The legacy level thread is read as conversation and still stored as thread" */
-    it("stores thread and shows conversation", async () => {
+    /** @scenario "The level thread is stored and read as thread" */
+    it("stores thread and shows thread", async () => {
       const { app, repository } = harness();
 
       const monitor = await app.create({ ...created, level: "thread" });
 
-      expect(monitor.level).toBe("conversation");
+      expect(monitor.level).toBe("thread");
       const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
       expect(stored?.level).toBe("thread");
       await expect(app.listForReaders({ projectId: "project-1" })).resolves.toMatchObject([
-        { level: "conversation", query: null },
+        { level: "thread", query: null },
       ]);
     });
 
@@ -249,6 +252,28 @@ describe("the online evaluation query on a monitor", () => {
     });
   });
 
+  describe("when a batch monitor is saved as a guardrail", () => {
+    /** @scenario "A batch monitor is refused as a guardrail" */
+    it("refuses with batch_level_not_guardrail", async () => {
+      const { app } = harness();
+      const batch = { ...created, level: "batch" as const, query: IN_WINDOW, schedule: SCHEDULE };
+
+      await expect(
+        refusalOf(app.create({ ...batch, executionMode: "AS_GUARDRAIL" })),
+      ).resolves.toEqual({ code: "validation_error", issues: ["batch_level_not_guardrail"] });
+      const monitor = await app.create(batch);
+      await expect(
+        refusalOf(
+          app.patch({
+            id: monitor.id,
+            projectId: "project-1",
+            changes: { executionMode: "AS_GUARDRAIL" },
+          }),
+        ),
+      ).resolves.toMatchObject({ issues: ["batch_level_not_guardrail"] });
+    });
+  });
+
   describe("when a batch monitor is saved with its schedule and window", () => {
     /** @scenario "A batch evaluation runs over its scheduled window" */
     it("stores a scheduled plan", async () => {
@@ -283,6 +308,38 @@ describe("the online evaluation query on a monitor", () => {
       });
 
       expect(monitor.threadIdleTimeout).toBe(1800);
+    });
+
+    /** @scenario "An end rule's quiet minutes set the conversation idle timeout" */
+    it("mirrors them on a patch that sends only the end rule", async () => {
+      const { app } = harness();
+      const monitor = await app.create({
+        ...created,
+        level: "conversation",
+        threadIdleTimeout: 60,
+      });
+
+      const patched = await app.patch({
+        id: monitor.id,
+        projectId: "project-1",
+        changes: { endRule: { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 30 } },
+      });
+
+      expect(patched.threadIdleTimeout).toBe(1800);
+    });
+
+    /** @scenario "An end condition is one condition, not a statement tail" */
+    it("refuses an end condition that carries a GROUP BY", async () => {
+      const { app } = harness();
+      const endRule = {
+        onEndedAttribute: false,
+        alsoEndsWhen: "1 = 1 GROUP BY TraceId",
+        quietMinutes: null,
+      };
+
+      await expect(
+        refusalOf(app.create({ ...created, level: "conversation", endRule })),
+      ).resolves.toMatchObject({ issues: ["end_condition_not_single"] });
     });
 
     /** @scenario "A conversation end rule reads its condition as one more condition" */
@@ -375,6 +432,29 @@ describe("the online evaluation query on a monitor", () => {
       expect(replica).not.toHaveProperty("query");
       const stored = await repository.findById({ id: replica.id, projectId: "project-2" });
       expect(stored?.query).toBe(ON_WEB);
+    });
+
+    /** @scenario "Without the flag a level change leaves the stored query fields alone" */
+    it("changes the level without re-planning or refusing on the stored fields", async () => {
+      const { app, recoverySwitch, repository } = harness();
+      const endRule = { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: null };
+      const monitor = await app.create({
+        ...created,
+        level: "conversation",
+        query: ON_WEB,
+        endRule,
+      });
+      recoverySwitch.onlineEvaluationsFoundations = false;
+
+      await app.patch({ id: monitor.id, projectId: "project-1", changes: { level: "trace" } });
+
+      const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
+      expect(stored).toMatchObject({
+        level: "trace",
+        query: ON_WEB,
+        endRule,
+        matchPlan: monitor.matchPlan,
+      });
     });
 
     it("still saves a monitor that sends none of them", async () => {
