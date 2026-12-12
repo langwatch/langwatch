@@ -95307,7 +95307,7 @@ GROUP BY bucket ORDER BY bucket
 
 Nine chart primitives, prebuilt and themed, so most widgets don't need to hand-roll a Recharts layout: `MetricStat`, `Sparkline`, `AreaTimeseries`, `StackedBars`, `GroupedBars`, `ProjectionBars`, `Donut`, `Leaderboard`, `Heatmap`. Plus `LwqlChart`, an auto-picker that infers a chart type (area / bars / donut / leaderboard) from a query's row shape: pass it `data`, and optionally `kind` to force one. Never pass `kind="table"` for a card face.
 
-Map the kit to the Design rules: `MetricStat` or `Sparkline` for the headline, `AreaTimeseries` for a trend, `Leaderboard` for sorted bars.
+Map the kit to the Design rules: `MetricStat` or `Sparkline` for the headline, `AreaTimeseries` for a trend, `Leaderboard` for sorted bars. A ranked list (say, traces by model) is a `Leaderboard` with `navigateTo` so each row opens that row's traces, never a table.
 
 Every component consumes `LW.useChartQuery` rows directly, themes itself and fills its card when you pass no `height` — no color or style props needed.
 
