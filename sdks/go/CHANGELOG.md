@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.0.0](https://github.com/langwatch/langwatch/compare/sdks/go/v1.2.0...sdks/go/v2.0.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **scenario:** drop fixtures — parameters take plain or JSON values ([#10483](https://github.com/langwatch/langwatch/issues/10483))
+
+### Features
+
+* **agent:** declare setup inputs once in SDK code (ADR-226 slice 1) ([#10421](https://github.com/langwatch/langwatch/issues/10421)) ([15440fb](https://github.com/langwatch/langwatch/commit/15440fb1e458ac523f59480319e8462bf5226379))
+* **evaluation:** make gen_ai.evaluation.result the one evaluation shape ([#10496](https://github.com/langwatch/langwatch/issues/10496)) ([00c765a](https://github.com/langwatch/langwatch/commit/00c765ac30aba08643573d596578538855c6967c))
+* **scenario:** drop fixtures — parameters take plain or JSON values ([#10483](https://github.com/langwatch/langwatch/issues/10483)) ([d27ae3f](https://github.com/langwatch/langwatch/commit/d27ae3fb9e2de97c36fba56c131a47e480c9ee24))
+* **suite:** run a suite's scenarios one at a time ([#10469](https://github.com/langwatch/langwatch/issues/10469)) ([d8b9ded](https://github.com/langwatch/langwatch/commit/d8b9dedfea7bb27054f900676452e2c36acfe86f))
+
+
+### Bug Fixes
+
+* **lwql:** stop query_memory_exceeded at the source: floor the reads, say why, require a window ([#10525](https://github.com/langwatch/langwatch/issues/10525)) ([2c82d6d](https://github.com/langwatch/langwatch/commit/2c82d6d2764391e2a60bf0e01501ea7fa5351431))
+
 ## [1.2.0](https://github.com/langwatch/langwatch/compare/sdks/go/v1.1.0...sdks/go/v1.2.0) (2026-12-07)
 
 
