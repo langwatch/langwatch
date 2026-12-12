@@ -5,7 +5,7 @@
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
 
-import type { DashboardStar } from "@langwatch/dashboard-contract";
+import type { DashboardHomeProduct, DashboardStar } from "@langwatch/dashboard-contract";
 
 import type { ScopedBoard } from "./board-scope.ts";
 import { curatedBoardPath, dashboardsPath, myDashboardId } from "./boards.ts";
@@ -14,6 +14,11 @@ import type { CuratedBoard } from "./curated-boards.ts";
 /** A stored board, as much of it as the sidebar reads. */
 export interface SidebarBoard extends ScopedBoard {
   readonly description: string | null;
+  /**
+   * The product whose sidebar lists it, which decides the scopes it is offered. Absent on a
+   * star's own row: star lists name no home, so the listed board stands in where there is one.
+   */
+  readonly homeProduct?: DashboardHomeProduct;
   /** The owning project, named only where the board is listed in another project. */
   readonly ownerProject: { readonly name: string } | null;
 }

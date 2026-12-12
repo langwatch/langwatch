@@ -25,6 +25,11 @@ describe("given the dashboard widget REST family", () => {
   });
 
   describe("when its routes are read", () => {
+    /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
+    it("hands every route the key, so a key that names nobody reads as itself", () => {
+      expect(declaration.routes.every((route) => route.key === true)).toBe(true);
+    });
+
     it("publishes the six widget endpoints at the addresses main serves", () => {
       expect(
         declaration.routes.map((route) => [

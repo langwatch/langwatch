@@ -72,12 +72,12 @@ function seatRefusalAt({
 
 /**
  * The chrome is in the address (ADR-003, Revisions R4): the organization's Dashboards pages draw
- * Dashboards, a From LangWatch board there LLM Ops (D5), a project's LLM Ops (D1), the own
- * personal project's Coding agents. With the library off the LLM Ops hint holds.
+ * Dashboards, a From LangWatch board there LLM Ops (D5), a project's LLM Ops (D1), a personal
+ * project's (a colleague's included) Coding agents. With the library off the LLM Ops hint holds.
  */
 function activeProductFor({
   isSettingsRoute,
-  isPersonalScopeRoute,
+  isPersonalChrome,
   isOrganizationLibrary,
   isOrganizationCurated,
   addressedProductId,
@@ -85,7 +85,7 @@ function activeProductFor({
   hasOrganizationLibrary,
 }: {
   isSettingsRoute: boolean;
-  isPersonalScopeRoute: boolean;
+  isPersonalChrome: boolean;
   isOrganizationLibrary: boolean;
   isOrganizationCurated: boolean;
   addressedProductId: ProductId | null;
@@ -94,13 +94,36 @@ function activeProductFor({
 }): ProductId | null {
   if (isSettingsRoute) return null;
   if (addressedProductId === "dashboards") {
-    if (isOrganizationCurated && hasOrganizationLibrary) return "llm-ops";
-    if (isOrganizationLibrary) return "dashboards";
-    if (hasOrganizationLibrary) return isPersonalScopeRoute ? "me" : "llm-ops";
-    return sidebarHint === "llm-ops" ? "llm-ops" : "dashboards";
+    return dashboardsAddressProductFor({
+      isPersonalChrome,
+      isOrganizationLibrary,
+      isOrganizationCurated,
+      sidebarHint,
+      hasOrganizationLibrary,
+    });
   }
-  if (isPersonalScopeRoute) return "me";
+  if (isPersonalChrome) return "me";
   return addressedProductId ?? "llm-ops";
+}
+
+/** The product a Dashboards address draws, as `activeProductFor` describes. */
+function dashboardsAddressProductFor({
+  isPersonalChrome,
+  isOrganizationLibrary,
+  isOrganizationCurated,
+  sidebarHint,
+  hasOrganizationLibrary,
+}: {
+  isPersonalChrome: boolean;
+  isOrganizationLibrary: boolean;
+  isOrganizationCurated: boolean;
+  sidebarHint: DashboardsSidebarHint | null;
+  hasOrganizationLibrary: boolean;
+}): ProductId {
+  if (isOrganizationCurated && hasOrganizationLibrary) return "llm-ops";
+  if (isOrganizationLibrary) return "dashboards";
+  if (hasOrganizationLibrary) return isPersonalChrome ? "me" : "llm-ops";
+  return sidebarHint === "llm-ops" ? "llm-ops" : "dashboards";
 }
 
 /**
@@ -127,6 +150,7 @@ export function resolveShellRoute({
   isPersonalScope,
   isOrgScope,
   isOnOwnPersonalProject,
+  isOnPersonalProject = false,
   organizationRole,
   sidebarHint = null,
   hasOrganizationLibrary = false,
@@ -135,6 +159,8 @@ export function resolveShellRoute({
   isPersonalScope: boolean;
   isOrgScope: boolean;
   isOnOwnPersonalProject: boolean;
+  /** Whether any personal project is in view, a colleague's included: it draws Coding agents. */
+  isOnPersonalProject?: boolean;
   /** The viewer's seat; the seat gate refuses a product it does not reach. */
   organizationRole: string | null | undefined;
   /** The sidebar this tab last came from; only a Dashboards address reads it. */
@@ -156,9 +182,13 @@ export function resolveShellRoute({
     (isPersonalScope ||
       isPathUnder({ pathname, base: CODING_AGENTS_PATH }) ||
       isOnOwnPersonalProject);
+  // A colleague's personal project draws Coding agents too, though it is no personal-scope route.
+  const isPersonalChrome =
+    isPersonalScopeRoute ||
+    (isOnPersonalProject && !isSettingsRoute && !isOrgScopedProduct && !isOrganizationLibrary);
   const activeProductId = activeProductFor({
     isSettingsRoute,
-    isPersonalScopeRoute,
+    isPersonalChrome,
     isOrganizationLibrary,
     isOrganizationCurated: isOrganizationCuratedPath(pathname),
     addressedProductId,

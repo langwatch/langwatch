@@ -136,13 +136,113 @@ Feature: Organization-wide Dashboards area
   @integration
   Scenario: A board in my personal project opens at my personal project's address
     Given I was last working in the project "Shop"
-    When I make a board in the Dashboards library and pick my personal project for it
+    When I make a board in the Dashboards library and my personal project is the only place to store it
     Then the new board opens at "/<my personal project>/dashboards/<id>", not "/dashboards/<id>"
     When I open "/dashboards/<id>" of a board stored in my personal project, from any link
     Then the address moves to "/<my personal project>/dashboards/<id>", its query kept
     And the browser title, the top bar and the board's reads are about my personal project
     And "Shop" is still the project I last used
     # Evidence: haven browser screenshots of the board in the Coding agents chrome, light and dark
+
+  # ---- Boards in a personal project are Coding agents boards ----
+  # A personal project has one member, so "Project" would mean "only me", and Coding agents is
+  # that member's product. The home follows where a board is stored; older rows are not rewritten.
+
+  @unit @integration
+  Scenario: A board stored in my personal project is a Coding agents board
+    Given my personal project
+    When a board is made there from the LLM Ops, Gateway or Coding agents "+", or by "boards.create" naming any home
+    Then it is stored homed in Coding agents
+    And the library and the Coding agents sidebar list it under Coding agents
+    # Evidence: the quoted tRPC answers
+
+  @integration
+  Scenario: Boards already in my personal project read as Coding agents boards
+    Given boards stored in my personal project before this rule, homed in LLM Ops, in Gateway, or with no home
+    When they are listed in the library or the project, opened, renamed, rescoped or given a new Data from
+    Then each reads as homed in Coding agents, with no backfill, and keeps its scope
+    And a board of "Shop" homed in LLM Ops still reads as LLM Ops
+    # Evidence: the quoted tRPC answers over a board stored before the rule
+
+  @unit @integration
+  Scenario: A new board in my personal project starts at Only me and never offers Project
+    Given my personal project is where a new board is stored
+    When I open "New dashboard" from any product's "+", or from the Dashboards library
+    Then it offers Only me and Organization, with Only me picked, and no Project
+    And it says the board lives in Coding agents, and at Only me names no project it is stored in
+    When a board is made there with no scope named, by me or by a project key with a key id that names nobody
+    Then it is Only me, and I, the project's owner, am its author
+    And a key that names nobody is refused any other scope with "dashboard_scope_author_only"
+    And a key's board named "My dashboard" is neither marked my My dashboard nor starred for me
+    And that key opens, renames and adds widgets to only the boards it made
+    When a legacy project key, which has no key id, asks to make a board there
+    Then it is refused with "dashboard_personal_project_needs_key", telling it to use an API key made for this project, and no board is made
+    # Evidence: haven browser screenshots of the dialog, light and dark, and the quoted tRPC answer
+
+  # A key that names nobody is not me: it records itself on the boards it makes, and reaches my
+  # Only me boards only when it made them (2026-12-12). A legacy key reaches none, as before.
+  # Picked by the owner's assistant; open for the owner to confirm or override.
+  @unit @integration
+  Scenario: A key that names nobody never reaches my Only me boards in my personal project
+    Given my personal project holds an Only me board I made in the app, with a widget on it
+    And an Organization board I made there
+    When a project key that names nobody lists my boards, opens, renames or deletes that Only me board, or adds, reads, renames or removes a widget on it
+    Then each answers as for a board that does not exist, and my board and its widget are unchanged
+    And the key still lists and opens the Organization board
+    And I still see in the app the boards that key made, as their author
+    And a legacy project key, which has no key id, answers each as for a board that does not exist too
+    And a key that names me, as my Langy session's key does, reads as me and opens my Only me board
+    # Evidence: the quoted REST answers
+
+  @unit @integration
+  Scenario: A key that names nobody reaches only the boards it made, not another key's
+    Given two project keys in my personal project, each naming nobody
+    And the first key made a board there
+    When the second key lists my boards, opens, renames or deletes that board, or adds a widget to it
+    Then each answers as for a board that does not exist
+    And the first key still opens and renames that board, and adds, renames and removes its widgets
+    # Evidence: the quoted REST answers
+
+  @unit @integration
+  Scenario: New dashboard says so when it cannot check where a board may be made
+    Given whose workspace each of my projects sits in cannot be read
+    When I look at a product sidebar's Dashboards section
+    Then it offers no "New dashboard", rather than guess a team project
+    And it says "Couldn't check your projects." with a Retry
+    When Retry reads it
+    Then "New dashboard" is offered
+    # The library says the same through its load error and Retry.
+
+  @unit @integration
+  Scenario: The Dashboards library never stores a Project board in a personal project
+    Given I may create boards in "Shop" and in my personal project
+    When I open "New dashboard" in the Dashboards library and pick Project
+    Then the project picker offers "Shop" and never my personal project
+    And when I last used no project I may store boards in, a team project is picked before my personal one
+    # Evidence: a haven browser screenshot of the picker open
+
+  @unit @regression
+  Scenario: The product switcher reads Coding agents for every board in my personal project
+    Given my personal project is in view
+    When I open a board stored there, one homed in LLM Ops before this rule included
+    Then the product switcher and the sidebar are Coding agents, never LLM Ops
+    # Evidence: haven browser screenshots of such a board, light and dark
+
+  @integration
+  Scenario: The server refuses Project scope for a board in a personal project
+    When "boards.createAtScope" names Project in my personal project, whatever home it names
+    Then it is refused with "dashboard_home_needs_org_scope" and no board is made
+    When "boards.setScope" asks Project of a board in my personal project, even one stored at Project
+    Then it is refused with "dashboard_home_needs_org_scope", and the board keeps its scope
+    # Evidence: the quoted tRPC refusals
+
+  @unit @integration
+  Scenario: A board in my personal project cannot move out of Coding agents
+    Given a board stored in my personal project
+    When "boards.move" asks to move it to LLM Ops, Gateway or Governance
+    Then it is refused with "dashboard_personal_project_home", and it stays in Coding agents
+    # No menu offers "Move to product…" since ADR-003, Revisions R8.
+    # Evidence: the quoted tRPC refusal
 
   # D2 (owner defaults, 2026-11-23): an LLM Ops board with no project reads the project in view,
   # switched from the LLM Ops top bar; Gateway and Governance boards read organization data.
@@ -761,11 +861,12 @@ Feature: Organization-wide Dashboards area
     # Evidence: the quoted tRPC refusal
 
   # Next PR: home products (ADR-002, decision 8).
-  @integration @unimplemented
+  @integration
   Scenario: A board homed outside LLM Ops offers no Project scope
     Given my Organization board homed in Gateway
     When I open its scope control or its sidebar menu's "Scope"
     Then it offers Organization and Only me, and no Project
+    And an older Project board in my personal project still reads "Project" but offers no Project
     # Evidence: screenshots of both menus
 
   @integration

@@ -93,6 +93,44 @@ describe("a board's scope", () => {
     });
   });
 
+  describe("when a key that names nobody reads an Only me board", () => {
+    /** @scenario "A key that names nobody reaches only the boards it made, not another key's" */
+    it("stands for the key that made it and for no other key", () => {
+      const made = board("PRIVATE", { createdByApiKeyId: "key-1" });
+      const standing = (apiKeyId: string | undefined) =>
+        dashboardStanding({ board: made, viewer: void 0, apiKeyId, place: HOME });
+
+      expect({
+        maker: standing("key-1"),
+        otherKey: standing("key-2"),
+        credential: standing(void 0),
+      }).toEqual({ maker: "home", otherKey: "none", credential: "none" });
+    });
+
+    /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
+    it("lists the boards it made and the shared ones, never a member's Only me board", () => {
+      const own = board("PRIVATE", { createdByApiKeyId: "key-1" });
+      const members = board("PRIVATE");
+      const shared = board("PROJECT");
+
+      const listed = dashboardsListedFor({
+        boards: [own, members, shared],
+        viewer: void 0,
+        apiKeyId: "key-1",
+        place: HOME,
+      });
+
+      expect(listed.home).toEqual([own, shared]);
+    });
+
+    /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
+    it("keeps a board the key made for its author too", () => {
+      const made = board("PRIVATE", { createdByApiKeyId: "key-1" });
+
+      expect(dashboardStanding({ board: made, viewer: AUTHOR, place: HOME })).toBe("home");
+    });
+  });
+
   describe("when a board is Organization", () => {
     /** @scenario "AC172 Scope: an Organization board is listed in every project of its organization" */
     it("is a guest in every other project of its organization", () => {

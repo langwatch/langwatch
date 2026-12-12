@@ -16,6 +16,7 @@ import {
 } from "../model/dashboards-sidebar-hint.ts";
 import { showsDevelopmentIndicator, useNavigationHost } from "../model/navigation-host.ts";
 import type { OpenBoard } from "../model/open-board.ts";
+import { isPersonalProjectAt } from "../model/personal-team.ts";
 import { type ProductId, productFromPathname } from "../model/products.ts";
 import {
   projectNavItemAt,
@@ -119,6 +120,7 @@ export function useNavigationShellState({
     isPersonalScope,
     isOrgScope,
     isOnOwnPersonalProject: !!team?.isPersonal && team.ownerUserId === user?.id,
+    isOnPersonalProject: isPersonalProjectAt({ team, projectSlug: project?.slug, pathname }),
     organizationRole: host.organizationRole(),
     sidebarHint,
     hasOrganizationLibrary: hasOrganizationLibrary === true,

@@ -1,6 +1,5 @@
 import { DASHBOARD_SRCDOC_CHART_KIND } from "@langwatch/analytics-contract";
 import {
-  boardSchema,
   dashboardDataFromSchema,
   DashboardNotFoundError,
   dashboardHomeProductSchema,
@@ -20,17 +19,18 @@ import {
   sidebarPlacementRows,
 } from "../../rules/sidebar-placement-column.rules.ts";
 import { starredBoardRow } from "../../rules/starred-board-row.rules.ts";
-import type {
-  BoardReach,
-  BoardRecord,
-  BoardRepository,
-  BoardSummaryRecord,
-  BoardUpdate,
-  MemberStars,
-  ProductSidebar,
-  SidebarOrderKey,
-  SidebarPlacementKey,
-  SidebarPlacementRow,
+import {
+  boardRecordSchema,
+  type BoardReach,
+  type BoardRecord,
+  type BoardRepository,
+  type BoardSummaryRecord,
+  type BoardUpdate,
+  type MemberStars,
+  type ProductSidebar,
+  type SidebarOrderKey,
+  type SidebarPlacementKey,
+  type SidebarPlacementRow,
 } from "../board.repository.ts";
 
 /** The column a star matches on: the board id for a board, the template id for a template. */
@@ -82,7 +82,7 @@ const parseDataFrom = (stored: DashboardsV2["dataFrom"]): DashboardDataFrom | un
     .parse(stored ?? void 0);
 
 const boardRow = (row: DashboardsV2): BoardRecord =>
-  boardSchema.parse({
+  boardRecordSchema.parse({
     id: row.id,
     projectId: row.projectId,
     name: row.name,
@@ -94,6 +94,7 @@ const boardRow = (row: DashboardsV2): BoardRecord =>
     homeProduct: homeProductOf(row.homeProduct),
     myDashboardOfUserId: row.myDashboardOfUserId,
     dataFrom: parseDataFrom(row.dataFrom),
+    createdByApiKeyId: row.createdByApiKeyId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   });
@@ -170,6 +171,7 @@ export class PrismaBoardRepository
     homeProduct?: DashboardHomeProduct;
     myDashboardOfUserId?: string | null;
     organizationId?: string | null;
+    createdByApiKeyId?: string | null;
   }): Promise<BoardRecord> {
     return boardRow(
       await this.prisma.dashboardsV2.create({

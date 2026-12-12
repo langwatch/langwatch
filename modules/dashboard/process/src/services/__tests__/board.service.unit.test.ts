@@ -21,12 +21,12 @@ import { DashboardStarService } from "../dashboard-star.service.ts";
 const PROJECT = "project_1";
 const WIDGET = { name: "Usage", code: "export default () => null;", queries: [] };
 
-function serviceWith() {
+function serviceWith({ projects = createDashboardTestProjects() } = {}) {
   const database = MemoryDashboardDatabase.create();
   const boards = MemoryBoardRepository.create({ database });
   const access = DashboardAccessService.create({
     repository: boards,
-    projects: createDashboardTestProjects(),
+    projects,
     rollout: DASHBOARDS_ROLLED_OUT,
     authz: createDashboardTestAuthz(),
   });
@@ -35,6 +35,7 @@ function serviceWith() {
     boards,
     reports: MemoryDashboardRepository.create({ database }),
     widgets: MemoryDashboardWidgetRepository.create({ database }),
+    access,
     stars: DashboardStarService.create({ repository: boards, access }),
     service: BoardService.create({ repository: boards, access }),
   };
@@ -358,6 +359,93 @@ describe("BoardService", () => {
         ),
         reports: (await reportsIds(reports)).includes(legacy.id),
       }).toEqual({ deleted: "dashboard_not_found", reports: true });
+    });
+  });
+
+  describe("given a key that names nobody in a personal project", () => {
+    const OWNER = "owner";
+    const KEY = "key-1";
+
+    async function personalBoards() {
+      const projects = createDashboardTestProjects({ personalOwners: { [PROJECT]: OWNER } });
+      const world = serviceWith({ projects });
+      const owners = await world.service.createBoard({
+        projectId: PROJECT,
+        name: "Owner's",
+        createdById: OWNER,
+      });
+      const keys = await world.service.createBoard({
+        projectId: PROJECT,
+        name: "Key's",
+        createdByApiKeyId: KEY,
+      });
+      return { ...world, owners, keys };
+    }
+
+    /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
+    it("records the key on the board it makes, with the owner as its author", async () => {
+      const { owners, keys } = await personalBoards();
+
+      expect({
+        owners: [owners.scope, owners.createdById, owners.createdByApiKeyId],
+        keys: [keys.scope, keys.createdById, keys.createdByApiKeyId],
+      }).toEqual({ owners: ["PRIVATE", OWNER, null], keys: ["PRIVATE", OWNER, KEY] });
+    });
+
+    /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
+    it("records no key on a board a person's own key makes", async () => {
+      const { service } = serviceWith();
+
+      const made = await service.createBoard({
+        projectId: PROJECT,
+        name: "Mine",
+        createdById: "member-1",
+        createdByApiKeyId: KEY,
+      });
+
+      expect(made.createdByApiKeyId).toBeNull();
+    });
+
+    /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
+    it("lists, opens, renames and deletes only the board the key made", async () => {
+      const { service, owners, keys } = await personalBoards();
+      const asKey = { projectId: PROJECT, apiKeyId: KEY };
+
+      const listed = await service.findBoards(asKey);
+      const refused = await Promise.all([
+        codeOf(service.getBoard({ ...asKey, dashboardId: owners.id })),
+        codeOf(service.updateBoard({ ...asKey, dashboardId: owners.id, name: "Taken" })),
+        codeOf(service.deleteBoard({ ...asKey, dashboardId: owners.id })),
+      ]);
+      const renamed = await service.updateBoard({ ...asKey, dashboardId: keys.id, name: "Spend" });
+
+      expect({
+        listed: listed.map(({ id }) => id),
+        refused,
+        renamed: renamed.name,
+      }).toEqual({
+        listed: [keys.id],
+        refused: ["dashboard_not_found", "dashboard_not_found", "dashboard_not_found"],
+        renamed: "Spend",
+      });
+    });
+
+    /** @scenario "A key that names nobody reaches only the boards it made, not another key's" */
+    it("hides every board but its own from a key, and none from the owner", async () => {
+      const { access, owners, keys } = await personalBoards();
+
+      const hiddenFrom = async (reader: { apiKeyId?: string; viewer?: { userId: string } }) =>
+        [...(await access.findHiddenBoardIds({ projectId: PROJECT, ...reader }))].toSorted();
+
+      expect({
+        key: await hiddenFrom({ apiKeyId: KEY }),
+        otherKey: await hiddenFrom({ apiKeyId: "key-2" }),
+        owner: await hiddenFrom({ viewer: { userId: OWNER } }),
+      }).toEqual({
+        key: [owners.id],
+        otherKey: [owners.id, keys.id].toSorted(),
+        owner: [],
+      });
     });
   });
 });

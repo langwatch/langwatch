@@ -5,7 +5,11 @@
  */
 
 import { UiPageLoading, UiPageNotFound } from "@langwatch/browser/page-fallbacks";
-import type { DashboardHomeProduct, DashboardScope } from "@langwatch/dashboard-contract";
+import {
+  type DashboardHomeProduct,
+  type DashboardScope,
+  PERSONAL_PROJECT_HOME_PRODUCT,
+} from "@langwatch/dashboard-contract";
 import { FilterChips } from "@langwatch/design-system/filter-chips";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
@@ -43,8 +47,9 @@ export default function DashboardsLibraryScreen() {
   const library = useOrganizationLibrary();
   const [pendingDelete, setPendingDelete] = useState<LibraryBoard | undefined>();
   const { storeProject } = library;
-  // The store project is one where the member may create, so having one is the permission.
-  const mayCreate = storeProject !== void 0;
+  // The store project is one where the member may create, so having one is the permission;
+  // creation waits until it is known personal or team, as that may still change the pick.
+  const mayCreate = storeProject !== void 0 && library.isStoreClassified;
   const createDialog = useLibraryCreateDialog({ mayCreate });
 
   if (readHandledError(library.loadError)?.code === "dashboards_not_enabled") {
@@ -295,12 +300,15 @@ function LibraryDialogs({
     <>
       {isNewDialogOpen && storeProject && (
         <NewDashboardDialog
+          // Fresh defaults, and project, should the store project change after it opened.
+          key={`${storeProject.id}:${String(library.isPersonalStore)}`}
+          {...(library.isPersonalStore ? { product: PERSONAL_PROJECT_HOME_PRODUCT } : {})}
           takenNamesIn={(product) => namesInProduct({ boards: library.boards, product })}
           projectName={storeProject.name}
           isStoreMyPersonalProject={library.isMyPersonalProject(storeProject.id)}
           organizationName={organizationName}
           mayShare={library.mayShare}
-          projectChoice={{ projects: library.storeProjects, initial: storeProject }}
+          projectChoice={{ projects: library.teamStoreProjects, initial: storeProject }}
           isCreating={library.isCreating}
           onCreate={library.createBoard}
           onClose={onCloseNewDialog}

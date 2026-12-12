@@ -485,6 +485,23 @@ describe("the Dashboards sidebar", () => {
       ]);
     });
 
+    /** @scenario "A board homed outside LLM Ops offers no Project scope" */
+    it("offers only Only me and Organization on a Project board homed in Gateway", async () => {
+      const gateway = {
+        ...board({ id: "board-gateway", name: "Gateway spend" }),
+        homeProduct: "gateway" as const,
+      };
+      const { user } = renderSection({ boards: [...BOARDS, gateway] });
+
+      await user.click(await screen.findByRole("button", { name: "Actions for Gateway spend" }));
+      const choices = await screen.findAllByRole("menuitemradio");
+
+      expect(choices.map((choice) => choice.getAttribute("aria-label"))).toEqual([
+        "Only me",
+        "Organization",
+      ]);
+    });
+
     /** @scenario "AC107 Sidebar menu: each board offers its actions in order" */
     it("offers Unpin, Move up, Move down then Duplicate to edit on a starred template", async () => {
       const { user } = renderSection();

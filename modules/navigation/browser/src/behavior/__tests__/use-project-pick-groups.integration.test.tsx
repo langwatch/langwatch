@@ -113,7 +113,8 @@ describe("given an admin who can open colleagues' personal teams", () => {
     projects: [{ id: `project_${userId}`, slug: userId, name: "Personal", isPersonal: true }],
   });
 
-  it("lists only the admin's own personal team", () => {
+  /** @scenario The LLM Ops project picker never lists a personal workspace */
+  it("lists no personal team, not even the admin's own", () => {
     const host = StubNavigationHost.create({
       organization: ORGANIZATION,
       organizations: [ORGANIZATION],
@@ -124,9 +125,6 @@ describe("given an admin who can open colleagues' personal teams", () => {
 
     const result = renderGroups(host);
 
-    expect(result.current.map((group) => group.team.teamId)).toEqual([
-      "team_a",
-      "team_personal_user_admin",
-    ]);
+    expect(result.current.map((group) => group.team.teamId)).toEqual(["team_a"]);
   });
 });

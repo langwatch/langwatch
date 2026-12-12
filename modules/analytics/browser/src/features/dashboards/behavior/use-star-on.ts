@@ -8,11 +8,7 @@
 import type { DashboardSidebar } from "@langwatch/dashboard-contract";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
-import { type AnalyticsHostProject, useAnalyticsHost } from "../../../model/analytics-host.ts";
-import {
-  type AnalyticsScopeGraph,
-  isPersonalProject,
-} from "../../../model/analytics-personal-project.ts";
+import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import { type LibraryBoard, libraryBoardOf } from "../model/organization-library.ts";
 import {
   isOnSidebar,
@@ -21,6 +17,7 @@ import {
   starOnAreas,
 } from "../model/sidebar-placements.ts";
 import { useLibraryStars } from "./use-library-stars.ts";
+import { useProjectWorkspaces } from "./use-project-workspaces.ts";
 import { useSidebarPlacements } from "./use-sidebar-placements.ts";
 
 /** One entry of "Star on…": where, whether the board is there for me, and the tick. */
@@ -37,20 +34,6 @@ export type StarOnTarget = {
  */
 const AREA_PERMISSIONS = { gateway: "virtualKeys:view", governance: "governance:view" } as const;
 
-/** A personal project, the one in view or any the scope graph names; "Star on…" offers none. */
-function isPersonalIn({
-  inView,
-  graph,
-  projectId,
-}: {
-  inView: AnalyticsHostProject | undefined;
-  graph: AnalyticsScopeGraph;
-  projectId: string;
-}): boolean {
-  if (inView?.isPersonal === true && inView.id === projectId) return true;
-  return isPersonalProject({ graph, projectId });
-}
-
 export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTarget[] {
   const host = useAnalyticsHost();
   const organizationId = host.organizationId() ?? "";
@@ -60,13 +43,13 @@ export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTa
   const list = analyticsApi.boards.listInOrganization.useQuery({ organizationId }, { enabled });
   const stores = analyticsApi.boards.storeProjects.useQuery({ organizationId }, { enabled });
   // The host reads the same graph for the project in view, so this asks nothing new.
-  const graph = analyticsApi.organization.getScopeGraph.useQuery({}, { enabled });
-  const inView = host.project();
+  const { workspaceOf } = useProjectWorkspaces({ enabled });
   const userId = host.userId();
   const areas = starOnAreas({
     boards: (list.data ?? []).map(libraryBoardOf),
     storeProjects: stores.data ?? [],
-    isPersonal: (projectId) => isPersonalIn({ inView, graph: graph.data ?? [], projectId }),
+    // "Star on…" offers no personal project's area.
+    isPersonal: (projectId) => workspaceOf(projectId) === "personal",
     mayOpen: (area) => host.hasPermission(AREA_PERMISSIONS[area]),
   });
 

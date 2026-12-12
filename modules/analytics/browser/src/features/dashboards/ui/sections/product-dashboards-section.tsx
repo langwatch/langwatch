@@ -6,7 +6,10 @@
 
 import { NEW_DASHBOARD_PATH } from "@langwatch/analytics-client";
 import type { ProductDashboardsProps } from "@langwatch/analytics-client";
-import type { DashboardSidebarArea } from "@langwatch/dashboard-contract";
+import {
+  type DashboardSidebarArea,
+  PERSONAL_PROJECT_HOME_PRODUCT,
+} from "@langwatch/dashboard-contract";
 import { SidebarSectionLabel } from "@langwatch/design-system/app-shell";
 import { Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { LayoutDashboard, Lock } from "lucide-react";
@@ -104,9 +107,15 @@ export function AreaDashboardsSection({
     area !== "dashboards" &&
     projectSlug !== void 0 &&
     host.route().params.dashboardId === DRAFT_SEGMENT;
+  // Creation waits until the store project is known personal or team, as that fixes the product.
   const mayCreate =
     !!store.storeProject &&
-    (area === "dashboards" || hasSharingChoice({ product: area, mayShare: store.mayShare }));
+    store.isClassified &&
+    (area === "dashboards" ||
+      hasSharingChoice({
+        product: madeInProduct({ product: area, store }),
+        mayShare: store.mayShare,
+      }));
   // Dashboards' New dashboard is the library's, where the product is picked and the board starred.
   const openNewDialog = () =>
     area === "dashboards" ? host.navigate(NEW_DASHBOARD_PATH) : setIsNewDialogOpen(true);
@@ -129,6 +138,7 @@ export function AreaDashboardsSection({
           mayCreate && <NewDashboardButton onCreate={openNewDialog} />
         )}
       </HStack>
+      {store.error ? <StoreReadError onRetry={store.retry} /> : null}
       {isDraftOpen && (
         <RowList label="New dashboard">
           <DraftRow projectSlug={projectSlug} />
@@ -179,6 +189,20 @@ export function AreaDashboardsSection({
         onSettleDelete={() => setPendingDelete(void 0)}
       />
     </VStack>
+  );
+}
+
+/** Why "+" is missing: where a board may be made could not be read. Quiet, like the empty line. */
+function StoreReadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <HStack paddingX={2} paddingY="2px" gap={1}>
+      <Text textStyle="bodySm" color="fg.subtle">
+        Couldn't check your projects.
+      </Text>
+      <Button size="xs" variant="ghost" onClick={onRetry}>
+        Retry
+      </Button>
+    </HStack>
   );
 }
 
@@ -412,9 +436,21 @@ function RowList({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** The product a "+" makes its board in: Coding agents for a personal store project. */
+function madeInProduct({
+  product,
+  store,
+}: {
+  product: ProductDashboardsProps["product"];
+  store: StoreProject;
+}): ProductDashboardsProps["product"] {
+  return store.isPersonalStore ? PERSONAL_PROJECT_HOME_PRODUCT : product;
+}
+
 /**
- * The "+" opens the library's create dialog with the product fixed; Create stores the board and
- * opens it at this area's address (ADR-003, Revisions R4), so it stays in this area's chrome.
+ * The "+" opens the library's create dialog with the product fixed, Coding agents for a personal
+ * store project; Create stores the board and opens it at that product's address (ADR-003,
+ * Revisions R4), so it stays in that product's chrome.
  */
 function ProductNewDashboard({
   product,
@@ -430,11 +466,13 @@ function ProductNewDashboard({
   const creating = useLibraryCreate();
   const { organizationName } = useBoardReader();
   if (!store.storeProject) return null;
-  const create = (choices: NewBoardChoices) =>
-    creating.createBoard({ ...choices, openIn: product });
+  const madeIn = madeInProduct({ product, store });
+  const create = (choices: NewBoardChoices) => creating.createBoard({ ...choices, openIn: madeIn });
   return (
     <NewDashboardDialog
-      product={product}
+      // Fresh defaults, and project, should the store project change after it opened.
+      key={`${madeIn}:${store.storeProject.id}`}
+      product={madeIn}
       takenNamesIn={(home) => namesInProduct({ boards: allBoards, product: home })}
       projectName={store.storeProject.name}
       isStoreMyPersonalProject={creating.isMyPersonalProject(store.storeProject.id)}

@@ -1,12 +1,49 @@
+import type { RestKeyCredential } from "@langwatch/api/rest";
 import type { Actor } from "@langwatch/authorization";
 import type { DashboardViewer } from "@langwatch/dashboard-contract";
 
+/** The key a door resolved, as the board rules read it: no id for a token or a legacy key. */
+export type DoorKey = Pick<RestKeyCredential, "apiKeyId">;
+
 /**
- * Who a REST call authors a board as: the person behind the actor, as for `viewerOfActor`. A key
- * that names nobody authors nothing, so the board is left without a creator.
+ * Who a board REST call authors a board as: the person behind the actor, as for `viewerOfActor`,
+ * else the key itself when it names nobody, so, at Only me, only that key (and the owner) reach
+ * the board. A legacy project key names neither.
  */
-export function authorOfActor({ actor }: { actor: Actor | null }): { createdById?: string } {
-  return actor?.type === "user" ? { createdById: actor.id } : {};
+export function authorOfCaller({ actor, key }: { actor: Actor | null; key: DoorKey }): {
+  createdById?: string;
+  createdByApiKeyId?: string;
+} {
+  if (actor?.type === "user") return { createdById: actor.id };
+  return key.apiKeyId ? { createdByApiKeyId: key.apiKeyId } : {};
+}
+
+/** Who a board REST call reads as: the person a key names, or else the key by its id, if any. */
+type BoardReader = { viewer?: DashboardViewer; apiKeyId?: string };
+
+/**
+ * Who a board REST call reads as: the person behind the actor, else a key that names nobody by
+ * its id, which reaches only the Only me boards it made. A legacy project key names neither, so
+ * it reaches no Only me board. Spec: modules/dashboard/specs/dashboards-organization-area.feature.
+ */
+export function readerOfCaller({ actor, key }: { actor: Actor | null; key: DoorKey }): BoardReader {
+  const ownerUserId = actor?.type === "user" ? actor.id : null;
+  return readerOfKey({ ownerUserId, apiKeyId: key.apiKeyId });
+}
+
+/**
+ * The reader `readerOfCaller` names, from the key's owner and id as a delete confirmation is
+ * handed them, so the card sees exactly what the delete would remove.
+ */
+export function readerOfKey({
+  ownerUserId,
+  apiKeyId,
+}: {
+  ownerUserId: string | null;
+  apiKeyId: string | null;
+}): BoardReader {
+  if (ownerUserId) return { viewer: { userId: ownerUserId } };
+  return apiKeyId ? { apiKeyId } : {};
 }
 
 /**

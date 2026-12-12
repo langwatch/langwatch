@@ -20,6 +20,15 @@ import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helper
 const SHOP = { id: "proj-shop", slug: "shop-abc123", name: "Shop" };
 /** The project the stub host has in view. */
 const IN_VIEW = { id: "proj-1", slug: "test-project", name: "Test Project" };
+/** Whose workspace each project sits in; creation waits for it. */
+const SCOPE_GRAPH = [
+  {
+    teams: [
+      { isPersonal: false, projects: [{ id: SHOP.id }, { id: IN_VIEW.id }] },
+      { isPersonal: true, projects: [{ id: "proj-personal" }] },
+    ],
+  },
+];
 
 const board = ({
   id,
@@ -50,12 +59,15 @@ function render({
   host = new StubAnalyticsHost(),
   storeProjects = [SHOP],
   sidebarOrder = [],
+  scopeGraph = () => Promise.resolve(SCOPE_GRAPH),
 }: {
   element: ReactElement;
   listed: unknown[];
   host?: StubAnalyticsHost;
   storeProjects?: readonly (typeof SHOP)[];
   sidebarOrder?: readonly string[] | Error;
+  /** Answers each scope graph read; the graph says whose workspace each project is in. */
+  scopeGraph?: () => Promise<unknown>;
 }) {
   const calls: UiProcedureCall[] = [];
   const answer = (call: UiProcedureCall): Promise<unknown> => {
@@ -63,6 +75,7 @@ function render({
     if (call.path === "boards.listInOrganization") return Promise.resolve(listed);
     if (call.path === "boards.listStarred") return Promise.resolve([]);
     if (call.path === "boards.storeProjects") return Promise.resolve(storeProjects);
+    if (call.path === "organization.getScopeGraph") return scopeGraph();
     if (call.path === "boards.update") return Promise.resolve({});
     if (call.path === "boards.getAll") return Promise.resolve([]);
     if (call.path === "boards.sidebarOrder") {
@@ -291,6 +304,38 @@ describe("a product's Dashboards section", () => {
       await user.click(within(gateway).getByRole("button", { name: "Add a dashboard" }));
       expect(await screen.findByRole("menuitem", { name: /Add existing/ })).toBeVisible();
       expect(screen.queryByRole("menuitem", { name: /New dashboard/ })).toBeNull();
+    });
+  });
+
+  describe("given the scope graph cannot be read", () => {
+    /** @scenario "New dashboard says so when it cannot check where a board may be made" */
+    it("offers no New dashboard, says why, and offers it once Retry reads the graph", async () => {
+      let reads = 0;
+      const { user } = render({
+        element: <ProductDashboardsSection product="gateway" />,
+        listed: [],
+        host: new StubAnalyticsHost({ projectPermissions: { [SHOP.id]: ["analytics:update"] } }),
+        scopeGraph: () =>
+          reads++ === 0
+            ? Promise.reject(new UiProcedureRefusal("FORBIDDEN", 403))
+            : Promise.resolve(SCOPE_GRAPH),
+      });
+
+      const section = await screen.findByRole("region", { name: "Dashboards" });
+      expect(await within(section).findByText("Couldn't check your projects.")).toBeVisible();
+      await user.click(within(section).getByRole("button", { name: "Add a dashboard" }));
+      expect(await screen.findByRole("menuitem", { name: /Add existing/ })).toBeVisible();
+      expect(screen.queryByRole("menuitem", { name: /New dashboard/ })).toBeNull();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+      await user.click(within(section).getByRole("button", { name: "Retry" }));
+
+      await waitFor(() =>
+        expect(within(section).queryByText("Couldn't check your projects.")).toBeNull(),
+      );
+      await openNewDashboard(user);
+      expect(await screen.findByRole("dialog")).toBeVisible();
     });
   });
 
@@ -544,6 +589,41 @@ describe("a product's Dashboards section", () => {
         "aria-current",
         "page",
       );
+    });
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("offers the LLM Ops '+' Only me and Organization, never Project, as a Coding agents board", async () => {
+      const host = new StubAnalyticsHost({
+        project: { ...PERSONAL, hasFirstMessage: true, isPersonal: true },
+        projectPermissions: { [PERSONAL.id]: ["analytics:create", "analytics:update"] },
+      });
+      const { calls, user } = render({
+        element: <ProductDashboardsSection product="llm-ops" />,
+        listed: [],
+        host,
+        storeProjects: [IN_VIEW, PERSONAL],
+      });
+
+      await openNewDashboard(user);
+      const dialog = within(await screen.findByRole("dialog"));
+
+      expect(dialog.queryByRole("radio", { name: /^Project/ })).toBeNull();
+      expect(dialog.getByRole("radio", { name: /Organization/ })).toBeVisible();
+      expect(dialog.getByRole("radio", { name: /Only me/ })).toBeChecked();
+      expect(dialog.getByText(/^Saved in Coding agents, reading /)).toBeVisible();
+      await user.click(dialog.getByRole("button", { name: "Create" }));
+
+      await waitFor(() =>
+        expect(host.navigations).toEqual(["/coding-agents/dashboards/board-new"]),
+      );
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        {
+          projectId: PERSONAL.id,
+          name: "Untitled dashboard 1",
+          scope: "PRIVATE",
+          homeProduct: "me",
+        },
+      ]);
     });
   });
 

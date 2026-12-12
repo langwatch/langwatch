@@ -14,6 +14,7 @@ import {
 } from "../../app/__tests__/dashboard.fixture.ts";
 import { MemoryBoardRepository } from "../../repositories/memory/memory.board.repository.ts";
 import { MemoryDashboardWidgetRepository } from "../../repositories/memory/memory.dashboard-widget.repository.ts";
+import { MemoryDashboardDatabase } from "../../repositories/memory/memory.dashboard.database.ts";
 import { DashboardAccessService } from "../dashboard-access.service.ts";
 import { DashboardWidgetService } from "../dashboard-widget.service.ts";
 
@@ -351,5 +352,94 @@ describe("given a query's projects", () => {
       httpStatus: 422,
       message: "This dashboard widget's definition is invalid.",
     });
+  });
+});
+
+describe("given a personal project's Only me boards and a key that names nobody", () => {
+  const PERSONAL = "project-personal";
+  const OWNER = "owner";
+  const KEY = "key-1";
+  const input = { name: "Traces", code: CODE, queries: VALID };
+
+  async function personalSetUp() {
+    const database = MemoryDashboardDatabase.create();
+    const boards = MemoryBoardRepository.create({ database });
+    const service = DashboardWidgetService.create({
+      repository: MemoryDashboardWidgetRepository.create({ database }),
+      analytics: createDashboardTestAnalytics(),
+      boards: DashboardAccessService.create({
+        repository: boards,
+        projects: createDashboardTestProjects({ personalOwners: { [PERSONAL]: OWNER } }),
+        rollout: DASHBOARDS_ROLLED_OUT,
+        authz: createDashboardTestAuthz(),
+      }),
+    });
+    const onBoard = (id: string, createdByApiKeyId: string | null) =>
+      boards.createBoard({
+        id,
+        projectId: PERSONAL,
+        name: id,
+        createdById: OWNER,
+        scope: "PRIVATE",
+        createdByApiKeyId,
+      });
+    await onBoard("owners", null);
+    await onBoard("keys", KEY);
+    const owners = await service.createWidget({
+      projectId: PERSONAL,
+      dashboardId: "owners",
+      input,
+      viewer: { userId: OWNER },
+    });
+    const keys = await service.createWidget({
+      projectId: PERSONAL,
+      dashboardId: "keys",
+      input,
+      apiKeyId: KEY,
+    });
+    return { service, owners, keys };
+  }
+
+  const codeOf = (call: Promise<unknown>) =>
+    call.then(
+      () => "<resolved>",
+      (error: { code: string }) => error.code,
+    );
+
+  /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
+  it("lists and reads only the widgets on the boards the key made", async () => {
+    const { service, owners, keys } = await personalSetUp();
+    const asKey = { projectId: PERSONAL, apiKeyId: KEY };
+
+    const listed = await service.getAll(asKey);
+    const refused = await Promise.all([
+      codeOf(service.getById({ ...asKey, id: owners.id })),
+      codeOf(service.updateWidget({ ...asKey, id: owners.id, input: { name: "Taken" } })),
+      codeOf(service.deleteWidget({ ...asKey, id: owners.id })),
+      codeOf(service.createWidget({ ...asKey, dashboardId: "owners", input })),
+    ]);
+
+    expect({ listed: listed.map(({ id }) => id), refused }).toEqual({
+      listed: [keys.id],
+      refused: [
+        "dashboard_widget_not_found",
+        "dashboard_widget_not_found",
+        "dashboard_widget_not_found",
+        "dashboard_not_found",
+      ],
+    });
+  });
+
+  /** @scenario "A key that names nobody reaches only the boards it made, not another key's" */
+  it("hides the key's widgets from another key, and none from the owner", async () => {
+    const { service, owners, keys } = await personalSetUp();
+
+    const ids = async (reader: { apiKeyId?: string; viewer?: { userId: string } }) =>
+      (await service.getAll({ projectId: PERSONAL, ...reader })).map(({ id }) => id);
+
+    expect({
+      otherKey: await ids({ apiKeyId: "key-2" }),
+      owner: await ids({ viewer: { userId: OWNER } }),
+    }).toEqual({ otherKey: [], owner: [owners.id, keys.id] });
   });
 });

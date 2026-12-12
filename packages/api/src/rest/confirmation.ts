@@ -35,6 +35,8 @@ export type RestConfirmation<Api = unknown> = Readonly<{
     projectId: string;
     id: string;
     ownerUserId: string | null;
+    /** The key asking, so a key that names nobody reads as the handler reads it. */
+    apiKeyId: string;
     input: Readonly<Record<string, unknown>>;
   }): Promise<string | null | undefined>;
 }>;
@@ -198,8 +200,9 @@ export async function confirmMarkedRequest<Api>({
     });
   }
 
+  const apiKeyId = key.apiKeyId;
   return gate.confirm({
-    apiKeyId: key.apiKeyId,
+    apiKeyId,
     ownerUserId: key.ownerUserId,
     projectId,
     resource: mark.resource,
@@ -207,7 +210,14 @@ export async function confirmMarkedRequest<Api>({
     targets: ids.map((id) => ({
       id,
       name: () =>
-        mark.name({ app: app(), projectId, id, ownerUserId: key.ownerUserId, input: fields }),
+        mark.name({
+          app: app(),
+          projectId,
+          id,
+          ownerUserId: key.ownerUserId,
+          apiKeyId,
+          input: fields,
+        }),
     })),
   });
 }

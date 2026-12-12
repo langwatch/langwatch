@@ -35,7 +35,8 @@ import type {
 import { mergeQuerySources, withNewQuerySources } from "../rules/widget-query-sources.rules.ts";
 import type { DashboardAccessService } from "./dashboard-access.service.ts";
 
-type Viewed = Readonly<{ viewer?: DashboardViewer }>;
+/** Who asks: a member, or a key that names no person, by its id, which reaches its own boards. */
+type Viewed = Readonly<{ viewer?: DashboardViewer; apiKeyId?: string }>;
 
 /** The API key a write arrives with, when it is one. */
 type Keyed = Readonly<{ keyReach?: LangWatchQLKeyReach | undefined }>;
@@ -116,7 +117,7 @@ export class DashboardWidgetService {
   async createWidget(
     input: Omit<CreateDashboardWidgetInput, "id"> & Viewed & Keyed,
   ): Promise<DashboardWidget> {
-    const { viewer, keyReach, ...given } = input;
+    const { viewer, apiKeyId, keyReach, ...given } = input;
     // A new widget's unset query stores application (AC200o).
     const fields = {
       ...given,
@@ -124,7 +125,8 @@ export class DashboardWidgetService {
     };
     await this.#assertEnabled(fields);
     if (fields.dashboardId !== undefined) {
-      await this.#assertBoardWritable({ ...fields, dashboardId: fields.dashboardId, viewer });
+      const dashboardId = fields.dashboardId;
+      await this.#assertBoardWritable({ ...fields, dashboardId, viewer, apiKeyId });
     }
     const id = generate(DASHBOARD_WIDGET_KSUID_RESOURCE).toString();
     this.#assertWritable(
@@ -151,7 +153,7 @@ export class DashboardWidgetService {
   async updateWidget(
     input: UpdateDashboardWidgetInput & Viewed & Keyed & OnBoard,
   ): Promise<DashboardWidget> {
-    const { viewer, keyReach, onDashboardId: _onBoard, ...fields } = input;
+    const { viewer, apiKeyId: _apiKeyId, keyReach, onDashboardId: _onBoard, ...fields } = input;
     await this.#assertEnabled(fields);
     const row = await this.#visibleRow(input);
     this.#assertWritable(input.id, definitionUpdateSchema.safeParse(input.input));
@@ -174,7 +176,7 @@ export class DashboardWidgetService {
   }
 
   async assignToDashboard(input: AssignDashboardWidgetInput & Viewed): Promise<DashboardWidget> {
-    const { viewer: _viewer, ...fields } = input;
+    const { viewer: _viewer, apiKeyId: _apiKeyId, ...fields } = input;
     await this.#assertEnabled(fields);
     await this.#visibleRow(input);
     await this.#assertBoardWritable(input);
@@ -275,6 +277,7 @@ export class DashboardWidgetService {
         projectId: input.projectId,
         dashboardId: onBoard,
         viewer: input.viewer,
+        apiKeyId: input.apiKeyId,
       }));
     if (hidden) throw new DashboardWidgetNotFoundError();
     return row;

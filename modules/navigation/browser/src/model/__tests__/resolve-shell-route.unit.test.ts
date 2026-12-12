@@ -10,6 +10,7 @@ function resolve(
     isPersonalScope = false,
     isOrgScope = false,
     isOnOwnPersonalProject = false,
+    isOnPersonalProject = false,
     organizationRole = "MEMBER",
     sidebarHint = null,
     hasOrganizationLibrary = false,
@@ -17,6 +18,7 @@ function resolve(
     isPersonalScope?: boolean;
     isOrgScope?: boolean;
     isOnOwnPersonalProject?: boolean;
+    isOnPersonalProject?: boolean;
     organizationRole?: string;
     sidebarHint?: "llm-ops" | "dashboards" | null;
     hasOrganizationLibrary?: boolean;
@@ -27,6 +29,7 @@ function resolve(
     isPersonalScope,
     isOrgScope,
     isOnOwnPersonalProject,
+    isOnPersonalProject,
     organizationRole,
     sidebarHint,
     hasOrganizationLibrary,
@@ -91,6 +94,20 @@ describe("resolveShellRoute", () => {
         }).activeProductId,
       ).toBe("me");
     });
+
+    /** @scenario "The product switcher reads Coding agents for every board in my personal project" */
+    it("draws Coding agents for any board at a personal project's address, whatever the hint", () => {
+      const open = (options: { isOnOwnPersonalProject?: boolean; isOnPersonalProject?: boolean }) =>
+        resolve("/personal-mia-abc123/dashboards/board-1", {
+          ...options,
+          hasOrganizationLibrary: true,
+          sidebarHint: "llm-ops",
+        }).activeProductId;
+
+      expect([open({ isOnOwnPersonalProject: true }), open({ isOnPersonalProject: true })]).toEqual(
+        ["me", "me"],
+      );
+    });
   });
 
   describe("given the reader came to a dashboard from LLM Ops", () => {
@@ -117,6 +134,25 @@ describe("resolveShellRoute", () => {
       expect(resolve("/gateway/budgets", { sidebarHint: "llm-ops" }).activeProductId).toBe(
         "gateway",
       );
+    });
+  });
+
+  describe("given an admin opens a colleague's personal project", () => {
+    const colleagues = (pathname: string) =>
+      resolve(pathname, { isOnPersonalProject: true, organizationRole: "ADMIN" });
+
+    /** @scenario A colleague's personal project opened by an admin draws Coding agents */
+    it("draws Coding agents, never LLM Ops, yet is no personal-scope route of the admin's", () => {
+      const route = colleagues("/personal-jane-abc123/messages");
+
+      expect(route.activeProductId).toBe("me");
+      expect(route.isPersonalScopeRoute).toBe(false);
+    });
+
+    /** @scenario A colleague's personal project opened by an admin draws Coding agents */
+    it("leaves settings and organization-wide pages to their own chrome", () => {
+      expect(colleagues("/settings/members").activeProductId).toBeNull();
+      expect(colleagues("/gateway/virtual-keys").activeProductId).toBe("gateway");
     });
   });
 

@@ -33,7 +33,7 @@ import {
 } from "@langwatch/dashboard-contract";
 import { z } from "zod";
 
-import { authorOfActor, viewerOfActor, viewerOfOwner } from "../rules/dashboard-viewer.rules.ts";
+import { authorOfCaller, readerOfCaller, readerOfKey } from "../rules/dashboard-viewer.rules.ts";
 import {
   dashboardWidgetCaller,
   dashboardWidgetUrl,
@@ -93,6 +93,7 @@ export const boardRest = defineRestRouter(DashboardApi)
   .withAddressing("dated", { bareDeprecated: true })
 
   .get("/", "getApiDashboards")
+  .withCredential("project", { key: true })
   .withPermission("analytics:view")
   .withMiddlewareContext(boardsReleased)
   .withOutput(boardListSchema)
@@ -102,9 +103,9 @@ export const boardRest = defineRestRouter(DashboardApi)
     tags: BOARD_TAGS,
     responses: { ...canonicalBaseResponses, 200: { description: "The project's dashboards" } },
   })
-  .handle(async ({ app, scope, actor }) => {
+  .handle(async ({ app, scope, actor, key }) => {
     const projectId = scope.id;
-    const boards = await app.findBoards({ projectId, ...viewerOfActor({ actor }) });
+    const boards = await app.findBoards({ projectId, ...readerOfCaller({ actor, key }) });
     const links = await app.getBoardLinks({
       projectId,
       dashboardIds: boards.map((board) => board.id),
@@ -122,6 +123,7 @@ export const boardRest = defineRestRouter(DashboardApi)
   .keepsRecords()
   .withAudit("boards.create")
   .withInput(createBoardSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:create")
   .withMiddlewareContext(boardsReleased)
   .withOutput(boardResourceSchema)
@@ -133,12 +135,12 @@ export const boardRest = defineRestRouter(DashboardApi)
     tags: BOARD_TAGS,
     responses: { ...canonicalBaseResponses, 201: { description: "The dashboard was created" } },
   })
-  .handle(async ({ app, input, scope, actor }) => {
+  .handle(async ({ app, input, scope, actor, key }) => {
     const projectId = scope.id;
     const board = await app.createBoard({
       projectId,
       name: input.name,
-      ...authorOfActor({ actor }),
+      ...authorOfCaller({ actor, key }),
     });
     const links = await app.getBoardLinks({ projectId, dashboardIds: [board.id] });
 
@@ -147,6 +149,7 @@ export const boardRest = defineRestRouter(DashboardApi)
 
   .get("/:dashboardId", "getApiDashboardsByDashboardId")
   .withParams(boardIdParamsSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:view")
   .withMiddlewareContext(boardsReleased)
   .withOutput(boardResourceSchema)
@@ -160,12 +163,12 @@ export const boardRest = defineRestRouter(DashboardApi)
       200: { description: "The dashboard" },
     },
   })
-  .handle(async ({ app, input, scope, actor }) => {
+  .handle(async ({ app, input, scope, actor, key }) => {
     const projectId = scope.id;
     const board = await app.getBoard({
       projectId,
       dashboardId: input.dashboardId,
-      ...viewerOfActor({ actor }),
+      ...readerOfCaller({ actor, key }),
     });
     const links = await app.getBoardLinks({ projectId, dashboardIds: [board.id] });
 
@@ -177,6 +180,7 @@ export const boardRest = defineRestRouter(DashboardApi)
   .withAudit("boards.update")
   .withParams(boardIdParamsSchema)
   .withInput(updateBoardSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:update")
   .withMiddlewareContext(boardsReleased)
   .withOutput(boardResourceSchema)
@@ -191,12 +195,12 @@ export const boardRest = defineRestRouter(DashboardApi)
       200: { description: "The updated dashboard" },
     },
   })
-  .handle(async ({ app, input, scope, actor }) => {
+  .handle(async ({ app, input, scope, actor, key }) => {
     const projectId = scope.id;
     const board = await app.updateBoard({
       projectId,
       dashboardId: input.dashboardId,
-      ...viewerOfActor({ actor }),
+      ...readerOfCaller({ actor, key }),
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.description === undefined ? {} : { description: input.description }),
     });
@@ -208,14 +212,19 @@ export const boardRest = defineRestRouter(DashboardApi)
   .delete("/:dashboardId", "deleteApiDashboardsByDashboardId")
   .withAudit("boards.delete")
   .withParams(boardIdParamsSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:delete")
   .withConfirmation({
     resource: "board",
     action: "delete",
     idParam: "dashboardId",
-    name: ({ app, projectId, id, ownerUserId }) =>
+    name: ({ app, projectId, id, ownerUserId, apiKeyId }) =>
       nameUnlessMissing({
-        read: app.getBoard({ projectId, dashboardId: id, ...viewerOfOwner({ ownerUserId }) }),
+        read: app.getBoard({
+          projectId,
+          dashboardId: id,
+          ...readerOfKey({ ownerUserId, apiKeyId }),
+        }),
         missing: DashboardNotFoundError,
         nameOf: (board) => board.name,
       }),
@@ -233,11 +242,11 @@ export const boardRest = defineRestRouter(DashboardApi)
       200: { description: "The dashboard was deleted" },
     },
   })
-  .handle(async ({ app, input, scope, actor }) => {
+  .handle(async ({ app, input, scope, actor, key }) => {
     const board = await app.deleteBoard({
       projectId: scope.id,
       dashboardId: input.dashboardId,
-      ...viewerOfActor({ actor }),
+      ...readerOfCaller({ actor, key }),
     });
 
     return { id: board.id, name: board.name };
@@ -245,6 +254,7 @@ export const boardRest = defineRestRouter(DashboardApi)
 
   .get("/:dashboardId/widgets", "getApiDashboardsByDashboardIdWidgets")
   .withParams(boardIdParamsSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:view")
   .withMiddlewareContext(dashboardWidgetUrl, boardsReleased)
   .withOutput(dashboardWidgetListSchema)
@@ -259,11 +269,11 @@ export const boardRest = defineRestRouter(DashboardApi)
       200: { description: "The dashboard's widgets" },
     },
   })
-  .handle(async ({ app, input, scope, actor }, platformUrl) => {
+  .handle(async ({ app, input, scope, actor, key }, platformUrl) => {
     const widgets = await app.listDashboardWidgets({
       projectId: scope.id,
       dashboardId: input.dashboardId,
-      ...viewerOfActor({ actor }),
+      ...readerOfCaller({ actor, key }),
     });
 
     return { data: widgets.map((widget) => widgetResource(widget, platformUrl)) };
@@ -274,6 +284,7 @@ export const boardRest = defineRestRouter(DashboardApi)
   .withAudit("boardWidgets.create")
   .withParams(boardIdParamsSchema)
   .withInput(createDashboardWidgetSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:create")
   .withMiddlewareContext(dashboardWidgetUrl, dashboardWidgetCaller, boardsReleased)
   .withOutput(dashboardWidgetResourceSchema)
@@ -289,12 +300,12 @@ export const boardRest = defineRestRouter(DashboardApi)
       201: { description: "The widget was saved on the dashboard" },
     },
   })
-  .handle(async ({ app, input, scope, actor }, platformUrl, caller) => {
+  .handle(async ({ app, input, scope, actor, key }, platformUrl, caller) => {
     const widget = await app.createDashboardWidget({
       projectId: scope.id,
       ...(caller.keyReach ? { keyReach: caller.keyReach } : {}),
       dashboardId: input.dashboardId,
-      ...viewerOfActor({ actor }),
+      ...readerOfCaller({ actor, key }),
       name: input.name,
       code: input.code,
       queries: input.queries,
@@ -308,6 +319,7 @@ export const boardRest = defineRestRouter(DashboardApi)
 
   .get("/:dashboardId/widgets/:widgetId", "getApiDashboardsByDashboardIdWidgetsByWidgetId")
   .withParams(boardWidgetParamsSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:view")
   .withMiddlewareContext(dashboardWidgetUrl, boardsReleased)
   .withOutput(dashboardWidgetResourceSchema)
@@ -322,12 +334,12 @@ export const boardRest = defineRestRouter(DashboardApi)
       200: { description: "The widget" },
     },
   })
-  .handle(async ({ app, input, scope, actor }, platformUrl) => {
+  .handle(async ({ app, input, scope, actor, key }, platformUrl) => {
     const widget = await app.getDashboardWidget({
       projectId: scope.id,
       id: input.widgetId,
       onDashboardId: input.dashboardId,
-      ...viewerOfActor({ actor }),
+      ...readerOfCaller({ actor, key }),
     });
 
     return widgetResource(widget, platformUrl);
@@ -338,6 +350,7 @@ export const boardRest = defineRestRouter(DashboardApi)
   .withAudit("boardWidgets.update")
   .withParams(boardWidgetParamsSchema)
   .withInput(updateDashboardWidgetSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:update")
   .withMiddlewareContext(dashboardWidgetUrl, dashboardWidgetCaller, boardsReleased)
   .withOutput(dashboardWidgetResourceSchema)
@@ -352,14 +365,14 @@ export const boardRest = defineRestRouter(DashboardApi)
       200: { description: "The updated widget" },
     },
   })
-  .handle(async ({ app, input, scope, actor }, platformUrl, caller) => {
+  .handle(async ({ app, input, scope, actor, key }, platformUrl, caller) => {
     const { name, code, queries, description, source } = input;
     const widget = await app.updateDashboardWidget({
       projectId: scope.id,
       ...(caller.keyReach ? { keyReach: caller.keyReach } : {}),
       id: input.widgetId,
       onDashboardId: input.dashboardId,
-      ...viewerOfActor({ actor }),
+      ...readerOfCaller({ actor, key }),
       ...(name === undefined ? {} : { name }),
       ...(code === undefined ? {} : { code }),
       ...(queries === undefined ? {} : { queries }),
@@ -373,18 +386,19 @@ export const boardRest = defineRestRouter(DashboardApi)
   .delete("/:dashboardId/widgets/:widgetId", "deleteApiDashboardsByDashboardIdWidgetsByWidgetId")
   .withAudit("boardWidgets.delete")
   .withParams(boardWidgetParamsSchema)
+  .withCredential("project", { key: true })
   .withPermission("analytics:delete")
   .withConfirmation({
     resource: "dashboard widget",
     action: "delete",
     idParam: "widgetId",
-    name: async ({ app, projectId, id, ownerUserId, input }) =>
+    name: async ({ app, projectId, id, ownerUserId, apiKeyId, input }) =>
       nameUnlessMissing({
         read: app.getDeletableDashboardWidget({
           projectId,
           id,
           onDashboardId: boardIdParamsSchema.parse(input).dashboardId,
-          ...viewerOfOwner({ ownerUserId }),
+          ...readerOfKey({ ownerUserId, apiKeyId }),
         }),
         missing: DashboardWidgetNotFoundError,
         nameOf: (widget) => widget.name,
@@ -402,12 +416,12 @@ export const boardRest = defineRestRouter(DashboardApi)
       204: { description: "The widget was deleted", content: {} },
     },
   })
-  .handle(async ({ app, input, scope, actor }) => {
+  .handle(async ({ app, input, scope, actor, key }) => {
     await app.deleteDashboardWidget({
       projectId: scope.id,
       id: input.widgetId,
       onDashboardId: input.dashboardId,
-      ...viewerOfActor({ actor }),
+      ...readerOfCaller({ actor, key }),
     });
   })
   .build();

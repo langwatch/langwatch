@@ -13,17 +13,26 @@ import {
   type DashboardViewer,
 } from "./dashboard.ts";
 
-/** What the rules read of a board. */
+/** What the rules read of a board; only a Dashboards board records the key that made it. */
 export type ScopedDashboard = Pick<
   Dashboard,
   "scope" | "projectId" | "organizationId" | "createdById"
->;
+> &
+  Readonly<{ createdByApiKeyId?: string | null }>;
 
 /** Where a board is read from: the project in the address, and its organization when known. */
 export type DashboardPlace = Readonly<{ projectId: string; organizationId: string | undefined }>;
 
-/** The reader and where they stand; no viewer is a project credential. */
-type Reading = Readonly<{ viewer: DashboardViewer | undefined; place: DashboardPlace }>;
+/**
+ * The reader and where they stand; no viewer is a project credential, which reads no Only me
+ * board. `apiKeyId` names a key that names no person: it reads only the Only me boards it made.
+ * A legacy key has no id, so it reads none.
+ */
+type Reading = Readonly<{
+  viewer: DashboardViewer | undefined;
+  place: DashboardPlace;
+  apiKeyId?: string | undefined;
+}>;
 
 /**
  * How a reader stands to a board: "home" in the project that owns it, a "guest" where an
@@ -31,19 +40,44 @@ type Reading = Readonly<{ viewer: DashboardViewer | undefined; place: DashboardP
  */
 export type DashboardStanding = "home" | "guest" | "none";
 
-/** The scope a new board starts at: Project, and Only me for a member's own My dashboard. */
+/**
+ * The scope a new board starts at: Project, and Only me for a member's own My dashboard or for
+ * any board in a personal project, where Project would mean the same one person.
+ */
 export function newDashboardScope({
   name,
   createdById,
+  isPersonalProject = false,
 }: {
   name: string;
   createdById: string | undefined;
+  isPersonalProject?: boolean;
 }): DashboardScope {
   const ownMyDashboard = name === MY_DASHBOARD_NAME && createdById !== undefined;
-  return ownMyDashboard ? "PRIVATE" : DEFAULT_DASHBOARD_SCOPE;
+  return ownMyDashboard || isPersonalProject ? "PRIVATE" : DEFAULT_DASHBOARD_SCOPE;
 }
 
-/** A board with no recorded author has none: a project credential never is one. */
+/** The product a personal project's boards live in: its one member works in Coding agents. */
+export const PERSONAL_PROJECT_HOME_PRODUCT: DashboardHomeProduct = "me";
+
+/**
+ * Where a board is homed, given where it is stored: a personal project's board is always a
+ * Coding agents board, whatever home it was made or stored with; any other keeps its own.
+ */
+export function homeProductIn({
+  homeProduct,
+  isPersonalProject,
+}: {
+  homeProduct: DashboardHomeProduct;
+  isPersonalProject: boolean;
+}): DashboardHomeProduct {
+  return isPersonalProject ? PERSONAL_PROJECT_HOME_PRODUCT : homeProduct;
+}
+
+/**
+ * A board with no recorded author has none: a project credential never is one, even of a board
+ * it made; `isMadeByKey` says that.
+ */
 export function isDashboardAuthor({
   board,
   viewer,
@@ -54,14 +88,26 @@ export function isDashboardAuthor({
   return viewer !== undefined && board.createdById !== null && board.createdById === viewer.userId;
 }
 
+/** Whether this key, naming no person, made the board: none is when no key is named. */
+export function isMadeByKey({
+  board,
+  apiKeyId,
+}: {
+  board: Pick<ScopedDashboard, "createdByApiKeyId">;
+  apiKeyId: string | undefined;
+}): boolean {
+  return apiKeyId !== undefined && board.createdByApiKeyId === apiKeyId;
+}
+
 export function dashboardStanding({
   board,
   viewer,
   place,
+  apiKeyId,
 }: Reading & { board: ScopedDashboard }): DashboardStanding {
   if (board.projectId === place.projectId) {
-    const hidden = board.scope === "PRIVATE" && !isDashboardAuthor({ board, viewer });
-    return hidden ? "none" : "home";
+    const isOwn = isDashboardAuthor({ board, viewer }) || isMadeByKey({ board, apiKeyId });
+    return board.scope === "PRIVATE" && !isOwn ? "none" : "home";
   }
 
   const shared =
@@ -79,8 +125,9 @@ export function dashboardsListedFor<Board extends ScopedDashboard>({
   boards,
   viewer,
   place,
+  apiKeyId,
 }: Reading & { boards: readonly Board[] }): { home: Board[]; guests: Board[] } {
-  const standing = (board: Board) => dashboardStanding({ board, viewer, place });
+  const standing = (board: Board) => dashboardStanding({ board, viewer, place, apiKeyId });
   return {
     home: boards.filter((board) => standing(board) === "home"),
     guests: boards.filter((board) => standing(board) === "guest"),
