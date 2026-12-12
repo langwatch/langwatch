@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.3.0](https://github.com/langwatch/langwatch/compare/langevals@v3.2.0...langevals@v3.3.0) (2026-12-12)
+
+
+### Features
+
+* **security:** private model endpoints over PrivateLink, staff own the addresses, customers own the names ([#9740](https://github.com/langwatch/langwatch/issues/9740)) ([f82a785](https://github.com/langwatch/langwatch/commit/f82a785345228c8e27196e8f8f666fd50f5c4ab9))
+
+
+### Bug Fixes
+
+* **model-provider:** price long prompts at long-context tiers ([#10300](https://github.com/langwatch/langwatch/issues/10300)) ([88a3c99](https://github.com/langwatch/langwatch/commit/88a3c995651ab3a399446fa2481c3799464ced12))
+
+
+### Miscellaneous
+
+* **langevals:** read the engine proxy from the service's own settings ([#10489](https://github.com/langwatch/langwatch/issues/10489)) ([9a5f150](https://github.com/langwatch/langwatch/commit/9a5f150144dc0474bd1fbf188509c6dd8de79542))
+
 ## [3.2.0](https://github.com/langwatch/langwatch/compare/langevals@v3.1.1...langevals@v3.2.0) (2026-12-07)
 
 
