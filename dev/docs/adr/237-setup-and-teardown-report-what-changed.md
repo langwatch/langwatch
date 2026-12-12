@@ -207,6 +207,7 @@ Two PRs:
    `scenario-connector.mdx` are updated in this PR after langwatch/langwatch#10528 merges, because
    that PR edits the same files. The in-app cookbook's "State at start" label, now "Handoff state",
    is updated with them.
+
 2. **Scenario SDK**: the per-test list helper, which records each create and deletes in reverse
    even after a failed setup. It also reports the list as setup's and teardown's `changes` and
    hands the judge the "setup changed" list in place of the raw ids.
