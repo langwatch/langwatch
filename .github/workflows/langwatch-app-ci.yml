@@ -203,6 +203,8 @@ jobs:
               - 'cmd/waitcontainers/**'
               - 'cmd/paymentsim/**'
               - 'tools/waitcontainers/**'
+              - 'cmd/packagesuites/**'
+              - 'tools/packagesuites/**'
             # The parity scanner binds @scenario annotations from test files
             # across many roots, not just specs/. This list MUST
             # cover every root the scanner reads (DEFAULT_TEST_ROOTS,
@@ -359,7 +361,7 @@ jobs:
           # workspace file and CI itself. Nx 23.2 has no task-level affected
           # (ADR-150, 2026-10-10). The lockfile is diffed per package by Nx.
           if git diff --name-only "$BASE" HEAD | grep -qE \
-            '^(pnpm-workspace\.yaml|nx\.json|tsconfig(\.[a-z]+)?\.json|dev/nx/|packages/prisma-client/prisma/|\.github/)'; then
+            '^(pnpm-workspace\.yaml|nx\.json|tsconfig(\.[a-z]+)?\.json|dev/nx/|packages/prisma-client/prisma/|\.github/|cmd/packagesuites/|tools/packagesuites/)'; then
             echo "apps=$ALL" >> "$GITHUB_OUTPUT"
             echo "narrowed=false" >> "$GITHUB_OUTPUT"
             echo "A global input changed — running all three applications." >> "$GITHUB_STEP_SUMMARY"
@@ -1285,11 +1287,24 @@ jobs:
       # survive between runs. The key hashes a superset of what the stamp digests
       # (packages/test-harness/src/nlpgo-subprocess.ts): an equal key always means
       # a usable binary, and a change to any of them builds and saves a new one.
-      - name: Cache the compiled nlpgo test binary
+      # Main and same-repository pull requests save, a pull request keeping one copy.
+      - name: Restore the compiled nlpgo test binary
+        if: ${{ !((github.ref == 'refs/heads/main' && github.event_name != 'pull_request_target') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vitest-tmp
+          key: ${{ runner.os }}-${{ runner.arch }}-nlpgo-testbin-${{ hashFiles('services/nlpgo/**', 'services/aigateway/**', 'services/langyagent/**', 'cmd/service/**', 'pkg/**', 'sdks/go/**', 'services/go.mod', 'services/go.sum', 'cmd/go.mod', 'cmd/go.sum', 'go.work', 'go.work.sum') }}
+
+      - name: Restore the compiled nlpgo test binary, saving it at the end of the job
+        if: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request_target') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vitest-tmp
           key: ${{ runner.os }}-${{ runner.arch }}-nlpgo-testbin-${{ hashFiles('services/nlpgo/**', 'services/aigateway/**', 'services/langyagent/**', 'cmd/service/**', 'pkg/**', 'sdks/go/**', 'services/go.mod', 'services/go.sum', 'cmd/go.mod', 'cmd/go.sum', 'go.work', 'go.work.sum') }}
+
+      - uses: ./.github/actions/prune-pr-caches
+        with:
+          prefix: ${{ runner.os }}-${{ runner.arch }}-nlpgo-testbin-
 
       # BUILD_TIME is set job-wide and the ClickHouse migrator returns early
       # under it, so the whole upgrade runs here with it unset, once.
