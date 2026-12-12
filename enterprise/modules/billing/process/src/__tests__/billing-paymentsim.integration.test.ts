@@ -312,6 +312,8 @@ describe.skipIf(!goPresent)(
         resourceLimitAlerts: createApiFixture<ResourceLimitAlertService>({}),
         webhook: {
           host: MemoryBillingWebhookHostChannel.create(),
+          // paymentsim reads its own writes at once, so no handler waits for it to settle.
+          stripeConsistencyDelayMs: 0,
           licenses: createApiFixture<LicensingApi>({
             getLicenseStatus: async () => ({ hasLicense: false, valid: false }),
           }),

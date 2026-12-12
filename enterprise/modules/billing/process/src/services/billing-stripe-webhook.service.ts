@@ -41,8 +41,8 @@ type ItemCalculator = Pick<SubscriptionItemCalculatorService, "calculateQuantity
 /** Stripe webhooks can arrive before subscription state is fully consistent. */
 const STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS = 2000;
 // TECH-DEBT: This fixed delay should become a retry loop with backoff.
-const waitForStripeConsistency = () =>
-  new Promise((resolve) => setTimeout(resolve, STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS));
+const waitForStripeConsistency = (delayMs: number) =>
+  new Promise((resolve) => setTimeout(resolve, delayMs));
 
 type WebhookService = {
   /**
@@ -122,6 +122,8 @@ type WebhookServiceOptions = {
   duplicates?: DuplicateSubscriptionAlerts;
   /** Raises the seat line a paid seat invoice bought; absent, only the paid fact is announced. */
   seatPurchases?: Pick<SeatPurchaseService, "settle">;
+  /** How long a handler waits for Stripe to read its own writes; a consistent stand-in needs 0. */
+  stripeConsistencyDelayMs?: number;
 };
 
 export class EEWebhookService implements WebhookService {
@@ -136,6 +138,7 @@ export class EEWebhookService implements WebhookService {
   private readonly lifecycle: BillingSubscriptionLifecycleService;
   private readonly checkout: BillingCheckoutCompletionService;
   private readonly seatInvoices: BillingSeatInvoicePaidService;
+  private readonly stripeConsistencyDelayMs: number;
 
   private constructor({
     subscriptionRepository,
@@ -154,7 +157,9 @@ export class EEWebhookService implements WebhookService {
     overPlan,
     duplicates,
     seatPurchases,
+    stripeConsistencyDelayMs = STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS,
   }: WebhookServiceOptions) {
+    this.stripeConsistencyDelayMs = stripeConsistencyDelayMs;
     this.subscriptionRepository = subscriptionRepository;
     this.organizationRepository = organizationRepository;
     this.itemCalculator = itemCalculator;
@@ -182,6 +187,7 @@ export class EEWebhookService implements WebhookService {
       ...(announcer ? { announcer } : {}),
       ...(billingRoles ? { billingRoles } : {}),
       ...(duplicates ? { duplicates } : {}),
+      stripeConsistencyDelayMs: this.stripeConsistencyDelayMs,
     });
     this.lifecycle = BillingSubscriptionLifecycleService.create({
       subscriptionRepository,
@@ -192,6 +198,7 @@ export class EEWebhookService implements WebhookService {
       host,
       ...(announcer ? { announcer } : {}),
       ...(overPlan ? { overPlan } : {}),
+      stripeConsistencyDelayMs: this.stripeConsistencyDelayMs,
     });
   }
 
@@ -420,7 +427,7 @@ export class EEWebhookService implements WebhookService {
   }
 
   async handleInvoicePaymentFailed({ subscriptionId }: { subscriptionId: string }): Promise<void> {
-    await waitForStripeConsistency();
+    await waitForStripeConsistency(this.stripeConsistencyDelayMs);
 
     const currentSubscription = await this.subscriptionRepository.findByStripeId(subscriptionId);
 
