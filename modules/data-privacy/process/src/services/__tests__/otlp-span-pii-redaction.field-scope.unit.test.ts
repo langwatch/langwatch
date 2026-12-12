@@ -1,5 +1,6 @@
 /** Spec: modules/data-privacy/specs/pii-model-field-scope.feature */
 import {
+  PII_TRUNCATION_MARKER,
   PLATFORM_DEFAULT_DATA_PRIVACY,
   type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
@@ -33,7 +34,10 @@ function strictPolicy(pii: Partial<ResolvedDataPrivacy["pii"]>): ResolvedDataPri
 }
 
 /** The redaction service over `policy`, with a model that marks every text it reads. */
-function serviceFor(policy: ResolvedDataPrivacy) {
+function serviceFor(
+  policy: ResolvedDataPrivacy,
+  maxLength: number = DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
+) {
   const calls: string[][] = [];
   const service = OtlpSpanPiiRedactionService.create({
     transport: {
@@ -48,7 +52,7 @@ function serviceFor(policy: ResolvedDataPrivacy) {
     isProduction: false,
     nativePolicyEnforced: true,
     dataPrivacy: new DataPrivacyResolutionFake(policy),
-    piiRedactionMaxAttributeLength: DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
+    piiRedactionMaxAttributeLength: maxLength,
   });
   return { service, calls };
 }
@@ -194,6 +198,54 @@ describe("OtlpSpanPiiRedactionService under a model field rule", () => {
       expect(sent.some((text) => text.includes("You classify"))).toBe(false);
       expect(sent).toContain(JSON.stringify(TRANSACTION));
       expect(sent).toContain(JSON.stringify([{ role: "assistant", content: "groceries" }]));
+    });
+  });
+
+  describe("when the listed values pass the character budget", () => {
+    const policy = strictPolicy({ fields: ["counterparty", "user_name"] });
+
+    /** @scenario "A listed value past the budget keeps its head inside its JSON string" */
+    it("sends the first value whole, cuts the second and stores valid JSON for a log body", async () => {
+      const { service, calls } = serviceFor(policy, 20);
+      const log = {
+        body: JSON.stringify({
+          user_name: "Maria Jansen",
+          counterparty: "Jan de Vries",
+          code: "X12",
+        }),
+        attributes: {},
+        resourceAttributes: {},
+      };
+
+      await service.redactLog(log, "ESSENTIAL", TENANT);
+
+      expect(calls).toEqual([["Maria Jansen", "Jan de V"]]);
+      expect(JSON.parse(log.body)).toEqual({
+        user_name: "[PERSON:12]",
+        counterparty: `[PERSON:8]${PII_TRUNCATION_MARKER}`,
+        code: "X12",
+      });
+    });
+
+    /** @scenario "A listed value past the budget keeps its head inside its JSON string" */
+    it("cuts a span's listed value and keeps the attribute valid JSON", async () => {
+      const { service, calls } = serviceFor(policy, 5);
+      const span = spanWith({
+        "input.value": JSON.stringify({ user_name: "Maria Jansen", code: "X12" }),
+      });
+
+      await service.redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      });
+
+      expect(calls).toEqual([["Maria"]]);
+      expect(JSON.parse(attr(span, "input.value"))).toEqual({
+        user_name: `[PERSON:5]${PII_TRUNCATION_MARKER}`,
+        code: "X12",
+      });
     });
   });
 });

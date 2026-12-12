@@ -13,7 +13,11 @@ import { HelpCircle, Plus } from "lucide-react";
 
 import { inheritedHint, PII_VALUE_LABELS } from "../../model/data-privacy-labels.ts";
 import { secretPatternError } from "../../model/data-privacy-patterns.ts";
-import type { PiiChoice, RuleFormState } from "../../model/data-privacy-rule-config.ts";
+import {
+  type PiiChoice,
+  type RuleFormState,
+  scopesPiiModel,
+} from "../../model/data-privacy-rule-config.ts";
 import {
   ESSENTIAL_PII_ENTITY_LABELS,
   ESSENTIAL_PII_SUMMARY,
@@ -174,8 +178,12 @@ export function PiiRedactionFields({
           />
         </VStack>
       )}
-      {(form.piiChoice === "strict" || form.piiChoice === "custom") && (
-        <PiiModelScopeFields form={form} onChange={onChange} />
+      {scopesPiiModel(form.piiChoice) && (
+        <PiiModelScopeFields
+          form={form}
+          level={form.piiChoice === "custom" ? "custom" : "strict"}
+          onChange={onChange}
+        />
       )}
       {form.piiChoice !== "inherit" && form.piiChoice !== "disabled" && (
         <PiiExceptions

@@ -12,7 +12,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { PII_FIELDS_FLOOR_NOTE } from "../pii-model-field-list.tsx";
+import { PII_FIELDS_CUSTOM_FLOOR_NOTE, PII_FIELDS_FLOOR_NOTE } from "../pii-model-field-list.tsx";
 import { PrivacyRuleDrawer } from "../privacy-rule-drawer.tsx";
 
 const available: DataPrivacyScopeAvailable = {
@@ -42,7 +42,7 @@ function renderDrawer(onSave = vi.fn()) {
   return onSave;
 }
 
-async function choosePiiLevel(name: "Essential" | "Strict") {
+async function choosePiiLevel(name: "Essential" | "Strict" | "Custom") {
   const user = userEvent.setup();
   await user.click(screen.getByLabelText("PII redaction"));
   await user.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
@@ -100,7 +100,8 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
     });
   });
 
-  describe("when the rule already holds the most fields allowed", () => {
+  // Fifty rows of typing per test outlast the default timeout on a busy runner.
+  describe("when the rule already holds the most fields allowed", { timeout: 30_000 }, () => {
     /** @scenario "The drawer stops adding fields at the limit" */
     it("disables adding another field once 50 distinct names are entered", async () => {
       renderDrawer();
@@ -153,6 +154,20 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
       expect(screen.getByTestId("pii-fields-limit").textContent).toBe(
         "A rule holds at most 50 fields.",
       );
+    });
+  });
+
+  describe("when the level is Custom and a field is listed", () => {
+    /** @scenario "The rule drawer edits the fields and the skipped categories" */
+    it("names only the fast detection the rule selects as the floor", async () => {
+      renderDrawer();
+      const user = userEvent.setup();
+
+      await choosePiiLevel("Custom");
+      await user.click(screen.getByRole("button", { name: /Add field/ }));
+      await user.type(screen.getByLabelText("Deep detection field 1"), "user_name");
+
+      expect(screen.getByTestId("pii-fields-note").textContent).toBe(PII_FIELDS_CUSTOM_FLOOR_NOTE);
     });
   });
 

@@ -221,10 +221,40 @@ describe("scopedTextOf()", () => {
     });
   });
 
-  describe("when JSON nests deeper than the walker follows", () => {
-    it("finds the object inside it instead of throwing", () => {
-      const value = `${"[".repeat(200)}{"user_name": "Maria"}${"]".repeat(200)}`;
-      expect(scopedTextOf({ key: "input.value", value, scope: fields }).pieces).toEqual(["Maria"]);
+  describe("when the field walk cannot finish a value", () => {
+    /** @scenario "A value the field walk cannot finish is sent whole" */
+    it("sends valid JSON nested deeper than the walker follows whole", () => {
+      const deep = `${"[".repeat(80)}1${"]".repeat(80)}`;
+      const value = `{"user_name": "Maria", "x": ${deep}}`;
+      const scoped = scopedTextOf({ key: "input.value", value, scope: fields });
+
+      expect(scoped.pieces).toEqual([value]);
+      expect(scoped.rebuild(["[PERSON] stored"])).toBe("[PERSON] stored");
+    });
+
+    /** @scenario "A value the field walk cannot finish is sent whole" */
+    it("sends prose with more broken objects than the walker tries whole", () => {
+      const value = `${"{ ".repeat(300)} {"user_name": "Maria"}`;
+      const scoped = scopedTextOf({ key: null, value, scope: fields });
+      expect(scoped.pieces).toEqual([value]);
+    });
+
+    it("sends nothing from it when a category is skipped", () => {
+      const scope = scopeOf({ fields: ["user_name"], skipCategories: ["system"] });
+      const value = `{"user_name": "Maria", "x": ${"[".repeat(80)}1${"]".repeat(80)}}`;
+      expect(scopedTextOf({ key: "input.value", value, scope }).pieces).toEqual([]);
+    });
+  });
+
+  describe("when the value is one JSON-encoded string holding a listed key", () => {
+    /** @scenario "A listed field inside a JSON-encoded string value reaches the model" */
+    it("sends the value and stores the string with it redacted", () => {
+      const value = JSON.stringify(JSON.stringify({ user_name: "Ann Lee", code: "X12" }));
+      const scoped = scopedTextOf({ key: "input.value", value, scope: fields });
+
+      expect(scoped.pieces).toEqual(["Ann Lee"]);
+      const stored = JSON.parse(JSON.parse(redactAll(scoped)) as string) as unknown;
+      expect(stored).toEqual({ user_name: "[REDACTED Ann Lee]", code: "X12" });
     });
   });
 
@@ -408,6 +438,22 @@ describe("scopedTextOf()", () => {
       const deep = `${"[".repeat(80)}1${"]".repeat(80)}`;
       const value = `Log: {"role": "system", "content": {"user_name": "Maria"}, "x": ${deep}}`;
       expect(scopedTextOf({ key: null, value, scope }).pieces).toEqual([]);
+    });
+  });
+
+  describe("when a long run of messages comes before a skipped message", () => {
+    /** @scenario "A skipped message inside prose or a JSON string never reaches the model" */
+    it("reads every valid object, so the late system message is still left out", () => {
+      const skip = scopeOf({ skipCategories: ["system"] });
+      const lines = Array.from({ length: 300 }, (_, index) =>
+        JSON.stringify({ role: "user", content: `message ${index}` }),
+      );
+      lines.push(JSON.stringify({ role: "system", content: "You are Bob" }));
+      const scoped = scopedTextOf({ key: null, value: lines.join("\n"), scope: skip });
+
+      expect(scoped.whole).toBe(false);
+      expect(scoped.pieces.some((piece) => piece.includes("message 299"))).toBe(true);
+      expect(scoped.pieces.some((piece) => piece.includes("You are Bob"))).toBe(false);
     });
   });
 });

@@ -66,8 +66,8 @@ const ROLE_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
 
 /** JSON held in a string held in a string, this many levels down at most. */
 const MAX_STRING_NESTING = 4;
-/** Objects tried per text when looking for JSON inside prose. */
-const MAX_EMBEDDED_ATTEMPTS = 256;
+/** Failed parses per text when looking for JSON inside prose. */
+const MAX_FAILED_ATTEMPTS = 256;
 
 export function piiModelScopeOf(pii: ResolvedDataPrivacy["pii"]): PiiModelScope {
   const skipped = pii.skipCategories ?? [];
@@ -138,29 +138,65 @@ function fromTemplate({ template, pieces }: { template: Template; pieces: string
 /** Under a field rule: the listed keys' strings in `text`, as JSON or JSON inside prose. */
 function fieldTemplate(text: string, walk: Walk): Template {
   const template: Template = { source: text, edits: [] };
-  if (walk.nesting > MAX_STRING_NESTING || !mayHoldKey(text, walk.scope.fields)) return template;
+  if (!mayHoldKey(text, walk.scope.fields)) return template;
+  if (walk.nesting > MAX_STRING_NESTING) return unwalkedTemplate(text, walk);
   const whole = parseWholeJson(text);
-  if (whole === TOO_DEEP && walk.scope.skippedRoles.size > 0) return template;
-  if (whole !== null && whole !== TOO_DEEP) {
+  if (whole === TOO_DEEP) return unwalkedTemplate(text, walk);
+  if (whole !== null) {
     walkFields({ node: whole, underField: false, walk, template });
     return template;
   }
   const mark = walk.pieces.length;
-  let from = text.indexOf("{");
-  for (let attempt = 0; from !== -1 && attempt < MAX_EMBEDDED_ATTEMPTS; attempt++) {
-    const parsed = parseJsonAt(text, from);
-    if (parsed === TOO_DEEP && walk.scope.skippedRoles.size > 0) {
-      walk.pieces.length = mark;
-      return { source: text, edits: [] };
-    }
-    if (parsed !== null && parsed !== TOO_DEEP && parsed.node.kind === "object") {
-      walkFields({ node: parsed.node, underField: false, walk, template });
-      from = text.indexOf("{", parsed.end);
-    } else {
-      from = text.indexOf("{", from + 1);
-    }
-  }
+  const scan = scanObjects({
+    text,
+    visit: ({ node }) => walkFields({ node, underField: false, walk, template }),
+  });
+  if (scan === "done") return template;
+  walk.pieces.length = mark;
+  return unwalkedTemplate(text, walk);
+}
+
+/**
+ * A text the field walk could not finish (too deep, or too many broken objects): sent whole,
+ * as with no field rule, so a listed value never drops to the floor. With skipped roles it
+ * sends nothing, since a skipped message could hide in the unread part.
+ */
+function unwalkedTemplate(text: string, walk: Walk): Template {
+  const template: Template = { source: text, edits: [] };
+  if (walk.scope.skippedRoles.size > 0) return template;
+  template.edits.push(...rawEdits({ text, start: 0, end: text.length, pieces: walk.pieces }));
   return template;
+}
+
+type FoundObject = { node: ObjectNode; start: number; end: number };
+
+/**
+ * Visits each JSON object written into prose, in order. Only failed parses count toward the
+ * cap, so a long run of valid objects is read to the end. `stopped`: an object was too deep,
+ * or the cap was reached with text left, so part of the text was not read.
+ */
+function scanObjects({
+  text,
+  visit,
+}: {
+  text: string;
+  visit: (found: FoundObject) => void;
+}): "done" | "stopped" {
+  let failures = 0;
+  let from = text.indexOf("{");
+  while (from !== -1) {
+    if (failures >= MAX_FAILED_ATTEMPTS) return "stopped";
+    const parsed = parseJsonAt(text, from);
+    if (parsed === TOO_DEEP) return "stopped";
+    if (parsed === null || parsed.node.kind !== "object") {
+      failures++;
+      from = text.indexOf("{", from + 1);
+      continue;
+    }
+    visit({ node: parsed.node, start: from, end: parsed.end });
+    from = text.indexOf("{", parsed.end);
+  }
+  return "done";
 }
 
 function walkFields({
@@ -269,27 +305,22 @@ function collectProse(text: string, walk: Walk): Collected {
   const template: Template = { source: text, edits: [] };
   let withheld = false;
   let position = 0;
-  let from = text.indexOf("{");
-  for (let attempt = 0; from !== -1 && attempt < MAX_EMBEDDED_ATTEMPTS; attempt++) {
-    const parsed = parseJsonAt(text, from);
-    if (parsed === TOO_DEEP) return { template, withheld: true, deep: true };
-    if (parsed === null || parsed.node.kind !== "object") {
-      from = text.indexOf("{", from + 1);
-      continue;
-    }
-    const pieceMark = walk.pieces.length;
-    const editMark = template.edits.length;
-    const holdsSkipped = collectJson({ node: parsed.node, walk, template });
-    walk.pieces.length = pieceMark;
-    template.edits.length = editMark;
-    if (holdsSkipped) {
-      template.edits.push(...rawEdits({ text, start: position, end: from, pieces: walk.pieces }));
-      collectJson({ node: parsed.node, walk, template });
-      position = parsed.end;
+  const scan = scanObjects({
+    text,
+    visit: ({ node, start, end }) => {
+      const pieceMark = walk.pieces.length;
+      const editMark = template.edits.length;
+      const holdsSkipped = collectJson({ node, walk, template });
+      walk.pieces.length = pieceMark;
+      template.edits.length = editMark;
+      if (!holdsSkipped) return;
+      template.edits.push(...rawEdits({ text, start: position, end: start, pieces: walk.pieces }));
+      collectJson({ node, walk, template });
+      position = end;
       withheld = true;
-    }
-    from = text.indexOf("{", parsed.end);
-  }
+    },
+  });
+  if (scan === "stopped") return { template, withheld: true, deep: true };
   if (withheld) {
     template.edits.push(
       ...rawEdits({ text, start: position, end: text.length, pieces: walk.pieces }),

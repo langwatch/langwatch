@@ -17,9 +17,11 @@ const CATEGORY_LABELS: Record<ContentCategory, string> = {
 /** Which JSON fields and content categories deep detection reads, for strict and custom. */
 export function PiiModelScopeFields({
   form,
+  level,
   onChange,
 }: {
   form: ModelScopeFields;
+  level: "strict" | "custom";
   onChange: (patch: Partial<ModelScopeFields>) => void;
 }) {
   const toggleCategory = (category: ContentCategory) =>
@@ -33,6 +35,7 @@ export function PiiModelScopeFields({
     <VStack gap={3} align="stretch" paddingLeft={6} data-testid="pii-model-scope-fields">
       <PiiModelFieldList
         fields={form.piiFields}
+        level={level}
         onChange={(piiFields) => onChange({ piiFields })}
       />
       <VStack gap={1.5} align="stretch">

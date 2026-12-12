@@ -71,6 +71,19 @@ Feature: Sending only chosen fields to the PII redaction model
     Then the model receives the value under that key
 
   @unit
+  Scenario: A value the field walk cannot finish is sent whole
+    Given a scope whose resolved Strict policy lists the field "user_name" and skips no category
+    When a process redacts valid JSON nested deeper than the walker follows, or prose with more broken objects than it tries
+    Then the model receives the value whole, as with no field rule
+
+  @unit
+  Scenario: A listed field inside a JSON-encoded string value reaches the model
+    Given a scope whose resolved Strict policy lists the field "user_name"
+    When a process redacts a value that is one JSON string holding a JSON object with "user_name"
+    Then the model receives the value under "user_name"
+    And the stored value is the same JSON string with that value redacted
+
+  @unit
   Scenario: A listed key holding a number, boolean or null sends nothing
     Given a scope whose resolved Strict policy lists the field "amount"
     When a process redacts a JSON object whose "amount" is a number
@@ -146,6 +159,13 @@ Feature: Sending only chosen fields to the PII redaction model
     Then the model receives only the value under "user_name"
 
   @unit
+  Scenario: A listed value past the budget keeps its head inside its JSON string
+    Given a scope whose resolved Strict policy lists fields and a small character budget
+    When a process redacts a log body or a span whose listed values pass that budget
+    Then the model receives the values in order, the one at the limit cut to what is left
+    And the cut value is stored as its redacted head plus the truncation marker, inside its JSON string
+
+  @unit
   Scenario: The model call is priced on the characters sent
     Given a scope whose resolved Strict policy lists fields
     When a process redacts a span
@@ -189,6 +209,7 @@ Feature: Sending only chosen fields to the PII redaction model
     When the admin adds fields and ticks a category to skip
     Then the rule saved lists those fields and that category
     And the drawer says that text outside the fields only gets pattern-based redaction
+    And at the Custom level it says that text outside the fields only gets the fast detection the rule selects
 
   @integration
   Scenario: Fields left from Strict do not block saving another level

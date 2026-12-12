@@ -12,14 +12,21 @@ import { PatternListField } from "../elements/pattern-list-field.tsx";
 export const PII_FIELDS_FLOOR_NOTE =
   "Text outside these fields only gets pattern-based redaction (emails, IBANs, cards, phones).";
 
+/** At Custom the floor is only the fast detection the rule selects. */
+export const PII_FIELDS_CUSTOM_FLOOR_NOTE =
+  "Text outside these fields only gets the fast detection selected above.";
+
 /** The JSON keys deep detection reads, counted by distinct name against the rule's limit. */
 export function PiiModelFieldList({
   fields,
+  level,
   onChange,
 }: {
   fields: string[];
+  level: "strict" | "custom";
   onChange: (fields: string[]) => void;
 }) {
+  const floorNote = level === "custom" ? PII_FIELDS_CUSTOM_FLOOR_NOTE : PII_FIELDS_FLOOR_NOTE;
   const names = validPiiFields(fields).length;
 
   return (
@@ -60,7 +67,7 @@ export function PiiModelFieldList({
         </Text>
       )}
       <Text fontSize="xs" color="fg.muted" data-testid="pii-fields-note">
-        {names > 0 ? PII_FIELDS_FLOOR_NOTE : "With no fields, deep detection reads all text."}
+        {names > 0 ? floorNote : "With no fields, deep detection reads all text."}
       </Text>
     </VStack>
   );
