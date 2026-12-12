@@ -149,7 +149,7 @@ export class AgentService {
         incoming: checked.data.config,
       });
     }
-    if (checked.data.type !== "voice") {
+    if (checked.data.type !== "voice" && checked.data.type !== "connector") {
       config = runParametersKeepingStored({ stored: existing.config, incoming: config });
     }
 

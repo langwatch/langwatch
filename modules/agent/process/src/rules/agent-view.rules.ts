@@ -8,7 +8,11 @@ import {
   type AgentWithFields,
   type ConnectedAgentConfig,
   type ConnectedParameterDefinition,
+  type InputSchemaDocument,
+  type RegisteredInputSchema,
   type WorkflowAgentConfig,
+  paramValueSchema,
+  registeredInputSchemaOf,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
 import {
@@ -19,26 +23,85 @@ import {
 type StoredAgent = { type?: AgentType | null; config: unknown };
 
 /**
- * Every input an agent declares, as one schema (ADR-226). A connected agent's registered
- * `inputSchema` is stored, not yet read here.
+ * Every input an agent declares, as one schema (ADR-226): a connected agent's or a connector's
+ * as its code declares it, else the run parameters its config declares.
  * @see modules/agent/specs/agent-input-schema.feature
  */
-export function readAgentInputSchema(agent: StoredAgent): AgentInputSchema {
-  return agentInputSchemaOf({ parameters: storedAgentParameters(agent) });
+export function readAgentInputSchema(agent: StoredAgent): InputSchemaDocument {
+  const fromCode = codeInputSchemaOf(agent);
+  return fromCode.registered ? fromCode.schema : declaredInputSchema(agent);
 }
 
-/** The run parameters an agent declares, read through its input schema. */
-export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
-  return inputSchemaParameters(readAgentInputSchema(agent));
+/** What the SDK registered, or what a connector's blocks derived on save. */
+function codeInputSchemaOf(agent: StoredAgent): RegisteredInputSchema {
+  if (agent.type !== "connected" && agent.type !== "connector") return { registered: false };
+  return registeredInputSchemaOf(agent.config);
 }
 
 /**
- * The run parameters as stored: a connected agent's from its code, as stored, an authored agent's
- * from `runParameters` in its config, read per entry: one this version cannot read, a repeated
- * name or a secret is dropped. An object or list default is kept. Voice declares none.
+ * A typed connector's inputs: names, types, options, required and the defaults its code holds. A
+ * model, object or list input is untyped and takes any JSON (ADR-230); its default is kept.
+ */
+function typedConnectorParameters(schema: InputSchemaDocument): ConnectedParameterDefinition[] {
+  const required = new Set(schema.required ?? []);
+  return Object.entries(schema.properties).map(([name, node]) => ({
+    name,
+    ...(isParameterType(node.type) ? { type: node.type } : {}),
+    ...(typeof node.description === "string" ? { description: node.description } : {}),
+    ...codeDefaultOf(node.default),
+    ...(Array.isArray(node.enum) ? { options: node.enum.filter(isScalar) } : {}),
+    ...(required.has(name) ? { required: true } : {}),
+  }));
+}
+
+function codeDefaultOf(value: unknown): Pick<ConnectedParameterDefinition, "defaultValue"> {
+  if (value === undefined) return {};
+  const parsed = paramValueSchema.safeParse(value);
+  return parsed.success ? { defaultValue: parsed.data } : {};
+}
+
+function isParameterType(type: unknown): type is "string" | "number" | "boolean" {
+  return type === "string" || type === "number" || type === "boolean";
+}
+
+function isScalar(value: unknown): value is string | number | boolean {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+
+/** The run parameters an agent declares in its config as one input schema. */
+function declaredInputSchema(agent: StoredAgent): AgentInputSchema {
+  return agentInputSchemaOf({ parameters: storedAgentParameters(agent) });
+}
+
+/**
+ * The run parameters as the agent view shows them, a typed connector's with its code defaults,
+ * so a run dialog can show, read-only, what the code would use.
+ */
+export function shownAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
+  if (agent.type === "connector") {
+    const fromCode = codeInputSchemaOf(agent);
+    return fromCode.registered ? typedConnectorParameters(fromCode.schema) : [];
+  }
+  return inputSchemaParameters(declaredInputSchema(agent));
+}
+
+/**
+ * The run parameters as a run reads them: a typed connector's carry no default, since only its
+ * block's code fills what a scenario leaves out (ADR-226).
+ */
+export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
+  const shown = shownAgentParameters(agent);
+  if (agent.type !== "connector") return shown;
+  return shown.map(({ defaultValue: _codeDefault, ...definition }) => definition);
+}
+
+/**
+ * The run parameters as stored: a connected agent's from its code, an authored agent's from its
+ * config's `runParameters` per entry, dropping an unreadable one, a repeated name or a secret. An
+ * object or list default is kept. Voice and a connector declare none here.
  */
 function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
-  if (agent.type === "voice" || !isRecord(agent.config)) return [];
+  if (agent.type === "voice" || agent.type === "connector" || !isRecord(agent.config)) return [];
   if (agent.type === "connected") {
     const { parameters } = agent.config as Partial<ConnectedAgentConfig>;
     return Array.isArray(parameters) ? parameters : [];

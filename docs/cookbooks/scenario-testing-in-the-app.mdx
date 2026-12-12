@@ -46,6 +46,8 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 
 **Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state.
 
+The connector has no list of parameters to fill in. Its parameters are the typed arguments the **Setup** block takes after `input`: `customer` and `order`, each a JSON object the scenario sets. After you create the agent, the editor's **Parameters** table lists both, read-only, with **Used by** `setup`. `Optional` needs no import. [How run parameters work](/agent-testing/scenario-connector#how-do-run-parameters-work-in-a-scenario-connector) has the rules.
+
 If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
 
 ```python
@@ -75,16 +77,16 @@ ORDER_DEFAULTS = {"status": "pending", "total": 20}
 
 
 class Code:
-    def __call__(self, input: dict):
+    def __call__(self, input: dict, customer: Optional[dict] = None, order: Optional[dict] = None):
         key = input["idempotencyKey"]
         run_id = input["run"].get("scenarioRunId", "")
-        params = input["params"]
+        order_values = order or {}
 
-        customer = {**CUSTOMER_DEFAULTS, **params.get("customer", {}), "externalRef": run_id}
+        customer = {**CUSTOMER_DEFAULTS, **(customer or {}), "externalRef": run_id}
         customer.setdefault("email", f"test-{run_id}-customer@example.com")
         customer["id"] = api("POST", "/customers", customer, key + ":customer")["id"]
         try:
-            order = {**ORDER_DEFAULTS, **params.get("order", {}), "customerId": customer["id"]}
+            order = {**ORDER_DEFAULTS, **order_values, "customerId": customer["id"]}
             order["id"] = api("POST", "/orders", order, key + ":order")["id"]
         except Exception:
             try:

@@ -4,6 +4,7 @@
  */
 
 import { displayTypedValue } from "@langwatch/design-system/json-value-text";
+import { isJsonParameterValue } from "@langwatch/scenario-contract";
 import {
   getSuggestionState,
   PARAMETER_LINE_GRAMMAR,
@@ -286,13 +287,38 @@ export function acceptParameterSuggestion({
 }
 
 /**
- * What an empty line shows: the first declared parameter with its default,
- * `model=gpt-5-mini`, so the example is one the run will take. A parameter
- * with no default shows its first option instead, or its name alone.
+ * What an empty line shows. An agent's code defaults come first, `tier=free, region=eu`, since an
+ * empty line runs on exactly those. Otherwise the first declared parameter with its default, its
+ * first option, or its name alone. An object or list default is skipped: the line cannot hold one.
  */
 export function parameterPlaceholder(definitions: readonly DeclaredParameter[]): string {
-  const first = definitions.find((definition) => definition.secret !== true);
+  const plain = definitions.filter(
+    (definition) =>
+      definition.secret !== true &&
+      (definition.defaultValue === undefined || !isJsonParameterValue(definition.defaultValue)),
+  );
+  const agentDefaults = plain.filter(
+    (definition) => definition.source === "agent" && definition.defaultValue !== undefined,
+  );
+  if (agentDefaults.length > 0) {
+    return agentDefaults
+      .map(({ name, defaultValue, type }) => placeholderPair({ name, value: defaultValue, type }))
+      .join(", ");
+  }
+  const first = plain[0];
   if (!first) return PARAMETER_LINE_PLACEHOLDER;
   const value = first.defaultValue !== undefined ? first.defaultValue : (first.options?.[0] ?? "");
-  return `${first.name}=${displayTypedValue({ value, type: first.type })}`;
+  return placeholderPair({ name: first.name, value, type: first.type });
+}
+
+function placeholderPair({
+  name,
+  value,
+  type,
+}: {
+  name: string;
+  value: unknown;
+  type: DeclaredParameter["type"];
+}): string {
+  return `${name}=${displayTypedValue({ value, type })}`;
 }

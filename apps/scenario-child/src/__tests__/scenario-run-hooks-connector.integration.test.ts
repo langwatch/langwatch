@@ -13,7 +13,7 @@ import type { ExecuteSyncTransport } from "../channels/execute-sync.channel.ts";
 import { HttpConnectorBlockChannel } from "../channels/http/http.connector-block.channel.ts";
 import { HttpSerializedConnectorAgentChannel } from "../channels/http/http.serialized-connector-agent.channel.ts";
 import { SerializedAgentChannelRegistry } from "../channels/serialized-agent-channels.registry.ts";
-import { CONNECTOR_BLOCK_NODE_ID } from "../rules/connector-block.rules.ts";
+import { CONNECTOR_BLOCK_NODE_ID, connectorBlockCode } from "../rules/connector-block.rules.ts";
 import { RunStateRolesService } from "../services/run-state-roles.service.ts";
 import { runStateReaderOf } from "../services/scenario-child-execution.service.ts";
 import { ScenarioConnectorService } from "../services/scenario-connector.service.ts";
@@ -231,10 +231,10 @@ describe("ScenarioRunHooksService over a connector agent", () => {
       expect(value).toEqual({ success: true });
       expect(runner.calls.map(({ kind }) => kind)).toEqual(["setup", "call", "call", "teardown"]);
       expect(runner.calls.map(({ code }) => code)).toEqual([
-        baseConfig.setup?.code,
-        baseConfig.call.code,
-        baseConfig.call.code,
-        baseConfig.teardown?.code,
+        connectorBlockCode(baseConfig.setup?.code ?? ""),
+        connectorBlockCode(baseConfig.call.code),
+        connectorBlockCode(baseConfig.call.code),
+        connectorBlockCode(baseConfig.teardown?.code ?? ""),
       ]);
       expect(replies).toEqual(["hi", "hi"]);
       expect(hooks.setup).toMatchObject({ status: "ok", state: { accountId: "acc_1" } });

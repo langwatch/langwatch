@@ -4,6 +4,7 @@ import { z } from "zod";
 /** Connected-agent presence and ownership displayed by the management UI (ADR-128). */
 import type { AgentWithFields } from "./agent.ts";
 import type { ConnectedAgentConfig } from "./config/connected.ts";
+import type { InputSchemaDocument } from "./config/input-schema.ts";
 import type { ConnectedAgentSelectability } from "./connected-agent.selectable.ts";
 
 /** The SDK that registered an agent, as the card prints it. */
@@ -60,6 +61,8 @@ export interface ConnectedAgentView extends ConnectedAgentSelectability {
   instances: ConnectedAgentInstance[];
   owner: ConnectedAgentOwner | null;
   parameters: ConnectedAgentConfig["parameters"];
+  /** Every input the agent takes (ADR-226); absent from a server older than the field. */
+  inputSchema?: InputSchemaDocument;
   config: { description?: string; sdk?: ConnectedAgentSdk };
 }
 
@@ -70,4 +73,5 @@ export type AgentListView = AgentWithFields &
     status: "online" | "offline";
     instances: ConnectedAgentInstance[];
     parameters: ConnectedAgentConfig["parameters"];
+    inputSchema?: InputSchemaDocument;
   };

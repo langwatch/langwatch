@@ -2001,6 +2001,7 @@
       "evaluate-multimodal": "Evaluate multimodal agents (images, audio, PDFs)",
       "generate-rag-dataset": "Generate synthetic evaluation dataset from your RAG knowledge base",
       "test-compliance": "Test that your agent stays observational in regulated domains",
+      "scenario-test-data": "Scenario tests that need seeded test data per tenant or region: one parameters schema, one generic setup and one teardown, one run per organisation",
       "find-traces": "Find the traces a description names: drive the Trace Explorer or answer with cards, trying every form a concept can take"
     }
   }

@@ -5234,6 +5234,7 @@
     "agents.cascadeArchive",
     "agents.create",
     "agents.delete",
+    "agents.deriveConnectorInputSchema",
     "agents.getAll",
     "agents.getById",
     "agents.getCopies",

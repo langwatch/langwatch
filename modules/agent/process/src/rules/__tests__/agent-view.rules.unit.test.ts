@@ -11,6 +11,7 @@ import {
   agentWithResolvedFields,
   declaredAgentParameters,
   runParametersKeepingStored,
+  shownAgentParameters,
 } from "../agent-view.rules.ts";
 
 describe("given a code agent whose config declares its own fields", () => {
@@ -43,28 +44,30 @@ const WORLD = {
   options: ["no-recent-traces", "busy-project"],
 };
 
+const HTTP_URL = "https://agent.test/chat";
+
 const CALL_BLOCK = {
   language: "python",
   code: "def execute(input):\n    return {'reply': 'hi'}\n",
 } as const;
 
 describe("declaredAgentParameters", () => {
-  describe("given a Scenario Connector whose config declares world", () => {
-    /** @scenario "A Scenario Connector declares run parameters in its config" */
-    it("reads world with its options and its default", () => {
-      const agent = agentFixture({
-        type: "connector",
-        config: { call: CALL_BLOCK, secretNames: [], runParameters: [WORLD] },
-      });
-
-      expect(declaredAgentParameters(agent)).toEqual([WORLD]);
+  describe("given a Scenario Connector whose stored config holds run parameters", () => {
+    /** @scenario "A Scenario Connector declares no run parameters in its config" */
+    it("declares none", () => {
+      expect(
+        declaredAgentParameters({
+          type: "connector",
+          config: { call: CALL_BLOCK, secretNames: [], runParameters: [WORLD] },
+        }),
+      ).toEqual([]);
     });
   });
 
   describe("given each authored agent type declaring world", () => {
     /** @scenario "Every authored agent type but voice reads its declared parameters from its config" */
     it.each([
-      { type: "http", config: { url: "https://agent.test/chat", runParameters: [WORLD] } },
+      { type: "http", config: { url: HTTP_URL, runParameters: [WORLD] } },
       {
         type: "code",
         config: {
@@ -108,9 +111,9 @@ describe("declaredAgentParameters", () => {
     it("drops that entry and keeps the rest", () => {
       expect(
         declaredAgentParameters({
-          type: "connector",
+          type: "http",
           config: {
-            call: CALL_BLOCK,
+            url: HTTP_URL,
             runParameters: [{ name: "not a name" }, { name: "world", defaultValue: "busy" }],
           },
         }),
@@ -126,9 +129,9 @@ describe("declaredAgentParameters", () => {
     ])("declares the entry holding $shape with its default", ({ defaultValue }) => {
       expect(
         declaredAgentParameters({
-          type: "connector",
+          type: "http",
           config: {
-            call: CALL_BLOCK,
+            url: HTTP_URL,
             runParameters: [{ name: "customers", defaultValue }, WORLD],
           },
         }),
@@ -154,11 +157,69 @@ describe("declaredAgentParameters", () => {
     it("declares none", () => {
       expect(
         declaredAgentParameters({
-          type: "connector",
-          config: { call: CALL_BLOCK, runParameters: {} },
+          type: "http",
+          config: { url: HTTP_URL, runParameters: {} },
         }),
       ).toEqual([]);
     });
+  });
+});
+
+describe("given a typed connector whose code defaults tier and leaves region open", () => {
+  const typedConnector = {
+    type: "connector",
+    config: {
+      call: CALL_BLOCK,
+      secretNames: [],
+      inputSchema: {
+        type: "object",
+        properties: {
+          tier: { type: "string", enum: ["free", "gold"], default: "free" },
+          region: { type: "string" },
+        },
+        required: ["region"],
+      },
+    },
+  } as const;
+
+  describe("when the agent view reads its parameters", () => {
+    /** @scenario "The agent view shows a typed connector's code defaults" */
+    it("shows tier with its options and code default, and region required with none", () => {
+      expect(shownAgentParameters(typedConnector)).toEqual([
+        { name: "tier", type: "string", defaultValue: "free", options: ["free", "gold"] },
+        { name: "region", type: "string", required: true },
+      ]);
+    });
+  });
+
+  describe("when a run reads its parameters", () => {
+    it("declares tier with its options but no default", () => {
+      expect(declaredAgentParameters(typedConnector)).toEqual([
+        { name: "tier", type: "string", options: ["free", "gold"] },
+        { name: "region", type: "string", required: true },
+      ]);
+    });
+  });
+});
+
+describe("given a typed connector whose code takes a model with a default", () => {
+  it("shows the model untyped with its JSON default, and a run reads it with none", () => {
+    const customer = { name: "Anna", tier: "gold" };
+    const connector = {
+      type: "connector",
+      config: {
+        call: CALL_BLOCK,
+        secretNames: [],
+        inputSchema: {
+          type: "object",
+          properties: { customer: { $ref: "#/$defs/Customer", default: customer } },
+          $defs: { Customer: { type: "object", properties: { name: { type: "string" } } } },
+        },
+      },
+    } as const;
+
+    expect(shownAgentParameters(connector)).toEqual([{ name: "customer", defaultValue: customer }]);
+    expect(declaredAgentParameters(connector)).toEqual([{ name: "customer" }]);
   });
 });
 
@@ -188,15 +249,14 @@ describe("runParametersKeepingStored", () => {
 });
 
 describe("given a connector config stored with fixture types", () => {
-  /** @scenario "A stored connector config with fixture types still parses and keeps them unread" */
-  it("declares only its run parameters, none for the stored types", () => {
+  /** @scenario "A connector config declares no run parameters or fixture types" */
+  it("declares no parameter for the stored types", () => {
     const config = {
       call: CALL_BLOCK,
-      runParameters: [WORLD],
       fixtureTypes: [{ name: "users", list: true, schema: { type: "object" } }],
     };
 
-    expect(declaredAgentParameters({ type: "connector", config })).toEqual([WORLD]);
+    expect(declaredAgentParameters({ type: "connector", config })).toEqual([]);
   });
 });
 

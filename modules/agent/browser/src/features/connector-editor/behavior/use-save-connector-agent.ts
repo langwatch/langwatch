@@ -57,11 +57,11 @@ export function useSaveConnectorAgent(input: {
     if (agentId) {
       void update
         .mutateAsync({ ...values, id: agentId })
-        .then(saved, failed("Couldn't save agent"));
+        .then(saved, failed("Couldn't save connector"));
     } else {
       void create
         .mutateAsync({ ...values, type: "connector" })
-        .then(saved, failed("Couldn't create agent"));
+        .then(saved, failed("Couldn't create connector"));
     }
   }, [
     projectId,

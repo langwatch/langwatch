@@ -5,6 +5,7 @@ import type {
   AgentLabel,
   AgentVersions,
   AgentWithFields,
+  ConnectorInputSchemaDerivation,
   CreateAgentCommand,
   RelatedAgentEntities,
   UpdateAgentCommand,
@@ -70,6 +71,10 @@ class TestAgentBrowser implements AgentClient {
 
   update(_input: UpdateAgentCommand): Promise<AgentWithFields> {
     return Promise.resolve(agent);
+  }
+
+  deriveConnectorInputSchema(): Promise<ConnectorInputSchemaDerivation> {
+    return Promise.reject(new Error("deriveConnectorInputSchema is not used by these tests"));
   }
 
   relatedEntities(): Promise<RelatedAgentEntities> {

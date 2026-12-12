@@ -11,6 +11,7 @@ import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-ho
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as WsSocket } from "ws";
+import { z } from "zod";
 
 import { LANGWATCH_SDK_VERSION } from "../../internal/constants";
 import type { Logger } from "../../logger";
@@ -25,11 +26,13 @@ import {
   connectAgent,
   type AgentCall,
   type AgentHandler,
+  type ConnectAgentOptions,
   type ConnectedAgent,
   type ScenarioRun,
 } from "../define";
 import { PROTOCOL_VERSION, type AgentParameterValue, type RegisterFrame } from "../protocol";
 import { reconnectDelayMs, RECONNECT_BASE_MS, RECONNECT_MAX_MS } from "../reconnect";
+import { inputSchemaHash, type ParameterInput } from "../schema";
 import { NoWebSocketError } from "../transport";
 
 type Frame = Record<string, unknown> & { type: string };
@@ -202,7 +205,7 @@ let logs: ReturnType<typeof recordingLogger>;
 
 const define = (
   handler: AgentHandler<Record<string, AgentParameterValue>>,
-  options: Partial<Parameters<typeof connectAgent>[0]> = {},
+  options: Partial<ConnectAgentOptions<ParameterInput>> = {},
 ) =>
   connectAgent(
     {
@@ -220,7 +223,7 @@ const define = (
 /** Defines an agent and answers its register: the connected state every call test starts from. */
 const connectSupport = async (
   handler: AgentHandler<Record<string, AgentParameterValue>>,
-  options: Partial<Parameters<typeof connectAgent>[0]> = {},
+  options: Partial<ConnectAgentOptions<ParameterInput>> = {},
 ) => {
   const agent = define(handler, options);
   const connection = await platform.nextConnection();
@@ -337,16 +340,19 @@ describe("the agent client, given a fake platform", () => {
       expect(Date.parse(register.instance.startedAt)).not.toBeNaN();
       expect(register.instance.label).toBe("blue");
       expect(register.instance.inFlightCallIds).toEqual([]);
+      const schema = {
+        type: "object",
+        properties: {
+          model: { type: "string", enum: ["gpt-5", "gpt-5-mini"], default: "gpt-5-mini" },
+        },
+      };
       expect(register.agents).toEqual([
         {
           name: "support",
           environment: "development",
-          parameters: {
-            type: "object",
-            properties: {
-              model: { type: "string", enum: ["gpt-5", "gpt-5-mini"], default: "gpt-5-mini" },
-            },
-          },
+          parameters: schema,
+          inputSchema: schema,
+          inputSchemaHash: inputSchemaHash(schema),
           concurrency: 10,
           timeoutMs: 30_000,
           hooks: { setup: false, teardown: false },
@@ -375,6 +381,65 @@ describe("the agent client, given a fake platform", () => {
       expect(register.agents[0]?.environment).toBe("production");
       expect(register.agents[0]?.concurrency).toBe(10);
       expect(register.instance.label).toBe("green");
+    });
+
+    /** @scenario "The TypeScript SDK registers a zod schema as the input schema" */
+    it("sends the zod schema's JSON Schema as the input schema, entities unflattened, with its hash", async () => {
+      define(async () => "ok", {
+        parameters: z.object({
+          users: z
+            .array(z.object({ tier: z.enum(["free", "gold"]).default("free"), email: z.string() }))
+            .default([]),
+          region: z.string().default("eu"),
+        }),
+      });
+
+      const connection = await platform.nextConnection();
+      const agent = (await connection.nextFrame<RegisterFrame>("register")).agents[0];
+
+      expect(agent?.inputSchema).toEqual(agent?.parameters);
+      expect(agent?.inputSchema).toMatchObject({
+        type: "object",
+        properties: {
+          users: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { tier: { enum: ["free", "gold"] }, email: { type: "string" } },
+            },
+          },
+          region: { type: "string", default: "eu" },
+        },
+      });
+      expect(agent?.inputSchemaHash).toBe(inputSchemaHash(agent?.inputSchema ?? {}));
+    });
+
+    /** @scenario "An input schema register would refuse is left out with a warning" */
+    it("leaves out a schema that refers to itself, with one warning naming the agent", async () => {
+      define(async () => "ok", {
+        name: "tree",
+        parameters: {
+          type: "object",
+          properties: { tree: { $ref: "#/$defs/Node" } },
+          $defs: {
+            Node: {
+              type: "object",
+              properties: { children: { type: "array", items: { $ref: "#/$defs/Node" } } },
+            },
+          },
+        },
+      });
+
+      const connection = await platform.nextConnection();
+      const agent = (await connection.nextFrame<RegisterFrame>("register")).agents[0];
+
+      expect(agent?.parameters).toHaveProperty("properties.tree");
+      expect(agent).not.toHaveProperty("inputSchema");
+      expect(agent).not.toHaveProperty("inputSchemaHash");
+      const warnings = logs.lines("warn", /without an input schema/);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('agent "tree"');
+      expect(warnings[0]).toContain("refers to itself at #/$defs/Node");
     });
   });
 

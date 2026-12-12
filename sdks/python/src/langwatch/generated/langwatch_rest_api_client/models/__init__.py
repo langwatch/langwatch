@@ -228,6 +228,14 @@ from .create_agent_body_type_6 import CreateAgentBodyType6
 from .create_agent_body_type_6_config import CreateAgentBodyType6Config
 from .create_agent_body_type_6_config_call import CreateAgentBodyType6ConfigCall
 from .create_agent_body_type_6_config_call_language import CreateAgentBodyType6ConfigCallLanguage
+from .create_agent_body_type_6_config_input_schema import CreateAgentBodyType6ConfigInputSchema
+from .create_agent_body_type_6_config_input_schema_issue import CreateAgentBodyType6ConfigInputSchemaIssue
+from .create_agent_body_type_6_config_input_schema_issue_block import CreateAgentBodyType6ConfigInputSchemaIssueBlock
+from .create_agent_body_type_6_config_input_schema_issue_reason import CreateAgentBodyType6ConfigInputSchemaIssueReason
+from .create_agent_body_type_6_config_input_schema_used_by import CreateAgentBodyType6ConfigInputSchemaUsedBy
+from .create_agent_body_type_6_config_input_schema_used_by_additional_property_item import (
+    CreateAgentBodyType6ConfigInputSchemaUsedByAdditionalPropertyItem,
+)
 from .create_agent_body_type_6_config_inputs_item import CreateAgentBodyType6ConfigInputsItem
 from .create_agent_body_type_6_config_inputs_item_json_schema import CreateAgentBodyType6ConfigInputsItemJsonSchema
 from .create_agent_body_type_6_config_inputs_item_type import CreateAgentBodyType6ConfigInputsItemType
@@ -239,11 +247,6 @@ from .create_agent_body_type_6_config_parameters_item_json_schema import (
     CreateAgentBodyType6ConfigParametersItemJsonSchema,
 )
 from .create_agent_body_type_6_config_parameters_item_type import CreateAgentBodyType6ConfigParametersItemType
-from .create_agent_body_type_6_config_run_parameters_item import CreateAgentBodyType6ConfigRunParametersItem
-from .create_agent_body_type_6_config_run_parameters_item_default_value_type_1_type_0 import (
-    CreateAgentBodyType6ConfigRunParametersItemDefaultValueType1Type0,
-)
-from .create_agent_body_type_6_config_run_parameters_item_type import CreateAgentBodyType6ConfigRunParametersItemType
 from .create_agent_body_type_6_config_setup import CreateAgentBodyType6ConfigSetup
 from .create_agent_body_type_6_config_setup_language import CreateAgentBodyType6ConfigSetupLanguage
 from .create_agent_body_type_6_config_teardown import CreateAgentBodyType6ConfigTeardown
@@ -11922,6 +11925,12 @@ __all__ = (
     "CreateAgentBodyType6Config",
     "CreateAgentBodyType6ConfigCall",
     "CreateAgentBodyType6ConfigCallLanguage",
+    "CreateAgentBodyType6ConfigInputSchema",
+    "CreateAgentBodyType6ConfigInputSchemaIssue",
+    "CreateAgentBodyType6ConfigInputSchemaIssueBlock",
+    "CreateAgentBodyType6ConfigInputSchemaIssueReason",
+    "CreateAgentBodyType6ConfigInputSchemaUsedBy",
+    "CreateAgentBodyType6ConfigInputSchemaUsedByAdditionalPropertyItem",
     "CreateAgentBodyType6ConfigInputsItem",
     "CreateAgentBodyType6ConfigInputsItemJsonSchema",
     "CreateAgentBodyType6ConfigInputsItemType",
@@ -11931,9 +11940,6 @@ __all__ = (
     "CreateAgentBodyType6ConfigParametersItem",
     "CreateAgentBodyType6ConfigParametersItemJsonSchema",
     "CreateAgentBodyType6ConfigParametersItemType",
-    "CreateAgentBodyType6ConfigRunParametersItem",
-    "CreateAgentBodyType6ConfigRunParametersItemDefaultValueType1Type0",
-    "CreateAgentBodyType6ConfigRunParametersItemType",
     "CreateAgentBodyType6ConfigSetup",
     "CreateAgentBodyType6ConfigSetupLanguage",
     "CreateAgentBodyType6ConfigTeardown",

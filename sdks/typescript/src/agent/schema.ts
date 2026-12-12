@@ -3,6 +3,8 @@
  * or plain JSON Schema); no direct library instances.
  */
 
+import { createHash } from "node:crypto";
+
 import type { AgentParameterValue, JsonSchemaObject } from "./protocol";
 
 /** The scalar types a run parameter may hold. */
@@ -288,6 +290,8 @@ export function resolveParameterValues({
         `parameter "${spec.name}" is required and the run did not supply it`,
       );
     }
+    // An entity or a list is the schema's own to check: coercing it would make it text.
+    if (isRecord(value) || Array.isArray(value)) continue;
     values[spec.name] = coerce({ spec, value });
   }
   return values;
@@ -351,6 +355,107 @@ export function createParameterReader({
     const values = resolveParameterValues({ specs, supplied });
     return schema ? validateParameterValues({ schema, values }) : values;
   };
+}
+
+/** The caps register applies to an input schema, the root counted as one level (ADR-226). */
+const INPUT_SCHEMA_MAX_BYTES = 64 * 1024;
+const INPUT_SCHEMA_MAX_DEPTH = 64;
+
+const DEFS_POINTER = "#/$defs/";
+
+/** JSON with every object's keys sorted, so equal schemas hash alike. */
+const canonicalJson = (value: unknown): string =>
+  JSON.stringify(value, (_key, item: unknown) =>
+    isRecord(item)
+      ? Object.fromEntries(
+          Object.keys(item)
+            .toSorted()
+            .map((key) => [key, item[key]]),
+        )
+      : item,
+  );
+
+/** `sha256:<hex>` of the schema's canonical JSON: a hint that it changed, never checked. */
+export function inputSchemaHash(schema: JsonSchemaObject): string {
+  const digest = createHash("sha256").update(canonicalJson(schema), "utf8").digest("hex");
+  return `sha256:${digest}`;
+}
+
+const nestsDeeperThan = ({ value, limit }: { value: unknown; limit: number }): boolean => {
+  const pending: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, depth } = next;
+    if (typeof node !== "object" || node === null) continue;
+    if (depth > limit) return true;
+    for (const child of Object.values(node)) pending.push({ node: child, depth: depth + 1 });
+  }
+  return false;
+};
+
+const referencesIn = (node: unknown): string[] => {
+  const found: string[] = [];
+  const pending: object[] = typeof node === "object" && node !== null ? [node] : [];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    for (const [key, child] of Object.entries(next)) {
+      if (key === "$ref" && typeof child === "string") found.push(child);
+      else if (typeof child === "object" && child !== null) pending.push(child);
+    }
+  }
+  return found;
+};
+
+/** Where the schema refers to itself: `#`, or a `$defs` entry that reaches itself. */
+const recursiveDefinition = (schema: JsonSchemaObject): string | null => {
+  if (referencesIn(schema).includes("#")) return "#";
+  const definitions = isRecord(schema.$defs) ? schema.$defs : {};
+  const edges = new Map(
+    Object.entries(definitions).map(([name, definition]) => [
+      name,
+      referencesIn(definition)
+        .filter((reference) => reference.startsWith(DEFS_POINTER))
+        .map((reference) => reference.slice(DEFS_POINTER.length)),
+    ]),
+  );
+  const closed = new Set<string>();
+  const reachesItself = ({ name, open }: { name: string; open: Set<string> }): boolean => {
+    if (open.has(name)) return true;
+    if (closed.has(name)) return false;
+    open.add(name);
+    const cyclic = (edges.get(name) ?? []).some((after) => reachesItself({ name: after, open }));
+    open.delete(name);
+    closed.add(name);
+    return cyclic;
+  };
+  const cyclic = [...edges.keys()].find((name) => reachesItself({ name, open: new Set() }));
+  return cyclic === undefined ? null : `${DEFS_POINTER}${cyclic}`;
+};
+
+const jsonBytes = (value: unknown): number | null => {
+  try {
+    return new TextEncoder().encode(JSON.stringify(value)).length;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Why register would refuse the schema as `parameters_invalid`, or null. Mirrors
+ * the platform's caps (ADR-226, "Schema blow-up"), so one recursive schema leaves
+ * out its agent's input schema instead of refusing every agent of the process.
+ */
+export function inputSchemaProblem(schema: JsonSchemaObject): string | null {
+  if (nestsDeeperThan({ value: schema, limit: INPUT_SCHEMA_MAX_DEPTH })) {
+    return `it nests more than ${INPUT_SCHEMA_MAX_DEPTH} levels deep`;
+  }
+  const bytes = jsonBytes(schema);
+  if (bytes === null) return "it is not JSON";
+  if (bytes > INPUT_SCHEMA_MAX_BYTES) {
+    return `it is ${bytes} bytes, over the ${INPUT_SCHEMA_MAX_BYTES / 1024} KiB limit`;
+  }
+  const cycle = recursiveDefinition(schema);
+  return cycle === null
+    ? null
+    : `it refers to itself at ${cycle}; recursive schemas are not accepted`;
 }
 
 function asText(value: AgentParameterValue): string {

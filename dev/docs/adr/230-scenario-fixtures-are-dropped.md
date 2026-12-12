@@ -41,8 +41,9 @@
    JSON" and blocks the save; quoted text saves as a string. A row typed `string` keeps text. The
    run drawer labels such a value "JSON".
 5. **No fixture types.** The connector editor has no fixture types section, and the agent APIs
-   return no `fixtureTypes`. A stored connector config that carries `fixtureTypes` still parses and
-   saves them back unchanged, like `fixturesDatasetId`, and nothing reads them.
+   return no `fixtureTypes`. A stored connector config that carries `fixtureTypes` still parses; the
+   key is dropped when the config is read and is not saved back, as ADR-226 point 10 removes a
+   connector's `fixtureTypes` and `runParameters` (amended 2026-12-11).
 6. **No migration.** Saved object and list values already fit the new shape, so they load and save
    unchanged.
 

@@ -1,6 +1,6 @@
 import { Link } from "@langwatch/browser-host/link";
 import { Checkbox } from "@langwatch/design-system/checkbox";
-import { Text, VStack } from "@langwatch/design-system/primitives";
+import { Code, Text, VStack } from "@langwatch/design-system/primitives";
 
 const SECRETS_ROUTE = "/settings/secrets";
 
@@ -28,8 +28,9 @@ export function ConnectorSecretsField({
       <Text textStyle="bodySm" fontWeight="medium">
         Secrets
       </Text>
-      <Text textStyle="bodySm" color="fg.muted">
-        Only the secrets picked here reach the blocks, as secrets.NAME. Manage them in{" "}
+      <Text textStyle="bodySm" color="fg.muted" width="full">
+        Blocks can read only the secrets you pick, as <Code fontSize="xs">secrets.NAME</Code>.
+        Manage them in{" "}
         <Link href={SECRETS_ROUTE} target="_blank" rel="noopener noreferrer">
           Settings &gt; Secrets
         </Link>

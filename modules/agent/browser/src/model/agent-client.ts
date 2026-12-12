@@ -16,6 +16,8 @@ import type {
   AgentWithFields,
   CreateAgentCommand,
   ConnectedAgentView,
+  ConnectorInputSchemaDerivation,
+  DeriveConnectorInputSchemaInput,
   RelatedAgentEntities,
   RemoveAgentLabelInput,
   UpdateAgentCommand,
@@ -39,6 +41,11 @@ export interface AgentClient {
   create(input: CreateAgentCommand): Promise<AgentWithFields>;
 
   update(input: UpdateAgentCommand): Promise<AgentWithFields>;
+
+  /** A connector's parameters as its unsaved blocks' typed code declares them; stores nothing. */
+  deriveConnectorInputSchema(
+    input: DeriveConnectorInputSchemaInput,
+  ): Promise<ConnectorInputSchemaDerivation>;
 
   relatedEntities(input: AgentApiAgentInput): Promise<RelatedAgentEntities>;
 

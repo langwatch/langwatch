@@ -62,6 +62,7 @@ const HEADER = {
   color: "fg.muted",
   whiteSpace: "nowrap",
 } as const;
+const SENTENCE_HEADER = { textTransform: "none", letterSpacing: "normal" } as const;
 const HEADER_HEIGHT = { default: "40px", compact: "32px" } as const;
 /** `headerLayout="content"`: the header grows with wrapped content, top-aligned, 10px inset. */
 const CONTENT_HEADER = {
@@ -119,6 +120,8 @@ interface ListTableBaseProps {
   columnRules?: boolean;
   /** `content`: header cells grow with wrapped content. Default `single-line`, a fixed height. */
   headerLayout?: "single-line" | "content";
+  /** `sentence`: headers as written, for names rather than labels. Default `upper`. */
+  headerCase?: "upper" | "sentence";
   /** `fixed` makes the `width` set on column headers authoritative. */
   tableLayout?: "auto" | "fixed";
   /** The width below which a wide table stops shrinking and scrolls (with `scroll="x"`). */
@@ -179,6 +182,7 @@ function ListTableRoot({
   stickyHeader = false,
   rowHeight,
   headerLayout = "single-line",
+  headerCase = "upper",
   loading = false,
   loadingLabel = "Loading rows",
   scroll,
@@ -186,6 +190,7 @@ function ListTableRoot({
   ...props
 }: LegacyListTableProps & {
   headerLayout?: "single-line" | "content";
+  headerCase?: "upper" | "sentence";
   scroll?: "x" | "external";
   scrollLabel?: string;
   rowHeight?: number;
@@ -205,6 +210,7 @@ function ListTableRoot({
       css={{
         "& thead th": {
           ...HEADER,
+          ...(headerCase === "sentence" ? SENTENCE_HEADER : {}),
           height: HEADER_HEIGHT[density],
           ...(headerLayout === "content" ? CONTENT_HEADER : {}),
           ...(stickyHeader ? STICKY_HEADER : {}),

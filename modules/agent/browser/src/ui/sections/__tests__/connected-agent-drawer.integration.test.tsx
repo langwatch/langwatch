@@ -84,6 +84,17 @@ function connectedAgent(overrides: Partial<ConnectedAgentBrowser> = {}): Connect
         description: "Which model answers",
       },
     ],
+    inputSchema: {
+      type: "object",
+      properties: {
+        model: {
+          type: "string",
+          enum: ["small", "large"],
+          default: "small",
+          description: "Which model answers",
+        },
+      },
+    },
     config: {},
     ...overrides,
   };
@@ -100,6 +111,15 @@ function renderDrawer(agent: ConnectedAgentBrowser) {
   );
 }
 
+/** One parameter's row in the drawer's Parameters section. */
+function parameterRow({ name }: { name: string }) {
+  return within(
+    within(screen.getByTestId("connected-agent-parameters")).getByTestId(
+      `input-schema-row-${name}`,
+    ),
+  );
+}
+
 afterEach(() => {
   cleanup();
   turns.length = 0;
@@ -108,19 +128,71 @@ afterEach(() => {
 describe("the connected agent drawer", () => {
   describe("given a connected agent that declares a parameter", () => {
     /** @scenario "The drawer lists the parameters the agent declares" */
-    it("names the parameter, its type, its options and its default, with no description column", () => {
+    it("names the parameter, its type and its default, and no options or description", () => {
       renderDrawer(connectedAgent());
-      const table = within(screen.getByTestId("connected-agent-parameters"));
+      const row = parameterRow({ name: "model" });
 
-      expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
-        "Name",
-        "Type",
-        "Options",
-        "Default",
-      ]);
-      expect(table.getByRole("row", { name: /model/ })).toHaveTextContent(
-        "modelstringsmall, largesmall",
+      expect(row.getByTestId("input-schema-name-model")).toHaveTextContent("model");
+      expect(row.getByText("Text")).toBeInTheDocument();
+      expect(row.getByText("small")).toBeInTheDocument();
+      expect(row.queryByRole("button", { name: /One of/ })).not.toBeInTheDocument();
+      expect(
+        within(screen.getByTestId("connected-agent-parameters")).queryByText("Which model answers"),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  describe("given a connected agent whose code registered a tier and a list of users", () => {
+    const registered = connectedAgent({
+      inputSchema: {
+        type: "object",
+        properties: {
+          tier: { type: "string", enum: ["gold", "silver"], default: "silver" },
+          users: { type: "array", items: { $ref: "#/$defs/User" } },
+        },
+        required: ["users"],
+        $defs: {
+          User: { type: "object", properties: { role: { type: "string", default: "MEMBER" } } },
+        },
+      },
+    });
+
+    /** @scenario "The connected agent drawer lists parameters from the registered input schema" */
+    it("lists tier with its code default and no options, and users as a required list", () => {
+      renderDrawer(registered);
+      const tier = parameterRow({ name: "tier" });
+      const users = parameterRow({ name: "users" });
+
+      expect(tier.getByText("silver")).toBeInTheDocument();
+      expect(tier.queryByRole("button", { name: /One of/ })).not.toBeInTheDocument();
+      expect(users.getByText("List")).toBeInTheDocument();
+      expect(users.getByText("required")).toBeInTheDocument();
+      expect(users.getByText("no default")).toBeInTheDocument();
+    });
+
+    /** @scenario "The connected agent drawer lists parameters from the registered input schema" */
+    it("lists the fields of users indented below it", () => {
+      renderDrawer(registered);
+      const role = within(
+        within(screen.getByTestId("input-schema-fields-users")).getByTestId(
+          "input-schema-row-role",
+        ),
       );
+
+      expect(role.getByTestId("input-schema-name-role")).toHaveTextContent("role");
+      expect(role.getByText("MEMBER")).toBeInTheDocument();
+    });
+
+    /** @scenario "The connected agent drawer lists parameters from the registered input schema" */
+    it("offers no field for a default and says defaults come from the code", () => {
+      renderDrawer(registered);
+      const section = within(screen.getByTestId("connected-agent-parameters"));
+
+      expect(section.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(section.queryByRole("combobox")).not.toBeInTheDocument();
+      expect(
+        section.getByText("Defaults come from your code; override per scenario."),
+      ).toBeInTheDocument();
     });
   });
 
@@ -129,20 +201,22 @@ describe("the connected agent drawer", () => {
     it("types them object and list and shows each default as compact JSON in mono", () => {
       renderDrawer(
         connectedAgent({
-          parameters: [
-            { name: "account", defaultValue: { id: "a1", seats: 3 } },
-            { name: "tags", defaultValue: ["refund"] },
-            { name: "payload" },
-          ],
+          inputSchema: {
+            type: "object",
+            properties: {
+              account: { default: { id: "a1", seats: 3 } },
+              tags: { default: ["refund"] },
+              payload: {},
+            },
+          },
         }),
       );
-      const table = within(screen.getByTestId("connected-agent-parameters"));
+      const account = parameterRow({ name: "account" });
 
-      expect(table.getByRole("row", { name: /account/ })).toHaveTextContent(/^accountobject/);
-      expect(table.getByRole("row", { name: /tags/ })).toHaveTextContent(/^tagslist/);
-      expect(table.getByRole("row", { name: /payload/ })).toHaveTextContent(/^payloadJSON/);
-      expect(table.getAllByText("any value")[0]).toHaveStyle({ whiteSpace: "nowrap" });
-      const cell = table.getByText('{"id":"a1","seats":3}');
+      expect(account.getByText("Object")).toBeInTheDocument();
+      expect(parameterRow({ name: "tags" }).getByText("List")).toBeInTheDocument();
+      expect(parameterRow({ name: "payload" }).getByText("any value")).toBeInTheDocument();
+      const cell = account.getByText('{"id":"a1","seats":3}');
       expect(cell).toHaveStyle({ fontFamily: "var(--chakra-fonts-mono)" });
     });
   });

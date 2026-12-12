@@ -4,7 +4,9 @@ import { agentApi } from "../../../behavior/agent-api.ts";
 import type { AgentBrowser } from "../../../model/agent-client.ts";
 import { useAgentManagementHost } from "../../../model/agent-management-host.ts";
 import { SCENARIO_CONNECTOR_FLAG_KEY } from "../model/connector-form.ts";
+import { connectorParametersView } from "../model/connector-parameters.ts";
 import { useConnectorFormState } from "./use-connector-form-state.ts";
+import { useConnectorInputSchema, useDeriveWhenSettled } from "./use-connector-input-schema.ts";
 import { useSaveConnectorAgent } from "./use-save-connector-agent.ts";
 
 /** What the routed drawer receives: its address-bar params plus the flow callbacks. */
@@ -32,7 +34,15 @@ export function useConnectorAgentEditor(props: AgentConnectorEditorDrawerProps) 
     { enabled: Boolean(agentId) && canRead },
   );
   const secretsQuery = agentApi.secrets.list.useQuery({ projectId }, { enabled: canRead });
-  const { form, change } = useConnectorFormState({ agent: agentQuery.data, agentId, isOpen });
+  // Declared before the form state: its session reset must run before the seeded form's derive.
+  const inputSchema = useConnectorInputSchema({ projectId, agentId, isOpen });
+  const { form, change } = useConnectorFormState({
+    agent: agentQuery.data,
+    agentId,
+    isOpen,
+    onSeeded: inputSchema.derive,
+  });
+  const blocksSettled = useDeriveWhenSettled({ form, derive: inputSchema.derive });
   const saving = useSaveConnectorAgent({
     projectId,
     agentId,
@@ -66,6 +76,13 @@ export function useConnectorAgentEditor(props: AgentConnectorEditorDrawerProps) 
     close: onClose,
     form,
     change,
+    /** Re-reads the parameters once an edit to the blocks is done. */
+    blocksSettled,
+    parameters: connectorParametersView({
+      savedConfig: agentId ? agentQuery.data?.config : void 0,
+      reading: inputSchema.reading,
+    }),
+    isDerivingParameters: inputSchema.isDeriving,
     projectSecretNames: secretsQuery.data?.map((secret) => secret.name) ?? NO_NAMES,
     isLoading: Boolean(agentId) && agentQuery.isLoading,
     readError,

@@ -144,6 +144,65 @@ export function connectorCodeTimeoutMs(budgetMs: number): number {
 }
 
 /**
+ * After a block's code, so its lines hold: a first `__call__` class taking parameters after `input`
+ * is swapped in place for the SDK's typed block, which validates `input["params"]` into keywords
+ * (ADR-226). Others run as written, SDK unimported. sdks/python's test_connector_block runs this.
+ */
+export const TYPED_BLOCK_SUFFIX = `
+
+def _langwatch_typed_block(scope):
+    import inspect
+
+    for name, value in list(scope.items()):
+        call = value.__dict__.get("__call__") if inspect.isclass(value) else None
+        if not callable(call):
+            continue
+        try:
+            taken = list(inspect.signature(call).parameters.values())[2:]
+        except (TypeError, ValueError):
+            return
+        if any(p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD) for p in taken):
+            from langwatch.agent._connector_block import typed_block
+
+            scope[name] = typed_block(value)
+        return
+
+
+_langwatch_typed_block(globals())
+del _langwatch_typed_block
+`;
+
+/**
+ * One line of plain imports ahead of a block, so the types the starters name need no import. The
+ * same names as BLOCK_GLOBALS in sdks/python's _connector_block.py, which the derive injects.
+ */
+export const BLOCK_PRELUDE =
+  "from typing import Any, Literal, Optional, TypedDict; from pydantic import BaseModel, Field";
+
+/** A `__future__` import must be a file's first statement, so such a block gets no prelude. */
+const FUTURE_IMPORT = /^from __future__ import/m;
+
+/** How far the prelude pushes the user's code down: 1, or 0 for a block that cannot take it. */
+export function connectorPreludeLines(code: string): number {
+  return FUTURE_IMPORT.test(code) ? 0 : 1;
+}
+
+/** A block's code as the runner gets it: the prelude, as written, then the typed-block check. */
+export function connectorBlockCode(code: string): string {
+  const prelude = connectorPreludeLines(code) === 1 ? `${BLOCK_PRELUDE}\n` : "";
+  return `${prelude}${code}${TYPED_BLOCK_SUFFIX}`;
+}
+
+/** A traceback's `<code-block>` lines, moved back up by the prelude so they are the user's own. */
+function userTraceback({ traceback, shift }: { traceback: string; shift: number }): string {
+  if (shift === 0) return traceback;
+  return traceback.replace(
+    /("<code-block>", line )(\d+)/g,
+    (_, head: string, line: string) => `${head}${Math.max(1, Number(line) - shift)}`,
+  );
+}
+
+/**
  * The `entry -> code -> end` workflow one block runs as, the shape a code agent's turn uses.
  * The secrets ride `workflow.secrets`, which the engine redacts from what it reports.
  */
@@ -200,7 +259,7 @@ export function connectorBlockWorkflow({
           inputs: [{ ...inputField, value: input }],
           outputs: [],
           parameters: [
-            { identifier: "code", type: "code", value: block.code },
+            { identifier: "code", type: "code", value: connectorBlockCode(block.code) },
             { identifier: "timeout_ms", type: "int", value: codeTimeoutMs },
           ],
           cls: "Code",
@@ -244,9 +303,12 @@ function byteLength(value: unknown): number {
 export function connectorBlockOutputs({
   kind,
   rawBody,
+  code = "",
 }: {
   kind: ConnectorBlockKind;
   rawBody: string;
+  /** The block's code as written, to take the prelude's line off a traceback. */
+  code?: string;
 }): ConnectorObject {
   let answer: EngineAnswer;
   try {
@@ -258,10 +320,16 @@ export function connectorBlockOutputs({
   }
   if (answer.status === "error") {
     const error = answer.nodes?.[CONNECTOR_BLOCK_NODE_ID]?.error ?? answer.error;
-    const code = error?.type === CODE_BLOCK_TIMEOUT ? "agent_call_timeout" : "hook_failed";
-    const rawDetail = error?.traceback || error?.message || error?.type || "no error detail";
+    const errorCode = error?.type === CODE_BLOCK_TIMEOUT ? "agent_call_timeout" : "hook_failed";
+    const traceback = error?.traceback
+      ? userTraceback({ traceback: error.traceback, shift: connectorPreludeLines(code) })
+      : "";
+    const rawDetail = traceback || error?.message || error?.type || "no error detail";
     // Left raw: the service scrubs secrets first, then strips noise and redacts addresses.
-    throw new ConnectorBlockError({ message: `The ${kind} block failed: ${rawDetail}`, code });
+    throw new ConnectorBlockError({
+      message: `The ${kind} block failed: ${rawDetail}`,
+      code: errorCode,
+    });
   }
   const outputs = answer.nodes?.[CONNECTOR_BLOCK_NODE_ID]?.outputs;
   return isObject(outputs) ? outputs : {};
