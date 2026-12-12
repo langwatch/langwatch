@@ -6,7 +6,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import IORedis, { type Redis } from "ioredis";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, type TestContext, vi } from "vitest";
 
 import type { GroupQueueContext, GroupQueueContextMetadata } from "../contracts.ts";
 import { GroupQueueError, NonRetryableGroupQueueError } from "../errors.ts";
@@ -45,12 +45,9 @@ async function refusalOf(run: Promise<unknown>): Promise<unknown> {
   );
 }
 
-describe("GroupQueueProcessor - listed runs beside a backlog", () => {
+// Every test runs on a queue of its own, so the tests run at once.
+describe.concurrent("GroupQueueProcessor - listed runs beside a backlog", () => {
   let redis: Redis;
-  let queues: GroupQueueProcessor<TestPayload>[];
-  let queueName: string;
-  let context: TestQueueContext;
-  let processed: string[];
 
   beforeAll(() => {
     redis = new IORedis(process.env.REDIS_URL ?? "redis://localhost:6379", {
@@ -58,75 +55,83 @@ describe("GroupQueueProcessor - listed runs beside a backlog", () => {
     });
   });
 
-  beforeEach(() => {
-    queues = [];
-    processed = [];
-    queueName = `{test/gqlisted/${crypto.randomUUID().slice(0, 8)}}`;
-    context = new TestQueueContext();
-  });
-
-  afterEach(async () => {
-    await Promise.all(queues.map((queue) => queue.close().catch(() => {})));
-    // Scoped to this suite's own namespace, never flushdb().
-    const keys = await redis.keys("{test/gqlisted/*");
-    if (keys.length > 0) await redis.del(...keys);
-  });
-
   afterAll(async () => {
     await redis.quit();
   });
 
-  function createQueue({ listed }: { listed: boolean }): GroupQueueProcessor<TestPayload> {
-    const queue: GroupQueueProcessor<TestPayload> = new GroupQueueProcessor<TestPayload>(
-      {
-        name: queueName,
-        process: async (payload) => {
-          if (payload.fails) throw new NonRetryableGroupQueueError(`${payload.id} refused`);
-          if (payload.takesMs) await new Promise((resolve) => setTimeout(resolve, payload.takesMs));
-          if (payload.chain) {
-            const next = { ...payload, chain: payload.chain - 1 };
-            await producer().send({
-              ...next,
-              id: `${payload.id}+`,
-              groupId: `${payload.groupId}+`,
-            });
-          }
-          processed.push(payload.id);
-          if (payload.followUp) {
-            await producer().send({ id: payload.followUp, groupId: `${payload.groupId}/reaction` });
-          }
+  /** One test's queue, consumers and record of processed jobs, removed when the test ends. */
+  function world({ onTestFinished }: Pick<TestContext, "onTestFinished">) {
+    const queues: GroupQueueProcessor<TestPayload>[] = [];
+    const processed: string[] = [];
+    const queueName = `{test/gqlisted/${crypto.randomUUID().slice(0, 8)}}`;
+    const context = new TestQueueContext();
+
+    onTestFinished(async () => {
+      await Promise.all(queues.map((queue) => queue.close().catch(() => {})));
+      // Scoped to this test's own queue, never flushdb().
+      const keys = await redis.keys(`${queueName}*`);
+      if (keys.length > 0) await redis.del(...keys);
+    });
+
+    const producer = (): GroupQueueProcessor<TestPayload> => queues[0]!;
+
+    function createQueue({ listed }: { listed: boolean }): GroupQueueProcessor<TestPayload> {
+      const queue: GroupQueueProcessor<TestPayload> = new GroupQueueProcessor<TestPayload>(
+        {
+          name: queueName,
+          process: async (payload) => {
+            if (payload.fails) throw new NonRetryableGroupQueueError(`${payload.id} refused`);
+            if (payload.takesMs)
+              await new Promise((resolve) => setTimeout(resolve, payload.takesMs));
+            if (payload.chain) {
+              const next = { ...payload, chain: payload.chain - 1 };
+              await producer().send({
+                ...next,
+                id: `${payload.id}+`,
+                groupId: `${payload.groupId}+`,
+              });
+            }
+            processed.push(payload.id);
+            if (payload.followUp) {
+              await producer().send({
+                id: payload.followUp,
+                groupId: `${payload.groupId}/reaction`,
+              });
+            }
+          },
+          groupKey: (payload) => payload.groupId,
+          identify: (payload) => payload.id,
+          score: (payload) => (payload.id.startsWith("backlog-") ? HOUR_AGO_MS : Date.now()),
         },
-        groupKey: (payload) => payload.groupId,
-        identify: (payload) => payload.id,
-        score: (payload) => (payload.id.startsWith("backlog-") ? HOUR_AGO_MS : Date.now()),
-      },
-      redis,
-      { consumerEnabled: listed, context, ...(listed ? { dispatchListed: true } : {}) },
-    );
-    queues.push(queue);
-    return queue;
-  }
+        redis,
+        { consumerEnabled: listed, context, ...(listed ? { dispatchListed: true } : {}) },
+      );
+      queues.push(queue);
+      return queue;
+    }
 
-  function producer(): GroupQueueProcessor<TestPayload> {
-    return queues[0]!;
-  }
+    async function withBacklog(): Promise<GroupQueueProcessor<TestPayload>> {
+      const sender = createQueue({ listed: false });
+      await sender.waitUntilReady();
+      await sender.sendBatch(
+        Array.from({ length: BACKLOG }, (_, index) => ({
+          id: `backlog-${index}`,
+          groupId: `tenant-${index % 50}/bulk/${index}`,
+        })),
+      );
+      return sender;
+    }
 
-  async function withBacklog(): Promise<GroupQueueProcessor<TestPayload>> {
-    const sender = createQueue({ listed: false });
-    await sender.waitUntilReady();
-    await sender.sendBatch(
-      Array.from({ length: BACKLOG }, (_, index) => ({
-        id: `backlog-${index}`,
-        groupId: `tenant-${index % 50}/bulk/${index}`,
-      })),
-    );
-    return sender;
+    return { queues, processed, queueName, createQueue, withBacklog };
   }
 
   describe("given a large backlog of older groups and a run that sends a command", () => {
     /** @scenario "Queue work an upgrade step sends runs ahead of a backlog" */
     /** @scenario "A background step is done only once the queue work it sent has run" */
-    it("returns once the command and the job it caused have run, taking nothing from the backlog", async () => {
+    it("returns once the command and the job it caused have run, taking nothing from the backlog", async ({
+      onTestFinished,
+    }) => {
+      const { processed, queueName, createQueue, withBacklog } = world({ onTestFinished });
       const sender = await withBacklog();
       await createQueue({ listed: true }).waitUntilReady();
 
@@ -148,7 +153,10 @@ describe("GroupQueueProcessor - listed runs beside a backlog", () => {
 
   describe("given a run whose follow-on jobs are staged after its list's open entry would lapse", () => {
     /** @scenario "A listed run's follow-on jobs run ahead of a backlog for as long as the run lasts" */
-    it("stays open while its jobs register follow-on jobs, and runs every one ahead of the backlog", async () => {
+    it("stays open while its jobs register follow-on jobs, and runs every one ahead of the backlog", async ({
+      onTestFinished,
+    }) => {
+      const { processed, queueName, createQueue, withBacklog } = world({ onTestFinished });
       const sender = await withBacklog();
       await createQueue({ listed: true }).waitUntilReady();
       const name = "upgrade-step:user:record-created-facts:run-2";
@@ -182,7 +190,10 @@ describe("GroupQueueProcessor - listed runs beside a backlog", () => {
 
   describe("given a run with a large amount of work open when a second run starts", () => {
     /** @scenario "Two listed runs at once each have their jobs run in turn" */
-    it("runs the second run's command and the job it caused while the first run's work still waits", async () => {
+    it("runs the second run's command and the job it caused while the first run's work still waits", async ({
+      onTestFinished,
+    }) => {
+      const { processed, createQueue, withBacklog } = world({ onTestFinished });
       const sender = await withBacklog();
       await createQueue({ listed: true }).waitUntilReady();
       const busyJobs = 3_000;
@@ -229,7 +240,10 @@ describe("GroupQueueProcessor - listed runs beside a backlog", () => {
 
   describe("given two runs at once, one of whose commands fails", () => {
     /** @scenario "A failed job fails only the step whose list it is on" */
-    it("refuses the failing run naming its group, and the other run finishes", async () => {
+    it("refuses the failing run naming its group, and the other run finishes", async ({
+      onTestFinished,
+    }) => {
+      const { processed, queueName, createQueue, withBacklog } = world({ onTestFinished });
       const sender = await withBacklog();
       await createQueue({ listed: true }).waitUntilReady();
 
@@ -261,7 +275,10 @@ describe("GroupQueueProcessor - listed runs beside a backlog", () => {
 
   describe("given a run whose jobs keep running for longer than its wait", () => {
     /** @scenario "A step whose queue work keeps draining waits for it past its wait" */
-    it("keeps waiting while the outstanding jobs change, and returns once all have run", async () => {
+    it("keeps waiting while the outstanding jobs change, and returns once all have run", async ({
+      onTestFinished,
+    }) => {
+      const { processed, queueName, createQueue } = world({ onTestFinished });
       const sender = createQueue({ listed: false });
       await sender.waitUntilReady();
       await createQueue({ listed: true }).waitUntilReady();
@@ -286,7 +303,10 @@ describe("GroupQueueProcessor - listed runs beside a backlog", () => {
 
   describe("given no listed consumer runs the work", () => {
     /** @scenario "A step whose queue work stops draining fails that attempt and stays resumable" */
-    it("refuses once the wait runs out, naming the group still waiting, and removes the list", async () => {
+    it("refuses once the wait runs out, naming the group still waiting, and removes the list", async ({
+      onTestFinished,
+    }) => {
+      const { queueName, createQueue } = world({ onTestFinished });
       const sender = createQueue({ listed: false });
       await sender.waitUntilReady();
 
@@ -306,7 +326,8 @@ describe("GroupQueueProcessor - listed runs beside a backlog", () => {
 
   describe("given a queue that carries no context", () => {
     /** @scenario "A listed run on a queue that carries no context is refused" */
-    it("refuses before any work is sent", async () => {
+    it("refuses before any work is sent", async ({ onTestFinished }) => {
+      const { queues, queueName } = world({ onTestFinished });
       const queue = new GroupQueueProcessor<TestPayload>(
         { name: queueName, process: async () => {}, groupKey: (payload) => payload.groupId },
         redis,
@@ -333,7 +354,10 @@ describe("GroupQueueProcessor - listed runs beside a backlog", () => {
 
   describe("given a run that sends many pages, waiting for room for its own jobs", () => {
     /** @scenario "A listed run waits for room counting only its own jobs" */
-    it("never has more than a page and the bound of its own jobs outstanding, whatever the backlog", async () => {
+    it("never has more than a page and the bound of its own jobs outstanding, whatever the backlog", async ({
+      onTestFinished,
+    }) => {
+      const { processed, queueName, createQueue, withBacklog } = world({ onTestFinished });
       const sender = await withBacklog();
       await createQueue({ listed: true }).waitUntilReady();
       const pages = 6;
