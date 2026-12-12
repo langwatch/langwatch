@@ -32,7 +32,16 @@ const entryOf = (verdict: FeedbackEntry["verdict"]): FeedbackEntry => ({
 
 type RateCall = { verdict: FeedbackEntry["verdict"]; comment: string | undefined };
 
-function Harness({ rates = [], withGrid = false }: { rates?: RateCall[]; withGrid?: boolean }) {
+function Harness({
+  rates = [],
+  withGrid = false,
+  selectOnClick = false,
+}: {
+  rates?: RateCall[];
+  withGrid?: boolean;
+  /** Like the table cell: a click inside it, portalled content included, selects the cell. */
+  selectOnClick?: boolean;
+}) {
   const [entries, setEntries] = useState<FeedbackEntry[]>([]);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(true);
@@ -52,7 +61,13 @@ function Harness({ rates = [], withGrid = false }: { rates?: RateCall[]; withGri
   });
   useEscapeKey({ enabled: isExpanded && !isHeld, onEscape: () => setIsExpanded(false) });
   return (
-    <div>
+    <div
+      role="presentation"
+      onClick={() => {
+        if (selectOnClick) setSelected({ row: 0, columnId: "target.target-a" });
+      }}
+    >
+      <span data-testid="selected">{selected ? "yes" : "no"}</span>
       <span data-testid="expanded">{String(isExpanded)}</span>
       <FeedbackThumbs
         targetId="target-a"
@@ -107,6 +122,28 @@ describe("feedback thumbs in real Chromium", () => {
       await new Promise((resolve) => setTimeout(resolve, 500));
       await userEvent.tab();
       expect(document.activeElement).toBe(screen.getByTestId("feedback-down-target-a"));
+    });
+  });
+
+  describe("when the popover is closed by clicking Save or Remove with no cell selected", () => {
+    /** @scenario Clicking inside the feedback popover never selects the table cell */
+    it.each(["Save", "Remove"])("%s leaves the grid unselected and Tab free", async (name) => {
+      renderWithDesignSystem(<Harness selectOnClick />);
+      screen.getByTestId("feedback-up-target-a").focus();
+      await userEvent.keyboard("{Enter}");
+      await screen.findByTestId("feedback-panel");
+      await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+      await userEvent.click(screen.getByRole("button", { name }));
+      await waitFor(() => expect(screen.queryByTestId("feedback-panel")).toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(screen.getByTestId("selected")).toHaveTextContent("no");
+      const stops: (Element | null)[] = [];
+      for (let step = 0; step < 5; step += 1) {
+        await userEvent.tab();
+        stops.push(document.activeElement);
+      }
+      expect(stops).toContain(screen.getByTestId("after"));
+      expect(screen.getByTestId("selected")).toHaveTextContent("no");
     });
   });
 

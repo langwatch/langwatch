@@ -27,7 +27,13 @@ export function useReportedOpen({
 /** The popover frame both feedback controls share: 360 px wide, scrolling when tall. */
 export function FeedbackPopoverContent({ children }: { children: ReactNode }) {
   return (
-    <Popover.Content width="360px" maxWidth="calc(100vw - 32px)" data-feedback-control>
+    <Popover.Content
+      width="360px"
+      maxWidth="calc(100vw - 32px)"
+      data-feedback-control
+      // React bubbles portal clicks to the table cell, which would select it and trap Tab.
+      onClick={(event) => event.stopPropagation()}
+    >
       <Popover.Body maxHeight="min(60vh, 420px)" overflowY="auto">
         {children}
       </Popover.Body>

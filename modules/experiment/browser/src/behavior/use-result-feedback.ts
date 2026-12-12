@@ -180,22 +180,31 @@ const writeOptimistically = async ({
 type ListInputOrNull = ListInput | null;
 
 /** A write still waiting on the server: what it shows, and the entry it takes off the screen. */
-type PendingWrite = Readonly<{ shown?: FeedbackEntry; hiddenId?: string }>;
+type PendingWrite = Readonly<{ input: ListInput; shown?: FeedbackEntry; hiddenId?: string }>;
 type PendingWrites = RefObject<Map<symbol, PendingWrite>>;
 
-/** Lays the writes still saving over a list read from the server, so a refetch cannot undo them. */
+/**
+ * Lays the writes still saving over a list read from the server, so a refetch cannot undo them.
+ * Over another run's list only traced verdicts of the same experiment go, as in carriedEntriesOf.
+ */
 function withPendingWrites({
   entries,
   pending,
+  input,
 }: {
   entries: readonly FeedbackEntry[];
   pending: ReadonlyMap<symbol, PendingWrite>;
+  input: ListInputOrNull;
 }): readonly FeedbackEntry[] {
-  if (pending.size === 0) return entries;
+  if (pending.size === 0 || !input) return entries;
   let result = [...entries];
-  for (const { shown, hiddenId } of pending.values()) {
+  for (const { shown, hiddenId, input: writeInput } of pending.values()) {
+    const isSameRun = writeInput.runId === input.runId;
+    const isSameExperiment =
+      writeInput.projectId === input.projectId && writeInput.experimentId === input.experimentId;
+    if (!isSameRun && !isSameExperiment) continue;
     if (hiddenId) result = withoutId(result, hiddenId);
-    if (shown) result = [shown, ...withoutId(result, shown.id)];
+    if (shown && (isSameRun || shown.traceId)) result = [shown, ...withoutId(result, shown.id)];
   }
   return result;
 }
@@ -288,7 +297,7 @@ function useFeedbackIndex({
   });
   const entries =
     carried && pending.current.size > 0
-      ? withPendingWrites({ entries: carried, pending: pending.current })
+      ? withPendingWrites({ entries: carried, pending: pending.current, input })
       : carried;
   onScreen.current = entries ?? [];
   return useMemo(
@@ -355,7 +364,7 @@ async function rateCell({
     input,
     inFlight,
     pending,
-    pendingWrite: { shown: optimistic },
+    pendingWrite: { input, shown: optimistic },
     apply: () => change((all) => withEntry({ all, entry: optimistic, replacing: optimistic.id })),
     settle: async () => {
       const saved = await setFeedback.mutateAsync({
@@ -438,7 +447,7 @@ function useRemove({
             input,
             inFlight,
             pending,
-            pendingWrite: { hiddenId: entry.id },
+            pendingWrite: { input, hiddenId: entry.id },
             apply: () =>
               rewrite({ list, input, onScreen, change: (all) => withoutId(all, entry.id) }),
             settle: async () => {

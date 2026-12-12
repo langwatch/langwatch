@@ -96,7 +96,8 @@ export function FeedbackThumbs({
     <Popover.Root
       open={isOpen}
       onOpenChange={({ open }) => (open ? setOpen(true) : dismiss())}
-      positioning={{ placement: "top-end" }}
+      // With no room above (top row), go beside the thumbs so the next row stays reachable.
+      positioning={{ placement: "top-end", flip: ["left-start", "bottom-end"] }}
       lazyMount
       unmountOnExit
       initialFocusEl={() => commentRef.current}

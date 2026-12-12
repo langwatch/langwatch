@@ -378,6 +378,44 @@ describe("useResultFeedback", () => {
     });
   });
 
+  /** @scenario A verdict still being saved on an untraced cell is not shown on another run */
+  it("does not lay a pending untraced verdict over another run's cell", async () => {
+    let releaseSlow: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    const untracedCell = { rowIndex: 0, targetId: "target-a", traceId: null };
+    const server = fakeServer({
+      list: () => [],
+      set: async () => {
+        await gate;
+        return answered(entry({ id: "fb-row", traceId: null }));
+      },
+    });
+    const { result, rerender } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(server.calls).toHaveLength(1));
+
+    let saving: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      saving = result.current.rate({ cell: untracedCell, verdict: "down", comment: undefined });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(feedbackOfCell({ index: result.current.index, cell: untracedCell })).toHaveLength(1);
+
+    rerender({ runId: "run-2" });
+    await waitFor(() =>
+      expect(server.calls.filter((call) => call.path.endsWith("listResultFeedback"))).toHaveLength(
+        2,
+      ),
+    );
+    expect(feedbackOfCell({ index: result.current.index, cell: untracedCell })).toEqual([]);
+
+    releaseSlow();
+    await act(async () => {
+      await saving;
+    });
+  });
+
   /** @scenario A verdict still being saved stays while another write settles */
   it("keeps a slow verdict on screen when a write to another cell settles", async () => {
     let releaseSlow: () => void = () => {};

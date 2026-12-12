@@ -376,6 +376,18 @@ Feature: People rate a stored output with a thumb and a comment
     Then the pending verdict is still shown
 
   @integration
+  Scenario: A verdict still being saved on an untraced cell is not shown on another run
+    Given a slow save on a cell with no trace
+    When the person opens another run of the experiment
+    Then the pending verdict is not shown on that run's cell
+
+  @integration
+  Scenario: Clicking inside the feedback popover never selects the table cell
+    Given a cell with the feedback popover open and no table cell selected
+    When the person presses Save or Remove with the mouse
+    Then no table cell is selected and Tab moves on past the thumbs
+
+  @integration
   Scenario: Thumbs are not offered without a run to rate in
     Given a board with outputs but no run id
     Then rating is not offered

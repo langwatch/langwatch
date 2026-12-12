@@ -110,7 +110,7 @@ describe("given the built-in roles", () => {
   const permissionOf = (name: string): string => {
     const declared = accessDeclaredBy(experimentTrpcTransport);
     const index = Object.keys(experimentsTrpc.members).indexOf(name);
-    return String(declared[index]);
+    return `${declared[index] as string}`;
   };
   const mayDo = (role: BuiltinRoleKey, name: string) =>
     builtinRoleGrants({ role, permission: permissionOf(name) });
