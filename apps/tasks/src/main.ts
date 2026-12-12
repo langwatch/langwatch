@@ -41,7 +41,10 @@ const tasks = new Map<string, () => Promise<TaskRun>>([
   ["upgrade", async () => (await import("./upgrade.ts")).upgrade],
 ]);
 
-/** The module tree loads only for `upgrade status|plan`; the run and lwql-provision never boot it. */
+/**
+ * The module tree loads only for `upgrade status|plan`; the run and lwql-provision
+ * never boot it.
+ */
 const installedCodeSteps: DeclaredCodeSteps = async (use) =>
   (await import("./module-task.ts")).installedCodeSteps(use);
 
