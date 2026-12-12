@@ -120,6 +120,7 @@ Feature: Gateway budget decision service
     Then the first page comes back empty with a cursor that names none of the member's budgets, neither their ids nor when they were made
     And that cursor still pages on to the shared budget
     And a cursor altered after it was handed out, sealed under another key, or naming a budget in the clear is refused as an invalid cursor
+    And a cursor sealed under the key that seals stored credentials is refused as an invalid cursor, as cursors have a dedicated key
 
   @integration
   Scenario: The gateway names the personal keys and budgets whose spend analytics leaves out for a reader

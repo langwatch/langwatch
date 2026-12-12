@@ -189,9 +189,9 @@ export class GatewayBudgetVisibilityService {
   }
 
   /**
-   * A budget on one member, their personal key or that key's end users opens only for them and
-   * holders of `virtualKeys:viewOtherPersonal` at the organization; anyone else is told it does
-   * not exist. An unmarked key's budget stays shared once its creator is gone.
+   * A budget on one member, their personal key or that key's end users opens only for them and,
+   * asked only then, holders of `virtualKeys:viewOtherPersonal` at the organization; anyone else is
+   * told it does not exist. An unmarked key's budget stays shared once its creator is gone.
    */
   private async assertOpens({
     id,
@@ -204,8 +204,9 @@ export class GatewayBudgetVisibilityService {
   }): Promise<void> {
     const scope = await this.dependencies.budgets.getScopeOwnership({ id, organizationId });
     if (!isPersonalScopeType(scope.scopeType)) return;
+    if (opensFor({ scope, reader })) return;
     if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return;
-    if (!opensFor({ scope, reader })) throw new GatewayBudgetNotFoundError();
+    throw new GatewayBudgetNotFoundError();
   }
 
   /**
@@ -225,7 +226,6 @@ export class GatewayBudgetVisibilityService {
     const toCreate = scopeToCreate({ scope });
     if (toCreate.kind === "shared") return;
     const { target } = toCreate;
-    if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return;
     const scopeKeyOwner = scopeNamesKey(target)
       ? await this.dependencies.budgets.findScopeKeyOwnership({
           virtualKeyId: target.scopeId,
@@ -233,6 +233,7 @@ export class GatewayBudgetVisibilityService {
         })
       : null;
     if (opensFor({ scope: { ...target, scopeKeyOwner }, reader })) return;
+    if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return;
     throw absentTargetRefusal(target);
   }
 

@@ -21,10 +21,7 @@ import type {
   LangWatchQLExecutorRepository,
   LangWatchQLResultLimits,
 } from "../repositories/langwatch-ql-executor.repository.ts";
-import {
-  NO_PERSONAL_USAGE_SCOPE,
-  type PersonalUsageScope,
-} from "../rules/langwatch-ql-personal-usage.rules.ts";
+import type { PersonalUsageScope } from "../rules/langwatch-ql-personal-usage.rules.ts";
 import { hydratableProjects, scopeLangWatchQL } from "../rules/langwatch-ql-query-scope.rules.ts";
 import {
   langWatchQLExecutionParameters,
@@ -74,7 +71,7 @@ type LangWatchQLExecutionInput = {
   /** Who ran it: the caller and the widget's ids on the log line, the caller on the metrics. */
   readonly telemetry?: LangWatchQLRunTelemetry | undefined;
   /** The gateway spend views' filters for the caller and the hidden lists they bind. */
-  readonly personalUsage?: PersonalUsageScope;
+  readonly personalUsage: PersonalUsageScope;
 };
 
 export class LangWatchQLExecutionService {
@@ -188,7 +185,7 @@ export class LangWatchQLExecutionService {
     tenantCapability,
     memberWindows,
     timeWindow,
-    personalUsage = NO_PERSONAL_USAGE_SCOPE,
+    personalUsage,
   }: Omit<
     LangWatchQLExecutionInput,
     "protections" | "signal" | "telemetry"

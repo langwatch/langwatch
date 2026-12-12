@@ -2,12 +2,12 @@
  * The four members with no client behind them: they are built from a config
  * value and open nothing, so nothing here has a close.
  */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 import type { Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import type { Clock, Encryption, SecretResolver, Telemetry } from "./members.ts";
+import type { Clock, ProcessEncryption, SecretResolver, Telemetry } from "./members.ts";
 
 /** The wall clock. A test swaps this member rather than the code that reads it. */
 export function systemClock(): Clock {
@@ -17,6 +17,12 @@ export function systemClock(): Clock {
 const ENCRYPTION_ALGORITHM = "aes-256-gcm";
 const INITIALISATION_VECTOR_BYTES = 12;
 const AUTHENTICATION_TAG_BYTES = 16;
+const KEY_BYTES = 32;
+
+/** HKDF-SHA256 (RFC 5869) from the process key, with `purpose` as the info label. */
+function derivedKey({ key, purpose }: { key: Uint8Array; purpose: string }): Uint8Array {
+  return new Uint8Array(hkdfSync("sha256", key, new Uint8Array(0), purpose, KEY_BYTES));
+}
 
 type SealedParts = Readonly<{ iv: Buffer; tag: Buffer; body: Buffer }>;
 
@@ -57,8 +63,8 @@ export function isSealedUnderAnotherKey(error: unknown): boolean {
  * `platform/app/src/utils/encryption.ts` did, so either side reads the other's
  * rows (ADR-155). The value never appears in a refusal.
  */
-export function aesEncryption(key: Uint8Array): Encryption {
-  if (key.byteLength !== 32) {
+export function aesEncryption(key: Uint8Array): ProcessEncryption {
+  if (key.byteLength !== KEY_BYTES) {
     throw new Error(
       `The encryption key decodes to ${key.byteLength} bytes of hex, and AES-256 needs 32.`,
     );
@@ -89,6 +95,7 @@ export function aesEncryption(key: Uint8Array): Encryption {
         throw new SealedUnderAnotherKeyError();
       }
     },
+    derive: ({ purpose }) => aesEncryption(derivedKey({ key, purpose })),
   };
 }
 
@@ -100,9 +107,9 @@ export function rotatingEncryption({
   current,
   previous,
 }: {
-  current: Encryption;
-  previous: Encryption;
-}): Encryption {
+  current: ProcessEncryption;
+  previous: ProcessEncryption;
+}): ProcessEncryption {
   return {
     encrypt: (plaintext) => current.encrypt(plaintext),
     decrypt(ciphertext) {
@@ -116,6 +123,11 @@ export function rotatingEncryption({
         }
       }
     },
+    derive: ({ purpose }) =>
+      rotatingEncryption({
+        current: current.derive({ purpose }),
+        previous: previous.derive({ purpose }),
+      }),
   };
 }
 

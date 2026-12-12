@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import {
   bindMiddlewareContext,
   canonicalErrorResponse,
@@ -7,7 +9,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { GatewayRequestCredential } from "@langwatch/gateway-contract";
 import { ResourceScope } from "@langwatch/process";
-import type { Encryption } from "@langwatch/process-stores";
+import { aesEncryption, type ProcessEncryption } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 /**
@@ -15,16 +17,22 @@ import { ScopedSecrets } from "@langwatch/secrets";
  * /api/gateway/v1 refusals raised by the shared gateway services, through the
  * real GatewayModule and the production error mapping.
  * @see specs/ai-gateway/public-rest-api.feature
+ * @see modules/gateway/specs/gateway-budget-service.feature
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
+import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { GatewayModule } from "../../app/gateway.app.ts";
 import { MemoryGatewayChannels } from "../../channels/memory/memory.gateway.channels.ts";
 import { LiveGatewayRepositories } from "../../repositories/live/live.gateway.repositories.ts";
+import {
+  encodeCreatedAtIdCursor,
+  encodeSealedCursor,
+} from "../../rules/gateway-wire-pagination.rules.ts";
 import {
   gatewayKeyCaller,
   gatewayVirtualKeyCaller,
@@ -39,9 +47,10 @@ const legacyProjectKey: GatewayRequestCredential = { kind: "legacyProjectKey" };
 const testSecrets = new ScopedSecrets(async (_handle, build) =>
   build("0123456789abcdef0123456789abcdef"),
 );
-const reversible: Encryption = {
+const reversible: ProcessEncryption = {
   encrypt: (plaintext) => `sealed:${plaintext}`,
   decrypt: (ciphertext) => ciphertext.replace(/^sealed:/, ""),
+  derive: () => reversible,
 };
 
 function projectsIn(args: unknown): { id: string }[] {
@@ -55,7 +64,7 @@ function projectsIn(args: unknown): { id: string }[] {
     : [];
 }
 
-async function mount() {
+async function mount({ encryption = reversible }: { encryption?: ProcessEncryption } = {}) {
   const prisma = prismaDouble({
     project: { findMany: async (args) => projectsIn(args) },
     gatewayBudget: { findFirst: async () => null },
@@ -88,7 +97,7 @@ async function mount() {
     repositories: LiveGatewayRepositories.create({
       prisma,
       clickhouse: createApiFixture<ClickHouseQueryClient>({}),
-      encryption: reversible,
+      encryption,
       redis: memoryRedisDouble(),
       config: { foldCacheTtlSeconds: 300 },
     }),
@@ -215,6 +224,24 @@ describe("the gateway platform family's service refusals", () => {
 
       expect(status).toBe(404);
       expect(answer).toMatchObject({ type: "not_found", code: "budget_not_found" });
+    });
+  });
+
+  describe("given a budget list cursor sealed under the key that seals stored credentials", () => {
+    /** @scenario "A budget list's cursor names no budget its reader was not served" */
+    it("refuses it with 400 invalid_cursor, as cursors have a dedicated key", async () => {
+      const credentials = aesEncryption(randomBytes(32));
+      const send = await mount({ encryption: credentials });
+      const keyset = encodeCreatedAtIdCursor({
+        createdAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
+        id: "bgt_1",
+      });
+      const cursor = encodeSealedCursor(credentials.encrypt(keyset));
+
+      const { status, answer } = await send("GET", `/budgets?cursor=${encodeURIComponent(cursor)}`);
+
+      expect(status).toBe(400);
+      expect(answer).toMatchObject({ code: "invalid_cursor" });
     });
   });
 

@@ -19,10 +19,7 @@ import { Temporal } from "@langwatch/time";
 
 import type { LangWatchQLExecutorRepository } from "../repositories/langwatch-ql-executor.repository.ts";
 import { resolveTableReferences } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
-import {
-  NO_PERSONAL_USAGE_SCOPE,
-  type PersonalUsageScope,
-} from "../rules/langwatch-ql-personal-usage.rules.ts";
+import type { PersonalUsageScope } from "../rules/langwatch-ql-personal-usage.rules.ts";
 import { scopeLangWatchQL } from "../rules/langwatch-ql-query-scope.rules.ts";
 import type { AcceptedLangWatchQL } from "../rules/langwatch-ql-validation-shape.rules.ts";
 import type {
@@ -86,7 +83,7 @@ export interface LangWatchQLCompletenessInput {
   /** The members the main query read and from when, so the report counts the same rows. */
   readonly memberWindows?: readonly LangWatchQLMemberWindow[];
   /** The main query's gateway spend filters, so the report counts only the rows it could read. */
-  readonly personalUsage?: PersonalUsageScope;
+  readonly personalUsage: PersonalUsageScope;
   /** The window the query was bound to. No window, no report: a whole history is not a period. */
   readonly timeWindow?: LangWatchQLTimeWindow;
   /** The step the query buckets by, when it follows the board granularity. */
@@ -105,12 +102,11 @@ export class LangWatchQLCompletenessService {
 
   /** Never throws: a failed report leaves the rows the member asked for intact. */
   async assess(input: LangWatchQLCompletenessInput): Promise<LangWatchQLCompletenessOutcome> {
-    const { timeWindow, granularitySeconds } = input;
+    const { timeWindow, granularitySeconds, personalUsage } = input;
     if (!timeWindow) return { kind: "skipped", reason: "no_window" };
     // UTC buckets are the plain epoch ones, so only another zone pays for the wall-clock read.
     const timeZone = input.timeZone === LWQL_DEFAULT_TIME_ZONE ? undefined : input.timeZone;
     const plan = planCompleteness(input);
-    const personalUsage = input.personalUsage ?? NO_PERSONAL_USAGE_SCOPE;
     if (plan.kind === "uncountable") return { kind: "skipped", reason: "uncountable_view" };
 
     try {
