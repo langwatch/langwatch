@@ -1261,11 +1261,48 @@ function visitFunction({ node, frame, ctx }: NodeArgs): Frame | null {
     reportRefusedFunction({ name, node, frame, ctx });
     return childFrame;
   }
+  refuseTableOnInRight({ node, frame, ctx });
   const collapsesRows = isLangWatchQLAggregateFunction(name) && !isWindowCall(node);
   if (childFrame.block && collapsesRows) {
     childFrame.block.isAggregated = true;
   }
   return childFrame;
+}
+
+/** The `IN` operators, lowercased: ClickHouse may read their right-hand side as a table. */
+const IN_OPERATORS: ReadonlySet<string> = new Set([
+  "in",
+  "notin",
+  "globalin",
+  "globalnotin",
+  "nullin",
+  "notnullin",
+  "globalnullin",
+  "globalnotnullin",
+]);
+
+/** Whether `name` is a `WITH` subquery's name in scope. */
+function namesWithSubquery({ frame, name }: { frame: Frame; name: string }): boolean {
+  return frame.ctes.includes(name.trim().toLowerCase());
+}
+
+/**
+ * Refuses a bare name on the right of `IN` other than a `WITH` subquery's: ClickHouse reads it as
+ * a table, which no catalogue check sees and no scoping rewrite reaches.
+ */
+function refuseTableOnInRight({ node, frame, ctx }: NodeArgs): void {
+  const { name, arguments: args } = node;
+  if (typeof name !== "string" || !IN_OPERATORS.has(name.toLowerCase())) return;
+  const right: unknown = Array.isArray(args) ? args[1] : undefined;
+  if (!isNode(right) || right.type !== "Identifier" || typeof right.name !== "string") return;
+  if (namesWithSubquery({ frame, name: right.name })) return;
+  report({
+    ctx,
+    frame,
+    code: "UNSUPPORTED_SYNTAX",
+    message: `"${echoIdentifier(right.name)}" on the right of IN is read as a table. Write a subquery instead, such as IN (SELECT column FROM ${echoIdentifier(right.name)}), or a list of values.`,
+    node: right,
+  });
 }
 
 /**

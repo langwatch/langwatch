@@ -35,6 +35,18 @@ export const langWatchQLProtectionsSchema: z.ZodType<LangWatchQLProtections> = z
     canSeeCapturedInput: z.boolean().nullable().optional(),
     canSeeCapturedOutput: z.boolean().nullable().optional(),
     catalogue: z.object({ permissions: z.array(authzPermissionSchema).readonly() }).strict(),
+    reader: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("member"), userId: z.string().min(1) }).strict(),
+        z
+          .object({
+            kind: z.literal("apiKey"),
+            apiKeyId: z.string().min(1),
+            userId: z.string().min(1).nullable(),
+          })
+          .strict(),
+      ])
+      .optional(),
   })
   .strict();
 
@@ -118,6 +130,13 @@ export interface LwqlParameterValueSchema extends Named<
 export const lwqlParameterValueSchema: LwqlParameterValueSchema =
   lwqlParameterValueSchemaDefinition;
 
+/** The characters a `{name:Type}` placeholder's name is made of, as the request body sends it. */
+const LWQL_PARAMETER_NAME = /^[A-Za-z0-9_]+$/;
+
+/** The refusal of a parameter name outside {@link LWQL_PARAMETER_NAME}. */
+export const LWQL_PARAMETER_NAME_REFUSAL =
+  "parameter names hold only letters, digits and underscores, as their {name:Type} placeholders do";
+
 /**
  * The caller's parameters. A reserved name's value is not shape-checked: the refusal naming the
  * request field to send instead (`lwql_reserved_parameter_supplied`) answers, not a shape error.
@@ -132,7 +151,12 @@ const lwqlParametersSchemaDefinition = z.preprocess(
           ]),
         )
       : parameters,
-  z.record(z.string(), lwqlParameterValueSchema),
+  z
+    .record(z.string(), lwqlParameterValueSchema)
+    .refine(
+      (parameters) => Object.keys(parameters).every((name) => LWQL_PARAMETER_NAME.test(name)),
+      LWQL_PARAMETER_NAME_REFUSAL,
+    ),
 );
 
 /**

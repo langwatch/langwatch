@@ -27,6 +27,11 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectIdentity } from "@langwatch/project-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 
+import {
+  isPersonalScopeType,
+  scopeNamesKey,
+  type VirtualKeyOwnership,
+} from "../../rules/gateway-personal-key.rules.ts";
 import type { GatewayAuditAction, GatewayAuditRepository } from "../gateway-audit.repository.ts";
 import type {
   BudgetBucketBoundary,
@@ -42,6 +47,7 @@ import {
   type BudgetHealth,
   type BudgetListWithHealth,
   type BudgetPageWithHealth,
+  type BudgetScopeOwnership,
   type CreateBudgetInput,
   type GatewayBudgetCheckReadInput,
   type GatewayBudgetReadInput,
@@ -50,7 +56,9 @@ import {
   type GatewayOrganizationBudgetReadInput,
   type GatewayProjectBudgetReadInput,
   type GatewayVirtualKeyProjectScope,
+  type ScopedBudget,
   type UpdateBudgetInput,
+  RECENT_LEDGER_READ_LIMIT,
 } from "../gateway-budget.repository.ts";
 import type { GatewayChangeEventsRepository } from "../gateway-change-event.repository.ts";
 import {
@@ -311,15 +319,68 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
     return { budget: budgets[0] ?? stored, spendAvailable, readAt, unreachableByAnyKey: false };
   }
 
+  async getScopeOwnership(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<BudgetScopeOwnership> {
+    const budget = this.#stored(input);
+    if (!budget) throw new GatewayBudgetNotFoundError();
+    return {
+      scopeType: budget.scopeType,
+      scopeId: budget.scopeId,
+      scopeKeyOwner: scopeNamesKey(budget) ? this.#ownerOf(budget.scopeId) : null,
+    };
+  }
+
+  async findScopeKeyOwnership(input: {
+    virtualKeyId: string;
+    organizationId: string;
+  }): Promise<VirtualKeyOwnership | null> {
+    const key = this.store.virtualKeys.get(input.virtualKeyId);
+    return key?.organizationId === input.organizationId ? this.#ownerOf(key.id) : null;
+  }
+
+  async findScopeKeyOwnerships(input: {
+    virtualKeyIds: readonly string[];
+    organizationId: string;
+  }): Promise<ReadonlyMap<string, VirtualKeyOwnership>> {
+    const owned = await Promise.all(
+      input.virtualKeyIds.map(async (virtualKeyId) => {
+        const owner = await this.findScopeKeyOwnership({ ...input, virtualKeyId });
+        return owner ? [[virtualKeyId, owner] as const] : [];
+      }),
+    );
+    return new Map(owned.flat());
+  }
+
+  async findOrganizationKeyOwnerships(input: {
+    organizationId: string;
+  }): Promise<ReadonlyMap<string, VirtualKeyOwnership>> {
+    const keys = [...this.store.virtualKeys.values()].filter(
+      (key) => key.organizationId === input.organizationId,
+    );
+    return new Map(
+      keys.flatMap((key) => {
+        const owner = this.#ownerOf(key.id);
+        return owner ? [[key.id, owner] as const] : [];
+      }),
+    );
+  }
+
+  async findPersonalScopeBudgets(input: { organizationId: string }): Promise<ScopedBudget[]> {
+    return [...this.store.budgets.values()]
+      .filter(
+        (budget) =>
+          budget.organizationId === input.organizationId && isPersonalScopeType(budget.scopeType),
+      )
+      .map(({ id, scopeType, scopeId }) => ({ id, scopeType, scopeId }));
+  }
+
   async findDetailById(input: GatewayBudgetReadInput): Promise<BudgetDetail | null> {
     const stored = this.#stored(input);
     if (!stored) return null;
     const { budgets, spendAvailable } = await this.#withSpend([stored], input);
     const budget = budgets[0] ?? stored;
-    const events =
-      input.tenantIds.length > 0
-        ? await this.spend.recentEventsForBudget(input.tenantIds, budget.id, 20)
-        : [];
 
     return {
       budget,
@@ -329,21 +390,41 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
         name: budget.scopeId,
         secondary: null,
       },
-      recentLedger: events.map((event) => {
-        const key = this.store.virtualKeys.get(event.virtualKeyId);
-        return {
-          id: event.id,
-          virtualKeyId: event.virtualKeyId,
-          amountUsd: memoryGatewayDecimal(event.amountUsd, 9),
-          model: event.model,
-          status: event.status,
-          occurredAt: event.occurredAt,
-          virtualKey: key ? { name: key.name, displayPrefix: key.displayPrefix } : null,
-        };
-      }),
+      recentLedger: await this.findRecentLedger({ ...input, excludingVirtualKeyIds: [] }),
       spendAvailable,
       unreachableByAnyKey: false,
     };
+  }
+
+  async findRecentLedger({
+    id,
+    tenantIds,
+    excludingVirtualKeyIds,
+  }: GatewayBudgetReadInput & {
+    excludingVirtualKeyIds: readonly string[];
+  }): Promise<BudgetDetail["recentLedger"]> {
+    const events =
+      tenantIds.length > 0
+        ? await this.spend.recentEventsForBudget({
+            tenantIds,
+            budgetId: id,
+            limit: RECENT_LEDGER_READ_LIMIT,
+            excludingVirtualKeyIds,
+          })
+        : [];
+    return events.map((event) => {
+      const key = this.store.virtualKeys.get(event.virtualKeyId);
+      return {
+        id: event.id,
+        virtualKeyId: event.virtualKeyId,
+        amountUsd: memoryGatewayDecimal(event.amountUsd, 9),
+        model: event.model,
+        status: event.status,
+        occurredAt: event.occurredAt,
+        virtualKey: key ? { name: key.name, displayPrefix: key.displayPrefix } : null,
+        keyOwner: this.#ownerOf(event.virtualKeyId),
+      };
+    });
   }
 
   async findScopeReachCandidates(organizationId: string): Promise<GatewayKeyReachRow[]> {
@@ -882,6 +963,18 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
         other.externalId === budget.externalId,
     );
     if (taken) throw new MemoryGatewayUniqueConflictError(["organizationId", "externalId"]);
+  }
+
+  /** Whose key `id` is, as the personal-key rule reads it; null for a key gone. */
+  #ownerOf(id: string): VirtualKeyOwnership | null {
+    const key = this.store.virtualKeys.get(id);
+    return key
+      ? {
+          principalUserId: key.principalUserId,
+          mintedAsPersonal: this.store.mintedAsPersonal.has(key.id),
+          createdById: key.createdById,
+        }
+      : null;
   }
 
   #stored(input: { id: string; organizationId: string }): GatewayBudget | undefined {

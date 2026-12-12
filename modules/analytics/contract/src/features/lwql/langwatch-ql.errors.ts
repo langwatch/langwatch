@@ -600,15 +600,22 @@ export class LangWatchQLDatasetNotOnServerError extends HandledError {
   }
 }
 
+/** The message for each name a `WITH` may not repeat on a narrowed read. */
+const SHADOWED_MESSAGE = {
+  view: "A WITH name cannot repeat a view's name on this read.",
+  column: "A WITH name cannot repeat the name of a column this read's row filter checks.",
+} as const;
+
 /**
- * A `WITH` name spelt like a view the read keeps to a window. The rewrite finds views by name, so
- * a name declared in one subquery could hide the view another part of the statement reads.
+ * A `WITH` name spelt like a view the read keeps to a window, or like a column a row filter
+ * checks. The rewrite finds views by name, and ClickHouse carries a `WITH` name into every
+ * subquery, so either could hide what another part of the statement reads.
  */
 export class LangWatchQLShadowedViewError extends HandledError {
   declare readonly code: "lwql_view_shadowed";
 
-  constructor(input: { names: readonly string[] }) {
-    super("lwql_view_shadowed", "A WITH name cannot repeat a view's name on this read.", {
+  constructor(input: { names: readonly string[]; shadows?: keyof typeof SHADOWED_MESSAGE }) {
+    super("lwql_view_shadowed", SHADOWED_MESSAGE[input.shadows ?? "view"], {
       httpStatus: 400,
       fault: "customer",
       meta: { names: [...input.names] },

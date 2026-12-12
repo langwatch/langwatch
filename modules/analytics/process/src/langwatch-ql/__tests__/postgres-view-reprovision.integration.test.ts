@@ -23,7 +23,10 @@ import {
 } from "../../features/provisioning/services/langwatch-ql-postgres-mapping.service.ts";
 import { LangWatchQLPostgresViewsService } from "../../features/provisioning/services/langwatch-ql-postgres-views.service.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
-import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
+import {
+  LangWatchQLCatalogShapesService,
+  type LangWatchQLViewDefinition,
+} from "../../services/langwatch-ql-catalog-shapes.service.ts";
 
 class AllowTestQueries extends PrismaQueryGuard {
   execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
@@ -31,7 +34,7 @@ class AllowTestQueries extends PrismaQueryGuard {
   }
 }
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 const connection = databaseUrl
   ? PrismaConnectionService.create({
       guard: new AllowTestQueries(),
@@ -48,9 +51,17 @@ const topics = LangWatchQLCatalogShapesService.create()
   .postgresViews(LWQL_VIEW_CATALOG)
   .find((view) => view.name === "topics");
 const APPROVED_VIEW = topics?.postgres.approvedView ?? "";
+/** The views that took a personal-key row rule after installations were provisioned. */
+const RULED_VIEWS = [
+  "gateway_budget_ledgers",
+  "gateway_realtime_sessions",
+  "gateway_change_events",
+] as const;
 
 function client() {
-  if (connection === null) throw new Error("DATABASE_URL is required for the re-provision test");
+  if (connection === null) {
+    throw new Error("A test database URL is required for the re-provision test");
+  }
   return connection.client;
 }
 
@@ -109,11 +120,7 @@ describe.skipIf(!databaseUrl)(
     }, 60_000);
 
     afterAll(async () => {
-      try {
-        await dropEverything();
-      } finally {
-        await connection?.closeOnce();
-      }
+      await dropEverything();
     });
 
     describe("given a view provisioned in a column order the catalog no longer matches", () => {
@@ -135,3 +142,52 @@ describe.skipIf(!databaseUrl)(
     });
   },
 );
+
+for (const name of RULED_VIEWS) {
+  const ruled = LangWatchQLCatalogShapesService.create()
+    .postgresViews(LWQL_VIEW_CATALOG)
+    .find((view) => view.name === name);
+
+  describe.skipIf(!databaseUrl)(
+    `Re-provisioning ${name} on an installation provisioned before it carried its row rule`,
+    () => {
+      const approvedView = ruled?.postgres.approvedView ?? "";
+      const provision = async (views: readonly LangWatchQLViewDefinition[]) => {
+        for (const statement of postgresViews.approvedViewStatements({ schema: SCHEMA, views })) {
+          await run(statement);
+        }
+      };
+      const definition = async (): Promise<string> => {
+        const rows = await client().$queryRawUnsafe<{ definition: string }[]>(
+          `SELECT pg_get_viewdef('"${SCHEMA}"."${approvedView}"'::regclass) AS definition`,
+        );
+        return rows[0]?.definition ?? "";
+      };
+
+      beforeAll(async () => {
+        if (!ruled) throw new Error(`the shipped catalog names no ${name} view`);
+        await run(`DROP VIEW IF EXISTS "${SCHEMA}"."${approvedView}"`);
+        await provision([{ ...ruled, postgres: { ...ruled.postgres, rowFilter: undefined } }]);
+      }, 60_000);
+
+      afterAll(async () => {
+        await run(`DROP VIEW IF EXISTS "${SCHEMA}"."${approvedView}"`);
+      });
+
+      describe(`given ${name} provisioned with no row rule`, () => {
+        /** @scenario "Re-provisioning puts a view's new row rule in place on an installation already provisioned" */
+        it("carries the personal-key rule once the current statements run", async () => {
+          expect(await definition()).not.toContain("mintedAsPersonal");
+
+          await provision(ruled ? [ruled] : []);
+
+          expect(await definition()).toContain('"mintedAsPersonal"');
+        });
+      });
+    },
+  );
+}
+
+afterAll(async () => {
+  await connection?.closeOnce();
+});

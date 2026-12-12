@@ -15,6 +15,7 @@ import {
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { resolveRequestBound } from "@langwatch/plans";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
@@ -84,7 +85,10 @@ async function callerWithRole(role: BuiltinRoleKey) {
       traces: createApiFixture<TraceApi>(),
       retention: createApiFixture<DataRetentionApi>(),
     },
-    channels: { judge: createApiFixture<InstantEvalApi>() },
+    channels: {
+      judge: createApiFixture<InstantEvalApi>(),
+      personalUsage: createApiFixture<GatewayApi>(),
+    },
     repositories: MemoryAnalyticsRepositories.create(),
     config: {
       langwatchQl: {

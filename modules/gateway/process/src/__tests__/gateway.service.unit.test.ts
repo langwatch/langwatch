@@ -61,6 +61,24 @@ class FakeBudgetRepository extends GatewayBudgetRepository {
   findDetailById(): never {
     throw new Error("not used");
   }
+  findRecentLedger(): never {
+    throw new Error("not used");
+  }
+  getScopeOwnership(): never {
+    throw new Error("not used");
+  }
+  findScopeKeyOwnership(): never {
+    throw new Error("not used");
+  }
+  findScopeKeyOwnerships(): never {
+    throw new Error("not used");
+  }
+  findOrganizationKeyOwnerships(): never {
+    throw new Error("not used");
+  }
+  findPersonalScopeBudgets(): never {
+    throw new Error("not used");
+  }
   findScopeReachCandidates(): never {
     throw new Error("not used");
   }

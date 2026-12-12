@@ -201,6 +201,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        reader: { kind: "member", userId: "user-1" },
       });
     });
   });
@@ -256,6 +257,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: NO_CATALOGUE_PERMISSION,
+        reader: { kind: "member", userId: "user-1" },
       });
     });
 
@@ -471,6 +473,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        reader: { kind: "member", userId: "user-1" },
       });
     });
   });
@@ -569,6 +572,7 @@ describe("resolveRunCaller", () => {
           canSeeCapturedInput: true,
           canSeeCapturedOutput: true,
           catalogue: EVERY_CATALOGUE_PERMISSION,
+          reader: { kind: "member", userId: "user-1" },
         },
       });
     });
@@ -691,6 +695,7 @@ describe("resolveApiKeyProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        reader: { kind: "apiKey", apiKeyId: "key-1", userId: "user-1" },
       });
     });
   });

@@ -102,7 +102,11 @@ def sync_detailed(
     """Archive budget
 
      Soft-delete: the row is marked archived and no longer counted by the budget engine. Requires
-    gatewayBudgets:delete at the organization.
+    gatewayBudgets:delete at the organization. A budget that belongs to one member answers
+    budget_not_found, as for one that does not exist, unless the key acts for that member or holds
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):
@@ -141,7 +145,11 @@ def sync(
     """Archive budget
 
      Soft-delete: the row is marked archived and no longer counted by the budget engine. Requires
-    gatewayBudgets:delete at the organization.
+    gatewayBudgets:delete at the organization. A budget that belongs to one member answers
+    budget_not_found, as for one that does not exist, unless the key acts for that member or holds
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):
@@ -174,7 +182,11 @@ async def asyncio_detailed(
     """Archive budget
 
      Soft-delete: the row is marked archived and no longer counted by the budget engine. Requires
-    gatewayBudgets:delete at the organization.
+    gatewayBudgets:delete at the organization. A budget that belongs to one member answers
+    budget_not_found, as for one that does not exist, unless the key acts for that member or holds
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):
@@ -211,7 +223,11 @@ async def asyncio(
     """Archive budget
 
      Soft-delete: the row is marked archived and no longer counted by the budget engine. Requires
-    gatewayBudgets:delete at the organization.
+    gatewayBudgets:delete at the organization. A budget that belongs to one member answers
+    budget_not_found, as for one that does not exist, unless the key acts for that member or holds
+    virtualKeys:viewOtherPersonal at the organization. A budget belongs to one member when its scope is
+    that member (principal), the member's personal virtual key (virtual_key), or the end users of that
+    key (attributed_user).
 
     Args:
         id (str):

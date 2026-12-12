@@ -114,7 +114,10 @@ def sync_detailed(
 
      Partial update. Scope, window and cycle_anchor_at are immutable after create. Answers with the
     budget's live spend, the same figure `GET /budgets` reports. Requires gatewayBudgets:update at the
-    organization.
+    organization. A budget that belongs to one member answers budget_not_found, as for one that does not
+    exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
+    organization. A budget belongs to one member when its scope is that member (principal), the member's
+    personal virtual key (virtual_key), or the end users of that key (attributed_user).
 
     Args:
         id (str):
@@ -157,7 +160,10 @@ def sync(
 
      Partial update. Scope, window and cycle_anchor_at are immutable after create. Answers with the
     budget's live spend, the same figure `GET /budgets` reports. Requires gatewayBudgets:update at the
-    organization.
+    organization. A budget that belongs to one member answers budget_not_found, as for one that does not
+    exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
+    organization. A budget belongs to one member when its scope is that member (principal), the member's
+    personal virtual key (virtual_key), or the end users of that key (attributed_user).
 
     Args:
         id (str):
@@ -194,7 +200,10 @@ async def asyncio_detailed(
 
      Partial update. Scope, window and cycle_anchor_at are immutable after create. Answers with the
     budget's live spend, the same figure `GET /budgets` reports. Requires gatewayBudgets:update at the
-    organization.
+    organization. A budget that belongs to one member answers budget_not_found, as for one that does not
+    exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
+    organization. A budget belongs to one member when its scope is that member (principal), the member's
+    personal virtual key (virtual_key), or the end users of that key (attributed_user).
 
     Args:
         id (str):
@@ -235,7 +244,10 @@ async def asyncio(
 
      Partial update. Scope, window and cycle_anchor_at are immutable after create. Answers with the
     budget's live spend, the same figure `GET /budgets` reports. Requires gatewayBudgets:update at the
-    organization.
+    organization. A budget that belongs to one member answers budget_not_found, as for one that does not
+    exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
+    organization. A budget belongs to one member when its scope is that member (principal), the member's
+    personal virtual key (virtual_key), or the end users of that key (attributed_user).
 
     Args:
         id (str):

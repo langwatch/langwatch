@@ -22,10 +22,30 @@ import type {
 import type { ProjectIdentity } from "@langwatch/project-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { VirtualKeyOwnership } from "../rules/gateway-personal-key.rules.ts";
+
 export type ArchiveBudgetInput = ArchiveGatewayBudgetInput;
 export type BudgetCheckInput = GatewayBudgetCheckInput;
 export type BudgetCheckResult = GatewayBudgetCheckResult;
-export type BudgetDetail = GatewayBudgetDetail;
+/**
+ * The detail as read, before the caller's view is applied: each ledger row says whose key it ran
+ * on (null for a key gone). Whose key the scope names is `getScopeOwnership`'s to say.
+ */
+export type BudgetDetail = Omit<GatewayBudgetDetail, "recentLedger"> & {
+  recentLedger: (GatewayBudgetDetail["recentLedger"][number] & {
+    keyOwner: VirtualKeyOwnership | null;
+  })[];
+};
+/** What decides whether a budget is one person's: its scope, and whose key its scope id names. */
+export type BudgetScopeOwnership = {
+  scopeType: GatewayBudgetScopeType;
+  scopeId: string;
+  scopeKeyOwner: VirtualKeyOwnership | null;
+};
+/** A budget's id and the scope that decides whether it is one person's. */
+export type ScopedBudget = Pick<BudgetScopeOwnership, "scopeType" | "scopeId"> & { id: string };
+/** Newest ledger rows a detail reads, so enough remain once a caller's view hides some. */
+export const RECENT_LEDGER_READ_LIMIT = 200;
 export type BudgetHealth = GatewayBudgetHealth;
 export type BudgetListWithHealth = GatewayBudgetListWithHealth;
 export type BudgetPageWithHealth = GatewayBudgetPageWithHealth;
@@ -144,6 +164,31 @@ export abstract class GatewayBudgetRepository {
   abstract findById(input: GatewayBudgetReadInput): Promise<GatewayBudgetWithSeats | null>;
   abstract findHealthById(input: GatewayBudgetReadInput): Promise<BudgetHealth | null>;
   abstract findDetailById(input: GatewayBudgetReadInput): Promise<BudgetDetail | null>;
+  /** The detail's newest ledger rows read again, none through `excludingVirtualKeyIds`. */
+  abstract findRecentLedger(
+    input: GatewayBudgetReadInput & { excludingVirtualKeyIds: readonly string[] },
+  ): Promise<BudgetDetail["recentLedger"]>;
+  /** Archived budgets included; throws GatewayBudgetNotFoundError for an id the org lacks. */
+  abstract getScopeOwnership(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<BudgetScopeOwnership>;
+  /** Whose key a budget's scope would name; null when the organization lacks it. */
+  abstract findScopeKeyOwnership(input: {
+    virtualKeyId: string;
+    organizationId: string;
+  }): Promise<VirtualKeyOwnership | null>;
+  /** As findScopeKeyOwnership for many keys; a key the organization lacks is absent. */
+  abstract findScopeKeyOwnerships(input: {
+    virtualKeyIds: readonly string[];
+    organizationId: string;
+  }): Promise<ReadonlyMap<string, VirtualKeyOwnership>>;
+  /** Every key the organization holds, revoked and disabled included, by id. */
+  abstract findOrganizationKeyOwnerships(input: {
+    organizationId: string;
+  }): Promise<ReadonlyMap<string, VirtualKeyOwnership>>;
+  /** Every budget scoped to a member or a key, archived included: those that may be personal. */
+  abstract findPersonalScopeBudgets(input: { organizationId: string }): Promise<ScopedBudget[]>;
   abstract findScopeReachCandidates(organizationId: string): Promise<GatewayKeyReachRow[]>;
   /** Refuses a request-supplied scope id naming anything outside the budget's organization. */
   abstract assertScopeWithinOrganization(input: CreateBudgetInput): Promise<void>;

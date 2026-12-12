@@ -46,6 +46,8 @@ import {
   type GatewayVirtualKeySnakeDto,
   type GatewayVirtualKeyScope,
   type GatewayBudgetScope,
+  type GatewayBudgetReader,
+  type GatewayVirtualKeyCaller,
   type VirtualKeyBudgetInput,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal } from "@langwatch/time";
@@ -57,6 +59,8 @@ import {
   buildNextPageCursor,
   decodeCacheRuleCursor,
   decodeCreatedAtIdCursor,
+  decodeSealedCursor,
+  encodeSealedCursor,
 } from "../rules/gateway-wire-pagination.rules.ts";
 
 /**
@@ -232,15 +236,17 @@ async function liveBudgetAnswer({
   app,
   id,
   organizationId,
+  reader,
   includeReach = true,
 }: {
   app: GatewayApi;
   id: string;
   organizationId: string;
+  reader: GatewayBudgetReader;
   /** Reset answers with the row it just moved, not a fresh reach read (main's shape). */
   includeReach?: boolean;
 }): Promise<{ budget: z.infer<typeof gatewayPlatformBudgetDtoSchema>; spend_available: boolean }> {
-  const found = await app.getBudgetWithHealth({ id, organizationId });
+  const found = await app.getBudgetWithHealth({ id, organizationId, reader });
   const memberCounts = await app.groupMemberCounts([found.budget]);
   return {
     spend_available: found.spendAvailable,
@@ -250,6 +256,39 @@ async function liveBudgetAnswer({
       ...(includeReach ? { reachable: !found.unreachableByAnyKey } : {}),
     }),
   };
+}
+
+/** Which budgets belong to one member, for the two rules below. */
+const PERSONAL_BUDGET_MEANING =
+  " A budget belongs to one member when its scope is that member (principal), the member's " +
+  "personal virtual key (virtual_key), or the end users of that key (attributed_user).";
+
+/** Appended to each `/budgets/:id` route's description: the rule its reads and writes apply. */
+const PERSONAL_BUDGET_RULE =
+  " A budget that belongs to one member answers budget_not_found, as for one that does not " +
+  "exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the " +
+  "organization." +
+  PERSONAL_BUDGET_MEANING;
+
+/** Appended to `GET /budgets`' description: the budgets a read by id would refuse. */
+const PERSONAL_BUDGET_LIST_RULE =
+  " A budget that belongs to one member is left out unless the key acts for that member or " +
+  "holds virtualKeys:viewOtherPersonal at the organization." +
+  PERSONAL_BUDGET_MEANING;
+
+/**
+ * A key caller as a budget reader: an API key acts for its user, a project key for no one, and a
+ * project-bound access token is its person.
+ */
+function budgetReaderOf(caller: GatewayVirtualKeyCaller): GatewayBudgetReader {
+  switch (caller.kind) {
+    case "apiKey":
+      return { kind: "apiKey", apiKeyId: caller.apiKeyId, userId: caller.userId };
+    case "cliAccessToken":
+      return { kind: "cliAccessToken", userId: caller.userId };
+    case "project":
+      return { kind: "projectKey" };
+  }
 }
 
 function scopeFromWire(
@@ -438,7 +477,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withDocs({
     summary: "Read a virtual key's spend",
     description:
-      "Aggregate spend and request count for one key over a window given in epoch milliseconds (default: current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse spend source.",
+      "Aggregate spend and request count for one key over a window given in epoch milliseconds (default: current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse spend source. Another member's personal key answers virtual_key_not_found, as for a key that does not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the organization. Of other members' personal keys, a project-bound access token reads none, whatever its person holds at the organization.",
     responses: canonicalBaseResponses,
   })
   .withMiddlewareContext(gatewayVirtualKeyCaller)
@@ -456,6 +495,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
     });
     const spend = await app.getVirtualKeySpend({
       organizationId: authorized.organizationId,
+      reader: budgetReaderOf(caller),
       virtualKeyId: vk.id,
       window: { fromDate, toDate },
     });
@@ -648,16 +688,18 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withDocs({
     summary: "List budgets",
     description:
-      "Returns the non-archived budgets in the caller's organization across all seven scope types, with live spent_usd from the spend ledger. Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at the organization for a key that names no project.",
+      "Returns the non-archived budgets in the caller's organization across all seven scope types, with live spent_usd from the spend ledger. Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at the organization for a key that names no project." +
+      PERSONAL_BUDGET_LIST_RULE,
     responses: canonicalBaseResponses,
   })
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId } = await app.getKeyCaller({ caller });
-    const { budgets, spendAvailable, scopeReach } = await app.listBudgetPageWithHealth({
+    const { budgets, spendAvailable, scopeReach, nextCursor } = await app.listBudgetPageWithHealth({
       organizationId,
+      reader: budgetReaderOf(caller),
       limit: input.limit,
-      cursor: input.cursor === undefined ? null : decodeCreatedAtIdCursor(input.cursor),
+      cursor: input.cursor === undefined ? null : decodeSealedCursor(input.cursor),
       scopeTypes: input.scope_type?.map((t) => toStoredEnum(t)),
       externalId: input.external_id,
     });
@@ -671,10 +713,8 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
           reachable: scopeReach.get(b.id)?.reachable,
         }),
       ),
-      next_cursor: buildNextPageCursor(budgets, input.limit, (b) => [
-        b.createdAt.epochMilliseconds,
-        b.id,
-      ]),
+      // A page short of the limit may still carry a cursor: left-out budgets crowded it out.
+      next_cursor: nextCursor ? encodeSealedCursor(nextCursor) : null,
     };
   })
 
@@ -686,13 +726,15 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withDocs({
     summary: "Get budget",
     description:
-      "Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at the organization for a key that names no project.",
+      "Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at the organization for a key that names no project." +
+      PERSONAL_BUDGET_RULE,
     responses: canonicalBaseResponses,
   })
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId } = await app.getKeyCaller({ caller });
-    return liveBudgetAnswer({ app, id: input.id, organizationId });
+    const reader = budgetReaderOf(caller);
+    return liveBudgetAnswer({ app, id: input.id, organizationId, reader });
   })
 
   .post("/budgets", "postApiGatewayV1Budgets")
@@ -707,15 +749,17 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withDocs({
     summary: "Create budget",
     description:
-      "Creates an organization-owned budget across all seven scope types. Spend is counted from the moment the budget is created, so spend earlier in the current window is not included. Requires gatewayBudgets:create at the organization; a project key or an organization key may call it.",
+      "Creates an organization-owned budget across all seven scope types. Spend is counted from the moment the budget is created, so spend earlier in the current window is not included. Requires gatewayBudgets:create at the organization; a project key or an organization key may call it. A principal scope naming another member, or a virtual_key or attributed_user scope naming a personal key that is not the caller's, also requires virtualKeys:viewOtherPersonal at the organization; without it the virtual_key scope answers virtual_key_not_found, and the member and the attributed_user anchor gateway_scope_org_mismatch, as for one that does not exist.",
     responses: { ...canonicalBaseResponses, ...canonicalConflictResponses },
   })
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId, actorUserId } = await app.getKeyCaller({ caller });
+    const scope = scopeFromWire(input.scope);
     const row = await app.createBudget({
+      reader: budgetReaderOf(caller),
       organizationId,
-      scope: scopeFromWire(input.scope),
+      scope,
       name: input.name,
       description: input.description ?? null,
       window: toStoredEnum(input.window),
@@ -753,15 +797,18 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withDocs({
     summary: "Update budget",
     description:
-      "Partial update. Scope, window and cycle_anchor_at are immutable after create. Answers with the budget's live spend, the same figure `GET /budgets` reports. Requires gatewayBudgets:update at the organization.",
+      "Partial update. Scope, window and cycle_anchor_at are immutable after create. Answers with the budget's live spend, the same figure `GET /budgets` reports. Requires gatewayBudgets:update at the organization." +
+      PERSONAL_BUDGET_RULE,
     responses: canonicalBaseResponses,
   })
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId, actorUserId } = await app.getKeyCaller({ caller });
+    const reader = budgetReaderOf(caller);
     const row = await app.updateBudget({
       id: input.id,
       organizationId,
+      reader,
       name: input.name,
       description: input.description,
       limitUsd: input.limit_usd,
@@ -771,7 +818,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       metadata: input.metadata,
       actorUserId,
     });
-    const { budget } = await liveBudgetAnswer({ app, id: row.id, organizationId });
+    const { budget } = await liveBudgetAnswer({ app, id: row.id, organizationId, reader });
     return { budget };
   })
 
@@ -785,13 +832,15 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withDocs({
     summary: "Archive budget",
     description:
-      "Soft-delete: the row is marked archived and no longer counted by the budget engine. Requires gatewayBudgets:delete at the organization.",
+      "Soft-delete: the row is marked archived and no longer counted by the budget engine. Requires gatewayBudgets:delete at the organization." +
+      PERSONAL_BUDGET_RULE,
     responses: canonicalBaseResponses,
   })
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId, actorUserId } = await app.getKeyCaller({ caller });
-    const row = await app.archiveBudget({ id: input.id, organizationId, actorUserId });
+    const reader = budgetReaderOf(caller);
+    const row = await app.archiveBudget({ id: input.id, organizationId, actorUserId, reader });
     return { budget: toBudgetDto({ budget: row }) };
   })
 
@@ -807,16 +856,19 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withDocs({
     summary: "Reset budget period",
     description:
-      "Moves the budget's period boundary to now; recorded spend is never mutated. Requires gatewayBudgets:update at the organization.",
+      "Moves the budget's period boundary to now; recorded spend is never mutated. Requires gatewayBudgets:update at the organization." +
+      PERSONAL_BUDGET_RULE,
     responses: canonicalBaseResponses,
   })
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId, actorUserId } = await app.getKeyCaller({ caller });
+    const reader = budgetReaderOf(caller);
     const row = await app.resetBudget({
       id: input.id,
       organizationId,
       actorUserId,
+      reader,
       endUserId: input.end_user_id ?? null,
       reason: input.reason ?? null,
     });
@@ -824,6 +876,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       app,
       id: row.id,
       organizationId,
+      reader,
       includeReach: false,
     });
     return { budget };

@@ -138,12 +138,15 @@ import {
   type GatewayGuardrailResource,
   type GatewayBudgetResource,
   type GatewayBudgetDetail,
+  type GatewayBudgetReader,
+  type GatewayHiddenPersonalUsage,
+  type GatewayBudgetWriteAs,
   type GatewayBudgetScopeTarget,
   type GatewayCacheRuleResource,
   type GatewayBudgetScopeReachResult,
   type GatewayBudgetHealth,
   type GatewayBudgetListWithHealth,
-  type GatewayBudgetPageWithHealth,
+  type GatewaySealedBudgetPage,
   type GatewayPricedSpend,
   type GatewayProviderUsage,
   type GatewayProviderUsageResult,
@@ -153,7 +156,6 @@ import {
   type GatewayInternalSpendSubmission,
   type GatewayPresentedVirtualKey,
   type GatewayVirtualKeyRecord,
-  GatewayBudgetNotFoundError,
   GatewayCacheRuleNotFoundError,
   GatewaySpendSourceUnavailableError,
   type GatewayPrincipalDailySpend,
@@ -174,7 +176,7 @@ import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { SecretApi } from "@langwatch/secret-contract";
 import { gatewayInternalSecret, Secret, virtualKeyPepper } from "@langwatch/secrets";
-import { nowInstant, toDate, type Instant } from "@langwatch/time";
+import { nowInstant, type Instant } from "@langwatch/time";
 import { recordSpanCommandDataSchema, TraceApi } from "@langwatch/trace-contract";
 // The billing envelope is the webhook platform's, and a reconciliation pull has
 // to answer the same bytes a push delivers, so it ARRIVES from that contract.
@@ -184,6 +186,7 @@ import {
 } from "@langwatch/webhook-contract";
 import type { z } from "zod";
 
+import type { GatewayUserDirectoryChannel } from "../channels/gateway-user-directory.channel.ts";
 import type { GatewayChannels } from "../channels/gateway.channels.ts";
 import {
   buildGatewayConnectManagedKeyPipeline,
@@ -219,8 +222,10 @@ import type { GatewayTraceErasurePipeline } from "../eventing/gateway-trace-eras
 import { GatewayApplicableBudgetsService } from "../features/budget/services/gateway-applicable-budgets.service.ts";
 import { GatewayBudgetChangeDedupeService } from "../features/budget/services/gateway-budget-change-dedupe.service.ts";
 import { GatewayBudgetCrossingService } from "../features/budget/services/gateway-budget-crossing.service.ts";
+import { GatewayBudgetCursorService } from "../features/budget/services/gateway-budget-cursor.service.ts";
 import { GatewayBudgetLedgerService } from "../features/budget/services/gateway-budget-ledger.service.ts";
 import { BudgetOverviewService } from "../features/budget/services/gateway-budget-overview.service.ts";
+import { GatewayBudgetVisibilityService } from "../features/budget/services/gateway-budget-visibility.service.ts";
 /**
  * The gateway feature's application: the one typed thing every door is given. A caller arrives
  * as {@link GatewayActor}, an argument rather than read from session/request, so one check
@@ -230,7 +235,9 @@ import {
   GatewayEndUserCapsService,
   type GatewayEndUserCap,
 } from "../features/budget/services/gateway-end-user-caps.service.ts";
+import { GatewayHiddenPersonalUsageService } from "../features/budget/services/gateway-hidden-personal-usage.service.ts";
 import { GatewayPersonalBudgetService } from "../features/budget/services/gateway-personal-budget.service.ts";
+import { GatewayPersonalKeyReaderService } from "../features/budget/services/gateway-personal-key-reader.service.ts";
 import { GatewayRealtimeSessionErasureSweepService } from "../features/realtime-session/services/gateway-realtime-session-erasure-sweep.service.ts";
 import {
   GatewayRealtimeSessionReconciliationService,
@@ -244,6 +251,7 @@ import { GatewayInstantEvalJudgeSpendService } from "../features/spend/services/
 import { GatewayPiiRedactionLedgerService } from "../features/spend/services/gateway-pii-redaction-ledger.service.ts";
 import { GatewayPiiRedactionSpendService } from "../features/spend/services/gateway-pii-redaction-spend.service.ts";
 import { GatewaySpendDebitService } from "../features/spend/services/gateway-spend-debit.service.ts";
+import { GatewaySpendEventsPageService } from "../features/spend/services/gateway-spend-events-page.service.ts";
 import { GatewaySpendEventsService } from "../features/spend/services/gateway-spend-events.service.ts";
 import {
   GatewaySpendReconciliationService,
@@ -542,6 +550,12 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
    * copies of the same tables, so a rule written through one was invisible to the other.
    */
   budgetDecisions: GatewayService;
+  /** Every budget read and write for a reader: a person's budget and rows only where allowed. */
+  budgetVisibility: GatewayBudgetVisibilityService;
+  /** What analytics and the spend screens leave out of gateway spend for a reader. */
+  hiddenUsage: GatewayHiddenPersonalUsageService;
+  /** The Billing events screen's page, kept to what its reader may see. */
+  spendEventsPage: GatewaySpendEventsPageService;
   /** The A2A target registry the `/a2a/{name}` proxy reads through the config bundle. */
   a2aTargets: GatewayA2aTargetService;
   /**
@@ -845,6 +859,8 @@ type GatewayControlPlaneOptions = Readonly<{
   virtualKeyPepper: string | undefined;
   /** Where a virtual key's lifecycle is announced, where the deployment composed a ledger. */
   governanceSignals?: GatewayGovernanceSignals | undefined;
+  /** Whether a key's creator still has an account, for the personal-key rule. */
+  users: GatewayUserDirectoryChannel;
   /** The outbound address policy (BLOCK_LOCAL_HTTP_CALLS, ALLOWED_PROXY_HOSTS) for target URLs. */
   destinationPolicy: Readonly<{ blockLocal: boolean; allowedHosts: string[] }>;
 }>;
@@ -921,9 +937,29 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     traces: peers.traces,
   });
 
+  const readers = GatewayPersonalKeyReaderService.create({ permissions, users: options.users });
+  const budgetVisibility = GatewayBudgetVisibilityService.create({
+    readers,
+    budgets: repositories.budgets,
+    store: budgetDecisions,
+    cursors: GatewayBudgetCursorService.create({ cipher: repositories.cursorCipher }),
+  });
+  const hiddenUsage = GatewayHiddenPersonalUsageService.create({
+    readers,
+    budgets: repositories.budgets,
+  });
+
   return {
     virtualKeys,
     budgetDecisions,
+    budgetVisibility,
+    hiddenUsage,
+    spendEventsPage: GatewaySpendEventsPageService.create({
+      events: spendEvents,
+      organizationOf: async (projectId) => (await projects.findOrganizationId(projectId)) ?? null,
+      keyNames: (input) => virtualKeys.resolveNames(input),
+      hiddenUsage,
+    }),
     a2aTargets: GatewayA2aTargetService.create({
       repository: repositories.a2aTargets,
       changeEvents: changes,
@@ -1287,6 +1323,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       },
       virtualKeyPepper: secrets.virtualKeyPepper,
       governanceSignals: governanceEvents,
+      users: setup.channels.users,
       destinationPolicy: {
         blockLocal: setup.config?.blockLocalHttpCalls ?? false,
         allowedHosts: setup.config?.allowedProxyHosts ?? [],
@@ -2209,21 +2246,35 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return dependencies;
   }
 
-  listBudgetsWithHealth(organizationId: string): Promise<GatewayBudgetListWithHealth> {
-    return this.#dependencies.budgetDecisions.listWithHealth(organizationId);
+  listBudgetsWithHealth(input: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayBudgetListWithHealth> {
+    return this.#dependencies.budgetVisibility.openList(input);
   }
 
-  listBudgetPageWithHealth(input: GatewayBudgetPageInput): Promise<GatewayBudgetPageWithHealth> {
-    return this.#dependencies.budgetDecisions.listPageWithHealth(input);
+  getHiddenPersonalUsage(input: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayHiddenPersonalUsage> {
+    return this.#dependencies.hiddenUsage.getHiddenUsage(input);
   }
 
-  async getBudgetWithHealth(input: {
+  listBudgetPageWithHealth(
+    input: Omit<GatewayBudgetPageInput, "cursor"> & {
+      cursor: string | null;
+      reader: GatewayBudgetReader;
+    },
+  ): Promise<GatewaySealedBudgetPage> {
+    return this.#dependencies.budgetVisibility.openPage(input);
+  }
+
+  getBudgetWithHealth(input: {
     id: string;
     organizationId: string;
+    reader: GatewayBudgetReader;
   }): Promise<GatewayBudgetHealth> {
-    const found = await this.#dependencies.budgetDecisions.findHealthById(input);
-    if (!found) throw new GatewayBudgetNotFoundError();
-    return found;
+    return this.#dependencies.budgetVisibility.openHealth(input);
   }
 
   budgetScopeReach(input: GatewayBudgetScopeReachInput): Promise<GatewayBudgetScopeReachResult> {
@@ -2245,36 +2296,36 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.budgetDecisions.resolveScopeTargets(budgets, organizationId);
   }
 
-  findBudgetDetail(input: {
+  getBudgetDetail(input: {
     id: string;
     organizationId: string;
-  }): Promise<GatewayBudgetDetail | null> {
-    return this.#dependencies.budgetDecisions.findDetailById(input);
-  }
-
-  async getBudgetDetail(input: {
-    id: string;
-    organizationId: string;
+    reader: GatewayBudgetReader;
   }): Promise<GatewayBudgetDetail> {
-    const detail = await this.findBudgetDetail(input);
-    if (!detail) throw new GatewayBudgetNotFoundError();
-    return detail;
+    return this.#dependencies.budgetVisibility.openDetail(input);
   }
 
-  createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource> {
-    return this.#dependencies.budgetDecisions.create(input);
+  createBudget(
+    input: GatewayBudgetWriteAs<CreateGatewayBudgetInput>,
+  ): Promise<GatewayBudgetResource> {
+    return this.#dependencies.budgetVisibility.create(input);
   }
 
-  updateBudget(input: UpdateGatewayBudgetInput): Promise<GatewayBudgetResource> {
-    return this.#dependencies.budgetDecisions.update(input);
+  updateBudget(
+    input: GatewayBudgetWriteAs<UpdateGatewayBudgetInput>,
+  ): Promise<GatewayBudgetResource> {
+    return this.#dependencies.budgetVisibility.update(input);
   }
 
-  archiveBudget(input: ArchiveGatewayBudgetInput): Promise<GatewayBudgetResource> {
-    return this.#dependencies.budgetDecisions.archive(input);
+  archiveBudget(
+    input: GatewayBudgetWriteAs<ArchiveGatewayBudgetInput>,
+  ): Promise<GatewayBudgetResource> {
+    return this.#dependencies.budgetVisibility.archive(input);
   }
 
-  resetBudget(input: ResetGatewayBudgetInput): Promise<GatewayBudgetResource> {
-    return this.#dependencies.budgetDecisions.reset(input);
+  resetBudget(
+    input: GatewayBudgetWriteAs<ResetGatewayBudgetInput>,
+  ): Promise<GatewayBudgetResource> {
+    return this.#dependencies.budgetVisibility.reset(input);
   }
 
   listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]> {
@@ -2405,20 +2456,34 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return (await this.#dependencies.projects.findOrganizationId(projectId)) ?? null;
   }
 
-  usageSummary(input: {
+  async usageSummary({
+    reader,
+    ...input
+  }: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyIds: string[];
     window: UsageWindow;
   }): Promise<GatewayUsageSummary> {
-    return this.#dependencies.usage.summary(input);
+    const virtualKeyIds = await this.#dependencies.hiddenUsage.withoutHiddenKeys({
+      organizationId: input.organizationId,
+      reader,
+      virtualKeyIds: input.virtualKeyIds,
+    });
+    return this.#dependencies.usage.summary({ ...input, virtualKeyIds });
   }
 
-  usageSummaryForVirtualKey(input: {
+  async usageSummaryForVirtualKey({
+    reader,
+    ...input
+  }: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyId: string;
     window: UsageWindow;
     model?: string;
   }): Promise<GatewayVirtualKeyUsageSummary> {
+    await this.#dependencies.hiddenUsage.assertSpendReadable({ ...input, reader });
     return this.#dependencies.usage.summaryForVirtualKey(input);
   }
 
@@ -2489,41 +2554,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     });
   }
 
-  async listSpendEventsPage(input: GatewaySpendEventsPageQuery): Promise<GatewaySpendEventPage> {
-    const service = this.#dependencies.spendEvents;
-    // No ClickHouse spend source: an empty page that says so, never a confident zero.
-    if (!service) {
-      return { rows: [], nextCursor: null, virtualKeyNames: {}, clickHouseDisabled: true };
-    }
-
-    const { rows, nextCursor } = await service.getSpendEventsPage({
-      tenantId: input.projectId,
-      fromMs: input.fromMs,
-      toMs: input.toMs,
-      filters: input.filters ?? {},
-      cursor: input.cursor,
-      limit: input.limit ?? 50,
-    });
-
-    const vkIds = [...new Set(rows.map((r) => r.virtualKeyId))].filter((id) => id.length > 0);
-    // The ids come from this project's own tenant-filtered spend rows, and the
-    // Project service resolves the owning-organization fence without exposing
-    // Project persistence to this transport.
-    const organizationId = await this.findProjectOrganization(input.projectId);
-    const vks =
-      vkIds.length && organizationId
-        ? await this.resolveVirtualKeyNames({ organizationId, virtualKeyIds: vkIds })
-        : [];
-    const virtualKeyNames = Object.fromEntries(vks.map((vk) => [vk.id, vk.name]));
-
-    // The wire still carries a Date on this row, so the instant the ledger
-    // reads becomes one here rather than anywhere above.
-    return {
-      rows: rows.map((row) => ({ ...row, occurredAt: toDate(row.occurredAt) })),
-      nextCursor,
-      virtualKeyNames,
-      clickHouseDisabled: false,
-    };
+  listSpendEventsPage(
+    input: GatewaySpendEventsPageQuery & { reader: GatewayBudgetReader },
+  ): Promise<GatewaySpendEventPage> {
+    return this.#dependencies.spendEventsPage.listPage(input);
   }
 
   findPersonalVirtualKeys(input: {
@@ -2699,7 +2733,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         id: selection.virtualKeyId,
         userId,
       });
-      return this.listApplicableBudgets({
+      const budgets = await this.listApplicableBudgets({
         target: {
           organizationId,
           virtualKeyId: vk.id,
@@ -2710,6 +2744,13 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           traceProjectId: vk.traceProjectId,
           principalUserId: vk.principalUserId,
         },
+      });
+      // Seeing a key is not seeing its owner's own budgets or GROUP spend.
+      return this.#dependencies.budgetVisibility.openApplicableBudgets({
+        organizationId,
+        reader: { kind: "member", userId },
+        principalUserId: vk.principalUserId,
+        budgets,
       });
     }
 
@@ -2725,7 +2766,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       organizationId,
       principalUserId: selection.principalUserId,
     });
-    return this.listApplicableBudgets({
+    const budgets = await this.listApplicableBudgets({
       target: {
         organizationId,
         virtualKeyId: null,
@@ -2733,6 +2774,13 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         traceProjectId: selection.traceProjectId ?? null,
         principalUserId: selection.principalUserId ?? null,
       },
+    });
+    // A draft for another member must not name that member's own budgets or GROUP spend.
+    return this.#dependencies.budgetVisibility.openApplicableBudgets({
+      organizationId,
+      reader: { kind: "member", userId },
+      principalUserId: selection.principalUserId ?? null,
+      budgets,
     });
   }
 
@@ -2756,7 +2804,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   }): Promise<VirtualKeySpendThisMonth> {
     if (!this.isSpendSourceAvailable()) throw new GatewaySpendSourceUnavailableError();
 
-    const keys = await this.listVisibleVirtualKeys(input);
+    const visible = await this.listVisibleVirtualKeys(input);
+    // A key whose spend is hidden is left out, never listed at $0; the screen shows it as n/a.
+    const readable = new Set(
+      await this.#dependencies.hiddenUsage.withoutHiddenKeys({
+        organizationId: input.organizationId,
+        reader: { kind: "member", userId: input.userId },
+        virtualKeyIds: visible.map((key) => key.id),
+      }),
+    );
+    const keys = visible.filter((key) => readable.has(key.id));
     const now = nowInstant();
     const virtualKeyIds = keys.map((k) => k.id);
     const [spend, directBudgets] = await Promise.all([
@@ -2947,11 +3004,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.spendByVirtualKey(input);
   }
 
-  async getVirtualKeySpend(input: {
+  async getVirtualKeySpend({
+    reader,
+    ...input
+  }: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyId: string;
     window: { fromDate: Instant; toDate: Instant };
   }): Promise<{ spentUsd: string; requests: number }> {
+    await this.#dependencies.hiddenUsage.assertSpendReadable({ ...input, reader });
     if (!this.isSpendSourceAvailable()) throw new GatewaySpendSourceUnavailableError();
     const spend = await this.spendByVirtualKey({
       organizationId: input.organizationId,

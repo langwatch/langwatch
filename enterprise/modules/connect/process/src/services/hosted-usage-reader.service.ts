@@ -45,9 +45,11 @@ export class HostedUsageReaderService implements HostedUsageReader {
       principalUserId: key?.principalUserId ?? null,
     });
     const applicableIds = new Set(applicable.map(({ budget }) => budget.id));
-    const { budgets, spendAvailable, readAt } = await this.gateway.listBudgetsWithHealth(
-      caller.organizationId,
-    );
+    // The key's own applicable budgets, read for the key's install rather than a person.
+    const { budgets, spendAvailable, readAt } = await this.gateway.listBudgetsWithHealth({
+      organizationId: caller.organizationId,
+      reader: { kind: "system" },
+    });
 
     return {
       spendAvailable,

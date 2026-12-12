@@ -16,12 +16,15 @@ import type {
   GatewayBudgetCheckResult,
   GatewayBudgetDebitRow,
   GatewayBudgetDetail,
+  GatewayBudgetReader,
+  GatewayHiddenPersonalUsage,
+  GatewayBudgetWriteAs,
   GatewayBudgetListWithHealth,
-  GatewayBudgetPageWithHealth,
   GatewayBudgetResolutionTarget,
   GatewayBudgetResource,
   GatewayBudgetScopeTarget,
   GatewayResolvedBudget,
+  GatewaySealedBudgetPage,
   ResetGatewayBudgetInput,
   UpdateGatewayBudgetInput,
   GatewayApplicableBudget,
@@ -767,32 +770,74 @@ export interface GatewayApi extends GatewayInternalProtocol {
     permission: string;
   }): Promise<void>;
 
-  listBudgetsWithHealth(organizationId: string): Promise<GatewayBudgetListWithHealth>;
+  /** The organization's budgets, less the personal ones `reader` could not open. */
+  listBudgetsWithHealth(input: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayBudgetListWithHealth>;
+  /**
+   * What analytics leaves out of the organization's spend for `reader`: others' personal keys,
+   * budgets on another member or on such keys, and whether others' GROUP buckets are left out.
+   * Everyone, an admin included, is filtered; only the system sees all. A failed lookup throws.
+   */
+  getHiddenPersonalUsage(input: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayHiddenPersonalUsage>;
+  /** Organization, team and project budgets only, so none of them is one person's. */
   listProjectBudgetsWithHealth(projectId: string): Promise<GatewayBudgetListWithHealth>;
   listBudgetScopeTargets(
     budgets: { scopeType: string; scopeId: string }[],
     organizationId: string | null,
   ): Promise<Map<string, GatewayBudgetScopeTarget>>;
-  findBudgetDetail(input: {
+  /**
+   * The detail as `reader` may see it: a budget on one member, or on or over a personal key, opens
+   * only for that member, holders of `virtualKeys:viewOtherPersonal` at the organization and the
+   * system, else the handled 404. Personal-key ledger rows follow the same rule.
+   */
+  getBudgetDetail(input: {
     id: string;
     organizationId: string;
-  }): Promise<GatewayBudgetDetail | null>;
-  /** The budget's detail; throws the handled 404 when this organization holds none by that id. */
-  getBudgetDetail(input: { id: string; organizationId: string }): Promise<GatewayBudgetDetail>;
-  createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource>;
-  updateBudget(input: UpdateGatewayBudgetInput): Promise<GatewayBudgetResource>;
-  archiveBudget(input: ArchiveGatewayBudgetInput): Promise<GatewayBudgetResource>;
-  resetBudget(input: ResetGatewayBudgetInput): Promise<GatewayBudgetResource>;
-  /** A cursor page of an organization's budgets, with live health, for the credentialed listing. */
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayBudgetDetail>;
+  /**
+   * Refuses a budget on a member or a personal key `reader` could not open afterwards, as for an
+   * absent target: a key as `virtual_key_not_found`, a member as outside the organization.
+   */
+  createBudget(
+    input: GatewayBudgetWriteAs<CreateGatewayBudgetInput>,
+  ): Promise<GatewayBudgetResource>;
+  /** Each write first opens the budget for `reader`, as `getBudgetDetail` does. */
+  updateBudget(
+    input: GatewayBudgetWriteAs<UpdateGatewayBudgetInput>,
+  ): Promise<GatewayBudgetResource>;
+  archiveBudget(
+    input: GatewayBudgetWriteAs<ArchiveGatewayBudgetInput>,
+  ): Promise<GatewayBudgetResource>;
+  resetBudget(input: GatewayBudgetWriteAs<ResetGatewayBudgetInput>): Promise<GatewayBudgetResource>;
+  /**
+   * A page of an organization's budgets with live health, less the personal ones `reader` could
+   * not open; it fills to `limit` within bounded reads, else comes back short. `nextCursor` is
+   * sealed, naming no budget left out; a cursor this list did not seal throws invalid_cursor.
+   */
   listBudgetPageWithHealth(input: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     limit: number;
-    cursor: { createdAt: Instant; id: string } | null;
+    /** The `nextCursor` an earlier page handed out, or null for the first page. */
+    cursor: string | null;
     scopeTypes?: readonly string[] | undefined;
     externalId?: string | undefined;
-  }): Promise<GatewayBudgetPageWithHealth>;
-  /** One budget with live health; throws `budget_not_found` outside this organization. */
-  getBudgetWithHealth(input: { id: string; organizationId: string }): Promise<GatewayBudgetHealth>;
+  }): Promise<GatewaySealedBudgetPage>;
+  /**
+   * One budget with live health, opened for `reader` as `getBudgetDetail` does; throws
+   * `budget_not_found` outside this organization or when it does not open.
+   */
+  getBudgetWithHealth(input: {
+    id: string;
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayBudgetHealth>;
   /** Whether any active key could produce traffic against this budget's own scope target. */
   budgetScopeReach(input: {
     organizationId: string;
@@ -1027,13 +1072,17 @@ export interface GatewayApi extends GatewayInternalProtocol {
   isSpendSourceAvailable(): boolean;
   /** Where the gateway runs for this deployment, as configured; undefined where nothing says. */
   getDeploymentAddresses(): GatewayDeploymentAddresses;
+  /** Usage over `virtualKeyIds`, less other members' personal keys `reader` may not see. */
   usageSummary(input: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyIds: string[];
     window: GatewayUsageWindow;
   }): Promise<GatewayUsageSummary>;
+  /** One key's usage; another member's personal key `reader` may not see is not found. */
   usageSummaryForVirtualKey(input: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyId: string;
     window: GatewayUsageWindow;
     model?: string;
@@ -1059,9 +1108,13 @@ export interface GatewayApi extends GatewayInternalProtocol {
     virtualKeyIds: readonly string[];
     window: GatewayUsageWindow;
   }): Promise<Map<string, { spentUsd: string; requests: number }>>;
-  /** One key's spend over the window, zero when it spent none; refused without a spend source. */
+  /**
+   * One key's spend over the window, zero when it spent none; refused without a spend source.
+   * Another member's personal key `reader` may not see is not found.
+   */
   getVirtualKeySpend(input: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     virtualKeyId: string;
     window: GatewayUsageWindow;
   }): Promise<{ spentUsd: string; requests: number }>;
@@ -1087,8 +1140,9 @@ export interface GatewayApi extends GatewayInternalProtocol {
     caller: GatewayCaller;
   }): Promise<GatewayApplicableBudget[]>;
   /**
-   * This month's spend and direct budget for every key the person sees; refused where the
-   * deployment has no spend source, rather than a $0.00 indistinguishable from no spend.
+   * This month's spend and direct budget for every key the person sees, less other members'
+   * personal keys they may not see the spend of; refused where the deployment has no spend
+   * source, rather than a $0.00 indistinguishable from no spend.
    */
   listVirtualKeySpendThisMonth(input: {
     organizationId: string;
@@ -1134,11 +1188,13 @@ export interface GatewayApi extends GatewayInternalProtocol {
   ): Promise<GatewayConfirmedSpendPage>;
 
   /**
-   * One page of the spend-event ledger for a project, newest first, with
-   * virtual-key names resolved. With no ClickHouse spend source the page is
-   * empty and `clickHouseDisabled`, so a door renders disabled rather than zero.
+   * A page of a project's spend events, newest first, with key names, less the keys hidden from
+   * `reader`; refused when the project's organization is not found. With no ClickHouse spend
+   * source it is empty and `clickHouseDisabled`, so a door renders disabled rather than zero.
    */
-  listSpendEventsPage(input: GatewaySpendEventsPageQuery): Promise<GatewaySpendEventPage>;
+  listSpendEventsPage(
+    input: GatewaySpendEventsPageQuery & { reader: GatewayBudgetReader },
+  ): Promise<GatewaySpendEventPage>;
   /**
    * Spend events across these tenants in these statuses, newest first by occurrence
    * then request id; an empty page where this deployment has no spend source.

@@ -118,7 +118,11 @@ function spine() {
       },
     });
   const debitRows = () =>
-    repositories.budgetSpend.recentEventsForBudget([PROJECT.id], PROJECT_BUDGET.id, 10);
+    repositories.budgetSpend.recentEventsForBudget({
+      tenantIds: [PROJECT.id],
+      budgetId: PROJECT_BUDGET.id,
+      limit: 10,
+    });
   const expectedAmountUsd = nanoUsdToDecimalString(
     rating.rate({
       model: WORKFLOW_USAGE.model,

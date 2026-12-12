@@ -1006,7 +1006,11 @@ async function budgetedChain(options: { endUserId?: string } = {}) {
     });
   /** What the ledger holds for a budget, and how many debits make it up. */
   const ledger = async (budgetId: string) => {
-    const debits = await chRepo.recentEventsForBudget([projectId], budgetId, 50);
+    const debits = await chRepo.recentEventsForBudget({
+      tenantIds: [projectId],
+      budgetId,
+      limit: 50,
+    });
     const spentNanoUsd = debits.reduce(
       (total, debit) => total + Math.round(Number(debit.amountUsd) * USD),
       0,

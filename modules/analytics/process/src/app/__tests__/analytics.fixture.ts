@@ -1,5 +1,6 @@
 import type { LangWatchQLCatalogueAccess } from "@langwatch/analytics-contract";
 
+import { NO_PERSONAL_USAGE_SCOPE } from "../../rules/langwatch-ql-personal-usage.rules.ts";
 import { cataloguePermissions } from "../../rules/lwql-catalogue.rules.ts";
 import { LWQL_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLRunTelemetryService } from "../../services/langwatch-ql-run-telemetry.service.ts";
@@ -23,17 +24,26 @@ export const ADMIT_EVERY_PLACEMENT: LangWatchQLServiceDependencies["placement"] 
   admit: () => Promise.resolve(),
 };
 
+/** Gateway spend read as a reader the gateway hides nothing from: no filter and no list bound. */
+export const NOTHING_HIDDEN_PERSONAL_USAGE: LangWatchQLServiceDependencies["personalUsage"] = {
+  filtersFor: () => Promise.resolve(NO_PERSONAL_USAGE_SCOPE),
+};
+
 /**
  * The real LangWatchQL service, for a suite that measures a real refusal —
  * built here so a consuming test never names the private service class.
  */
 export function createLangWatchQLService(
-  dependencies: Omit<LangWatchQLServiceDependencies, "runTelemetry" | "placement"> &
-    Partial<Pick<LangWatchQLServiceDependencies, "placement">>,
+  dependencies: Omit<
+    LangWatchQLServiceDependencies,
+    "runTelemetry" | "placement" | "personalUsage"
+  > &
+    Partial<Pick<LangWatchQLServiceDependencies, "placement" | "personalUsage">>,
 ): LangWatchQLService {
   return LangWatchQLService.create({
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
+    personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
     ...dependencies,
   });
 }

@@ -231,7 +231,7 @@ async function mountedBudgets() {
 }
 
 describe("the platform family's budget routes", () => {
-  describe("given a virtual-key and a principal budget created over REST", () => {
+  describe("given a virtual-key and an organization budget created over REST", () => {
     /** @scenario A VK-scoped budget created over REST is visible in the REST list */
     it("lists both with spend available, and filters them by scope type", async () => {
       const { call } = await mountedBudgets();
@@ -243,8 +243,8 @@ describe("the platform family's budget routes", () => {
           limit_usd: "10",
         }),
         await call("POST", "/budgets", {
-          name: "person cap",
-          scope: { kind: "principal", principal_user_id: USER_ID },
+          name: "organization cap",
+          scope: { kind: "organization", organization_id: ORGANIZATION_ID },
           window: "month",
           limit_usd: "20",
         }),
@@ -252,16 +252,16 @@ describe("the platform family's budget routes", () => {
 
       const all = await call("GET", "/budgets");
       const keyOnly = await call("GET", "/budgets?scope_type=virtual_key");
-      const orgAndTeam = await call("GET", "/budgets?scope_type=organization,team");
+      const principalAndTeam = await call("GET", "/budgets?scope_type=principal,team");
 
       expect(created.map((answer) => answer.status)).toEqual([201, 201]);
       expect(all.body.spend_available).toBe(true);
       expect(all.body.data?.map((row) => row.scope_type).toSorted()).toEqual([
-        "principal",
+        "organization",
         "virtual_key",
       ]);
       expect(keyOnly.body.data?.map((row) => row.scope_type)).toEqual(["virtual_key"]);
-      expect(orgAndTeam.body.data).toEqual([]);
+      expect(principalAndTeam.body.data).toEqual([]);
     });
   });
 
@@ -467,11 +467,11 @@ describe("the platform family's budget routes", () => {
         on_breach: "warn",
       });
       const archived = await call("DELETE", `/budgets/${budget.id}`);
-      const ledger = await repositories.budgetSpend.recentEventsForBudget(
-        [PROJECT_ID],
-        budget.id,
-        20,
-      );
+      const ledger = await repositories.budgetSpend.recentEventsForBudget({
+        tenantIds: [PROJECT_ID],
+        budgetId: budget.id,
+        limit: 20,
+      });
 
       expect(created.body.budget?.spent_usd).toBe("0");
       expect(listed.body.data?.[0]?.spent_usd).toBe("1.25");
@@ -510,11 +510,11 @@ describe("the platform family's budget routes", () => {
         on_breach: "warn",
       });
       const archived = await call("DELETE", `/budgets/${budget.id}`);
-      const ledger = await repositories.budgetSpend.recentEventsForBudget(
-        ["project_01"],
-        budget.id,
-        20,
-      );
+      const ledger = await repositories.budgetSpend.recentEventsForBudget({
+        tenantIds: ["project_01"],
+        budgetId: budget.id,
+        limit: 20,
+      });
 
       expect(updated.body.budget).toMatchObject({ limit_usd: "30", on_breach: "warn" });
       expect(archived.status).toBe(200);

@@ -782,6 +782,7 @@ describe("the gateway budget routes behind the key door", () => {
         readAt,
         scopeReach: new Map(),
         total: 1,
+        nextCursor: null,
       }));
       const app = createApiFixture<GatewayApi>({
         getKeyCaller,
@@ -818,6 +819,7 @@ describe("the gateway budget routes behind the key door", () => {
             ["bgt_1", { budgetId: "bgt_1", reachable: false, reachableProjectIds: [] }],
           ]),
           total: 1,
+          nextCursor: null,
         }),
         groupMemberCounts: async () => new Map<string, number>(),
       });

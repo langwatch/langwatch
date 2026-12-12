@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import {
@@ -22,6 +23,7 @@ import { LangWatchQLService } from "../../services/langwatch-ql.service.ts";
 import { analyticsLwqlTrpcTransport, type AnalyticsLwqlApi } from "../analytics-lwql.trpc.ts";
 
 const lwql = LangWatchQLService.create({
+  personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
   runTelemetry: TEST_RUN_TELEMETRY,
   placement: ADMIT_EVERY_PLACEMENT,
   executor: null,

@@ -4,6 +4,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 /**
@@ -44,7 +45,10 @@ async function appOver() {
       traces: createApiFixture<TraceApi>({ translateLegacyFilters }),
       retention: createApiFixture<DataRetentionApi>(),
     },
-    channels: { judge: createApiFixture<InstantEvalApi>() },
+    channels: {
+      judge: createApiFixture<InstantEvalApi>(),
+      personalUsage: createApiFixture<GatewayApi>(),
+    },
     repositories: {
       ...MemoryAnalyticsRepositories.create(),
       filterOptions: FilterOptionsClickHouseRepository.create({ clickhouse }),

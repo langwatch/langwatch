@@ -74,7 +74,7 @@ export const virtualKeyTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof v
     // Reads the same cost path the Usage tab does, so the table matches the page.
     .procedure("spendThisMonth")
     .serviceAuthorized({
-      reason: `${RESOLVER_AUTHORIZED}; spend is reported only for keys visible to the caller's membership in this organization`,
+      reason: `${RESOLVER_AUTHORIZED}; spend is reported only for keys visible to the caller's membership in this organization, and for another member's personal key only with virtualKeys:viewOtherPersonal at the organization`,
       permissions: ["virtualKeys:view"],
     })
     .handle(({ app, input, actor }) =>

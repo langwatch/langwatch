@@ -118,6 +118,7 @@ describe("the contract budget kept in the gateway's budget table", () => {
           limitUsd: "250.50",
           metadata: { connect_cap_set_by: "customer" },
           actorUserId: "system:connect-license",
+          reader: { kind: "system" },
         },
       ]);
     });
@@ -141,6 +142,7 @@ describe("the contract budget kept in the gateway's budget table", () => {
           metadata: { connect_cap_set_by: "langwatch" },
           allowUnreachable: true,
           actorUserId: "op-1",
+          reader: { kind: "system" },
         },
       ]);
     });
@@ -153,7 +155,12 @@ describe("the contract budget kept in the gateway's budget table", () => {
       await store.reset({ organizationId: "org-1", id: "budget-1", actorId: "operator-1" });
 
       expect(resets).toEqual([
-        { id: "budget-1", organizationId: "org-1", actorUserId: "operator-1" },
+        {
+          id: "budget-1",
+          organizationId: "org-1",
+          actorUserId: "operator-1",
+          reader: { kind: "system" },
+        },
       ]);
     });
   });

@@ -25,7 +25,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { createApp } from "@langwatch/process";
-import { resolvedSecrets } from "@langwatch/process-stores";
+import { type ProcessEncryption, resolvedSecrets } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -71,6 +71,12 @@ function database(): PrismaClient {
 
   return client;
 }
+
+const passthroughEncryption: ProcessEncryption = {
+  encrypt: (value) => value,
+  decrypt: (value) => value,
+  derive: () => passthroughEncryption,
+};
 
 function refuseUnsuppliedStore(name: string): never {
   throw new Error(`This integration test supplies no "${name}" store`);
@@ -181,7 +187,7 @@ async function mountWebhook(): Promise<MountableRestApp> {
       read: (name) => (Object.hasOwn(stores, name) ? stores[name] : refuseUnsuppliedStore(name)),
     })
     .withSecrets(resolvedSecrets({}))
-    .withEncryption({ encrypt: (value: string) => value, decrypt: (value: string) => value })
+    .withEncryption(passthroughEncryption)
     .provide({
       webhook: peer("webhook"),
       entitlement: peer("entitlement"),
@@ -197,6 +203,8 @@ async function mountWebhook(): Promise<MountableRestApp> {
       secret: peer("secret"),
       "api-key": peer("api key"),
       licensing: peer("licensing"),
+      // The live tier's channels bind the user module's API.
+      user: peer("user"),
       "instant-eval-judge": peer("instant eval judge"),
       "data-privacy": peer("data privacy"),
     })

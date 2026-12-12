@@ -178,10 +178,18 @@ export abstract class GatewayVirtualKeyRepository {
     scope: GatewayVirtualKeyScope,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord[]>;
+  /** A key minted with a principal is marked personal in the same write, and never unmarked. */
   abstract create(
     input: CreateGatewayVirtualKeyInput,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
+  /** Keys of every organization holding a principal but no personal mark, by id after `afterId`. */
+  abstract findUnmarkedPersonalIds(input: {
+    afterId: string | null;
+    limit: number;
+  }): Promise<string[]>;
+  /** Marks these keys personal where they still hold a principal; answers how many it marked. */
+  abstract markMintedAsPersonal(input: { ids: readonly string[] }): Promise<number>;
   /**
    * The key's own provider credential opened for the gateway bundle, or null when it has none or
    * the seal will not open. The only read that returns the secret fields.

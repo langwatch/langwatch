@@ -99,6 +99,7 @@ export abstract class GatewaySpendEventsRepository {
     gatewayRequestIds: readonly string[];
   }): Promise<void>;
 
+  /** A page of one tenant's events, newest first, without the keys in `excludingVirtualKeyIds`. */
   abstract readSpendEventsPage(input: {
     tenantId: string;
     fromMs: number;
@@ -106,6 +107,7 @@ export abstract class GatewaySpendEventsRepository {
     filters?: SpendFilters;
     cursor?: SpendEventsPageCursor;
     limit?: number;
+    excludingVirtualKeyIds?: readonly string[];
   }): Promise<{ rows: SpendEventRow[]; nextCursor: SpendEventsPageCursor | null }>;
 
   abstract readSpendEventsAcrossTenants(input: {

@@ -83,6 +83,7 @@ type Tables = {
   bucketBoundaries: Map<string, GatewayBudgetBucketBoundary>;
   virtualKeys: Map<string, GatewayVirtualKeyRecord>;
   connectColumns: Map<string, MemoryGatewayConnectColumns>;
+  mintedAsPersonal: Set<string>;
   providerCredentials: Map<string, VirtualKeyProviderCredentialKeys>;
 };
 
@@ -101,6 +102,8 @@ export class MemoryGatewayStore {
   bucketBoundaries = new Map<string, GatewayBudgetBucketBoundary>();
   virtualKeys = new Map<string, GatewayVirtualKeyRecord>();
   connectColumns = new Map<string, MemoryGatewayConnectColumns>();
+  /** Ids of the keys whose `mintedAsPersonal` column is set; the key record does not carry it. */
+  mintedAsPersonal = new Set<string>();
   /** A key's own provider credential by key id, held in clear as a cipher would open it. */
   providerCredentials = new Map<string, VirtualKeyProviderCredentialKeys>();
   readonly guardrails = new Map<string, GatewayGuardrailResource>();
@@ -142,6 +145,7 @@ export class MemoryGatewayStore {
       bucketBoundaries: new Map(this.bucketBoundaries),
       virtualKeys: new Map(this.virtualKeys),
       connectColumns: new Map(this.connectColumns),
+      mintedAsPersonal: new Set(this.mintedAsPersonal),
       providerCredentials: new Map(this.providerCredentials),
     };
     const auditEntriesBefore = this.auditEntries.length;
@@ -152,6 +156,7 @@ export class MemoryGatewayStore {
       this.bucketBoundaries = before.bucketBoundaries;
       this.virtualKeys = before.virtualKeys;
       this.connectColumns = before.connectColumns;
+      this.mintedAsPersonal = before.mintedAsPersonal;
       this.providerCredentials = before.providerCredentials;
       this.auditEntries.splice(auditEntriesBefore);
       throw error;

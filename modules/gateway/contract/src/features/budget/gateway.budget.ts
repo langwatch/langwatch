@@ -274,6 +274,13 @@ export type GatewayBudgetListWithHealth = {
 
 export type GatewayBudgetPageWithHealth = GatewayBudgetListWithHealth & { total: number };
 
+/**
+ * A page opened for one reader, and where the next one starts: a page may come back short with a
+ * cursor when the budgets it read past were all left out; null once the walk is exhausted. The
+ * cursor is sealed, so it names no budget the page left out.
+ */
+export type GatewaySealedBudgetPage = GatewayBudgetPageWithHealth & { nextCursor: string | null };
+
 export type GatewayBudgetDetail = {
   budget: GatewayBudgetWithSeats;
   scopeTarget: GatewayBudgetScopeTarget;
@@ -289,6 +296,32 @@ export type GatewayBudgetDetail = {
   spendAvailable: boolean;
   unreachableByAnyKey: boolean;
 };
+
+/**
+ * Who opens or lists a budget: a member, an API key acting for its user if it has one, a project
+ * key, a project-bound access token (its person, never widened by an organization grant), or the
+ * system itself (a job no person runs), which opens every budget.
+ */
+export type GatewayBudgetReader =
+  | { kind: "member"; userId: string }
+  | { kind: "cliAccessToken"; userId: string }
+  | { kind: "apiKey"; apiKeyId: string; userId: string | null }
+  | { kind: "projectKey" }
+  | { kind: "system" };
+
+/**
+ * What of an organization's spend a reader does not see: others' or no one's keys and budgets.
+ * When `seesOthers` is false, every per-member GROUP bucket but the reader's own is hidden too,
+ * key or no key; when true, both lists are empty.
+ */
+export type GatewayHiddenPersonalUsage = Readonly<{
+  seesOthers: boolean;
+  virtualKeyIds: readonly string[];
+  budgetIds: readonly string[];
+}>;
+
+/** A budget write, opened for `reader` before it runs. */
+export type GatewayBudgetWriteAs<Input> = Input & { reader: GatewayBudgetReader };
 
 export type GatewayBudgetScope =
   | { kind: "ORGANIZATION"; organizationId: string }

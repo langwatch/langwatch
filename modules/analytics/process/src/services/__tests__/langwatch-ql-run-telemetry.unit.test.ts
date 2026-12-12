@@ -9,6 +9,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import type * as Observability from "@langwatch/observability";
 import {
@@ -54,7 +55,10 @@ import {
   analyticsTestSecrets,
   TEST_SESSION_SECRET,
 } from "../../app/__tests__/analytics-secrets.fixture.ts";
-import { ADMIT_EVERY_PLACEMENT } from "../../app/__tests__/analytics.fixture.ts";
+import {
+  ADMIT_EVERY_PLACEMENT,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
+} from "../../app/__tests__/analytics.fixture.ts";
 import { AnalyticsModule } from "../../app/analytics.app.ts";
 import {
   LangWatchQLExecutorRepository,
@@ -107,6 +111,7 @@ async function run({
   telemetry?: LangWatchQLRunTelemetry;
 }) {
   const service = LangWatchQLService.create({
+    personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
     placement: ADMIT_EVERY_PLACEMENT,
     executor: new AnsweringExecutor(rows),
     database: "analytics",
@@ -141,7 +146,10 @@ function analyticsApp(
       traces: createApiFixture<TraceApi>(),
       retention: createApiFixture<DataRetentionApi>(),
     },
-    channels: { judge: createApiFixture<InstantEvalApi>() },
+    channels: {
+      judge: createApiFixture<InstantEvalApi>(),
+      personalUsage: createApiFixture<GatewayApi>(),
+    },
     repositories: MemoryAnalyticsRepositories.create(),
     config: {
       langwatchQl: {
@@ -347,6 +355,7 @@ describe("LangWatchQL run telemetry", () => {
         fieldsFor: () => ({ caller: "dashboard_widget" }),
       };
       const service = LangWatchQLService.create({
+        personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
         placement: ADMIT_EVERY_PLACEMENT,
         executor: new AnsweringExecutor([{ n: 1 }]),
         database: "analytics",

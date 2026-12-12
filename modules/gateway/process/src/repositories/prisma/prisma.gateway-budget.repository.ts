@@ -36,6 +36,11 @@ import { Prisma } from "@langwatch/prisma-client/generated";
 import type { ProjectIdentity } from "@langwatch/project-contract";
 import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
 
+import {
+  PERSONAL_SCOPE_TYPES,
+  scopeNamesKey,
+  type VirtualKeyOwnership,
+} from "../../rules/gateway-personal-key.rules.ts";
 import { keysetAfter } from "../../rules/gateway-wire-pagination.rules.ts";
 import type {
   BudgetBucketBoundary,
@@ -46,6 +51,7 @@ import {
   GatewayBudgetRepository,
   type AttributedUserBudgetTemplate,
   type BucketBoundaryRow,
+  type BudgetScopeOwnership,
   type GatewayBudgetCheckReadInput,
   type GatewayBudgetReadInput,
   type GatewayKeyReachRow,
@@ -53,6 +59,8 @@ import {
   type GatewayOrganizationBudgetReadInput,
   type GatewayProjectBudgetReadInput,
   type GatewayVirtualKeyProjectScope,
+  type ScopedBudget,
+  RECENT_LEDGER_READ_LIMIT,
 } from "../gateway-budget.repository.ts";
 import { PrismaGatewayAuditRepository } from "./prisma.gateway-audit.repository.ts";
 import { PrismaGatewayBudgetResolutionRepository } from "./prisma.gateway-budget-resolution.repository.ts";
@@ -188,6 +196,7 @@ type BudgetDetail = {
     status: "SUCCESS" | "PROVIDER_ERROR" | "BLOCKED_BY_GUARDRAIL" | "CANCELLED";
     occurredAt: Instant;
     virtualKey: { name: string; displayPrefix: string } | null;
+    keyOwner: VirtualKeyOwnership | null;
   }[];
   /** False when spend could not be totalled, so `spentUsd` is not real spend. */
   spendAvailable: boolean;
@@ -700,9 +709,9 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
   }
 
   /**
-   * Budget plus resolved scope-target label (human-friendly name for the scope FK) and the
-   * last 20 ledger entries, for the detail page — one round-trip per scope kind so the UI
-   * doesn't chain queries.
+   * Budget plus resolved scope-target label (human-friendly name for the scope FK) and up to
+   * RECENT_LEDGER_READ_LIMIT newest ledger entries, which the caller filters and trims to 20 for
+   * the detail page; one round-trip per scope kind so the UI doesn't chain queries.
    */
   async findDetailById(input: GatewayBudgetReadInput): Promise<BudgetDetail | null> {
     const row = await this.prisma.gatewayBudget.findFirst({
@@ -723,45 +732,7 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
       secondary: null,
     };
 
-    // Recent ledger entries come from ClickHouse
-    // (gateway_budget_ledger_events). The CH events table doesn't carry
-    // the VK name/displayPrefix fields, so we resolve those via a
-    // single Prisma round-trip on the distinct VK ids in the slice.
-    let recentLedger: BudgetDetail["recentLedger"] = [];
-    if (this.chRepo) {
-      // The ledger is sharded on TenantId = the project the trace landed
-      // in, and org/team/principal/group budgets accrue rows across
-      // every project in the org, so the read fans out over the same
-      // tenant set the utilization read uses. The BudgetId filter keeps
-      // narrower scopes exact.
-      const tenantIds = input.tenantIds;
-      const events =
-        tenantIds.length > 0
-          ? await this.chRepo.recentEventsForBudget(tenantIds, budget.id, 20)
-          : [];
-      const vkIds = Array.from(new Set(events.map((e) => e.virtualKeyId)));
-      const vks = vkIds.length
-        ? await this.prisma.virtualKey.findMany({
-            where: { id: { in: vkIds } },
-            select: { id: true, name: true, displayPrefix: true },
-          })
-        : [];
-      const vkById = new Map(vks.map((v) => [v.id, v]));
-      recentLedger = events.map((e) => ({
-        id: e.id,
-        virtualKeyId: e.virtualKeyId,
-        amountUsd: new Prisma.Decimal(e.amountUsd),
-        model: e.model,
-        status: e.status,
-        occurredAt: e.occurredAt,
-        virtualKey: vkById.get(e.virtualKeyId)
-          ? {
-              name: vkById.get(e.virtualKeyId)!.name,
-              displayPrefix: vkById.get(e.virtualKeyId)!.displayPrefix,
-            }
-          : null,
-      }));
-    }
+    const recentLedger = await this.findRecentLedger({ ...input, excludingVirtualKeyIds: [] });
 
     return {
       budget,
@@ -770,6 +741,127 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
       spendAvailable,
       unreachableByAnyKey: scopeReach.get(budget.id)?.reachable === false,
     };
+  }
+
+  async findRecentLedger({
+    id,
+    tenantIds,
+    excludingVirtualKeyIds,
+  }: GatewayBudgetReadInput & {
+    excludingVirtualKeyIds: readonly string[];
+  }): Promise<BudgetDetail["recentLedger"]> {
+    // ClickHouse ledger events lack key names, so one Prisma read resolves them. The ledger shards
+    // on the project a trace landed in and wider budgets accrue across the org's projects, so the
+    // read fans out over the utilization read's tenant set; BudgetId keeps narrow scopes exact.
+    const events =
+      this.chRepo && tenantIds.length > 0
+        ? await this.chRepo.recentEventsForBudget({
+            tenantIds,
+            budgetId: id,
+            limit: RECENT_LEDGER_READ_LIMIT,
+            excludingVirtualKeyIds,
+          })
+        : [];
+    const vkIds = Array.from(new Set(events.map((e) => e.virtualKeyId)));
+    const vks = vkIds.length
+      ? await this.prisma.virtualKey.findMany({
+          where: { id: { in: vkIds } },
+          select: {
+            id: true,
+            name: true,
+            displayPrefix: true,
+            principalUserId: true,
+            mintedAsPersonal: true,
+            createdById: true,
+          },
+        })
+      : [];
+    const vkById = new Map(vks.map((v) => [v.id, v]));
+    return events.map((e) => {
+      const key = vkById.get(e.virtualKeyId);
+      return {
+        id: e.id,
+        virtualKeyId: e.virtualKeyId,
+        amountUsd: new Prisma.Decimal(e.amountUsd),
+        model: e.model,
+        status: e.status,
+        occurredAt: e.occurredAt,
+        virtualKey: key ? { name: key.name, displayPrefix: key.displayPrefix } : null,
+        keyOwner: key
+          ? {
+              principalUserId: key.principalUserId,
+              mintedAsPersonal: key.mintedAsPersonal,
+              createdById: key.createdById,
+            }
+          : null,
+      };
+    });
+  }
+
+  async getScopeOwnership({
+    id,
+    organizationId,
+  }: {
+    id: string;
+    organizationId: string;
+  }): Promise<BudgetScopeOwnership> {
+    const budget = await this.tryGetStored(id, organizationId);
+    if (!budget) throw new GatewayBudgetNotFoundError();
+    const scopeKeyOwner = scopeNamesKey(budget)
+      ? await this.findScopeKeyOwnership({ virtualKeyId: budget.scopeId, organizationId })
+      : null;
+    return { scopeType: budget.scopeType, scopeId: budget.scopeId, scopeKeyOwner };
+  }
+
+  findScopeKeyOwnership({
+    virtualKeyId,
+    organizationId,
+  }: {
+    virtualKeyId: string;
+    organizationId: string;
+  }): Promise<VirtualKeyOwnership | null> {
+    return this.prisma.virtualKey.findFirst({
+      where: { id: virtualKeyId, organizationId },
+      select: { principalUserId: true, mintedAsPersonal: true, createdById: true },
+    });
+  }
+
+  async findScopeKeyOwnerships({
+    virtualKeyIds,
+    organizationId,
+  }: {
+    virtualKeyIds: readonly string[];
+    organizationId: string;
+  }): Promise<ReadonlyMap<string, VirtualKeyOwnership>> {
+    if (virtualKeyIds.length === 0) return new Map();
+    const keys = await this.prisma.virtualKey.findMany({
+      where: { id: { in: [...virtualKeyIds] }, organizationId },
+      select: { id: true, principalUserId: true, mintedAsPersonal: true, createdById: true },
+    });
+    return new Map(keys.map(({ id, ...owner }) => [id, owner]));
+  }
+
+  async findOrganizationKeyOwnerships({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<ReadonlyMap<string, VirtualKeyOwnership>> {
+    const keys = await this.prisma.virtualKey.findMany({
+      where: { organizationId },
+      select: { id: true, principalUserId: true, mintedAsPersonal: true, createdById: true },
+    });
+    return new Map(keys.map(({ id, ...owner }) => [id, owner]));
+  }
+
+  findPersonalScopeBudgets({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<ScopedBudget[]> {
+    return this.prisma.gatewayBudget.findMany({
+      where: { organizationId, scopeType: { in: [...PERSONAL_SCOPE_TYPES] } },
+      select: { id: true, scopeType: true, scopeId: true },
+    });
   }
 
   /**
@@ -843,12 +935,6 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
     input: CreateBudgetInput,
   ): Promise<void> {
     if (input.scope.kind === "ATTRIBUTED_USER") {
-      // Per-end-user buckets are unbounded-cardinality and only exist on
-      // the ClickHouse spend path; same refusal as GROUP, for the same
-      // reason: a template that cannot mean what it says must not exist.
-      if (!this.chRepo) {
-        throw new GatewayGroupBudgetUnsupportedError();
-      }
       const vkAnchor = input.scope.anchorVirtualKeyId;
       const projectAnchor = input.scope.anchorProjectId;
       const anchorCount = Number(Boolean(vkAnchor)) + Number(Boolean(projectAnchor));
@@ -868,6 +954,12 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
         if (!vk) {
           throw new GatewayScopeOrgMismatchError("virtual key");
         }
+      }
+      // Per-end-user buckets are unbounded-cardinality and only exist on the ClickHouse spend
+      // path, so refuse as GROUP does. Checked after the anchor, so an absent anchor key and
+      // another member's personal key (refused before this) answer alike.
+      if (!this.chRepo) {
+        throw new GatewayGroupBudgetUnsupportedError();
       }
     }
   }

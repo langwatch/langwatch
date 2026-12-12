@@ -78,11 +78,12 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
 > = defineTrpcRouter(GatewayApi, gatewayBudgetTrpc)
   .procedure("list")
   .withPermission("gatewayBudgets:view")
-  .handle(async ({ app, input }) => {
+  .handle(async ({ app, actor, input }) => {
     await app.assertOrganizationExists(input.organizationId);
-    const { budgets, spendAvailable, scopeReach } = await app.listBudgetsWithHealth(
-      input.organizationId,
-    );
+    const { budgets, spendAvailable, scopeReach } = await app.listBudgetsWithHealth({
+      organizationId: input.organizationId,
+      reader: { kind: "member", userId: actor.id },
+    });
     const scopeTargets = await app.listBudgetScopeTargets(budgets, input.organizationId);
     const providerLabels = await app.resolveProviderLabels(budgets);
 
@@ -124,11 +125,12 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("get")
   .withPermission("gatewayBudgets:view")
-  .handle(async ({ app, input }) => {
+  .handle(async ({ app, actor, input }) => {
     await app.assertOrganizationExists(input.organizationId);
     const detail = await app.getBudgetDetail({
       id: input.id,
       organizationId: input.organizationId,
+      reader: { kind: "member", userId: actor.id },
     });
 
     const providerLabels = await app.resolveProviderLabels([detail.budget]);
@@ -173,6 +175,7 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
   .withPermission("gatewayBudgets:create")
   .handle(async ({ app, input, actor }) => {
     const row = await app.createBudget({
+      reader: { kind: "member", userId: actor.id },
       organizationId: input.organizationId,
       scope: input.scope,
       name: input.name,
@@ -193,7 +196,8 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
   .procedure("update")
   .withPermission("gatewayBudgets:update")
   .handle(async ({ app, input, actor }) => {
-    const row = await app.updateBudget({ ...input, actorUserId: actor.id });
+    const reader = { kind: "member", userId: actor.id } as const;
+    const row = await app.updateBudget({ ...input, actorUserId: actor.id, reader });
 
     return toDto(row);
   })
@@ -201,7 +205,8 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
   .procedure("archive")
   .withPermission("gatewayBudgets:delete")
   .handle(async ({ app, input, actor }) => {
-    const row = await app.archiveBudget({ ...input, actorUserId: actor.id });
+    const reader = { kind: "member", userId: actor.id } as const;
+    const row = await app.archiveBudget({ ...input, actorUserId: actor.id, reader });
 
     return toDto(row);
   })
@@ -213,6 +218,7 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
       id: input.id,
       organizationId: input.organizationId,
       actorUserId: actor.id,
+      reader: { kind: "member", userId: actor.id },
       endUserId: input.endUserId ?? null,
       reason: input.reason ?? null,
     });

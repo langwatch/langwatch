@@ -7,7 +7,6 @@ import {
   updateGatewayBudgetInputSchema,
   type GatewayBudgetCheckInput,
   type GatewayBudgetCheckResult,
-  type GatewayBudgetDetail,
   type GatewayBudgetHealth,
   type GatewayBudgetPageInput,
   type GatewayBudgetResource,
@@ -41,6 +40,7 @@ import {
   type BucketBoundaryRow,
   type BudgetCheckInput,
   type BudgetCheckResult,
+  type BudgetDetail,
   type BudgetListWithHealth,
   type BudgetPageWithHealth,
   type CreateBudgetInput,
@@ -223,7 +223,7 @@ export class GatewayService {
   }: {
     id: string;
     organizationId: string;
-  }): Promise<GatewayBudgetDetail | null> {
+  }): Promise<BudgetDetail | null> {
     const tenantIds = await this.listSpendTenantIds(organizationId);
     const detail = await this.repository.findDetailById({ id, organizationId, tenantIds });
     if (!detail) {
@@ -234,6 +234,15 @@ export class GatewayService {
     const target = targets.get(`${detail.budget.scopeType}:${detail.budget.scopeId}`);
 
     return target ? { ...detail, scopeTarget: target } : detail;
+  }
+
+  async findRecentLedger(input: {
+    id: string;
+    organizationId: string;
+    excludingVirtualKeyIds: readonly string[];
+  }): Promise<BudgetDetail["recentLedger"]> {
+    const tenantIds = await this.listSpendTenantIds(input.organizationId);
+    return this.repository.findRecentLedger({ ...input, tenantIds });
   }
 
   scopeReach(input: GatewayBudgetScopeReachInput): Promise<GatewayBudgetScopeReachResult> {

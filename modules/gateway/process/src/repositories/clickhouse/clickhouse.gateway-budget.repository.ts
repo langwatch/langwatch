@@ -1056,19 +1056,26 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
   }
 
   /**
-   * Most recent ledger events for one budget, ordered by `OccurredAt` descending. Backs the
-   * budget detail page's recent-activity panel.
+   * Most recent ledger events for one budget, ordered by `OccurredAt` descending, leaving out
+   * rows through `excludingVirtualKeyIds`. Backs the budget detail page's recent-activity panel.
    */
-  async recentEventsForBudget(
-    tenantIds: string[],
-    budgetId: string,
+  async recentEventsForBudget({
+    tenantIds,
+    budgetId,
     limit = 20,
-  ): Promise<LedgerEventRow[]> {
+    excludingVirtualKeyIds = [],
+  }: {
+    tenantIds: string[];
+    budgetId: string;
+    limit?: number;
+    excludingVirtualKeyIds?: readonly string[];
+  }): Promise<LedgerEventRow[]> {
     if (tenantIds.length === 0) return [];
-    const params: Record<string, string | number> = {
+    const params: Record<string, string | number | readonly string[]> = {
       budgetId,
       limit,
       since: nowInstant().epochMilliseconds - RECENT_EVENTS_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
+      excludedKeys: excludingVirtualKeyIds,
     };
     const boundTenantPlaceholders = tenantIds
       .map((id, i) => {
@@ -1097,6 +1104,7 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
         WHERE TenantId IN (${boundTenantPlaceholders})
           AND BudgetId = {budgetId:String}
           AND OccurredAt >= fromUnixTimestamp64Milli({since:Int64})
+          AND NOT has({excludedKeys:Array(String)}, VirtualKeyId)
         ORDER BY OccurredAt DESC
         LIMIT {limit:UInt32}
       `,

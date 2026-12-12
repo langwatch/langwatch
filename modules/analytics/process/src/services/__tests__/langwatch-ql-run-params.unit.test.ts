@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import {
@@ -53,6 +54,7 @@ type RunInput = Partial<Parameters<LangWatchQLService["executeForProjects"]>[0]>
 async function run(input: RunInput) {
   const executor = new RecordingExecutor();
   const service = LangWatchQLService.create({
+    personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
     executor,
@@ -215,6 +217,59 @@ describe("given a reserved list name", () => {
     const refusal = await refusalOf({ sql });
 
     expect(refusal).toMatchObject({ code: "lwql_reserved_parameter_supplied" });
+  });
+
+  /** @scenario "The hidden lists are bound as parameters the caller cannot claim" */
+  it.each([
+    ["SET", "SET param_lwql_hidden_keys = 'vk-mine'; SELECT 1 AS n", "lwql_hidden_keys"],
+    ["an alias", "WITH 'usr-ana' AS lwql_reader_user SELECT 1 AS n", "lwql_reader_user"],
+    [
+      "a declared placeholder",
+      "SELECT count() AS n FROM analytics.trace_metrics " +
+        "WHERE has({lwql_hidden_budgets:Array(String)}, TraceId) LIMIT 1",
+      "lwql_hidden_budgets",
+    ],
+    [
+      "a placeholder between aliases spelt like comment marks",
+      'SELECT 1 AS "/*", {lwql_hidden_keys:Array(String)} AS "*/" ' +
+        "FROM analytics.trace_metrics LIMIT 1",
+      "lwql_hidden_keys",
+    ],
+    [
+      "a double-quoted alias spelt with a hex escape",
+      'SELECT 1 AS "lwql\\x5fhidden_keys"',
+      "lwql_hidden_keys",
+    ],
+    [
+      "a double-quoted WITH name spelt with a hex escape",
+      `WITH 'usr-ana' AS "lwql\\x5freader_user" SELECT 1 AS n`,
+      "lwql_reader_user",
+    ],
+    [
+      "a double-quoted alias spelt with an escaped underscore",
+      'SELECT 1 AS "lwql\\_hidden_budgets"',
+      "lwql_hidden_budgets",
+    ],
+  ])("refuses a statement claiming a run-bound name by %s", async (_shape, sql, name) => {
+    const refusal = await refusalOf({ sql });
+
+    expect(refusal).toMatchObject({
+      code: "lwql_reserved_parameter_supplied",
+      meta: { parameters: [name] },
+    });
+  });
+
+  /** @scenario "The hidden lists are bound as parameters the caller cannot claim" */
+  it("refuses a caller supplying a run-bound name, however it is cased", async () => {
+    const refusal = await refusalOf({
+      sql: READS_NOTHING,
+      parameters: { LWQL_HIDDEN_KEYS: ["vk-mine"] },
+    });
+
+    expect(refusal).toMatchObject({
+      code: "lwql_reserved_parameter_supplied",
+      meta: { parameters: ["lwql_hidden_keys"] },
+    });
   });
 
   /** @scenario "AC205b Params: a query cannot assign or alias a reserved name" */
@@ -383,6 +438,7 @@ describe("given the validation the insight gate asks for", () => {
   };
   const validate = (sql: string) =>
     LangWatchQLService.create({
+      personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
       runTelemetry: TEST_RUN_TELEMETRY,
       placement: ADMIT_EVERY_PLACEMENT,
       executor: null,

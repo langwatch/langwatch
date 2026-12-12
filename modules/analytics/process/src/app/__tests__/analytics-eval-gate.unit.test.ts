@@ -4,6 +4,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi, FeatureFlagTarget } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { resolveRequestBound } from "@langwatch/plans";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -53,6 +54,7 @@ async function harness({ flagAnswer, enabled }: { flagAnswer: boolean; enabled: 
       retention: createApiFixture<DataRetentionApi>(),
     },
     channels: {
+      personalUsage: createApiFixture<GatewayApi>(),
       judge: createApiFixture<InstantEvalApi>({
         isEnabled: ({ projectId }) => {
           accessAsked.push(projectId);

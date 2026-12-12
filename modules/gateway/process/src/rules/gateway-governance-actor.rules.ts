@@ -8,13 +8,18 @@ import { SYSTEM_ACTORS } from "@langwatch/authorization";
 const MACHINE_ACTOR_PREFIXES = ["svc_", "system:"] as const;
 const SYSTEM_ACTOR_IDS: ReadonlySet<string> = new Set(Object.values(SYSTEM_ACTORS));
 
+/** Whether `actorId` names a machine principal rather than a person. */
+export function isMachineActorId(actorId: string): boolean {
+  return (
+    SYSTEM_ACTOR_IDS.has(actorId) ||
+    MACHINE_ACTOR_PREFIXES.some((prefix) => actorId.startsWith(prefix))
+  );
+}
+
 /**
  * The person behind a governance fact's actor, or null for a machine principal: the fact names a
  * person or no one, never a stand-in id a reader could take for a user.
  */
 export function toPersonActorId(actorUserId: string): string | null {
-  const isMachine =
-    SYSTEM_ACTOR_IDS.has(actorUserId) ||
-    MACHINE_ACTOR_PREFIXES.some((prefix) => actorUserId.startsWith(prefix));
-  return isMachine ? null : actorUserId;
+  return isMachineActorId(actorUserId) ? null : actorUserId;
 }

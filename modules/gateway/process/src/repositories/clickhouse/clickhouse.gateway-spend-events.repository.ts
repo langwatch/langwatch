@@ -446,6 +446,7 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
     filters = {},
     cursor,
     limit = 50,
+    excludingVirtualKeyIds = [],
   }: {
     tenantId: string;
     fromMs: number;
@@ -453,6 +454,7 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
     filters?: SpendFilters;
     cursor?: SpendEventsPageCursor;
     limit?: number;
+    excludingVirtualKeyIds?: readonly string[];
   }): Promise<{
     rows: SpendEventRow[];
     nextCursor: SpendEventsPageCursor | null;
@@ -467,6 +469,10 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
     const filterSql = spendFilters.buildSpendFilterClauses({ filters });
     conditions.push(...filterSql.clauses);
     Object.assign(params, filterSql.params);
+    if (excludingVirtualKeyIds.length > 0) {
+      conditions.push("NOT has({excludingVirtualKeyIds:Array(String)}, VirtualKeyId)");
+      params.excludingVirtualKeyIds = [...excludingVirtualKeyIds];
+    }
     if (cursor) {
       conditions.push(
         "(OccurredAt, GatewayRequestId) < (fromUnixTimestamp64Milli({cursorOccurredAtMs:Int64}), {cursorRequestId:String})",

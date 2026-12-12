@@ -21,6 +21,7 @@ import type {
   LangWatchQLExecutorRepository,
   LangWatchQLResultLimits,
 } from "../repositories/langwatch-ql-executor.repository.ts";
+import type { PersonalUsageScope } from "../rules/langwatch-ql-personal-usage.rules.ts";
 import { hydratableProjects, scopeLangWatchQL } from "../rules/langwatch-ql-query-scope.rules.ts";
 import {
   langWatchQLExecutionParameters,
@@ -69,6 +70,8 @@ type LangWatchQLExecutionInput = {
   readonly signal?: AbortSignal;
   /** Who ran it: the caller and the widget's ids on the log line, the caller on the metrics. */
   readonly telemetry?: LangWatchQLRunTelemetry | undefined;
+  /** The gateway spend views' filters for the caller and the hidden lists they bind. */
+  readonly personalUsage: PersonalUsageScope;
 };
 
 export class LangWatchQLExecutionService {
@@ -182,15 +185,19 @@ export class LangWatchQLExecutionService {
     tenantCapability,
     memberWindows,
     timeWindow,
+    personalUsage,
   }: Omit<
     LangWatchQLExecutionInput,
     "protections" | "signal" | "telemetry"
   >): Promise<LangWatchQLExecutionResult> {
     const { views, limits } = this.deps;
     // The resolved record plus the step this run was bucketed at, when the
-    // statement declares the parameter. Built unconditionally and omitted when
-    // empty, so an unparameterised query keeps the request shape it had.
-    const executionParameters = langWatchQLExecutionParameters({ validation, granularity });
+    // statement declares the parameter, and the gateway lists its filters bind.
+    // Omitted when empty, so an unparameterised query keeps its request shape.
+    const executionParameters = {
+      ...langWatchQLExecutionParameters({ validation, granularity }),
+      ...personalUsage.parameters,
+    };
 
     // The submitted statement with a default `LIMIT` when the caller named none, so an
     // unbounded query is capped rather than streamed.
@@ -201,6 +208,7 @@ export class LangWatchQLExecutionService {
       ...(timeWindow ? { timeWindow } : {}),
       ...(memberWindows ? { memberWindows } : {}),
       projectIds: projects.map((project) => project.id),
+      rowFilters: personalUsage.rowFilters,
     });
     const request = {
       sql: scoped,

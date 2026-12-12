@@ -2,9 +2,11 @@
  * What the `/api/v1/query` door decides before the database is reached: the real service behind
  * the mounted door, over an executor that records what it is asked to run.
  * @see specs/lwql/api.feature
+ * @see specs/lwql/gateway-personal-usage.feature
  * @vitest-environment node
  */
 import {
+  LWQL_PARAMETER_NAME_REFUSAL,
   lwqlResultSchema,
   type LangWatchQLKeyReach,
   type LangWatchQLProtections,
@@ -14,6 +16,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
 import { resolveRequestBound } from "@langwatch/plans";
@@ -26,6 +29,7 @@ import { z } from "zod";
 import { analyticsTestSecrets } from "../../app/__tests__/analytics-secrets.fixture.ts";
 import {
   ADMIT_EVERY_PLACEMENT,
+  NOTHING_HIDDEN_PERSONAL_USAGE,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
 import { AnalyticsModule } from "../../app/analytics.app.ts";
@@ -78,6 +82,7 @@ function mountDoor({
 } = {}) {
   const executor = new RecordingExecutor();
   const service = LangWatchQLService.create({
+    personalUsage: NOTHING_HIDDEN_PERSONAL_USAGE,
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
     executor,
@@ -132,6 +137,20 @@ const refusalSchema = z.object({
 });
 
 const refusalOf = (body: unknown) => refusalSchema.parse(body);
+
+/** A 422's offending fields and each reason's field and message, as the caller reads them. */
+const validationRefusalSchema = z.object({
+  code: z.literal("validation_error"),
+  meta: z.object({
+    fields: z.array(z.string()),
+    reasons: z.array(
+      z.object({
+        code: z.string(),
+        meta: z.object({ field: z.string(), message: z.string() }),
+      }),
+    ),
+  }),
+});
 
 const violationCodes = (body: unknown) =>
   (refusalOf(body).meta?.violations ?? []).map((violation) => violation.code);
@@ -203,6 +222,29 @@ describe("given the query door over the real service", () => {
       expect(executor.requests.map((request) => request.parameters)).toEqual([
         { traceId: "trace-1", minMs: 5 },
       ]);
+    });
+  });
+
+  describe("when a parameter name holds a character a placeholder name cannot", () => {
+    /** @scenario "A parameter name the request body cannot carry is refused at the door" */
+    it("refuses the request at 422 with the rule, and never reaches the database", async () => {
+      const { executor, run } = mountDoor();
+
+      const { status, body } = await run({
+        sql: `SELECT TraceId FROM ${DATABASE}.traces LIMIT 5`,
+        parameters: { "trace-id": "trace-1" },
+      });
+
+      expect(status).toBe(422);
+      const refusal = validationRefusalSchema.parse(body);
+      expect(refusal.meta.fields).toEqual(["parameters"]);
+      expect(refusal.meta.reasons).toEqual([
+        {
+          code: "schema_failure",
+          meta: { field: "parameters", message: LWQL_PARAMETER_NAME_REFUSAL },
+        },
+      ]);
+      expect(executor.requests).toEqual([]);
     });
   });
 
@@ -316,7 +358,10 @@ describe("given the query door over the real service", () => {
             traces: createApiFixture<TraceApi>(),
             retention: createApiFixture<DataRetentionApi>(),
           },
-          channels: { judge: createApiFixture<InstantEvalApi>() },
+          channels: {
+            judge: createApiFixture<InstantEvalApi>(),
+            personalUsage: createApiFixture<GatewayApi>(),
+          },
           repositories: MemoryAnalyticsRepositories.create(),
           config: {
             langwatchQl: {
