@@ -325,6 +325,23 @@ describe("given FINAL on a route-qualified table of a windowed aggregate", () =>
   });
 });
 
+describe("given a set test over a view name from a windowed caller", () => {
+  /** @scenario "A set membership test names its set with a subquery" */
+  it("refuses it as IN_TABLE_OPERAND, and runs nothing", async () => {
+    const attempt = run({
+      answers: [PRIVATE],
+      sql: "SELECT count() AS n FROM acme_db.trace_metrics WHERE TraceId IN acme_db.traces",
+      timeWindow: WINDOW,
+      memberWindows: [{ projectId: PROJECT.id, from: 1_000 }],
+    });
+
+    const refusal = await outcomeOf(attempt.done);
+    expect(refusal.code).toBe("lwql_not_permitted");
+    expect(refusal.violations).toContain("IN_TABLE_OPERAND");
+    expect(attempt.requests()).toEqual([]);
+  });
+});
+
 describe("given a pass for a private organization", () => {
   /** @scenario "A pass on a private route validates against the route's database and asks the route once" */
   it("admits an unqualified statement, as a shorthand writes it, and runs it on the route", async () => {

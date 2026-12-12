@@ -37,7 +37,7 @@ import {
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
-  assertNoUnsupportedTableModifiers,
+  assertPlainStatementShapes,
   readableMemberWindows,
 } from "../rules/langwatch-ql-query-scope.rules.ts";
 import { assertNoReservedNameAssigned } from "../rules/langwatch-ql-reserved-names.rules.ts";
@@ -354,8 +354,8 @@ export class LangWatchQLService {
       ...(parameters ? { parameters } : {}),
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
-    // A pass is not scoped, so the FINAL/SAMPLE refusal runs here too.
-    assertNoUnsupportedTableModifiers({ sql, views: this.views, database });
+    // A pass is not scoped, so the set-test and FINAL/SAMPLE refusals run here too.
+    assertPlainStatementShapes({ sql, views: this.views, database });
     const executor = this.requireExecutor({
       executor: routed,
       tenantIds: [project.id],

@@ -206,6 +206,24 @@ describe("given a pass statement over a twin-able view", () => {
     ],
   ];
 
+  describe("when a WITH name is spelt like the view", () => {
+    const READ = "SELECT TraceId FROM traces";
+
+    /** @scenario "A WITH name stands in for a view only when written in the same letter case" */
+    it("reads the twin beside a WITH name differing from the view only in case", () => {
+      expect(send(`WITH TRACES AS (SELECT 1 AS n) ${READ}`)).toBe(
+        `WITH TRACES AS (SELECT 1 AS n) SELECT TraceId FROM ${TWIN} AS traces`,
+      );
+    });
+
+    /** @scenario "A WITH name stands in for a view only when written in the same letter case" */
+    it("sends the read as written beside a WITH name spelt exactly like the view", () => {
+      const sql = `WITH traces AS (SELECT 1 AS n) ${READ}`;
+
+      expect(send(sql)).toBe(sql);
+    });
+  });
+
   describe("when cutting the view could change a row the pass reads", () => {
     /** @scenario "A pass statement the cut could change reads the view as written" */
     it.each(AS_WRITTEN)("sends %s as written", (_shape, sql) => {

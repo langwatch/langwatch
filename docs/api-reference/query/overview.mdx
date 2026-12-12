@@ -40,7 +40,7 @@ Both endpoints answer with the standard LangWatch error envelope and a real HTTP
 |--------|--------|------|
 | `400` | `malformed_request` | The request body cannot be read, for example it is not valid JSON. |
 | `400` | `lwql_unparseable` | The statement is not valid LangWatchQL. |
-| `400` | `lwql_not_permitted` | The statement is valid but calls something the policy withholds, for example a function outside the allowlist, or a `LIMIT` above 10,000 rows (`meta.violations` names it `LIMIT_TOO_HIGH` or `LIMIT_REQUIRED_PER_BRANCH`). |
+| `400` | `lwql_not_permitted` | The statement is valid but calls something the policy withholds, for example a function outside the allowlist, or a `LIMIT` above 10,000 rows (`meta.violations` names it `LIMIT_TOO_HIGH` or `LIMIT_REQUIRED_PER_BRANCH`). A set test whose set is a plain name, such as `x IN spans`, is refused as `IN_TABLE_OPERAND`; rewrite it as `x IN (SELECT … FROM spans)`. |
 | `401` | `missing_credentials` | No supported authentication credential was sent. |
 | `401` | `invalid_credentials` | The API key is unknown, revoked, or has the wrong secret. |
 | `404` | `project_not_found` | The body's `projectId` or `projects` names a project the key cannot read with `analytics:view`, or one that does not exist. The cases get the same answer. |
