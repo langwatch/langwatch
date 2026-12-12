@@ -1,5 +1,5 @@
 /**
- * The simulated user and the judge of a run with hooks, shown the run's note each turn (ADR-210).
+ * The simulated user and the judge of a run with hooks, shown the run's note each turn (ADR-234).
  * Thin platform wrappers: the scenario library itself does not change (ADR-180).
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */

@@ -19,7 +19,7 @@ export const SESSION_MAX_BYTES = 64 * 1024;
 /** A scenario hook's `state`, or teardown's returned object, in bytes: the session cap. */
 export const STATE_MAX_BYTES = SESSION_MAX_BYTES;
 
-/** The most lines one hook or call block may report as changed (ADR-210). */
+/** The most lines one hook or call block may report as changed (ADR-234). */
 export const HOOK_CHANGES_MAX_LINES = 50;
 
 /** The most characters one reported change may hold. */

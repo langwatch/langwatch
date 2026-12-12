@@ -1,6 +1,6 @@
 /**
  * The note the simulated user and the judge read each turn: parameters and setup's changes. State
- * stays out, except after a setup that reported none, until the next major release (ADR-210).
+ * stays out, except after a setup that reported none, until the next major release (ADR-234).
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 

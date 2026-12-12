@@ -90,7 +90,7 @@ export class AgentCallTimeoutError extends HandledError {
 const MAX_REMOTE_ERROR_LENGTH = 1000;
 
 /**
- * A failed setup's state, for its caller to hand to teardown (ADR-210). It is written into the
+ * A failed setup's state, for its caller to hand to teardown (ADR-234). It is written into the
  * HTTP error body through `toJSON`, while log serialisers that walk own keys see an empty object.
  */
 export class HandoffState {
@@ -116,7 +116,7 @@ export class AgentCallFailedError extends HandledError {
   }: {
     remoteCode: string;
     remoteMessage: string;
-    /** A failed setup's state, so the run can still hand it to teardown (ADR-210). */
+    /** A failed setup's state, so the run can still hand it to teardown (ADR-234). */
     state?: Record<string, unknown> | null;
   }) {
     const message = remoteMessage.slice(0, MAX_REMOTE_ERROR_LENGTH);

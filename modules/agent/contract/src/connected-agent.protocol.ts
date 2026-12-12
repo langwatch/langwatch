@@ -103,7 +103,7 @@ function utf8ByteLength(text: string): number {
   return bytes;
 }
 
-/** What a hook says it changed, one plain sentence per line (ADR-210); each limit names itself. */
+/** What a hook says it changed, one plain sentence per line (ADR-234); each limit names itself. */
 const changesSchemaDefinition = z
   .array(
     z.string().refine((line) => Array.from(line).length <= HOOK_CHANGE_MAX_LENGTH, {

@@ -1,6 +1,6 @@
 /**
  * The setup band before a run's conversation and the teardown band after it (ADR-180). Each band
- * has one title line over what the hook changed (ADR-210) and its state.
+ * has one title line over what the hook changed (ADR-234) and its state.
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 

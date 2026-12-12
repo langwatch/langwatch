@@ -1,5 +1,5 @@
 /**
- * How a run's hooks read on its detail view (ADR-180), and what they changed (ADR-210).
+ * How a run's hooks read on its detail view (ADR-180), and what they changed (ADR-234).
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 

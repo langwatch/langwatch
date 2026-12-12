@@ -1,5 +1,5 @@
 /**
- * What hooks and connector call blocks report they changed (ADR-210): recorded on the run and as
+ * What hooks and connector call blocks report they changed (ADR-234): recorded on the run and as
  * `scenario.change` span events, over a real tracer provider with an in-memory exporter.
  * @vitest-environment node
  * @see modules/scenario/specs/scenario-run-hooks.feature

@@ -35,7 +35,7 @@ const isPlainObject = (value: unknown): value is ScenarioState =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * A hook's answer split into its state and its changes (ADR-210). The new shape is an object with
+ * A hook's answer split into its state and its changes (ADR-234). The new shape is an object with
  * at least one key, every key `changes` or `state`, `changes` absent, null or a list, and `state`
  * absent, null or an object. Anything else is old-style state, the whole answer.
  */

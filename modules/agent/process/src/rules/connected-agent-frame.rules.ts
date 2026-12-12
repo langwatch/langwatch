@@ -59,7 +59,7 @@ export function checkResultShape({
     return { complete: false, issue: "a turn's result carries an output or an error" };
   }
   const hasState = frame.state !== undefined && frame.state !== null;
-  // A setup that only reports what it changed needs no state (ADR-210).
+  // A setup that only reports what it changed needs no state (ADR-234).
   if (kind === "setup" && !hasState && frame.changes === undefined) {
     return { complete: false, issue: "a setup's result carries changes, a state or an error" };
   }

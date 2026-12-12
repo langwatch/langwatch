@@ -8,7 +8,7 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
     carries a kind ("turn", "setup" or "teardown") and the state. The result
     frame carries the state, and a hook's changes beside it. State travels in
     every call, like the session, so no call needs a particular instance.
-    Decided in ADR-180; changes in ADR-210.
+    Decided in ADR-180; changes in ADR-234.
 
   @unit
   Scenario: An agent with both hooks declares both at register
@@ -95,7 +95,7 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
     When the SDK answers a call with kind "teardown"
     Then the result frame carries no state
 
-  # Decided in ADR-210: a hook reports what it changed beside its handoff state.
+  # Decided in ADR-234: a hook reports what it changed beside its handoff state.
   @unit
   Scenario: A setup that returns changes and a state sends both
     Given a setup function that returns {"changes": ["Created account acct_42"], "state": {"accountId": "acct_42"}}

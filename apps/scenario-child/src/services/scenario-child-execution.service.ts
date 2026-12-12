@@ -382,7 +382,7 @@ function buildMaxTurnsRunConfig({
 /**
  * What a scenario run calls hooks on, with the hooks it has, or null when it calls none: a
  * connected agent's own (ADR-180), or a connector agent's blocks (ADR-194), always, so its call
- * blocks' changes are recorded (ADR-210). An agent test calls none.
+ * blocks' changes are recorded (ADR-234). An agent test calls none.
  */
 function hookTargetOf({
   jobData,
@@ -427,7 +427,7 @@ export async function runAroundHooks<T>({
 }
 
 /**
- * What the simulated user and the judge read each turn (ADR-210): the parameters, setup's changes
+ * What the simulated user and the judge read each turn (ADR-234): the parameters, setup's changes
  * and, after a setup that reported none, the run state. A connector's always, since its call block
  * can return state with no setup or teardown declared; else the hook target's, if any.
  */

@@ -422,7 +422,7 @@ Feature: Scenario run hooks: setup and teardown
       When the processor runs the job and the child exits
       Then the run records both hooks
 
-  # Decided in ADR-210: a hook reports what it changed as plain sentences; state stays handoff data.
+  # Decided in ADR-234: a hook reports what it changed as plain sentences; state stays handoff data.
   Rule: What changed
 
     @unit
@@ -444,7 +444,7 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: A setup that returns no changes still shows its state to the judge
       Given a setup that returned the state accountId "acct_42" and no changes
       When the simulated user and the judge are given a turn
-      Then both read "Current test state" with the state, as before ADR-210
+      Then both read "Current test state" with the state, as before ADR-234
       And the setup result has a state and no changes, which the run page reads as the hint to return changes
 
     @unit

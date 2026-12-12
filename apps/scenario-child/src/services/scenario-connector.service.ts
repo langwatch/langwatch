@@ -122,7 +122,7 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
     return this.state;
   }
 
-  /** What setup said it changed, scrubbed; absent when it reported none (ADR-210). */
+  /** What setup said it changed, scrubbed; absent when it reported none (ADR-234). */
   get setupChanges(): readonly string[] | undefined {
     return this.keptSetupChanges;
   }
@@ -171,7 +171,7 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
 
   /**
    * Runs the call block for one turn and answers its reply, scrubbed. Its `state` replaces the
-   * run's state; its `changes` are kept under the turn and recorded on the turn's span (ADR-210).
+   * run's state; its `changes` are kept under the turn and recorded on the turn's span (ADR-234).
    * @throws ConnectorBlockError on a failure, a timeout, no reply, or a bad state or changes.
    */
   async callTurn(turn: ConnectorTurn): Promise<string> {

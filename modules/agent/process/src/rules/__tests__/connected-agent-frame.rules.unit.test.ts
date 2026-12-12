@@ -103,7 +103,7 @@ describe("checkResultShape()", () => {
   });
 });
 
-describe("a hook's changes (ADR-210)", () => {
+describe("a hook's changes (ADR-234)", () => {
   describe("when a setup result carries changes and no state", () => {
     /** @scenario "The platform accepts a setup result with changes and no state" */
     it("is accepted", () => {
