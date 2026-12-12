@@ -202,8 +202,10 @@ an earlier floor column than an older one (ADR-005, decision 2). Per view:
   version can write a later version with an earlier `ScheduledAt` than the one before it. The twin
   would then return that stale earlier version where the view returns no row. `evaluations` keeps
   reading its whole history; its stock reads bounded on `ScheduledAt` are sent as written.
+  (Superseded 2026-12-11: `evaluations` and `simulations` take a keyed floor. See that amendment.)
 
-Not floored: `simulations` (its row is stamped `StartedAt ?? CreatedAt`, the fold's clock, until
+Not floored (superseded 2026-12-11 for `simulations` and `coding_sessions`, which take a keyed
+floor): `simulations` (its row is stamped `StartedAt ?? CreatedAt`, the fold's clock, until
 the started event brings an earlier time; a snapshot before the started event does the same) and
 `coding_sessions` (`StartedAt` is the minimum of the session's signals, ADR-071). `spans` keeps
 `FINAL`, through which the caller's bound already reaches the read (`MinMax` on `StartTime`).
@@ -285,7 +287,7 @@ of two versions over 182 days, 2 KiB payloads):
 LIMIT 1 BY`, every version of each key that has any version at or after the bound:
    `sipHash128(TenantId, TraceId) IN (SELECT sipHash128(TenantId, TraceId) FROM trace_summaries
 WHERE OccurredAt >= {lwql_floor})`, ADR-005's 16-byte hash on the `LIMIT 1 BY` keys. Only
-   `latest-in-order` renders it; under any other strategy no twin is provisioned, so a bounded
+   `latest-in-order` and `in-tuple` (see `coding_sessions` below) render it; under any other strategy no twin is provisioned, so a bounded
    read is sent to the view as written.
 2. **Exact without a monotone column.** A key whose latest version is at or after the bound is in
    the set, so all its versions are read and the same latest version wins. A key outside the set
@@ -334,5 +336,20 @@ than ingestion lag. The trace id index (`trace_summaries_id_index`, migration 00
 exact partition floor, but needs a grant on the index, a readiness check, and a `GROUP BY` or
 `FINAL` over the tenant's index; not taken. An unhashed `(TenantId, TraceId) IN (...)` set prunes
 no more (trace ids are random, so a window's keys touch nearly every granule) and costs more
-memory; not taken. `evaluations`, `simulations` and the other unfloored views keep reading as
-written until a measured failure puts them on a keyed floor.
+memory; not taken. The other unfloored views keep reading as written until a measured failure
+puts them on a keyed floor.
+
+**`evaluations` and `simulations`** take the same keyed floor, behind the same flag:
+`evaluations` on `ScheduledAt`, keyed by `(TenantId, EvaluationId)`, and `simulations` on
+`StartedAt`, keyed by `(TenantId, ScenarioRunId)`. A newer version of either can carry an earlier
+time (the 2026-11-16 amendment), which a keyed floor keeps exact. `lwql-keyed-floor-runs` checks
+both twins against their views for every window, `>=` and `>`, and with the flag off.
+
+**`coding_sessions`** takes a keyed floor on `StartedAt`, behind the same flag. `StartedAt` is the
+minimum of the session's signals (ADR-071), so a newer version can carry an earlier one, and the
+in-tuple dedup groups by `(TenantId, SessionId)`, not `StartedAt`, so a plain floor would return
+an older version the view never does. `in-tuple` now renders a keyed floor too: the
+`GROUP BY ... max(UpdatedAt)` subquery reads only the sessions in the hashed key set, and the
+outer match on `(keys, latest version)` drops the rest. Its limit: this shrinks the dedup set,
+not the outer scan, which still reads every row of the tenant's history and checks it against the
+set; the latest-in-order twins, by contrast, cut the rows before `LIMIT 1 BY`.

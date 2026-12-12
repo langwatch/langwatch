@@ -556,13 +556,15 @@ const EVALUATIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "TraceId"],
   timeColumn: "ScheduledAt",
   freshness: PROJECTION_FRESHNESS,
-  // No floor: a newer version may carry an earlier ScheduledAt (analytics ADR-006, amendment
-  // 2026-11-16).
+  // A newer version may carry an earlier ScheduledAt, so the floor is keyed: it keeps every version
+  // of a key with any version from the bound (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "EvaluationId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "ScheduledAt",
+    floorKind: "keyed",
   },
   columns: [
     {
@@ -740,11 +742,15 @@ const SIMULATIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "ScenarioRunId"],
   timeColumn: "StartedAt",
   freshness: PROJECTION_FRESHNESS,
+  // A newer version may carry an earlier StartedAt, so the floor is keyed: it keeps every version
+  // of a key with any version from the bound (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "ScenarioRunId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "StartedAt",
+    floorKind: "keyed",
   },
   columns: [
     {
@@ -1990,10 +1996,15 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "SessionId"],
   timeColumn: "StartedAt",
   freshness: PROJECTION_FRESHNESS,
+  // StartedAt is the minimum of the session's signals, so a newer version may carry an earlier
+  // one (ADR-071), and the dedup groups by the grain, not StartedAt. The floor is keyed: it keeps
+  // every version of a session with any version from the bound (analytics ADR-006, 2026-12-11).
   dedup: {
     strategy: "in-tuple",
     keyColumns: ["TenantId", "StartedAt", "SessionId"],
     versionColumn: "UpdatedAt",
+    floorColumn: "StartedAt",
+    floorKind: "keyed",
   },
   columns: [
     {

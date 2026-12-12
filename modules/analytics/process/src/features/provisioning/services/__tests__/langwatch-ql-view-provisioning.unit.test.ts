@@ -536,16 +536,17 @@ describe("given the views pinned to latest-in-order", () => {
 
   /** @scenario "A floored twin of a latest-in-order view reads the source from its bound before LIMIT 1 BY" */
   it.each(["evaluations", "simulations"])(
-    "provisions no twin for %s, a latest-in-order view that declares no floor column",
+    "provisions no twin for %s once its dedup declares no floor column",
     (name) => {
       const view = pickLwqlViewByName(name);
       if (!view) throw new Error(`${name} is not in the catalog`);
+      const { floorColumn: _column, floorKind: _kind, ...dedup } = view.dedup;
 
       expect(
         twinStatements.flooredViewStatements({
           names: NAMES,
           sourceDatabase: SOURCE_DATABASE,
-          view,
+          view: { ...view, dedup },
           dedup: SHIPPED_LWQL_DEDUP,
         }),
       ).toEqual([]);

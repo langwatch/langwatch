@@ -38,8 +38,8 @@ export function baseViewName(relation: string): string {
 
 /**
  * Whether a view read under `strategy` gets a floored twin: it declares a floor column, and its
- * dedup or its join's derived relation reads the bound (analytics ADR-005, amendment 2026-12-11).
- * A keyed floor is rendered by latest-in-order alone (analytics ADR-006, amendment 2026-12-11).
+ * dedup or its join's derived relation reads the bound (analytics ADR-005, amendment 2026-12-11);
+ * a keyed one only under latest-in-order or in-tuple (analytics ADR-006, amendment 2026-12-11).
  */
 export function hasFlooredTwin({
   view,
@@ -49,7 +49,9 @@ export function hasFlooredTwin({
   strategy: LangWatchQLDedupStrategy | undefined;
 }): boolean {
   if (view.dedup.floorColumn === undefined) return false;
-  if (view.dedup.floorKind === "keyed") return strategy === "latest-in-order";
+  if (view.dedup.floorKind === "keyed") {
+    return strategy === "latest-in-order" || strategy === "in-tuple";
+  }
   const isFlooredDedup = strategy !== undefined && FLOORED_DEDUP_STRATEGIES.has(strategy);
   return isFlooredDedup || view.join?.select !== undefined;
 }

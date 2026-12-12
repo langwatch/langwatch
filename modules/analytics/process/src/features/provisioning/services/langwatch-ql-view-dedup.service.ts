@@ -84,6 +84,20 @@ export class LangWatchQLViewDedupService {
     const innerKeys = grain.map((column) => sqlText.quotedColumn(column));
     const version = sqlText.quotedColumn(versionColumn);
 
+    // A keyed floor cuts only the GROUP BY to the keys with a version from the bound; the outer
+    // match on (keys, latest version) then drops every other key (analytics ADR-006, 2026-12-11).
+    if (floor !== undefined && view.dedup.floorKind === "keyed") {
+      const keyed = this.keyedFloorCondition({ view, relation, keyColumns: innerKeys, floor });
+      return (
+        `WHERE (${[...outerKeys, sourceColumn(versionColumn)].join(", ")}) IN (\n` +
+        `    SELECT ${innerKeys.join(", ")}, max(${version})\n` +
+        `    FROM ${relation}\n` +
+        `    WHERE ${keyed}\n` +
+        `    GROUP BY ${innerKeys.join(", ")}\n` +
+        `  )`
+      );
+    }
+
     // The floor column never falls between versions, so every row at or after the bound has its
     // latest version there too (analytics ADR-005).
     const innerFloor = this.floorCondition({ view, floor });
@@ -127,7 +141,8 @@ export class LangWatchQLViewDedupService {
     if (floor === undefined || floorColumn === undefined) return undefined;
     if (floorKind === "keyed") {
       throw new Error(
-        `LangWatchQL view ${view.name} declares a keyed floor, which only latest-in-order renders`,
+        `LangWatchQL view ${view.name} declares a keyed floor, which only latest-in-order and ` +
+          `in-tuple render`,
       );
     }
     return `${column(catalogShapes.physicalColumn(view, floorColumn))} >= ${floor}`;
@@ -135,7 +150,7 @@ export class LangWatchQLViewDedupService {
 
   /**
    * A keyed floored twin's condition (analytics ADR-006, amendment 2026-12-11): every version of
-   * each `LIMIT 1 BY` key with any version from the bound, by ADR-005's 16-byte hash. The tenant
+   * each dedup key with any version from the bound, by ADR-005's 16-byte hash. The tenant
    * leads the hash, so one tenant's key never admits another's; a view without it is refused.
    */
   private keyedFloorCondition({
@@ -146,7 +161,7 @@ export class LangWatchQLViewDedupService {
   }: {
     view: LangWatchQLViewDefinition;
     relation: string;
-    /** The `LIMIT 1 BY` keys, quoted. */
+    /** The dedup keys (`LIMIT 1 BY` or in-tuple grain), quoted. */
     keyColumns: readonly string[];
     floor: string;
   }): string {

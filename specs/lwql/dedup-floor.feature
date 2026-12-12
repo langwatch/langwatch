@@ -114,7 +114,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
 
   @unit
   Scenario: A read bounded below on traces.OccurredAt or evaluations.ScheduledAt keeps the whole-history dedup
-    Given a statement that reads traces bounded below on OccurredAt, or evaluations bounded below on ScheduledAt
+    Given a statement that reads traces bounded below on OccurredAt, evaluations on ScheduledAt or simulations on StartedAt
     And a newer version of a row in either can carry an earlier value of that column than an older one
     And release_lwql_keyed_floor is off for the run
     When the executor sends it, as a stock query or as a saved widget's own read
@@ -125,11 +125,12 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given trace_metrics, which declares a floor column
     When its floored twin is provisioned
     Then the twin reads its source table from the bound before it keeps one version per key
-    And a latest-in-order view that declares no floor column, such as evaluations or simulations, gets no twin
+    And a latest-in-order view whose dedup declares no floor column gets no twin
 
   @integration
   Scenario: Every stock read of evaluations bounded below on ScheduledAt reads the view as written and returns its rows
     Given evaluation runs whose versions are written on either side of each stock bound
+    And release_lwql_keyed_floor is off for the run
     When each stock query that bounds evaluations below on ScheduledAt is read as written and as the executor sends it
     Then the executor sends every read of evaluations to the view itself, with no floored twin
     And it returns the rows the statement returns as written
@@ -172,7 +173,55 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And release_lwql_keyed_floor is on for the run
     When the executor sends it
     Then it reads traces__floor from that bound, each reference of a self-join from its own bound
-    And a read of evaluations bounded on ScheduledAt is still sent as written
+
+  @unit
+  Scenario: The keyed floored twins of evaluations and simulations keep every version of each key with a version from the bound
+    Given evaluations, keyed floor on ScheduledAt, and simulations, keyed floor on StartedAt
+    When their floored twins are provisioned
+    Then each twin keeps, before LIMIT 1 BY, the keys whose sipHash128 of the tenant and the run id is among those with a version at or after the bound
+
+  @unit
+  Scenario: A bounded evaluations or simulations read reads its keyed floored twin when the keyed floor is on
+    Given a statement that reads evaluations bounded below on ScheduledAt, or simulations bounded below on StartedAt
+    And release_lwql_keyed_floor is on for the run
+    When the executor sends it
+    Then it reads the view's __floor twin from that bound
+
+  @integration
+  Scenario: The keyed floored twins of evaluations and simulations return the rows each view returns for every window
+    Given runs of each whose newer version carries an earlier time, whose time moves back then forward, whose only version at or after a floor is the middle one, and whose tied versions straddle a floor
+    And release_lwql_keyed_floor is on for the run
+    When each bounded read is sent, before, between, equal to and after those times, with >= and with >
+    Then it reads the view's keyed twin and returns the view's rows, the expected number and EXCEPT ALL empty both ways
+    And a key whose newest version is before the bound returns that newest version, never the older one the floor let in
+
+  @integration
+  Scenario: A bounded evaluations or simulations read is sent as written when the keyed floor is off
+    Given the same runs and release_lwql_keyed_floor off for the run
+    When a read of each bounded below on its time column is sent
+    Then it is sent as written and returns the view's rows
+
+  @unit
+  Scenario: The keyed floored twin of coding_sessions cuts its in-tuple dedup set to the sessions with a version from the bound
+    Given coding_sessions, an in-tuple view grouped by tenant and session, whose dedup declares a keyed floor on StartedAt
+    When its floored twin is provisioned
+    Then the GROUP BY that picks each session's latest version reads only the sessions whose sipHash128 of the tenant and the session is among those with a version at or after the bound
+    And the outer scan is not floored
+
+  @unit
+  Scenario: A bounded coding_sessions read follows release_lwql_keyed_floor
+    Given a statement that reads coding_sessions bounded below on StartedAt
+    Then the run asks for release_lwql_keyed_floor
+    And with the flag off the view is not floorable and the read is sent as written
+    And with the flag on it is floorable and the read is sent to coding_sessions__floor from that bound
+
+  @integration
+  Scenario: The keyed floored twin of coding_sessions returns the rows the view returns, with the flag on and off
+    Given sessions whose newest version carries an earlier StartedAt than an older one, whose StartedAt moves forward, and whose only version at or after a floor is the middle one
+    When each bounded read is sent, before, between, equal to and after those times, with >= and with >
+    Then with the flag on it reads the keyed twin and returns the view's rows, the expected number and EXCEPT ALL empty both ways
+    And with the flag off it is sent as written
+    And a session whose newest version is before the bound returns that newest version, never the older one the floor let in
 
   @integration
   Scenario: The keyed floored twin of traces returns the rows the view returns for every window
