@@ -94,7 +94,9 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         const { deps } = await runMonitor({ engine, evaluatorType: "langevals/llm_category" });
 
         expect(deps.evaluations.executeForTrace).toHaveBeenCalledWith(
-          expect.objectContaining({ monitor: expect.objectContaining({ id: "monitor_j", engine }) }),
+          expect.objectContaining({
+            monitor: expect.objectContaining({ id: "monitor_j", engine }),
+          }),
         );
       });
     });
