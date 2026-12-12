@@ -142,13 +142,14 @@ export interface DashboardApi {
     apiKeyId?: string;
   }): Promise<Board>;
   /**
-   * A board at `scope` (else Project) in `homeProduct` (else LLM Ops) by `createdById`; their My
-   * dashboard starts starred at Only me (AC160b, AC170). Refuses `dashboards_not_enabled`,
+   * At `scope` (else Project; personal: Only me) in `homeProduct` (else LLM Ops) by `createdById`;
+   * their My dashboard starts starred at Only me (AC160b, AC170). Refuses `dashboards_not_enabled`,
    * `dashboard_home_needs_org_scope`, and `dashboard_personal_project_needs_key` naming nobody.
    */
   createBoard(input: {
     projectId: string;
     name: string;
+    /** In a personal project, the project's owner when absent and the key names nobody. */
     createdById?: string;
     /** The key naming no person that made it, recorded beside its author. */
     createdByApiKeyId?: string;

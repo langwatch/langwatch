@@ -203,8 +203,7 @@ DEFAULT 'llm-ops'`, added by migration
    (`dashboard_personal_project_needs_key`), and told to use an API key made for
    that project: Project, its scope elsewhere, is refused there, and an Only me
    board it made it could never reopen. Team projects keep its create as before.
-   Picked by the owner's assistant (at=1157, at=1168); open for the owner to
-   confirm or override.
+   Picked by the owner's assistant; open for the owner to confirm or override.
 
    **Kept by ADR-003, 2026-12-09.** Every board keeps one shared home. Stars, Add
    existing and Remove from <area> are per-member overlays on it, and the dialog's

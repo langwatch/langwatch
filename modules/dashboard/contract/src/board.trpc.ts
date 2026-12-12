@@ -77,9 +77,9 @@ export const boardTrpc = defineTrpcContract("boards")
   .withOutput(boardTrpcRowSchema)
 
   /**
-   * A new board at Project, homed in `homeProduct` (LLM Ops when absent); another home
-   * is `dashboard_home_needs_org_scope` (ADR-002, decision 8). In a personal project it is an Only
-   * me Coding agents board, whatever home is named. `starred`: the maker's star too (ADR-003, d6).
+   * A new board at Project (personal project: Only me Coding agents, any home, by its owner for a
+   * nameless key), homed in `homeProduct` (else LLM Ops); another home is
+   * `dashboard_home_needs_org_scope` (ADR-002, d8). `starred`: the maker's star too (ADR-003, d6).
    */
   .mutation("create")
   .withInput(

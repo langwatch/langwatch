@@ -181,7 +181,7 @@ Feature: Organization-wide Dashboards area
 
   # A key that names nobody is not me: it records itself on the boards it makes, and reaches my
   # Only me boards only when it made them (2026-12-12). A legacy key reaches none, as before.
-  # Picked by the owner's assistant (at=1157, at=1168); open for the owner to confirm or override.
+  # Picked by the owner's assistant; open for the owner to confirm or override.
   @unit @integration
   Scenario: A key that names nobody never reaches my Only me boards in my personal project
     Given my personal project holds an Only me board I made in the app, with a widget on it

@@ -7,8 +7,8 @@ export type DoorKey = Pick<RestKeyCredential, "apiKeyId">;
 
 /**
  * Who a board REST call authors a board as: the person behind the actor, as for `viewerOfActor`,
- * else the key itself when it names nobody, so only that key (and the owner) reach the board.
- * A legacy project key names neither.
+ * else the key itself when it names nobody, so, at Only me, only that key (and the owner) reach
+ * the board. A legacy project key names neither.
  */
 export function authorOfCaller({ actor, key }: { actor: Actor | null; key: DoorKey }): {
   createdById?: string;

@@ -110,7 +110,7 @@ export class DashboardPersonalProjectHomeError extends HandledError {
 /**
  * A board a legacy project key, which names no person and has no key id, asks to make in a
  * personal project: every board there is Only me, which that key could never reopen (ADR-002,
- * decision 8).
+ * 2026-12-12 amendment).
  */
 export class DashboardPersonalProjectNeedsKeyError extends HandledError {
   declare readonly code: "dashboard_personal_project_needs_key";
