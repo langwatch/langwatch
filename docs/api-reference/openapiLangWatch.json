@@ -55851,6 +55851,168 @@
         ]
       }
     },
+    "/api/v1/experiments/{experimentSlug}/runs/{runId}/feedback": {
+      "get": {
+        "operationId": "getApiExperimentsBySlugRunsByRunIdFeedback",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "feedback": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "rowIndex": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "targetId": {
+                            "type": "string"
+                          },
+                          "traceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "verdict": {
+                            "type": "string",
+                            "enum": [
+                              "up",
+                              "down"
+                            ]
+                          },
+                          "comment": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "author": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "number",
+                            "description": "Epoch milliseconds"
+                          },
+                          "updatedAt": {
+                            "type": "number",
+                            "description": "Epoch milliseconds"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "rowIndex",
+                          "targetId",
+                          "traceId",
+                          "verdict",
+                          "comment",
+                          "author",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Only verdicts on outputs this run still holds, newest first"
+                    },
+                    "isTruncated": {
+                      "type": "boolean",
+                      "description": "More verdicts exist than were read; the newest are shown"
+                    }
+                  },
+                  "required": [
+                    "feedback",
+                    "isTruncated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key, or the key lacks the permission",
+            "content": {}
+          },
+          "404": {
+            "description": "No such experiment in this project",
+            "content": {}
+          }
+        },
+        "description": "The thumbs and comments people left on this run's outputs, newest first. Only verdicts on outputs the run still holds are returned: a cell that was run again starts without one.",
+        "summary": "Read the feedback on a run",
+        "tags": [
+          "Experiments"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "experiments:view"
+          ]
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experimentSlug",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "description": "The experiment's slug, or its id"
+          },
+          {
+            "in": "path",
+            "name": "runId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "description": "The run whose outputs were rated"
+          }
+        ]
+      }
+    },
     "/api/v1/experiments/{slug}/workbench-state": {
       "get": {
         "operationId": "getApiExperimentsBySlugWorkbenchState",

@@ -1270,6 +1270,18 @@ from .get_api_evaluators_versions_response_200_data_item_type import GetApiEvalu
 from .get_api_evaluators_versions_response_200_labels_item import GetApiEvaluatorsVersionsResponse200LabelsItem
 from .get_api_evaluators_versions_response_404 import GetApiEvaluatorsVersionsResponse404
 from .get_api_experiments_by_slug_response_200 import GetApiExperimentsBySlugResponse200
+from .get_api_experiments_by_slug_runs_by_run_id_feedback_response_200 import (
+    GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200,
+)
+from .get_api_experiments_by_slug_runs_by_run_id_feedback_response_200_feedback_item import (
+    GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItem,
+)
+from .get_api_experiments_by_slug_runs_by_run_id_feedback_response_200_feedback_item_author_type_0 import (
+    GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemAuthorType0,
+)
+from .get_api_experiments_by_slug_runs_by_run_id_feedback_response_200_feedback_item_verdict import (
+    GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemVerdict,
+)
 from .get_api_experiments_by_slug_versions_response_200 import GetApiExperimentsBySlugVersionsResponse200
 from .get_api_experiments_by_slug_versions_response_200_versions_item import (
     GetApiExperimentsBySlugVersionsResponse200VersionsItem,
@@ -12544,6 +12556,10 @@ __all__ = (
     "GetApiEvaluatorsVersionsResponse200LabelsItem",
     "GetApiEvaluatorsVersionsResponse404",
     "GetApiExperimentsBySlugResponse200",
+    "GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200",
+    "GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItem",
+    "GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemAuthorType0",
+    "GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemVerdict",
     "GetApiExperimentsBySlugVersionsResponse200",
     "GetApiExperimentsBySlugVersionsResponse200VersionsItem",
     "GetApiExperimentsBySlugWorkbenchStateResponse200",
