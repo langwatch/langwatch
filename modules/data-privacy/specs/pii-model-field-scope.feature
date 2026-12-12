@@ -1,0 +1,134 @@
+Feature: Sending only chosen fields to the PII redaction model
+
+  The Strict level sends every text of a span to the PII redaction model, a
+  CPU model priced per character. Much of that text is the customer's own
+  prompt, sent again on every span, while the personal data sits in a few
+  known JSON fields. A privacy rule can name those fields, so the model reads
+  only their values, and can name content categories the model never reads.
+  Everything the model does not read keeps the native Essential floor:
+  emails, phones, cards, IBANs and the other pattern-based identifiers.
+
+  With no fields and no skipped categories, the Strict pass is unchanged.
+
+  @unit
+  Scenario: A Strict rule with no fields sends every text as before
+    Given a scope whose resolved Strict policy names no fields and skips no category
+    When a process redacts a span
+    Then the model receives every string value of the span whole
+
+  @unit
+  Scenario: Only the values of the listed fields reach the model
+    Given a scope whose resolved Strict policy lists the fields "counterparty" and "user_name"
+    When a process redacts a span whose user turn holds a JSON object with those keys and others
+    Then the model receives only the values under "counterparty" and "user_name"
+    And the system instructions, the other keys and the assistant text are not sent
+
+  @unit
+  Scenario: A listed field inside JSON held in a message content string reaches the model
+    Given a scope whose resolved Strict policy lists the field "user_name"
+    When a process redacts a chat array whose message content is a JSON string holding "user_name"
+    Then the model receives the value under "user_name"
+    And the stored chat array is valid JSON whose content string is valid JSON with that value redacted
+
+  @unit
+  Scenario: A listed field inside JSON written into prose reaches the model
+    Given a scope whose resolved Strict policy lists the field "user_name"
+    When a process redacts a text that holds a JSON object between sentences
+    Then the model receives the value under "user_name"
+    And the sentences around the object are stored as they were
+
+  @unit
+  Scenario: Redacted values are written back in place
+    Given a scope whose resolved Strict policy lists fields
+    When the model redacts the values it was sent
+    Then each value is replaced inside its JSON string
+    And every byte outside the replaced values is stored as it was
+
+  @unit
+  Scenario: Text outside the listed fields keeps the Essential floor
+    Given a scope whose resolved Strict policy lists fields
+    When a process redacts a span whose system instructions hold an email address
+    Then the email address is replaced by its typed marker
+    And the system instructions are not sent to the model
+
+  @unit
+  Scenario: A value that is not valid JSON gets only the floor
+    Given a scope whose resolved Strict policy lists the field "user_name"
+    When a process redacts a value that names "user_name" but is broken JSON
+    Then nothing from that value is sent to the model
+
+  @unit
+  Scenario: A listed key holding a number, boolean or null sends nothing
+    Given a scope whose resolved Strict policy lists the field "amount"
+    When a process redacts a JSON object whose "amount" is a number
+    Then nothing is sent to the model
+
+  @unit
+  Scenario: A listed key holding an object or array sends every string beneath it
+    Given a scope whose resolved Strict policy lists the field "counterparty"
+    When a process redacts a JSON object whose "counterparty" is an object with string values
+    Then the model receives each of those strings
+
+  @unit
+  Scenario: An attribute named for a listed field is sent whole
+    Given a scope whose resolved Strict policy lists the field "user_name"
+    When a process redacts a span with the attribute "metadata.user_name"
+    Then the model receives that attribute's value
+
+  @unit
+  Scenario: A span with no listed field makes no model call
+    Given a scope whose resolved Strict policy lists fields
+    When a process redacts a span that holds none of them
+    Then no model call is made
+
+  @unit
+  Scenario: A skipped category never reaches the model
+    Given a scope whose resolved Strict policy skips the "system" category
+    When a process redacts a span with system instructions and a chat array holding a system message
+    Then neither the system instructions nor the system message is sent to the model
+    And the user and assistant messages are sent
+
+  @unit
+  Scenario: Log records and metric attributes follow the same fields
+    Given a scope whose resolved Strict policy lists the field "user_name"
+    When a process redacts a log record whose body holds JSON with "user_name"
+    Then the model receives only the value under "user_name"
+
+  @unit
+  Scenario: The model call is priced on the characters sent
+    Given a scope whose resolved Strict policy lists fields
+    When a process redacts a span
+    Then the model call carries only the listed values, so its price counts only their characters
+
+  @unit
+  Scenario: Fields and skipped categories need a level that reaches the model
+    Given a privacy rule at the Essential or Off level
+    When it lists fields or skipped categories
+    Then the rule is refused
+
+  @unit
+  Scenario: The nearest rule's fields apply, and a fold keeps only what every project keeps
+    Given a project rule that lists fields under an organization rule that lists none
+    When the project's policy is resolved
+    Then the project rule's fields apply
+    And a fold over projects keeps a field rule only when every project has one
+
+  @unit
+  Scenario: Setting the public PII level to Essential drops the field rule
+    Given a Strict rule that lists fields
+    When the public API sets the project's level to Essential
+    Then the stored rule lists no fields and skips no category
+
+  @integration
+  Scenario: A stored field rule reaches ingestion
+    Given a Strict privacy rule with fields stored in Postgres for a project
+    When a span from that project is redacted
+    Then the model receives only the listed values
+    And the stored span is valid JSON with those values redacted
+
+  @integration
+  Scenario: The rule drawer edits the fields and the skipped categories
+    Given the privacy rule drawer at the Strict level
+    When the admin adds fields and ticks a category to skip
+    Then the rule saved lists those fields and that category
+    And the drawer says that text outside the fields only gets pattern-based redaction

@@ -8,6 +8,7 @@ import {
 import {
   configsEqual,
   isEmptyRuleConfig,
+  piiFieldError,
   restrictsContentCategory,
   type RuleFormState,
 } from "./data-privacy-rule-config.ts";
@@ -24,6 +25,7 @@ export function formHasInvalidPatterns(form: RuleFormState): boolean {
   return (
     form.secretsPatterns.some((pattern) => customSecretPatternError(pattern) !== null) ||
     form.piiExceptPatterns.some((pattern) => secretPatternError(pattern) !== null) ||
+    form.piiFields.some((field) => piiFieldError(field) !== null) ||
     form.customAttributes.some((row) => attributePatternError(row.pattern) !== null)
   );
 }

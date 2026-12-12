@@ -1,0 +1,98 @@
+/**
+ * @vitest-environment jsdom
+ * The drawer's deep detection fields and skipped categories at the Strict level.
+ * Spec: modules/data-privacy/specs/pii-model-field-scope.feature
+ */
+import {
+  type DataPrivacyScopeAvailable,
+  PLATFORM_DEFAULT_DATA_PRIVACY,
+} from "@langwatch/data-privacy-contract";
+import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type React from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { PII_FIELDS_FLOOR_NOTE } from "../pii-model-scope-fields.tsx";
+import { PrivacyRuleDrawer } from "../privacy-rule-drawer.tsx";
+
+const wrapper = ({ children }: { children: React.ReactNode }) => (
+  <DesignSystemProvider forcedTheme="light">{children}</DesignSystemProvider>
+);
+
+const available: DataPrivacyScopeAvailable = {
+  organization: { id: "org-1", name: "Acme" },
+  departments: [],
+  teams: [{ id: "team-1", name: "Platform" }],
+  projects: [{ id: "proj-1", name: "Web App", teamId: "team-1" }],
+};
+
+function renderDrawer(onSave = vi.fn()) {
+  render(
+    <PrivacyRuleDrawer
+      open={true}
+      editingRule={null}
+      onClose={vi.fn()}
+      available={available}
+      audienceOptions={{ groups: [], apiKeys: [], canAddApiKeys: false }}
+      effectiveTeam={PLATFORM_DEFAULT_DATA_PRIVACY}
+      effectiveOrganization={PLATFORM_DEFAULT_DATA_PRIVACY}
+      projectId="proj-1"
+      isSaving={false}
+      piiRedactionModelOffer={null}
+      onSave={onSave}
+      scopePicker={() => <div data-testid="scope-picker" />}
+    />,
+    { wrapper },
+  );
+  return onSave;
+}
+
+async function choosePiiLevel(name: "Essential" | "Strict") {
+  const user = userEvent.setup();
+  await user.click(screen.getByLabelText("PII redaction"));
+  await user.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+}
+
+describe("PrivacyRuleDrawer deep detection fields", () => {
+  afterEach(cleanup);
+
+  describe("when the admin sets Strict, adds two fields and skips system instructions", () => {
+    /** @scenario "The rule drawer edits the fields and the skipped categories" */
+    it("saves them on the rule and names the pattern-based floor", async () => {
+      const onSave = renderDrawer();
+      const user = userEvent.setup();
+
+      await choosePiiLevel("Strict");
+      expect(screen.getByTestId("pii-fields-note").textContent).toBe(
+        "With no fields, deep detection reads all text.",
+      );
+      await user.click(screen.getByRole("button", { name: /Add field/ }));
+      await user.type(screen.getByLabelText("Deep detection field 1"), "user_name");
+      await user.click(screen.getByRole("button", { name: /Add field/ }));
+      await user.type(screen.getByLabelText("Deep detection field 2"), " counterparty ");
+      await user.click(screen.getByRole("checkbox", { name: "System instructions" }));
+
+      expect(screen.getByTestId("pii-fields-note").textContent).toBe(PII_FIELDS_FLOOR_NOTE);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(onSave).toHaveBeenCalledWith([{ scopeType: "PROJECT", scopeId: "proj-1" }], {
+        pii: {
+          level: "strict",
+          fields: ["user_name", "counterparty"],
+          skipCategories: ["system"],
+        },
+      });
+    });
+  });
+
+  describe("when the level is Essential", () => {
+    it("offers no deep detection fields", async () => {
+      renderDrawer();
+
+      await choosePiiLevel("Essential");
+
+      expect(screen.queryByTestId("pii-model-scope-fields")).toBeNull();
+    });
+  });
+});
