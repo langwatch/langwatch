@@ -38,10 +38,24 @@ function sealedParts(sealed: string): SealedParts {
   }
   const encoding = hex ? "hex" : "base64url";
   return {
-    iv: Buffer.from(iv, encoding),
-    tag: Buffer.from(tag, encoding),
-    body: Buffer.from(body, encoding),
+    iv: canonicalPart(iv, encoding),
+    tag: canonicalPart(tag, encoding),
+    body: canonicalPart(body, encoding),
   };
+}
+
+const HEX_BYTES = /^(?:[0-9a-f]{2})*$/i;
+
+/** Buffer.from drops a stray character, so only the exact encoding counts as unaltered. */
+function canonicalPart(part: string, encoding: "hex" | "base64url"): Buffer {
+  const bytes = Buffer.from(part, encoding);
+  const canonical = encoding === "hex" ? HEX_BYTES.test(part) : bytes.toString(encoding) === part;
+  if (!canonical) {
+    throw new MalformedSealedValueError(
+      `An encrypted value carries a part that is not ${encoding}.`,
+    );
+  }
+  return bytes;
 }
 
 const SEALED_UNDER_ANOTHER_KEY_NAME = "SealedUnderAnotherKeyError";
