@@ -152,10 +152,10 @@ validateLangWatchQLForRun(input: LangWatchQLValidationInput): Promise<LangWatchQ
 
 #### `assertLangWatchQLTimeBoundOnSave`
 
-Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED` while the flag is on for the project, with the run's violations; anything else is the run's (ADR-010). Judged under `protections`, else the project's own. Throws LangWatchQLNotPermittedError.
+Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: the flag on for every project it reads, `projects` or else `projectId`; anything else is the run's (ADR-010). Judged under `protections`, else the project's own. Throws LangWatchQLNotPermittedError.
 
 ```typescript
-assertLangWatchQLTimeBoundOnSave(input: { projectId: string; sql: string; protections?: LangWatchQLProtections; }): Promise<void>;
+assertLangWatchQLTimeBoundOnSave(input: { projectId: string; projects?: readonly string[] | null | undefined; sql: string; protections?: LangWatchQLProtections; }): Promise<void>;
 ```
 
 #### `describeLangWatchQLJudgements`
@@ -376,7 +376,7 @@ type Response = z.infer<typeof queryReferenceSchema>; // ../contract/src/feature
 
 ### `analytics.lwql`
 
-Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:154`, router `src/transport/analytics-lwql.trpc.ts:88`.
+Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:179`, router `src/transport/analytics-lwql.trpc.ts:88`.
 
 | Procedure                                  | Kind     | Gate                        | Input                    | Output                                |
 | ------------------------------------------ | -------- | --------------------------- | ------------------------ | ------------------------------------- |
@@ -417,11 +417,11 @@ interface Input {
   granularitySeconds?: 1 | 60 | 3600 | 86400 | 604800;
   timeZone?: string;
 }
-type Output = z.infer<typeof lwqlValidationResultSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:101
+type Output = z.infer<typeof lwqlValidationResultSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:126
 
 // analytics.lwql.spanDataFloor
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlSpanDataFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:132
+// Output: lwqlSpanDataFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:157
 interface Output {
   from: string | null;
   rebuilding: boolean;
@@ -429,7 +429,7 @@ interface Output {
 
 // analytics.lwql.managedPromptVersionFloor
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlManagedPromptVersionFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:149
+// Output: lwqlManagedPromptVersionFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:174
 interface Output {
   from: string | null;
   rebuilding: boolean;
@@ -438,7 +438,7 @@ interface Output {
 
 // analytics.lwql.readableProjects
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlReadableProjectsSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:121
+// Output: lwqlReadableProjectsSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:146
 interface Output {
   projects: {
     id: string;
