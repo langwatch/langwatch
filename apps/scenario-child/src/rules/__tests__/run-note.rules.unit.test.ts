@@ -7,6 +7,7 @@ import { runNoteText } from "../run-note.rules.ts";
 
 describe("runNoteText", () => {
   describe("given an object parameter", () => {
+    /** @scenario "The note prints object and list parameters as JSON and strings as they are" */
     it("prints the value as JSON", () => {
       const text = runNoteText({
         params: { customer: { tier: "gold", orders: 2 } },
@@ -20,6 +21,7 @@ describe("runNoteText", () => {
   });
 
   describe("given a list parameter", () => {
+    /** @scenario "The note prints object and list parameters as JSON and strings as they are" */
     it("prints the value as JSON", () => {
       const text = runNoteText({
         params: { orders: [{ id: "ord_7" }, "ord_8"] },
@@ -32,6 +34,7 @@ describe("runNoteText", () => {
   });
 
   describe("given a string parameter", () => {
+    /** @scenario "The note prints object and list parameters as JSON and strings as they are" */
     it("prints the string as it is, without quotes", () => {
       const text = runNoteText({
         params: { loyaltyTier: "gold" },

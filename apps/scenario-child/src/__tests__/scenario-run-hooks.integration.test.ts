@@ -369,7 +369,7 @@ describe("ScenarioRunHooksService over the connected channel", () => {
   });
 });
 
-describe("a connected agent's setup changes (ADR-234)", () => {
+describe("a connected agent's setup changes (ADR-237)", () => {
   describe("when setup answers changes beside its state", () => {
     /** @scenario "A connected agent's setup changes reach the judge's note" */
     it("records the changes and shows the judge them in place of the state", async () => {

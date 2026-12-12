@@ -94,7 +94,7 @@ const stateSchemaDefinition = z.record(z.string(), z.unknown()).nullable().optio
 export interface StateSchema extends Named<typeof stateSchemaDefinition> {}
 export const stateSchema: StateSchema = stateSchemaDefinition;
 
-/** What a hook says it changed, one plain sentence per line (ADR-234); each limit names itself. */
+/** What a hook says it changed, one plain sentence per line (ADR-237); each limit names itself. */
 const changesSchemaDefinition = z
   .array(
     z.string().refine((line) => Array.from(line).length <= HOOK_CHANGE_MAX_LENGTH, {

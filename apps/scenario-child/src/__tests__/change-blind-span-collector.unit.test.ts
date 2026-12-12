@@ -1,5 +1,5 @@
 /**
- * The judge's trace digest leaves out what a call block reported it changed (ADR-234).
+ * The judge's trace digest leaves out what a call block reported it changed (ADR-237).
  * @vitest-environment node
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */

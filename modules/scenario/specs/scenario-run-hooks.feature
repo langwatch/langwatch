@@ -422,7 +422,7 @@ Feature: Scenario run hooks: setup and teardown
       When the processor runs the job and the child exits
       Then the run records both hooks
 
-  # Decided in ADR-234: a hook reports what it changed as plain sentences; state stays handoff data.
+  # Decided in ADR-237: a hook reports what it changed as plain sentences; state stays handoff data.
   Rule: What changed
 
     @unit
@@ -452,6 +452,14 @@ Feature: Scenario run hooks: setup and teardown
       Given a run with no parameters whose setup returned an empty list of changes and a state
       When the simulated user and the judge are given a turn
       Then neither is given a system note
+
+    @unit
+    Scenario: The note prints object and list parameters as JSON and strings as they are
+      Given the run parameters customer {"tier": "gold", "orders": 2}, orders [{"id": "ord_7"}, "ord_8"] and loyaltyTier "gold"
+      When the simulated user and the judge are given a turn
+      Then the note reads customer={"tier":"gold","orders":2} and orders=[{"id":"ord_7"},"ord_8"]
+      And it reads loyaltyTier=gold, without quotes
+      And it never reads "[object Object]"
 
     @unit
     Scenario: A connector setup may return changes beside its state and secrets

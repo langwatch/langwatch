@@ -273,7 +273,7 @@ function isChangeList(value: unknown): value is string[] {
 }
 
 /**
- * Why setup's `changes` break their shape or a limit (ADR-234), naming no value. Only setup fails
+ * Why setup's `changes` break their shape or a limit (ADR-237), naming no value. Only setup fails
  * on the shape: the setup check is new with `changes`, so no older setup block returns the field.
  */
 function setupChangesProblem(changes: unknown): string | undefined {
@@ -285,7 +285,7 @@ function setupChangesProblem(changes: unknown): string | undefined {
 
 /**
  * A call or teardown block's `changes`, or undefined when it returned none. Only a list of strings
- * counts: a block written before ADR-234 may return a `changes` field that means something else.
+ * counts: a block written before ADR-237 may return a `changes` field that means something else.
  * @throws ConnectorBlockError naming the limit they break.
  */
 export function connectorChanges({
@@ -317,7 +317,7 @@ export type ConnectorSetupAnswer = {
 };
 
 /**
- * Setup's answer, checked: `changes` (ADR-234), `state` (an object, at most 64 KiB) and run-scoped
+ * Setup's answer, checked: `changes` (ADR-237), `state` (an object, at most 64 KiB) and run-scoped
  * `secrets` (a valid name, not a project secret's, to a string), nothing else. Never throws: the
  * usable part is kept beside the first problem, so a failed setup's data can still be torn down.
  */
@@ -454,7 +454,7 @@ export function connectorCallState(outputs: ConnectorObject): ConnectorObject | 
 
 /**
  * Teardown's answer, which the run only shows: its `changes`, and whatever else it returned. A
- * `state` returned alone is the new shape (ADR-234), so the returned object is what it holds.
+ * `state` returned alone is the new shape (ADR-237), so the returned object is what it holds.
  * @throws ConnectorBlockError when its changes break a limit.
  */
 export function connectorTeardownAnswer(outputs: ConnectorObject): {

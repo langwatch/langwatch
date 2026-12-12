@@ -33,7 +33,7 @@ export interface ScenarioMessageRendererProps {
 /**
  * A scenario run's transcript, drawn by the shared conversation renderer. This adds swapped roles
  * (`user` is the simulated user, `assistant` the agent), media, turn separators and what each
- * turn's call block changed (ADR-234).
+ * turn's call block changed (ADR-237).
  */
 export function ScenarioMessageRenderer({
   messages,

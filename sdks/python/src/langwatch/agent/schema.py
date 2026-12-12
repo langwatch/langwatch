@@ -169,7 +169,7 @@ class HookChangesInvalid(TypeError):
 
 
 def split_hook_answer(value: Any) -> tuple[Any, list[Any] | None]:
-    """A hook's answer as its state and its changes (ADR-234).
+    """A hook's answer as its state and its changes (ADR-237).
 
     The new shape is a mapping with at least one key, every key `changes` or
     `state`, `changes` absent, None or a list, and `state` absent, None or a

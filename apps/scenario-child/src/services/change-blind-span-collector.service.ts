@@ -1,5 +1,5 @@
 /**
- * The judge's spans without `scenario.change` events (ADR-234): a call block's changes are events
+ * The judge's spans without `scenario.change` events (ADR-237): a call block's changes are events
  * on its turn's span, which the judge's trace digest would otherwise print.
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */

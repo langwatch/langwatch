@@ -1,5 +1,5 @@
 /**
- * What a run records of its hooks (ADR-180) and of what hooks and call blocks changed (ADR-234).
+ * What a run records of its hooks (ADR-180) and of what hooks and call blocks changed (ADR-237).
  * @see dev/docs/adr/180-scenario-run-hooks.md
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */

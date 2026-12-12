@@ -1,5 +1,5 @@
 /**
- * The limits on what a hook reports it changed (ADR-234), at their edges.
+ * The limits on what a hook reports it changed (ADR-237), at their edges.
  *
  * @see modules/agent/specs/scenario-hooks-protocol.feature
  */

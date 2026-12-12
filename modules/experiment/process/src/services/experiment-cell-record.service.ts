@@ -73,6 +73,7 @@ export class ExperimentCellRecordService {
       event,
       evaluatorType: evaluator?.evaluatorType ?? "unknown",
       evaluatorName: dbEvaluator?.name,
+      evaluatorVersion: dbEvaluator?.version ?? null,
       traceId: traceIds.get(runCellKey(event)),
     });
 
@@ -95,12 +96,15 @@ export class ExperimentCellRecordService {
     event,
     evaluatorType,
     evaluatorName,
+    evaluatorVersion,
     traceId,
   }: {
     request: ExperimentCellRequest;
     event: Extract<EvaluationV3Event, { type: "evaluator_result" }>;
     evaluatorType: string;
     evaluatorName: string | undefined;
+    /** The saved evaluator's version that judged the cell; null for an inline evaluator. */
+    evaluatorVersion: number | null;
     traceId: string | undefined;
   }): Promise<void> {
     const result = event.result;
@@ -120,6 +124,7 @@ export class ExperimentCellRecordService {
         label: processed?.label ?? undefined,
         details: processed?.details ?? undefined,
         error: result.status === "error" ? result.details : undefined,
+        evaluatorVersion,
         occurredAt: nowInstant().epochMilliseconds,
       });
     } catch (error) {

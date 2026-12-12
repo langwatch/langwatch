@@ -1,0 +1,137 @@
+Feature: The engine an evaluator judges with
+  As a LangWatch user
+  I want every evaluator version to say how it judges: an LLM judge, a decision model, an
+  agent, code, a query or a specialised check
+  So that online evaluations run the engine of the version they resolve, and later engines
+  can carry their own settings without changing what REST, the SDKs and MCP read
+
+  The engine is a union on `kind`, stored beside the config on the evaluator and snapshotted
+  on each version it appends (ADR-234). The legacy `evaluatorType` stays the public alias:
+  each is derived from the other. A project records the engine on save while
+  release_online_evaluations_foundations is on; every reader derives it when none is stored.
+
+  # --- Mapping ---
+
+  @unit
+  Scenario: Each legacy evaluator maps onto one engine
+    Given evaluators saved before engines existed
+    Then "langevals/llm_boolean", "langevals/llm_score" and "langevals/llm_category" map onto the LLM judge with a pass/fail, score or category result
+    And an LLM judge whose model is a decision model maps onto the decision engine
+    And any other built-in check, such as "langevals/exact_match", maps onto the specialised engine naming it
+    And a code evaluator maps onto inline code, and a workflow evaluator onto workflow code
+
+  @unit
+  Scenario: The legacy evaluator type is derived back from the engine
+    Given an engine
+    Then an LLM judge or decision engine reads as "langevals/llm_boolean", "langevals/llm_score" or "langevals/llm_category" by its result
+    And a specialised engine reads as the check it names
+    And inline code reads as "code/<evaluator id>" and workflow code as "custom/<workflow id>"
+    And an agent or query engine has no legacy type yet
+
+  @unit
+  Scenario: An unknown legacy evaluator type maps onto no engine
+    Given an evaluator whose config names "langevals/retired_check", or no evaluator type
+    When its engine is derived
+    Then it maps onto no engine, naming the type it could not map
+
+  @unit
+  Scenario: A name every object inherits is no evaluator type
+    Given an evaluator whose config names "constructor" or "toString"
+    When its engine is derived
+    Then it maps onto no engine, naming the type it could not map
+
+  @unit
+  Scenario: A judge saved with its model at the top level of its config reads that model
+    Given an LLM judge saved with empty nested settings and a decision model at the top level
+    When its engine is derived
+    Then it maps onto the decision engine
+    And a judge whose nested settings name a model reads the nested one
+
+  @unit
+  Scenario: A run records the judge engine its effective settings dispatch
+    Given an LLM judge engine and the settings a run hands the judge
+    Then a decision model in those settings records the decision engine
+    And any other model records the LLM judge, whatever the version stored
+    And an engine other than a judge is recorded as it is
+
+  # --- Saving ---
+
+  @unit
+  Scenario: A save records the engine on the evaluator and on the version it appends
+    Given a project with release_online_evaluations_foundations on
+    When a user creates an LLM judge "Polite" and later changes it to a decision model
+    Then the evaluator records the decision engine
+    And version 1 snapshots the LLM judge engine and version 2 the decision engine
+
+  @unit
+  Scenario: A save with the flag off records no engine
+    Given a project with release_online_evaluations_foundations off
+    When a user creates an evaluator on "langevals/exact_match"
+    Then the evaluator and version 1 record no engine
+    And reading its engine still answers the specialised engine
+
+  @unit
+  Scenario: A flag that cannot be read records no engine and the save goes through
+    Given a project whose flag read fails
+    When a user creates an evaluator
+    Then the evaluator is saved with no engine
+
+  @unit
+  Scenario: A save of an unknown legacy type records no engine
+    Given a project with release_online_evaluations_foundations on
+    When a caller saves an evaluator whose config names a type the catalogue does not hold
+    Then the evaluator is saved with no engine
+
+  @unit
+  Scenario: A move to an unknown legacy type clears the stored engine
+    Given a project with release_online_evaluations_foundations on
+    And an LLM judge that records the LLM judge engine
+    When a caller changes its config to a type the catalogue does not hold
+    Then the evaluator and the version it appends record no engine
+
+  # --- Reading ---
+
+  @unit
+  Scenario: A version without an engine reads the engine its legacy fields name
+    Given an evaluator version written before engines were recorded
+    When its engine is read
+    Then it is the engine its evaluator type and settings map onto
+
+  @unit
+  Scenario: A stored engine the legacy fields no longer name is stale
+    Given a version whose stored engine is the LLM judge
+    And a previous release changed its model to a decision model without touching the engine
+    When its engine is read
+    Then it is the decision engine
+
+  @unit
+  Scenario: A stored engine this release cannot read is ignored
+    Given a version whose stored engine has a kind this release does not know
+    When the evaluator is read
+    Then it reads with no stored engine and its engine is derived from its legacy fields
+
+  @unit
+  Scenario: An archived evaluator reads its engine from its stored row and runs no version
+    Given an archived evaluator whose row records the specialised engine
+    When a monitor that follows it is read to run an evaluation
+    Then its evaluator reads with no version and the engine of its stored row
+
+  @unit
+  Scenario: REST and the version list publish no engine
+    Given an evaluator that records an engine
+    When it is read through the REST API or its versions are listed there
+    Then the response carries the same fields as before engines existed
+
+  @integration
+  Scenario: The engine is stored on the evaluator and its version snapshot
+    Given a Postgres-backed evaluator repository
+    When an evaluator is created with the LLM judge engine and updated with the decision engine
+    Then the evaluator reads back the decision engine
+    And version 1 reads back the LLM judge engine and version 2 the decision engine
+
+  @integration
+  Scenario: A cleared engine is stored as none on the evaluator and its version snapshot
+    Given a Postgres-backed evaluator repository
+    When an evaluator created with the LLM judge engine is updated with its engine cleared
+    Then the evaluator reads back no engine
+    And version 1 reads back the LLM judge engine and version 2 no engine

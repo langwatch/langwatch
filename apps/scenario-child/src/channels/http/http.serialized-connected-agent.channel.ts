@@ -72,7 +72,7 @@ type RelayAnswer = {
   output: unknown;
   session?: unknown;
   state?: ConnectedRunState | null;
-  /** What a setup or teardown hook said it changed (ADR-234). */
+  /** What a setup or teardown hook said it changed (ADR-237). */
   changes?: string[];
   instance: ServedInstance;
 };

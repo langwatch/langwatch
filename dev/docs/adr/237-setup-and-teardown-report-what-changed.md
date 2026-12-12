@@ -1,4 +1,4 @@
-# ADR-234: Setup and teardown report what changed
+# ADR-237: Setup and teardown report what changed
 
 **Date:** 2026-12-01, amended 2026-12-11 for teams fully in code
 
@@ -223,6 +223,11 @@ something useful, at the cost of one more thing to write.
 
 Keeping the old fallback until the next major release costs a small amount of code and a warning,
 and avoids breaking every agent that returns state today.
+
+The new shape is told apart by its keys, with no marker. An old-style state whose keys are only
+`changes` holding a list, `state` holding an object, or both, is therefore read as the new shape.
+We judge that rare and accept it: an explicit marker would change the contract in both SDKs, the
+Scenario Connector and the docs, for every author, to protect that one case.
 
 For teams fully in code, keeping factories in their own test code means one place for the
 test-data logic, in the language the team already tests in. A per-test list deleted in reverse is

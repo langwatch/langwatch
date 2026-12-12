@@ -1,6 +1,6 @@
 /**
  * The setup and teardown hooks around a scenario run's turns, as the child calls them (ADR-180),
- * and what they and the call blocks report they changed (ADR-234).
+ * and what they and the call blocks report they changed (ADR-237).
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
@@ -31,7 +31,7 @@ export interface ScenarioHookCaller {
   callHook(input: { kind: HookKind; timeoutMs: number }): Promise<ScenarioHookAnswer>;
 }
 
-/** The span event each reported change is recorded as (ADR-234). */
+/** The span event each reported change is recorded as (ADR-237). */
 export const CHANGE_EVENT_NAME = "scenario.change";
 
 /** Each change as a `scenario.change` event on the span, so traces carry what the run changed. */
