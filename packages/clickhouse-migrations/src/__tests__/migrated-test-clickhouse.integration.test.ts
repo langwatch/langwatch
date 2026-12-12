@@ -7,7 +7,7 @@
 import { createClient } from "@clickhouse/client";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { startMigratedTestClickHouse } from "../migrated-test-clickhouse.ts";
+import { startMigratedTestClickHouse } from "../testing/migrated-test-clickhouse.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

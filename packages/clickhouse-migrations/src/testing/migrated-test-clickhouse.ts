@@ -11,8 +11,8 @@ import {
   type TestClickHouseEndpoint,
 } from "@langwatch/clickhouse-client/testing";
 
-import { ClickHouseMigrateTask } from "./clickhouse-migrate.task.ts";
-import { shippedMigrationsDigest } from "./migrations-digest.ts";
+import { ClickHouseMigrateTask } from "../clickhouse-migrate.task.ts";
+import { shippedMigrationsDigest } from "../migrations-digest.ts";
 
 /** Every version of the template starts with this; building one drops the others. */
 const TEMPLATE_PREFIX = "test_migrated_template_";
