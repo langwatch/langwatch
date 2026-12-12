@@ -1,4 +1,3 @@
-import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { formatPiiMarker } from "@langwatch/redaction";
 import { describe, expect, it } from "vitest";
 
@@ -8,11 +7,9 @@ import {
   filler,
   isPythonSpace,
 } from "../../services/__tests__/pii-redaction-split.fixture.ts";
-import { batchCharactersOf } from "../pii-redaction-model.rules.ts";
 import {
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
   type PieceAnswer,
-  isTooLongForModel,
   piecePlacementOf,
   type SplitCall,
   singleEvaluationOf,
@@ -25,31 +22,15 @@ function callCharacters({ call }: { call: SplitCall }): number {
 
 const splitCalls = planSpanCalls;
 
-/** How the model service routes a batch by its length (decisions 2, 8). */
-function routeOf({ texts, splitting }: { texts: readonly string[]; splitting: boolean }) {
-  const characters = batchCharactersOf(texts);
-  if (isTooLongForModel({ characters, splitting })) return "too_long";
-  return characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS ? "single" : "split";
-}
-
 /** The cleared texts alone, or why the span cannot be placed. */
 function clearedTextsOf(input: Parameters<typeof clearSplitSpan>[0]) {
   const cleared = clearSplitSpan(input);
   return "unplaceable" in cleared ? cleared : cleared.texts;
 }
 
-describe("a span's route and split calls", () => {
-  /** @scenario "With splitting on, only the 8,000 character limit routes a batch, to one call or to split calls" */
-  it("sends 8,000 in one call and splits every longer batch", () => {
-    const kindOf = (length: number) => routeOf({ texts: [filler(length)], splitting: true });
-
-    expect([8_000, 8_001, 32_001, 1_000_000].map(kindOf)).toEqual([
-      "single",
-      "split",
-      "split",
-      "split",
-    ]);
-    expect(routeOf({ texts: [filler(4_000), filler(4_001)], splitting: true })).toBe("split");
+describe("a span's split calls", () => {
+  /** @scenario "With splitting on, a long batch is split across model calls and masked where the model found it" */
+  it("cuts a text over 8,000 at whitespace, the next piece starting on the word 200 back", () => {
     const cut = splitCalls([filler(4_000), filler(8_001)]).flatMap((call) =>
       call.pieces.filter((piece) => piece.text === 1),
     );
@@ -77,12 +58,6 @@ describe("a span's route and split calls", () => {
     expect(callsWithText(3).every((call) => call.pieces.every((piece) => !piece.whole))).toBe(true);
     expect(callsWithText(3).length).toBeGreaterThan(1);
     expect(callsWithText(0)).toEqual(callsWithText(4));
-  });
-
-  /** @scenario "Splitting is on only where the model is a Lambda function and the organization's split flag is on" */
-  it("keeps today's 8,000 cap when splitting is off, and splits when it is on", () => {
-    expect(routeOf({ texts: [filler(8_001)], splitting: false })).toBe("too_long");
-    expect(routeOf({ texts: [filler(8_001)], splitting: true })).toBe("split");
   });
 
   /** @scenario "With splitting on, a long batch is split across model calls and masked where the model found it" */

@@ -87,13 +87,18 @@ export class PiiPieceAnswersService {
     return this.key !== undefined;
   }
 
-  /** As `recall`, but `unavailable` when nothing can be kept or the answers could not be read. */
+  /**
+   * As `recall`, but `unavailable` when nothing can be kept or the answers could not be read.
+   * `counted: false` reads without counting hits and misses, for a read that serves a write.
+   */
   async recallKept({
     scope,
     texts,
+    counted = true,
   }: {
     scope: PieceAnswerScope;
     texts: readonly string[];
+    counted?: boolean;
   }): Promise<(RecalledPieceAnswer | undefined)[] | "unavailable"> {
     const key = this.key;
     if (!key) return "unavailable";
@@ -101,7 +106,7 @@ export class PiiPieceAnswersService {
     const keys = texts.map((text) => pieceAnswerKeyOf({ key, model: this.model, scope, text }));
     const found = await this.#read([...new Set(keys)]);
     if (!found) {
-      this.metrics.pieceAnswers("unavailable", texts.length);
+      if (counted) this.metrics.pieceAnswers("unavailable", texts.length);
       return "unavailable";
     }
     const values = new Map(found.map((entry) => [entry.key, entry.value]));
@@ -113,6 +118,7 @@ export class PiiPieceAnswersService {
         ? { findings: read.findings, anonymized: read.anonymized }
         : undefined;
     });
+    if (!counted) return answers;
     const hits = answers.filter((answer) => answer !== undefined).length;
     this.metrics.pieceAnswers("hit", hits);
     this.metrics.pieceAnswers("miss", texts.length - hits);
@@ -152,7 +158,11 @@ export class PiiPieceAnswersService {
     ttlMs: number;
   }): Promise<void> {
     const fresh = unitedLineAnswers(lines);
-    const earlier = await this.recallKept({ scope, texts: fresh.map(({ text }) => text) });
+    const earlier = await this.recallKept({
+      scope,
+      texts: fresh.map(({ text }) => text),
+      counted: false,
+    });
     if (earlier === "unavailable") return;
     const kept = fresh.flatMap(({ text }, index) => {
       const answer = earlier[index];

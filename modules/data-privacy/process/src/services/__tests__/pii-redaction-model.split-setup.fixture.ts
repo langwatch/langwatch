@@ -137,6 +137,7 @@ function analysisOver({
   splitFlag,
   seen,
   pieceAnswers,
+  keyPepper,
 }: {
   presidio: MemoryPresidioChannel;
   channel: PresidioChannel;
@@ -144,13 +145,14 @@ function analysisOver({
   splitFlag: boolean | "unreadable";
   seen: Observations;
   pieceAnswers: PiiPieceAnswerRepository | undefined;
+  keyPepper: boolean;
 }) {
   const model = PiiRedactionModelService.create({
     pieceAnswers:
       pieceAnswers &&
       PiiPieceAnswersService.create({
         repository: pieceAnswers,
-        key: piiPieceAnswerKey("test-key-pepper"),
+        key: keyPepper ? piiPieceAnswerKey("test-key-pepper") : undefined,
         model: "test-model",
         metrics: {
           pieceAnswers: (outcome, pieces) => {
@@ -243,9 +245,12 @@ export function setup({
   splitTurnOf,
   checkTurnOf,
   pieceAnswers,
+  keyPepper = true,
 }: {
   /** Where earlier piece answers are kept (ADR-213 v3); none are reused when absent. */
   pieceAnswers?: PiiPieceAnswerRepository;
+  /** Whether the deployment has a key pepper; without one no answer is read or kept. */
+  keyPepper?: boolean;
   planted?: readonly PlantedValue[];
   turns?: FakeTurn[];
   /** Whether the one model channel can split: a Lambda channel can, an HTTP one cannot. */
@@ -273,6 +278,7 @@ export function setup({
     splitFlag,
     seen,
     pieceAnswers,
+    keyPepper,
   });
 
   /** An evaluator or guardrail check of one text (ADR-213), for names, places and addresses. */

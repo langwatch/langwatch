@@ -469,6 +469,22 @@ describe("PiiRedactionModelService, where splitting is on (ADR-207 v3)", () => {
     expect(flagReads()).toBe(1);
   });
 
+  /** @scenario "With splitting on, only the 8,000 character limit routes a batch, to one call or to split calls" */
+  it("sends 8,000 characters in one call and every longer batch in split calls", async () => {
+    const { clear, contexts, fallbacks } = setup();
+
+    await clear([filler(8_000)]);
+    const afterShort = [...contexts];
+    await clear([filler(8_001)]);
+    await clear([filler(4_000), filler(4_001)]);
+    await clear([filler(32_001)]);
+
+    expect(afterShort).toEqual(["single"]);
+    expect(contexts.slice(1).every((context) => context === "split")).toBe(true);
+    expect(contexts.length).toBeGreaterThan(4);
+    expect(fallbacks).toEqual([]);
+  });
+
   /** @scenario "Split calls go to the model's one endpoint, each naming its context" */
   it("sends a short batch as one single call and a long one as split calls, on the one channel", async () => {
     const { clear, contexts, single, splitModel } = setup();

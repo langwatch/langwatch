@@ -192,6 +192,37 @@ describe("given the kept answers cannot be read", () => {
   });
 });
 
+describe("given an escaped JSON message list of 8,000 characters or less", () => {
+  const content = prompt.split("\n").slice(0, 30).join("\n");
+  const text = JSON.stringify([{ role: "user", content }]);
+
+  /** @scenario "Without a store for line answers, escaped JSON is sent whole" */
+  it.each([
+    [
+      "no key pepper",
+      () => setup({ pieceAnswers: MemoryPiiPieceAnswerRepository.create(), keyPepper: false }),
+    ],
+    ["a failed read", () => setup({ pieceAnswers: new DownPieceAnswerRepository() })],
+    ["no store", () => setup({})],
+  ])("sends it whole with %s", async (_, made) => {
+    const process = made();
+
+    await process.clear([text]);
+
+    expect(text.length).toBeLessThanOrEqual(8_000);
+    expect(text).toContain("\\n");
+    expect(process.single.calls).toEqual([[text]]);
+  });
+
+  it("sends it by lines when line answers can be kept", async () => {
+    const process = setup({ pieceAnswers: MemoryPiiPieceAnswerRepository.create() });
+
+    await process.clear([text]);
+
+    expect(process.single.calls[0]).not.toEqual([text]);
+  });
+});
+
 describe("given a span whose call fails", () => {
   const text = prompt.split("\n").slice(0, 20).join("\n");
 
@@ -261,6 +292,24 @@ describe("given a line whose kept answer holds a name", () => {
 
       const [kept] = await service.recall({ scope, texts: [text] });
       expect(kept?.findings).toEqual([name]);
+    });
+  });
+
+  describe("when its answer is written", () => {
+    it("counts no hit or miss for the read that serves the write", async () => {
+      const counted: string[] = [];
+      const service = PiiPieceAnswersService.create({
+        repository: MemoryPiiPieceAnswerRepository.create(),
+        key: piiPieceAnswerKey("test-key-pepper"),
+        model: "test-model",
+        metrics: { pieceAnswers: (outcome) => counted.push(outcome) },
+      });
+
+      await service.rememberLines({ scope, lines: [{ text, findings: [name] }], ttlMs: 60_000 });
+
+      expect(counted).not.toContain("hit");
+      expect(counted).not.toContain("miss");
+      expect(counted).toContain("kept");
     });
   });
 
