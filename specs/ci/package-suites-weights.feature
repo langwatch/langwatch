@@ -65,6 +65,13 @@ Feature: The package-suites weights are refreshed by a command
       When the weights are computed
       Then its weight is the median of each script plus the median of the other
 
+    # A split script's parts run on different shards; together they are what it costs.
+    @unit
+    Scenario: A split script's parts are measured as one script
+      Given a run whose job logs hold every part of a split script
+      When the weights are computed
+      Then the parts' seconds are summed into one measurement of the script for that run
+
   Rule: only complete, green runs are measured
 
     @unit
@@ -100,3 +107,9 @@ Feature: The package-suites weights are refreshed by a command
       Then the packages are listed heaviest first, ties by name
       And packages under the listing threshold are left to the default
       And the header names the runs the numbers came from
+
+    @unit
+    Scenario: A split script's weight has its own line
+      Given a script the split register divides
+      When the file is rendered
+      Then the script's own seconds follow the packages as "<package>  <script>  <seconds>"

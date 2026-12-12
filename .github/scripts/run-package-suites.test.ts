@@ -15,6 +15,14 @@ import {
   jobsFor,
   laneOf,
   outcomeOf,
+  parseFirstShardSeconds,
+  parseReportFileName,
+  parseSplits,
+  partArgs,
+  reportFileName,
+  splitProblems,
+  unitWeigher,
+  unitsFor,
   parseConcurrency,
   parseOnly,
   parseRegister,
@@ -453,7 +461,7 @@ void describe("given a shard that runs several suites at once", () => {
       await runJobs({
         jobs,
         concurrency: 2,
-        isHeavy: (candidate) => candidate.name.includes("heavy"),
+        isHeavy: (job) => job.pkg.name.includes("heavy"),
         run: async (job) => {
           running = [...running, job.pkg.name];
           overlaps.push(running);
@@ -910,6 +918,230 @@ void describe("given a suite script", () => {
   void it("runs the integration and browser lanes through pnpm", () => {
     for (const script of ["test:integration", "test:browser"]) {
       assert.deepEqual(commandFor({ pkg, script }), ["--filter", "@fix/a", "run", script]);
+    }
+  });
+});
+
+void describe("given the split register", () => {
+  const big = pkg("@fix/big", ["test", "test:integration"]);
+  const parse = (source: string) => parseSplits(source, "split");
+
+  /** @scenario "A split register line names a package, a script and its part count" */
+  void it("reads a package, a script and a part count, skipping blanks and comments", () => {
+    const { splits, errors } = parse("# heading\n\n@fix/big  test:integration  3  # slowest\n");
+    assert.deepEqual(errors, []);
+    assert.deepEqual(splits, [{ name: "@fix/big", script: "test:integration", parts: 3 }]);
+  });
+
+  /** @scenario "A malformed split register is refused" */
+  void it("refuses a missing, single, non-numeric or repeated split", () => {
+    const repeated = "@fix/big  test:integration  2\n@fix/big  test:integration  3";
+    for (const bad of [
+      "@fix/big  test:integration",
+      "@fix/big  test:integration  1",
+      "@fix/big  test:integration  three",
+      repeated,
+    ]) {
+      assert.equal(parse(bad).errors.length, 1, bad);
+    }
+  });
+
+  /** @scenario "A split naming a script no package runs is refused" */
+  void it("names a split whose package or script the gate does not run", () => {
+    const problems = splitProblems({
+      splits: [
+        { name: "@fix/gone", script: "test:integration", parts: 2 },
+        { name: "@fix/big", script: "test:browser", parts: 2 },
+        { name: "@fix/big", script: "test:integration", parts: 2 },
+      ],
+      discovered: [big],
+      bodyOf: () => "vitest run --config vitest.integration.config.ts",
+    });
+    assert.equal(problems.length, 2);
+    assert.match(problems[0]!, /@fix\/gone/);
+    assert.match(problems[1]!, /test:browser/);
+  });
+
+  /** @scenario "A split naming a script no package runs is refused" */
+  void it("names a split script that cannot take vitest's shard argument", () => {
+    const problems = splitProblems({
+      splits: [{ name: "@fix/big", script: "test:integration", parts: 2 }],
+      discovered: [big],
+      bodyOf: () => "vitest run && node check.ts",
+    });
+    assert.match(problems[0]!, /does not end in 'vitest run'/);
+  });
+
+  void describe("when a package's script is split into parts", () => {
+    const splits = [{ name: "@fix/big", script: "test:integration", parts: 3 }];
+    const units = unitsFor({
+      packages: [big, pkg("@fix/small", ["test"])],
+      splits,
+      excluded: new Map(),
+    });
+    const weightOf = unitWeigher({
+      weights: new Map([["@fix/big", 960]]),
+      scriptWeights: new Map([["@fix/big\ttest:integration", 900]]),
+      excluded: new Map(),
+    });
+
+    /** @scenario "A split script runs as parts the balancer places apart" */
+    void it("keeps the package's other scripts together and makes one unit per part", () => {
+      assert.deepEqual(
+        units.map((unit) => [unit.name, unit.scripts, unit.part]),
+        [
+          ["@fix/big", ["test"], undefined],
+          ["@fix/big test:integration 1/3", ["test:integration"], { index: 1, total: 3 }],
+          ["@fix/big test:integration 2/3", ["test:integration"], { index: 2, total: 3 }],
+          ["@fix/big test:integration 3/3", ["test:integration"], { index: 3, total: 3 }],
+          ["@fix/small", ["test"], undefined],
+        ],
+      );
+    });
+
+    /** @scenario "A split script runs as parts the balancer places apart" */
+    void it("places every unit on exactly one shard, and heavy parts on different shards", () => {
+      const { groups } = balanceByWallTime({ items: units, weightOf, concurrency: 2, total: 3 });
+      assert.deepEqual(
+        groups
+          .flat()
+          .map((unit) => unit.name)
+          .toSorted(),
+        units.map((unit) => unit.name).toSorted(),
+      );
+      for (const group of groups) assert.equal(group.filter((unit) => unit.part).length, 1);
+    });
+
+    /** @scenario "A part weighs its share of the script" */
+    void it("weighs each part a share of the script's line, and the rest what is left", () => {
+      assert.deepEqual(units.map(weightOf), [60, 300, 300, 300, DEFAULT_WEIGHT_SECONDS]);
+    });
+
+    /** @scenario "A part weighs its share of the script" */
+    void it("gives a script without its own line an even share of its package", () => {
+      const even = unitWeigher({
+        weights: new Map([["@fix/big", 600]]),
+        scriptWeights: new Map(),
+        excluded: new Map(),
+      });
+      assert.deepEqual(units.slice(0, 2).map(even), [300, 100]);
+    });
+
+    /** @scenario "A part runs its script with vitest's shard argument, uncached" */
+    void it("runs each part through pnpm with its shard, even for a script Nx caches", () => {
+      const [, first] = jobsFor(units, new Map());
+      assert.deepEqual(first, {
+        pkg: big,
+        script: "test:integration",
+        part: { index: 1, total: 3 },
+      });
+      assert.deepEqual(commandFor(first!), [
+        "--filter",
+        "@fix/big",
+        "run",
+        "test:integration",
+        "--shard=1/3",
+      ]);
+      const cachedPart = { pkg: big, script: "test", part: { index: 2, total: 2 } };
+      assert.deepEqual(commandFor(cachedPart), [
+        "--filter",
+        "@fix/big",
+        "run",
+        "test",
+        "--shard=2/2",
+      ]);
+      assert.deepEqual(partArgs(undefined), []);
+    });
+
+    /** @scenario "A part's log group and report name its shard" */
+    void it("titles the part's group with its shard argument", async () => {
+      const { runner, out, processes } = fakeRunner(false);
+      const done = runner.run({
+        pkg: big,
+        script: "test:integration",
+        part: { index: 2, total: 3 },
+      });
+      processes.get("@fix/big")!.end(0);
+      await done;
+      assert.equal(
+        out[1],
+        "::group::@fix/big (packages/big) — pnpm run test:integration --shard=2/3 (3s)",
+      );
+    });
+
+    /** @scenario "A part's log group and report name its shard" */
+    void it("names each part's nightly report apart, reading back as the command to rerun", () => {
+      const name = reportFileName({
+        pkg: "@fix/big",
+        script: "test:integration",
+        part: { index: 2, total: 3 },
+      });
+      assert.notEqual(name, reportFileName({ pkg: "@fix/big", script: "test:integration" }));
+      assert.deepEqual(parseReportFileName(name), {
+        pkg: "@fix/big",
+        script: "test:integration --shard=2/3",
+      });
+    });
+  });
+
+  void describe("when the split package is excluded", () => {
+    void it("stays whole and runs nothing", () => {
+      const excluded = new Map([["@fix/big", "own workflow"]]);
+      const units = unitsFor({
+        packages: [big],
+        splits: [{ name: "@fix/big", script: "test:integration", parts: 3 }],
+        excluded,
+      });
+      assert.deepEqual(
+        units.map((unit) => unit.name),
+        ["@fix/big"],
+      );
+      assert.deepEqual(jobsFor(units, excluded), []);
+    });
+  });
+});
+
+void describe("given a weights file with a script line", () => {
+  /** @scenario "A part weighs its share of the script" */
+  void it("reads the script's seconds apart from its package's", () => {
+    const { weights, scriptWeights, errors } = parseWeights(
+      "@fix/big  960\n@fix/big  test:integration  900\n",
+      "weights",
+    );
+    assert.deepEqual(errors, []);
+    assert.deepEqual([...weights], [["@fix/big", 960]]);
+    assert.deepEqual([...scriptWeights], [["@fix/big\ttest:integration", 900]]);
+    assert.equal(
+      parseWeights("@fix/big  test  1\n@fix/big  test  2\n", "weights").errors.length,
+      1,
+    );
+  });
+});
+
+void describe("given shard 1 runs steps after its suites", () => {
+  /** @scenario "Shard 1 gets fewer suites for the steps it runs after them" */
+  void it("counts those seconds on shard 1 before placing any suite", () => {
+    const items = ["a", "b", "c"].map((name) => ({ name, scripts: ["test:integration"] }));
+    const { groups, walls } = balanceByWallTime({
+      items,
+      weightOf: () => 100,
+      concurrency: 2,
+      total: 2,
+      firstShardSeconds: 150,
+    });
+    assert.deepEqual(
+      groups.map((g) => g.map((p) => p.name)),
+      [["c"], ["a", "b"]],
+    );
+    assert.deepEqual(walls, [250, 200]);
+  });
+
+  /** @scenario "Shard 1 gets fewer suites for the steps it runs after them" */
+  void it("reads the seconds from the environment, refusing a malformed value", () => {
+    assert.equal(parseFirstShardSeconds(undefined), 0);
+    assert.equal(parseFirstShardSeconds("240"), 240);
+    for (const bad of ["-1", "2.5", "four"]) {
+      assert.throws(() => parseFirstShardSeconds(bad), /PACKAGE_SUITES_FIRST_SHARD_SECONDS/);
     }
   });
 });
