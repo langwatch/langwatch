@@ -5765,6 +5765,7 @@
     "langy.setCodeAccessPreference",
     "langy.setLocalPolicy",
     "langy.stopTurn",
+    "langy.teamAccess",
     "langy.warmWorker",
     "langyEgress.get",
     "langyEgress.set",

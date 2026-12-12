@@ -54,7 +54,8 @@ Each decision carries one label, or none:
    governance project, or a personal project (`team.isPersonal`, which holds coding agents). An
    aggregate project is read-only (`isAggregateProjectKind`) and gets no team Langy.
 3. **A conversation is team or private.** A team conversation belongs to its scope: every team
-   member reads it, writes in it and sees replies live. A private conversation is its owner's
+   member reads it, writes in it (for now only the starter writes; d9, Assumed interim) and
+   sees replies live. A private conversation is its owner's
    alone, and works as today except for what its turns may reach (decision 13). A personal
    project has private conversations only.
    - **Proposed: a team conversation is never shared.** A request to
@@ -123,11 +124,32 @@ Each decision carries one label, or none:
 9. **Every message in a team conversation names its author.** Two or more members can post in
    the same conversation; messages queue while Langy is busy. Typing @ suggests team members only,
    and the person mentioned is notified.
+
+   **Assumed interim:** until phase 4 delivers multi-author posting, only the member who started
+   a team conversation posts in it; teammates read it. For decision 7, "wrote in" means "started"
+   until then. It waits for the product owner's sign-off (langwatch/tasks#1420).
+
 10. **The panel opens on team.** In a scope that has team conversations, Langy opens on the
     scope's latest team conversation, marked Team with its members' faces. New chat offers a team
     conversation first and a private one second. Recent chats lists a Team group (schedule
     conversations included) and a Private group. A personal project shows no Team group and no
     chooser.
+    **Assumed:** a question asked from a page or the command bar starts the way a new chat does,
+    as a team conversation where team is on offer. It awaits the product owner's ruling
+    (langwatch/tasks#1419).
+
+    **Assumed interface defaults:** the panel ships seven small choices no product owner has
+    ruled on. They await the product owner's sign-off under langwatch/tasks#1422, and the
+    tab-or-day opening rule under langwatch/tasks#1416.
+    - A reload keeps the chat that was open.
+    - Closed rows in Recent chats have no rename or delete.
+    - Empty groups in Recent chats are hidden.
+    - No Team marker or New chat menu shows before team access has answered.
+    - A former member sees the closed team chats they started under a Team group.
+    - A scheduled run in a team chat keeps its unattended key.
+    - Langy opens the latest team chat over a person's own pick once per tab session, per local
+      day, after sign-out, and on a reload after moving project (langwatch/tasks#1416).
+
 11. **Lite members get private Langy only.** Lite members, who hold no Langy permission today
     (`modules/authz/contract/src/roles.ts`), may chat privately with Langy and never read or join
     team conversations. One they wrote in before becoming a lite member shows as closed, by title
@@ -412,6 +434,8 @@ team chats; this record would then be amended.
   decision: they state behaviour that waits for the product owner's sign-off. At sign-off the tag
   is removed (the scenarios then bind like any other); if the decision is rejected, the scenarios
   are deleted.
+  The tags are independent: `@pending-signoff` marks any scenario that states an Assumed or
+  Proposed decision, bound or not; `@unimplemented` marks only behaviour the code does not have.
 - The team-feed feature file sits in the feature-parity exemption lists (`check-feature-parity.ts`
   and `tools/featureparity/lists.go`) until its first scenario binds; none of its rules is
   delivered before then. The team-conversation file already binds scenarios.

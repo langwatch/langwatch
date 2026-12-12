@@ -9,7 +9,7 @@ import type { z } from "zod";
 
 import {
   LANGY_TEAM_READ,
-  type LangyTeamReadGateService,
+  LangyTeamReadGateService,
 } from "../../../services/langy-team-read-gate.service.ts";
 
 type Frame = z.infer<typeof langyConversationUpdateFrameSchema>;
@@ -82,7 +82,11 @@ export class LangyConversationUpdateStreamService {
       const askedAtMs = now();
       if (known && askedAtMs - known.askedAtMs < TEAM_MEMBERSHIP_TTL_MS) return known.isMember;
       try {
-        const answer = await this.options.teamGate?.ask({ projectId, userId });
+        const answer = await LangyTeamReadGateService.answerOf({
+          gate: this.options.teamGate,
+          projectId,
+          userId,
+        });
         known = { isMember: answer === LANGY_TEAM_READ.MEMBER, askedAtMs };
         return known.isMember;
       } catch (error) {

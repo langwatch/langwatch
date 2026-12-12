@@ -98,11 +98,14 @@ function QueuedBubble({ message }: { message: LangyQueuedMessage }) {
 export function LangyQueuedMessages({
   live = true,
   paused,
+  canSendNow = true,
   onSendNow,
 }: {
   /** Off while the scrubber shows the past, where nothing is queued. */
   live?: boolean;
   paused: boolean;
+  /** Off while a new chat's first message waits to learn whether it starts as team. */
+  canSendNow?: boolean;
   onSendNow: () => void;
 }) {
   const conversationId = useLangyStore((s) => s.activeConversationId);
@@ -120,7 +123,7 @@ export function LangyQueuedMessages({
             The last turn didn't finish, so {queued.length === 1 ? "this wasn't" : "these weren't"}{" "}
             sent.
           </Text>
-          <Button size="xs" colorPalette="orange" onClick={onSendNow}>
+          <Button size="xs" colorPalette="orange" disabled={!canSendNow} onClick={onSendNow}>
             Send now
           </Button>
         </HStack>

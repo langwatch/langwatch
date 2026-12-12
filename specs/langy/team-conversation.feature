@@ -1,7 +1,8 @@
 Feature: Team and private Langy conversations
   A project has one Langy that the team shares. A team conversation belongs to the project:
-  every team member reads it, writes in it and sees Langy's replies live. A private conversation
-  is one person's, as Langy chats are today. A team member is anyone who holds every permission
+  every team member reads it and sees Langy's replies live, and writes in it. For now only the
+  member who started a team conversation writes in it (ADR-232 d9, Assumed interim;
+  langwatch/tasks#1420). A private conversation is one person's, as Langy chats are today. A team member is anyone who holds every permission
   the project's team key holds, asked again on every read and write. Default cases give a team
   chat at the natural scope; every edge case falls back to a private chat.
   Decisions: dev/docs/adr/232-team-langy.md and dev/docs/adr/233-one-saved-langy-session-per-scope.md.
@@ -33,7 +34,8 @@ Feature: Team and private Langy conversations
       When they ask to start a team conversation
       Then it is recorded as a private conversation of their personal project
 
-    @unit
+    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
+    @unit @pending-signoff
     Scenario: While team Langy is off, a new conversation is private and records nothing new
       Given team Langy is not released for the organisation
       When a team member asks to start a team conversation
@@ -49,28 +51,194 @@ Feature: Team and private Langy conversations
 
   Rule: Langy opens on a team conversation
 
-    @integration @unimplemented
+    @integration
     Scenario: Opening Langy in a project shows the latest team conversation
       Given the project has team conversations
       When a team member opens Langy from a page of the project
       Then the panel shows the project's most recent team conversation
       And its header says Team and shows the faces of the team members
 
-    @integration @unimplemented
+    @integration
+    Scenario: Langy opens on the latest team conversation even when it is not among the recent chats shown
+      Given the project's most recent team conversation is older than every chat the recent list has loaded
+      When a team member opens Langy in the project
+      Then the panel shows that team conversation
+
+    @integration
+    Scenario: A restored team conversation the recent list does not hold keeps its Team marker
+      Given a team member had a team conversation open that the recent list has not loaded
+      When they reload the page
+      Then the panel shows that conversation with the Team marker
+
+    @integration
     Scenario: The Team marker lists the project's team members
       Given a team member has a team conversation open
       When they choose the Team marker
       Then they see every team member of the project
 
-    @integration @unimplemented
+    @integration
     Scenario: A project with no team conversation yet opens on a new one
       Given the project has no team conversation
       When a team member opens Langy
       Then the panel opens an empty team conversation, marked Team
 
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1416)
+    @unit @integration @pending-signoff
+    Scenario: A new browser session opens on the latest team conversation
+      Given a team member last had a private conversation open in the project
+      When they open Langy in the project in a new browser session
+      Then the panel shows the project's most recent team conversation
+
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
+    @unit @integration @pending-signoff
+    Scenario: A reload in the same browser session keeps the chosen conversation
+      Given a team member picked a conversation in this browser session
+      When they reload the page later the same day
+      Then the panel keeps that conversation open
+
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1416)
+    @unit @pending-signoff
+    Scenario: Coming back the next day in the same tab opens on the latest team conversation
+      Given a team member picked a private conversation in this browser session yesterday
+      When they open Langy in the project today, in the same tab
+      Then the panel shows the project's most recent team conversation
+
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1416)
+    @unit @pending-signoff
+    Scenario: Signing out lets Langy choose the opening conversation again
+      Given a team member picked a conversation in this browser session
+      When they sign out and sign back in on the same tab
+      Then the panel shows the project's most recent team conversation
+
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1416)
+    @unit @pending-signoff
+    Scenario: A reload right after moving project still lets Langy choose there
+      Given a team member picked a conversation in project "A" today
+      And they moved to project "B" before Langy chose a conversation there
+      When they reload the page
+      Then Langy still opens on the latest team conversation of project "B"
+
+    @integration
+    Scenario: A failed team access read leaves the opening to the next try
+      Given Langy could not learn whether team is on offer in the project
+      And the panel shows a plain new chat with no Team marker
+      When a later try learns that it is
+      Then the panel shows the project's most recent team conversation
+      But a chat the team member already started or picked stays open
+
+    @integration
+    Scenario: A first message sent after a failed team access read starts a plain private chat
+      Given Langy could not learn whether team is on offer in the project
+      When a person sends the first message of a new chat
+      Then it is sent at once in a plain new chat with no Team marker
+      And a later answer that team is on offer does not swap that chat away
+
+    # ADR-232 d9, Assumed interim (langwatch/tasks#1420)
+    @unit @pending-signoff
+    Scenario: A team member who did not start a team conversation cannot post in it yet
+      Given a team conversation a teammate started
+      When a team member who did not start it sends a message in it
+      Then the message is refused as not owned
+      And no turn starts
+
+    # Only its starter posts until phase 4 (ADR-232 d9, Assumed interim).
+    # Tracked as langwatch/tasks#1420.
+    @integration @pending-signoff
+    Scenario: A team member reads a team conversation someone else started but cannot post in it yet
+      Given a team member's project has a team conversation a teammate started
+      When Langy opens on it
+      Then its messages show
+      And a notice says only the person who started the chat can post in it for now, with no composer
+      When they choose "New team conversation"
+      Then a new team conversation opens with a composer
+
+    @integration
+    Scenario: Without team on offer, Langy opens a plain new chat at once
+      Given team conversations are not on offer in the project
+      When a person opens Langy
+      Then it opens a new chat with no Team marker, without waiting for the conversation list
+
+    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
+    @integration @pending-signoff
+    Scenario: With team Langy off, a restored conversation opens without waiting for a team check
+      Given team Langy is not released for the organisation
+      And a reload restores a conversation the list does not hold yet
+      When the panel opens
+      Then the composer is there at once
+      And no team check is made for that conversation
+
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
+    @integration @pending-signoff
+    Scenario: Before the server answers, Langy draws no Team chrome and opens nothing
+      Given the server has not answered whether team is on offer
+      When a person opens Langy
+      Then the panel draws no Team marker
+      And no conversation is opened yet
+
+    @integration
+    Scenario: Words typed before Langy picks the opening conversation stay in the new chat
+      Given a team member starts typing before Langy knows whether team is on offer
+      When Langy learns the project has a team conversation
+      Then the panel stays on the new chat with their words in it
+
+    @integration
+    Scenario: A message sent before Langy knows whether team is on offer waits for the answer
+      Given a team member has a new chat open
+      When they send a message before Langy knows whether team is on offer
+      Then the message waits in the queue
+      And Langy does not swap the new chat for the latest team conversation
+      And it starts the new conversation once the answer arrives
+
+    @integration
+    Scenario: A question asked from a page before Langy knows whether team is on offer waits for the answer
+      When a team member asks Langy a question from a page before Langy knows whether team is on offer
+      Then the question waits
+      And it starts the new conversation once the answer arrives
+
+    # Assumed in ADR-232, decision 10 (tasks#1419): waits for the product owner's sign-off.
+    @integration @pending-signoff
+    Scenario: A question asked from a page starts a team conversation where team is on offer
+      Given team is on offer in the project
+      When a team member asks Langy a question from a page
+      Then it starts a team conversation, the way a new chat does
+
+    @integration
+    Scenario: A message in a conversation already open never waits for team access
+      Given a team member has a conversation open
+      When they send a message in it, or ask a follow-up from the page it started on, before Langy knows whether team is on offer
+      Then it is sent at once
+
+    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
+    @integration @pending-signoff
+    Scenario: While team Langy is off, a first message never waits for team access
+      Given team Langy is not released for the organisation
+      When a person sends the first message of a new chat while Langy is still asking about team access
+      Then it is sent at once
+
+    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
+    @integration @pending-signoff
+    Scenario: A message sent before the release flag answers waits, then is sent when it answers off
+      Given a team member has a new chat open
+      When they send a message before the release flag answers
+      Then the message waits in the queue
+      And once the flag answers off it is sent in a plain new chat with no Team marker
+
+    @unit
+    Scenario: A first message waiting for team access never goes to another project
+      Given a team member's first message in project "A" waits for team access
+      When they switch to project "B" before the answer arrives
+      Then the message is not sent in project "B"
+
+    @integration
+    Scenario: Send now waits while Langy does not know whether team is on offer
+      Given a team member's first message of a new chat is held for Send now
+      And Langy is still asking whether team is on offer
+      Then Send now cannot be pressed
+      And the message stays queued
+
   Rule: New chat offers team first, then private
 
-    @integration @unimplemented
+    @integration
     Scenario: New chat asks what kind of conversation to start
       Given a team member has Langy open in the project
       When they choose New chat
@@ -78,13 +246,13 @@ Feature: Team and private Langy conversations
       And below it a private conversation, just them and Langy
       And the team conversation is the default
 
-    @integration @unimplemented
+    @integration
     Scenario: Picking team starts an empty team conversation
       When a team member starts a new team conversation
       Then it opens empty and marked Team
       And the other team member sees it in their Recent chats
 
-    @integration @unimplemented
+    @integration
     Scenario: Picking private starts a conversation only its owner sees
       When a team member starts a private conversation
       Then it opens without the Team marker
@@ -92,13 +260,30 @@ Feature: Team and private Langy conversations
 
   Rule: Recent chats has a Team group and a Private group
 
-    @integration @unimplemented
+    @integration
     Scenario: Recent chats lists team and private conversations apart
       Given a team member has team conversations and private conversations
       When they open Recent chats
       Then team conversations are listed under Team and private ones under Private
       And each group keeps the date headings
 
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
+    @integration @pending-signoff
+    Scenario: Empty groups in Recent chats are hidden
+      Given a team member whose conversations are all team ones, or whose search matches one group only
+      When they open Recent chats
+      Then a group with no conversation shows no heading
+
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
+    @integration @pending-signoff
+    Scenario: Closed rows in Recent chats have no rename or delete
+      Given a former team member with a closed team conversation in Recent chats
+      When they look at its row
+      Then the row is marked closed and can be opened
+      And it offers no rename or delete
+
+    # Deferred: a scheduled run starts a private conversation today
+    # (langy-conversation-scope.rules.ts); tracked in langwatch/tasks#1415.
     @integration @unimplemented
     Scenario: A schedule's conversation sits under Team
       Given the project has a Langy schedule that has run
@@ -108,14 +293,14 @@ Feature: Team and private Langy conversations
 
   Rule: Several people talk with Langy in one team conversation
 
-    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
+    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
     @integration @unimplemented
     Scenario: Every message shows who wrote it
       Given a team member asked Langy a question in a team conversation
       When the other team member opens the conversation
       Then they see the question with its author and Langy's answer
 
-    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
+    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
     @integration @unimplemented
     Scenario: A reply from a second member is answered for everyone
       Given two team members have the same team conversation open
@@ -123,7 +308,7 @@ Feature: Team and private Langy conversations
       Then both see the message with its author
       And both see Langy's answer as it streams
 
-    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
+    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
     @integration @unimplemented
     Scenario: A message sent while Langy is busy waits its turn
       Given Langy is answering a team member in a team conversation
@@ -264,15 +449,29 @@ Feature: Team and private Langy conversations
 
     # Open question (ADR-232 q5): a private answer built from a team lookup after membership ends
 
-    @integration @unimplemented
+    @integration
     Scenario: A team conversation shows as closed to someone who lost access
       Given a team member who wrote in a team conversation
-      When an administrator makes them a lite member
+      When an administrator changes their role so it no longer carries the team's permission, though it still lets them use Langy
       And they open Langy on that conversation
       Then it shows as closed, with none of its messages
       And it offers to start a private conversation
 
-    @integration @unimplemented
+    @integration
+    Scenario: A closed team conversation the recent list does not hold still shows as closed
+      Given a former team member had a team conversation open that the recent list has not loaded
+      When they open Langy on that conversation
+      Then it shows as closed, and its messages are never asked for
+
+    @integration
+    Scenario: Langy shows no messages or composer until it knows a restored conversation is open
+      Given a person had a conversation open that the recent list has not loaded
+      When Langy is still asking whether that conversation is closed to them
+      Then neither its messages nor the composer show yet
+
+    # Today "wrote in" means "started" (ADR-232 d9, Assumed interim).
+    # Under a Team group: ADR-232 d10 default (langwatch/tasks#1422).
+    @integration @pending-signoff
     Scenario: Recent chats shows closed team conversations and keeps private ones
       Given a former team member who wrote in some team conversations
       When they open Recent chats
@@ -280,11 +479,12 @@ Feature: Team and private Langy conversations
       And team conversations they never wrote in are not listed
       And their private conversations are listed as before
 
-    @integration @unimplemented
+    @integration
     Scenario: A former team member can still chat privately
       Given a former team member
       When they start a private conversation and ask about the project
-      Then Langy answers with their own access
+      Then their first message starts a private conversation
+      # The turn's own access is "A private turn runs on the person's own access" (ADR-232 d13).
 
     @unit
     Scenario: A closed team conversation is read without its messages
@@ -292,6 +492,13 @@ Feature: Team and private Langy conversations
       When they list their conversations
       Then the team conversation is returned as closed with its title only
       And asking for its messages is refused
+
+    @unit
+    Scenario: A closed team conversation does not show when the team last worked in it
+      Given a former team member who wrote in a team conversation the team still uses
+      When they list or open their conversations
+      Then the team conversation shows when it was started, not when the team was last active
+      And it does not say whether a turn is running in it
 
   Rule: Team turns run on the project's key, private turns on the person's
 
@@ -314,7 +521,8 @@ Feature: Team and private Langy conversations
       When a read-only turn such as a CI follow-up runs in that conversation
       Then the turn runs on a worker started with the read-only key
 
-    @unit
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
+    @unit @pending-signoff
     Scenario: A read-only team turn keeps the read-only key
       When a read-only turn runs in a team conversation
       And it is a run's reply, an unattended run or a CI follow-up
@@ -549,23 +757,31 @@ Feature: Team and private Langy conversations
 
   Rule: Personal projects, where coding agents live, stay private
 
-    @integration @unimplemented
+    @integration
     Scenario: Langy in a personal project opens a private conversation
       Given a person in their personal project, where coding agents live
       When they open Langy
       Then the panel opens a private conversation with no Team marker
 
-    @integration @unimplemented
+    @integration
     Scenario: New chat in a personal project starts a private conversation straight away
       Given a person has Langy open in their personal project
       When they choose New chat
       Then a private conversation starts with no chooser
 
-    @integration @unimplemented
+    @integration
     Scenario: Recent chats in a personal project has no Team group
       Given a person has conversations in their personal project
       When they open Recent chats
       Then the conversations keep their date headings with no Team or Private group
+
+    # Assumed in ADR-232, decision 10 (langwatch/tasks#1422)
+    @integration @pending-signoff
+    Scenario: No team chrome shows while Langy checks whether team is on offer
+      Given a person opens Langy in their personal project
+      When Langy has not yet heard whether team conversations are on offer
+      Then the panel shows no Team marker, a plain New chat and Recent chats with no Team or Private group
+      And it still shows none once the answer says team is not on offer
 
     @unit
     Scenario: An aggregate project has no team Langy
@@ -575,16 +791,18 @@ Feature: Team and private Langy conversations
 
   Rule: Lite members get private Langy only
 
-    @integration @unimplemented
+    # The lite role holds no Langy permission today (roles.ts): waits for the product owner
+    # to decide whether lite members get Langy.
+    @integration @unimplemented @pending-signoff
     Scenario: A lite member can chat privately with Langy
       Given a lite member of the project
       When they open Langy
       Then they can start a private conversation
       And Langy answers with their own access
 
-    @integration @unimplemented
-    Scenario: A lite member who never took part in a team conversation sees none
-      Given a lite member of the project who never wrote in a team conversation
+    @integration
+    Scenario: Someone off the team who never took part in a team conversation sees none
+      Given a person whose role lets them use Langy but who is not on the project's team, and who never wrote in a team conversation
       When they open Recent chats
       Then no team conversation is listed
       And New chat offers no team conversation
@@ -674,7 +892,7 @@ Feature: Team and private Langy conversations
   Rule: Team conversations are hidden, never deleted, while team Langy is switched off
 
     # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @integration @unimplemented @pending-signoff
+    @integration @pending-signoff
     Scenario: Without the release flag, Langy works as today
       Given team Langy is not released for the organisation
       When a member opens Langy in the project
@@ -683,7 +901,7 @@ Feature: Team and private Langy conversations
       And Recent chats has no Team group
 
     # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @unit @unimplemented @pending-signoff
+    @unit @pending-signoff
     Scenario: Switching team Langy off hides team conversations and deletes none
       Given team conversations and private conversations in the project
       When team Langy is switched off for the organisation
@@ -692,7 +910,7 @@ Feature: Team and private Langy conversations
       And private conversations are listed as before
 
     # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @unit @unimplemented @pending-signoff
+    @unit @pending-signoff
     Scenario: Switching team Langy back on shows team conversations again
       Given team Langy was switched off after team conversations existed
       When team Langy is switched on again

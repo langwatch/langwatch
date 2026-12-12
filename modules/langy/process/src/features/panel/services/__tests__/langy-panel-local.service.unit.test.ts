@@ -31,6 +31,7 @@ const sharedByAnother: LangyConversationDetail = {
   lastModel: null,
   eventCursor: null,
   origin: "interactive",
+  visibility: "private",
   access: "open",
 };
 

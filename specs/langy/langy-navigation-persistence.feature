@@ -30,13 +30,15 @@ Feature: Langy persists across in-project navigation
   # A reload should put me back where I was, not merely leave the panel open on
   # an empty thread. What persists is the panel's own state and WHICH
   # conversation was open — never the working state around it.
-  @unit
+  # Assumed in ADR-232, decision 10 (langwatch/tasks#1422): a reload keeps the chat.
+  @unit @pending-signoff
   Scenario: A full page reload restores the panel exactly as I left it
     Given the Langy panel is open in the floating layout on a conversation
-    When I reload the window
+    When I reload the window in the same browser session, on the same day
     Then the panel is restored open
     And it is restored in the floating layout
     And the conversation I had open is restored, with its messages
+    And Langy does not swap it for the project's latest team conversation
     And had I closed it first, a reload would restore it closed
     But my unsent draft and any in-flight turn do not come back
 
@@ -44,7 +46,10 @@ Feature: Langy persists across in-project navigation
   Scenario: A conversation is only restored into the project it belongs to
     Given I had a conversation open in project "demo"
     When I open Langy in a different project
-    Then no conversation is restored and I start fresh
+    Then no conversation from "demo" is restored
+    And Langy opens as it does on any arrival in a project
+    # On arrival a team member gets the project's latest team conversation, and
+    # everyone else a new chat (specs/langy/team-conversation.feature, ADR-232 d10).
     # Conversation ids are project-scoped, so restoring one anywhere else would
     # ask the server for a conversation this project does not have.
 
@@ -63,11 +68,13 @@ Feature: Langy persists across in-project navigation
     And it does not report that conversation's failure
     And it does not say Langy is working
 
-  @unit
+  # Assumed in ADR-232, decision 10 (langwatch/tasks#1422): a reload keeps the chat.
+  @unit @pending-signoff
   Scenario: Starting a new chat is what I come back to
     Given I had a conversation open and then started a new chat
-    When I reload the window
+    When I reload the window in the same browser session, on the same day
     Then I am on the new, empty conversation — not the one before it
+    And not on the project's latest team conversation either
 
   # The row click and the composer read the same pointer: what the panel
   # draws after picking a conversation from the recent list is where the
@@ -83,7 +90,8 @@ Feature: Langy persists across in-project navigation
   Scenario: Nothing follows me into another account
     Given I had a conversation open in project "demo"
     When somebody else signs in and opens the same project on this machine
-    Then no conversation is restored and they start fresh
+    Then no conversation of mine is restored
+    And Langy opens for them as it does on any arrival in a project
     # A project id is not an identity. A shared machine, a second account or an
     # impersonation session all reach the same project as a different person,
     # and what is remembered lives in the browser rather than with whoever is
@@ -94,7 +102,8 @@ Feature: Langy persists across in-project navigation
   Scenario: Nothing follows me into another organization
     Given I had a conversation open in project "demo"
     When I reach that project from a different organization
-    Then no conversation is restored and I start fresh
+    Then no conversation is restored from the other organization
+    And Langy opens as it does on any arrival in a project
 
   # ---------------------------------------------------------------------------
   # Coming back to a conversation that has to load
@@ -148,7 +157,7 @@ Feature: Langy persists across in-project navigation
   @integration
   Scenario: Switching projects resets Langy
     When I switch to a different project "acme"
-    Then Langy starts fresh for "acme"
+    Then Langy opens for "acme" as it does on any arrival in a project
     And no conversation or in-flight response from "demo" carries over
 
   # ---------------------------------------------------------------------------

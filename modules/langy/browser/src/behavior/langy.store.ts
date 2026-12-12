@@ -19,11 +19,13 @@ import {
   stopDispatched as reduceStopDispatched,
   seedLangyTurnProjection,
   type TurnPhaseState,
+  LANGY_CONVERSATION_VISIBILITY,
   LANGY_DOCK_WIDTH_PX,
   LANGY_STORE_SLICE,
   type LangyAttachedContext,
   type LangyChatStart,
   type LangyContextChip,
+  type LangyConversationVisibility,
   type LangyPanelMode,
   type LangySliceSurface,
 } from "@langwatch/langy-contract";
@@ -40,6 +42,7 @@ import {
   parseStoredPanelWidths,
 } from "../model/langy-panel-resize.ts";
 import type { LangyProgressSample } from "../model/values/langy-turn.ts";
+import { markLangyOpeningSettledToday, openingSettledOn } from "./langy-opening-session.ts";
 
 export type {
   LangyAttachedContext,
@@ -221,9 +224,22 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
    */
   adoptConversation: (id: string) => void;
   /**
+   * The panel arrived in this scope, or this is the first load or open of a browser session or
+   * day, and nothing has chosen a conversation since, so the opening rule may pick one.
+   * Never persisted. Spec: specs/langy/team-conversation.feature
+   */
+  awaitingOpeningChoice: boolean;
+  /**
+   * The opening rule's one decision: open `conversationId`, or stay where the panel is. A no-op
+   * once anything else has chosen, so a pick, an ask or a send is never overridden.
+   */
+  resolveOpening: (conversationId: string | null) => void;
+  /**
    * Conversations THIS tab created whose read-side projection has not yet been seen.
    */
   unconfirmedConversations: Record<string, true>;
+  /** What each unconfirmed chat was sent as, so a later team answer never re-labels it. */
+  startedVisibility: Record<string, LangyConversationVisibility>;
   /** A durable read or signal proved the conversation's projection exists. */
   confirmConversation: (id: string) => void;
   /** Start a fresh, empty conversation. */
@@ -238,6 +254,12 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   // Composer
   draft: string;
   setDraft: (draft: string) => void;
+  /**
+   * The kind the person picked for the new conversation they are about to start, or null for
+   * the default. Read it through `selectDraftVisibility`, which knows whether team is on offer.
+   */
+  draftVisibility: LangyConversationVisibility | null;
+  setDraftVisibility: (visibility: LangyConversationVisibility) => void;
   /** Per-session model override for the next send. "" = use the project default. */
   modelOverride: string;
   /**
@@ -320,7 +342,12 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
    */
   beginSend: () => void;
   /** A turn was dispatched (transport adopted its ids): adopt it, go `active`. */
-  beginTurn: (args: { conversationId: string; turnId: string }) => void;
+  beginTurn: (args: {
+    conversationId: string;
+    turnId: string;
+    /** What the send asked the server to store, for a chat this dispatch mints. */
+    visibility?: LangyConversationVisibility;
+  }) => void;
   /**
    * The user hit Stop: `active` → `stopping` (a no-op in any other phase).
    * `dispatched: false` says the caller had no turn id to name yet, so the
@@ -464,6 +491,10 @@ const emptyConversationState = () => ({
   pendingPromptContinues: false as boolean,
   pendingKickoff: null as LangyKickoffBrief | null,
   chatStart: null as LangyChatOpening | null,
+  // A pick of team or private belongs to the one new chat it was made for.
+  draftVisibility: null as LangyConversationVisibility | null,
+  // Whatever opened this conversation chose it, so the opening rule stands down.
+  awaitingOpeningChoice: false as boolean,
   // A conversation change also drops the id a panel-open warm minted: the
   // pending id belongs to the fresh chat the warm was fired for, and the warm
   // hook re-warms (and re-mints) for whatever the panel points at next.
@@ -645,8 +676,13 @@ function withProposalApplyingCleared(state: LangyState, id: string): Partial<Lan
 
 function beganTurn(
   s: LangyState,
-  { conversationId, turnId }: { conversationId: string; turnId: string },
+  {
+    conversationId,
+    turnId,
+    visibility,
+  }: { conversationId: string; turnId: string; visibility?: LangyConversationVisibility },
 ): Partial<LangyState> {
+  const isMinted = s.activeConversationId !== conversationId;
   return {
     ...reduceBeginTurn(s, turnId),
     // The phase transition adopts the turn; the store rides alongside it,
@@ -662,6 +698,10 @@ function beganTurn(
       s.activeConversationId === conversationId
         ? s.unconfirmedConversations
         : { ...s.unconfirmedConversations, [conversationId]: true },
+    startedVisibility:
+      isMinted && visibility
+        ? { ...s.startedVisibility, [conversationId]: visibility }
+        : s.startedVisibility,
     turnStatus: null,
     turnStatusIsReadiness: false,
     turnProgress: null,
@@ -715,7 +755,8 @@ export function selectConversationOpenIn(s: LangyState, projectId: string | unde
 function withConversationConfirmed(s: LangyState, id: string): Partial<LangyState> {
   if (!s.unconfirmedConversations[id]) return s;
   const { [id]: _confirmed, ...rest } = s.unconfirmedConversations;
-  return { unconfirmedConversations: rest };
+  const { [id]: _started, ...startedRest } = s.startedVisibility;
+  return { unconfirmedConversations: rest, startedVisibility: startedRest };
 }
 
 function stopRequested(
@@ -836,6 +877,9 @@ function resetScope(state: LangyState, scope: Partial<LangyScope>): Partial<Lang
     activeConversationScope: unchanged ? current : merged,
     activeConversationId: unchanged ? state.activeConversationId : null,
     historyLoadConversationId: unchanged ? state.activeConversationId : null,
+    // Arriving somewhere new lets the opening rule choose, as does a new browser session or day
+    // (armed on hydrate and on open); a reload the same day into the same scope does not.
+    awaitingOpeningChoice: !unchanged || state.awaitingOpeningChoice,
     conversationEpoch: unchanged ? state.conversationEpoch : state.conversationEpoch + 1,
   };
 }
@@ -859,14 +903,44 @@ function openFromLink({
   set({ isOpen: true, savedOpenBeforeLink, draft: text });
 }
 
+/** Opening a closed panel on a new day lets the opening rule choose again, as a new session. */
+function openedPanel(state: LangyState): Partial<LangyState> {
+  const opened = { isOpen: true, savedOpenBeforeLink: null };
+  const projectId = state.activeConversationScope?.projectId ?? null;
+  if (state.isOpen || openingSettledOn({ projectId }) !== "earlier") return opened;
+  return { ...opened, awaitingOpeningChoice: true };
+}
+
+function toggledPanel(state: LangyState): Partial<LangyState> {
+  return state.isOpen ? { isOpen: false, savedOpenBeforeLink: null } : openedPanel(state);
+}
+
+function resolveOpening({
+  state,
+  set,
+  conversationId,
+}: {
+  state: LangyState;
+  set: (patch: Partial<LangyState>) => void;
+  conversationId: string | null;
+}): void {
+  if (!state.awaitingOpeningChoice) return;
+  // A chat restored from an earlier session was not chosen in this one, so the rule may replace it.
+  if (conversationId) {
+    state.selectConversation(conversationId);
+    return;
+  }
+  set({ awaitingOpeningChoice: false });
+}
+
 export const useLangyStore = defineSlice<LangyState>({
   name: LANGY_STORE_SLICE,
   create: (set, get) => ({
     isOpen: false,
-    openPanel: () => set({ isOpen: true, savedOpenBeforeLink: null }),
+    openPanel: () => set(openedPanel),
     closePanel: () => set({ isOpen: false, savedOpenBeforeLink: null }),
 
-    togglePanel: () => set((state) => ({ isOpen: !state.isOpen, savedOpenBeforeLink: null })),
+    togglePanel: () => set(toggledPanel),
 
     savedOpenBeforeLink: null,
     openFromLink: (prompt) => openFromLink({ state: get(), set, prompt }),
@@ -974,7 +1048,10 @@ export const useLangyStore = defineSlice<LangyState>({
         activeConversationId: id,
         pendingConversationId: null,
         askOrigin: boundAskOrigin({ origin: state.askOrigin, conversationId: id }),
+        awaitingOpeningChoice: false,
       })),
+    awaitingOpeningChoice: false,
+    resolveOpening: (conversationId) => resolveOpening({ state: get(), set, conversationId }),
     startNewConversation: () =>
       set((state) => ({
         activeConversationId: null,
@@ -1021,6 +1098,8 @@ export const useLangyStore = defineSlice<LangyState>({
 
     draft: "",
     setDraft: (draft) => set({ draft }),
+    draftVisibility: null,
+    setDraftVisibility: (draftVisibility) => set({ draftVisibility }),
     modelOverride: "",
     setModelOverride: (modelOverride) => set({ modelOverride, isModelPickedByUser: false }),
     pickModel: (modelOverride) => set({ modelOverride, isModelPickedByUser: true }),
@@ -1105,6 +1184,8 @@ export const useLangyStore = defineSlice<LangyState>({
     beginSend: () =>
       set((s) => ({
         ...reduceBeginSend(s),
+        // Sending is a choice: the opening rule never moves the panel off the chat being written.
+        awaitingOpeningChoice: false,
         // The same live signals a dispatched turn clears: the previous
         // answer's status line must not sit under the new question.
         turnStatus: null,
@@ -1115,8 +1196,9 @@ export const useLangyStore = defineSlice<LangyState>({
         turnPlan: null,
         interruptedConversationId: null,
       })),
-    beginTurn: ({ conversationId, turnId }) => set((s) => beganTurn(s, { conversationId, turnId })),
+    beginTurn: (args) => set((s) => beganTurn(s, args)),
     unconfirmedConversations: {},
+    startedVisibility: {},
     confirmConversation: (id) => set((s) => withConversationConfirmed(s, id)),
     interruptedConversationId: null,
     requestStop: (args) => set((s) => stopRequested(s, args)),
@@ -1182,8 +1264,16 @@ export const useLangyStore = defineSlice<LangyState>({
   // Durable across sessions, so a refresh puts the user back where they were: the panel's
   // open state, its layout, developer mode and WHICH CONVERSATION was open.
   persist: {
-    // Stored widths are cleaned here, once, so renders can trust them.
-    revive: (saved) => ({ ...saved, panelWidths: parseStoredPanelWidths(saved.panelWidths) }),
+    // Stored widths are cleaned here, once, so renders can trust them. The first load of a
+    // browser session or day in a project lets the opening rule choose; a reload keeps your place.
+    revive: (saved) => ({
+      ...saved,
+      panelWidths: parseStoredPanelWidths(saved.panelWidths),
+      awaitingOpeningChoice:
+        openingSettledOn({
+          projectId: saved.activeConversationScope?.projectId ?? null,
+        }) !== "today",
+    }),
     partialize: (state) => ({
       isOpen: state.savedOpenBeforeLink ?? state.isOpen,
       devMode: state.devMode,
@@ -1196,6 +1286,18 @@ export const useLangyStore = defineSlice<LangyState>({
     }),
   },
 });
+
+/**
+ * What the next new conversation asks to be: the person's pick where team is on offer, team by
+ * default (ADR-232, decision 1), and always private where `canTeam` is false.
+ */
+export function selectDraftVisibility(
+  s: Pick<LangyState, "draftVisibility">,
+  { canTeam }: { canTeam: boolean },
+): LangyConversationVisibility {
+  if (!canTeam) return LANGY_CONVERSATION_VISIBILITY.PRIVATE;
+  return s.draftVisibility ?? LANGY_CONVERSATION_VISIBILITY.TEAM;
+}
 
 /** The candidates the user has actually chosen — what the composer shows and
  *  what the turn carries. */
@@ -1246,3 +1348,10 @@ export function attachedContextToChip(item: LangyAttachedContext): LangyContextC
 // A link's kept preference belongs to the reader who followed it; registered after the slice's
 // own restore, so the next reader's restored `isOpen` is what gets saved.
 onUiStorageReaderChange(() => useLangyStore.setState({ savedOpenBeforeLink: null }));
+
+// Whatever settles the opening (the rule, a pick, an ask, a send) settles the project for today.
+useLangyStore.subscribe((state, previous) => {
+  if (previous.awaitingOpeningChoice && !state.awaitingOpeningChoice) {
+    markLangyOpeningSettledToday({ projectId: state.activeConversationScope?.projectId ?? null });
+  }
+});

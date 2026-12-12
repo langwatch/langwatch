@@ -1,9 +1,47 @@
 import { showErrorToast } from "@langwatch/browser-host/errors";
+import type { LangyConversationVisibility } from "@langwatch/langy-contract";
 import { useEffect, useEffectEvent } from "react";
 
 import { useLangyStore } from "../../../../behavior/langy.store.ts";
 import { useLangyConversationCommands } from "../data/use-langy-conversation-commands.ts";
 import type { LangyPanelSend } from "./use-langy-panel-send.ts";
+
+/** Sends the command bar's queued "Ask Langy" question once the panel can take it. */
+function useQueuedPromptAsk({
+  projectId,
+  isBusy,
+  holdsFirstMessage,
+  modelQueriesSettled,
+  langyNeedsModel,
+  send,
+  resetChatEngine,
+}: {
+  projectId: string | undefined;
+  isBusy: boolean;
+  holdsFirstMessage: boolean;
+  modelQueriesSettled: boolean;
+  langyNeedsModel: boolean;
+  send: LangyPanelSend;
+  resetChatEngine: (options: { clearMessages: boolean }) => void;
+}) {
+  const pendingPrompt = useLangyStore((s) => s.pendingPrompt);
+  const consumePendingPrompt = useLangyStore((s) => s.consumePendingPrompt);
+
+  const askQueuedPrompt = useEffectEvent((prompt: string) => {
+    // A follow-up from where the open conversation started goes on in it, messages kept.
+    const continues = useLangyStore.getState().pendingPromptContinues;
+    consumePendingPrompt();
+    if (!continues) resetChatEngine({ clearMessages: true });
+    void send(prompt);
+  });
+  useEffect(() => {
+    const waitingOnModel = !modelQueriesSettled || langyNeedsModel;
+    if (!pendingPrompt || !projectId || isBusy) return;
+    // A fresh ask opened a new chat, which must know whether it is team or private first.
+    if (waitingOnModel || holdsFirstMessage) return;
+    askQueuedPrompt(pendingPrompt);
+  }, [pendingPrompt, projectId, isBusy, holdsFirstMessage, modelQueriesSettled, langyNeedsModel]);
+}
 
 /**
  * Walking between conversations: New chat, switching, deleting and renaming. Leaving the current
@@ -13,6 +51,7 @@ import type { LangyPanelSend } from "./use-langy-panel-send.ts";
 export function useLangyConversationNavigation({
   projectId,
   isBusy,
+  holdsFirstMessage,
   modelQueriesSettled,
   langyNeedsModel,
   send,
@@ -23,6 +62,8 @@ export function useLangyConversationNavigation({
 }: {
   projectId: string | undefined;
   isBusy: boolean;
+  /** `LangyTeamPanel.holdsFirstMessage`: a fresh ask's new chat waits for team access. */
+  holdsFirstMessage: boolean;
   /** Both model queries have answered, so whether a model resolves is known. */
   modelQueriesSettled: boolean;
   /** No model resolves: the question waits behind the setup card (sending is refused). */
@@ -36,8 +77,7 @@ export function useLangyConversationNavigation({
   const activeConversationId = useLangyStore((s) => s.activeConversationId);
   const selectConversation = useLangyStore((s) => s.selectConversation);
   const startNewConversation = useLangyStore((s) => s.startNewConversation);
-  const pendingPrompt = useLangyStore((s) => s.pendingPrompt);
-  const consumePendingPrompt = useLangyStore((s) => s.consumePendingPrompt);
+  const setDraftVisibility = useLangyStore((s) => s.setDraftVisibility);
   // `fork` is deliberately not offered: the panel has no way to branch a conversation.
   const { remove: removeConversation, rename: renameConversation } = useLangyConversationCommands();
 
@@ -46,27 +86,29 @@ export function useLangyConversationNavigation({
     resetRecovery();
   };
 
-  const newChat = () => {
+  /**
+   * `visibility` is the person's pick in the New chat menu. Without one the new chat takes the
+   * default, as every programmatic start does (deleting the open chat, a queued question).
+   */
+  const newChat = ({ visibility }: { visibility?: LangyConversationVisibility } = {}) => {
     leaveReconnect();
     resetChatEngine({ clearMessages: true });
     startNewConversation();
+    // After the reset, which clears any earlier pick: this one belongs to the chat just started.
+    if (visibility) setDraftVisibility(visibility);
     // Starting a chat means you want the chat, not the filing cabinet.
     closeHistory();
   };
 
-  const askQueuedPrompt = useEffectEvent((prompt: string) => {
-    // A follow-up from where the open conversation started goes on in it, messages kept.
-    const continues = useLangyStore.getState().pendingPromptContinues;
-    consumePendingPrompt();
-    if (!continues) resetChatEngine({ clearMessages: true });
-    void send(prompt);
+  useQueuedPromptAsk({
+    projectId,
+    isBusy,
+    holdsFirstMessage,
+    modelQueriesSettled,
+    langyNeedsModel,
+    send,
+    resetChatEngine,
   });
-  useEffect(() => {
-    const waitingOnModel = !modelQueriesSettled || langyNeedsModel;
-    if (!pendingPrompt || !projectId || isBusy) return;
-    if (waitingOnModel) return;
-    askQueuedPrompt(pendingPrompt);
-  }, [pendingPrompt, projectId, isBusy, modelQueriesSettled, langyNeedsModel]);
 
   // Messages are replaced by the selected history, so they are not blanked
   // here; picking one IS leaving the list.

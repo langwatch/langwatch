@@ -15,7 +15,9 @@ import {
 import type { LangyTurnFactRow, LangyTurnOutcomeRow } from "../../rules/langy-turn-facts.rules.ts";
 import { LangyConversationRepository } from "../langy-conversation-projection.repository.ts";
 import type {
+  LangyConversationCreatedBefore,
   LangyConversationListCursor,
+  LangyConversationListTeamRows,
   LangyConversationResumeState,
   LangyConversationRow,
 } from "../langy-conversation-projection.repository.ts";
@@ -84,6 +86,25 @@ function visibleTo({
     { IsShared: true },
     ...(includeTeam ? [{ Visibility: LANGY_CONVERSATION_VISIBILITY.TEAM }] : []),
   ];
+}
+
+/** A stored visibility other than `team`, a missing one included, reads as private. */
+const NOT_TEAM: Prisma.LangyConversationProjectionWhereInput = {
+  OR: [{ Visibility: null }, { Visibility: { not: LANGY_CONVERSATION_VISIBILITY.TEAM } }],
+};
+
+function createdBefore({
+  createdAtMs,
+  id,
+}: LangyConversationCreatedBefore): Prisma.LangyConversationProjectionWhereInput {
+  return {
+    OR: [
+      { CreatedAt: { lt: createdAtMs } },
+      id === null
+        ? { CreatedAt: createdAtMs }
+        : { CreatedAt: createdAtMs, ConversationId: { lt: id } },
+    ],
+  };
 }
 
 function afterCursor(
@@ -318,30 +339,78 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
   async findAllForUser({
     projectId,
     userId,
-    includeTeam = false,
+    teamRows,
     limit,
     cursor,
     query,
   }: {
     projectId: string;
     userId: string;
-    includeTeam?: boolean;
+    teamRows?: LangyConversationListTeamRows;
     limit: number;
     cursor?: LangyConversationListCursor;
+    query?: string;
+  }): Promise<LangyConversationRow[]> {
+    const and = [
+      ...(teamRows === "none" ? [NOT_TEAM] : []),
+      ...(cursor ? [afterCursor(cursor)] : []),
+    ];
+    const rows = await this.prisma.langyConversationProjection.findMany({
+      where: {
+        projectId,
+        ArchivedAt: null,
+        OR: visibleTo({ userId, includeTeam: teamRows === "all" }),
+        ...(query ? { Title: { contains: query, mode: "insensitive" as const } } : {}),
+        ...(and.length > 0 ? { AND: and } : {}),
+      },
+      orderBy: [{ LastActivityAt: { sort: "desc", nulls: "last" } }, { ConversationId: "desc" }],
+      take: limit,
+    });
+    return rows.map(toRow);
+  }
+
+  async findVisibleTeamRowsByCreation({
+    projectId,
+    userId,
+    limit,
+    before,
+    query,
+  }: {
+    projectId: string;
+    userId: string;
+    limit: number;
+    before?: LangyConversationCreatedBefore;
     query?: string;
   }): Promise<LangyConversationRow[]> {
     const rows = await this.prisma.langyConversationProjection.findMany({
       where: {
         projectId,
         ArchivedAt: null,
-        OR: visibleTo({ userId, includeTeam }),
+        Visibility: LANGY_CONVERSATION_VISIBILITY.TEAM,
+        UserId: userId,
         ...(query ? { Title: { contains: query, mode: "insensitive" as const } } : {}),
-        ...(cursor ? { AND: [afterCursor(cursor)] } : {}),
+        ...(before ? { AND: [createdBefore(before)] } : {}),
       },
-      orderBy: [{ LastActivityAt: { sort: "desc", nulls: "last" } }, { ConversationId: "desc" }],
+      orderBy: [{ CreatedAt: "desc" }, { ConversationId: "desc" }],
       take: limit,
     });
-    return rows.map(toRow);
+    return rows.map((row) => ({ ...toRow(row), cursorActivityAtMs: row.CreatedAt }));
+  }
+
+  async findRecentTeamConversationIds({
+    projectId,
+    limit,
+  }: {
+    projectId: string;
+    limit: number;
+  }): Promise<string[]> {
+    const rows = await this.prisma.langyConversationProjection.findMany({
+      where: { projectId, ArchivedAt: null, Visibility: LANGY_CONVERSATION_VISIBILITY.TEAM },
+      orderBy: [{ LastActivityAt: { sort: "desc", nulls: "last" } }, { ConversationId: "desc" }],
+      take: limit,
+      select: { ConversationId: true },
+    });
+    return rows.map((row) => row.ConversationId);
   }
 
   async findActiveOwnedIds({

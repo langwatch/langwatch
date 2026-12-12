@@ -2,7 +2,7 @@ import { showErrorToast } from "@langwatch/browser-host/errors";
 import { useRouter } from "@langwatch/browser-host/use-router";
 import { useFeatureFlag } from "@langwatch/feature-flag-client";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
-import type { LangyResourceContext } from "@langwatch/langy-contract";
+import type { LangyConversationVisibility, LangyResourceContext } from "@langwatch/langy-contract";
 import { nowInstant } from "@langwatch/time";
 import { type RefObject, useMemo, useRef } from "react";
 
@@ -204,7 +204,8 @@ function settleTurnStream({ reason, utils }: { reason: LangyTurnSettleReason; ut
 
 /**
  * The turn's wire shape, read at send time (regenerate too): the conversation, the warmed id the
- * create path adopts, the picked model, and every context chip the composer shows.
+ * create path adopts, the picked model, every context chip the composer shows, and the kind a
+ * new conversation asks to be.
  */
 export function langyTurnContext({
   projectId,
@@ -212,12 +213,14 @@ export function langyTurnContext({
   pendingConversationId,
   modelOverride,
   chips,
+  visibility,
 }: {
   projectId: string | undefined;
   conversationId: string | null;
   pendingConversationId: string | null;
   modelOverride: string;
   chips: readonly LangyContextChip[];
+  visibility?: LangyConversationVisibility;
 }): LangyTurnRequestContext {
   const pageContext = chips.map(({ kind, ref, label }): LangyResourceContext => ({
     kind,
@@ -230,6 +233,7 @@ export function langyTurnContext({
     pendingConversationId,
     ...(modelOverride ? { modelOverride } : {}),
     ...(pageContext.length > 0 ? { pageContext } : {}),
+    ...(visibility ? { visibility } : {}),
   };
 }
 
@@ -322,7 +326,11 @@ export function useLangyPanelTransport({
             sendStrandedRef.current?.();
             return false;
           }
-          store.beginTurn({ conversationId, turnId });
+          store.beginTurn({
+            conversationId,
+            turnId,
+            visibility: turnContextRef.current?.visibility,
+          });
           dispatchedTurnIdRef.current = turnId;
           // The words are a bubble on screen now, so they are no longer a
           // draft to hand back.

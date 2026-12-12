@@ -38,22 +38,26 @@ const chart: LangyDraftImage = {
 interface Turn {
   isBusy: boolean;
   failed: boolean;
+  /** The panel's one hold rule: a new chat's first message waits for team access. */
+  holdsFirstMessage: boolean;
 }
 
 function renderPanel({
   sendFails = false,
   projectId = "proj_1",
-}: { sendFails?: boolean; projectId?: string } = {}) {
+  initialProps = { isBusy: true, failed: false, holdsFirstMessage: false },
+}: { sendFails?: boolean; projectId?: string; initialProps?: Turn } = {}) {
   const sendMessage = sendFails
     ? vi.fn().mockRejectedValue(new Error("network down"))
     : vi.fn().mockResolvedValue(undefined);
   const hook = renderHook(
-    ({ isBusy, failed }: Turn) => {
+    ({ isBusy, failed, holdsFirstMessage }: Turn) => {
       const lastSentTextRef = { current: null as string | null };
       const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef });
       const send = useLangyPanelSend({
         projectId,
         isBusy,
+        holdsFirstMessage,
         latestAssistantMessageId: void 0,
         lastSentTextRef,
         resetRecovery: vi.fn(),
@@ -63,6 +67,7 @@ function renderPanel({
       const queue = useLangyQueuedFollowUp({
         projectId,
         isBusy,
+        holdsFirstMessage,
         failed,
         recovering: false,
         send,
@@ -70,7 +75,7 @@ function renderPanel({
       return { send, queue };
     },
     {
-      initialProps: { isBusy: true, failed: false },
+      initialProps,
       wrapper: ({ children }) => (
         <RecordingAnalyticsProvider analytics={new RecordingUiAnalytics()}>
           {children}
@@ -81,7 +86,7 @@ function renderPanel({
   /** The running turn ends; `failed` says it ended in an error. */
   const endTurn = async ({ failed = false }: { failed?: boolean } = {}) => {
     useLangyStore.setState({ turnPhase: "idle" });
-    await act(async () => hook.rerender({ isBusy: false, failed }));
+    await act(async () => hook.rerender({ isBusy: false, failed, holdsFirstMessage: false }));
   };
   return { hook, sendMessage, endTurn };
 }
@@ -357,5 +362,41 @@ describe("given a message is queued during a new chat's first turn", () => {
       ]);
       expect(useLangyMessageQueue.getState().held).toEqual({ "": true });
     });
+  });
+});
+
+describe("given a new chat's held first message waits for team access", () => {
+  beforeEach(() => {
+    useLangyStore.setState({
+      turnPhase: "idle",
+      activeConversationId: null,
+      historyLoadConversationId: null,
+    });
+    useLangyMessageQueue.setState({
+      messages: [{ id: "q1", conversationId: null, text: "see this chart", images: [chart] }],
+      held: { "": true },
+    });
+  });
+
+  /** @scenario Send now waits while Langy does not know whether team is on offer */
+  it("refuses Send now and keeps the message, images included, until the hold ends", async () => {
+    const { hook, sendMessage } = renderPanel({
+      initialProps: { isBusy: false, failed: false, holdsFirstMessage: true },
+    });
+    expect(hook.result.current.queue.canSendNow).toBe(false);
+
+    await act(async () => hook.result.current.queue.sendNow());
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(useLangyMessageQueue.getState().messages).toEqual([
+      expect.objectContaining({ text: "see this chart", images: [chart] }),
+    ]);
+
+    await act(async () =>
+      hook.rerender({ isBusy: false, failed: false, holdsFirstMessage: false }),
+    );
+    expect(hook.result.current.queue.canSendNow).toBe(true);
+    await act(async () => hook.result.current.queue.sendNow());
+    expect(sentTexts(sendMessage)).toEqual(["see this chart"]);
   });
 });

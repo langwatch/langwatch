@@ -13,6 +13,7 @@ import { FRONTEND_FEATURE_FLAGS } from "../frontend-feature-flags.ts";
 const FRONTEND_SYSTEM_FLAGS = [
   "release_langy_enabled",
   "release_langy_ui_actions",
+  "release_langy_team_enabled",
   "ops_agent_access_enabled",
 ];
 

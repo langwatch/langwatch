@@ -1,13 +1,14 @@
 import {
   LangyAgentNotConfiguredError,
   LangyAgentUnavailableError,
+  LangyConversationIdUnadoptableError,
+  LangyConversationNotOwnedError,
   LangyEmptyMessageError,
   LangyIdempotencyMismatchError,
   LangyInsufficientScopeError,
   LangyModelNotConfiguredError,
   LangySessionKeyScopeError,
   LangyTurnInProgressError,
-  type LangyConversationVisibility,
   type LangyWorkerKeyRole,
   extractLangyTextFromParts,
 } from "@langwatch/langy-contract";
@@ -16,6 +17,7 @@ import { trace } from "@opentelemetry/api";
 import type { LangyTurnAdmissionClaim } from "../../../repositories/langy-turn-admission.repository.ts";
 import type { LangyNewConversationScope } from "../../../rules/langy-conversation-scope.rules.ts";
 import type { AskTeam } from "../../../services/langy-team-read-gate.service.ts";
+import type { LangyEnsuredConversation } from "../../conversation/services/langy-conversation-lifecycle.service.ts";
 import { LANGY_LAST_REPLY_SAVING, LangyEndedTurnService } from "./langy-ended-turn.service.ts";
 import { LangyTurnAttemptService } from "./langy-turn-attempt.service.ts";
 import { LangyTurnBaseDependenciesService } from "./langy-turn-base-dependencies.service.ts";
@@ -30,12 +32,10 @@ import { LangyTurnSharedService } from "./langy-turn-shared.service.ts";
 /** The shared turn helpers. Stateless: one instance for the module. */
 const LANGY_TURN_SHARED = LangyTurnSharedService.create();
 
-type TurnConversation = { id: string; isNew: boolean; visibility?: LangyConversationVisibility };
-
 type ClaimedTurn = {
-  conversation: TurnConversation;
+  conversation: LangyEnsuredConversation;
   /** The conversation the turn asked for, when the claim resumed a receipt in another one. */
-  reboundFrom: TurnConversation | null;
+  reboundFrom: LangyEnsuredConversation | null;
   turnId: string;
   claimToken: string;
 };
@@ -253,21 +253,26 @@ export class LangyTurnStartService {
   }): Promise<void> {
     if (!claimed.reboundFrom) return;
     if (!claimed.reboundFrom.isNew) throw new LangyIdempotencyMismatchError();
-    const conversationId = claimed.conversation.id;
-    // Asked first so a team conversation the sender left answers as missing, as on any send.
-    const there = await this.deps.conversations.ensureConversation({
-      projectId,
-      userId,
-      conversationId,
-      team,
-    });
+    // Adopting refuses an archived id rather than minting; a team one the sender left stays
+    // not found, as on any send. Every other conversation that exists is a mismatch.
+    const there = await this.deps.conversations
+      .ensureConversation({
+        projectId,
+        userId,
+        conversationId: claimed.conversation.id,
+        adoptUnknownId: true,
+        team,
+      })
+      .catch((error: unknown) => {
+        if (
+          LangyConversationIdUnadoptableError.is(error) ||
+          LangyConversationNotOwnedError.is(error)
+        ) {
+          throw new LangyIdempotencyMismatchError();
+        }
+        throw error;
+      });
     if (!there.isNew) throw new LangyIdempotencyMismatchError();
-    // ensureConversation answers new for an archived conversation; it must not be appended to.
-    const archived = await this.deps.conversations.conversationExists({
-      projectId,
-      conversationId,
-    });
-    if (archived) throw new LangyIdempotencyMismatchError();
   }
 
   /**
