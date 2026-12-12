@@ -41,13 +41,15 @@ export function FeedbackThumbs({
   // Counts presses, so only the newest write may clear `requested`.
   const writes = useRef(0);
   const own = ownFeedbackOf(entries);
+  /** What the person last chose, also while that choice is still being saved. */
+  const chosenVerdict = () => requested.current ?? own?.verdict ?? pressed.current;
   const {
     draftRef,
     dismiss: saveDraft,
     discard,
   } = useFeedbackDraft({
     own,
-    verdict: own?.verdict ?? pressed.current,
+    verdictOf: chosenVerdict,
     canSave: true,
     onRate,
   });
@@ -55,7 +57,7 @@ export function FeedbackThumbs({
   const close = () => {
     discard();
     setOpen(false);
-    thumbs.current[own?.verdict ?? pressed.current]?.focus();
+    thumbs.current[chosenVerdict()]?.focus();
   };
   // Dismissed by a click away or Escape: a typed comment is saved, never dropped.
   const dismiss = () => {
@@ -126,7 +128,7 @@ export function FeedbackThumbs({
           commentRef={commentRef}
           draftRef={draftRef}
           onSave={async (comment) => {
-            const isKept = await onRate({ verdict: own?.verdict ?? pressed.current, comment });
+            const isKept = await onRate({ verdict: chosenVerdict(), comment });
             if (isKept !== false) close();
           }}
           onRemove={() => {

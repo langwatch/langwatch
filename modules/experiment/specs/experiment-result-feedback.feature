@@ -397,3 +397,9 @@ Feature: People rate a stored output with a thumb and a comment
     Given a thumb whose save has not finished
     When the person presses the other thumb and then the first again
     Then the last press is sent too
+
+  @integration
+  Scenario: A comment typed after a quick change of mind keeps the last thumb
+    Given a thumb whose save has not finished
+    When the person presses the other thumb, types a comment and saves or dismisses it
+    Then the comment is sent with the thumb pressed last

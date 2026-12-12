@@ -42,7 +42,7 @@ export function FeedbackMarker({
     discard,
   } = useFeedbackDraft({
     own,
-    verdict: own?.verdict,
+    verdictOf: () => own?.verdict,
     canSave: mayRate,
     onRate,
   });

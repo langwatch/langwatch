@@ -119,6 +119,25 @@ describe("FeedbackThumbs", () => {
     expect(onRate.mock.calls.map(([call]) => call.verdict)).toEqual(["up", "down", "up"]);
   });
 
+  /** @scenario A comment typed after a quick change of mind keeps the last thumb */
+  it.each(["Save", "Escape"])("sends the comment with the last thumb on %s", async (how) => {
+    const user = userEvent.setup();
+    const onRate = vi.fn().mockReturnValue(new Promise(() => {}));
+    const thumbs = (entries: FeedbackEntry[]) => (
+      <FeedbackThumbs targetId="target-a" entries={entries} onRate={onRate} onRemove={vi.fn()} />
+    );
+    const { rerender } = renderWithDesignSystem(thumbs([]));
+    fireEvent.click(screen.getByRole("button", { name: /thumbs up/i }));
+    rerender(thumbs([entry({ verdict: "up" })]));
+    fireEvent.click(screen.getByRole("button", { name: /thumbs down/i }));
+
+    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "bad");
+    if (how === "Save") await user.click(screen.getByRole("button", { name: "Save" }));
+    else await user.keyboard("{Escape}");
+
+    expect(onRate).toHaveBeenLastCalledWith({ verdict: "down", comment: "bad" });
+  });
+
   it("names the action and marks the person's own thumb as pressed", () => {
     renderThumbs([entry({ verdict: "up" })]);
 

@@ -8,26 +8,27 @@ import type { FeedbackActions, FeedbackEntry } from "../../../model/result-feedb
  */
 export function useFeedbackDraft({
   own,
-  verdict,
+  verdictOf,
   canSave,
   onRate,
 }: {
   own: FeedbackEntry | undefined;
-  /** The verdict a saved draft is given; undefined when there is none to give it to. */
-  verdict: FeedbackEntry["verdict"] | undefined;
+  /** Read when a draft is sent: the verdict it is given, undefined when there is none. */
+  verdictOf: () => FeedbackEntry["verdict"] | undefined;
   canSave: boolean;
   onRate: FeedbackActions["onRate"];
 }): { draftRef: RefObject<string | null>; dismiss: () => void; discard: () => void } {
   const draftRef = useRef<string | null>(null);
-  const latest = useRef({ own, verdict, canSave, onRate });
-  latest.current = { own, verdict, canSave, onRate };
+  const latest = useRef({ own, verdictOf, canSave, onRate });
+  latest.current = { own, verdictOf, canSave, onRate };
   const saveDraft = () => {
     const draft = draftRef.current;
     draftRef.current = null;
     const current = latest.current;
-    if (draft === null || !current.canSave || !current.verdict) return;
+    const verdict = current.verdictOf();
+    if (draft === null || !current.canSave || !verdict) return;
     if (draft.trim() === (current.own?.comment ?? "").trim()) return;
-    void current.onRate({ verdict: current.verdict, comment: draft });
+    void current.onRate({ verdict, comment: draft });
   };
   const saveOnUnmount = useRef(saveDraft);
   saveOnUnmount.current = saveDraft;
