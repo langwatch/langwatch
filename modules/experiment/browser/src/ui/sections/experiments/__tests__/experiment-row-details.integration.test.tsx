@@ -103,6 +103,18 @@ describe("given an opened row whose runs are behind the list", () => {
   });
 });
 
+describe("given an opened row whose runs call failed", () => {
+  /** @scenario A row gives its slot back when its call fails or the row goes away */
+  it("sends Try again through the slot queue, never straight to the wire", async () => {
+    const requeue = vi.fn();
+    const refetch = vi.fn();
+    show({ runsQuery: runsQuery({ isError: true, error: new Error("boom"), requeue, refetch }) });
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(requeue).toHaveBeenCalledTimes(1);
+    expect(refetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("given an opened row whose cached items are older than the list's run", () => {
   /** @scenario An open panel hides items that are behind the run while newer ones load */
   it("shows the skeleton instead of the old table while the items are fetched again", () => {
@@ -115,6 +127,16 @@ describe("given an opened row whose cached items are older than the list's run",
   /** @scenario An open panel hides items that are behind the run while newer ones load */
   it("shows no skeleton once the items match the run", () => {
     server.items = run(5);
+    server.itemsFetching = true;
+    show({ runs: [run(5)] });
+    expect(screen.queryByText(/loading targets/i)).toBeNull();
+  });
+});
+
+describe("given an opened row whose items are newer than the list's run", () => {
+  /** @scenario An open panel hides items that are behind the run while newer ones load */
+  it("keeps the items drawn while a hinted refetch is on the wire", () => {
+    server.items = run(9);
     server.itemsFetching = true;
     show({ runs: [run(5)] });
     expect(screen.queryByText(/loading targets/i)).toBeNull();

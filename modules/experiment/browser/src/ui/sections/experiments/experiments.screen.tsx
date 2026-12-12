@@ -131,9 +131,10 @@ export function ExperimentsPage() {
   const loaded = experiments.data?.experiments;
   const { matching, shown, groups, page } = useVisibleExperiments({ rows: loaded, controls });
 
+  const utils = experimentApi.useUtils();
   const deleteExperimentMutation = experimentApi.experiments.deleteExperiment.useMutation({
     onSuccess: () => {
-      void experiments.refetch();
+      void utils.experiments.getAllForEvaluationsList.invalidate();
       toaster.create({
         title: "Experiment deleted",
         type: "success",

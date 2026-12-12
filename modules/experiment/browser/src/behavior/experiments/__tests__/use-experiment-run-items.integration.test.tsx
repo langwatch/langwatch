@@ -36,22 +36,22 @@ import { useExperimentRunItems } from "../use-experiment-list-runs.ts";
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 const flush = () => act(async () => void (await tick()));
 
-function Panel({ stamp }: { stamp: string }) {
+function Panel({ updatedAt }: { updatedAt: number }) {
   const query = useExperimentRunItems({
     projectId: "p",
     experimentId: "e",
     runId: "r",
-    stamp,
+    timestamps: { updatedAt },
   });
   return <span data-testid="items">{(query.data as { items?: number } | undefined)?.items}</span>;
 }
 
-function List({ stamp }: { stamp: string }) {
+function List({ updatedAt }: { updatedAt: number }) {
   const [open, setOpen] = useState(true);
   return (
     <>
       <button onClick={() => setOpen((current) => !current)}>toggle</button>
-      {open && <Panel stamp={stamp} />}
+      {open && <Panel updatedAt={updatedAt} />}
     </>
   );
 }
@@ -67,19 +67,19 @@ describe("given a row opened while its run is going", () => {
     /** @scenario A finished run replaces the partial numbers of a running one */
     it("reads the items again instead of showing the half-done answer", async () => {
       const client = new QueryClient();
-      const wrap = (stamp: string) => (
+      const wrap = (updatedAt: number) => (
         <QueryClientProvider client={client}>
-          <List stamp={stamp} />
+          <List updatedAt={updatedAt} />
         </QueryClientProvider>
       );
-      const view = render(wrap("20::"));
+      const view = render(wrap(20));
       await flush();
       expect(view.getByTestId("items").textContent).toBe("20");
       expect(server.reads).toBe(1);
 
       await act(async () => view.getByText("toggle").click());
       server.answer = { items: 50 };
-      view.rerender(wrap("50::"));
+      view.rerender(wrap(50));
       await act(async () => view.getByText("toggle").click());
       await flush();
       await flush();
@@ -87,5 +87,22 @@ describe("given a row opened while its run is going", () => {
       expect(view.getByTestId("items").textContent).toBe("50");
       expect(server.reads).toBe(2);
     });
+  });
+});
+
+describe("given a row whose items are already newer than the list's run", () => {
+  /** @scenario An open panel hides items that are behind the run while newer ones load */
+  it("reads the items once and does not read them again", async () => {
+    server.answer = { items: 90 };
+    const client = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <List updatedAt={20} />
+      </QueryClientProvider>,
+    );
+    await flush();
+    await flush();
+    expect(view.getByTestId("items").textContent).toBe("90");
+    expect(server.reads).toBe(1);
   });
 });

@@ -46,6 +46,7 @@ const refetch = vi.hoisted(() => vi.fn());
 const runsRefetch = vi.hoisted(() => vi.fn());
 const itemsRefetch = vi.hoisted(() => vi.fn());
 const runsInvalidate = vi.hoisted(() => vi.fn());
+const listInvalidate = vi.hoisted(() => vi.fn());
 
 vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({ query: server.query, pathname: "", isReady: true, push }),
@@ -63,6 +64,7 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
   experimentApi: {
     useUtils: () => ({
       experiments: {
+        getAllForEvaluationsList: { invalidate: listInvalidate },
         getExperimentBatchEvaluationRuns: {
           invalidate: runsInvalidate,
           fetch: () => Promise.resolve(),
@@ -123,7 +125,15 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
           return { data: options.enabled ? { workbenchState: server.setup } : undefined };
         },
       },
-      deleteExperiment: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      deleteExperiment: {
+        useMutation: (options?: { onSuccess?: () => void }) => ({
+          mutate: (_input: unknown, call?: { onSettled?: () => void }) => {
+            options?.onSuccess?.();
+            call?.onSettled?.();
+          },
+          isPending: false,
+        }),
+      },
     },
   },
 }));
@@ -711,6 +721,17 @@ describe("given the experiments list", () => {
       expect(await screen.findByText("View results")).toBeTruthy();
       expect(screen.queryByText("Replicate to another project")).toBeNull();
       expect(screen.queryByText("Delete")).toBeNull();
+    });
+
+    /** @scenario Every row action keeps working */
+    it("invalidates every key of the list after a delete, so Reset cannot bring the row back", async () => {
+      listInvalidate.mockClear();
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderWithDesignSystem(<ExperimentsPage />);
+      await user.click(screen.getByRole("button", { name: "Actions for Ticket routing" }));
+      await user.click(await screen.findByText("Delete"));
+      await user.click(await screen.findByRole("button", { name: "Delete" }));
+      expect(listInvalidate).toHaveBeenCalledTimes(1);
     });
 
     /** @scenario Every row action keeps working */

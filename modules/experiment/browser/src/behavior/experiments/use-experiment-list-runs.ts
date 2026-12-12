@@ -34,12 +34,12 @@ function useRunSlot({
   callInFlight: MutableRefObject<() => Promise<unknown> | undefined>;
 }): { granted: boolean; queued: boolean } {
   const leaving = useRef(false);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    leaving.current = false;
+    return () => {
       leaving.current = true;
-    },
-    [],
-  );
+    };
+  }, []);
   const leavingCall = useCallback(
     () => (leaving.current ? callInFlight.current() : undefined),
     [callInFlight],
@@ -153,19 +153,39 @@ export function runStampOf(
   return [timestamps.updatedAt, timestamps.finishedAt, timestamps.stoppedAt].join(":");
 }
 
+type RunTimestamps = { updatedAt?: unknown; finishedAt?: unknown; stoppedAt?: unknown };
+
+/** True when `items` show an earlier state of the run than `runs`; newer items are not behind. */
+export function itemsOlderThanRuns({
+  items,
+  runs,
+}: {
+  items: RunTimestamps | undefined;
+  runs: RunTimestamps | undefined;
+}): boolean {
+  if (!items || !runs) return false;
+  if (typeof items.updatedAt === "number" && typeof runs.updatedAt === "number") {
+    if (items.updatedAt < runs.updatedAt) return true;
+  }
+  const runsEnded = runs.finishedAt != null || runs.stoppedAt != null;
+  const itemsEnded = items.finishedAt != null || items.stoppedAt != null;
+  return runsEnded && !itemsEnded;
+}
+
 /** One run with its items, fetched when a row is opened: the per-target numbers come from it. */
 export function useExperimentRunItems({
   projectId,
   experimentId,
   runId,
-  stamp,
+  timestamps,
 }: {
   projectId: string;
   experimentId: string;
   runId: string | undefined;
-  /** Changes whenever the run is touched, finished or stopped; the items are then read again. */
-  stamp?: string;
+  /** The list's timestamps of the run; items older than these are read again. */
+  timestamps?: RunTimestamps;
 }) {
+  const stamp = runStampOf(timestamps);
   const query = experimentApi.experiments.getExperimentBatchEvaluationRun.useQuery(
     { projectId, experimentId, runId: runId ?? "" },
     {
@@ -180,8 +200,8 @@ export function useExperimentRunItems({
   // finished does not keep the half-done items. Asked once per stamp, so a mismatch cannot loop.
   const asked = useRef<string | undefined>(undefined);
   const { refetch } = query;
-  const cachedStamp = query.data ? runStampOf(query.data.timestamps) : undefined;
-  const behindList = !!runId && !!stamp && !!cachedStamp && cachedStamp !== stamp;
+  const behindList =
+    !!runId && !!stamp && itemsOlderThanRuns({ items: query.data?.timestamps, runs: timestamps });
   useEffect(() => {
     if (!behindList || asked.current === stamp || query.fetchStatus === "fetching") return;
     asked.current = stamp;

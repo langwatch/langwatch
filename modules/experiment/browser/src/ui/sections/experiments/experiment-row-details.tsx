@@ -8,7 +8,7 @@ import { ChevronUp } from "lucide-react";
 import { useMemo } from "react";
 
 import {
-  runStampOf,
+  itemsOlderThanRuns,
   useExperimentRunItems,
 } from "../../../behavior/experiments/use-experiment-list-runs.ts";
 import {
@@ -93,14 +93,16 @@ export function ExperimentRowDetails({
     projectId,
     experimentId,
     runId: fresh && metric ? runs.at(-1)?.runId : undefined,
-    stamp: runStampOf(runs.at(-1)?.timestamps),
+    timestamps: runs.at(-1)?.timestamps,
   });
   const run = items.data;
   const targets = useMemo(() => (run ? targetResultsOf(run) : NO_TARGETS), [run]);
   const testedOn = useMemo(() => (run ? testedOnOf(run) : undefined), [run]);
   // Items older than the list's run are not drawn while the newer ones are on their way.
   const itemsBehind =
-    !!run && items.isFetching && runStampOf(run.timestamps) !== runStampOf(runs.at(-1)?.timestamps);
+    !!run &&
+    items.isFetching &&
+    itemsOlderThanRuns({ items: run.timestamps, runs: runs.at(-1)?.timestamps });
   const shown = itemsBehind ? undefined : run;
   const runsBehind = hasRuns && !fresh && !!runsQuery.data && !runsQuery.isError;
   const scoredTargets = !!metric && targets.some((target) => target.evaluators[metric.evaluatorId]);
@@ -147,7 +149,7 @@ export function ExperimentRowDetails({
           <LoadErrorBanner
             error={runsQuery.error}
             title="Couldn't load the runs of this experiment"
-            onRetry={() => void runsQuery.refetch()}
+            onRetry={() => void runsQuery.requeue()}
           />
         )}
         {!runsQuery.isError && items.isError && (
