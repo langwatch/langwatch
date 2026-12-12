@@ -172,6 +172,7 @@ function readsHistoryFirst(view: LangWatchQLViewDefinition): boolean {
  * project's whole history unless a bound reaches it (analytics ADR-006, ADR-010).
  */
 export function requiresTimeWindow(view: LangWatchQLViewDefinition): boolean {
+  // In-tuple and settled views stay out: ADR-010 names only these as whole-history scans.
   return (
     view.postgres === undefined &&
     view.timeColumn !== undefined &&

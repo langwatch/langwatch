@@ -56,14 +56,20 @@ describe("widgetSaveRefusal", () => {
     expect(refusal).toBe(`${traces.message} ${traces.hint} ${evaluations.message}`);
   });
 
-  /** @scenario "The widget editor shows a save refused for want of a time window inline" */
-  it("has no words for a refusal with no time-window read, or another code", () => {
-    expect(widgetSaveRefusal(refused({ meta: { violations: [hiddenView] } }))).toBeUndefined();
-    expect(widgetSaveRefusal(refused({ meta: {} }))).toBeUndefined();
-    expect(
-      widgetSaveRefusal(refused({ code: "lwql_unavailable", meta: { violations: [traces] } })),
-    ).toBeUndefined();
-    expect(widgetSaveRefusal(new Error("network down"))).toBeUndefined();
+  describe("when it has no words", () => {
+    /** @scenario "The widget editor shows a save refused for want of a time window inline" */
+    it("has none for a refusal with no time-window read", () => {
+      expect(widgetSaveRefusal(refused({ meta: { violations: [hiddenView] } }))).toBeUndefined();
+      expect(widgetSaveRefusal(refused({ meta: {} }))).toBeUndefined();
+    });
+
+    /** @scenario "The widget editor shows a save refused for want of a time window inline" */
+    it("has none for another code", () => {
+      expect(
+        widgetSaveRefusal(refused({ code: "lwql_unavailable", meta: { violations: [traces] } })),
+      ).toBeUndefined();
+      expect(widgetSaveRefusal(new Error("network down"))).toBeUndefined();
+    });
   });
 });
 
@@ -78,13 +84,21 @@ describe("routeWriteFailure", () => {
     });
   });
 
-  /** @scenario "The widget editor shows a save refused for want of a time window inline" */
-  it("raises the notice for any other failure, or a write with nowhere inline to show it", () => {
-    const hidden = refused({ meta: { violations: [hiddenView] } });
+  describe("when it raises the notice", () => {
+    /** @scenario "The widget editor shows a save refused for want of a time window inline" */
+    it("raises it for any other failure", () => {
+      const hidden = refused({ meta: { violations: [hiddenView] } });
 
-    expect(routeWriteFailure({ error: hidden, canShowInline: true })).toEqual({ kind: "notice" });
-    expect(routeWriteFailure({ error: timeWindow, canShowInline: false })).toEqual({
-      kind: "notice",
+      expect(routeWriteFailure({ error: hidden, canShowInline: true })).toEqual({
+        kind: "notice",
+      });
+    });
+
+    /** @scenario "The widget editor shows a save refused for want of a time window inline" */
+    it("raises it for a write with nowhere inline to show it", () => {
+      expect(routeWriteFailure({ error: timeWindow, canShowInline: false })).toEqual({
+        kind: "notice",
+      });
     });
   });
 });

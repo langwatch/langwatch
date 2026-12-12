@@ -6,12 +6,11 @@
  */
 import type { FeatureFlagTarget } from "@langwatch/feature-flag-contract";
 import { createTestLogger } from "@langwatch/test-harness";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LangWatchQLReleaseFlagsService } from "../langwatch-ql-release-flags.service.ts";
 
 const FLAG = "release_lwql_keyed_floor";
-const WARN = 40;
 
 const onFor = (on: string[]) =>
   LangWatchQLReleaseFlagsService.create({
@@ -50,7 +49,7 @@ describe("given a release flag lookup", () => {
     });
 
     expect(await flags.isOnForEvery({ flag: FLAG, projectIds: ["a", "b"] })).toBe(false);
-    expect(lines.filter(({ level }) => level === WARN)).toHaveLength(1);
+    expect(lines.filter(({ level }) => level === logger.levels.values.warn)).toHaveLength(1);
     expect(lines.findLine("warn", "lookup failed; read as off")).toMatchObject({
       flag: FLAG,
       projectCount: 2,
@@ -67,10 +66,39 @@ describe("given a release flag lookup", () => {
     });
 
     expect(await flags.isOnForEvery({ flag: FLAG, projectIds: ["a"] })).toBe(false);
-    expect(lines.filter(({ level }) => level === WARN)).toHaveLength(1);
+    expect(lines.filter(({ level }) => level === logger.levels.values.warn)).toHaveLength(1);
     expect(lines.findLine("warn", "lookup timed out; read as off")).toMatchObject({
       flag: FLAG,
       timeoutMs: 20,
+    });
+  });
+
+  describe("when the lookup never answers and no timeout is passed", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** @scenario "A flag lookup that fails leaves the keyed floor off and warns once" */
+    it("is still pending at 999 ms and read as off at one second", async () => {
+      vi.useFakeTimers();
+      const { logger, lines } = createTestLogger();
+      const flags = LangWatchQLReleaseFlagsService.create({
+        isEnabled: () => new Promise<boolean>(() => undefined),
+        logger,
+      });
+      let answer: boolean | undefined;
+      void flags.isOnForEvery({ flag: FLAG, projectIds: ["a"] }).then((isOn) => {
+        answer = isOn;
+      });
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(answer).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answer).toBe(false);
+      expect(lines.findLine("warn", "lookup timed out; read as off")).toMatchObject({
+        timeoutMs: 1_000,
+      });
     });
   });
 });
