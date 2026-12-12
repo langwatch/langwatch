@@ -180,7 +180,8 @@ Feature: Organization-wide Dashboards area
     # Evidence: haven browser screenshots of the dialog, light and dark, and the quoted tRPC answer
 
   # A key that names nobody is not me: it records itself on the boards it makes, and reaches my
-  # Only me boards only when it made them (owner, 2026-12-12). A legacy key reaches none, as before.
+  # Only me boards only when it made them (2026-12-12). A legacy key reaches none, as before.
+  # Picked by the owner's assistant (at=1157, at=1168); open for the owner to confirm or override.
   @unit @integration
   Scenario: A key that names nobody never reaches my Only me boards in my personal project
     Given my personal project holds an Only me board I made in the app, with a widget on it
@@ -220,7 +221,7 @@ Feature: Organization-wide Dashboards area
     And when I last used no project I may store boards in, a team project is picked before my personal one
     # Evidence: a haven browser screenshot of the picker open
 
-  @unit
+  @unit @regression
   Scenario: The product switcher reads Coding agents for every board in my personal project
     Given my personal project is in view
     When I open a board stored there, one homed in LLM Ops before this rule included

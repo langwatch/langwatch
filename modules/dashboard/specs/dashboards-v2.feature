@@ -1152,8 +1152,11 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     When it calls a dashboards, graphs, widgets or saved charts route
     Then it reads Project boards, an Organization board by its id, and no Only me board
     And a key with a key id also reads the Only me boards it made, while a legacy project key reads none
-    And a board it makes is a Reports board, with no recorded author and the scope Project
+    And a board it makes in a team project is a Reports board, with no recorded author and the scope Project
     And no REST route changes a board's scope, whichever key calls it
+    # In a personal project a key's board follows dashboards-organization-area.feature instead:
+    # "A new board in my personal project starts at Only me and never offers Project" and the
+    # "A key that names nobody ..." scenarios after it.
 
   # Dashboards and Analytics Reports keep their boards apart (owner, 2026-10-15). A Dashboards
   # board lives in DashboardsV2 with its widgets in DashboardWidget; a Reports board stays in

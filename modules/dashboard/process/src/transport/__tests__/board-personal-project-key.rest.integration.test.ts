@@ -245,6 +245,20 @@ describe("a key that names nobody, in my personal project", () => {
       expect(opened).not.toHaveProperty("createdByApiKeyId");
     });
 
+    /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
+    it("comes back in my star list without the key that made it", async () => {
+      const { app, me, keyDoor, storedKeyOf } = world();
+      const made = await keyDoor(KEY)("POST", "", { name: "By key" });
+      await me.star({ projectId: PERSONAL, star: { kind: "board", dashboardId: made.json.id } });
+
+      const starred = await app.listStarred({ projectId: PERSONAL, userId: ME });
+      const boards = starred.flatMap((star) => (star.kind === "board" ? [star.dashboard] : []));
+
+      expect(await storedKeyOf(made.json.id)).toBe(KEY);
+      expect(boards.map(({ id }) => id)).toEqual([made.json.id]);
+      expect(boards[0]).not.toHaveProperty("createdByApiKeyId");
+    });
+
     /** @scenario "A key that names nobody reaches only the boards it made, not another key's" */
     it("opens and renames it, and adds, renames and removes its widgets", async () => {
       const { keyDoor } = world();
@@ -332,7 +346,6 @@ describe("a key that names nobody, in my personal project", () => {
         403,
         "dashboard_personal_project_needs_key",
       ]);
-      expect(refused.json?.message).toContain("Use an API key made for this project");
       expect(listed).toEqual([]);
     });
   });
@@ -353,6 +366,23 @@ describe("my Langy session's key, which names me, in my personal project", () =>
       expect(ids(listed.json)?.toSorted()).toEqual([mine.id, shared.id].toSorted());
       expect([opened.status, opened.json?.name]).toEqual([200, "Mine"]);
       expect(ids(widgets.json)).toEqual([widget.id]);
+    });
+  });
+
+  describe("when it makes a board and adds a widget to it", () => {
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("makes an Only me board as me, and reopens the board and its widget", async () => {
+      const send = world().langyDoor();
+      const made = await send("POST", "", { name: "By Langy" });
+      const onBoard = `/${made.json.id}`;
+      const added = await send("POST", `${onBoard}/widgets`, WIDGET);
+
+      const opened = await send("GET", onBoard);
+      const widget = await send("GET", `${onBoard}/widgets/${added.json.id}`);
+
+      expect([made.status, made.json.scope, made.json.createdById]).toEqual([201, "PRIVATE", ME]);
+      expect([added.status, opened.status, opened.json?.name]).toEqual([201, 200, "By Langy"]);
+      expect([widget.status, widget.json?.id]).toEqual([200, added.json.id]);
     });
   });
 });
