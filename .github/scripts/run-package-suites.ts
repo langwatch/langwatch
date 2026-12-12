@@ -148,22 +148,21 @@ export const parseOnly = (value: string | undefined): Set<string> | undefined =>
 export const HEAVY_SECONDS = 100;
 
 /** Heaviest first, so a long suite is not the last one left running alone. */
-export const heaviestFirst = ({
+export const heaviestFirst = <T extends { name: string }>({
   packages,
   weightOf,
 }: {
-  packages: readonly DiscoveredPackage[];
-  weightOf: (pkg: DiscoveredPackage) => number;
-}): DiscoveredPackage[] =>
-  packages.toSorted((a, b) => weightOf(b) - weightOf(a) || a.name.localeCompare(b.name));
+  packages: readonly T[];
+  weightOf: (pkg: T) => number;
+}): T[] => packages.toSorted((a, b) => weightOf(b) - weightOf(a) || a.name.localeCompare(b.name));
 
-/** Whether a package's recorded weight puts it in the shard-wide heavy slot. */
-export const isHeavyPackage = ({
+/** Whether a package's, or a part's, recorded weight puts it in the shard-wide heavy slot. */
+export const isHeavyPackage = <T>({
   weightOf,
   pkg,
 }: {
-  weightOf: (pkg: DiscoveredPackage) => number;
-  pkg: DiscoveredPackage;
+  weightOf: (pkg: T) => number;
+  pkg: T;
 }): boolean => weightOf(pkg) >= HEAVY_SECONDS;
 
 /** What a shard's packages add up to, per way they run. */
@@ -210,22 +209,27 @@ export const withPackage = ({
 };
 
 /**
- * Splits packages into `total` groups, heaviest first, each onto the group whose wall
- * time it raises least. Every shard computes this alone, so ties break on name then
- * lowest group, or a package runs twice or not at all.
+ * Splits packages into `total` groups, heaviest first, each onto the group whose wall time
+ * it raises least, shard 1 starting at `firstShardSeconds` for the steps it runs after the
+ * suites. Every shard computes this alone, so ties break on name then lowest group.
  */
 export const balanceByWallTime = <T extends { name: string; scripts: readonly string[] }>({
   items,
   weightOf,
   concurrency,
   total,
+  firstShardSeconds = 0,
 }: {
   items: readonly T[];
   weightOf: (item: T) => number;
   concurrency: number;
   total: number;
+  firstShardSeconds?: number;
 }): { groups: T[][]; walls: number[] } => {
-  const loads: ShardLoad[] = Array.from({ length: total }, () => ({ ...EMPTY_LOAD }));
+  const loads: ShardLoad[] = Array.from({ length: total }, (_, group) => ({
+    ...EMPTY_LOAD,
+    alone: group === 0 ? firstShardSeconds : 0,
+  }));
   const groupOf = new Map<string, number>();
   const byWeight = items
     .map((item) => ({ item, weight: weightOf(item) }))
@@ -243,48 +247,81 @@ export const balanceByWallTime = <T extends { name: string; scripts: readonly st
   };
 };
 
+/**
+ * Parses `PACKAGE_SUITES_FIRST_SHARD_SECONDS`, what shard 1 runs after the suites. Absent
+ * means nothing; a malformed value is an error, never a silent guess.
+ */
+export const parseFirstShardSeconds = (value: string | undefined): number => {
+  if (value === undefined || value.trim() === "") return 0;
+  if (!/^\d+$/.test(value.trim())) {
+    throw new Error(
+      `PACKAGE_SUITES_FIRST_SHARD_SECONDS='${value}' is not a whole number of seconds.`,
+    );
+  }
+  return Number(value.trim());
+};
+
 /** Seconds a package costs when the weights file does not name it. */
 export const DEFAULT_WEIGHT_SECONDS = 5;
 
 /**
- * Parses the weights file. A line is `<package>  <seconds>`, optionally followed
- * by `# note`. A bad line is an error: one that silently parsed to nothing would
- * put the split back to guessing.
+ * Parses the weights file: `<package>  <seconds>`, or `<package>  <script>  <seconds>` for a
+ * script the split register divides, then an optional `# note`. A bad line is an error: one
+ * that silently parsed to nothing would put the split back to guessing.
  */
 export const parseWeights = (
   source: string,
   file: string,
-): { weights: Map<string, number>; errors: string[] } => {
+): { weights: Map<string, number>; scriptWeights: Map<string, number>; errors: string[] } => {
   const weights = new Map<string, number>();
+  const scriptWeights = new Map<string, number>();
   const errors: string[] = [];
   source.split("\n").forEach((raw, index) => {
     const line = (raw.includes("#") ? raw.slice(0, raw.indexOf("#")) : raw).trim();
     if (line === "") return;
-    const match = /^(\S+)\s+(\d+(?:\.\d+)?)$/.exec(line);
-    const seconds = match ? Number(match[2]) : Number.NaN;
-    if (!match || !Number.isFinite(seconds) || seconds <= 0 || weights.has(match[1])) {
+    const match = /^(\S+)(?:\s+(\S+))?\s+(\d+(?:\.\d+)?)$/.exec(line);
+    const seconds = match ? Number(match[3]) : Number.NaN;
+    const into = match?.[2] === undefined ? weights : scriptWeights;
+    const key =
+      match?.[2] === undefined ? match?.[1] : scriptWeightKey({ pkg: match[1]!, script: match[2] });
+    const usable = key !== undefined && Number.isFinite(seconds) && seconds > 0;
+    if (!usable || into.has(key)) {
       errors.push(
-        `::error file=${file},line=${index + 1}::'${line}' is not '<package>  <seconds>' with a positive number, once per package.`,
+        `::error file=${file},line=${index + 1}::'${line}' is not '<package>  [<script>]  <seconds>' with a positive number, once per package or script.`,
       );
       return;
     }
-    weights.set(match[1], seconds);
+    into.set(key, seconds);
   });
-  return { weights, errors };
+  return { weights, scriptWeights, errors };
 };
 
 /**
- * The nightly flaky-test hunt names each package suite's JSON report after the
- * package and script, so the report alone says what to rerun. `:` is not allowed
- * in an artifact path, so a script's colon is written as `~`.
+ * The nightly flaky-test hunt names each package suite's JSON report after the package,
+ * script and part, so the report alone says what to rerun. `:` is not allowed in an
+ * artifact path, so a script's colon is written as `~`; a part reads back with its `--shard`.
  */
-export const reportFileName = ({ pkg, script }: { pkg: string; script: string }): string =>
-  `${encodeURIComponent(pkg)}__${script.replaceAll(":", "~")}.json`;
+export const reportFileName = ({
+  pkg,
+  script,
+  part,
+}: {
+  pkg: string;
+  script: string;
+  part?: Part;
+}): string =>
+  `${encodeURIComponent(pkg)}__${script.replaceAll(":", "~")}${part ? `.shard-${part.index}-${part.total}` : ""}.json`;
 
 export const parseReportFileName = (name: string): { pkg: string; script: string } | undefined => {
-  const match = /^(.+)__([^_]+(?:_[^_]+)*)\.json$/.exec(name);
+  const shard = /\.shard-(\d+)-(\d+)\.json$/.exec(name);
+  const whole = shard ? `${name.slice(0, shard.index)}.json` : name;
+  const match = /^(.+)__([^_]+(?:_[^_]+)*)\.json$/.exec(whole);
   if (!match) return undefined;
-  return { pkg: decodeURIComponent(match[1]), script: match[2].replaceAll("~", ":") };
+  const part = shard ? [`--shard=${shard[1]}/${shard[2]}`] : [];
+  return {
+    pkg: decodeURIComponent(match[1]!),
+    script: [match[2]!.replaceAll("~", ":"), ...part].join(" "),
+  };
 };
 
 /**
@@ -313,11 +350,159 @@ export const vitestArgsFor = ({
   return [...extra, ...report];
 };
 
-/** One script of one package: the unit the pool schedules. */
+/** One of the parts a split script runs in, 1-based: vitest's `--shard=<index>/<total>`. */
+export interface Part {
+  index: number;
+  total: number;
+}
+
+/** One script of one package, or one part of it: the unit the pool schedules. */
 export interface SuiteJob {
   pkg: DiscoveredPackage;
   script: string;
+  part?: Part;
 }
+
+/** A script the split register divides into `parts` runs that the balancer places apart. */
+export interface Split {
+  name: string;
+  script: string;
+  parts: number;
+}
+
+/**
+ * Parses the split register. A line is `<package>  <script>  <parts>`, optionally
+ * followed by `# note`, with at least two parts and each script once. A bad line is
+ * an error: a split that silently parsed to nothing would put the script back on one shard.
+ */
+export const parseSplits = (
+  source: string,
+  file: string,
+): { splits: Split[]; errors: string[] } => {
+  const splits: Split[] = [];
+  const errors: string[] = [];
+  source.split("\n").forEach((raw, index) => {
+    const line = (raw.includes("#") ? raw.slice(0, raw.indexOf("#")) : raw).trim();
+    if (line === "") return;
+    const match = /^(\S+)\s+(\S+)\s+(\d+)$/.exec(line);
+    const parts = match ? Number(match[3]) : Number.NaN;
+    const seen = match && splits.some((s) => s.name === match[1] && s.script === match[2]);
+    if (!match || !(parts >= 2) || seen) {
+      errors.push(
+        `::error file=${file},line=${index + 1}::'${line}' is not '<package>  <script>  <parts>' with two or more parts, once per script.`,
+      );
+      return;
+    }
+    splits.push({ name: match[1]!, script: match[2]!, parts });
+  });
+  return { splits, errors };
+};
+
+/**
+ * Why the split register cannot be followed: a split naming a script no package runs, or
+ * a script that does not end in `vitest run`, since pnpm appends `--shard` to its end.
+ */
+export const splitProblems = ({
+  splits,
+  discovered,
+  bodyOf,
+}: {
+  splits: readonly Split[];
+  discovered: readonly DiscoveredPackage[];
+  bodyOf: (pkg: DiscoveredPackage, script: string) => string;
+}): string[] =>
+  splits.flatMap((split) => {
+    const pkg = discovered.find((p) => p.name === split.name);
+    if (!pkg || !pkg.scripts.includes(split.script)) {
+      return [
+        `'${split.name}  ${split.script}' is split, but no workspace package by that name runs that script. Delete the line, or fix the name.`,
+      ];
+    }
+    return vitestArgsFor({ body: bodyOf(pkg, split.script), extra: [] })
+      ? []
+      : [`'${split.name}  ${split.script}' is split, but the script does not end in 'vitest run'.`];
+  });
+
+/** What the balancer places: a package's unsplit scripts together, or one split script's part. */
+export interface SuiteUnit {
+  name: string;
+  pkg: DiscoveredPackage;
+  scripts: string[];
+  part?: Part;
+}
+
+/** The unit name of a split script's part; every shard derives the same one. */
+export const partName = ({ pkg, script, part }: { pkg: string; script: string; part: Part }) =>
+  `${pkg} ${script} ${part.index}/${part.total}`;
+
+/**
+ * A package's units: its unsplit scripts as one, then each part of each split script.
+ * An excluded package stays whole, since it runs nothing.
+ */
+export const unitsFor = ({
+  packages,
+  splits,
+  excluded,
+}: {
+  packages: readonly DiscoveredPackage[];
+  splits: readonly Split[];
+  excluded: ReadonlyMap<string, string>;
+}): SuiteUnit[] =>
+  packages.flatMap((pkg) => {
+    const own = excluded.has(pkg.name)
+      ? []
+      : splits.filter((s) => s.name === pkg.name && pkg.scripts.includes(s.script));
+    const rest = pkg.scripts.filter((script) => !own.some((s) => s.script === script));
+    const whole: SuiteUnit[] = rest.length > 0 ? [{ name: pkg.name, pkg, scripts: rest }] : [];
+    return [
+      ...whole,
+      ...own.flatMap((split) =>
+        Array.from({ length: split.parts }, (_, at) => {
+          const part = { index: at + 1, total: split.parts };
+          return {
+            name: partName({ pkg: pkg.name, script: split.script, part }),
+            pkg,
+            scripts: [split.script],
+            part,
+          };
+        }),
+      ),
+    ];
+  });
+
+/** The key of a script's own line in the weights file. */
+export const scriptWeightKey = ({ pkg, script }: { pkg: string; script: string }) =>
+  `${pkg}\t${script}`;
+
+/**
+ * A unit's weight. A split script weighs its own line in the weights file, or its
+ * package's even share without one, and each part a 1/parts share of that; the
+ * package's other scripts weigh what is left of the package.
+ */
+export const unitWeigher =
+  ({
+    weights,
+    scriptWeights,
+    excluded,
+  }: {
+    weights: ReadonlyMap<string, number>;
+    scriptWeights: ReadonlyMap<string, number>;
+    excluded: ReadonlyMap<string, string>;
+  }) =>
+  (unit: SuiteUnit): number => {
+    if (excluded.has(unit.pkg.name)) return 0;
+    const total = weights.get(unit.pkg.name) ?? DEFAULT_WEIGHT_SECONDS;
+    const scriptWeight = (script: string) =>
+      scriptWeights.get(scriptWeightKey({ pkg: unit.pkg.name, script })) ??
+      total / unit.pkg.scripts.length;
+    if (unit.part) return scriptWeight(unit.scripts[0]!) / unit.part.total;
+    const elsewhere = unit.pkg.scripts.filter((script) => !unit.scripts.includes(script));
+    return Math.max(0, total - elsewhere.reduce((sum, script) => sum + scriptWeight(script), 0));
+  };
+
+/** The vitest argument that runs one part of a split script. */
+export const partArgs = (part: Part | undefined): string[] =>
+  part ? [`--shard=${part.index}/${part.total}`] : [];
 
 /**
  * The serial lanes. Integration files share one datastore and browser lanes one Playwright
@@ -361,7 +546,7 @@ const CACHED_SCRIPTS = new Set(["test", "test:unit"]);
 
 /** The pnpm arguments that run a job; dependencies are built by an earlier step. */
 export const commandFor = (job: SuiteJob): string[] =>
-  CACHED_SCRIPTS.has(job.script)
+  CACHED_SCRIPTS.has(job.script) && !job.part
     ? [
         "exec",
         "nx",
@@ -373,7 +558,7 @@ export const commandFor = (job: SuiteJob): string[] =>
         "--excludeTaskDependencies",
         "--outputStyle=stream-without-prefixes",
       ]
-    : ["--filter", job.pkg.name, "run", job.script];
+    : ["--filter", job.pkg.name, "run", job.script, ...partArgs(job.part)];
 
 /**
  * Parses `PACKAGE_SUITES_CONCURRENCY`. Absent means one suite at a time; a
@@ -388,14 +573,21 @@ export const parseConcurrency = (value: string | undefined): number => {
   return parsed;
 };
 
-/** Every script the gate runs, package by package; an excluded package has none. */
+/** Every script the gate runs, unit by unit; an excluded package has none. */
 export const jobsFor = (
-  packages: readonly DiscoveredPackage[],
-  excluded: Map<string, string>,
+  units: readonly (DiscoveredPackage | SuiteUnit)[],
+  excluded: ReadonlyMap<string, string>,
 ): SuiteJob[] =>
-  packages
-    .filter((pkg) => !excluded.has(pkg.name))
-    .flatMap((pkg) => pkg.scripts.map((script) => ({ pkg, script })));
+  units
+    .map((unit): SuiteUnit =>
+      "pkg" in unit ? unit : { name: unit.name, pkg: unit, scripts: unit.scripts },
+    )
+    .filter((unit) => !excluded.has(unit.pkg.name))
+    .flatMap((unit) =>
+      unit.scripts.map((script) =>
+        unit.part ? { pkg: unit.pkg, script, part: unit.part } : { pkg: unit.pkg, script },
+      ),
+    );
 
 /** Starts queued jobs, in order where it can, until the pool is full or none can start. */
 const startReady = ({
@@ -432,7 +624,7 @@ export const runJobs = async ({
   jobs: readonly SuiteJob[];
   concurrency: number;
   run: (job: SuiteJob) => Promise<number>;
-  isHeavy?: (pkg: DiscoveredPackage) => boolean;
+  isHeavy?: (job: SuiteJob) => boolean;
 }): Promise<Map<SuiteJob, number>> => {
   const statuses = new Map<SuiteJob, number>();
   const queue = [...jobs];
@@ -464,12 +656,12 @@ export const runJobs = async ({
  * Integration and browser jobs share one `serial` key, so they never overlap; a browser
  * run failed to load its test file 3/3 while an integration run overlapped it (tasks#1178).
  */
-const keysOf = (job: SuiteJob, isHeavy: (pkg: DiscoveredPackage) => boolean): string[] => {
+const keysOf = (job: SuiteJob, isHeavy: (job: SuiteJob) => boolean): string[] => {
   const lane = laneOf(job.script);
   return [
     `package:${job.pkg.name}`,
     ...(lane === "shared" ? [] : ["serial"]),
-    ...(isHeavy(job.pkg) ? ["heavy"] : []),
+    ...(isHeavy(job) ? ["heavy"] : []),
   ];
 };
 
@@ -492,11 +684,11 @@ const canStart = ({
   queue: readonly SuiteJob[];
   busy: ReadonlySet<string>;
   running: number;
-  isHeavy: (pkg: DiscoveredPackage) => boolean;
+  isHeavy: (job: SuiteJob) => boolean;
 }): boolean => {
   if (!isEarliest(job, queue)) return false;
-  if (isHeavy(job.pkg)) return running === 0;
-  const heavyWaiting = queue.some((queued) => isHeavy(queued.pkg) && isEarliest(queued, queue));
+  if (isHeavy(job)) return running === 0;
+  const heavyWaiting = queue.some((queued) => isHeavy(queued) && isEarliest(queued, queue));
   return !heavyWaiting && keysOf(job, isHeavy).every((key) => !busy.has(key)) && !busy.has("heavy");
 };
 
@@ -553,7 +745,7 @@ export const createSuiteRunner = ({
   const run = (job: SuiteJob): Promise<number> =>
     new Promise((settle) => {
       const startedAt = now();
-      const title = `${job.pkg.name} (${job.pkg.dir}) — pnpm run ${job.script}`;
+      const title = `${job.pkg.name} (${job.pkg.dir}) — pnpm run ${[job.script, ...partArgs(job.part)].join(" ")}`;
       log(live ? `::group::${title}` : `started: ${title}`);
       const chunks: Buffer[] = [];
       if (!live) unfinished.set(job, { title, chunks });
@@ -745,7 +937,27 @@ if (isEntrypoint()) {
     console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
   }
-  // Narrowed after the stale-register check, which has to see every package.
+  const splitsPath = join(root, ".github/package-suites.split");
+  const parsedSplits = parseSplits(
+    existsSync(splitsPath) ? readFileSync(splitsPath, "utf8") : "",
+    ".github/package-suites.split",
+  );
+  for (const error of parsedSplits.errors) console.error(error);
+  if (parsedSplits.errors.length > 0) process.exit(1);
+  const manifestScript = (pkg: DiscoveredPackage, script: string): string =>
+    (JSON.parse(readFileSync(join(root, pkg.dir, "package.json"), "utf8")).scripts ?? {})[script] ??
+    "";
+  const problems = splitProblems({
+    splits: parsedSplits.splits,
+    discovered,
+    bodyOf: manifestScript,
+  });
+  for (const problem of problems) {
+    console.error(`::error file=.github/package-suites.split::${problem}`);
+  }
+  if (problems.length > 0) process.exit(1);
+
+  // Narrowed after the stale-register checks, which have to see every package.
   const reached = only ? discovered.filter((pkg) => only.has(pkg.name)) : discovered;
   if (only) console.log(`Affected by this change: ${reached.length} of ${discovered.length}.`);
   const weightsPath = join(root, ".github/package-suites.weights");
@@ -762,8 +974,7 @@ if (isEntrypoint()) {
     }
   }
   // An excluded package runs nothing, so it adds nothing to a shard's time.
-  const weightOf = (pkg: DiscoveredPackage): number =>
-    excluded.has(pkg.name) ? 0 : (parsedWeights.weights.get(pkg.name) ?? DEFAULT_WEIGHT_SECONDS);
+  const weightOf = unitWeigher({ ...parsedWeights, excluded });
   let concurrency: number;
   try {
     concurrency = parseConcurrency(process.env.PACKAGE_SUITES_CONCURRENCY);
@@ -771,40 +982,67 @@ if (isEntrypoint()) {
     console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
   }
-  // Every shard reads the same concurrency from the job's env, so they agree.
-  const split = balanceByWallTime({ items: reached, weightOf, concurrency, total: shard.total });
+  let firstShardSeconds: number;
+  try {
+    firstShardSeconds = parseFirstShardSeconds(process.env.PACKAGE_SUITES_FIRST_SHARD_SECONDS);
+  } catch (error) {
+    console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+  const units = unitsFor({ packages: reached, splits: parsedSplits.splits, excluded });
+  // Every shard reads the same concurrency and reserve from the job's env, so they agree.
+  const split = balanceByWallTime({
+    items: units,
+    weightOf,
+    concurrency,
+    total: shard.total,
+    firstShardSeconds,
+  });
   const assigned = split.groups[shard.index - 1] ?? [];
   const expected = split.walls[shard.index - 1] ?? 0;
+  const parts = assigned.filter((unit) => unit.part).map((unit) => unit.name);
   console.log(
-    `Shard ${shard.index}/${shard.total}: ${assigned.length} of ${reached.length} packages, ` +
-      `about ${Math.round(expected)}s of suites.`,
+    `Shard ${shard.index}/${shard.total}: ${assigned.length - parts.length} of ${reached.length} packages` +
+      `${parts.length > 0 ? `, parts ${parts.join(", ")}` : ""}, about ${Math.round(expected)}s of suites.`,
   );
   // The nightly flaky-test hunt (.github/workflows/nightly.yml) reruns the suites
   // with vitest's shuffle and seed and a JSON report each; unset, nothing changes.
   const hunt = process.env.PACKAGE_SUITES_VITEST_ARGS;
   const reportDir = process.env.PACKAGE_SUITES_REPORT_DIR;
-  const extraArgsFor = (pkg: DiscoveredPackage, script: string): string[] | undefined => {
+  const extraArgsFor = (job: SuiteJob): string[] | undefined => {
     if (hunt === undefined || hunt.trim() === "") return [];
-    const body = (JSON.parse(readFileSync(join(root, pkg.dir, "package.json"), "utf8")).scripts ??
-      {})[script] as string | undefined;
     return vitestArgsFor({
-      body: body ?? "",
+      body: manifestScript(job.pkg, job.script),
       extra: hunt.trim().split(/\s+/),
       reportFile: reportDir
-        ? join(resolve(reportDir), reportFileName({ pkg: pkg.name, script }))
+        ? join(
+            resolve(reportDir),
+            reportFileName({ pkg: job.pkg.name, script: job.script, part: job.part }),
+          )
         : undefined,
     });
   };
-  for (const line of exclusionNotices(assigned, excluded)) console.log(line);
+  for (const line of exclusionNotices(
+    assigned.map((unit) => unit.pkg),
+    excluded,
+  ))
+    console.log(line);
   // A suite keeps its own configured worker count unless workerEnvFor gives a
   // heavy unit suite every core; VITEST_MAX_WORKERS outranks the config, so it
   // is never set for an integration suite, whose serial files would overlap.
   const cores = availableParallelism();
   const live = concurrency === 1;
   console.log(`Running up to ${concurrency} suite(s) at once.`);
+  const unitOf = (job: SuiteJob): SuiteUnit =>
+    assigned.find(
+      (unit) => unit.pkg === job.pkg && unit.scripts.includes(job.script) && unit.part === job.part,
+    )!;
+  const isHeavy = (job: SuiteJob) => isHeavyPackage({ weightOf, pkg: unitOf(job) });
   const huntCommandFor = (job: SuiteJob): string[] | undefined => {
-    const extra = extraArgsFor(job.pkg, job.script) ?? [];
-    return extra.length > 0 ? ["--filter", job.pkg.name, "run", job.script, ...extra] : undefined;
+    const extra = extraArgsFor(job) ?? [];
+    return extra.length > 0
+      ? ["--filter", job.pkg.name, "run", job.script, ...partArgs(job.part), ...extra]
+      : undefined;
   };
   const runner = createSuiteRunner({
     live,
@@ -814,7 +1052,7 @@ if (isEntrypoint()) {
         stdio: live ? "inherit" : ["ignore", "pipe", "pipe"],
         env: {
           ...process.env,
-          ...workerEnvFor({ job, heavy: isHeavyPackage({ weightOf, pkg: job.pkg }), cores }),
+          ...workerEnvFor({ job, heavy: isHeavy(job), cores }),
         },
       }),
     log: (line) => console.log(line),
@@ -834,17 +1072,24 @@ if (isEntrypoint()) {
     jobs: jobsFor(heaviestFirst({ packages: assigned, weightOf }), excluded),
     concurrency,
     run: (job) => {
-      if (extraArgsFor(job.pkg, job.script) !== undefined) return runner.run(job);
+      if (extraArgsFor(job) !== undefined) return runner.run(job);
       console.log(
         `not a vitest script, not run in the flaky-test hunt: ${job.pkg.name} ${job.script}`,
       );
       return Promise.resolve(0);
     },
-    isHeavy: (pkg) => isHeavyPackage({ weightOf, pkg }),
+    isHeavy,
   });
-  const statusOf = (pkg: DiscoveredPackage) => (script: string) =>
-    [...statuses].find(([job]) => job.pkg === pkg && job.script === script)?.[1] ?? 1;
-  const outcomes = assigned.map((pkg) => outcomeOf(pkg, excluded, statusOf(pkg)));
+  const statusOf = (unit: SuiteUnit) => (script: string) =>
+    [...statuses].find(
+      ([job]) => job.pkg === unit.pkg && job.script === script && job.part === unit.part,
+    )?.[1] ?? 1;
+  const outcomes = assigned.map((unit) => {
+    const outcome = outcomeOf({ ...unit.pkg, scripts: unit.scripts }, excluded, statusOf(unit));
+    return outcome.failedScript && unit.part
+      ? { ...outcome, failedScript: [outcome.failedScript, ...partArgs(unit.part)].join(" ") }
+      : outcome;
+  });
   for (const line of failureAnnotations(outcomes)) console.log(line);
 
   const summary = summarise(outcomes);

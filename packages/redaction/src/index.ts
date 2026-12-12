@@ -9,6 +9,7 @@ export {
   hasRedactionMarker,
   normalizePresidioMarkers,
   REDACTION_MARKER_ENTITIES,
+  redactionMarkerRanges,
   SECRET_MARKER,
   SECRET_MARKER_ENTITY,
 } from "./markers.ts";

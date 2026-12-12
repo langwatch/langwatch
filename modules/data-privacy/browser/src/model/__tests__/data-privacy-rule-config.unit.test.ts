@@ -48,6 +48,8 @@ function build({
   piiChoice = "inherit" as PiiChoice,
   piiEntities = [] as string[],
   piiExceptPatterns = [] as string[],
+  piiFields = [] as string[],
+  piiSkipCategories = [] as RuleFormState["piiSkipCategories"],
   secretsChoice = "inherit" as SecretsChoice,
   secretsPatterns = [] as string[],
   customAttributes = [] as CustomAttributeFormRow[],
@@ -57,6 +59,8 @@ function build({
   piiChoice?: PiiChoice;
   piiEntities?: string[];
   piiExceptPatterns?: string[];
+  piiFields?: string[];
+  piiSkipCategories?: RuleFormState["piiSkipCategories"];
   secretsChoice?: SecretsChoice;
   secretsPatterns?: string[];
   customAttributes?: CustomAttributeFormRow[];
@@ -67,6 +71,8 @@ function build({
     piiChoice,
     piiEntities,
     piiExceptPatterns,
+    piiFields,
+    piiSkipCategories,
     secretsChoice,
     secretsPatterns,
     customAttributes,
@@ -562,5 +568,40 @@ describe("PII exception patterns in the rule form", () => {
     expect(ruleSummary(build({ piiChoice: "essential", piiExceptPatterns: ["a", "b"] }))).toContain(
       "2 PII exceptions",
     );
+  });
+});
+
+describe("deep detection fields in the rule form", () => {
+  it("lands trimmed, distinct fields and the skipped categories on a strict rule", () => {
+    const config = build({
+      piiChoice: "strict",
+      piiFields: [" user_name ", "", "counterparty", "user_name"],
+      piiSkipCategories: ["tools", "system"],
+    });
+    expect(config.pii).toEqual({
+      level: "strict",
+      fields: ["user_name", "counterparty"],
+      skipCategories: ["system", "tools"],
+    });
+  });
+
+  it("drops them below strict", () => {
+    const config = build({
+      piiChoice: "essential",
+      piiFields: ["user_name"],
+      piiSkipCategories: ["system"],
+    });
+    expect(config.pii).toEqual({ level: "essential" });
+  });
+
+  it("round-trips through configToFormState and names them in the summary", () => {
+    const config = build({
+      piiChoice: "strict",
+      piiFields: ["user_name"],
+      piiSkipCategories: ["system"],
+    });
+    expect(buildRuleConfig(configToFormState(config))).toEqual(config);
+    expect(ruleSummary(config)).toContain("Deep detection on 1 field");
+    expect(ruleSummary(config)).toContain("System instructions skip deep detection");
   });
 });

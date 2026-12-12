@@ -19,9 +19,9 @@ Evaluators: their definitions, and executing them as code or native checks with 
 
 | Kind           | Name                        | Declared at                                                          |
 | -------------- | --------------------------- | -------------------------------------------------------------------- |
-| Postgres table | `Evaluator`                 | `process/src/repositories/prisma/prisma.evaluator.repository.ts:133` |
-| Postgres table | `EvaluatorVersion`          | `process/src/repositories/prisma/prisma.evaluator.repository.ts:133` |
-| Postgres table | `EvaluatorVersionLabel`     | `process/src/repositories/prisma/prisma.evaluator.repository.ts:133` |
+| Postgres table | `Evaluator`                 | `process/src/repositories/prisma/prisma.evaluator.repository.ts:149` |
+| Postgres table | `EvaluatorVersion`          | `process/src/repositories/prisma/prisma.evaluator.repository.ts:149` |
+| Postgres table | `EvaluatorVersionLabel`     | `process/src/repositories/prisma/prisma.evaluator.repository.ts:149` |
 | Config         | `publicBaseUrl` (BASE_HOST) | `contract/src/evaluator.config.ts:4`                                 |
 
 Anything else evaluator needs belongs to another module and is reached through its `*Api`.
@@ -31,6 +31,7 @@ Anything else evaluator needs belongs to another module and is reached through i
 | Name             | Token              | Module                                        |
 | ---------------- | ------------------ | --------------------------------------------- |
 | `auditLog`       | `AuditLogApi`      | [audit-log](../audit-log/README.md)           |
+| `flags`          | `FeatureFlagApi`   | [feature-flag](../feature-flag/README.md)     |
 | `modelProviders` | `ModelProviderApi` | [model-provider](../model-provider/README.md) |
 | `permissions`    | `AuthzApi`         | [authz](../authz/README.md)                   |
 | `plans`          | `EntitlementApi`   | [entitlement](../entitlement/README.md)       |

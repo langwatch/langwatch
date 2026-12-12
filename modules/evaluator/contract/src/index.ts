@@ -36,3 +36,5 @@ export type {
 export * from "./evaluation-result-parsing.ts";
 export * from "./select-best-compare-prompts.ts";
 export * from "./evaluator.config.ts";
+export * from "./evaluator-engine.ts";
+export * from "./evaluator-engine-alias.ts";
