@@ -90,6 +90,7 @@ import {
   EvaluationInputsOffloadService,
 } from "../features/execution/services/evaluation-inputs-offload.service.ts";
 import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
+import { EvaluationLlmJudgeService } from "../features/execution/services/evaluation-llm-judge.service.ts";
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
 import { EvaluationModelCascadeService } from "../features/execution/services/evaluation-model-cascade.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
@@ -489,6 +490,12 @@ export class EvaluationModule implements EvaluationApiContract {
       projects: dependencies.projects,
       installEnvironment: environment.read(),
       telemetry,
+      llmJudge: EvaluationLlmJudgeService.create({
+        models: dependencies.modelProviders,
+        flags: dependencies.featureFlags,
+        projects: dependencies.projects,
+        evaluators: dependencies.evaluators,
+      }),
     });
 
     return EvaluationModule.fromInfrastructure({

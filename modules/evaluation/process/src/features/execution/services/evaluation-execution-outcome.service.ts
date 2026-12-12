@@ -143,6 +143,7 @@ export class EvaluationExecutionOutcomeService {
           prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
         idempotencyKey: operationKey,
         monitor: { id: prepared.monitor.id, isGuardrail: !!data.isGuardrail },
+        engine: prepared.engine,
       },
       cost: {
         isGuardrail: !!data.isGuardrail,

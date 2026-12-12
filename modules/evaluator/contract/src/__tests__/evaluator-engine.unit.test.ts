@@ -295,7 +295,7 @@ describe("Feature: The engine an evaluator judges with", () => {
     /** @scenario A stored engine this release cannot read is ignored */
     it("drops fields it does not know on a kind it knows", () => {
       expect(
-        parseStoredEvaluatorEngine({ kind: "llm_judge", resultType: "score", failOn: ["x"] }),
+        parseStoredEvaluatorEngine({ kind: "llm_judge", resultType: "score", examples: ["x"] }),
       ).toEqual({ kind: "llm_judge", resultType: "score" });
     });
   });

@@ -5,7 +5,9 @@
 import { CODE_EVALUATOR_CHECK_PREFIX } from "./code-evaluator.ts";
 import {
   evaluatorEngineSchema,
+  isJudgeEngine,
   type EvaluatorEngine,
+  type EvaluatorJudgeEngine,
   type EvaluatorJudgeResultType,
 } from "./evaluator-engine.ts";
 import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
@@ -88,11 +90,26 @@ export function judgeEngineOnSettings({
   settings: Record<string, unknown> | null | undefined;
   isDecisionModel: (model: string) => boolean;
 }): EvaluatorEngine {
-  if (engine.kind !== "llm_judge" && engine.kind !== "decision") return engine;
+  if (!isJudgeEngine(engine)) return engine;
   const model = settings?.model;
   const decision = typeof model === "string" && isDecisionModel(model);
 
-  return { kind: decision ? "decision" : "llm_judge", resultType: engine.resultType };
+  return judgeEngineAs({ engine, kind: decision ? "decision" : "llm_judge" });
+}
+
+/** A judge engine moved to the other judge kind, keeping its result type and failing answers. */
+function judgeEngineAs({
+  engine,
+  kind,
+}: {
+  engine: EvaluatorJudgeEngine;
+  kind: EvaluatorJudgeEngine["kind"];
+}): EvaluatorJudgeEngine {
+  return {
+    kind,
+    resultType: engine.resultType,
+    ...(engine.failOn === undefined ? {} : { failOn: engine.failOn }),
+  };
 }
 
 /** The legacy `evaluatorType` a caller reads: one alias, or none and why. */
@@ -140,6 +157,23 @@ function sameEngine(a: EvaluatorEngine, b: EvaluatorEngine): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/**
+ * The engine read when a stored one differs from the derived one: a stored judge whose result
+ * the legacy fields still name keeps its failing answers, which no legacy field holds, under the
+ * kind they derive (ADR-238); anything else stored is stale and the derived engine is read.
+ */
+function engineReadOver({
+  stored,
+  derived,
+}: {
+  stored: EvaluatorEngine;
+  derived: EvaluatorEngine;
+}): EvaluatorEngine {
+  if (!isJudgeEngine(stored) || !isJudgeEngine(derived)) return derived;
+  if (stored.resultType !== derived.resultType) return derived;
+  return judgeEngineAs({ engine: stored, kind: derived.kind });
+}
+
 /** The engine a version runs, or none when its legacy type is unknown and none is stored. */
 export type EvaluatorEngineReading =
   | { kind: "engine"; engine: EvaluatorEngine }
@@ -164,7 +198,8 @@ export function readEvaluatorEngine({
     return stored ? { kind: "engine", engine: stored } : derived;
   }
   if (stored && sameEngine(stored, derived.engine)) return { kind: "engine", engine: stored };
-  return { kind: "engine", engine: derived.engine };
+  if (!stored) return { kind: "engine", engine: derived.engine };
+  return { kind: "engine", engine: engineReadOver({ stored, derived: derived.engine }) };
 }
 
 /**

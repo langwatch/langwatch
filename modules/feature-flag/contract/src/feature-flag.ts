@@ -210,6 +210,13 @@ export const FEATURE_FLAGS = [
       "Records the result columns on every online evaluation run of a project: why it ran (Origin), the kind of evaluator (Engine), what the judge read (JudgedOn), the reason code on a fail (Reason), the conversation (ConversationId) and the cost in US dollars (CostUsd), queryable on the LangWatchQL evaluations view (spec: modules/evaluation/specs/evaluation-result-columns.feature). It also records the engine each evaluator save derives on the evaluator and its new version (ADR-234, modules/evaluator/specs/evaluator-engine.feature). It also gives the project's online evaluations their query fields (query, level conversation or batch, end rule, schedule, daily cap and match plan, ADR-235); off, monitor reads omit them and writes that send them are refused. Off by default; enable per project or organization via a targeting rule. Off, runs record none of them and the columns read as null, and saves record no engine (readers derive it); verdicts, alerts and pass rates are the same either way. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_foundations.",
   },
   {
+    key: "release_online_evaluations_editor",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Runs an online evaluation whose evaluator version is an LLM judge on LangWatch's own TypeScript judge instead of the langevals service (ADR-238, spec: modules/evaluation/specs/online-evaluation-llm-judge.feature): one judge for pass/fail, score and category results, the failing answers marked on the evaluator (failOn) deciding the verdict, the cost priced at the call. Off by default; enable per project or organization via a targeting rule. Off, or when the flag cannot be read, every LLM judge runs on langevals as before; decision models, code and other evaluators are unchanged either way. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_editor.",
+  },
+  {
     key: "release_instant_evals_own_decision_model",
     scope: "PRODUCT",
     defaultValue: true,

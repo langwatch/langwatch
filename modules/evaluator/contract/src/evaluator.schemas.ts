@@ -6,6 +6,7 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
+import { judgeFailOnSchema } from "./evaluator-engine.ts";
 import {
   evaluatorFieldSchema,
   evaluatorSchema,
@@ -69,6 +70,8 @@ const evaluatorApiUpdateInputSchemaDefinition = z.object({
   workflowId: z.string().nullable().optional(),
   /** Kept on the version this update appends. */
   commitMessage: z.string().max(500).optional(),
+  /** The judge answers that fail a run (ADR-238); absent keeps them, null clears them. */
+  failOn: judgeFailOnSchema.nullable().optional(),
 });
 export interface EvaluatorApiUpdateInputSchema extends Named<
   typeof evaluatorApiUpdateInputSchemaDefinition
@@ -96,6 +99,8 @@ const evaluatorApiCreateInputSchemaDefinition = z.object({
   type: evaluatorTypeSchema,
   config: z.record(z.string(), z.unknown()),
   workflowId: z.string().optional(),
+  /** The judge answers that fail a run (ADR-238). */
+  failOn: judgeFailOnSchema.optional(),
 });
 export interface EvaluatorApiCreateInputSchema extends Named<
   typeof evaluatorApiCreateInputSchemaDefinition

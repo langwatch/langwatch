@@ -220,13 +220,15 @@ export class EvaluatorService {
       }
     }
 
+    const { failOn, ...created } = input;
     const engine = await this.options.engines?.forSave({
       projectId: input.projectId,
       type: parsed.data,
       config,
+      ...(failOn === undefined ? {} : { failOn }),
     });
     return this.options.repository.create({
-      ...input,
+      ...created,
       type: parsed.data,
       config,
       ...engine,
@@ -275,11 +277,13 @@ export class EvaluatorService {
     }
 
     const engine =
-      input.data.config !== undefined || input.data.type !== undefined
+      input.data.config !== undefined || input.data.type !== undefined || input.failOn !== undefined
         ? await this.options.engines?.forSave({
             projectId: input.projectId,
             type: input.data.type ?? existing.type,
             config: input.data.config ?? existing.config,
+            stored: existing.engine ?? null,
+            ...(input.failOn === undefined ? {} : { failOn: input.failOn }),
           })
         : undefined;
     return this.options.repository.update({
