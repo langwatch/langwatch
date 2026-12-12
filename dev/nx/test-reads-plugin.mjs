@@ -287,6 +287,7 @@ export const reads = {
     "docs/features/querying-your-data.mdx",
     "services/langyagent/internal/assets/skills/dashboard-widgets/SKILL.md",
     "skills/recipes/dashboard-widgets/SKILL.mdx",
+    "skills/recipes/dashboard-widgets/kit.jsx",
   ],
   "@langwatch/clickhouse-migrations": ["packages/upgrade/releases/image/code-steps.json"],
   "@langwatch/seedgen-runner": ["tools/seedgen/**/*"],
