@@ -27,15 +27,18 @@ function reportedOf(events: EvaluationProcessingEvent[]) {
 async function runWith({
   checkType,
   evaluator,
+  parameters = {},
 }: {
   checkType: string;
   evaluator: Record<string, unknown>;
+  parameters?: Record<string, unknown>;
 }) {
   const deps = buildExecutionDeps({
     monitor: buildMonitor({
       id: "monitor_k",
       projectId: "project_k",
       checkType,
+      parameters,
       evaluatorLabel: "production",
       evaluator: { id: "evaluator_k", projectId: "project_k", version: 3, ...evaluator },
     }),
@@ -78,6 +81,25 @@ describe("Feature: An online evaluation runs the engine of the evaluator version
         });
 
         expect(call.evaluatorType).toBe("langevals/llm_boolean");
+        expect(reported.engine).toBe("decision");
+      });
+    });
+  });
+
+  describe("given an LLM judge version with empty settings on a monitor naming a decision model", () => {
+    describe("when an evaluation runs for a trace", () => {
+      /** @scenario The run records the judge engine of the settings it hands the judge */
+      it("hands the judge the decision model and records the decision engine", async () => {
+        const { call, reported } = await runWith({
+          checkType: "langevals/llm_boolean",
+          parameters: { model: DECISION_MODEL, prompt: "Polite?" },
+          evaluator: {
+            type: "evaluator",
+            config: { evaluatorType: "langevals/llm_boolean", settings: {} },
+          },
+        });
+
+        expect(call.settings).toEqual({ model: DECISION_MODEL, prompt: "Polite?" });
         expect(reported.engine).toBe("decision");
       });
     });

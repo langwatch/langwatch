@@ -60,9 +60,11 @@
 6. **Execution** reads the evaluator type from the resolved version (`evaluatorTypeAliasOfVersion`): the legacy
    name, else the engine's alias, else `Monitor.checkType`. The run's `Engine` result column records the
    resolved version's engine kind (workflow code records none, as before), so a judge on a decision model
-   now records `decision`.
+   now records `decision`. A judge's kind follows the model in the settings the run hands it (nested
+   settings, recovered top-level keys or the monitor's parameters), as execution dispatches on that model.
 7. **Writes** record the engine while the project has `release_online_evaluations_foundations` on. Off, or
-   when the flag cannot be read, or for an unknown legacy type, a save records none and readers derive it.
+   when the flag cannot be read, a save records none and readers derive it. A save whose legacy type is
+   unknown clears a stored engine, so a stale one is never read back for a type it no longer names.
 8. **The public wire is unchanged.** The REST evaluator response and version list leave `engine` out;
    `checkType` stays a denormalised copy on the monitor.
 

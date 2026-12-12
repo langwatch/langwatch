@@ -8,6 +8,7 @@ import {
   deriveEvaluatorEngine,
   evaluatorTypeAliasOfEngine,
   evaluatorTypeAliasOfVersion,
+  judgeEngineOnSettings,
   parseStoredEvaluatorEngine,
   readEvaluatorEngine,
   type EvaluatorEngine,
@@ -154,6 +155,85 @@ describe("Feature: The engine an evaluator judges with", () => {
         kind: "unknown_evaluator_type",
         evaluatorType: null,
       });
+    });
+  });
+
+  describe("given an evaluator whose config names a key every object inherits", () => {
+    /** @scenario A name every object inherits is no evaluator type */
+    it("maps onto no engine and names the type", () => {
+      for (const evaluatorType of ["constructor", "toString", "__proto__"]) {
+        expect(engineOf({ type: "evaluator", config: { evaluatorType } })).toEqual({
+          kind: "unknown_evaluator_type",
+          evaluatorType,
+        });
+      }
+    });
+  });
+
+  describe("given an LLM judge saved with its model at the top level of its config", () => {
+    /** @scenario A judge saved with its model at the top level of its config reads that model */
+    it("maps onto the decision engine when that model is a decision model", () => {
+      expect(
+        engineOf({
+          type: "evaluator",
+          config: { evaluatorType: "langevals/llm_boolean", settings: {}, model: DECISION_MODEL },
+        }),
+      ).toEqual(derived({ kind: "decision", resultType: "pass_fail" }));
+    });
+
+    /** @scenario A judge saved with its model at the top level of its config reads that model */
+    it("reads the nested model when the nested settings name one", () => {
+      expect(
+        engineOf({
+          type: "evaluator",
+          config: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { model: "openai/gpt-6-luna" },
+            model: DECISION_MODEL,
+          },
+        }),
+      ).toEqual(derived({ kind: "llm_judge", resultType: "pass_fail" }));
+    });
+  });
+
+  describe("given a judge engine and the settings a run hands the judge", () => {
+    /** @scenario A run records the judge engine its effective settings dispatch */
+    it("records the engine the effective model dispatches", () => {
+      const judge: EvaluatorEngine = { kind: "llm_judge", resultType: "score" };
+      const decision: EvaluatorEngine = { kind: "decision", resultType: "score" };
+
+      expect(
+        judgeEngineOnSettings({
+          engine: judge,
+          settings: { model: DECISION_MODEL },
+          isDecisionModel,
+        }),
+      ).toEqual(decision);
+      expect(
+        judgeEngineOnSettings({
+          engine: decision,
+          settings: { model: "openai/gpt-6-luna" },
+          isDecisionModel,
+        }),
+      ).toEqual(judge);
+      expect(judgeEngineOnSettings({ engine: decision, settings: null, isDecisionModel })).toEqual(
+        judge,
+      );
+    });
+
+    /** @scenario A run records the judge engine its effective settings dispatch */
+    it("records any other engine as it is", () => {
+      const specialised: EvaluatorEngine = {
+        kind: "specialised",
+        evaluatorType: "langevals/exact_match",
+      };
+      expect(
+        judgeEngineOnSettings({
+          engine: specialised,
+          settings: { model: DECISION_MODEL },
+          isDecisionModel,
+        }),
+      ).toEqual(specialised);
     });
   });
 

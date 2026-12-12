@@ -34,6 +34,26 @@ Feature: The engine an evaluator judges with
     When its engine is derived
     Then it maps onto no engine, naming the type it could not map
 
+  @unit
+  Scenario: A name every object inherits is no evaluator type
+    Given an evaluator whose config names "constructor" or "toString"
+    When its engine is derived
+    Then it maps onto no engine, naming the type it could not map
+
+  @unit
+  Scenario: A judge saved with its model at the top level of its config reads that model
+    Given an LLM judge saved with empty nested settings and a decision model at the top level
+    When its engine is derived
+    Then it maps onto the decision engine
+    And a judge whose nested settings name a model reads the nested one
+
+  @unit
+  Scenario: A run records the judge engine its effective settings dispatch
+    Given an LLM judge engine and the settings a run hands the judge
+    Then a decision model in those settings records the decision engine
+    And any other model records the LLM judge, whatever the version stored
+    And an engine other than a judge is recorded as it is
+
   # --- Saving ---
 
   @unit
@@ -61,6 +81,13 @@ Feature: The engine an evaluator judges with
     Given a project with release_online_evaluations_foundations on
     When a caller saves an evaluator whose config names a type the catalogue does not hold
     Then the evaluator is saved with no engine
+
+  @unit
+  Scenario: A move to an unknown legacy type clears the stored engine
+    Given a project with release_online_evaluations_foundations on
+    And an LLM judge that records the LLM judge engine
+    When a caller changes its config to a type the catalogue does not hold
+    Then the evaluator and the version it appends record no engine
 
   # --- Reading ---
 
@@ -101,3 +128,10 @@ Feature: The engine an evaluator judges with
     When an evaluator is created with the LLM judge engine and updated with the decision engine
     Then the evaluator reads back the decision engine
     And version 1 reads back the LLM judge engine and version 2 the decision engine
+
+  @integration
+  Scenario: A cleared engine is stored as none on the evaluator and its version snapshot
+    Given a Postgres-backed evaluator repository
+    When an evaluator created with the LLM judge engine is updated with its engine cleared
+    Then the evaluator reads back no engine
+    And version 1 reads back the LLM judge engine and version 2 no engine

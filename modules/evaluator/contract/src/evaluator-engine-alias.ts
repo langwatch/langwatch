@@ -37,6 +37,12 @@ function recordOf(value: unknown): Record<string, unknown> {
     : {};
 }
 
+/** The judge model a config runs: nested settings win, else a saved top-level `model`. */
+function judgeModelOf(fields: Record<string, unknown>): unknown {
+  const nested = recordOf(fields.settings);
+  return Object.keys(nested).length > 0 ? nested.model : fields.model;
+}
+
 /**
  * The engine an evaluator's legacy fields name. An LLM judge whose model is a decision model is
  * the decision engine; the caller says which models are (the model-provider catalogue owns it).
@@ -52,15 +58,41 @@ export function deriveEvaluatorEngine({
   if (type === "workflow") return { kind: "derived", engine: { kind: "code", source: "workflow" } };
   const fields = recordOf(config);
   const evaluatorType = typeof fields.evaluatorType === "string" ? fields.evaluatorType : null;
-  if (type !== "evaluator" || !evaluatorType || !AVAILABLE_EVALUATORS[evaluatorType]) {
+  if (
+    type !== "evaluator" ||
+    !evaluatorType ||
+    !Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
+  ) {
     return { kind: "unknown_evaluator_type", evaluatorType };
   }
-  const resultType = JUDGE_RESULT_BY_TYPE[evaluatorType];
+  const resultType = Object.hasOwn(JUDGE_RESULT_BY_TYPE, evaluatorType)
+    ? JUDGE_RESULT_BY_TYPE[evaluatorType]
+    : undefined;
   if (!resultType) return { kind: "derived", engine: { kind: "specialised", evaluatorType } };
-  const model = recordOf(fields.settings).model;
+  const model = judgeModelOf(fields);
   const decision = typeof model === "string" && isDecisionModel(model);
 
   return { kind: "derived", engine: { kind: decision ? "decision" : "llm_judge", resultType } };
+}
+
+/**
+ * A judge engine as a run with these effective settings dispatches it: a decision model is the
+ * decision engine, any other model the LLM judge. Other engines are returned as they are.
+ */
+export function judgeEngineOnSettings({
+  engine,
+  settings,
+  isDecisionModel,
+}: {
+  engine: EvaluatorEngine;
+  settings: Record<string, unknown> | null | undefined;
+  isDecisionModel: (model: string) => boolean;
+}): EvaluatorEngine {
+  if (engine.kind !== "llm_judge" && engine.kind !== "decision") return engine;
+  const model = settings?.model;
+  const decision = typeof model === "string" && isDecisionModel(model);
+
+  return { kind: decision ? "decision" : "llm_judge", resultType: engine.resultType };
 }
 
 /** The legacy `evaluatorType` a caller reads: one alias, or none and why. */

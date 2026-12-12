@@ -17,8 +17,8 @@ export type PersistEvaluatorInput = {
   slug?: string;
   type: Evaluator["type"];
   config: EvaluatorConfig;
-  /** The engine the write records; absent, the row and version 1 record none. */
-  engine?: EvaluatorEngine;
+  /** The engine the write records; absent or null, the row and version 1 record none. */
+  engine?: EvaluatorEngine | null;
   workflowId?: string;
   copiedFromEvaluatorId?: string;
   /** Authors version 1 and is recorded as the creator. */
@@ -32,8 +32,8 @@ export type UpdatePersistedEvaluatorInput = Pick<
 > & {
   commitMessage?: string;
   author?: EvaluatorWriteAuthor;
-  /** The engine the write records; absent, the stored engine stays as it is. */
-  engine?: EvaluatorEngine;
+  /** The engine the write records; absent, the stored engine stays as it is; null clears it. */
+  engine?: EvaluatorEngine | null;
 };
 
 /** One immutable version row; the evaluator row itself stays the latest. */

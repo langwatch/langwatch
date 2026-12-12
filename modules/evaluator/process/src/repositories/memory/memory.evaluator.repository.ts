@@ -141,7 +141,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       ...(input.data.config !== void 0
         ? { config: evaluatorConfigSchema.parse(input.data.config) }
         : {}),
-      ...(input.engine ? { engine: input.engine } : {}),
+      ...(input.engine !== void 0 ? { engine: input.engine } : {}),
       updatedAt: toDate(nowInstant()),
       ...(input.author ? { updatedById: input.author.authorId } : {}),
     });

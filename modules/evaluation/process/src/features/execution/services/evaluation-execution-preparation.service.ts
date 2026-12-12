@@ -4,7 +4,11 @@ import {
   resolveEvaluatorEngine,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
-import { readEvaluatorEngine, type EvaluatorEngine } from "@langwatch/evaluator-contract";
+import {
+  judgeEngineOnSettings,
+  readEvaluatorEngine,
+  type EvaluatorEngine,
+} from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
@@ -182,7 +186,16 @@ export class EvaluationExecutionPreparationService {
     });
     this.logRecovery(data, resolved.source, resolved.settings);
 
-    return { kind: "ready", value: { monitor, ...resolvedVersion, ...resolved } };
+    // The judge engine follows the model the run hands it, as execution dispatches on it.
+    const engine = resolvedVersion.engine
+      ? judgeEngineOnSettings({
+          engine: resolvedVersion.engine,
+          settings: resolved.settings,
+          isDecisionModel: isDecisionModelId,
+        })
+      : null;
+
+    return { kind: "ready", value: { monitor, ...resolvedVersion, engine, ...resolved } };
   }
 
   private async azureSkip({

@@ -16,8 +16,8 @@ type Dependencies = {
 
 /**
  * The engine an evaluator save records beside its legacy fields, while the project has
- * release_online_evaluations_foundations on. An unknown legacy type, or a flag that cannot be
- * read, records none: readers derive the engine, so a save is never held up for it.
+ * release_online_evaluations_foundations on. An unknown legacy type clears it; a flag that is off
+ * or cannot be read records none: readers derive the engine, so a save is never held up for it.
  * @see modules/evaluator/specs/evaluator-engine.feature
  */
 export class EvaluatorEngineService {
@@ -31,18 +31,18 @@ export class EvaluatorEngineService {
     return new EvaluatorEngineService(deps);
   }
 
-  /** The engine a save of these legacy fields records; absent when it records none. */
+  /** The engine a save records: absent keeps the stored one, null clears it. */
   async forSave(input: {
     projectId: string;
     type: string;
     config: unknown;
-  }): Promise<{ engine?: EvaluatorEngine }> {
+  }): Promise<{ engine?: EvaluatorEngine | null }> {
     const derived = deriveEvaluatorEngine({
       type: input.type,
       config: input.config,
       isDecisionModel: isDecisionModelId,
     });
-    if (derived.kind !== "derived") return {};
+    if (derived.kind !== "derived") return { engine: null };
     if (!(await this.#isRecording(input.projectId))) return {};
     return { engine: derived.engine };
   }

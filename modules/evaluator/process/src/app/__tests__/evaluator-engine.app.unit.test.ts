@@ -74,6 +74,28 @@ describe("Feature: The engine an evaluator judges with", () => {
         expect(created.engine ?? null).toBeNull();
       });
     });
+
+    describe("when a caller moves a recorded LLM judge to a type the catalogue does not hold", () => {
+      /** @scenario A move to an unknown legacy type clears the stored engine */
+      it("clears the engine on the evaluator and the version it appends", async () => {
+        const { app } = createEvaluatorTestApp({ foundations: true });
+        await createJudge(app);
+        await app.update({
+          id: "evaluator_1",
+          projectId,
+          data: { config: { evaluatorType: "langevals/retired_check" } },
+          caller: ada,
+        });
+
+        const evaluator = await app.getById({ id: "evaluator_1", projectId });
+        expect(evaluator.engine ?? null).toBeNull();
+        const { versions } = await app.listVersions({ projectId, evaluatorId: "evaluator_1" });
+        expect(versions.map((row) => [row.version, row.engine ?? null])).toEqual([
+          [2, null],
+          [1, { kind: "llm_judge", resultType: "pass_fail" }],
+        ]);
+      });
+    });
   });
 
   describe("given a project with release_online_evaluations_foundations off", () => {

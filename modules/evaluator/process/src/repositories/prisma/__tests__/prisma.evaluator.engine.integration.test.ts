@@ -97,14 +97,52 @@ describe.skipIf(!databaseUrl)("Feature: The engine an evaluator judges with", ()
     ]);
   });
 
+  /** @scenario A cleared engine is stored as none on the evaluator and its version snapshot */
+  it("clears the stored engine on the row and snapshots none on the version", async () => {
+    const id = `${namespace}-cleared`;
+    await repository.create({
+      id,
+      projectId,
+      name: "Cleared",
+      type: "evaluator",
+      config: judgeConfig("openai/gpt-6-luna"),
+      engine: { kind: "llm_judge", resultType: "pass_fail" },
+      author,
+    });
+    const updated = await repository.update({
+      id,
+      projectId,
+      data: { config: { evaluatorType: "langevals/retired_check" } },
+      engine: null,
+      author,
+    });
+
+    expect(updated.engine).toBeNull();
+    const versions = await repository.findVersions({ projectId, evaluatorId: id });
+    expect(versions.map((row) => [row.version, row.engine])).toEqual([
+      [2, null],
+      [1, { kind: "llm_judge", resultType: "pass_fail" }],
+    ]);
+  });
+
   /** @scenario A stored engine this release cannot read is ignored */
   it("reads a stored engine of an unknown kind as none", async () => {
+    const id = `${namespace}-unknown-kind`;
+    await repository.create({
+      id,
+      projectId,
+      name: "Unknown kind",
+      type: "evaluator",
+      config: judgeConfig("openai/gpt-6-luna"),
+      author,
+    });
     await connection.client.evaluator.updateMany({
-      where: { projectId, id: evaluatorId },
+      where: { projectId, id },
       data: { engine: { kind: "telepathy" } },
     });
 
-    const evaluator = await repository.findById({ id: evaluatorId, projectId });
+    const evaluator = await repository.findById({ id, projectId });
+    expect(evaluator).toBeDefined();
     expect(evaluator?.engine).toBeNull();
   });
 });

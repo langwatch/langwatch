@@ -15,7 +15,7 @@ import {
 import { generate } from "@langwatch/ksuid";
 import { PrismaRepository, type PrismaRepositoryTransactionClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError, uniqueConstraintTargets } from "@langwatch/prisma-client/errors";
-import type { Prisma } from "@langwatch/prisma-client/generated";
+import { Prisma } from "@langwatch/prisma-client/generated";
 import { fromDate, nowInstant, toDate } from "@langwatch/time";
 import { z } from "zod";
 
@@ -308,6 +308,7 @@ export class PrismaEvaluatorRepository
       ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
       ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
       ...(input.data.config !== void 0 ? { config: jsonInput(input.data.config) } : {}),
+      ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
       ...(input.engine ? { engine: engineInput(input.engine) } : {}),
     };
     const row = await this.#writeWithVersion({
