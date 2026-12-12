@@ -24,6 +24,7 @@ import {
   startLangWatchQLPostgres,
   TENANT_A,
 } from "./lwql-clickhouse-harness.ts";
+import { mapConcurrently } from "./lwql-concurrent-reads.ts";
 import { provisionFinalTwins, readingFinalTwins } from "./lwql-final-twins.ts";
 import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
 
@@ -680,11 +681,16 @@ describe("given traces, spans and evaluations of each source that the stock quer
 
   /** The labels whose rows differ from main's form on the FINAL views; every query must run. */
   async function differing(list: readonly string[]): Promise<string[]> {
+    const compared = await mapConcurrently({
+      items: MAIN.filter(({ label }) => !ON_TRACE_EVALUATIONS.has(label)),
+      run: async (query) => ({
+        label: query.label,
+        now: await run({ sql: STOCK.get(query.label) ?? "", list }),
+        before: await run({ sql: mainOver({ query, list }), list }),
+      }),
+    });
     const labels: string[] = [];
-    for (const query of MAIN.filter(({ label }) => !ON_TRACE_EVALUATIONS.has(label))) {
-      const { label } = query;
-      const now = await run({ sql: STOCK.get(label) ?? "", list });
-      const before = await run({ sql: mainOver({ query, list }), list });
+    for (const { label, now, before } of compared) {
       expect(now.error, `${label} now`).toBeUndefined();
       expect(before.error, `${label} before`).toBeUndefined();
       if (now.rows !== before.rows) labels.push(label);
@@ -693,8 +699,10 @@ describe("given traces, spans and evaluations of each source that the stock quer
   }
 
   beforeAll(async () => {
-    postgres = await startLangWatchQLPostgres();
-    harness = await startLangWatchQLClickHouse({ suite: "stock-widgets-light", facts: "migrated" });
+    [postgres, harness] = await Promise.all([
+      startLangWatchQLPostgres(),
+      startLangWatchQLClickHouse({ suite: "stock-widgets-light", facts: "migrated" }),
+    ]);
     const { names, factDatabase: facts } = harness;
     await mapPostgresIntoClickHouse({ harness, postgres });
     await harness.applyAsAdmin(

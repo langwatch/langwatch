@@ -1545,7 +1545,7 @@ export async function measureQuery({
   // The server queues QueryFinish after the last byte is sent, so one flush can race it.
   const entry = await vi.waitFor(
     async () => {
-      await harness.applyAsAdmin(["SYSTEM FLUSH LOGS"]);
+      await harness.applyAsAdmin(["SYSTEM FLUSH LOGS query_log"]);
       const [found] = await selectRows<{
         read_rows: string;
         read_bytes: string;
@@ -2328,10 +2328,10 @@ export async function mapPostgresIntoClickHouse({
     passwordSha256Hex: RESTRICTED_PASSWORD_SHA256_HEX(),
     namedCollection: {
       collection,
-      // The docker host as seen from inside the ClickHouse container; see the
-      // module comment for why this is not a shared docker network.
-      host: "host.docker.internal",
-      port: postgres.container.getPort(),
+      // The PostgreSQL container on the default bridge both containers sit on, not the
+      // host's published port: a host firewall may drop container-to-host traffic.
+      host: postgres.container.getIpAddress("bridge"),
+      port: 5432,
       database: PG_DATABASE,
       user: PG_READER_ROLE,
       password: PG_READER_PASSWORD,

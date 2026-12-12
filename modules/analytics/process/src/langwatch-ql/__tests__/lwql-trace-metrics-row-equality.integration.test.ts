@@ -21,6 +21,7 @@ import {
   startLangWatchQLPostgres,
   TENANT_A,
 } from "./lwql-clickhouse-harness.ts";
+import { mapConcurrently } from "./lwql-concurrent-reads.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 
@@ -313,10 +314,16 @@ describe("given traces of each source carrying the metadata the widgets read", (
     list: readonly string[];
     only?: readonly string[];
   }): Promise<string[]> {
+    const compared = await mapConcurrently({
+      items: BASELINE.filter((query) => only?.includes(query.label) ?? true),
+      run: async ({ label, sql }) => ({
+        label,
+        now: await run({ sql: STOCK.get(label) ?? "", list }),
+        before: await run({ sql, list }),
+      }),
+    });
     const labels: string[] = [];
-    for (const { label, sql } of BASELINE.filter((query) => only?.includes(query.label) ?? true)) {
-      const now = await run({ sql: STOCK.get(label) ?? "", list });
-      const before = await run({ sql, list });
+    for (const { label, now, before } of compared) {
       expect(now.error, `${label} now`).toBeUndefined();
       expect(before.error, `${label} before`).toBeUndefined();
       expect(now.rows, `${label} returns rows`).not.toBe("[]");
@@ -327,8 +334,10 @@ describe("given traces of each source carrying the metadata the widgets read", (
 
   beforeAll(async () => {
     // `topics` is PostgreSQL-resident, so the moved topic queries need the mapped engine tables.
-    postgres = await startLangWatchQLPostgres();
-    harness = await startLangWatchQLClickHouse({ suite: "trace-metrics-rows", facts: "migrated" });
+    [postgres, harness] = await Promise.all([
+      startLangWatchQLPostgres(),
+      startLangWatchQLClickHouse({ suite: "trace-metrics-rows", facts: "migrated" }),
+    ]);
     const { names, factDatabase: facts } = harness;
     await mapPostgresIntoClickHouse({ harness, postgres });
     await harness.applyAsAdmin(
