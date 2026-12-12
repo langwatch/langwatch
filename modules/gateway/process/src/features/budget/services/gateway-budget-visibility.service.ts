@@ -219,7 +219,7 @@ export class GatewayBudgetVisibilityService {
 
   /**
    * The budgets of `budgets` that {@link assertOpens} would open for `reader`; the permission is
-   * asked only when one of them could be one person's.
+   * asked only when a budget would be left out without it, so a list of shared ones never asks.
    */
   private async openBudgets<Budget extends ListedBudget>({
     organizationId,
@@ -232,8 +232,10 @@ export class GatewayBudgetVisibilityService {
   }): Promise<Budget[]> {
     const anyPersonal = budgets.some(({ scopeType }) => PERSONAL_SCOPE_TYPES.has(scopeType));
     if (!anyPersonal) return [...budgets];
+    const opened = await this.openWithoutPermission({ organizationId, reader, budgets });
+    if (opened.length === budgets.length) return opened;
     if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return [...budgets];
-    return this.openWithoutPermission({ organizationId, reader, budgets });
+    return opened;
   }
 
   /**
