@@ -4887,6 +4887,11 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  data_privacy_pii_model_scope_needs_strict: {
+    title: "That rule doesn't send text to the PII model",
+    describe: () =>
+      "Model fields and skipped categories only apply to a rule at the Strict or Custom level. Set that level on the rule first, or pick the rule that already sets it.",
+  },
   model_call_incomplete: {
     title: "The model could not finish this call",
     describe: () =>

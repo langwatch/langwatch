@@ -73,6 +73,7 @@ import {
   platformPeerState,
   type PlatformPeerState,
 } from "./staff-access-platform-peers.ts";
+import { privacyPeer, privacyPeerState } from "./staff-access-privacy-peers.ts";
 import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 import { topicPeer, topicPeerState } from "./staff-access-topic-peers.ts";
@@ -208,6 +209,8 @@ export function staffAccessWorld({
     flagWrites: [] as { key: string; rules: FeatureFlagRules; lastEditedBy: string | null }[],
     /** Every test digest call the digest module was asked for, with the audit rows before it. */
     digestTests: [] as (DigestMemberTestsInput & { auditRowsBefore: number })[],
+    /** What data privacy was asked about each project's PII model scope. */
+    privacy: privacyPeerState(),
   };
 
   const billingPeer = leaseBilling({ billing, lease: state.lease });
@@ -578,7 +581,10 @@ export function staffAccessWorld({
       }),
       automations: createApiFixture<AutomationApi>(platformPeers.automations(state.platform)),
       digest: digestStandIn({ calls: state.digestTests, audit: state.audit }),
-      dataPrivacy: createApiFixture<DataPrivacyApi>(platformPeers.piiOutcomes(state.platform)),
+      dataPrivacy: createApiFixture<DataPrivacyApi>({
+        ...platformPeers.piiOutcomes(state.platform),
+        ...privacyPeer({ state: state.privacy, audit: state.audit }),
+      }),
       instantEvals: activityPeers.instantEvals(state.activityAsks),
       scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
       experiments: experimentPeer(state.experiments),
