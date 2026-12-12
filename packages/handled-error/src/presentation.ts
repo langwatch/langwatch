@@ -1411,8 +1411,9 @@ const presentations = {
     describe: () => "It may have been deleted. Reload to see the current list.",
   },
   experiment_result_not_stored: {
-    title: "This output is not stored yet",
-    describe: () => "The run is still saving it. Wait a moment and try again.",
+    title: "This output is not stored",
+    describe: () =>
+      "The run may still be saving it, or its results have expired. Try again in a moment, or run the cell again.",
   },
   experiment_result_changed: {
     title: "This output changed",

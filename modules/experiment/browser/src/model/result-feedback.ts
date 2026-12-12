@@ -29,6 +29,16 @@ const KEY_SEPARATOR = "\n";
 const traceKeyOf = ({ targetId, traceId }: { targetId: string; traceId: string }): string =>
   ["trace", targetId, traceId].join(KEY_SEPARATOR);
 
+const traceRowKeyOf = ({
+  targetId,
+  traceId,
+  rowIndex,
+}: {
+  targetId: string;
+  traceId: string;
+  rowIndex: number;
+}): string => ["trace-row", targetId, traceId, String(rowIndex)].join(KEY_SEPARATOR);
+
 const rowKeyOf = ({ targetId, rowIndex }: { targetId: string; rowIndex: number }): string =>
   ["row", targetId, String(rowIndex)].join(KEY_SEPARATOR);
 
@@ -51,9 +61,11 @@ export function indexFeedback({
   const index = new Map<string, FeedbackEntry[]>();
   for (const entry of entries) {
     if (storedOnly && !entry.isStoredInRun) continue;
-    const key = entry.traceId
-      ? traceKeyOf({ targetId: entry.targetId, traceId: entry.traceId })
-      : rowKeyOf(entry);
+    // A run's rows can share one trace; its own table then tells them apart by row.
+    const tracedKey = storedOnly
+      ? traceRowKeyOf({ ...entry, traceId: entry.traceId ?? "" })
+      : traceKeyOf({ targetId: entry.targetId, traceId: entry.traceId ?? "" });
+    const key = entry.traceId ? tracedKey : rowKeyOf(entry);
     index.set(key, [...(index.get(key) ?? []), entry]);
   }
   return index;
@@ -70,10 +82,13 @@ export function feedbackOfCell({
   index: FeedbackIndex;
   cell: FeedbackCellRef;
 }): readonly FeedbackEntry[] {
-  const key = cell.traceId
-    ? traceKeyOf({ targetId: cell.targetId, traceId: cell.traceId })
-    : rowKeyOf(cell);
-  return index.get(key) ?? [];
+  if (!cell.traceId) return index.get(rowKeyOf(cell)) ?? [];
+  const traceId = cell.traceId;
+  return (
+    index.get(traceRowKeyOf({ ...cell, traceId })) ??
+    index.get(traceKeyOf({ targetId: cell.targetId, traceId })) ??
+    []
+  );
 }
 
 /** What the marker beside a cell's evaluator chips counts. */

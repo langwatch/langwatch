@@ -302,6 +302,85 @@ describe("useResultFeedback", () => {
     expect(feedbackOfCell({ index: result.current.index, cell: CELL })).toHaveLength(1);
   });
 
+  /** @scenario Rows sharing one trace keep their own verdicts on the results page */
+  it("rates one row of a shared trace without touching the other row's verdict", async () => {
+    const row0 = entry({ id: "fb-row0", rowIndex: 0 });
+    const saved = entry({ id: "fb-row1", rowIndex: 1 });
+    let stored = [row0];
+    const server = fakeServer({
+      list: () => stored,
+      set: () => {
+        stored = [row0, saved];
+        return answered(saved);
+      },
+    });
+    const { result } = renderFeedback({ links: server.links, storedOnly: true });
+    const cell1 = { ...CELL, rowIndex: 1 };
+    await waitFor(() =>
+      expect(feedbackOfCell({ index: result.current.index, cell: CELL })).toHaveLength(1),
+    );
+    expect(feedbackOfCell({ index: result.current.index, cell: cell1 })).toHaveLength(0);
+
+    await act(async () => {
+      await result.current.rate({ cell: cell1, verdict: "up", comment: undefined });
+    });
+
+    const write = server.calls.find((call) => call.path === "experiments.setResultFeedback");
+    expect(write?.input.rowIndex).toBe(1);
+    const ids = (cell: typeof CELL) =>
+      feedbackOfCell({ index: result.current.index, cell }).map((item) => item.id);
+    expect(ids(CELL)).toEqual(["fb-row0"]);
+    await waitFor(() => expect(ids(cell1)).toEqual(["fb-row1"]));
+  });
+
+  /** @scenario A verdict still being saved stays while another write settles */
+  it("keeps a slow verdict on screen when a write to another cell settles", async () => {
+    let releaseSlow: () => void = () => {};
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    const cell2 = { rowIndex: 1, targetId: "target-a", traceId: "trace-2" };
+    const server = fakeServer({
+      list: () => [],
+      set: async (input) => {
+        if (input.traceId === "trace-2") await slowGate;
+        return answered(
+          entry({
+            id: `fb-${String(input.traceId)}`,
+            traceId: String(input.traceId),
+            rowIndex: Number(input.rowIndex),
+          }),
+        );
+      },
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(server.calls).toHaveLength(1));
+
+    let slow: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      slow = result.current.rate({ cell: cell2, verdict: "up", comment: undefined });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await act(async () => {
+      await result.current.rate({ cell: CELL, verdict: "up", comment: undefined });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(feedbackOfCell({ index: result.current.index, cell: cell2 })).toHaveLength(1);
+    releaseSlow();
+    await act(async () => {
+      await slow;
+    });
+  });
+
+  /** @scenario Thumbs are not offered without a run to rate in */
+  it("does not offer rating while the board has no run id", () => {
+    const server = fakeServer({ list: () => [] });
+    const { result } = renderFeedback({ links: server.links, runId: "" });
+
+    expect(result.current.mayRate).toBe(false);
+  });
+
   /** @scenario A rating sent without a comment keeps the saved comment */
   it("shows the saved comment on a rating sent without one", async () => {
     let release: () => void = () => {};

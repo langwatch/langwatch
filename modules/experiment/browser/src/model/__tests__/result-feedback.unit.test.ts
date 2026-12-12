@@ -37,6 +37,15 @@ describe("result feedback index", () => {
     expect(found.map((item) => item.id)).toEqual(["fb-1"]);
   });
 
+  /** @scenario Rows sharing one trace keep their own verdicts on the results page */
+  it("keeps rows that share a trace apart when the run's own rows are shown", () => {
+    const index = indexFeedback({ entries: [entry({ rowIndex: 0 })], storedOnly: true });
+    const cellOf = (rowIndex: number) => ({ rowIndex, targetId: "target-a", traceId: "trace-1" });
+
+    expect(feedbackOfCell({ index, cell: cellOf(0) })).toHaveLength(1);
+    expect(feedbackOfCell({ index, cell: cellOf(1) })).toHaveLength(0);
+  });
+
   it("finds an untraced verdict by target and row only", () => {
     const index = indexFeedback({
       entries: [entry({ traceId: null, rowIndex: 2 })],

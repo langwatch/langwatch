@@ -43,6 +43,10 @@ export function FeedbackMarker({
   const { up, down, hasComment } = summariseFeedback(entries);
   const own = ownFeedbackOf(entries);
   // Dismissed with a typed comment: it is saved, never dropped.
+  const close = () => {
+    draftRef.current = null;
+    setOpen(false);
+  };
   const dismiss = () => {
     const draft = draftRef.current;
     draftRef.current = null;
@@ -50,13 +54,17 @@ export function FeedbackMarker({
     if (own && mayRate && isChanged) {
       void onRate({ verdict: own.verdict, comment: draft });
     }
-    setOpen(false);
+    close();
   };
 
   return (
     <Popover.Root
       open={isShown}
-      onOpenChange={({ open }) => (open ? setOpen(true) : dismiss())}
+      onOpenChange={({ open }) => {
+        if (!open) return dismiss();
+        draftRef.current = null;
+        setOpen(true);
+      }}
       positioning={{ placement: "bottom-start" }}
       lazyMount
       unmountOnExit
@@ -96,11 +104,11 @@ export function FeedbackMarker({
           canEdit={mayRate && own !== undefined}
           onSave={async (comment) => {
             const isKept = own ? await onRate({ verdict: own.verdict, comment }) : true;
-            if (isKept !== false) setOpen(false);
+            if (isKept !== false) close();
           }}
           onRemove={() => {
             if (own) onRemove(own);
-            setOpen(false);
+            close();
           }}
         />
       </FeedbackPopoverContent>

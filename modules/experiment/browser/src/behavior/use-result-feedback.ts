@@ -85,10 +85,18 @@ const rewrite = ({
   }));
 
 /** Whether an entry is the one a cell holds: by trace when it has one, else by row. */
-function matchesCell({ entry, cell }: { entry: FeedbackEntry; cell: FeedbackCellRef }): boolean {
-  return cell.traceId
-    ? entry.traceId === cell.traceId
-    : !entry.traceId && entry.rowIndex === cell.rowIndex;
+function matchesCell({
+  entry,
+  cell,
+  storedOnly,
+}: {
+  entry: FeedbackEntry;
+  cell: FeedbackCellRef;
+  storedOnly: boolean;
+}): boolean {
+  if (!cell.traceId) return !entry.traceId && entry.rowIndex === cell.rowIndex;
+  // On the results page the cell's row is the run's row, so rows sharing a trace stay apart.
+  return entry.traceId === cell.traceId && (!storedOnly || entry.rowIndex === cell.rowIndex);
 }
 
 /** What the screen shows while the server still has to confirm a verdict. */
@@ -132,9 +140,11 @@ const writeOptimistically = async ({
   settle,
   rollback,
   failureTitle,
+  inFlight,
 }: {
   list: ListUtils;
   input: ListInput;
+  inFlight: RefObject<number>;
   apply: () => void;
   settle: () => Promise<void>;
   rollback: () => void;
@@ -142,6 +152,7 @@ const writeOptimistically = async ({
 }): Promise<boolean> => {
   await list.cancel(input);
   apply();
+  inFlight.current += 1;
   try {
     await settle();
     return true;
@@ -150,8 +161,12 @@ const writeOptimistically = async ({
     showErrorToast({ error, fallbackTitle: failureTitle });
     return false;
   } finally {
+    inFlight.current -= 1;
+    // Only the last write to settle reads again, or a refetch would drop the ones still pending.
     // A verdict sits in every run that carries its output, so all of the experiment's lists go.
-    void list.invalidate({ projectId: input.projectId, experimentId: input.experimentId });
+    if (inFlight.current === 0) {
+      void list.invalidate({ projectId: input.projectId, experimentId: input.experimentId });
+    }
   }
 };
 
@@ -163,6 +178,10 @@ type WriteContext = Readonly<{
   onScreen: RefObject<readonly FeedbackEntry[]>;
   /** The tail of each cell's writes, so a rating and a removal on one cell run in order. */
   queues: RefObject<Map<string, Promise<unknown>>>;
+  /** Whether each row stands alone (the results page), so a shared trace is told apart by row. */
+  storedOnly: boolean;
+  /** How many optimistic writes have not settled yet. */
+  inFlight: RefObject<number>;
 }>;
 
 /** Runs `task` after the earlier writes to the same cell, and records it as the new tail. */
@@ -243,12 +262,17 @@ function useFeedbackIndex({
 }
 
 /** A traced cell is named by its trace, whatever row each side calls it; an untraced one by row. */
-const cellKeyOf = (cell: {
-  targetId: string;
-  rowIndex: number;
-  traceId?: string | null;
-}): string =>
-  cell.traceId ? `${cell.targetId}:t:${cell.traceId}` : `${cell.targetId}:r:${cell.rowIndex}`;
+const cellKeyOf = ({
+  cell,
+  storedOnly,
+}: {
+  cell: { targetId: string; rowIndex: number; traceId?: string | null };
+  storedOnly: boolean;
+}): string => {
+  if (!cell.traceId) return `${cell.targetId}:r:${cell.rowIndex}`;
+  const row = storedOnly ? `:${cell.rowIndex}` : "";
+  return `${cell.targetId}:t:${cell.traceId}${row}`;
+};
 
 /** Puts an entry in the list, replacing the one it was shown as and any with the same id. */
 const withEntry = ({
@@ -271,6 +295,8 @@ async function rateCell({
   user,
   request,
   setFeedback,
+  storedOnly,
+  inFlight,
 }: Omit<WriteContext, "queues"> & {
   input: ListInput;
   list: ListUtils;
@@ -281,7 +307,8 @@ async function rateCell({
   const { cell, verdict, comment } = request;
   const shown = list.getData(input)?.entries ?? onScreen.current;
   const own = shown.find(
-    (entry) => entry.isOwn && entry.targetId === cell.targetId && matchesCell({ entry, cell }),
+    (entry) =>
+      entry.isOwn && entry.targetId === cell.targetId && matchesCell({ entry, cell, storedOnly }),
   );
   const optimistic = optimisticEntryOf({ request, input, user, own });
   const change = (apply: (all: FeedbackEntry[]) => FeedbackEntry[]) =>
@@ -289,6 +316,7 @@ async function rateCell({
   return writeOptimistically({
     list,
     input,
+    inFlight,
     apply: () => change((all) => withEntry({ all, entry: optimistic, replacing: optimistic.id })),
     settle: async () => {
       const saved = await setFeedback.mutateAsync({
@@ -310,7 +338,13 @@ async function rateCell({
  * Saving a verdict: shown at once, asked again while the run has not stored the cell. Writes to
  * one cell run in order, so a later one sees the id the earlier one was given.
  */
-function useRate({ input, onScreen, queues }: WriteContext): ResultFeedbackHandle["rate"] {
+function useRate({
+  input,
+  onScreen,
+  queues,
+  storedOnly,
+  inFlight,
+}: WriteContext): ResultFeedbackHandle["rate"] {
   const { user } = useSession();
   const list = experimentApi.useUtils().experiments.listResultFeedback;
   const setFeedback = experimentApi.experiments.setResultFeedback.useMutation({
@@ -322,16 +356,23 @@ function useRate({ input, onScreen, queues }: WriteContext): ResultFeedbackHandl
       if (!input || !user) return Promise.resolve(false);
       return enqueue({
         queues,
-        key: cellKeyOf(request.cell),
-        task: () => rateCell({ list, input, onScreen, user, request, setFeedback }),
+        key: cellKeyOf({ cell: request.cell, storedOnly }),
+        task: () =>
+          rateCell({ list, input, onScreen, user, request, setFeedback, storedOnly, inFlight }),
       });
     },
-    [input, onScreen, queues, user, list, setFeedback],
+    [input, onScreen, queues, user, list, setFeedback, storedOnly, inFlight],
   );
 }
 
 /** Taking back one's own verdict. */
-function useRemove({ input, onScreen, queues }: WriteContext): ResultFeedbackHandle["remove"] {
+function useRemove({
+  input,
+  onScreen,
+  queues,
+  storedOnly,
+  inFlight,
+}: WriteContext): ResultFeedbackHandle["remove"] {
   const list = experimentApi.useUtils().experiments.listResultFeedback;
   const removeFeedback = experimentApi.experiments.removeResultFeedback.useMutation();
   return useCallback(
@@ -339,11 +380,12 @@ function useRemove({ input, onScreen, queues }: WriteContext): ResultFeedbackHan
       if (!input || isPendingEntry(entry)) return;
       await enqueue({
         queues,
-        key: cellKeyOf(entry),
+        key: cellKeyOf({ cell: entry, storedOnly }),
         task: () =>
           writeOptimistically({
             list,
             input,
+            inFlight,
             apply: () =>
               rewrite({ list, input, onScreen, change: (all) => withoutId(all, entry.id) }),
             settle: async () => {
@@ -364,7 +406,7 @@ function useRemove({ input, onScreen, queues }: WriteContext): ResultFeedbackHan
           }),
       });
     },
-    [input, onScreen, queues, list, removeFeedback],
+    [input, onScreen, queues, list, removeFeedback, storedOnly, inFlight],
   );
 }
 
@@ -391,10 +433,14 @@ export function useResultFeedback({
   );
   const onScreen = useRef<readonly FeedbackEntry[]>([]);
   const queues = useRef(new Map<string, Promise<unknown>>());
-  const context = useMemo(() => ({ input, onScreen, queues }), [input]);
+  const inFlight = useRef(0);
+  const context = useMemo(
+    () => ({ input, onScreen, queues, storedOnly, inFlight }),
+    [input, storedOnly],
+  );
   return {
     index: useFeedbackIndex({ input, storedOnly, onScreen }),
-    mayRate: useMayRateResults(),
+    mayRate: useMayRateResults() && input !== null,
     rate: useRate(context),
     remove: useRemove(context),
   };

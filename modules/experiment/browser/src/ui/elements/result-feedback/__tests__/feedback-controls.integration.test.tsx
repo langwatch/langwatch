@@ -302,6 +302,43 @@ describe("FeedbackMarker", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
+
+  /** @scenario A marker forgets the comment it saved */
+  it("does not send a saved draft again when the marker is reopened and dismissed", async () => {
+    const user = userEvent.setup();
+    const onRate = vi.fn();
+    const own = entry({ id: "mine", isOwn: true, comment: null });
+    const view = renderWithDesignSystem(
+      <FeedbackMarker
+        targetId="target-a"
+        entries={[own]}
+        mayRate
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByTestId("feedback-marker-target-a"));
+    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "first");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onRate).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+
+    view.rerender(
+      <FeedbackMarker
+        targetId="target-a"
+        entries={[{ ...own, comment: "second" }]}
+        mayRate
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByTestId("feedback-marker-target-a"));
+    await screen.findByRole("textbox", { name: /comment/i });
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+    expect(onRate).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("FeedbackMarker whose entries go away while open", () => {

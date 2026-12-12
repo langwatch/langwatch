@@ -337,3 +337,27 @@ Feature: People rate a stored output with a thumb and a comment
     Given the thumbs popover is open with a typed comment
     When the person clicks elsewhere
     Then the comment is saved with the verdict
+
+  @integration
+  Scenario: A marker forgets the comment it saved
+    Given the marker's box was saved with a typed comment
+    When the comment is later changed and the box is reopened and dismissed untouched
+    Then the old text is not sent again
+
+  @unit
+  @integration
+  Scenario: Rows sharing one trace keep their own verdicts on the results page
+    Given two rows of one run whose cells share a trace
+    When one row is rated
+    Then the other row shows no verdict and keeps its own
+
+  @integration
+  Scenario: A verdict still being saved stays while another write settles
+    Given a slow save on one cell
+    When a write to another cell settles
+    Then the pending verdict is still shown
+
+  @integration
+  Scenario: Thumbs are not offered without a run to rate in
+    Given a board with outputs but no run id
+    Then rating is not offered
