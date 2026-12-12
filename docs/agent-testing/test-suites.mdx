@@ -59,7 +59,7 @@ The evaluators attached to a suite run after every scenario run and report besid
 
 **Run suite**, in the rail menu or at the top of the table, opens the [run dialog](/agent-testing/run-plans#the-run-dialog). The run goes under the run plan named after the test suite and the agent, for example `Refunds checkout-prod`, so every run of the same test suite against the same agent joins one history on the Results tab.
 
-When scenarios can't each create their own [test data](/agent-testing/best-practices/test-data) and share records, set **Max parallel runs** to 1 so they run one at a time. The limit applies per batch and separate batches can still overlap, so start the next batch only after the last one finishes. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
+When scenarios can't each create their own [test data](/agent-testing/best-practices/test-data) and share records, set **Max parallel runs** to 1 so they run one at a time. The limit counts only runs started together, so wait for one start to finish before starting the next. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
 
 ## Move scenarios between test suites
 
