@@ -1,6 +1,6 @@
 /**
  * The span read an online evaluation's match plan makes on one trace, on the production
- * `stored_spans` schema. See specs/trace-filter-match-spans.feature and ADR-238.
+ * `stored_spans` schema. See specs/trace-filter-match-spans.feature and ADR-239.
  */
 
 import type { ClickHouseClient } from "@clickhouse/client";

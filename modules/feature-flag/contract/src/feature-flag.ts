@@ -214,7 +214,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Lets the stored match plan of an online evaluation decide which arriving traces it judges, for a trace-level online evaluation that carries a query (ADR-238, spec: modules/evaluation/specs/online-evaluation-trace-matching.feature). Its conditions run on the settled trace through the trace filter language, reading the trace's own spans and evaluation results only when the plan needs them, and the query's variables fill the evaluator. A plan that needs the one-minute micro-batch waits for it and judges nothing yet. Off by default; enable per project or organization via a targeting rule. Off, or for a monitor with no query, the preconditions decide as before. Needs release_online_evaluations_foundations for a monitor to have a query. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_editor.",
+      "Runs an online evaluation whose evaluator version is an LLM judge on LangWatch's own TypeScript judge instead of the langevals service (ADR-238, spec: modules/evaluation/specs/online-evaluation-llm-judge.feature): one judge for pass/fail, score and category results, the failing answers marked on the evaluator (failOn) deciding the verdict, the cost priced at the call. Off by default; enable per project or organization via a targeting rule. Off, or when the flag cannot be read, every LLM judge runs on langevals as before; decision models, code and other evaluators are unchanged either way. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_editor.",
   },
   {
     key: "release_instant_evals_own_decision_model",

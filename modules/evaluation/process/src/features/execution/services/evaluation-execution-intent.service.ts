@@ -146,6 +146,6 @@ export interface ExecuteEvaluationCommandDeps {
   monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
   /** The result columns an online run records; absent, runs record none. */
   resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
-  /** Whether a trace-level match plan decides instead of the preconditions (ADR-238). */
+  /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */
   queryMatch?: Pick<EvaluationQueryMatchService, "decide">;
 }

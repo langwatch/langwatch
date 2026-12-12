@@ -251,7 +251,7 @@ const MODES: Readonly<Record<MonitorQueryLevel, MonitorMatchPlan["mode"]>> = {
 /**
  * Which conditions run on the arriving trace and which need the conversation or the window. At
  * trace level, a condition the filter language cannot say or a variable only ClickHouse can
- * compute moves the plan to a one-minute micro-batch (ADR-238).
+ * compute moves the plan to a one-minute micro-batch (ADR-239).
  */
 export function deriveMonitorMatchPlan(input: {
   level: MonitorQueryLevel;

@@ -6,8 +6,8 @@ Feature: An online evaluation is defined by a LangWatchQL query
   ones run on the arriving trace, which need a one-minute micro-batch, the conversation, or the
   scheduled window. Each condition also carries its form in the trace filter language, which the
   trace-level runtime checks on the arriving trace behind release_online_evaluations_editor.
-  ADR-235 (dev/docs/adr/235-online-evaluation-query.md), ADR-238
-  (dev/docs/adr/238-online-evaluation-trace-matching.md).
+  ADR-235 (dev/docs/adr/235-online-evaluation-query.md), ADR-239
+  (dev/docs/adr/239-online-evaluation-trace-matching.md).
 
   Background:
     Given a project with release_online_evaluations_foundations on

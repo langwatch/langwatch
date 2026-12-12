@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * What a stored trace-level match plan asks of the arriving trace. ADR-238.
+ * What a stored trace-level match plan asks of the arriving trace. ADR-239.
  */
 import { MONITOR_MATCH_PLAN_VERSION, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";

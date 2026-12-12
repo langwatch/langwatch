@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * The filters an online evaluation's match plan writes, matched in memory on one settled trace
- * with its span names and its evaluation results. ADR-238.
+ * with its span names and its evaluation results. ADR-239.
  */
 import type {
   InMemoryTrace,

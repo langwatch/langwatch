@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * A trace-level monitor's stored match plan deciding which settled traces it judges. ADR-238.
+ * A trace-level monitor's stored match plan deciding which settled traces it judges. ADR-239.
  */
 import type { LangWatchQLExpression, LangWatchQLSelection } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";

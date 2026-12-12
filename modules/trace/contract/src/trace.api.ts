@@ -267,7 +267,7 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   resolveTraceSettleSettings(input: TraceIngestWaitInput): Promise<TraceSettleSettings>;
   getEvaluationSpans(input: EvaluationTraceReadInput): Promise<EvaluationTraceSpan[]>;
   getEvaluationEvents(input: EvaluationTraceReadInput): Promise<EvaluationTraceEvent[]>;
-  /** One trace's span names, types and statuses, for `matchesFilterQuery` (ADR-238). */
+  /** One trace's span names, types and statuses, for `matchesFilterQuery` (ADR-239). */
   getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceQuerySpanRow[]>;
   /** The canonical trace record, closed under payload-parity review. */
   getById(input: TraceByIdInput): Promise<TraceRecord>;

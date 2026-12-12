@@ -1,6 +1,6 @@
 /**
  * What a trace-level online evaluation's stored match plan asks of the arriving trace: one trace
- * filter, the reads it needs, and the evaluator mappings its variables name. Pure. ADR-238.
+ * filter, the reads it needs, and the evaluator mappings its variables name. Pure. ADR-239.
  */
 import type { MappingState } from "@langwatch/dataset-contract";
 import {

@@ -1,4 +1,4 @@
-# ADR-238: A trace-level match plan is checked in the trace filter language at preparation
+# ADR-239: A trace-level match plan is checked in the trace filter language at preparation
 
 **Date:** 2026-12-12
 

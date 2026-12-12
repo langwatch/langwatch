@@ -6,7 +6,7 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   needs it and bounded by tenant and trace id. The query's variables fill the evaluator from what
   the arriving trace already has. Sampling stays a hash of the monitor and trace ids. Monitors with
   no query, monitors at conversation level and projects without the flag run on their
-  preconditions as before. ADR-238 (dev/docs/adr/238-online-evaluation-trace-matching.md).
+  preconditions as before. ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md).
 
   Background:
     Given a project with release_online_evaluations_editor on

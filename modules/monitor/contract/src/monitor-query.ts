@@ -152,9 +152,9 @@ const monitorMatchConditionSchemaDefinition = z
     /** The monitor whose result an `evaluation` condition reads. */
     dependsOn: z.string().nullable(),
     /**
-     * The condition in the trace filter language, checked on the arriving trace (ADR-238): empty
+     * The condition in the trace filter language, checked on the arriving trace (ADR-239): empty
      * when it always holds there, null when that language cannot say it exactly. Absent on a
-     * plan a release before ADR-238 derived.
+     * plan a release before ADR-239 derived.
      */
     filter: z.string().nullable().optional(),
   })
@@ -167,7 +167,7 @@ export const monitorMatchConditionSchema: MonitorMatchConditionSchema =
 export type MonitorMatchCondition = z.infer<typeof monitorMatchConditionSchema>;
 
 /**
- * Where a trace-level variable is read from on the arriving trace, without ClickHouse (ADR-238):
+ * Where a trace-level variable is read from on the arriving trace, without ClickHouse (ADR-239):
  * the captured input or output, the trace or conversation id, or the LLM-readable digest.
  */
 export const MONITOR_VARIABLE_SOURCES = [

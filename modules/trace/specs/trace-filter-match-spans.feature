@@ -1,8 +1,8 @@
 Feature: A trace filter is matched in memory with the trace's own span names
   An online evaluation's match plan checks span-name conditions on one settled trace. Trace reads
   the trace's span names, types and statuses for that tenant and trace only, and
-  TraceApi.matchesFilterQuery takes them beside the summary. ADR-238
-  (dev/docs/adr/238-online-evaluation-trace-matching.md).
+  TraceApi.matchesFilterQuery takes them beside the summary. ADR-239
+  (dev/docs/adr/239-online-evaluation-trace-matching.md).
 
   @unit
   Scenario: A span-name filter matches a trace that has a span of that name
