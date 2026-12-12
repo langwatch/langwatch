@@ -30,8 +30,27 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
       recordWorkspaceView: { useMutation: () => ({ mutate: vi.fn() }) },
     },
     user: { getSsoStatus: { useQuery: () => ({}) } },
+    authz: { effectivePermissions: { useQuery: () => ({ data: undefined }) } },
   },
 }));
+
+/**
+ * The per-project Dashboards section in Gateway and Coding agents asks the release flag through
+ * the feature-flag client; it answers off here, as these tests are about other chrome.
+ */
+vi.mock("@langwatch/api/web", async (importOriginal) => {
+  const original = await importOriginal<{ createModuleApi: () => object }>();
+  const featureFlag = {
+    isEnabled: { useQuery: () => ({ data: { enabled: false }, isLoading: false }) },
+  };
+  return {
+    ...original,
+    createModuleApi: () =>
+      new Proxy(original.createModuleApi(), {
+        get: (target, key) => (key === "featureFlag" ? featureFlag : Reflect.get(target, key)),
+      }),
+  };
+});
 
 import { ICON_RAIL_WIDTH } from "@langwatch/design-system/app-shell";
 

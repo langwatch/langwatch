@@ -11,11 +11,12 @@ import {
 } from "@langwatch/analytics-client";
 import { Lent } from "@langwatch/browser-host/lent";
 
+/** A project-targeted rollout's Dashboards sidebar: the project's boards and its "+". */
 export function SavedDashboards(props: SavedDashboardsProps) {
   return <Lent of={SavedDashboardsToken} props={props} />;
 }
 
-/** The Dashboards section: the member's pinned dashboards and the "+" that adds one. */
+/** LLM Ops' Dashboards section in a project-targeted rollout: its pinned boards and "+". */
 export function StarredDashboards(props: StarredDashboardsProps) {
   return <Lent of={StarredDashboardsToken} props={props} />;
 }
@@ -25,7 +26,7 @@ export function DashboardsSidebarStars() {
   return <Lent of={DashboardsSidebarStarsToken} props={{}} />;
 }
 
-/** A product's "Dashboards" section with the organization's area on: its boards and "+". */
+/** A product's "Dashboards" section with the organization's area open: its boards and "+". */
 export function ProductDashboards(props: ProductDashboardsProps) {
   return <Lent of={ProductDashboardsToken} props={props} />;
 }

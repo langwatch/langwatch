@@ -662,7 +662,7 @@ describe.each(["gateway", "governance"] as const)("an Organization board reading
   });
 
   /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
-  it("reads as before with the organization area off: no reading, no sources asked", () => {
+  it("reads as before where the board reads no organization: no reading, no sources asked", () => {
     const backend = renderReads({ reader: COLLEAGUE, board: shared });
 
     expect(screen.getByRole("status", { name: "reading" })).toHaveTextContent("null");

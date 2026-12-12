@@ -123,7 +123,7 @@ export function useNavigationShellState({
     sidebarHint,
     hasOrganizationLibrary: hasOrganizationLibrary === true,
   });
-  // Which chrome a Dashboards address draws waits on the library's flags.
+  // Which chrome a Dashboards address draws waits on the library's flag.
   const isDashboardsChromePending =
     productFromPathname(pathname) === "dashboards" && hasOrganizationLibrary === void 0;
 
@@ -175,14 +175,12 @@ function organizationAreaState({
     const reading = host.featureFlag(FrontendFlags[flag]);
     return !reading.isLoading && !reading.enabled;
   };
-  // The organization's library is about no project, so its flags are the organization's.
-  const isClosed =
-    organizationLibrary === "elsewhere"
-      ? isSwitchedOffProductAt({ pathname, isFlagOff })
-      : organizationLibrary === "closed";
-  if (isClosed) return { status: "not-found" };
-  // With the library's flag off the address reads as before: a project it forwards to, if any.
-  if (organizationLibrary !== "legacy") return null;
+  // The organization's library is about no project, so its flag is the organization's.
+  if (organizationLibrary === "elsewhere") {
+    return isSwitchedOffProductAt({ pathname, isFlagOff }) ? { status: "not-found" } : null;
+  }
+  if (organizationLibrary !== "closed") return null;
+  // With the organization's read off the address reads as before: a project it forwards to.
   const isForwarding = projectAddressDestination !== null || host.isLoading();
   return isForwarding ? { status: "loading" } : { status: "not-found" };
 }

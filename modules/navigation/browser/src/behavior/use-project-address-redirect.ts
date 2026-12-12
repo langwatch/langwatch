@@ -10,12 +10,12 @@ const LIBRARY_SEGMENT_AS_PROJECT = "dashboards";
 
 /**
  * Where an address naming a reserved word or a project this reader does not have goes, or null.
- * With the library's flag off, `/dashboards` still names a project, as it did (ADR-002).
+ * With the organization's Dashboards read off, `/dashboards` still names a project (ADR-002).
  */
 export function useProjectAddressDestination(): string | null {
   const host = useNavigationHost();
   const libraryArea = useOrganizationDashboardsArea();
-  const readsAsProject = libraryArea === "legacy" && isOrganizationLibraryPath(host.pathname());
+  const readsAsProject = libraryArea === "closed" && isOrganizationLibraryPath(host.pathname());
   return projectAddressRedirect({
     projectParam: readsAsProject ? LIBRARY_SEGMENT_AS_PROJECT : host.projectParam(),
     projectSlugFromAddress: readsAsProject

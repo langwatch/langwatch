@@ -1,7 +1,7 @@
 /**
  * `/<project>/dashboards/curated/<templateId>`: a From LangWatch board, a template live and stored
- * nowhere. A member who may make boards gets every edit; the first asks, then makes their own copy
- * (dashboards-v2.feature). `organization-curated.screen.tsx` opens it at the organization level.
+ * nowhere. A member who may make and update boards gets every edit; the first asks, then makes
+ * their own copy (dashboards-v2.feature). `organization-curated.screen.tsx` opens it org-wide.
  */
 
 import { curatedBoardPointerId } from "@langwatch/analytics-catalogue";
@@ -24,7 +24,6 @@ import { useDashboardViewed } from "../../behavior/use-dashboard-viewed.ts";
 import { useEmptyWidgets } from "../../behavior/use-empty-widgets.ts";
 import { useLimitFailedWidgets } from "../../behavior/use-limit-failed-widgets.ts";
 import { useModifyCurated } from "../../behavior/use-modify-curated.ts";
-import { useOrganizationLibraryOpen } from "../../behavior/use-organization-library-open.ts";
 import { useSavedDashboards } from "../../behavior/use-saved-dashboards.ts";
 import { useStoreProject } from "../../behavior/use-store-project.ts";
 import { useBoardOnScreen, useLangyAsk } from "../../langy/behavior/use-board-langy.ts";
@@ -102,16 +101,16 @@ function OpenCuratedBoard({
   const empty = useEmptyWidgets();
   const emptyWidgetNames = empty.emptyNames({ widgets: board.widgets, keyOf: ({ key }) => key });
   const limitFailedWidgets = useLimitFailedWidgets();
-  // Whoever may create dashboards picks a widget for a new one; the rest ask Langy.
+  // Whoever may create and update dashboards picks a widget for a new one; the rest ask Langy.
   const reader = useBoardReader();
   const store = useStoreProject({ enabled: atOrganization });
   // At the organization level the copy is Only me, which asks analytics:update too.
   const mayCreate = atOrganization
     ? store.storeProject !== void 0 && store.mayShare
     : reader.mayCreate;
-  // Edits to a From LangWatch board belong to the organization area; off, the page is main's.
-  const organizationArea = useOrganizationLibraryOpen().isOpen;
-  const mayEdit = organizationArea && mayCreate;
+  // Every copy is then updated (boards.update), so edits, Use this template and the picker
+  // also ask analytics:update (AC184).
+  const mayEdit = mayCreate && (atOrganization || reader.mayEdit);
   const { createWithWidget } = useBoardFromTemplate({
     atOrganization,
     storeProject: store.storeProject,
@@ -178,7 +177,7 @@ function OpenCuratedBoard({
       <BoardLangy
         board={subject}
         period={period}
-        {...(mayCreate ? { onOpenPicker: openPicker } : {})}
+        {...(mayEdit ? { onOpenPicker: openPicker } : {})}
       />
       <DashboardRefetchIntervalContext.Provider value={autoRefresh.refetchInterval}>
         <DashboardRefreshedAtContext.Provider value={autoRefresh.refreshedAt}>
@@ -242,7 +241,7 @@ function OpenCuratedBoard({
           </VStack>
         </DashboardRefreshedAtContext.Provider>
       </DashboardRefetchIntervalContext.Provider>
-      {mayCreate && picker.isOpen && !saved.isLoading && (
+      {mayEdit && picker.isOpen && !saved.isLoading && (
         <BlockPickerDialog
           board={subject}
           period={period}

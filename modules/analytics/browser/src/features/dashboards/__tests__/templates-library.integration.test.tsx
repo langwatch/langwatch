@@ -315,6 +315,20 @@ describe("the templates finder", () => {
     });
   });
 
+  describe("when the member may create dashboards but not update them", () => {
+    /** @scenario "AC184 View-only: a board the reader cannot edit offers no edit control" */
+    it("lists the templates but offers no Add on any card", () => {
+      const permissions = ANALYTICS_MEMBER_PERMISSIONS.filter(
+        (permission) => permission !== "analytics:update",
+      );
+      const { server } = openLibrary({ permissions });
+
+      expect(screen.getAllByRole("article")).toHaveLength(POOL.length);
+      expect(screen.queryAllByRole("button", { name: / to this project$/ })).toEqual([]);
+      expect(server.state.calls.filter(({ path }) => path === "boards.create")).toEqual([]);
+    });
+  });
+
   describe("given this project already has a board made from a template", () => {
     const ADDED = { id: "board-9", name: `${READY.name} 2` };
 

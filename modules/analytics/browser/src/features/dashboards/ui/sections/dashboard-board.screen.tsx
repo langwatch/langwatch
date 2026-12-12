@@ -6,11 +6,7 @@
  */
 
 import { UiPageLoading, UiPageNotFound } from "@langwatch/browser/page-fallbacks";
-import {
-  DEFAULT_DASHBOARD_HOME_PRODUCT,
-  type DashboardHomeProduct,
-  type DashboardScope,
-} from "@langwatch/dashboard-contract";
+import type { DashboardHomeProduct, DashboardScope } from "@langwatch/dashboard-contract";
 import { Spinner, Text, VStack } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { type ReactNode, useEffect } from "react";
@@ -38,7 +34,6 @@ import { useBoardEditor } from "../../behavior/use-board-editor.ts";
 import { useBoardFromTemplate } from "../../behavior/use-board-from-template.ts";
 import { type UnsavedBoard, useBoardHeaderEdits } from "../../behavior/use-board-header-edits.ts";
 import { useBoardPeriod, useBoardRange } from "../../behavior/use-board-period.ts";
-import { useBoardProjects } from "../../behavior/use-board-projects.ts";
 import { useBoardScope } from "../../behavior/use-board-scope.ts";
 import { useBoardWidgets } from "../../behavior/use-board-widgets.ts";
 import { useDashboardViewed } from "../../behavior/use-dashboard-viewed.ts";
@@ -50,7 +45,6 @@ import {
 import { useEmptyWidgets } from "../../behavior/use-empty-widgets.ts";
 import { useLibraryBoardEdits } from "../../behavior/use-library-board-edits.ts";
 import { useLimitFailedWidgets } from "../../behavior/use-limit-failed-widgets.ts";
-import { useOrganizationLibraryOpen } from "../../behavior/use-organization-library-open.ts";
 import { useRereadMissingBoard } from "../../behavior/use-reread-missing-board.ts";
 import { type SavedBoard, useSavedDashboards } from "../../behavior/use-saved-dashboards.ts";
 import {
@@ -83,7 +77,6 @@ import { BoardDataUnreadable } from "../blocks/board-data-unreadable.tsx";
 import { BoardHeader } from "../blocks/board-header.tsx";
 import { BoardPage } from "../blocks/board-page.tsx";
 import { BoardPeriodControl } from "../blocks/board-period-control.tsx";
-import { BoardProjectChip } from "../blocks/board-project-chip.tsx";
 import { BoardScopeControl } from "../blocks/board-scope-control.tsx";
 import { EmptyWidgetsBanner } from "../blocks/empty-widgets-banner.tsx";
 import { LimitFailedWidgetsBanner } from "../blocks/limit-failed-widgets-banner.tsx";
@@ -104,28 +97,22 @@ const ORGANIZATION_DATA_HOMES: readonly DashboardHomeProduct[] = ["gateway", "go
 const NO_SOURCES = { projects: [], gateway: false, governance: false };
 
 /**
- * The header's project slot, with the organization area on: the Data from picker to a member who
- * may edit a stored board, else "Data from <source>" as text; a board never picked reads as before.
- * Off, main's chip.
+ * The header's project slot: the Data from picker to a member who may edit a stored board, else
+ * "Data from <source>" as text; a board never picked reads as before.
  */
 function projectSlot({
-  organizationArea,
   readsOrganization,
   projectName,
-  projects,
   dataFrom,
   board,
   mayPick,
 }: {
-  organizationArea: boolean;
   readsOrganization: boolean;
   projectName: string | undefined;
-  projects: ReturnType<typeof useBoardProjects>;
   dataFrom: ReturnType<typeof useBoardDataFrom>;
   board: SavedBoard;
   mayPick: boolean;
 }) {
-  if (!organizationArea) return sharedProjectChip(projects);
   if (mayPick) {
     return {
       project: (
@@ -152,22 +139,6 @@ function projectSlot({
   if (board.dataFrom) return { project: <BoardDataSourceLabel name={dataFrom.label} /> };
   return dataSourceLabel({ readsOrganization, projectName });
 }
-
-/** The header's project chip, present only on a board shared across projects. */
-function sharedProjectChip(projects: ReturnType<typeof useBoardProjects>) {
-  if (!projects.isShared) return {};
-  return {
-    project: (
-      <BoardProjectChip
-        current={projects.current}
-        ownerProject={projects.ownerProject}
-        projects={projects.projects}
-        onPick={projects.openIn}
-      />
-    ),
-  };
-}
-
 /** The header's read-only "Data from <project>"; a board reading the organization names none. */
 function dataSourceLabel({
   readsOrganization,
@@ -181,16 +152,13 @@ function dataSourceLabel({
 }
 
 /** Renames from the title, or undefined where the reader may not: asked in the project that
- * owns the board, as the library and sidebar menus ask it. Off with the organization area: main
- * has no inline rename. */
+ * owns the board, as the library and sidebar menus ask it. */
 function useBoardTitleRename({
   board,
   unsaved,
-  organizationArea,
 }: {
   board: SavedBoard;
   unsaved: UnsavedBoard | undefined;
-  organizationArea: boolean;
 }): ((name: string) => void) | undefined {
   const host = useAnalyticsHost();
   const edits = useLibraryBoardEdits();
@@ -202,7 +170,7 @@ function useBoardTitleRename({
       permission: "analytics:update",
     }),
   });
-  if (!organizationArea || !mayRename) return void 0;
+  if (!mayRename) return void 0;
   // A draft's new name is its first edit: it stores the board under that name.
   if (unsaved) {
     return (name) =>
@@ -244,18 +212,9 @@ function unsavedLangy(unsaved: UnsavedBoard | undefined) {
   return unsaved && { draftId: DRAFT_SEGMENT, storedBoardId: unsaved.materialise };
 }
 
-/** Whether the board reads the organization, and its empty-board templates. Off with the
- * organization area, every board keeps main's project scope and LLM Ops templates. */
-function boardDataHome({
-  board,
-  organizationArea,
-  projectSlug,
-}: {
-  board: SavedBoard;
-  organizationArea: boolean;
-  projectSlug: string;
-}) {
-  const homeProduct = organizationArea ? board.homeProduct : DEFAULT_DASHBOARD_HOME_PRODUCT;
+/** Whether the board reads the organization, and its empty-board templates. */
+function boardDataHome({ board, projectSlug }: { board: SavedBoard; projectSlug: string }) {
+  const { homeProduct } = board;
   return {
     readsOrganization: ORGANIZATION_DATA_HOMES.includes(homeProduct),
     templates: offersTemplates({ projectSlug, homeProduct }),
@@ -264,18 +223,15 @@ function boardDataHome({
 
 function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoard }) {
   const host = useAnalyticsHost();
-  const organizationArea = useOrganizationLibraryOpen().isOpen;
   const projectId = host.project()?.id ?? "";
   const saved = useSavedDashboards();
   const { readsOrganization, templates } = boardDataHome({
     board,
-    organizationArea,
     projectSlug: saved.projectSlug,
   });
   const { access, names } = useBoardAccess(board);
   const { canEdit } = access;
   const scope = useBoardScope();
-  const projects = useBoardProjects({ board });
   const boardWidgets = useBoardWidgets({
     dashboardId: board.id,
     isOwnedElsewhere: !access.isHome,
@@ -285,7 +241,6 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
   const { description, saveDescription } = headerEdits;
   const stage = useBoardDataFromStage({
     board,
-    organizationArea,
     readsOrganization,
     canEdit,
     isStored: unsaved === void 0,
@@ -329,7 +284,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
   };
   const isEmpty = stage.showsEmpty && boardWidgets.status === "success" && widgets.length === 0;
   const isMyDashboard = myDashboardId({ boards: [board], userId: host.userId() }) === board.id;
-  const renameBoard = useBoardTitleRename({ board, unsaved, organizationArea });
+  const renameBoard = useBoardTitleRename({ board, unsaved });
   const fromTemplate = useApplyTemplate({
     board,
     unsaved,
@@ -360,10 +315,8 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
             {...boardPointer({ board, unsaved, boardWidgets })}
             action={canEdit ? <AddWidgetButton onClick={openPicker} /> : null}
             {...projectSlot({
-              organizationArea,
               readsOrganization,
               projectName: host.project()?.name,
-              projects,
               dataFrom,
               board,
               mayPick: stage.mayPick,
@@ -592,7 +545,6 @@ const SHOWS_EMPTY: readonly DataFromReading["kind"][] = ["reads", "waiting", "fa
  */
 function useBoardDataFromStage({
   board,
-  organizationArea,
   readsOrganization,
   canEdit,
   isStored,
@@ -600,7 +552,6 @@ function useBoardDataFromStage({
   existingNames,
 }: {
   board: SavedBoard;
-  organizationArea: boolean;
   readsOrganization: boolean;
   canEdit: boolean;
   /** False on a new board nothing has stored yet, which has no Data from to set. */
@@ -609,8 +560,7 @@ function useBoardDataFromStage({
   existingNames: readonly string[];
 }) {
   const host = useAnalyticsHost();
-  // The picker belongs to the organization area; with it off, main's chip stays.
-  const mayPick = organizationArea && canEdit && isStored;
+  const mayPick = canEdit && isStored;
   const dataFrom = useBoardDataFrom({ board, readsOrganization });
   const shareWarning = useShareDataWarning({
     dataFrom: dataFrom.current,

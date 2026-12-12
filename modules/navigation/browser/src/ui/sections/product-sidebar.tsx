@@ -341,21 +341,29 @@ function SectionItemsNav({
 }
 
 /**
- * The Dashboards sidebar body: the organization's library and stars with the area on, as at
- * `/dashboards/<id>` (ADR-003, Revisions R4); otherwise the saved-dashboards list analytics
- * lends, with the board the address opens marked (dashboards-v1.feature).
+ * The Dashboards sidebar body: the organization's library and stars once its area is open, as at
+ * `/dashboards/<id>` (ADR-003, Revisions R4); otherwise, where the project reaches Dashboards on
+ * its own rollout, the project's saved-dashboards list with its "+".
  */
 function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
   const hasOrganizationArea = useOrganizationLibrary();
+  const { reachableProducts } = useReachableProducts();
   if (isOrganizationDashboardsPath(host.pathname()) || hasOrganizationArea === true) {
     return <OrganizationDashboardsSidebarBody showExpanded={showExpanded} />;
   }
+  if (!showExpanded || hasOrganizationArea === void 0) return null;
+  if (!reachableProducts.includes("dashboards")) return null;
+  return <ProjectDashboardsSidebarBody />;
+}
+
+/** A project-targeted rollout's Dashboards sidebar, with the board the address opens marked. */
+function ProjectDashboardsSidebarBody() {
+  const host = useNavigationHost();
   const pattern = toProjectRoutePattern({
     pathname: host.pathname(),
     projectSlug: host.project()?.slug,
   });
-  if (!showExpanded || hasOrganizationArea === void 0) return null;
   return <SavedDashboards openPath={dashboardsAreaAt(pattern)?.openPath} />;
 }
 
@@ -380,16 +388,19 @@ function OrganizationDashboardsSidebarBody({ showExpanded }: { showExpanded: boo
   );
 }
 
-/** The sidebars that may show the Dashboards section only with every product's flag on. */
-const DASHBOARDS_SECTION_FLAGGED_SURFACES: ReadonlySet<SidebarSurface> = new Set(["gateway", "me"]);
+/** The sidebars that show the project section LLM Ops opens with the organization's read off. */
+const DASHBOARDS_SECTION_IN_LLM_OPS_PROJECT: ReadonlySet<SidebarSurface> = new Set([
+  "gateway",
+  "me",
+]);
 
 /** Main's cadence: a role changed elsewhere reaches the section within a focus. */
 const GRANTS_STALE_TIME_MS = 30_000;
 
 /**
- * The Dashboards section analytics lends. With the organization's area on, each product lists its
- * own boards (ADR-002, decision 8); off, LLM Ops keeps the pinned section. Outside LLM Ops both
- * ask `release_dashboards_in_every_product` too.
+ * The Dashboards section analytics lends: each product lists its own boards (ADR-002,
+ * decision 8) once the organization's Dashboards area is open. With its read off, LLM Ops keeps
+ * the project's own section, and Gateway and Coding agents the one of the project LLM Ops opens.
  */
 function SidebarDashboardsSection({
   surface,
@@ -398,20 +409,16 @@ function SidebarDashboardsSection({
   surface: SidebarSurface;
   showExpanded: boolean;
 }) {
-  const host = useNavigationHost();
   const { reachableProducts } = useReachableProducts();
   const hasOrganizationArea = useOrganizationLibrary();
-  const everyProduct = host.featureFlag(FrontendFlags.release_dashboards_in_every_product);
   if (!showExpanded || hasOrganizationArea === void 0) return null;
-  if (surface === "llm-ops") {
-    if (!reachableProducts.includes("dashboards")) return null;
-    return hasOrganizationArea ? <ProductDashboards product="llm-ops" /> : <StarredDashboards />;
+  if (surface === "llm-ops" && !reachableProducts.includes("dashboards")) return null;
+  if (!hasOrganizationArea) {
+    if (surface === "llm-ops") return <StarredDashboards />;
+    return DASHBOARDS_SECTION_IN_LLM_OPS_PROJECT.has(surface) ? <InLlmOpsProject /> : null;
   }
-  if (!everyProduct.enabled) return null;
   const product = homeProductOf(surface);
-  if (hasOrganizationArea) return product ? <ProductDashboards product={product} /> : null;
-  if (!DASHBOARDS_SECTION_FLAGGED_SURFACES.has(surface)) return null;
-  return <InLlmOpsProject />;
+  return product ? <ProductDashboards product={product} /> : null;
 }
 
 /** The sidebars that list their own boards, each surface its own home product. */
@@ -426,7 +433,7 @@ function homeProductOf(surface: SidebarSurface): DashboardHomeProduct | undefine
   return HOME_PRODUCT_SURFACES.get(surface);
 }
 
-/** Gateway and Coding agents with the area off: the section works in the project LLM Ops opens. */
+/** Gateway and Coding agents with the read off: the section works in the project LLM Ops opens. */
 function InLlmOpsProject() {
   const llmOpsProject = useLlmOpsProject();
   if (!llmOpsProject) return null;

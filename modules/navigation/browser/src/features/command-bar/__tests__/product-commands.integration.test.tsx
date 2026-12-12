@@ -260,7 +260,7 @@ describe("Quick Search across products", () => {
       dashboards = true,
     }: {
       query?: string;
-      area: "open" | "legacy";
+      area: "open" | "closed";
       dashboards?: boolean;
     }) => {
       const enabledByOrganizationId = area === "open" ? { [ORGANIZATION.id]: true } : {};
@@ -301,7 +301,7 @@ describe("Quick Search across products", () => {
 
     /** @scenario No Create a dashboard in Quick Search without the library */
     it("offers none with the library off, nor while Dashboards is out of reach", () => {
-      expect(createDashboard({ area: "legacy" })).toBeUndefined();
+      expect(createDashboard({ area: "closed" })).toBeUndefined();
       expect(createDashboard({ area: "open", dashboards: false })).toBeUndefined();
     });
   });

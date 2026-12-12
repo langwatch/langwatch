@@ -47,10 +47,6 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_ui_agent_testing_v2_enabled",
   // The Dashboards area, its sidebar entry and its saved-dashboards list.
   "release_dashboards",
-  // With release_dashboards, the sidebar's Dashboards section in Gateway and Coding agents too.
-  "release_dashboards_in_every_product",
-  // With release_dashboards, the organization-wide area: the /dashboards library and its pages.
-  "release_dashboards_organization_area",
   // The Insights inbox, its sidebar entry and the topbar bell.
   "release_insights",
   // The Braids pages and their settings entry; braids already made still apply.

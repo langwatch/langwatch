@@ -18,7 +18,7 @@ import {
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const declarations: { current: UiDeclarations | undefined } = vi.hoisted(() => ({
   current: undefined,
@@ -30,8 +30,8 @@ const dashboardsRelease: {
   fallback: boolean;
 } = vi.hoisted(() => ({ byProject: {}, fallback: false }));
 
-/** Whether the organization's flags open its Dashboards area. */
-const organizationLibrary: { open: boolean } = vi.hoisted(() => ({ open: false }));
+/** Whether Dashboards is on for the organization, which opens its area. */
+const organizationLibrary: { open: boolean } = vi.hoisted(() => ({ open: true }));
 
 /**
  * The reader's own permissions as each project resolves them; `fallback` for a project not named.
@@ -83,8 +83,12 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
     ops: { getBadgeCounts: { useQuery: () => ({}) } },
     featureFlag: {
       isEnabledForEachOrganization: {
-        useQuery: () => ({
-          data: { enabledByOrganizationId: { "organization-1": organizationLibrary.open } },
+        useQuery: ({ flag }: { flag: string }) => ({
+          data: {
+            enabledByOrganizationId: {
+              "organization-1": flag === "release_dashboards" && organizationLibrary.open,
+            },
+          },
           isLoading: false,
         }),
       },
@@ -103,7 +107,6 @@ import {
   applyFeatureFlagOverridesFromSearch,
   clearAllFeatureFlagOverrides,
 } from "@langwatch/feature-flag-client";
-import { pickFlagDefinition } from "@langwatch/feature-flag-contract";
 import type {
   NavigationOrganization,
   NavigationProject,
@@ -142,16 +145,16 @@ function createdDaysAgo(days: number): string {
   ).toString();
 }
 
-/** Stands in for analytics' lent list, echoing the address it was told is open. */
-function LentList({ openPath }: SavedDashboardsProps) {
+/** Stands in for analytics' lent saved-dashboards list, echoing the address it was told is open. */
+function LentSavedDashboards({ openPath }: SavedDashboardsProps) {
   return <div data-testid="saved-dashboards">Saved dashboards open:{openPath || "none"}</div>;
 }
 
-/** Stands in for analytics' lent Dashboards section, echoing the project it was handed. */
-function LentStarred({ project }: StarredDashboardsProps) {
+/** Stands in for analytics' lent pinned section, echoing the project it was handed. */
+function LentStarredDashboards({ project }: StarredDashboardsProps) {
   return (
     <div data-testid="starred-dashboards">
-      {project ? `Pinned dashboards in ${project.name} (${project.id})` : "Pinned dashboards"}
+      {project ? `Pinned dashboards in ${project.name}` : "Pinned dashboards"}
     </div>
   );
 }
@@ -172,18 +175,14 @@ const analyticsLends = uiDeclarations([
     installation: {
       capabilities: {},
       lends: [
-        { token: SavedDashboardsToken, load: async () => ({ default: LentList }) },
-        { token: StarredDashboardsToken, load: async () => ({ default: LentStarred }) },
         { token: ProductDashboardsToken, load: async () => ({ default: LentProductDashboards }) },
         { token: DashboardsSidebarStarsToken, load: async () => ({ default: LentSidebarStars }) },
+        { token: SavedDashboardsToken, load: async () => ({ default: LentSavedDashboards }) },
+        { token: StarredDashboardsToken, load: async () => ({ default: LentStarredDashboards }) },
       ],
     },
   },
 ]);
-
-/** What `release_dashboards_in_every_product` reads when nothing sets it. */
-const EVERY_PRODUCT_DEFAULT =
-  pickFlagDefinition("release_dashboards_in_every_product")?.defaultValue === true;
 
 function renderSidebar({
   surface,
@@ -193,7 +192,6 @@ function renderSidebar({
   dashboardsLoading = false,
   organizationLoading = false,
   kind,
-  everyProductFlag = EVERY_PRODUCT_DEFAULT,
   project = kind ? { ...PROJECT, kind } : PROJECT,
   openableTeams,
   rememberedProjectSlug,
@@ -214,8 +212,6 @@ function renderSidebar({
   dashboardsLoading?: boolean;
   organizationLoading?: boolean;
   kind?: string;
-  /** `release_dashboards_in_every_product`; unset, it holds the registry default. */
-  everyProductFlag?: boolean;
   project?: NavigationProject;
   openableTeams?: readonly NavigationTeam[];
   rememberedProjectSlug?: string;
@@ -239,7 +235,6 @@ function renderSidebar({
         ...(rememberedProjectSlug ? { rememberedProjectSlug } : {}),
         flags: {
           release_dashboards: { enabled: dashboardsFlag, isLoading: dashboardsLoading },
-          release_dashboards_in_every_product: { enabled: everyProductFlag, isLoading: false },
         },
         commandBar: { shortcut: "⌘K", open: vi.fn(), trigger: null },
       }}
@@ -253,43 +248,7 @@ afterEach(() => {
   cleanup();
   clearAllFeatureFlagOverrides();
   declarations.current = undefined;
-  organizationLibrary.open = false;
-});
-
-describe("the Dashboards product sidebar", () => {
-  describe("given a board is open", () => {
-    /** @scenario "AC3 Sidebar matches the reference" */
-    it("holds only Quick Search and the saved-dashboards list, marking the open board", async () => {
-      renderSidebar({ surface: "dashboards", pathname: "/demo/dashboards/agent-flight-deck" });
-
-      expect(screen.getByRole("button", { name: "Quick Search" })).toBeInTheDocument();
-      expect(await screen.findByTestId("saved-dashboards")).toHaveTextContent(
-        "open:agent-flight-deck",
-      );
-      expect(screen.queryByRole("link", { name: "Home" })).toBeNull();
-      expect(screen.queryByText("Observe")).toBeNull();
-      expect(screen.queryByText("Test")).toBeNull();
-      expect(screen.queryByText("Build")).toBeNull();
-    });
-  });
-
-  describe("given a From LangWatch board is open", () => {
-    it("hands the whole address under the area to the list", async () => {
-      renderSidebar({ surface: "dashboards", pathname: "/demo/dashboards/curated/release" });
-
-      expect(await screen.findByTestId("saved-dashboards")).toHaveTextContent(
-        "open:curated/release",
-      );
-    });
-  });
-
-  describe("given the area's own address", () => {
-    it("marks no board as open", async () => {
-      renderSidebar({ surface: "dashboards", pathname: "/demo/dashboards" });
-
-      expect(await screen.findByTestId("saved-dashboards")).toHaveTextContent("open:none");
-    });
-  });
+  organizationLibrary.open = true;
 });
 
 describe("the Dashboards sidebar in the organization's library", () => {
@@ -299,8 +258,7 @@ describe("the Dashboards sidebar in the organization's library", () => {
      * @scenario "No sidebar has a Starred dashboards group"
      */
     it("lists All dashboards as current, with no Templates and no starred group", async () => {
-      organizationLibrary.open = true;
-      renderSidebar({ surface: "dashboards", pathname: "/dashboards", everyProductFlag: true });
+      renderSidebar({ surface: "dashboards", pathname: "/dashboards" });
 
       expect(screen.getByRole("button", { name: "Quick Search" })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "All dashboards" })).toHaveAttribute(
@@ -316,7 +274,7 @@ describe("the Dashboards sidebar in the organization's library", () => {
     /** @scenario "All dashboards has a star column that says what is in the Dashboards sidebar" */
     it("lists the member's starred boards right under All dashboards", async () => {
       organizationLibrary.open = true;
-      renderSidebar({ surface: "dashboards", pathname: "/dashboards", everyProductFlag: true });
+      renderSidebar({ surface: "dashboards", pathname: "/dashboards" });
 
       const allDashboards = screen.getByRole("link", { name: "All dashboards" });
       const stars = await screen.findByTestId("sidebar-stars");
@@ -331,11 +289,7 @@ describe("the Dashboards sidebar in the organization's library", () => {
      */
     it("lists All dashboards and the starred boards, not a product's section", async () => {
       organizationLibrary.open = true;
-      renderSidebar({
-        surface: "dashboards",
-        pathname: "/dashboards/team-spend",
-        everyProductFlag: true,
-      });
+      renderSidebar({ surface: "dashboards", pathname: "/dashboards/team-spend" });
 
       expect(screen.getByRole("link", { name: "All dashboards" })).not.toHaveAttribute(
         "aria-current",
@@ -489,38 +443,6 @@ describe("the other products' sidebars once the organization's Dashboards area i
     rememberedProjectSlug: "shop",
   } as const;
 
-  describe("given the area is off, in Gateway", () => {
-    /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
-    it("keeps the project's Dashboards section", async () => {
-      renderSidebar({
-        surface: "gateway",
-        pathname: "/gateway/virtual-keys",
-        project: SHOP,
-        everyProductFlag: true,
-        ...shopRemembered,
-      });
-
-      expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
-        "Pinned dashboards in Shop (project-shop)",
-      );
-    });
-  });
-
-  describe("given the area is off, in Governance", () => {
-    /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
-    it("draws no Dashboards section", async () => {
-      renderSidebar({
-        surface: "governance",
-        pathname: "/governance",
-        project: SHOP,
-        everyProductFlag: true,
-        ...shopRemembered,
-      });
-
-      await expectNoSection();
-    });
-  });
-
   describe("given the area is on, in each product", () => {
     /**
      * @scenario "Each product's sidebar lists its own boards"
@@ -529,14 +451,12 @@ describe("the other products' sidebars once the organization's Dashboards area i
     it.each(otherProducts)(
       "lists $surface's own boards, with no starred group and no project's section",
       async ({ surface, pathname, project }) => {
-        organizationLibrary.open = true;
-        renderSidebar({ surface, pathname, project, everyProductFlag: true, ...shopRemembered });
+        renderSidebar({ surface, pathname, project, ...shopRemembered });
 
         expect(await screen.findByTestId("product-dashboards")).toHaveTextContent(
           `Dashboards of ${surface}`,
         );
         expect(screen.queryByText(/Starred/)).toBeNull();
-        await expectNoSection();
       },
     );
 
@@ -545,109 +465,142 @@ describe("the other products' sidebars once the organization's Dashboards area i
      * @scenario "No sidebar has a Starred dashboards group"
      */
     it("lists LLM Ops's own boards in place of the project's pinned section", async () => {
-      organizationLibrary.open = true;
       renderSidebar({ surface: "llm-ops", pathname: "/demo" });
 
       expect(await screen.findByTestId("product-dashboards")).toHaveTextContent(
         "Dashboards of llm-ops",
       );
       expect(screen.queryByText(/Starred/)).toBeNull();
-      await expectNoSection();
     });
-  });
-
-  describe("given the area is on but every product's flag is off", () => {
-    /** @scenario "No sidebar has a Starred dashboards group" */
-    it.each(otherProducts)(
-      "draws no Dashboards section in $surface",
-      async ({ surface, pathname, project }) => {
-        organizationLibrary.open = true;
-        renderSidebar({
-          surface,
-          pathname,
-          project,
-          everyProductFlag: false,
-          ...shopRemembered,
-        });
-
-        await expect(
-          screen.findByTestId("product-dashboards", {}, { timeout: 300 }),
-        ).rejects.toThrow("Unable to find an element");
-        await expectNoSection();
-      },
-    );
   });
 });
 
 /** The lent section loads asynchronously, so its absence is only proven after a wait. */
 async function expectNoSection() {
-  await expect(screen.findByTestId("starred-dashboards", {}, { timeout: 300 })).rejects.toThrow(
+  await expect(screen.findByTestId("product-dashboards", {}, { timeout: 300 })).rejects.toThrow(
     "Unable to find an element",
   );
 }
 
 describe("the Dashboards section analytics lends", () => {
-  describe("given a member who can reach Dashboards, in LLM Ops", () => {
-    /** @scenario "The LLM Ops sidebar has a Dashboards section listing the pinned dashboards" */
-    it("draws analytics' section under the product's own pages", async () => {
-      renderSidebar({ surface: "llm-ops", pathname: "/demo" });
-
-      expect(await screen.findByTestId("starred-dashboards")).toBeInTheDocument();
-      expect(screen.getByText("Observe")).toBeInTheDocument();
-    });
-  });
-
-  describe("given the same member, in Gateway, Governance or Me", () => {
-    /** @scenario "Only the LLM Ops sidebar shows the Dashboards section" */
-    it.each([
-      { surface: "gateway", pathname: "/gateway/virtual-keys" },
-      { surface: "governance", pathname: "/governance" },
-      { surface: "me", pathname: "/coding-agents" },
-    ] as const)("draws no section in $surface", async ({ surface, pathname }) => {
-      renderSidebar({ surface, pathname, everyProductFlag: false });
-
-      await expectNoSection();
-    });
-  });
-
-  describe("given the same member, in Dashboards", () => {
-    /** @scenario "Only the LLM Ops sidebar shows the Dashboards section" */
-    it("leaves the boards to the saved-dashboards list", async () => {
-      renderSidebar({
-        surface: "dashboards",
-        pathname: "/demo/dashboards",
-        everyProductFlag: false,
-      });
-
-      expect(await screen.findByTestId("saved-dashboards")).toBeInTheDocument();
-      await expectNoSection();
-    });
-  });
-
   describe("given a member who cannot reach Dashboards, in LLM Ops", () => {
-    /** @scenario "The LLM Ops sidebar has a Dashboards section listing the pinned dashboards" */
+    /** @scenario "Each product's sidebar lists its own boards" */
     it("draws no section", async () => {
       renderSidebar({ surface: "llm-ops", pathname: "/demo", permissions: [] });
 
       await expectNoSection();
     });
   });
+
+  describe("given Dashboards is off for the organization and for the project, in LLM Ops", () => {
+    /** @scenario "Each product's sidebar lists its own boards" */
+    it("draws no section", async () => {
+      organizationLibrary.open = false;
+      renderSidebar({ surface: "llm-ops", pathname: "/demo", dashboardsFlag: false });
+
+      await expectNoSection();
+      expect(screen.queryByTestId("starred-dashboards")).toBeNull();
+    });
+  });
 });
 
-describe("the Dashboards section with Dashboards in every product on", () => {
+describe("a project-targeted rollout of Dashboards with the organization's read off", () => {
+  describe("given the Dashboards sidebar at the project's Dashboards address", () => {
+    /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
+    it("lists the project's boards, marking the open one, with no All dashboards", async () => {
+      organizationLibrary.open = false;
+      renderSidebar({ surface: "dashboards", pathname: "/demo/dashboards/agent-flight-deck" });
+
+      expect(await screen.findByTestId("saved-dashboards")).toHaveTextContent(
+        "open:agent-flight-deck",
+      );
+      expect(screen.queryByRole("link", { name: "All dashboards" })).toBeNull();
+      expect(screen.queryByTestId("sidebar-stars")).toBeNull();
+    });
+  });
+
+  describe("given the LLM Ops sidebar in that project", () => {
+    /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
+    it("shows the project's own Dashboards section, not a product's", async () => {
+      organizationLibrary.open = false;
+      renderSidebar({ surface: "llm-ops", pathname: "/demo" });
+
+      expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
+        "Pinned dashboards",
+      );
+      await expectNoSection();
+    });
+  });
+
+  describe("given a member who may create dashboards in the project", () => {
+    /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
+    it("places the list and the section that draw the plus, over the project in scope", async () => {
+      // Analytics draws the "+" from the project's analytics:create; navigation places the
+      // section and hands it no other project, so it reads the one in scope.
+      organizationLibrary.open = false;
+      const mayCreate = ["analytics:view", "analytics:create"];
+      renderSidebar({
+        surface: "dashboards",
+        pathname: "/demo/dashboards",
+        permissions: mayCreate,
+      });
+      expect(await screen.findByTestId("saved-dashboards")).toHaveTextContent(
+        "Saved dashboards open:none",
+      );
+      cleanup();
+
+      renderSidebar({ surface: "llm-ops", pathname: "/demo", permissions: mayCreate });
+      expect((await screen.findByTestId("starred-dashboards")).textContent).toBe(
+        "Pinned dashboards",
+      );
+      await expectNoSection();
+    });
+  });
+
+  describe("given a member who cannot reach Dashboards in the project", () => {
+    /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
+    it("draws neither the list nor the section", async () => {
+      organizationLibrary.open = false;
+      renderSidebar({ surface: "dashboards", pathname: "/demo/dashboards", permissions: [] });
+      await expect(screen.findByTestId("saved-dashboards", {}, { timeout: 300 })).rejects.toThrow(
+        "Unable to find an element",
+      );
+      cleanup();
+
+      renderSidebar({ surface: "llm-ops", pathname: "/demo", permissions: [] });
+      await expect(screen.findByTestId("starred-dashboards", {}, { timeout: 300 })).rejects.toThrow(
+        "Unable to find an element",
+      );
+    });
+  });
+
+  describe("given the organization's area is open", () => {
+    /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
+    it("keeps the library's sidebar and the product's section instead", async () => {
+      renderSidebar({ surface: "llm-ops", pathname: "/demo" });
+
+      expect(await screen.findByTestId("product-dashboards")).toBeInTheDocument();
+      expect(screen.queryByTestId("starred-dashboards")).toBeNull();
+    });
+  });
+});
+
+describe("the Dashboards section outside LLM Ops with the organization's read off", () => {
   /** Gateway stands on the remembered project; Coding agents on the member's own workspace. */
   const outsideLlmOps = [
     { surface: "gateway", pathname: "/gateway/virtual-keys", project: SHOP },
     { surface: "me", pathname: "/coding-agents", project: PERSONAL },
   ] as const;
 
+  beforeEach(() => {
+    organizationLibrary.open = false;
+  });
+
   describe("given a member who can reach Dashboards, in Gateway or Coding agents", () => {
-    /** @scenario "With no setting for the flag, Gateway and Coding agents show the Dashboards section" */
+    /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
     it.each(outsideLlmOps)(
-      "draws the section from the registry default, in $surface",
+      "hands the section the project LLM Ops opens, in $surface",
       async ({ surface, pathname, project }) => {
-        // Nothing passes the flag, so the section shows only if the contract default is on.
-        expect(EVERY_PRODUCT_DEFAULT, "the registry default must be on").toBe(true);
         renderSidebar({
           surface,
           pathname,
@@ -657,7 +610,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
         });
 
         expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
-          "Pinned dashboards in Shop (project-shop)",
+          "Pinned dashboards in Shop",
         );
       },
     );
@@ -666,8 +619,9 @@ describe("the Dashboards section with Dashboards in every product on", () => {
   describe("given the same member, in Governance", () => {
     /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
     it("draws no section", async () => {
-      renderSidebar({ surface: "governance", pathname: "/governance", everyProductFlag: true });
+      renderSidebar({ surface: "governance", pathname: "/governance" });
 
+      await expectNoStarredSection();
       await expectNoSection();
     });
   });
@@ -675,9 +629,9 @@ describe("the Dashboards section with Dashboards in every product on", () => {
   describe("given a member who cannot reach Dashboards, in Gateway or Coding agents", () => {
     /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
     it.each(outsideLlmOps)("draws no section in $surface", async ({ surface, pathname }) => {
-      renderSidebar({ surface, pathname, permissions: [], everyProductFlag: true });
+      renderSidebar({ surface, pathname, permissions: [] });
 
-      await expectNoSection();
+      await expectNoStarredSection();
     });
   });
 
@@ -688,11 +642,10 @@ describe("the Dashboards section with Dashboards in every product on", () => {
         surface: "me",
         pathname: "/coding-agents",
         project: PERSONAL,
-        everyProductFlag: true,
         openableTeams: [PERSONAL_TEAM],
       });
 
-      await expectNoSection();
+      await expectNoStarredSection();
     });
   });
 
@@ -701,7 +654,6 @@ describe("the Dashboards section with Dashboards in every product on", () => {
       surface: "me",
       pathname: "/coding-agents",
       project: PERSONAL,
-      everyProductFlag: true,
       openableTeams: [PERSONAL_TEAM, SHOP_TEAM],
       rememberedProjectSlug: "shop",
     } as const;
@@ -715,7 +667,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
           dashboardsFlagByProject: { [PERSONAL.id]: true, [SHOP.id]: false },
         });
 
-        await expectNoSection();
+        await expectNoStarredSection();
       });
     });
 
@@ -729,7 +681,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
         });
 
         expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
-          "Pinned dashboards in Shop (project-shop)",
+          "Pinned dashboards in Shop",
         );
       });
     });
@@ -743,7 +695,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
           dashboardsFlagByProject: { [SHOP.id]: true },
         });
 
-        await expectNoSection();
+        await expectNoStarredSection();
       });
     });
 
@@ -754,7 +706,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
         renderSidebar({ ...codingAgents, dashboardsFlagByProject: { [SHOP.id]: false } });
 
         expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
-          "Pinned dashboards in Shop (project-shop)",
+          "Pinned dashboards in Shop",
         );
       });
     });
@@ -765,7 +717,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
         applyFeatureFlagOverridesFromSearch("?ff_release_dashboards=off");
         renderSidebar({ ...codingAgents, dashboardsFlagByProject: { [SHOP.id]: true } });
 
-        await expectNoSection();
+        await expectNoStarredSection();
       });
     });
 
@@ -778,7 +730,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
           permissionsByProject: { [PERSONAL.id]: ["analytics:view"], [SHOP.id]: [] },
         });
 
-        await expectNoSection();
+        await expectNoStarredSection();
       });
     });
 
@@ -792,7 +744,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
         });
 
         expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
-          "Pinned dashboards in Shop (project-shop)",
+          "Pinned dashboards in Shop",
         );
       });
     });
@@ -801,7 +753,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
   describe("given the same member, in LLM Ops", () => {
     /** @scenario "The LLM Ops sidebar's Dashboards section names no project" */
     it("hands the section no project, so it works in the one in scope", async () => {
-      renderSidebar({ surface: "llm-ops", pathname: "/demo", everyProductFlag: true });
+      renderSidebar({ surface: "llm-ops", pathname: "/demo" });
 
       expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
         /^Pinned dashboards$/,
@@ -809,3 +761,10 @@ describe("the Dashboards section with Dashboards in every product on", () => {
     });
   });
 });
+
+/** The pinned section loads asynchronously, so its absence is only proven after a wait. */
+async function expectNoStarredSection() {
+  await expect(screen.findByTestId("starred-dashboards", {}, { timeout: 300 })).rejects.toThrow(
+    "Unable to find an element",
+  );
+}

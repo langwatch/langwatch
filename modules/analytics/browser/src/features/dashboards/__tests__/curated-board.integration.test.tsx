@@ -52,13 +52,11 @@ const storedBoard = ({ name, index }: { name: string; index: number }) => ({
 
 /** The curated reads plus the create-and-fill path; every call is kept, so a write would show. */
 function curatedServer({
-  organizationArea = true,
   storedNames = [],
   boardsGate,
   createFails = false,
   pinnedTemplateId,
 }: {
-  organizationArea?: boolean;
   storedNames?: readonly string[];
   /** Holds the saved boards' answer until it resolves. */
   boardsGate?: Promise<void>;
@@ -80,7 +78,7 @@ function curatedServer({
     }
     switch (call.path) {
       case "featureFlag.isEnabledForEachOrganization":
-        return Promise.resolve({ enabledByOrganizationId: { "org-1": organizationArea } });
+        return Promise.resolve({ enabledByOrganizationId: { "org-1": true } });
       case "boards.create":
         if (createFails) return Promise.reject(new Error("boards.create failed"));
         return Promise.resolve({ id: "board-1", ...(call.input as object) });
@@ -102,7 +100,6 @@ function curatedServer({
 function openCurated({
   templateId,
   flags = LANGY_ON,
-  organizationArea,
   permissions = MEMBER,
   storedNames = [],
   boardsGate,
@@ -112,8 +109,6 @@ function openCurated({
 }: {
   templateId: string;
   flags?: Record<string, boolean>;
-  /** The organization's Dashboards area flag; on unless a scenario turns it off. */
-  organizationArea?: boolean;
   permissions?: readonly string[];
   storedNames?: readonly string[];
   boardsGate?: Promise<void>;
@@ -123,7 +118,6 @@ function openCurated({
   query?: Record<string, string>;
 }) {
   const server = curatedServer({
-    organizationArea,
     storedNames,
     boardsGate,
     createFails,
@@ -148,6 +142,7 @@ afterEach(() => {
 });
 
 const NO_CREATE = MEMBER.filter((permission) => permission !== "analytics:create");
+const NO_UPDATE = MEMBER.filter((permission) => permission !== "analytics:update");
 const RELEASE = curatedBoardById("release")!;
 
 const inputsTo = (server: ReturnType<typeof curatedServer>, path: string) =>
@@ -212,18 +207,37 @@ describe("given a member opens a From LangWatch board", () => {
     });
   });
 
-  describe("when the organization's Dashboards area is off", () => {
-    /** @scenario "With the flag off, a From LangWatch board is read-only, as on main" */
-    it("offers no edit control, though the member may create dashboards", async () => {
-      const { server } = openCurated({ templateId: "release", organizationArea: false });
+  describe("when the member may create dashboards but not update them", () => {
+    /** @scenario "AC184 View-only: a board the reader cannot edit offers no edit control" */
+    it("offers no Use this template, no widget picker and no rename, description or widget edit", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const { host, server } = openCurated({ templateId: "release", permissions: NO_UPDATE });
 
       expect(await screen.findByRole("heading", { name: "Ready to ship?" })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Add a widget" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Use this template" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add a widget" })).toBeNull();
       expect(screen.queryByTitle("Edit name")).toBeNull();
       expect(screen.queryByTitle("Edit description")).toBeNull();
       expect(screen.queryByTitle("Drag to move")).toBeNull();
+      await user.click(screen.getAllByRole("button", { name: /^Actions for / })[0]!);
+      const items = await screen.findAllByRole("menuitem");
+      expect(items.map((item) => item.textContent?.trim())).toEqual(["Export CSV Still loading"]);
+      await user.keyboard("{Escape}");
+      // Every copy ends with boards.update, so the ask bar asks Langy rather than open the picker.
+      await user.click(screen.getByRole("button", { name: "What do you want to know?" }));
+      expect(host.lastQuery).not.toEqual(PICKER_OPEN);
+      expect(host.langyAsks).toHaveLength(1);
+      expect(screen.queryByRole("heading", { name: "Add a widget" })).toBeNull();
       expect(server.calls.filter(({ path }) => WRITES.test(path))).toEqual([]);
+    });
+
+    /** @scenario "AC184 View-only: a board the reader cannot edit offers no edit control" */
+    it("shows no widget picker when the address asks for it", async () => {
+      openCurated({ templateId: "release", permissions: NO_UPDATE, query: PICKER_OPEN });
+
+      await screen.findByRole("heading", { name: "Ready to ship?" });
+      await screen.findByRole("button", { name: "What do you want to know?" });
+      expect(screen.queryByRole("heading", { name: "Add a widget" })).toBeNull();
     });
   });
 
