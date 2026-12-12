@@ -670,6 +670,149 @@ describe("redactSecretsInText, given text that only looks like secrets", () => {
       "export ACME_API_KEY=$ACME_API_KEY",
     );
   });
+
+  /** @scenario "Ordinary identifiers are never mistaken for secrets" */
+  it("keeps a snake case name that only contains sk- after an underscore", () => {
+    const text = "model=cache_sk-learn-random-forest-v2";
+
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+});
+
+describe("redactSecretsInText, given chat workspace record ids", () => {
+  const ID_BODY = "000000DSUx4UGfCpVOBd4uE0mwEL2";
+  const recordIds = ["agent", "message", "channel", "workspace", "feeditem"].map(
+    (prefix) => `${prefix}_${ID_BODY}`,
+  );
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it.each(recordIds)("keeps %s whole in free text", (recordId) => {
+    const text = `replied to ${recordId} in the thread`;
+
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it.each([
+    ["a URL path", `GET /agents/agent_${ID_BODY}/messages/message_${ID_BODY}`],
+    ["a word after the id", `channel_${ID_BODY}_reply`],
+    ["a word before the id", `reply_message_${ID_BODY}`],
+  ])("keeps ids joined into %s", (_label, text) => {
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key written next to a record id", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId} ${key}`).text).toBe(`${recordId} [SECRET]`);
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a key caught on shape alone next to a record id", () => {
+    const key = `zyq_${BODY.slice(0, 30)}`;
+    const recordId = `channel_${ID_BODY}`;
+
+    expect(redact(`${recordId},${key}`).text).toBe(`${recordId},[SECRET]`);
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key joined to a record id by an underscore", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId}_${key}`).text).toBe(`${recordId}_[SECRET]`);
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key joined to a record id by a hyphen", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId}-${key}`).text).toBe(`${recordId}-[SECRET]`);
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key written straight after a hyphen", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId} -${key}`).text).toBe(`${recordId} -[SECRET]`);
+  });
+});
+
+describe("redactSecretsInText, given a key that starts with a chat workspace word", () => {
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each([
+    ["a key named after the word", `agent_token_${BODY.slice(0, 40)}`],
+    ["a secret named after the word", `workspace_secret_${BODY.slice(0, 40)}`],
+    ["a body longer than a record id", `agent_${BODY.slice(0, 40)}`],
+    ["a 30 character body", `agent_${BODY.slice(0, 30)}`],
+    ["a 32 character body", `message_${BODY.slice(0, 32)}`],
+    ["an upper case prefix", `WORKSPACE_${BODY.slice(0, 29)}`],
+    ["a hyphen after the word", `channel-${BODY.slice(0, 29)}`],
+    ["an id-length body with one leading zero", `workspace_0${BODY.slice(0, 28)}`],
+  ])("redacts %s", (_label, key) => {
+    expect(redact(`use ${key} here`).text).toBe("use [SECRET] here");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each(["_", "__", "/", "_x_"])("redacts a bare key glued to a record id by %s", (glue) => {
+    const text = `message_000000DSUx4UGfCpVOBd4uE0mwEL2${glue}${BODY.slice(0, 40)}`;
+
+    expect(redact(text).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each(["/", "_", "+"])("redacts a key holding slashes glued to a record id by %s", (glue) => {
+    const key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
+
+    expect(redact(`message_000000DSUx4UGfCpVOBd4uE0mwEL2${glue}${key}`).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each([
+    "+ABCDEFGH12+IJKLMNOP34+Qrstuvw56",
+    "_Abc1_Def2_Ghi3_Jkl4_Mno5_Pqr6_Stu7",
+    "_abcd1234_efgh5678_ijkl9012_mnop3456",
+    "/Abcdefghijklmnop/Qrstuvwxyzabcdef",
+  ])("redacts a key built from word-like pieces glued to a record id (%s)", (glued) => {
+    expect(redact(`message_000000DSUx4UGfCpVOBd4uE0mwEL2${glued}`).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it("keeps a lower case word of up to 16 letters after a record id", () => {
+    const text = "channel_000000DSUx4UGfCpVOBd4uE0mwEL2_conversationlogs";
+
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it("redacts a lower case run longer than 16 letters after a record id", () => {
+    const text = "channel_000000DSUx4UGfCpVOBd4uE0mwEL2_internationalization";
+
+    expect(redact(text).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it("redacts a shape-only key joined to a record id by a hyphen", () => {
+    const key = `zyq_${BODY.slice(0, 30)}`;
+
+    expect(redact(`channel_000000DSUx4UGfCpVOBd4uE0mwEL2-${key}`).text).toBe("[SECRET]");
+  });
+});
+
+describe("redactSecretsInText, given a long run of separators after a short prefix", () => {
+  /** @scenario "A large payload is scanned within the ingestion budget" */
+  it("completes well inside the ingestion budget", () => {
+    const text = `ab_${"-".repeat(64_000)}Xy12Ab34Cd56Ef78Gh90Ij12Kl`;
+
+    const started = performance.now();
+    redact(text);
+
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
 
 describe("redactSecretsInText, given a payload the size of the scan budget", () => {
