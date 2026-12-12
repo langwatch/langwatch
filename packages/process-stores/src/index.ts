@@ -9,6 +9,7 @@ export {
   type ObjectStorage,
   type ObjectStorageDestination,
   type ObjectUploadRoute,
+  type ProcessEncryption,
   type RateLimitDecision,
   type RateLimiter,
   type StoresMemberSource,

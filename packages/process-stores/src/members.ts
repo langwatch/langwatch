@@ -23,6 +23,12 @@ export interface Encryption {
   decrypt(ciphertext: string): string;
 }
 
+/** The process's cipher, which also hands out a cipher under a key of its own for one purpose. */
+export interface ProcessEncryption extends Encryption {
+  /** A cipher keyed from this one's key and `purpose`: neither opens what the other sealed. */
+  derive(input: { purpose: string }): ProcessEncryption;
+}
+
 /** The resolved secrets this process was started with (ADR-132). */
 export interface SecretResolver {
   /** The value, or a refusal naming the key. */
@@ -198,7 +204,7 @@ export interface StoreClients {
   readonly eventReadSeat: EventReadSeat;
   readonly objectStorage: ObjectStorage;
   readonly clock: Clock;
-  readonly encryption: Encryption;
+  readonly encryption: ProcessEncryption;
   readonly secrets: SecretResolver;
   readonly cache: Cache;
   readonly rateLimiter: RateLimiter;

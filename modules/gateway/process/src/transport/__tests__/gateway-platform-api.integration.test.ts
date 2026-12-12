@@ -7,7 +7,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { GatewayRequestCredential } from "@langwatch/gateway-contract";
 import { ResourceScope } from "@langwatch/process";
-import type { Encryption } from "@langwatch/process-stores";
+import type { ProcessEncryption } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 /**
@@ -39,9 +39,10 @@ const legacyProjectKey: GatewayRequestCredential = { kind: "legacyProjectKey" };
 const testSecrets = new ScopedSecrets(async (_handle, build) =>
   build("0123456789abcdef0123456789abcdef"),
 );
-const reversible: Encryption = {
+const reversible: ProcessEncryption = {
   encrypt: (plaintext) => `sealed:${plaintext}`,
   decrypt: (ciphertext) => ciphertext.replace(/^sealed:/, ""),
+  derive: () => reversible,
 };
 
 function projectsIn(args: unknown): { id: string }[] {

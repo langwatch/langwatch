@@ -3,6 +3,8 @@
  * @vitest-environment node
  * @see specs/ai-gateway/public-rest-api.feature
  */
+import { randomBytes } from "node:crypto";
+
 import {
   bindMiddlewareContext,
   canonicalErrorResponse,
@@ -10,11 +12,15 @@ import {
   type IdempotentRunner,
 } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import { ResourceScope } from "@langwatch/process";
+import { aesEncryption, type ProcessEncryption } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
+import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -23,8 +29,14 @@ import { z } from "zod";
 import { memoryVirtualKeySeed } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
 import { GatewayModule } from "../../app/gateway.app.ts";
 import { MemoryGatewayChannels } from "../../channels/memory/memory.gateway.channels.ts";
+import type { GatewayCipher } from "../../repositories/gateway.repositories.ts";
+import { LiveGatewayRepositories } from "../../repositories/live/live.gateway.repositories.ts";
 import { MemoryGatewayRepositories } from "../../repositories/memory/memory.gateway.repositories.ts";
 import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
+import {
+  decodeSealedCursor,
+  encodeSealedCursor,
+} from "../../rules/gateway-wire-pagination.rules.ts";
 import {
   gatewayKeyCaller,
   gatewayPlatformRest,
@@ -73,10 +85,22 @@ function unsealedCursor(key: { id: string; createdAtMs: number }): string {
   return Buffer.from(`${key.createdAtMs}\x00${key.id}`, "utf8").toString("base64url");
 }
 
+/** The cursor cipher the live tier builds over the process's cipher; nothing else is read. */
+function liveCursorCipher({ encryption }: { encryption: ProcessEncryption }): GatewayCipher {
+  return LiveGatewayRepositories.create({
+    prisma: prismaDouble(),
+    clickhouse: createApiFixture<ClickHouseQueryClient>({}),
+    encryption,
+    redis: memoryRedisDouble(),
+    config: { foldCacheTtlSeconds: 300 },
+  }).cursorCipher;
+}
+
 /** The caller acting in one project is doubled; the page, visibility and sealing are real. */
-async function mountedKeyList() {
+async function mountedKeyList({ cursorCipher }: { cursorCipher?: GatewayCipher } = {}) {
   const store = MemoryGatewayStore.create();
-  const { repositories } = new MemoryGatewayRepositories(store);
+  const twins = new MemoryGatewayRepositories(store).repositories;
+  const repositories = cursorCipher ? { ...twins, cursorCipher } : twins;
   for (const key of KEYS) {
     await repositories.virtualKeys.create({
       ...memoryVirtualKeySeed({ id: key.id, name: key.id, organizationId: ORGANIZATION_ID }),
@@ -228,6 +252,21 @@ describe("the virtual-key list's page cursor", () => {
       const altered = cursor.slice(0, at) + (cursor[at] === "A" ? "B" : "A") + cursor.slice(at + 1);
 
       const answer = await list({ cursor: altered });
+
+      expect([answer.status, answer.body.code]).toEqual([400, "invalid_cursor"]);
+    });
+  });
+
+  describe("given a cursor sealed under the credentials cipher", () => {
+    /** @scenario A virtual key list's cursor is sealed and tied to its list */
+    it("refuses it as an invalid cursor", async () => {
+      const credentials = aesEncryption(randomBytes(32));
+      const cursorCipher = liveCursorCipher({ encryption: credentials });
+      const list = await mountedKeyList({ cursorCipher });
+      const issued = (await list()).body.next_cursor ?? "";
+      const plaintext = cursorCipher.decrypt(decodeSealedCursor(issued));
+
+      const answer = await list({ cursor: encodeSealedCursor(credentials.encrypt(plaintext)) });
 
       expect([answer.status, answer.body.code]).toEqual([400, "invalid_cursor"]);
     });
