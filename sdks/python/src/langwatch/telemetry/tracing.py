@@ -712,9 +712,11 @@ class LangWatchTrace:
         sig = inspect.signature(func)
         parameters = list(sig.parameters.values())
 
-        all_args = {
-            str(parameter.name): value for parameter, value in zip(parameters, args)
-        }
+        try:
+            all_args = sig.bind_partial(*args).arguments
+        except TypeError:
+            # Dispatchers can accept arguments beyond their advertised signature.
+            all_args = {param.name: arg for param, arg in zip(parameters, args)}
 
         # Skip self parameters because it doesn't really help with debugging, becomes just noise
         if "self" in all_args and len(all_args) > 0 and parameters[0].name == "self":
