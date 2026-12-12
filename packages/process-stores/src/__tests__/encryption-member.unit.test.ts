@@ -254,21 +254,28 @@ describe("given the encryption member", () => {
 
     /** @scenario "A value in no known shape is refused without quoting it" */
     it("refuses a hex tag with non-hex characters appended", () => {
-      expect(() => encryption.decrypt(`${iv}:${body}:${tag}zz`)).toThrow(MalformedSealedValueError);
+      const stored = `${iv}:${body}:${tag}zz`;
+
+      expect(() => encryption.decrypt(stored)).toThrow(MalformedSealedValueError);
+      expect(() => encryption.decrypt(stored)).not.toThrow(stored);
     });
 
     /** @scenario "A value in no known shape is refused without quoting it" */
     it("refuses a hex tag with one extra digit", () => {
-      expect(() => encryption.decrypt(`${iv}:${body}:${tag}0`)).toThrow(MalformedSealedValueError);
+      const stored = `${iv}:${body}:${tag}0`;
+
+      expect(() => encryption.decrypt(stored)).toThrow(MalformedSealedValueError);
+      expect(() => encryption.decrypt(stored)).not.toThrow(stored);
     });
 
     /** @scenario "A value in no known shape is refused without quoting it" */
     it("refuses a base64url tag with a character outside the alphabet", () => {
       const [dotIv, dotTag, dotBody] = branchDotSeal(CREDENTIAL, key).split(".");
 
-      expect(() => encryption.decrypt(`${dotIv}.${dotTag}!.${dotBody}`)).toThrow(
-        MalformedSealedValueError,
-      );
+      const stored = `${dotIv}.${dotTag}!.${dotBody}`;
+
+      expect(() => encryption.decrypt(stored)).toThrow(MalformedSealedValueError);
+      expect(() => encryption.decrypt(stored)).not.toThrow(stored);
     });
 
     it("still opens the value unaltered", () => {
