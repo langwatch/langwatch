@@ -7,7 +7,10 @@ import { explainAnyError } from "@langwatch/handled-error/presentation";
 import { ChevronUp } from "lucide-react";
 import { useMemo } from "react";
 
-import { useExperimentRunItems } from "../../../behavior/experiments/use-experiment-list-runs.ts";
+import {
+  runStampOf,
+  useExperimentRunItems,
+} from "../../../behavior/experiments/use-experiment-list-runs.ts";
 import {
   noMetricNote,
   type ListMetric,
@@ -24,12 +27,6 @@ import { ExperimentTestedOn } from "../../blocks/experiments/experiment-tested-o
 export const LIST_COLUMN_COUNT = 8;
 
 const NO_TARGETS: TargetResult[] = [];
-
-/** Changes whenever the run is touched, finished or stopped. */
-function stampOf(timestamps: ExperimentRun["timestamps"] | undefined): string | undefined {
-  if (!timestamps) return undefined;
-  return [timestamps.updatedAt, timestamps.finishedAt, timestamps.stoppedAt].join(":");
-}
 
 type RunsQueryState = {
   isLoading: boolean;
@@ -93,7 +90,7 @@ export function ExperimentRowDetails({
     projectId,
     experimentId,
     runId: fresh && metric ? runs.at(-1)?.runId : undefined,
-    stamp: stampOf(runs.at(-1)?.timestamps),
+    stamp: runStampOf(runs.at(-1)?.timestamps),
   });
   const run = items.data;
   const targets = useMemo(() => (run ? targetResultsOf(run) : NO_TARGETS), [run]);
@@ -123,7 +120,8 @@ export function ExperimentRowDetails({
         )}
         {(runsQuery.isLoading ||
           items.isLoading ||
-          (hasRuns && !fresh && !!runsQuery.data && !runsQuery.isError)) && (
+          (hasRuns && !fresh && !!runsQuery.data && !runsQuery.isError) ||
+          (hasRuns && !runsQuery.data && !runsQuery.isError)) && (
           <SkeletonRows rows={2} label="Loading targets" />
         )}
         {runsQuery.isError && (

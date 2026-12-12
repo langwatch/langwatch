@@ -93,6 +93,14 @@ export function useExperimentListRuns({
   return { ...query, requeue };
 }
 
+/** Changes whenever the run is touched, finished or stopped. */
+export function runStampOf(
+  timestamps: { updatedAt?: unknown; finishedAt?: unknown; stoppedAt?: unknown } | undefined,
+): string | undefined {
+  if (!timestamps) return undefined;
+  return [timestamps.updatedAt, timestamps.finishedAt, timestamps.stoppedAt].join(":");
+}
+
 /** One run with its items, fetched when a row is opened: the per-target numbers come from it. */
 export function useExperimentRunItems({
   projectId,
@@ -116,13 +124,17 @@ export function useExperimentRunItems({
       retry: false,
     },
   );
-  const seen = useRef(stamp);
+  // The cached answer itself is compared with the stamp, so a row reopened after its run
+  // finished does not keep the half-done items. Asked once per stamp, so a mismatch cannot loop.
+  const asked = useRef<string | undefined>(undefined);
   const { refetch } = query;
+  const cachedStamp = query.data ? runStampOf(query.data.timestamps) : undefined;
+  const behindList = !!runId && !!stamp && !!cachedStamp && cachedStamp !== stamp;
   useEffect(() => {
-    if (seen.current === stamp) return;
-    seen.current = stamp;
-    if (runId) void refetch();
-  }, [stamp, runId, refetch]);
+    if (!behindList || asked.current === stamp || query.fetchStatus === "fetching") return;
+    asked.current = stamp;
+    void refetch();
+  }, [behindList, stamp, refetch, query.fetchStatus]);
   return query;
 }
 

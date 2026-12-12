@@ -97,11 +97,25 @@ export function PrimaryMetricControl({
           onClick={(e) => e.stopPropagation()}
           minWidth="120px"
         >
-          <HStack gap={1} {...PILL} _hover={{ color: "fg", borderColor: "border.emphasized" }}>
-            <Text as="span" flexShrink={0}>
+          <HStack
+            gap={1}
+            {...PILL}
+            maxWidth="full"
+            _hover={{ color: "fg", borderColor: "border.emphasized" }}
+          >
+            <Text as="span" flexShrink={0} display={{ base: "none", "2xl": "inline" }}>
               Primary metric:
             </Text>
-            <Text as="span" color="fg" fontWeight="medium" lineClamp={1} title={metric.label}>
+            <Text
+              as="span"
+              color="fg"
+              fontWeight="medium"
+              minWidth={0}
+              flex="1"
+              textAlign="start"
+              truncate
+              title={metric.label}
+            >
               {metric.label}
             </Text>
             <ChevronDown size={11} aria-hidden />
