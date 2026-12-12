@@ -85,7 +85,11 @@ export function shareWindowMissingDiagnostics({
  * Says a multi-project read kept one copy of each team- or organization-level row, under the
  * lowest project id: a filter or GROUP BY on TenantId finds it there only (tasks#1212).
  */
-export function sharedRowsDiagnostics(collapsesSharedRows: boolean): LangWatchQLDiagnostic[] {
+export function sharedRowsDiagnostics({
+  collapsesSharedRows,
+}: {
+  collapsesSharedRows: boolean;
+}): LangWatchQLDiagnostic[] {
   if (!collapsesSharedRows) return [];
 
   return [
@@ -123,7 +127,7 @@ export function runNotes({
   return [
     ...shareWindowDiagnostics(memberWindows),
     ...shareWindowMissingDiagnostics({ memberWindows, projectIds }),
-    ...sharedRowsDiagnostics(collapsesSharedRows),
+    ...sharedRowsDiagnostics({ collapsesSharedRows }),
     ...sourcesIgnoredDiagnostics({
       sourcesNamed: sources !== undefined && sources !== null,
       followsSources,

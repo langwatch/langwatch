@@ -6,7 +6,10 @@
 import {
   LWQL_DEFAULT_TIME_ZONE,
   LWQL_TIME_ZONE_PARAMETER,
+  type LangWatchQLMemberWindow,
   type LangWatchQLQueryResult,
+  type LangWatchQLTimeWindow,
+  type RunSources,
 } from "@langwatch/analytics-contract";
 
 import { collapsesSharedRows } from "../rules/langwatch-ql-query-scope.rules.ts";
@@ -20,6 +23,15 @@ import {
 import type { LangWatchQLGranularityResolution } from "./langwatch-ql-time-window.service.ts";
 
 const lwqlCompleteness = LangWatchQLCompletenessService.create();
+
+/** What the run tells its notes beyond the result, the projects and the collapse it works out. */
+type RunNoteInputs = {
+  readonly validation: ValidatedLangWatchQL;
+  readonly granularity: LangWatchQLGranularityResolution;
+  readonly followedWindow: LangWatchQLTimeWindow | undefined;
+  readonly memberWindows: readonly LangWatchQLMemberWindow[] | undefined;
+  readonly sources: RunSources | undefined;
+};
 
 export class LangWatchQLRunAnnotationService {
   static create(): LangWatchQLRunAnnotationService {
@@ -44,10 +56,7 @@ export class LangWatchQLRunAnnotationService {
     readonly projectIds: readonly string[];
     readonly database: string;
     readonly views: readonly LangWatchQLViewDefinition[];
-    readonly notes: Omit<
-      Parameters<typeof withRunNotes>[0],
-      "result" | "projectIds" | "collapsesSharedRows" | "granularity"
-    > & { readonly granularity: LangWatchQLGranularityResolution };
+    readonly notes: RunNoteInputs;
   }): Promise<LangWatchQLQueryResult> {
     const { validation, granularity, followedWindow, memberWindows } = notes;
     const completeness = await lwqlCompleteness.assess({

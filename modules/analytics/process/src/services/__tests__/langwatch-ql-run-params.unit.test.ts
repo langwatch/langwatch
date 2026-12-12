@@ -635,7 +635,7 @@ describe("given member windows that leave a project the run reads without one", 
     });
 
     expect(missingNotes(result.diagnostics)).toHaveLength(1);
-    expect(request?.sql).not.toBe(READS_NOTHING);
+    expect(request?.sql).toContain("(SELECT * FROM analytics.trace_metrics WHERE 0");
     expect(request?.sql).not.toMatch(/project-[ab]/);
   });
 });

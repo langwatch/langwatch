@@ -474,7 +474,9 @@ function rewriteReferences({
   collapsed: ReadonlyMap<string, LangWatchQLViewDefinition>;
 }): string {
   const withNames = findWithNames(statements);
-  assertNoShadowedView({ withNames, views: windows ? views : [...collapsed.values()] });
+  // A windowed read guards every view; an unwindowed one only the views it collapses.
+  const guardedViews = windows ? views : [...collapsed.values()];
+  assertNoShadowedView({ withNames, views: guardedViews });
   const references = findViewReferences({ statements, database, withNames });
   const rewrites = references.flatMap((reference) => {
     const predicate =
