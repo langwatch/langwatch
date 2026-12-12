@@ -67,6 +67,8 @@ export const reads = {
     "*/go.{mod,sum}",
     "go.work",
     "go.work.sum",
+    "services/aigateway/**/*",
+    "services/langyagent/**/*",
   ],
   "@langwatch/platform-api": [
     "modules/*/{contract,process}/src/**/*.ts",
