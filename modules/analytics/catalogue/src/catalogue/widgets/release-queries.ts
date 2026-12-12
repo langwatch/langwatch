@@ -79,14 +79,19 @@ const RUNS_WITH_COST = `SELECT s.ScenarioRunId AS run_id, s.ScenarioId AS scenar
     AND s.ArchivedAt IS NULL
     AND s.Verdict IS NOT NULL`;
 
-/** Typical run time and cost per run, newest batch against the earlier ones. */
+/**
+ * Typical run time and cost per run, newest batch against the earlier ones. The scenario lookup
+ * keeps to runs from a day before the period, as a batch's runs start together, so it does not
+ * read simulations' whole history (analytics ADR-010).
+ */
 export const NEW_VERSION_COST_SQL = `WITH ${NEWEST_BATCH} AS newest
 SELECT batch = newest AS is_new,
   min(started_at) AS started_at,
   median(duration_ms) AS typical_ms,
   avg(cost) AS cost_per_run
 FROM (${RUNS_WITH_COST})
-WHERE scenario_id IN (SELECT ScenarioId FROM simulations WHERE BatchRunId = newest)
+WHERE scenario_id IN (SELECT ScenarioId FROM simulations
+  WHERE BatchRunId = newest AND StartedAt >= subtractDays(${START}, 1))
 GROUP BY is_new`;
 
 const NEWEST_SUITE = `(SELECT argMax(ScenarioSetId, StartedAt) FROM simulations WHERE ${JUDGED_RUNS})`;
@@ -205,7 +210,11 @@ const AROUND_CHANGE = `${LAST_CHANGE_AT} AS changed_at,
 const inAfter = (column: string) => `${column} >= changed_at AND ${column} < after_end`;
 const inBefore = (column: string) => `${column} >= before_start AND ${column} < before_end`;
 
-/** Production before and after the newest change: traces, errors, p95 and cost per trace. */
+/**
+ * Production before and after the newest change: traces, errors, p95 and cost per trace. The
+ * second lower bound restates the first as a constant: past the guard, changed_at is in the
+ * period, so the scan can use it (analytics ADR-010).
+ */
 export const ROLLOUT_TRAFFIC_SQL = `WITH ${AROUND_CHANGE}
 SELECT ${inAfter("at")} AS after,
   count() AS traces,
@@ -216,15 +225,16 @@ FROM (${firstRowOfEachTrace({
   columns: { trace_error: "HasError", trace_ms: "TotalDurationMs", trace_cost: "TotalCost" },
   lookup: `changed_at > toDateTime(0)
     AND OccurredAt >= subtractSeconds(before_start, dateDiff('second', changed_at, after_end))
+    AND OccurredAt >= subtractDays(${START}, 14)
     AND OccurredAt < after_end`,
   keep: `${inAfter("at")} OR ${inBefore("at")}`,
 })})
 GROUP BY after`;
 
 /**
- * Checks passed on the traces before and after the newest change, the after side
- * reweighted to the before side's topic mix, so a shift in what users ask does not
- * read as a regression. A check counts on its trace's time, not when it ran.
+ * Checks passed on the traces before and after the newest change, the after side reweighted to
+ * the before side's topic mix, so a shift in what users ask does not read as a regression. A
+ * check counts on its trace's time. The traces' constant bound follows from the windows (ADR-010).
  */
 export const ROLLOUT_CHECKS_SQL = `WITH ${AROUND_CHANGE}
 SELECT sum(before_passed) / nullIf(sum(before_judged), 0) AS before_rate,
@@ -243,7 +253,8 @@ FROM (
   INNER JOIN (
     SELECT TraceId, TopicId, OccurredAt
     FROM trace_metrics
-    WHERE ${inAfter("OccurredAt")} OR ${inBefore("OccurredAt")}
+    WHERE (${inAfter("OccurredAt")} OR ${inBefore("OccurredAt")})
+      AND OccurredAt >= subtractDays(${START}, 7)
   ) AS t ON t.TraceId = e.TraceId
   WHERE changed_at > toDateTime(0)
     AND e.Passed IS NOT NULL

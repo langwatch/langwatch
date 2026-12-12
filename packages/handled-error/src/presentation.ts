@@ -536,7 +536,7 @@ const presentations = {
   },
   query_memory_exceeded: {
     title: "This search was too large",
-    describe: () => "Narrow the time range, add a filter, or select fewer fields.",
+    describe: () => "Narrow the search so it reads less, then try again.",
   },
   query_scan_limit_exceeded: {
     title: "This query read too much data",
@@ -1858,6 +1858,13 @@ const presentations = {
     title: "This model can't run this feature yet",
     describe: () =>
       "Codex models can't run this feature on this deployment yet. Pick a model from another provider for it in Default Models.",
+  },
+  model_input_unsupported: {
+    // The message carried an image or audio clip the chosen model cannot read; only another
+    // model or text-only input changes that.
+    title: "This model can't read this media",
+    describe: () =>
+      "The model doesn't accept images or audio of this kind. Pick a model that does, or judge the text instead.",
   },
   model_restricted_for_execution: {
     // The same licence as `model_restricted_for_feature`, hit at the other
@@ -4879,6 +4886,11 @@ const presentations = {
     title: "Departments can't carry a privacy rule",
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
+  },
+  data_privacy_pii_model_scope_needs_strict: {
+    title: "That rule doesn't send text to the PII model",
+    describe: () =>
+      "Model fields and skipped categories only apply to a rule at the Strict or Custom level. Set that level on the rule first, or pick the rule that already sets it.",
   },
   model_call_incomplete: {
     title: "The model could not finish this call",

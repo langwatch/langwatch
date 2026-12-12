@@ -1,5 +1,7 @@
-import { HandledError, remediation } from "@langwatch/handled-error";
+import { HandledError, remediation, ValidationError } from "@langwatch/handled-error";
 import type { ZodError } from "zod";
+
+import type { MonitorQueryIssue } from "./monitor-query.ts";
 
 export class MonitorNotFoundError extends HandledError {
   declare readonly code: "monitor_not_found";
@@ -110,5 +112,28 @@ export class MonitorCapabilityUnavailableError extends HandledError {
       fault: "platform",
     });
     this.name = "MonitorCapabilityUnavailableError";
+  }
+}
+
+/**
+ * A query, level, end rule, schedule or cap that cannot be saved, each reason on its field in
+ * `meta.issues`. A 422 `validation_error`, as a body the schema refused would be. ADR-235.
+ */
+export class MonitorQueryInvalidError extends ValidationError {
+  constructor(readonly issues: readonly MonitorQueryIssue[]) {
+    super(issues[0]?.message ?? "This online evaluation query cannot be saved.", {
+      fault: "customer",
+      meta: {
+        issues,
+        fieldErrors: Object.fromEntries(
+          [...new Set(issues.map((issue) => issue.field))].map((field) => [
+            field,
+            issues.filter((issue) => issue.field === field).map((issue) => issue.message),
+          ]),
+        ),
+      },
+      ...remediation("validation_error"),
+    });
+    this.name = "MonitorQueryInvalidError";
   }
 }
