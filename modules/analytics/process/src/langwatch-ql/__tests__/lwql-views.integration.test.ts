@@ -49,7 +49,7 @@ import {
   startLangWatchQLPostgres,
   UNMAPPED_KEY_HASH,
 } from "./lwql-clickhouse-harness.ts";
-import { mapConcurrently } from "./lwql-concurrent-reads.ts";
+import { mapConcurrently, startSideBySide } from "./lwql-concurrent-reads.ts";
 import { validateLangWatchQL } from "./lwql-validate.ts";
 import { LangWatchQLAccessAuditService } from "./support/langwatch-ql-access-audit.service.ts";
 
@@ -147,10 +147,16 @@ beforeAll(async () => {
   // PostgreSQL-resident half cannot be created until the engine tables they
   // read exist. Stood up before the views for that reason, not because this
   // suite is about PostgreSQL — `postgresEngineIsolation` is.
-  [postgres, harness] = await Promise.all([
-    startLangWatchQLPostgres(),
-    startLangWatchQLClickHouse({ suite: "views", facts: "migrated" }),
-  ]);
+  await startSideBySide({
+    postgres: startLangWatchQLPostgres(),
+    clickhouse: startLangWatchQLClickHouse({ suite: "views", facts: "migrated" }),
+    keepPostgres: (started) => {
+      postgres = started;
+    },
+    keepClickHouse: (started) => {
+      harness = started;
+    },
+  });
   database = harness.names.database;
   facts = harness.factDatabase;
   await seedEveryCatalogSource({ admin: harness.admin, database: facts, views: LWQL_VIEW_CATALOG });

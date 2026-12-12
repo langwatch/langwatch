@@ -21,7 +21,7 @@ import {
   startLangWatchQLPostgres,
   TENANT_A,
 } from "./lwql-clickhouse-harness.ts";
-import { mapConcurrently } from "./lwql-concurrent-reads.ts";
+import { mapConcurrently, startSideBySide } from "./lwql-concurrent-reads.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 
@@ -334,10 +334,16 @@ describe("given traces of each source carrying the metadata the widgets read", (
 
   beforeAll(async () => {
     // `topics` is PostgreSQL-resident, so the moved topic queries need the mapped engine tables.
-    [postgres, harness] = await Promise.all([
-      startLangWatchQLPostgres(),
-      startLangWatchQLClickHouse({ suite: "trace-metrics-rows", facts: "migrated" }),
-    ]);
+    await startSideBySide({
+      postgres: startLangWatchQLPostgres(),
+      clickhouse: startLangWatchQLClickHouse({ suite: "trace-metrics-rows", facts: "migrated" }),
+      keepPostgres: (started) => {
+        postgres = started;
+      },
+      keepClickHouse: (started) => {
+        harness = started;
+      },
+    });
     const { names, factDatabase: facts } = harness;
     await mapPostgresIntoClickHouse({ harness, postgres });
     await harness.applyAsAdmin(

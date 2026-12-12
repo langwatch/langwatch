@@ -14,7 +14,7 @@ import {
   startLangWatchQLClickHouse,
   startLangWatchQLPostgres,
 } from "./lwql-clickhouse-harness.ts";
-import { mapConcurrently } from "./lwql-concurrent-reads.ts";
+import { mapConcurrently, startSideBySide } from "./lwql-concurrent-reads.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
@@ -30,14 +30,20 @@ describe("given the whole LangWatchQL catalog provisioned over the shipped fact 
     // The catalog spans both residences, and the PostgreSQL-resident views
     // cannot be created until the engine tables they read exist. Stood up before
     // the views for that reason, as `catalogStatements.integration.test.ts` does.
-    [postgres, harness] = await Promise.all([
-      startLangWatchQLPostgres(),
-      startLangWatchQLClickHouse({
+    await startSideBySide({
+      postgres: startLangWatchQLPostgres(),
+      clickhouse: startLangWatchQLClickHouse({
         suite: "every-view-readable",
         // The shipped migrations, so every fact table the catalog reads exists.
         facts: "migrated",
       }),
-    ]);
+      keepPostgres: (started) => {
+        postgres = started;
+      },
+      keepClickHouse: (started) => {
+        harness = started;
+      },
+    });
     database = harness.names.database;
     // Maps the approved PostgreSQL views in as engine tables under the
     // LangWatchQL database, so the PostgreSQL-resident views resolve — a broken

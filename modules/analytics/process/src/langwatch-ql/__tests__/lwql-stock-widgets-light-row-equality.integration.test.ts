@@ -24,7 +24,7 @@ import {
   startLangWatchQLPostgres,
   TENANT_A,
 } from "./lwql-clickhouse-harness.ts";
-import { mapConcurrently } from "./lwql-concurrent-reads.ts";
+import { mapConcurrently, startSideBySide } from "./lwql-concurrent-reads.ts";
 import { provisionFinalTwins, readingFinalTwins } from "./lwql-final-twins.ts";
 import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
 
@@ -699,10 +699,16 @@ describe("given traces, spans and evaluations of each source that the stock quer
   }
 
   beforeAll(async () => {
-    [postgres, harness] = await Promise.all([
-      startLangWatchQLPostgres(),
-      startLangWatchQLClickHouse({ suite: "stock-widgets-light", facts: "migrated" }),
-    ]);
+    await startSideBySide({
+      postgres: startLangWatchQLPostgres(),
+      clickhouse: startLangWatchQLClickHouse({ suite: "stock-widgets-light", facts: "migrated" }),
+      keepPostgres: (started) => {
+        postgres = started;
+      },
+      keepClickHouse: (started) => {
+        harness = started;
+      },
+    });
     const { names, factDatabase: facts } = harness;
     await mapPostgresIntoClickHouse({ harness, postgres });
     await harness.applyAsAdmin(

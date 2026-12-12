@@ -23,7 +23,7 @@ import {
   startLangWatchQLPostgres,
   TENANT_A,
 } from "./lwql-clickhouse-harness.ts";
-import { mapConcurrently } from "./lwql-concurrent-reads.ts";
+import { mapConcurrently, startSideBySide } from "./lwql-concurrent-reads.ts";
 import { provisionFinalTwins, readingFinalTwins } from "./lwql-final-twins.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
@@ -820,15 +820,21 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
   }
 
   beforeAll(async () => {
-    [postgres, harness] = await Promise.all([
-      startLangWatchQLPostgres().then(async (started) => {
-        const annotated = await started.asAdmin(annotationInserts());
-        if (annotated.exitCode !== 0)
-          throw new Error(`annotations not seeded: ${annotated.stderr}`);
-        return started;
+    await startSideBySide({
+      postgres: startLangWatchQLPostgres(),
+      clickhouse: startLangWatchQLClickHouse({
+        suite: "trace-evaluations-rows",
+        facts: "migrated",
       }),
-      startLangWatchQLClickHouse({ suite: "trace-evaluations-rows", facts: "migrated" }),
-    ]);
+      keepPostgres: (started) => {
+        postgres = started;
+      },
+      keepClickHouse: (started) => {
+        harness = started;
+      },
+    });
+    const annotated = await postgres.asAdmin(annotationInserts());
+    if (annotated.exitCode !== 0) throw new Error(`annotations not seeded: ${annotated.stderr}`);
     const { names, factDatabase: facts } = harness;
     await mapPostgresIntoClickHouse({ harness, postgres });
     await harness.applyAsAdmin(
