@@ -87,10 +87,11 @@ export function planBatch({
     const layout = layouts[index] ?? layoutOf(text);
     const heldLines = held[index] ?? [];
     const fits = text.length <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS;
+    const keepsLines = keeping && layout.segments.some(({ kind }) => kind === "cacheable");
     const fresh =
       !heldLines.some(Boolean) &&
       layout.skipped.length === 0 &&
-      !(keeping && fits && readsAsEscapedJson(text));
+      !(keepsLines && fits && readsAsEscapedJson(text));
     const runs = fresh ? "unplaceable" : lineRunsOf({ text, index, layout, held: heldLines, most });
     if (runs !== "unplaceable") {
       plans.push({ kind: "lines", held: heldLines.filter((line) => line !== undefined) });

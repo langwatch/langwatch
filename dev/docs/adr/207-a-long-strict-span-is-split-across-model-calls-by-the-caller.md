@@ -244,8 +244,8 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
       it), and its sent findings, clipped to each line, become that line's answer.
     - A text that holds escaped JSON is read by lines even with nothing held, so its lines can be
       kept: sent whole, the model unfolds the escapes and its findings no longer place on the lines.
-      When line answers cannot be kept (no key pepper, no store, a failed read), such a text of
-      8,000 or less goes whole, as before lines.
+      When line answers cannot be kept (no key pepper, no store, a failed read, or no line of 40
+      characters in the text), such a text of 8,000 or less goes whole, as before lines.
     - Otherwise only runs of consecutive unanswered lines are sent, one run up to a piece (4,000
       when the span splits, else 8,000), never across a skipped token. A run that would read as
       JSON on its own is sent line by line. When one line still would, the text is sent as before

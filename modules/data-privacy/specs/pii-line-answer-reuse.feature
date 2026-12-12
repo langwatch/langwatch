@@ -41,7 +41,7 @@ Feature: Strict redaction sends the PII model only the lines it has not answered
 
   @unit
   Scenario: Without a store for line answers, escaped JSON is sent whole
-    Given line answers cannot be kept, as with no key pepper or no Redis
+    Given line answers cannot be kept, as with no key pepper, no Redis, or no line of 40 characters
     When a text of 8,000 characters or less holds escaped JSON lines
     Then the text is sent whole, as before lines
 

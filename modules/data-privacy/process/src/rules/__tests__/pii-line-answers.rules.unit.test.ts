@@ -173,6 +173,21 @@ describe("planBatch", () => {
     });
 
     /** @scenario "Without a store for line answers, escaped JSON is sent whole" */
+    it("sends it whole when none of its lines is long enough to keep", () => {
+      const text = `[{"content":"Ana said hi\\nRui said bye"}]`;
+
+      const plan = planBatch({
+        texts: [text],
+        layouts: [layoutOf(text)],
+        held: [[]],
+        splitting: false,
+      });
+
+      expect(plan.texts).toEqual([{ kind: "fresh" }]);
+      expect(plan.pieces).toEqual([{ text: 0, start: 0, end: text.length, whole: true }]);
+    });
+
+    /** @scenario "Without a store for line answers, escaped JSON is sent whole" */
     it("sends it whole when line answers cannot be kept", () => {
       const text = `[{"role":"system","content":"${line("You are the assistant")}\\n${line("Never guess")}"}]`;
 
