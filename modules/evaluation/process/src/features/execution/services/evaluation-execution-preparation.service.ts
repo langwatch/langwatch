@@ -178,6 +178,19 @@ export class EvaluationExecutionPreparationService {
       return drop("Preconditions not met");
     }
 
+    return { kind: "ready", value: await this.readyEvaluation({ data, monitor, resolvedVersion }) };
+  }
+
+  /** The settings a ready run hands the judge, and the judge engine those settings dispatch. */
+  private async readyEvaluation({
+    data,
+    monitor,
+    resolvedVersion,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: Monitor;
+    resolvedVersion: ResolvedEvaluatorVersion;
+  }): Promise<PreparedEvaluation> {
     const resolved = this.settings.resolve({
       config: monitor.evaluator?.config as Record<string, unknown> | null,
       parameters: monitor.parameters as Record<string, unknown> | null,
@@ -185,8 +198,6 @@ export class EvaluationExecutionPreparationService {
       recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
     });
     this.logRecovery(data, resolved.source, resolved.settings);
-
-    // The judge engine follows the model the run hands it, as execution dispatches on it.
     const engine = resolvedVersion.engine
       ? judgeEngineOnSettings({
           engine: resolvedVersion.engine,
@@ -195,7 +206,7 @@ export class EvaluationExecutionPreparationService {
         })
       : null;
 
-    return { kind: "ready", value: { monitor, ...resolvedVersion, engine, ...resolved } };
+    return { monitor, ...resolvedVersion, engine, ...resolved };
   }
 
   private async azureSkip({
