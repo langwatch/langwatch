@@ -71,3 +71,35 @@ Feature: Replicating an experiment creates an independent copy
     Given the replicate dialog is opened on a workflow-based experiment
     When a target project is picked
     Then no note about prompts, evaluators and agents is shown
+
+  @integration
+  Scenario: Opening a copy in the editor saves to the copy
+    Given a copy, saved by the fixed server or made before the fix
+    When it is opened in the editor, edited and autosaved
+    Then every save is addressed to the copy's id
+
+  @integration
+  Scenario: Opening another experiment starts from a clean editor
+    Given the editor holds an experiment with run results
+    When another experiment without results is opened in the same editor
+    Then the editor holds no results and none of its started runs
+    And its saves are addressed to the other experiment
+
+  @integration
+  Scenario: Opening an experiment with no saved state does not keep the previous one's content
+    Given the editor holds an experiment with content
+    When an experiment with no saved state is opened in the same editor
+    Then the editor shows the default content and undo does not bring the first back
+    And nothing of the first experiment is saved into it
+
+  @integration
+  Scenario: A view-only reader stays view-only after opening another experiment
+    Given a reader whose save was refused on one experiment
+    When another experiment is opened in the same editor
+    Then the reader still cannot save and no save is sent
+
+  @integration
+  Scenario: Reloading the same experiment keeps the runs started here
+    Given the editor holds an experiment with runs started on this page
+    When the same experiment is reloaded from the server
+    Then the editor shows the fresh content and still recognises those runs

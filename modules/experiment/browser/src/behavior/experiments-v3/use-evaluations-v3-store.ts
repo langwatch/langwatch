@@ -930,6 +930,7 @@ const resetSlice = (set: StoreSet): ResetActions => ({
       experimentSlug: undefined,
       workbenchVersion: undefined,
       staleWorkbench: undefined,
+      runsStartedHere: undefined,
     });
   },
 
