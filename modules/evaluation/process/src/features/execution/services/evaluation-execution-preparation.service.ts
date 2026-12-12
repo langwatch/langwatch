@@ -13,7 +13,7 @@ import { HandledError } from "@langwatch/handled-error";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
-import type { EvaluationTraceEvent } from "@langwatch/trace-contract";
+import type { EvaluationTraceEvent, EvaluationTraceSpan } from "@langwatch/trace-contract";
 
 import { isEvaluationSampled } from "../../../rules/evaluation-sampling.rules.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
@@ -174,28 +174,37 @@ export class EvaluationExecutionPreparationService {
       };
     }
 
-    const events = await this.loadEvents(data, monitor.preconditions);
-    if (
-      !this.preconditions.areMet({
-        data,
-        preconditions: monitor.preconditions,
-        spans,
-        events,
-      })
-    ) {
-      logger.debug(
-        {
-          tenantId: data.tenantId,
-          evaluatorId: data.evaluatorId,
-          traceId: data.traceId,
-        },
-        "Preconditions not met — skipping evaluation",
-      );
-
+    if (!(await this.preconditionsMet({ data, monitor, spans }))) {
       return drop("Preconditions not met");
     }
 
     return { kind: "ready", value: await this.readyEvaluation({ data, monitor, resolvedVersion }) };
+  }
+
+  /** The monitor's preconditions on the trace's spans, and its events when one reads them. */
+  private async preconditionsMet({
+    data,
+    monitor,
+    spans,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: Monitor;
+    spans: EvaluationTraceSpan[];
+  }): Promise<boolean> {
+    const events = await this.loadEvents(data, monitor.preconditions);
+    const met = this.preconditions.areMet({
+      data,
+      preconditions: monitor.preconditions,
+      spans,
+      events,
+    });
+    if (!met) {
+      logger.debug(
+        { tenantId: data.tenantId, evaluatorId: data.evaluatorId, traceId: data.traceId },
+        "Preconditions not met — skipping evaluation",
+      );
+    }
+    return met;
   }
 
   /** The settings a ready run hands the judge, and the judge engine those settings dispatch. */
