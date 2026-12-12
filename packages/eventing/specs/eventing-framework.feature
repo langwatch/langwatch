@@ -154,6 +154,12 @@ Feature: Eventing framework boundary and pipeline authoring
     Then the next wake is set one interval from the boot
 
   @unit @process-manager
+  Scenario: A worker boot pulls in a schedule armed too far out
+    Given a scheduled process manager whose next wake is armed more than one interval out
+    When a worker boots and arms the schedule
+    Then the next wake is set one interval from the boot
+
+  @unit @process-manager
   Scenario: An external signal advances an existing process synchronously
     Given an inline process manager declares a schema-validated signal
     And its process instance and current revision are durable

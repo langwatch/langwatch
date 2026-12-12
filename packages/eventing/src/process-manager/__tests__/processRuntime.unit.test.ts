@@ -635,20 +635,54 @@ describe("ProcessRuntime", () => {
 
     /** @scenario "A worker boot keeps an already armed schedule" */
     it("keeps a wake another worker re-armed while the boot was reading it", async () => {
+      const T0 = Date.UTC(2026, 11, 12, 9, 0, 0);
+      const HOUR_MS = 60 * 60 * 1000;
+      const rearmedAt = T0 + HOUR_MS + DAY_MS;
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(T0);
+        const store = InMemoryProcessStore.createForTesting();
+        await seed({ store, nextWakeAt: T0 + 5 * 60 * 1000 });
+        const read = store.findByRef.bind(store);
+        store.findByRef = async (input) => {
+          vi.setSystemTime(T0 + HOUR_MS);
+          await store.commit({
+            ref,
+            tenantId: SCHEDULED_SINGLETON_PROJECT_ID,
+            sourceEventId: null,
+            expectedRevision: 1,
+            state: { count: 1 },
+            nextWakeAt: rearmedAt,
+            messages: [],
+            now: T0 + HOUR_MS,
+          });
+          store.findByRef = read;
+          return read(input);
+        };
+
+        await bootAndSettle(store);
+
+        const instance = await read({ ref });
+        expect(instance?.nextWakeAt).toBe(rearmedAt);
+        expect(instance?.revision).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    /** @scenario "A worker boot pulls in a schedule armed too far out" */
+    it("re-arms a wake parked more than one interval out", async () => {
       const store = InMemoryProcessStore.createForTesting();
-      const rearmedAt = Date.now() + DAY_MS + 10;
-      await seed({ store, nextWakeAt: rearmedAt });
-      const read = store.findByRef.bind(store);
-      store.findByRef = async (input) => {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        return read(input);
-      };
+      const parkedAt = Date.now() + 3 * DAY_MS;
+      await seed({ store, nextWakeAt: parkedAt });
+      const bootedAt = Date.now();
 
-      await bootAndSettle(store, () => new Promise((resolve) => setTimeout(resolve, 60)));
+      await bootAndSettle(store);
 
-      const instance = await read({ ref });
-      expect(instance?.nextWakeAt).toBe(rearmedAt);
-      expect(instance?.revision).toBe(1);
+      const instance = await store.findByRef({ ref });
+      expect(instance?.nextWakeAt).toBeGreaterThanOrEqual(bootedAt + DAY_MS);
+      expect(instance?.nextWakeAt).toBeLessThan(parkedAt);
+      expect(instance?.revision).toBe(2);
     });
 
     /** @scenario "A worker boot arms a schedule that lost its wake" */
