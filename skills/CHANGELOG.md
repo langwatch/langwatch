@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.0.0](https://github.com/langwatch/langwatch/compare/skills@v1.7.0...skills@v2.0.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **scenario:** drop fixtures — parameters take plain or JSON values ([#10483](https://github.com/langwatch/langwatch/issues/10483))
+
+### Features
+
+* **scenario:** drop fixtures — parameters take plain or JSON values ([#10483](https://github.com/langwatch/langwatch/issues/10483)) ([d27ae3f](https://github.com/langwatch/langwatch/commit/d27ae3fb9e2de97c36fba56c131a47e480c9ee24))
+
+
+### Bug Fixes
+
+* **lwql:** stop query_memory_exceeded at the source: floor the reads, say why, require a window ([#10525](https://github.com/langwatch/langwatch/issues/10525)) ([2c82d6d](https://github.com/langwatch/langwatch/commit/2c82d6d2764391e2a60bf0e01501ea7fa5351431))
+* **tests:** move test models from retired gpt-5-mini/nano to gpt-6-luna ([#10527](https://github.com/langwatch/langwatch/issues/10527)) ([de81fdd](https://github.com/langwatch/langwatch/commit/de81fddc8bebc59af87e156036bad2924ecc9af9))
+
 ## [1.7.0](https://github.com/langwatch/langwatch/compare/skills@v1.6.0...skills@v1.7.0) (2026-12-07)
 
 
