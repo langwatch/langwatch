@@ -129,7 +129,8 @@ def sync_detailed(
     current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse
     spend source. Another member's personal key answers virtual_key_not_found, as for a key that does
     not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
-    organization. A project-bound access token reads only its own person's keys.
+    organization. Of other members' personal keys, a project-bound access token reads none, whatever its
+    person holds at the organization.
 
     Args:
         id (str):
@@ -177,7 +178,8 @@ def sync(
     current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse
     spend source. Another member's personal key answers virtual_key_not_found, as for a key that does
     not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
-    organization. A project-bound access token reads only its own person's keys.
+    organization. Of other members' personal keys, a project-bound access token reads none, whatever its
+    person holds at the organization.
 
     Args:
         id (str):
@@ -219,7 +221,8 @@ async def asyncio_detailed(
     current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse
     spend source. Another member's personal key answers virtual_key_not_found, as for a key that does
     not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
-    organization. A project-bound access token reads only its own person's keys.
+    organization. Of other members' personal keys, a project-bound access token reads none, whatever its
+    person holds at the organization.
 
     Args:
         id (str):
@@ -265,7 +268,8 @@ async def asyncio(
     current UTC calendar month). Returns 412 spend_source_unavailable on deploys without a ClickHouse
     spend source. Another member's personal key answers virtual_key_not_found, as for a key that does
     not exist, unless the key acts for that member or holds virtualKeys:viewOtherPersonal at the
-    organization. A project-bound access token reads only its own person's keys.
+    organization. Of other members' personal keys, a project-bound access token reads none, whatever its
+    person holds at the organization.
 
     Args:
         id (str):
