@@ -3,7 +3,6 @@
  * A trace-level monitor's stored match plan deciding which settled traces it judges. ADR-239.
  */
 import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
-import type { TraceQueryEvaluationRun } from "@langwatch/trace-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { QUERY_MATCH_SKIP } from "../rules/evaluation-query-match.rules.ts";
@@ -44,7 +43,7 @@ describe("a trace-level monitor with a stored match plan", () => {
 
       expect(harness.traces.matchesFilterQuery).toHaveBeenCalledWith(
         expect.objectContaining({
-          query: '(trace.attribute.metadata.channel:"web") AND (model:"gpt-6-luna")',
+          query: 'trace.attribute.metadata.channel:"web" AND model:"gpt-6-luna"',
           foldState: SUMMARY,
         }),
       );
@@ -181,47 +180,6 @@ describe("a trace-level monitor with a stored match plan", () => {
       await prepare({ monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]) }), harness });
 
       expect(harness.traces.getEvaluationMatchSpans).not.toHaveBeenCalled();
-      expect(harness.runs.findByTraceId).not.toHaveBeenCalled();
-    });
-
-    const labelledByA = ({ evaluations }: { evaluations: TraceQueryEvaluationRun[] | null }) =>
-      evaluations?.some((run) => run.evaluatorId === "monitor-a" && run.label === "refund") ??
-      false;
-
-    /** @scenario "A condition on another evaluation's result reads the trace's own results" */
-    it("reads the trace's own results and judges it", async () => {
-      const harness = matchHarness({
-        runs: [{ evaluatorId: "monitor-a", label: "refund" }],
-        matches: labelledByA,
-      });
-
-      const { deps } = await prepare({
-        monitor: queryMonitor({ plan: planOf([LABELLED_REFUND]) }),
-        harness,
-      });
-
-      expect(harness.runs.findByTraceId).toHaveBeenCalledWith(
-        expect.objectContaining({ traceId: "trace-evaluation-test" }),
-      );
-      expect(harness.traces.matchesFilterQuery).toHaveBeenCalledWith(
-        expect.objectContaining({ query: '((evaluator:"monitor-a" AND evaluatorLabel:"refund"))' }),
-      );
-      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
-    });
-
-    /** @scenario "A result of another evaluator with the same label does not count" */
-    it("drops a trace another evaluator gave the label", async () => {
-      const harness = matchHarness({
-        runs: [{ evaluatorId: "monitor-b", label: "refund" }],
-        matches: labelledByA,
-      });
-
-      const { events } = await prepare({
-        monitor: queryMonitor({ plan: planOf([LABELLED_REFUND]) }),
-        harness,
-      });
-
-      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.noMatch));
     });
   });
 
@@ -237,6 +195,19 @@ describe("a trace-level monitor with a stored match plan", () => {
 
       const { events } = await prepare({
         monitor: queryMonitor({ plan: planOf([textSearch]) }),
+        harness,
+      });
+
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.microbatch));
+      expect(harness.traces.findSummary).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A condition on another monitor's result waits for the micro-batch" */
+    it("drops a plan that reads another monitor's result for the micro-batch", async () => {
+      const harness = matchHarness();
+
+      const { events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB, LABELLED_REFUND]) }),
         harness,
       });
 

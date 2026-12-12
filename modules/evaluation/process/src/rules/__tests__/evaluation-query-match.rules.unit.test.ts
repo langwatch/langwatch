@@ -2,7 +2,17 @@
  * @vitest-environment node
  * What a stored trace-level match plan asks of the arriving trace. ADR-239.
  */
-import { MONITOR_MATCH_PLAN_VERSION, type MonitorMatchPlan } from "@langwatch/monitor-contract";
+import {
+  countMonitorFilterNodes,
+  MONITOR_FILTER_NODE_LIMIT,
+  MONITOR_MATCH_PLAN_VERSION,
+  type MonitorMatchPlan,
+} from "@langwatch/monitor-contract";
+import {
+  countFilterNodes,
+  MAX_FILTER_NODE_COUNT,
+  parseTraceQuerySyntax,
+} from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { arrivingTracePlan, QUERY_MATCH_SKIP } from "../evaluation-query-match.rules.ts";
@@ -40,29 +50,42 @@ const variable = (name: string, source: PlanVariable["source"]): PlanVariable =>
 });
 
 describe("arrivingTracePlan", () => {
-  it("ANDs every condition's filter, each in its own group, and drops empty ones", () => {
+  it("ANDs every condition's filter and drops empty ones", () => {
     const result = arrivingTracePlan(
       plan({
         conditions: [condition('traceName:"a"'), condition(""), condition("cost:>1")],
       }),
     );
 
-    expect(result).toMatchObject({ kind: "streaming", filter: '(traceName:"a") AND (cost:>1)' });
+    expect(result).toMatchObject({ kind: "streaming", filter: 'traceName:"a" AND cost:>1' });
+  });
+
+  it("joins filters into the node count the trace filter language parses", () => {
+    const joined = arrivingTracePlan(
+      plan({
+        conditions: [
+          condition('(traceName:"a" OR traceName:"b")'),
+          condition('NOT (trace.attribute.metadata.channel:"api (x) AND y")'),
+          condition("cost:>0.5"),
+          condition('spanName:"issue_refund"'),
+        ],
+      }),
+    );
+    const filter = joined.kind === "streaming" ? joined.filter : "";
+
+    expect(MONITOR_FILTER_NODE_LIMIT).toBe(MAX_FILTER_NODE_COUNT);
+    expect(countMonitorFilterNodes(filter)).toBe(countFilterNodes(parseTraceQuerySyntax(filter)));
   });
 
   it("matches every trace when no condition says anything", () => {
     expect(arrivingTracePlan(plan())).toMatchObject({ kind: "streaming", filter: "" });
   });
 
-  it("reads spans and results only when the plan reads them", () => {
+  it("reads spans only when the plan reads them", () => {
     expect(arrivingTracePlan(plan({ reads: ["trace", "spans"] }))).toMatchObject({
       readsSpans: true,
-      readsEvaluations: false,
     });
-    expect(arrivingTracePlan(plan({ reads: ["evaluations"] }))).toMatchObject({
-      readsSpans: false,
-      readsEvaluations: true,
-    });
+    expect(arrivingTracePlan(plan({ reads: ["trace"] }))).toMatchObject({ readsSpans: false });
   });
 
   it("maps each variable to the evaluator's mapping source", () => {
@@ -108,6 +131,7 @@ describe("arrivingTracePlan", () => {
     ["a condition without a filter", { conditions: [condition(null)] }],
     ["a variable without a source", { variables: [variable("messages", null)] }],
     ["a conversation-end plan", { mode: "conversation_end" }],
+    ["a plan that depends on another monitor", { dependsOn: ["monitor-a"] }],
   ])("skips %s until the monitor is saved again", (_name, overrides) => {
     expect(arrivingTracePlan(plan(overrides))).toEqual({
       kind: "skip",

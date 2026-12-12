@@ -186,7 +186,8 @@ export const MONITOR_MATCH_PLAN_VERSION = 2;
 /** Derived on every write from the query, the level and the end rule; never written by a caller. */
 const monitorMatchPlanSchemaDefinition = z
   .object({
-    version: z.union([z.literal(1), z.literal(MONITOR_MATCH_PLAN_VERSION)]),
+    /** One literal list, so the OpenAPI document reads `enum: [1, 2]`. */
+    version: z.literal([1, MONITOR_MATCH_PLAN_VERSION]),
     mode: z.enum(["streaming", "microbatch", "conversation_end", "scheduled"]),
     conditions: z.array(monitorMatchConditionSchema),
     end: z

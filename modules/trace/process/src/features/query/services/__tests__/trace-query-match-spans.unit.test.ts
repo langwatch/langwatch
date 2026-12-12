@@ -54,7 +54,7 @@ const summary: TraceSummaryData = {
   occurredAt: 0,
   createdAt: 0,
   updatedAt: 0,
-  attributes: { "metadata.channel": "web", "metadata.code": '007 "x"' },
+  attributes: { "metadata.channel": "web", "metadata.code": '007 "x"', "metadata.note": "a  b" },
 };
 
 const span = (name: string): TraceQuerySpanRow => ({ name, statusCode: 1, attributes: {} });
@@ -77,8 +77,8 @@ const run = (evaluatorId: string, label: string): TraceQueryEvaluationRun => ({
 
 describe("a match plan's filters on one settled trace", () => {
   it.each([
-    '(trace.attribute.metadata.channel:"web") AND (model:"gpt-6-luna")',
-    '(traceName:"checkout") AND (cost:>0.5) AND (duration:<=2000)',
+    'trace.attribute.metadata.channel:"web" AND model:"gpt-6-luna"',
+    'traceName:"checkout" AND cost:>0.5 AND duration:<=2000',
     '(traceName:"other" OR traceName:"checkout")',
     'NOT (trace.attribute.metadata.channel:"api")',
     'trace.attribute.metadata.code:"007 \\"x\\""',
@@ -86,10 +86,28 @@ describe("a match plan's filters on one settled trace", () => {
     expect(traceQueryEvaluation.traceMatchesQuery(query, trace({}))).toBe(true);
   });
 
+  /** @scenario "A trace that misses a condition of the plan is not judged" */
   it("refuses a trace whose model differs", () => {
-    const query = '(trace.attribute.metadata.channel:"web") AND (model:"gpt-6-sol")';
+    const query = 'trace.attribute.metadata.channel:"web" AND model:"gpt-6-sol"';
 
     expect(traceQueryEvaluation.traceMatchesQuery(query, trace({}))).toBe(false);
+  });
+
+  /** @scenario "A quoted value keeps its spaces when it is matched" */
+  it("matches a quoted value with its runs of spaces as written", () => {
+    const matches = (query: string) => traceQueryEvaluation.traceMatchesQuery(query, trace({}));
+
+    expect(matches('trace.attribute.metadata.note:"a  b"')).toBe(true);
+    expect(matches('trace.attribute.metadata.note:"a b"')).toBe(false);
+  });
+
+  /** @scenario "A filter past the node cap fails closed" */
+  it("matches a ten-name list at the node cap and fails closed one node past it", () => {
+    const names = ["checkout", ...Array.from({ length: 9 }, (_, index) => `other-${index}`)];
+    const list = `(${names.map((name) => `traceName:"${name}"`).join(" OR ")})`;
+
+    expect(traceQueryEvaluation.traceMatchesQuery(list, trace({}))).toBe(true);
+    expect(traceQueryEvaluation.traceMatchesQuery(`(${list})`, trace({}))).toBe(false);
   });
 
   /** @scenario "A span-name filter matches a trace that has a span of that name" */

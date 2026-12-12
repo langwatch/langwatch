@@ -216,16 +216,24 @@ export function recogniseMonitorCondition(
   return span.kind === "custom" ? recogniseEvaluation(expression) : span;
 }
 
-/** A condition the trace filter language cannot say exactly waits for the micro-batch. */
-function runsOnFor(level: MonitorQueryLevel, filter: string | null): MonitorConditionRunsOn {
-  if (level === "conversation") return "conversation";
-  if (level === "batch") return "window";
-  return filter === null ? "trace_microbatch" : "arriving_trace";
+/**
+ * A condition the trace filter language cannot say exactly waits for the micro-batch, and so
+ * does one on another monitor's result: that run is usually not done when the trace settles.
+ */
+function runsOnFor(input: {
+  level: MonitorQueryLevel;
+  kind: MonitorConditionKind;
+  filter: string | null;
+}): MonitorConditionRunsOn {
+  if (input.level === "conversation") return "conversation";
+  if (input.level === "batch") return "window";
+  if (input.filter === null || input.kind === "evaluation") return "trace_microbatch";
+  return "arriving_trace";
 }
 
 function matchConditions(
   conditions: readonly LangWatchQLCondition[],
-  runsOn: (filter: string | null) => MonitorConditionRunsOn,
+  level: MonitorQueryLevel,
 ): MonitorMatchCondition[] {
   return conditions.map(({ text, expression }) => {
     const recognised = recogniseMonitorCondition(expression);
@@ -235,11 +243,42 @@ function matchConditions(
       text,
       kind: recognised.kind,
       reads: [...recognised.reads],
-      runsOn: runsOn(filter),
+      runsOn: runsOnFor({ level, kind: recognised.kind, filter }),
       dependsOn: recognised.dependsOn,
       filter,
     };
   });
+}
+
+/** Mirrors the trace filter language's own cap, `MAX_FILTER_NODE_COUNT` in the trace contract. */
+export const MONITOR_FILTER_NODE_LIMIT = 20;
+
+/** The arriving-trace filters of a plan ANDed; each is a tag, a NOT or a parenthesised group. */
+export function joinMonitorConditionFilters(filters: readonly string[]): string {
+  return filters.filter((filter) => filter !== "").join(" AND ");
+}
+
+/**
+ * The nodes the trace filter language parses a translated filter into: one per tag (one colon
+ * each, field names never hold one), per parenthesis, and per AND, OR or NOT, quotes skipped.
+ */
+export function countMonitorFilterNodes(filter: string): number {
+  const unquoted = filter.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  const tags = (unquoted.match(/:/g) ?? []).length;
+  const groups = (unquoted.match(/\(/g) ?? []).length;
+  const operators = (unquoted.match(/\b(?:AND|OR|NOT)\b/g) ?? []).length;
+  return tags + groups + operators;
+}
+
+/** Whether a trace-level plan can run on the arriving trace, as one filter within the cap. */
+function streams(
+  conditions: readonly MonitorMatchCondition[],
+  variables: readonly { source: MonitorVariableSource | null }[],
+): boolean {
+  if (conditions.some((condition) => condition.runsOn !== "arriving_trace")) return false;
+  if (variables.some((variable) => variable.source === null)) return false;
+  const filters = conditions.map((condition) => condition.filter ?? "");
+  return countMonitorFilterNodes(joinMonitorConditionFilters(filters)) <= MONITOR_FILTER_NODE_LIMIT;
 }
 
 const MODES: Readonly<Record<MonitorQueryLevel, MonitorMatchPlan["mode"]>> = {
@@ -250,8 +289,7 @@ const MODES: Readonly<Record<MonitorQueryLevel, MonitorMatchPlan["mode"]>> = {
 
 /**
  * Which conditions run on the arriving trace and which need the conversation or the window. At
- * trace level, a condition the filter language cannot say or a variable only ClickHouse can
- * compute moves the plan to a one-minute micro-batch (ADR-239).
+ * trace level, anything `streams` refuses moves the plan to a one-minute micro-batch (ADR-239).
  */
 export function deriveMonitorMatchPlan(input: {
   level: MonitorQueryLevel;
@@ -261,10 +299,8 @@ export function deriveMonitorMatchPlan(input: {
   endConditions: readonly LangWatchQLCondition[];
 }): MonitorMatchPlan {
   const { level, endRule } = input;
-  const conditions = matchConditions(input.conditions, (filter) => runsOnFor(level, filter));
-  const endConditions = matchConditions(input.endConditions, (filter) =>
-    runsOnFor("trace", filter),
-  );
+  const conditions = matchConditions(input.conditions, level);
+  const endConditions = matchConditions(input.endConditions, "trace");
   const every = [...conditions, ...endConditions];
   const variables = input.selections.flatMap((selection) =>
     selection.alias === null
@@ -278,12 +314,9 @@ export function deriveMonitorMatchPlan(input: {
           },
         ],
   );
-  const microbatch =
-    conditions.some((condition) => condition.runsOn === "trace_microbatch") ||
-    variables.some((variable) => variable.source === null);
   return {
     version: MONITOR_MATCH_PLAN_VERSION,
-    mode: level === "trace" && microbatch ? "microbatch" : MODES[level],
+    mode: level === "trace" && !streams(conditions, variables) ? "microbatch" : MODES[level],
     conditions,
     end:
       level === "conversation" && endRule

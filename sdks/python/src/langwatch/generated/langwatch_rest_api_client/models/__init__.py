@@ -2832,6 +2832,9 @@ from .get_api_monitors_by_id_response_200_match_plan_type_0_variables_item impor
 from .get_api_monitors_by_id_response_200_match_plan_type_0_variables_item_source_type_0 import (
     GetApiMonitorsByIdResponse200MatchPlanType0VariablesItemSourceType0,
 )
+from .get_api_monitors_by_id_response_200_match_plan_type_0_version import (
+    GetApiMonitorsByIdResponse200MatchPlanType0Version,
+)
 from .get_api_monitors_by_id_response_200_schedule_type_0 import GetApiMonitorsByIdResponse200ScheduleType0
 from .get_api_monitors_by_id_response_404 import GetApiMonitorsByIdResponse404
 from .get_api_monitors_response_200_item import GetApiMonitorsResponse200Item
@@ -2874,6 +2877,9 @@ from .get_api_monitors_response_200_item_match_plan_type_0_variables_item import
 )
 from .get_api_monitors_response_200_item_match_plan_type_0_variables_item_source_type_0 import (
     GetApiMonitorsResponse200ItemMatchPlanType0VariablesItemSourceType0,
+)
+from .get_api_monitors_response_200_item_match_plan_type_0_version import (
+    GetApiMonitorsResponse200ItemMatchPlanType0Version,
 )
 from .get_api_monitors_response_200_item_schedule_type_0 import GetApiMonitorsResponse200ItemScheduleType0
 from .get_api_prompts_by_id_response_200 import GetApiPromptsByIdResponse200
@@ -5242,6 +5248,9 @@ from .patch_api_monitors_by_id_response_200_match_plan_type_0_variables_item imp
 )
 from .patch_api_monitors_by_id_response_200_match_plan_type_0_variables_item_source_type_0 import (
     PatchApiMonitorsByIdResponse200MatchPlanType0VariablesItemSourceType0,
+)
+from .patch_api_monitors_by_id_response_200_match_plan_type_0_version import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0Version,
 )
 from .patch_api_monitors_by_id_response_200_schedule_type_0 import PatchApiMonitorsByIdResponse200ScheduleType0
 from .patch_api_monitors_by_id_response_404 import PatchApiMonitorsByIdResponse404
@@ -8599,6 +8608,7 @@ from .post_api_monitors_response_201_match_plan_type_0_variables_item import (
 from .post_api_monitors_response_201_match_plan_type_0_variables_item_source_type_0 import (
     PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0,
 )
+from .post_api_monitors_response_201_match_plan_type_0_version import PostApiMonitorsResponse201MatchPlanType0Version
 from .post_api_monitors_response_201_schedule_type_0 import PostApiMonitorsResponse201ScheduleType0
 from .post_api_optimization_by_workflow_id_by_version_id_body import PostApiOptimizationByWorkflowIdByVersionIdBody
 from .post_api_optimization_by_workflow_id_by_version_id_response_200 import (
@@ -13558,6 +13568,7 @@ __all__ = (
     "GetApiMonitorsByIdResponse200MatchPlanType0ReadsItem",
     "GetApiMonitorsByIdResponse200MatchPlanType0VariablesItem",
     "GetApiMonitorsByIdResponse200MatchPlanType0VariablesItemSourceType0",
+    "GetApiMonitorsByIdResponse200MatchPlanType0Version",
     "GetApiMonitorsByIdResponse200ScheduleType0",
     "GetApiMonitorsByIdResponse404",
     "GetApiMonitorsResponse200Item",
@@ -13577,6 +13588,7 @@ __all__ = (
     "GetApiMonitorsResponse200ItemMatchPlanType0ReadsItem",
     "GetApiMonitorsResponse200ItemMatchPlanType0VariablesItem",
     "GetApiMonitorsResponse200ItemMatchPlanType0VariablesItemSourceType0",
+    "GetApiMonitorsResponse200ItemMatchPlanType0Version",
     "GetApiMonitorsResponse200ItemScheduleType0",
     "GetApiPromptsByIdResponse200",
     "GetApiPromptsByIdResponse200Demonstrations",
@@ -14787,6 +14799,7 @@ __all__ = (
     "PatchApiMonitorsByIdResponse200MatchPlanType0ReadsItem",
     "PatchApiMonitorsByIdResponse200MatchPlanType0VariablesItem",
     "PatchApiMonitorsByIdResponse200MatchPlanType0VariablesItemSourceType0",
+    "PatchApiMonitorsByIdResponse200MatchPlanType0Version",
     "PatchApiMonitorsByIdResponse200ScheduleType0",
     "PatchApiMonitorsByIdResponse404",
     "PatchApiScenariosByIdBody",
@@ -16303,6 +16316,7 @@ __all__ = (
     "PostApiMonitorsResponse201MatchPlanType0ReadsItem",
     "PostApiMonitorsResponse201MatchPlanType0VariablesItem",
     "PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0",
+    "PostApiMonitorsResponse201MatchPlanType0Version",
     "PostApiMonitorsResponse201ScheduleType0",
     "PostApiOptimizationByWorkflowIdByVersionIdBody",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200",

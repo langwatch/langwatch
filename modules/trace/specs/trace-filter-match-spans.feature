@@ -29,6 +29,18 @@ Feature: A trace filter is matched in memory with the trace's own span names
     Then each of its spans comes back with its name, its span type and its status
     And no span of the other traces is returned
 
+  @unit
+  Scenario: A quoted value keeps its spaces when it is matched
+    Given a trace whose metadata note is "a  b" with two spaces
+    When the filter trace.attribute.metadata.note:"a  b" is matched on it
+    Then it matches, and the same value with one space does not
+
+  @unit
+  Scenario: A filter past the node cap fails closed
+    Given a filter on a list of ten trace names, which is twenty nodes
+    When it is matched on a trace with one of those names
+    Then it matches, and the same filter in one more pair of parentheses does not
+
   @integration
   Scenario: A span read past its row cap says it is not the whole trace
     Given a trace with more spans than the span read's row cap

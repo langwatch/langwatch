@@ -581,8 +581,6 @@ export class EvaluationModule implements EvaluationApiContract {
           flags: dependencies.featureFlags,
           projects: dependencies.projects,
           traces: dependencies.traces,
-          runs: repositories.runs,
-          authz: dependencies.authz,
         }),
       }),
       eventing: EvaluationProcessingStoresAdapter.create({

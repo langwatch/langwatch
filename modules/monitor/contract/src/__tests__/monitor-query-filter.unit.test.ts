@@ -11,6 +11,7 @@ import type {
 import { describe, expect, it } from "vitest";
 
 import {
+  countMonitorFilterNodes,
   deriveMonitorMatchPlan,
   translateMonitorCondition,
   deriveMonitorVariableSource,
@@ -165,7 +166,8 @@ describe("translateMonitorCondition", () => {
       ]);
     });
 
-    it("leaves a score list and two conditions on one result column untranslated", () => {
+    /** @scenario "A vocabulary condition the trace filter language cannot say exactly runs in the micro-batch" */
+    it("keeps a score list and two conditions on one result column as evaluations on the micro-batch", () => {
       const scoreList = traceIdIn("evaluations", [
         evaluatorIs("monitor-a"),
         call("in", column("Score"), literal([0.1, 0.9])),
@@ -176,14 +178,63 @@ describe("translateMonitorCondition", () => {
         call("equals", column("Label"), literal("b")),
       ]);
 
-      expect(translateMonitorCondition(scoreList)).toBeUndefined();
-      expect(translateMonitorCondition(twoLabels)).toBeUndefined();
+      const derived = tracePlan([scoreList, twoLabels]);
+
+      expect(derived.mode).toBe("microbatch");
+      expect(derived.conditions).toEqual([
+        expect.objectContaining({ kind: "evaluation", filter: null, runsOn: "trace_microbatch" }),
+        expect.objectContaining({ kind: "evaluation", filter: null, runsOn: "trace_microbatch" }),
+      ]);
     });
 
     it("leaves an ordering comparison on text untranslated", () => {
       expect(
         translateMonitorCondition(call("greater", column("TraceName"), literal("m"))),
       ).toBeUndefined();
+    });
+  });
+
+  /** @scenario "A condition on another evaluation's result waits for the micro-batch" */
+  it("keeps the filter of another evaluation's result but runs it on the micro-batch", () => {
+    const labelled = traceIdIn("evaluations", [
+      evaluatorIs("monitor-a"),
+      call("equals", column("Label"), literal("refund")),
+    ]);
+
+    const derived = tracePlan([attribute("equals", "metadata.channel", "web"), labelled]);
+
+    expect(derived.mode).toBe("microbatch");
+    expect(derived.conditions[1]).toMatchObject({
+      filter: '(evaluator:"monitor-a" AND evaluatorLabel:"refund")',
+      runsOn: "trace_microbatch",
+    });
+  });
+
+  describe("when the joined filter nears the trace filter language's node cap", () => {
+    const nameList = (count: number) =>
+      call(
+        "in",
+        column("TraceName"),
+        literal(Array.from({ length: count }, (_, index) => `name-${index}`)),
+      );
+
+    /** @scenario "A plan whose filter passes the node cap runs in the micro-batch" */
+    it("streams a ten-name list at the cap and sends one more condition to the micro-batch", () => {
+      const atCap = tracePlan([nameList(10)]);
+      const pastCap = tracePlan([nameList(10), call("has", column("Models"), literal("x"))]);
+
+      expect(countMonitorFilterNodes(atCap.conditions[0]?.filter ?? "")).toBe(20);
+      expect(atCap.mode).toBe("streaming");
+      expect(pastCap.mode).toBe("microbatch");
+      expect(pastCap.conditions.map((item) => item.runsOn)).toEqual([
+        "arriving_trace",
+        "arriving_trace",
+      ]);
+    });
+
+    it("counts tags, groups and operators, never what sits inside quotes", () => {
+      expect(countMonitorFilterNodes('NOT (traceName:"a AND b (c:d)")')).toBe(3);
+      expect(countMonitorFilterNodes('(evaluator:"x" AND evaluatorLabel:"y") AND cost:>1')).toBe(6);
     });
   });
 

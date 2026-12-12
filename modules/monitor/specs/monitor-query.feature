@@ -59,6 +59,18 @@ Feature: An online evaluation is defined by a LangWatchQL query
     And the plan's mode is microbatch
 
   @unit
+  Scenario: A condition on another evaluation's result waits for the micro-batch
+    When a trace-level monitor is saved with a condition on the label evaluator "monitor-a" gave
+    Then the condition keeps its trace filter but runs on a one-minute trace micro-batch
+    And the plan's mode is microbatch, since that monitor's run is usually not done when the trace settles
+
+  @unit
+  Scenario: A plan whose filter passes the node cap runs in the micro-batch
+    When a trace-level monitor is saved with conditions whose joined trace filter has more than twenty nodes
+    Then each condition keeps its trace filter
+    And the plan's mode is microbatch
+
+  @unit
   Scenario: A condition on another evaluation's result depends on that monitor
     When a monitor is saved with a condition on the evaluations of evaluator "monitor-a"
     Then the match plan reads evaluations and depends on "monitor-a"

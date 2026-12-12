@@ -1,14 +1,7 @@
 /** Plans, monitors and a trace-read harness for the online evaluation match plan tests. */
 import type { LangWatchQLExpression, LangWatchQLSelection } from "@langwatch/analytics-contract";
-import type { AuthzApi } from "@langwatch/authz-contract";
-import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monitor-contract";
-import type {
-  TraceApi,
-  TraceQueryEvaluationRun,
-  TraceQuerySpanRow,
-  TraceSummaryData,
-} from "@langwatch/trace-contract";
+import type { TraceApi, TraceQuerySpanRow, TraceSummaryData } from "@langwatch/trace-contract";
 import { expect, vi } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../../features/execution/services/evaluation-execution-intent.service.ts";
@@ -134,12 +127,7 @@ export function matchHarness(
     spans?: TraceQuerySpanRow[];
     /** False when the span read hit its row cap. */
     spansComplete?: boolean;
-    runs?: Pick<EvaluationRunData, "evaluatorId" | "label">[];
-    matches?: (input: {
-      query: string;
-      spans: TraceQuerySpanRow[] | null;
-      evaluations: TraceQueryEvaluationRun[] | null;
-    }) => boolean;
+    matches?: (input: { query: string; spans: TraceQuerySpanRow[] | null }) => boolean;
   } = {},
 ) {
   const traces = {
@@ -151,19 +139,7 @@ export function matchHarness(
       complete: input.spansComplete ?? true,
     })),
     matchesFilterQuery: vi.fn<TraceApi["matchesFilterQuery"]>((call) =>
-      (input.matches ?? (() => true))({
-        query: call.query,
-        spans: call.spans ?? null,
-        evaluations: call.evaluations,
-      }),
-    ),
-  };
-  const runs = {
-    findByTraceId: vi.fn(async () => (input.runs ?? []) as EvaluationRunData[]),
-  };
-  const authz: Pick<AuthzApi, "authorizeInternal"> = {
-    authorizeInternal: vi.fn(
-      async () => ({}) as Awaited<ReturnType<AuthzApi["authorizeInternal"]>>,
+      (input.matches ?? (() => true))({ query: call.query, spans: call.spans ?? null }),
     ),
   };
   const flag = input.flag ?? true;
@@ -176,10 +152,8 @@ export function matchHarness(
     },
     projects: { findOrganizationId: async () => "organization-test" },
     traces,
-    runs,
-    authz,
   });
-  return { traces, runs, queryMatch };
+  return { traces, queryMatch };
 }
 
 export async function prepare(input: {

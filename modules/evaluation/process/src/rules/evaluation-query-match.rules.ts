@@ -4,6 +4,7 @@
  */
 import type { MappingState } from "@langwatch/dataset-contract";
 import {
+  joinMonitorConditionFilters,
   MONITOR_MATCH_PLAN_VERSION,
   type MonitorMatchPlan,
   type MonitorVariableSource,
@@ -38,7 +39,6 @@ export type ArrivingTracePlan =
       /** Every condition ANDed in the trace filter language; empty matches every trace. */
       filter: string;
       readsSpans: boolean;
-      readsEvaluations: boolean;
       /** The evaluator's mappings from the query's variables; null keeps the monitor's own. */
       mappings: MappingState | null;
     }>
@@ -68,17 +68,14 @@ export function arrivingTracePlan(plan: MonitorMatchPlan): ArrivingTracePlan {
   const runnable =
     plan.mode === "streaming" &&
     plan.version === MONITOR_MATCH_PLAN_VERSION &&
+    plan.dependsOn.length === 0 &&
     mappings.kind !== "unsourced" &&
     filters.every((filter) => typeof filter === "string");
   if (!runnable) return { kind: "skip", reason: QUERY_MATCH_SKIP.stale };
   return {
     kind: "streaming",
-    filter: filters
-      .filter((filter) => filter !== "")
-      .map((filter) => `(${filter})`)
-      .join(" AND "),
+    filter: joinMonitorConditionFilters(filters.filter((filter) => typeof filter === "string")),
     readsSpans: plan.reads.includes("spans"),
-    readsEvaluations: plan.reads.includes("evaluations"),
     mappings: mappings.kind === "mapped" ? mappings.mappings : null,
   };
 }

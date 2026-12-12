@@ -2,8 +2,9 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   Behind release_online_evaluations_editor, a trace-level monitor that carries a query is judged
   on a settled trace only when its stored match plan says so. Each plan condition is a filter in
   the trace filter language, checked in memory through TraceApi.matchesFilterQuery on the trace's
-  summary, its span names and types, and its own evaluation results, each read only when the plan
-  needs it and bounded by tenant and trace id. The query's variables fill the evaluator from what
+  summary and, when the plan needs them, its span names and types, bounded by tenant and trace id.
+  A condition on another monitor's result waits for the micro-batch, since that run is usually not
+  done when the trace settles. The query's variables fill the evaluator from what
   the arriving trace already has. Sampling stays a hash of the monitor and trace ids. Monitors with
   no query, monitors at conversation level and projects without the flag run on their
   preconditions as before. ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md).
@@ -80,22 +81,13 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     Given a trace-level monitor whose plan filters on a metadata attribute only
     When the evaluation is prepared
     Then no span names are read
-    And no evaluation results are read
 
   @unit
-  Scenario: A condition on another evaluation's result reads the trace's own results
-    Given a trace-level monitor whose plan needs evaluator "monitor-a" to have labelled the trace "refund"
-    And the trace's results hold a run of "monitor-a" labelled "refund"
+  Scenario: A condition on another monitor's result waits for the micro-batch
+    Given a trace-level monitor whose query needs evaluator "monitor-a" to have labelled the trace "refund"
     When the evaluation is prepared
-    Then the trace's evaluation results are read for that trace only
-    And it is ready to judge
-
-  @unit
-  Scenario: A result of another evaluator with the same label does not count
-    Given a trace-level monitor whose plan needs evaluator "monitor-a" to have labelled the trace "refund"
-    And the trace's results hold a run of "monitor-b" labelled "refund"
-    When the evaluation is prepared
-    Then it is dropped because the query did not match
+    Then it is dropped because the plan waits for the micro-batch
+    And no trace summary is read for the plan
 
   @unit
   Scenario: A plan that needs the micro-batch judges nothing on the arriving trace
