@@ -55,7 +55,10 @@ export function ensureNlpgoBinary({
   fs.mkdirSync(NLPGO_TEST_BIN_DIR, { recursive: true });
 
   const watchDirs = [
+    // cmd/service links every service in, so all of them are build inputs.
     path.join(REPO_ROOT, "services", "nlpgo"),
+    path.join(REPO_ROOT, "services", "aigateway"),
+    path.join(REPO_ROOT, "services", "langyagent"),
     path.join(REPO_ROOT, "cmd", "service"),
     path.join(REPO_ROOT, "pkg"),
     // The engine imports github.com/langwatch/langwatch/sdks/go/prompts, and
@@ -74,7 +77,12 @@ export function ensureNlpgoBinary({
     path.join(REPO_ROOT, "go.work"),
     path.join(REPO_ROOT, "go.work.sum"),
   ];
-  const digest = digestGoSources({ watchDirs, watchFiles, root: REPO_ROOT });
+  // What `go list -deps -f '{{.Dir}} {{.EmbedFiles}}' ./cmd/service` embeds.
+  const embedDirs = [
+    path.join(REPO_ROOT, "services", "nlpgo", "app", "engine", "blocks", "codeblock"),
+    path.join(REPO_ROOT, "services", "langyagent", "internal", "assets"),
+  ];
+  const digest = digestGoSources({ watchDirs, watchFiles, embedDirs, root: REPO_ROOT });
 
   buildOnce({
     lockPath: `${NLPGO_TEST_BIN}.lock`,

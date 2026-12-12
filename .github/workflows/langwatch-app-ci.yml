@@ -1289,7 +1289,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vitest-tmp
-          key: ${{ runner.os }}-${{ runner.arch }}-nlpgo-testbin-${{ hashFiles('services/nlpgo/**', 'cmd/service/**', 'pkg/**', 'sdks/go/**', 'services/go.mod', 'services/go.sum', 'cmd/go.mod', 'cmd/go.sum', 'go.work', 'go.work.sum') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-nlpgo-testbin-${{ hashFiles('services/nlpgo/**', 'services/aigateway/**', 'services/langyagent/**', 'cmd/service/**', 'pkg/**', 'sdks/go/**', 'services/go.mod', 'services/go.sum', 'cmd/go.mod', 'cmd/go.sum', 'go.work', 'go.work.sum') }}
 
       # BUILD_TIME is set job-wide and the ClickHouse migrator returns early
       # under it, so the whole upgrade runs here with it unset, once.

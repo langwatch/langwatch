@@ -2,7 +2,7 @@
  * Reuse cached nlpgo binary by comparing source digest (not mtime, which
  * drifts in CI).
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -24,7 +24,7 @@ function isBuildInput(name: string): boolean {
  * property of the tree, not of where it's checked out, so a worktree, a
  * runner and a developer's clone reach the same digest for the same sources.
  */
-function collectBuildInputs(dir: string, root: string): string[] {
+function collectBuildInputs(dir: string, root: string, isEmbedded = false): string[] {
   const found: string[] = [];
   const stack = [dir];
   while (stack.length) {
@@ -42,7 +42,7 @@ function collectBuildInputs(dir: string, root: string): string[] {
           continue;
         }
         stack.push(full);
-      } else if (isBuildInput(entry.name)) {
+      } else if (isEmbedded || isBuildInput(entry.name)) {
         found.push(path.relative(root, full));
       }
     }
@@ -58,6 +58,7 @@ function collectBuildInputs(dir: string, root: string): string[] {
 export function digestGoSources({
   watchDirs,
   watchFiles = [],
+  embedDirs = [],
   root,
 }: {
   watchDirs: string[];
@@ -67,13 +68,20 @@ export function digestGoSources({
    * retarget or `go.work` edit changes what compiles with no .go file touched.
    */
   watchFiles?: string[];
+  /** Trees a `//go:embed` compiles in, where every file is a build input. */
+  embedDirs?: string[];
   root: string;
 }): string {
   const files = [
-    ...watchDirs
-      .filter((dir) => fs.existsSync(dir))
-      .flatMap((dir) => collectBuildInputs(dir, root)),
-    ...watchFiles.filter((file) => fs.existsSync(file)).map((file) => path.relative(root, file)),
+    ...new Set([
+      ...watchDirs
+        .filter((dir) => fs.existsSync(dir))
+        .flatMap((dir) => collectBuildInputs(dir, root)),
+      ...embedDirs
+        .filter((dir) => fs.existsSync(dir))
+        .flatMap((dir) => collectBuildInputs(dir, root, true)),
+      ...watchFiles.filter((file) => fs.existsSync(file)).map((file) => path.relative(root, file)),
+    ]),
   ].toSorted();
 
   const digest = createHash("sha256");
@@ -126,27 +134,22 @@ export function cachedBinaryIsUsable({
   return readStamp(stampPath) === currentDigest;
 }
 
-/** How long a lock without an owner pid may sit before it counts as abandoned. */
+/** How long a lock or reap marker with no live owner on record may sit before it is abandoned. */
 const UNOWNED_LOCK_GRACE_MS = 10_000;
 
 function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Whether the process that took the lock at `lockPath` is still running. */
-function lockOwnerIsAlive(lockPath: string): boolean {
-  let pid: number;
+function isOlderThan(target: string, graceMs: number): boolean {
   try {
-    pid = Number(fs.readFileSync(path.join(lockPath, "pid"), "utf8"));
+    return nowInstant().epochMilliseconds - fs.statSync(target).mtimeMs >= graceMs;
   } catch {
-    // Taken but its pid not yet written, or never written by an owner that died.
-    try {
-      return nowInstant().epochMilliseconds - fs.statSync(lockPath).mtimeMs < UNOWNED_LOCK_GRACE_MS;
-    } catch {
-      return false;
-    }
+    return false;
   }
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+}
+
+function processIsAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -155,18 +158,67 @@ function lockOwnerIsAlive(lockPath: string): boolean {
   }
 }
 
-/** Takes the lock, or reports it held by a live process; a dead owner's lock is cleared. */
-function tryTakeLock(lockPath: string): "taken" | "held" | "cleared" {
+function readOwner(lockPath: string): string {
+  try {
+    return fs.readFileSync(path.join(lockPath, "pid"), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Whether the lock is abandoned: its owner pid is dead, or no pid can be read
+ * (not yet written, empty, garbage) and the lock is older than the grace.
+ */
+function lockIsStale(lockPath: string, graceMs: number): boolean {
+  const pid = Number(readOwner(lockPath).split(":")[0]);
+  if (!Number.isInteger(pid) || pid <= 0) return isOlderThan(lockPath, graceMs);
+  return !processIsAlive(pid);
+}
+
+/**
+ * Clears an abandoned lock under a reap marker, so two waiters never both
+ * reclaim it and the second remove a lock the first has just taken. Staleness
+ * is checked again once the marker is held. True when the lock was cleared.
+ */
+function reapIfStale(lockPath: string, graceMs: number): boolean {
+  const reapPath = `${lockPath}.reap`;
+  try {
+    fs.mkdirSync(reapPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (isOlderThan(reapPath, graceMs)) fs.rmSync(reapPath, { recursive: true, force: true });
+    return false;
+  }
+  try {
+    if (!lockIsStale(lockPath, graceMs)) return false;
+    fs.rmSync(lockPath, { recursive: true, force: true });
+    return true;
+  } finally {
+    fs.rmSync(reapPath, { recursive: true, force: true });
+  }
+}
+
+/** Takes the lock under `token`; false when another process holds it. */
+function takeLock(lockPath: string, token: string): boolean {
   try {
     fs.mkdirSync(lockPath);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    if (lockOwnerIsAlive(lockPath)) return "held";
-    fs.rmSync(lockPath, { recursive: true, force: true });
-    return "cleared";
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
   }
-  fs.writeFileSync(path.join(lockPath, "pid"), String(process.pid));
-  return "taken";
+  try {
+    fs.writeFileSync(path.join(lockPath, "pid"), token);
+  } catch (error) {
+    fs.rmSync(lockPath, { recursive: true, force: true });
+    throw error;
+  }
+  return true;
+}
+
+/** Removes the lock only while it still carries this process's token. */
+function releaseLock(lockPath: string, token: string): void {
+  if (readOwner(lockPath) === token) fs.rmSync(lockPath, { recursive: true, force: true });
 }
 
 /**
@@ -180,29 +232,32 @@ export function buildOnce({
   build,
   timeoutMs,
   pollMs = 500,
+  graceMs = UNOWNED_LOCK_GRACE_MS,
 }: {
   lockPath: string;
   isBuilt: () => boolean;
   build: () => void;
   timeoutMs: number;
   pollMs?: number;
+  graceMs?: number;
 }): void {
+  const token = `${process.pid}:${randomUUID()}`;
   const deadline = nowInstant().epochMilliseconds + timeoutMs;
   while (!isBuilt()) {
-    const lock = tryTakeLock(lockPath);
-    if (lock === "taken") {
-      try {
+    let owned = false;
+    try {
+      owned = takeLock(lockPath, token);
+      if (owned) {
         if (!isBuilt()) build();
-      } finally {
-        fs.rmSync(lockPath, { recursive: true, force: true });
+        return;
       }
-      return;
+    } finally {
+      if (owned) releaseLock(lockPath, token);
     }
-    if (lock === "held") {
-      if (nowInstant().epochMilliseconds > deadline) {
-        throw new Error(`gave up after ${timeoutMs}ms waiting for the build lock at ${lockPath}`);
-      }
-      sleepSync(pollMs);
+    if (reapIfStale(lockPath, graceMs)) continue;
+    if (nowInstant().epochMilliseconds > deadline) {
+      throw new Error(`gave up after ${timeoutMs}ms waiting for the build lock at ${lockPath}`);
     }
+    sleepSync(pollMs);
   }
 }

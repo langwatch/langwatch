@@ -318,3 +318,125 @@ describe("building the nlpgo test binary once", () => {
     });
   });
 });
+
+describe("the build lock nlpgo tests share", () => {
+  let dir: string;
+  let lockPath: string;
+  let builtMarker: string;
+  let builds: number;
+
+  const isBuilt = () => existsSync(builtMarker);
+  const build = () => {
+    builds += 1;
+    writeFileSync(builtMarker, "binary");
+  };
+  const holdLock = (owner: string) => {
+    mkdirSync(lockPath);
+    writeFileSync(path.join(lockPath, "pid"), owner);
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "nlpgo-build-lock-"));
+    lockPath = path.join(dir, "nlpgo-test.lock");
+    builtMarker = path.join(dir, "nlpgo-test");
+    builds = 0;
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe.each([
+    ["empty", ""],
+    ["unparsable", "not-a-pid"],
+  ])("given a fresh lock whose owner record is %s", (_label, owner) => {
+    /** @scenario "A lock whose owner is not on record yet is left alone while fresh" */
+    it("waits instead of taking it over", () => {
+      holdLock(owner);
+
+      expect(() =>
+        buildOnce({ lockPath, isBuilt, build, timeoutMs: 200, pollMs: 20, graceMs: 60_000 }),
+      ).toThrow(/gave up/);
+      expect(builds).toBe(0);
+      expect(existsSync(lockPath)).toBe(true);
+    });
+
+    /** @scenario "A compile left behind by a test that died does not block the next one" */
+    it("takes it over once it is older than the grace", () => {
+      holdLock(owner);
+      const past = new Date(Date.now() - 120_000);
+      utimesSync(lockPath, past, past);
+
+      buildOnce({ lockPath, isBuilt, build, timeoutMs: 5_000, pollMs: 20, graceMs: 60_000 });
+
+      expect(builds).toBe(1);
+    });
+  });
+
+  describe("given an abandoned lock another waiter is already reclaiming", () => {
+    /** @scenario "Only one test takes over an abandoned lock" */
+    it("leaves the reclaim to that waiter and does not remove the lock itself", async () => {
+      const dead = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+      await new Promise((resolve) => dead.once("exit", resolve));
+      holdLock(String(dead.pid));
+      mkdirSync(`${lockPath}.reap`);
+
+      expect(() =>
+        buildOnce({ lockPath, isBuilt, build, timeoutMs: 200, pollMs: 20, graceMs: 60_000 }),
+      ).toThrow(/gave up/);
+      expect(builds).toBe(0);
+      expect(existsSync(lockPath)).toBe(true);
+    });
+  });
+
+  describe("given the lock was taken over while this process compiled", () => {
+    /** @scenario "A test releases only the lock it holds" */
+    it("leaves the new owner's lock in place", () => {
+      buildOnce({
+        lockPath,
+        isBuilt,
+        timeoutMs: 5_000,
+        build: () => {
+          rmSync(lockPath, { recursive: true, force: true });
+          holdLock(`${process.pid}:someone-else`);
+          build();
+        },
+      });
+
+      expect(builds).toBe(1);
+      expect(existsSync(path.join(lockPath, "pid"))).toBe(true);
+    });
+  });
+});
+
+describe("the digest of what the binary embeds", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), "nlpgo-embed-"));
+    mkdirSync(path.join(root, "services", "nlpgo", "codeblock"), { recursive: true });
+    writeFileSync(
+      path.join(root, "services", "nlpgo", "codeblock", "block.go"),
+      "package codeblock\n",
+    );
+    writeFileSync(path.join(root, "services", "nlpgo", "codeblock", "runner.py"), "print(1)\n");
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** @scenario "A change to anything the service is built from rebuilds it" */
+  it("changes when an embedded file changes", () => {
+    const digest = () =>
+      digestGoSources({
+        watchDirs: [path.join(root, "services", "nlpgo")],
+        embedDirs: [path.join(root, "services", "nlpgo", "codeblock")],
+        root,
+      });
+    const before = digest();
+    writeFileSync(path.join(root, "services", "nlpgo", "codeblock", "runner.py"), "print(2)\n");
+
+    expect(digest()).not.toBe(before);
+  });
+});
