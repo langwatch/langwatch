@@ -1,5 +1,5 @@
 # How long each workspace package's suites take in the package-suites job, in
-# seconds, so `.github/scripts/run-package-suites.ts` can split them over the
+# seconds, so `cmd/packagesuites` can split them over the
 # shards by weight instead of by count. One package per line: `<package>  <seconds>`;
 # a script .github/package-suites.split divides also gets `<package>  <script>  <seconds>`.
 #

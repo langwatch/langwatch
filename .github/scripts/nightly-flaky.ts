@@ -1,5 +1,5 @@
 // The flaky-test hunt's verdict from every shuffled run's JSON report, read from
-// <dir>/seed-<seed>/<file named by run-package-suites.ts>. Flaky against failing, and why
+// <dir>/seed-<seed>/<file named by cmd/packagesuites>. Flaky against failing, and why
 // only a newly flaky test is red: dev/docs/nightly-suite.md. Spec: specs/ci/nightly-suite.feature
 //   node --experimental-strip-types .github/scripts/nightly-flaky.ts --dir results \
 //     --root "$GITHUB_WORKSPACE" --previous previous/flaky.json
@@ -7,8 +7,6 @@
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-
-import { parseReportFileName } from "./run-package-suites.ts";
 
 /** What one file failing to load is recorded as, in place of the tests it never ran. */
 export const FILE_DID_NOT_RUN = "(the file failed before its tests ran)";
@@ -201,7 +199,23 @@ export const renderFlaky = ({
   return out.join("\n");
 };
 
-/** Every report under <dir>/seed-<seed>/, as written by run-package-suites.ts. */
+/**
+ * The package and script a report is named after by cmd/packagesuites (ReportFileName):
+ * `<encoded package>__<script with : as ~>[.shard-<i>-<n>].json`; a part reads back with its --shard.
+ */
+export const parseReportFileName = (name: string): { pkg: string; script: string } | undefined => {
+  const shard = /\.shard-(\d+)-(\d+)\.json$/.exec(name);
+  const whole = shard ? `${name.slice(0, shard.index)}.json` : name;
+  const match = /^(.+)__([^_]+(?:_[^_]+)*)\.json$/.exec(whole);
+  if (!match) return undefined;
+  const part = shard ? [`--shard=${shard[1]}/${shard[2]}`] : [];
+  return {
+    pkg: decodeURIComponent(match[1]!),
+    script: [match[2]!.replaceAll("~", ":"), ...part].join(" "),
+  };
+};
+
+/** Every report under <dir>/seed-<seed>/, as written by cmd/packagesuites. */
 export const readRuns = ({ dir }: { dir: string }): { runs: SuiteRun[]; seeds: string[] } => {
   const runs: SuiteRun[] = [];
   const seeds: string[] = [];

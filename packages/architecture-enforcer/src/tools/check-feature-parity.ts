@@ -295,6 +295,9 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // How the package-suites weights are measured from main's job logs
   // (specs/ci/package-suites-weights.feature).
   "tools/suiteweights",
+  // The package suite runner: discovery, the shard split and the pool
+  // (specs/ci/package-suite-integration-lane.feature, specs/ci/nightly-suite.feature).
+  "tools/packagesuites",
   // The gateway-matrix seed: which providers it seeds from which credentials,
   // and that Bedrock stays keyless (specs/ci/gateway-matrix-seed.feature).
   "tools/matrixseed",
