@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MutableRefObject,
+} from "react";
 
 import type { WorkbenchDatasets } from "../../model/experiments/experiment-list-row.ts";
 import { experimentApi } from "../experiment-api.ts";
@@ -16,25 +23,54 @@ function useRunSlot({
   wanted,
   urgent,
   round,
+  callInFlight,
 }: {
   slots: RunSlotQueue;
   id: string;
   wanted: boolean;
   urgent: boolean;
   round: number;
-}): boolean {
+  /** Returns the call still on the wire, if any; read when the row goes away. */
+  callInFlight: MutableRefObject<() => Promise<unknown> | undefined>;
+}): { granted: boolean; queued: boolean } {
+  const leaving = useRef(false);
+  useEffect(
+    () => () => {
+      leaving.current = true;
+    },
+    [],
+  );
+  const leavingCall = useCallback(
+    () => (leaving.current ? callInFlight.current() : undefined),
+    [callInFlight],
+  );
   useEffect(() => {
     if (!wanted) return;
-    return () => slots.release(id);
-  }, [slots, id, wanted]);
+    return () => {
+      // A row that goes away mid-call keeps its slot until the call ends: the fetch goes on.
+      const pending = leavingCall();
+      if (pending)
+        void pending.then(
+          () => slots.release(id),
+          () => slots.release(id),
+        );
+      else slots.release(id);
+    };
+  }, [slots, id, wanted, leavingCall]);
   useEffect(() => {
     if (wanted) slots.request({ id, urgent });
   }, [slots, id, wanted, urgent, round]);
-  return useSyncExternalStore(
+  const granted = useSyncExternalStore(
     slots.subscribe,
     () => slots.granted(id),
     () => false,
   );
+  const queued = useSyncExternalStore(
+    slots.subscribe,
+    () => slots.queued(id),
+    () => false,
+  );
+  return { granted, queued };
 }
 
 /**
@@ -58,7 +94,15 @@ export function useExperimentListRuns({
 }) {
   const utils = experimentApi.useUtils();
   const [round, setRound] = useState(0);
-  const granted = useRunSlot({ slots, id: experimentId, wanted: enabled, urgent, round });
+  const callInFlight = useRef<() => Promise<unknown> | undefined>(() => undefined);
+  const { granted, queued } = useRunSlot({
+    slots,
+    id: experimentId,
+    wanted: enabled,
+    urgent,
+    round,
+    callInFlight,
+  });
   const query = experimentApi.experiments.getExperimentBatchEvaluationRuns.useQuery(
     { projectId, experimentId },
     {
@@ -79,6 +123,11 @@ export function useExperimentListRuns({
     setRound((current) => current + 1);
   }, []);
   const fetching = query.fetchStatus === "fetching";
+  // fetch() on a query already in flight hands back that same call, so it can be waited on.
+  callInFlight.current = () =>
+    fetching
+      ? utils.experiments.getExperimentBatchEvaluationRuns.fetch({ projectId, experimentId })
+      : undefined;
   useEffect(() => {
     if (granted && settled && !behind.current) slots.release(experimentId);
   }, [granted, settled, slots, experimentId, round]);
@@ -87,10 +136,13 @@ export function useExperimentListRuns({
     behind.current = false;
     void utils.experiments.getExperimentBatchEvaluationRuns.invalidate(
       { projectId, experimentId },
+      undefined,
       { cancelRefetch: false },
     );
   }, [round, fetching, utils, projectId, experimentId]);
-  return { ...query, requeue };
+  // A call is on the wire, holds a slot or waits for one: an answer is still to come.
+  const busy = query.isFetching || granted || queued;
+  return { ...query, requeue, busy };
 }
 
 /** Changes whenever the run is touched, finished or stopped. */

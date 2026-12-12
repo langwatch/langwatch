@@ -27,7 +27,10 @@ import {
 } from "../../../behavior/experiments/use-experiment-list-view.ts";
 import { SetupWithAgentButton } from "../../../behavior/lent-setup-with-agent-button.tsx";
 import { kindOptions } from "../../../model/experiments/experiment-list-filter.ts";
-import { type ExperimentListRow } from "../../../model/experiments/experiment-list-row.ts";
+import {
+  runsMayBeCut,
+  type ExperimentListRow,
+} from "../../../model/experiments/experiment-list-row.ts";
 import type { ExperimentType } from "../../../model/prisma-types.ts";
 import { useWorkflowHost } from "../../../model/workflow/workflow-host.ts";
 import { CopyExperimentDialog } from "../../../ui/elements/experiments/copy-experiment-dialog.tsx";
@@ -61,6 +64,15 @@ function experimentsPageState(
   if (experiments.isError && !experiments.data) return "error";
   if (experiments.data?.experiments.length === 0) return "empty";
   return "list";
+}
+
+function RunsCutNote({ narrowed, rows }: { narrowed: boolean; rows: ExperimentListRow[] }) {
+  if (!narrowed || !runsMayBeCut({ rows })) return null;
+  return (
+    <Text textStyle="bodySm" color="fg.muted">
+      This project has more runs than one search can read, so older runs may be missing here.
+    </Text>
+  );
 }
 
 /** A Status filter reads the list's own snapshot, so the list is reloaded to keep it current. */
@@ -256,6 +268,7 @@ export function ExperimentsPage() {
                   {experiments.data?.totalHits?.toLocaleString("en-US")} experiments.
                 </Text>
               )}
+              <RunsCutNote narrowed={narrowed} rows={loaded ?? []} />
               {narrowed ? (
                 <FilteredPagination
                   controls={controls}

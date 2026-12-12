@@ -32,6 +32,15 @@ export function listedSummaryOf(experiment: ExperimentListRow): ListedRunsSummar
   };
 }
 
+/** The most runs the server reads for one list call, across all the experiments it lists. */
+export const SERVER_RUN_READ_LIMIT = 10_000;
+
+/** The listed run counts add up to the server's read limit, so older runs may be missing. */
+export function runsMayBeCut({ rows }: { rows: ExperimentListRow[] }): boolean {
+  const total = rows.reduce((sum, row) => sum + row.runsSummary.count, 0);
+  return total >= SERVER_RUN_READ_LIMIT;
+}
+
 export const TASK_TYPE_LABELS: Record<string, string> = {
   real_time: "Legacy live workflow",
   llm_app: "LLM app experiment",

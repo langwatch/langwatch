@@ -62,7 +62,12 @@ vi.mock("../../../../behavior/experiments/use-create-experiment.ts", () => ({
 vi.mock("../../../../behavior/experiment-api.ts", () => ({
   experimentApi: {
     useUtils: () => ({
-      experiments: { getExperimentBatchEvaluationRuns: { invalidate: runsInvalidate } },
+      experiments: {
+        getExperimentBatchEvaluationRuns: {
+          invalidate: runsInvalidate,
+          fetch: () => Promise.resolve(),
+        },
+      },
     }),
     experiments: {
       getAllForEvaluationsList: {

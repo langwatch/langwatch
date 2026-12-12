@@ -6,6 +6,7 @@ export type RunSlotQueue = {
   request: (args: { id: string; urgent?: boolean }) => void;
   release: (id: string) => void;
   granted: (id: string) => boolean;
+  queued: (id: string) => boolean;
   subscribe: (listener: () => void) => () => void;
 };
 
@@ -52,6 +53,7 @@ export function createRunSlotQueue(limit: number): RunSlotQueue {
       if (dequeue({ state, id })) notify();
     },
     granted: (id) => state.active.has(id),
+    queued: (id) => state.waiting.includes(id),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

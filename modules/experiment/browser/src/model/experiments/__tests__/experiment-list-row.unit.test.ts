@@ -8,6 +8,7 @@ import {
   experimentPathOf,
   experimentTypeLabel,
   lastRunStartedOf,
+  runsMayBeCut,
   listedSummaryOf,
   runStatusOf,
   targetCountOfRun,
@@ -222,5 +223,15 @@ describe("given the day a run started", () => {
     const now = Date.UTC(2026, 9, 12, 12);
     expect(shortDay({ epochMs: sep25, nowMs: now })).toBe("Sep 25");
     expect(shortDay({ epochMs: sep25, nowMs: Date.UTC(2027, 0, 5, 12) })).toBe("Sep 25, 2026");
+  });
+});
+
+describe("given a search that read every experiment at once", () => {
+  /** @scenario A search over more runs than the server reads says older runs may be missing */
+  it("warns only when the listed run counts reach the server's read limit", () => {
+    const counted = (count: number) => row({ runsSummary: { count, latestRun: {} } });
+    expect(runsMayBeCut({ rows: [counted(4_000), counted(5_999)] })).toBe(false);
+    expect(runsMayBeCut({ rows: [counted(4_000), counted(6_000)] })).toBe(true);
+    expect(runsMayBeCut({ rows: [] })).toBe(false);
   });
 });

@@ -34,6 +34,9 @@ type RunsQueryState = {
   error: unknown;
   data: unknown;
   refetch: () => unknown;
+  /** A runs call is on the wire or waiting for a slot. */
+  busy: boolean;
+  requeue: () => unknown;
 };
 
 function LoadErrorBanner({
@@ -95,6 +98,11 @@ export function ExperimentRowDetails({
   const run = items.data;
   const targets = useMemo(() => (run ? targetResultsOf(run) : NO_TARGETS), [run]);
   const testedOn = useMemo(() => (run ? testedOnOf(run) : undefined), [run]);
+  // Items older than the list's run are not drawn while the newer ones are on their way.
+  const itemsBehind =
+    !!run && items.isFetching && runStampOf(run.timestamps) !== runStampOf(runs.at(-1)?.timestamps);
+  const shown = itemsBehind ? undefined : run;
+  const runsBehind = hasRuns && !fresh && !!runsQuery.data && !runsQuery.isError;
   const scoredTargets = !!metric && targets.some((target) => target.evaluators[metric.evaluatorId]);
 
   return (
@@ -120,9 +128,20 @@ export function ExperimentRowDetails({
         )}
         {(runsQuery.isLoading ||
           items.isLoading ||
-          (hasRuns && !fresh && !!runsQuery.data && !runsQuery.isError) ||
+          itemsBehind ||
+          (runsBehind && runsQuery.busy) ||
           (hasRuns && !runsQuery.data && !runsQuery.isError)) && (
           <SkeletonRows rows={2} label="Loading targets" />
+        )}
+        {runsBehind && !runsQuery.busy && (
+          <Banner
+            status="warning"
+            placement="inline"
+            title="These runs are not up to date yet"
+            action={<BannerAction onClick={() => void runsQuery.requeue()}>Try again</BannerAction>}
+          >
+            The list reports a newer run than the one loaded.
+          </Banner>
         )}
         {runsQuery.isError && (
           <LoadErrorBanner
@@ -143,13 +162,13 @@ export function ExperimentRowDetails({
             {noMetricNote(runs)}
           </Text>
         )}
-        {items.data && metric && testedOn && (
+        {shown && metric && testedOn && (
           <ExperimentTestedOn testedOn={testedOn} datasetName={datasetName} />
         )}
-        {items.data && metric && scoredTargets && (
+        {shown && metric && scoredTargets && (
           <ExperimentTargetsTable targets={targets} metric={metric} runNumber={runs.length} />
         )}
-        {items.data && metric && !scoredTargets && (
+        {shown && metric && !scoredTargets && (
           <Text textStyle="bodySm" color="fg.muted" paddingY={2}>
             No targets scored yet.
           </Text>

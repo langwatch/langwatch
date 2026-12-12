@@ -247,10 +247,22 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then at most four calls are in flight, and the next row's starts as each one ends
 
   @integration
+  Scenario: An open panel offers a retry when the runs stay behind the list
+    Given an opened row whose runs are older than the list reports
+    When no runs call is on its way or waiting for a slot
+    Then the panel says so with Try again, which asks for the runs again, and never loads for ever
+
+  @integration
+  Scenario: An open panel hides items that are behind the run while newer ones load
+    Given an opened row whose cached items are older than the list's latest run
+    When the items are fetched again
+    Then the panel shows its skeleton, not the old table
+
+  @integration
   Scenario: A row gives its slot back when its call fails or the row goes away
     Given four rows with a call in flight and a fifth waiting
-    When one call fails, or one row leaves the list
-    Then the waiting row's call starts
+    When one call fails, or one row leaves the list while its call is on the wire
+    Then the waiting row's call starts once that call has ended
 
   @integration
   Scenario: A background refetch keeps the rows
@@ -341,6 +353,12 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given the page size is 10
     When I search
     Then 10 matches are shown per page, and changing the size changes the list's own page size
+
+  @unit
+  Scenario: A search over more runs than the server reads says older runs may be missing
+    Given a search or filter has loaded every experiment
+    When the listed run counts add up to the server's limit of 10,000 runs
+    Then a muted note says older runs may be missing
 
   @integration
   Scenario: A failed search load keeps the toolbar so Reset works

@@ -1,5 +1,5 @@
 import { EmptyValue } from "@langwatch/design-system/empty-value";
-import { HStack, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { Flex, HStack, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import type { ReactNode } from "react";
 
 import {
@@ -57,7 +57,13 @@ export function ExperimentResultCell({
     ...(targets ? [`avg of ${targets} targets`] : []),
   ];
   return (
-    <HStack gap={3} minWidth={0}>
+    <Flex
+      // narrower than 2xl the sparkline sits under the numbers instead of squeezing them
+      direction={{ base: "column", "2xl": "row" }}
+      align={{ base: "flex-start", "2xl": "center" }}
+      gap={{ base: 1, "2xl": 3 }}
+      minWidth={0}
+    >
       <VStack align="start" gap={1} flex={1} minWidth={0}>
         <HStack gap={1.5} align="baseline" minWidth={0}>
           <Text
@@ -92,6 +98,6 @@ export function ExperimentResultCell({
           label={`${metricNoun(metric)} across ${plural({ count: sparkline.length, noun: "scored run" })}`}
         />
       )}
-    </HStack>
+    </Flex>
   );
 }

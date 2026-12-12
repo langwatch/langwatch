@@ -23,8 +23,12 @@ vi.mock("../../experiment-api.ts", () => {
             getExperimentBatchEvaluationRuns: {
               invalidate: (
                 { experimentId }: { experimentId: string },
+                _filters?: unknown,
                 options?: { cancelRefetch?: boolean },
               ) => client.invalidateQueries({ queryKey: keyOf(experimentId) }, options),
+              // on a query already in flight this returns that call
+              fetch: ({ experimentId }: { experimentId: string }) =>
+                client.fetchQuery({ queryKey: keyOf(experimentId) }),
             },
           },
         };
@@ -233,7 +237,7 @@ describe("given a list whose rows call useExperimentListRuns", () => {
 
   describe("when a row goes away while its call is in flight", () => {
     /** @scenario A row gives its slot back when its call fails or the row goes away */
-    it("gives the slot to the next row", async () => {
+    it("keeps the slot until the call ends, then gives it to the next row", async () => {
       const rowIds = ["e1", "e2", "e3", "e4", "e5"];
       const { slots, wrap } = setup({ ids: rowIds });
       function List() {
@@ -251,7 +255,41 @@ describe("given a list whose rows call useExperimentListRuns", () => {
       await flush();
       expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
       await afterwards(() => view.getByText("drop").click());
-      expect(ids(inFlight().filter((call) => call.id !== "e1"))).toEqual(["e2", "e3", "e4", "e5"]);
+      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+      await afterwards(() =>
+        calls()
+          .find((call) => call.id === "e1")!
+          .resolve(),
+      );
+      expect(ids(inFlight())).toEqual(["e2", "e3", "e4", "e5"]);
+    });
+  });
+
+  describe("when a row that is still waiting for a slot goes away", () => {
+    /** @scenario A row gives its slot back when its call fails or the row goes away */
+    it("leaves the line at once", async () => {
+      const rowIds = ["e1", "e2", "e3", "e4", "e5", "e6"];
+      const { slots, wrap } = setup({ ids: rowIds });
+      function List() {
+        const [shown, setShown] = useState(rowIds);
+        return (
+          <>
+            <button onClick={() => setShown(shown.filter((id) => id !== "e5"))}>drop</button>
+            {shown.map((id) => (
+              <Row key={id} id={id} slots={slots} />
+            ))}
+          </>
+        );
+      }
+      const view = render(wrap(<List />));
+      await flush();
+      await afterwards(() => view.getByText("drop").click());
+      await afterwards(() =>
+        calls()
+          .find((call) => call.id === "e1")!
+          .resolve(),
+      );
+      expect(ids(inFlight())).toEqual(["e2", "e3", "e4", "e6"]);
     });
   });
 

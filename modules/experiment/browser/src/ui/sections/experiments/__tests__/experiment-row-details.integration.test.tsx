@@ -1,0 +1,122 @@
+/**
+ * @vitest-environment jsdom
+ * @see modules/experiment/specs/experiment-list-page.feature
+ */
+import { ListTable } from "@langwatch/design-system/list-table";
+import { Table } from "@langwatch/design-system/primitives";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { cleanup, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const server = vi.hoisted(() => ({
+  items: undefined as unknown,
+  itemsFetching: false,
+}));
+
+vi.mock("../../../../behavior/experiment-api.ts", () => ({
+  experimentApi: {
+    experiments: {
+      getExperimentBatchEvaluationRun: {
+        useQuery: () => ({
+          isLoading: false,
+          isFetching: server.itemsFetching,
+          fetchStatus: server.itemsFetching ? "fetching" : "idle",
+          isError: false,
+          error: null,
+          refetch: vi.fn(),
+          data: server.items,
+        }),
+      },
+    },
+  },
+}));
+
+import { ExperimentRowDetails } from "../experiment-row-details.tsx";
+
+afterEach(() => {
+  cleanup();
+  server.items = undefined;
+  server.itemsFetching = false;
+});
+
+const run = (updatedAt: number) =>
+  ({
+    experimentId: "e1",
+    runId: "r1",
+    workflowVersion: null,
+    timestamps: { createdAt: 1, updatedAt },
+    summary: { evaluations: {} },
+    dataset: [],
+    evaluations: [],
+    targets: null,
+  }) as never;
+
+const runsQuery = (overrides: Record<string, unknown> = {}) => ({
+  isLoading: false,
+  isError: false,
+  error: null,
+  data: { runs: [] },
+  refetch: vi.fn(),
+  busy: false,
+  requeue: vi.fn(),
+  ...overrides,
+});
+
+function show(props: Partial<Parameters<typeof ExperimentRowDetails>[0]>) {
+  return renderWithDesignSystem(
+    <ListTable width="full">
+      <Table.Body>
+        <ExperimentRowDetails
+          experimentId="e1"
+          displayName="Tickets"
+          datasetName={undefined}
+          projectId="p"
+          hasRuns
+          runsQuery={runsQuery()}
+          runs={[run(5)]}
+          fresh
+          metric={undefined}
+          onClose={vi.fn()}
+          {...props}
+        />
+      </Table.Body>
+    </ListTable>,
+  );
+}
+
+describe("given an opened row whose runs are behind the list", () => {
+  /** @scenario An open panel offers a retry when the runs stay behind the list */
+  it("shows a skeleton while a runs call is on its way", () => {
+    show({ fresh: false, runsQuery: runsQuery({ busy: true }) });
+    expect(screen.getByText(/loading targets/i)).toBeTruthy();
+    expect(screen.queryByText(/try again/i)).toBeNull();
+  });
+
+  /** @scenario An open panel offers a retry when the runs stay behind the list */
+  it("shows a note with Try again, which asks for the runs again, once nothing is on its way", async () => {
+    const requeue = vi.fn();
+    show({ fresh: false, runsQuery: runsQuery({ busy: false, requeue }) });
+    expect(screen.queryByText(/loading targets/i)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(requeue).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("given an opened row whose cached items are older than the list's run", () => {
+  /** @scenario An open panel hides items that are behind the run while newer ones load */
+  it("shows the skeleton instead of the old table while the items are fetched again", () => {
+    server.items = run(3);
+    server.itemsFetching = true;
+    show({ runs: [run(5)] });
+    expect(screen.getByText(/loading targets/i)).toBeTruthy();
+  });
+
+  /** @scenario An open panel hides items that are behind the run while newer ones load */
+  it("shows no skeleton once the items match the run", () => {
+    server.items = run(5);
+    server.itemsFetching = true;
+    show({ runs: [run(5)] });
+    expect(screen.queryByText(/loading targets/i)).toBeNull();
+  });
+});
