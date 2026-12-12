@@ -300,9 +300,10 @@ WHERE OccurredAt >= {lwql_floor})`, ADR-005's 16-byte hash on the `LIMIT 1 BY` k
    the rows, and the tenant column is the hash's first input, so one tenant's key never admits
    another's version. Provisioning refuses a keyed floor whose tenant column is not a dedup key.
 4. **Behind a per-project release flag.** `release_lwql_keyed_floor`: the rewrite sends a bounded
-   `traces` read to the twin only when the flag is on for every project the run reads. A lookup
-   that throws, or answers after one second, reads as off and logs one warning. Off, every
-   `traces` read is sent as written, as before. The twin is provisioned and granted either way,
+   read of a keyed view (`traces`, `evaluations`, `simulations`, `coding_sessions`) to its twin
+   only when the flag is on for every project the run reads. A lookup that throws, or answers
+   after one second, reads as off and logs one warning. Off, every read of them is sent as
+   written, as before. The twin is provisioned and granted either way,
    so switching the flag needs no deploy.
 5. **The twins' parameters are reserved.** A request that supplies `lwql_floor` or
    `lwql_trace_ids` in `parameters`, declares either, or assigns either by alias, `WITH` or `SET`
@@ -353,3 +354,7 @@ an older version the view never does. `in-tuple` now renders a keyed floor too: 
 outer match on `(keys, latest version)` drops the rest. Its limit: this shrinks the dedup set,
 not the outer scan, which still reads every row of the tenant's history and checks it against the
 set; the latest-in-order twins, by contrast, cut the rows before `LIMIT 1 BY`.
+
+`evaluations`, `simulations` and `coding_sessions` were added after an audit of the view
+catalogue, not after a measured failure, and their saving is not yet measured: the flag should not
+be switched on for them before a memory measurement like the one for `traces`.

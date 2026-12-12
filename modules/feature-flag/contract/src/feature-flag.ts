@@ -260,7 +260,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Sends a LangWatchQL read of traces bounded below on OccurredAt to its keyed floored twin, which reads only the traces with a version from that bound instead of the project's whole history (analytics ADR-006, amendment 2026-12-11). On for a run only when on for every project it reads; a lookup that fails or takes over a second reads as off. Off: every read of traces is sent as written, as before.",
+      "Sends a LangWatchQL read of traces, evaluations, simulations or coding_sessions bounded below on its time column to its keyed floored twin, which dedups only the rows with a version from that bound instead of the project's whole history; for coding_sessions it narrows the dedup set, not the outer scan (analytics ADR-006, amendment 2026-12-11). On for a run only when on for every project it reads; a lookup that fails or takes over a second reads as off. Off: every read of them is sent as written, as before.",
   },
   {
     key: "release_lwql_require_time_bound",

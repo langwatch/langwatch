@@ -113,9 +113,9 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then it reads the view's floored twin from that bound
 
   @unit
-  Scenario: A read bounded below on traces.OccurredAt or evaluations.ScheduledAt keeps the whole-history dedup
+  Scenario: A read bounded below on traces.OccurredAt, evaluations.ScheduledAt or simulations.StartedAt keeps the whole-history dedup
     Given a statement that reads traces bounded below on OccurredAt, evaluations on ScheduledAt or simulations on StartedAt
-    And a newer version of a row in either can carry an earlier value of that column than an older one
+    And a newer version of a row in any of them can carry an earlier value of that column than an older one
     And release_lwql_keyed_floor is off for the run
     When the executor sends it, as a stock query or as a saved widget's own read
     Then it reads the view as written, with no floored twin
@@ -141,7 +141,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When the completeness report beside it is read
     Then it reads trace_metrics__floor from the window's start, and keeps the range from start to end
     And when the twin is not provisioned yet it is read as written and still reports
-    And a report over traces, which has no floored twin, is read as written
+    And a report over traces, which has no floored twin while the keyed floor is off, is read as written
 
   @unit
   Scenario: Every trace_metrics read of the changes and capability-gap stock queries reads its floored twin
@@ -222,6 +222,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then with the flag on it reads the keyed twin and returns the view's rows, the expected number and EXCEPT ALL empty both ways
     And with the flag off it is sent as written
     And a session whose newest version is before the bound returns that newest version, never the older one the floor let in
+    And for a session id under two tenants, where only tenant B's version reaches the window, tenant A reads nothing from the twin
 
   @integration
   Scenario: The keyed floored twin of traces returns the rows the view returns for every window

@@ -271,7 +271,7 @@ describe("given a statement that reads a latest-in-order view", () => {
     );
   });
 
-  /** @scenario "A read bounded below on traces.OccurredAt or evaluations.ScheduledAt keeps the whole-history dedup" */
+  /** @scenario "A read bounded below on traces.OccurredAt, evaluations.ScheduledAt or simulations.StartedAt keeps the whole-history dedup" */
   it.each([
     ["traces", "OccurredAt"],
     ["evaluations", "ScheduledAt"],
@@ -282,7 +282,7 @@ describe("given a statement that reads a latest-in-order view", () => {
     expect(send(sql)).toBe(sql);
   });
 
-  /** @scenario "A read bounded below on traces.OccurredAt or evaluations.ScheduledAt keeps the whole-history dedup" */
+  /** @scenario "A read bounded below on traces.OccurredAt, evaluations.ScheduledAt or simulations.StartedAt keeps the whole-history dedup" */
   it("sends a saved widget's aliased evaluations read with a lower date bound as written", () => {
     const sql =
       "SELECT e.EvaluatorName, count() AS runs FROM lwql.evaluations AS e " +

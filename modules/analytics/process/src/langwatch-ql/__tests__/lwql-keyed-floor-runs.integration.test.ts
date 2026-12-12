@@ -18,6 +18,7 @@ import {
   selectRows,
   startLangWatchQLClickHouse,
   TENANT_A,
+  TENANT_B,
 } from "./lwql-clickhouse-harness.ts";
 
 /** Each view, its source table, its key, its floor column and the column the test labels. */
@@ -99,6 +100,23 @@ const SESSION_VERSIONS: Version[] = [
   { id: "s-one", time: 2, version: 1, label: "latest" },
 ];
 
+/**
+ * One SessionId under both tenants: tenant A's versions sit before every floor, tenant B's one
+ * version is inside every window from day 2, so only tenant B's version reaches the key set.
+ */
+const SHARED_SESSION = "s-shared";
+const shared = (time: number, version: number, label: string): Version => ({
+  id: SHARED_SESSION,
+  time,
+  version,
+  label,
+});
+const SHARED_VERSIONS: { tenantId: string; session: Version }[] = [
+  { tenantId: TENANT_A.tenantId, session: shared(-1, 1, "stale") },
+  { tenantId: TENANT_A.tenantId, session: shared(-0.9, 2, "latest") },
+  { tenantId: TENANT_B.tenantId, session: shared(3, 1, "tenant-b") },
+];
+
 /** The sessions the view returns per floor, `>=` then `>`. */
 const SESSION_ROWS: readonly { floor: number; atOrAfter: number; after: number }[] = [
   { floor: 0, atOrAfter: 4, after: 4 },
@@ -126,6 +144,7 @@ describe("given runs and sessions whose time column moves between versions", () 
   let harness: LangWatchQLClickHouseHarness;
   let database: string;
   let asTenantA: ClickHouseClient;
+  let asTenantB: ClickHouseClient;
 
   const send = ({ sql, keyedFloor }: { sql: string; keyedFloor: boolean }) =>
     floorLangWatchQLDedup({ sql, database, views: VIEWS, keyedFloor });
@@ -171,13 +190,20 @@ describe("given runs and sessions whose time column moves between versions", () 
         });
       }
     }
-    for (const { id, time, version, label } of SESSION_VERSIONS) {
+    const sessions = [
+      ...SESSION_VERSIONS.map((session) => ({ tenantId: TENANT_A.tenantId, session })),
+      ...SHARED_VERSIONS,
+    ];
+    for (const {
+      tenantId,
+      session: { id, time, version, label },
+    } of sessions) {
       await harness.admin.insert({
         table: `${harness.factDatabase}.coding_agent_sessions`,
         format: "JSONEachRow",
         values: [
           {
-            TenantId: TENANT_A.tenantId,
+            TenantId: tenantId,
             SessionId: id,
             Version: "1",
             StartedAt: at(time),
@@ -189,6 +215,7 @@ describe("given runs and sessions whose time column moves between versions", () 
       });
     }
     asTenantA = await harness.restrictedClient({ keyHash: TENANT_A.keyHash });
+    asTenantB = await harness.restrictedClient({ keyHash: TENANT_B.keyHash });
   }, 600_000);
 
   afterAll(async () => {
@@ -198,7 +225,7 @@ describe("given runs and sessions whose time column moves between versions", () 
   describe("when the keyed floor is on", () => {
     /** @scenario "The keyed floored twins of evaluations and simulations return the rows each view returns for every window" */
     it.each(CASES)(
-      "reads $view__floor and returns the same $expected rows with $time $op day $floor",
+      "reads the $view twin and returns the same $expected rows with $time $op day $floor",
       async ({ view, time, floor, op, expected }) => {
         const sql = `SELECT * FROM ${database}.${view} WHERE ${time} ${op} ${asTime(floor)}`;
         const sent = send({ sql, keyedFloor: true });
@@ -278,6 +305,16 @@ describe("given runs and sessions whose time column moves between versions", () 
       expect(await twin(0.5)).toEqual([{ StartedAt: at(1), Title: "latest" }]);
       expect(await twin(2)).toEqual([{ StartedAt: at(1), Title: "latest" }]);
       expect(await twin(4)).toEqual([]);
+    });
+
+    /** @scenario "The keyed floored twin of coding_sessions returns the rows the view returns, with the flag on and off" */
+    it("gives tenant A nothing for a window only tenant B's version reaches", async () => {
+      const sharedRead = `SELECT TenantId, Title FROM ${database}.coding_sessions__floor(lwql_floor = ${asTime(2)}) WHERE SessionId = '${SHARED_SESSION}'`;
+
+      expect(await selectRows(asTenantA, sharedRead)).toEqual([]);
+      expect(await selectRows(asTenantB, sharedRead)).toEqual([
+        { TenantId: TENANT_B.tenantId, Title: "tenant-b" },
+      ]);
     });
   });
 });
