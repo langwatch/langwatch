@@ -871,6 +871,9 @@ export interface JudgeContentPartSchema extends Named<typeof judgeContentPartSch
 export const judgeContentPartSchema: JudgeContentPartSchema = judgeContentPartSchemaDefinition;
 export type JudgeContentPart = z.infer<typeof judgeContentPartSchema>;
 
+/** The audio media types the execution proxy handle can send; any other clip is refused. */
+export const JUDGE_AUDIO_MEDIA_TYPES: readonly string[] = ["audio/wav", "audio/mp3", "audio/mpeg"];
+
 /** The media kinds a judge message may carry besides text. */
 export type JudgeMediaKind = Exclude<JudgeContentPart["type"], "text">;
 
@@ -918,6 +921,9 @@ export type ModelProviderJudgeStructuredResult<Output> = Readonly<{
   /** The model that ran, provider prefixed. */
   model: string;
   usage: JudgeUsage;
-  /** Null when no project rule and no catalogue rate prices the model, or no usage came back. */
+  /**
+   * Null when no project rule and no catalogue rate prices the model, no usage came back, or the
+   * project's cost rules could not be read.
+   */
   costUsd: number | null;
 }>;

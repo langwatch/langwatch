@@ -52,6 +52,13 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And the provider is never called
 
   @unit
+  Scenario: Audio the model call cannot carry is refused before the call
+    Given a judge model the catalogue lists as reading audio
+    When the evaluation module asks for a verdict on a message with an ogg audio clip
+    Then the call is refused as model_input_unsupported naming the audio kind and the ogg media type
+    And the provider is never called
+
+  @unit
   Scenario: A judge model the catalogue does not price answers no cost rather than zero
     Given a judge model no catalogue rate and no project rule prices
     When the evaluation module asks for a verdict

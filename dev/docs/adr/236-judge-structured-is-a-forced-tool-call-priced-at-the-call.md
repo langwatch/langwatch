@@ -32,12 +32,14 @@ timeoutMs, maxRetries?, temperature? })`, answering `{ object, model, usage, cos
   text only, for few-shot examples.
 - **Media check.** When the catalogue lists the resolved model as unable to read an image or
   audio part the message carries, the call refuses as `model_input_unsupported` before the
-  provider is asked. A model the catalogue does not list is not refused here.
+  provider is asked. A model the catalogue does not list is not refused here. Audio other than
+  wav or mp3 refuses the same way, with `meta.mediaTypes`, since the proxy handle cannot send it.
 - **Usage.** Disjoint quantities, as the spend ledger counts them (ADR-193): uncached input, cache
   read, cache write, output, and reasoning (a share of output).
 - **Cost.** Priced through the one span price cascade (`estimateModelCost`): the project's stored
   cost rules first, then the catalogue. `costUsd` is null, not zero, when nothing prices the
-  model or the provider reported no usage, so a cap can tell unknown from free.
+  model, the provider reported no usage, or the project's cost rules could not be read (a rule
+  may name the model, so the catalogue price could be wrong). A cap can tell unknown from free.
 - **Metering.** The handle is the same metered handle every platform call uses, so the call
   reaches the spend ledger with no extra code.
 

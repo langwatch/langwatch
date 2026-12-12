@@ -3,6 +3,7 @@ import {
   customRateAttributesOf,
   estimateModelCost,
   isModelCostUnpriced,
+  JUDGE_AUDIO_MEDIA_TYPES,
   type JudgeMediaKind,
   type JudgeMessage,
   type JudgeUsage,
@@ -10,6 +11,8 @@ import {
   pickModelMetadata,
 } from "@langwatch/model-provider-contract";
 import type { LanguageModelUsage, ModelMessage } from "ai";
+
+import { disjointInputTokensOf } from "./vercel-provider-usage.rules.ts";
 
 /** The judge messages as AI SDK messages: one part each, media as base64 with its media type. */
 export function judgeModelMessagesOf(messages: readonly JudgeMessage[]): ModelMessage[] {
@@ -51,17 +54,32 @@ export function unreadableMediaKindsOf({
   return unreadable;
 }
 
+/** The audio media types in the messages that the execution proxy handle cannot send. */
+export function unsendableAudioMediaTypesOf(messages: readonly JudgeMessage[]): string[] {
+  const types = messages.flatMap((message) =>
+    message.role === "user"
+      ? message.content.flatMap((part) =>
+          part.type === "audio" && !JUDGE_AUDIO_MEDIA_TYPES.includes(part.mediaType)
+            ? [part.mediaType]
+            : [],
+        )
+      : [],
+  );
+  return [...new Set(types)];
+}
+
 /** The SDK's usage as disjoint quantities: input counts only the uncached prompt (ADR-193). */
 export function judgeUsageOf(usage: LanguageModelUsage | undefined): JudgeUsage {
-  const total = usage?.inputTokens ?? 0;
-  const cacheRead = usage?.inputTokenDetails?.cacheReadTokens ?? 0;
-  const cacheWrite = usage?.inputTokenDetails?.cacheWriteTokens ?? 0;
-  const uncached = usage?.inputTokenDetails?.noCacheTokens ?? total - cacheRead - cacheWrite;
-  const isConsistent = uncached >= 0;
+  const input = disjointInputTokensOf({
+    total: usage?.inputTokens,
+    noCache: usage?.inputTokenDetails?.noCacheTokens,
+    cacheRead: usage?.inputTokenDetails?.cacheReadTokens,
+    cacheWrite: usage?.inputTokenDetails?.cacheWriteTokens,
+  });
   return {
-    inputTokens: isConsistent ? uncached : total,
-    cacheReadInputTokens: isConsistent ? cacheRead : 0,
-    cacheWriteInputTokens: isConsistent ? cacheWrite : 0,
+    inputTokens: input.uncached,
+    cacheReadInputTokens: input.cacheRead,
+    cacheWriteInputTokens: input.cacheWrite,
     outputTokens: usage?.outputTokens ?? 0,
     reasoningTokens: usage?.outputTokenDetails?.reasoningTokens ?? 0,
   };

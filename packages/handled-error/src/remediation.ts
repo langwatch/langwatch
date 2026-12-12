@@ -1060,6 +1060,7 @@ const registry = {
   model_input_unsupported: {
     tips: [
       "meta.kinds names the media the message carried (image, audio) that the model in meta.model does not read",
+      "meta.mediaTypes, when present, lists audio types that cannot be sent at all; convert the clip to wav or mp3",
       "Pick a model that reads that media for the evaluator, or judge the transcript or caption text instead",
       "Retrying with the same model fails the same way",
     ],

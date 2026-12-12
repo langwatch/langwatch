@@ -201,6 +201,27 @@ describe("ModelProviderJudgeStructuredService", () => {
     expect(provider.doGenerateCalls).toHaveLength(0);
   });
 
+  /** @scenario "Audio the model call cannot carry is refused before the call" */
+  it("refuses an ogg clip even for a model that reads audio, without calling the provider", async () => {
+    const { judge, provider } = harness();
+
+    await expect(
+      judge({
+        ...request,
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "audio", data: "YXVkaW8=", mediaType: "audio/ogg" }],
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      code: "model_input_unsupported",
+      meta: { model: MULTIMODAL_MODEL, kinds: ["audio"], mediaTypes: ["audio/ogg"] },
+    });
+    expect(provider.doGenerateCalls).toHaveLength(0);
+  });
+
   /** @scenario "A judge model the catalogue does not price answers no cost rather than zero" */
   it("answers a null cost for a model nothing prices", async () => {
     const { judge } = harness({ model: UNPRICED_MODEL });

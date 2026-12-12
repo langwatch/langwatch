@@ -983,12 +983,25 @@ export class AiContentFilteredError extends HandledError {
 export class ModelInputUnsupportedError extends HandledError {
   declare readonly code: "model_input_unsupported";
 
-  constructor({ model, kinds }: { model: string; kinds: readonly ("image" | "audio")[] }) {
+  constructor({
+    model,
+    kinds,
+    mediaTypes = [],
+  }: {
+    model: string;
+    kinds: readonly ("image" | "audio")[];
+    /** Media types no model can be sent through this path, such as an ogg audio clip. */
+    mediaTypes?: readonly string[];
+  }) {
     super("model_input_unsupported", `"${model}" does not read ${kinds.join(" or ")} input.`, {
       httpStatus: 400,
       fault: "customer",
       retryable: false,
-      meta: { model, kinds: [...kinds] },
+      meta: {
+        model,
+        kinds: [...kinds],
+        ...(mediaTypes.length > 0 ? { mediaTypes: [...mediaTypes] } : {}),
+      },
       ...remediation("model_input_unsupported"),
     });
     this.name = "ModelInputUnsupportedError";

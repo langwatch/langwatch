@@ -7,6 +7,7 @@ import {
   findFeatureByKey,
   getStaticModelCostRates,
   judgeMessageSchema,
+  type JudgeMessage,
   ModelInputUnsupportedError,
   modelCostRatesOf,
   type ModelCost,
@@ -23,6 +24,7 @@ import {
   judgeModelMessagesOf,
   judgeUsageOf,
   unreadableMediaKindsOf,
+  unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
 import type { AiCallFailureService } from "./ai-call-failure.service.ts";
 import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
@@ -34,6 +36,22 @@ const VERDICT_TOOL_DESCRIPTION = "Submit the judgement. Call it exactly once.";
 /** The project's stored cost rules, read to price the call ahead of the catalogue. */
 export interface JudgeCostRules {
   listCosts(input: { projectId: string }): Promise<ModelCost[]>;
+}
+
+/** Refuses media the call cannot carry or the model cannot read, before the provider is asked. */
+function refuseUnsendableMedia({
+  model,
+  messages,
+}: {
+  model: string;
+  messages: readonly JudgeMessage[];
+}): void {
+  const mediaTypes = unsendableAudioMediaTypesOf(messages);
+  if (mediaTypes.length > 0) {
+    throw new ModelInputUnsupportedError({ model, kinds: ["audio"], mediaTypes });
+  }
+  const kinds = unreadableMediaKindsOf({ model, messages });
+  if (kinds.length > 0) throw new ModelInputUnsupportedError({ model, kinds });
 }
 
 type JudgeStructuredDependencies = {
@@ -79,8 +97,7 @@ export class ModelProviderJudgeStructuredService {
         featureKey: input.featureKey,
         ...(input.model === undefined ? {} : { model: input.model }),
       });
-      const kinds = unreadableMediaKindsOf({ model, messages });
-      if (kinds.length > 0) throw new ModelInputUnsupportedError({ model, kinds });
+      refuseUnsendableMedia({ model, messages });
 
       // A forced tool call carries the schema on every OpenAI-compatible wire; a JSON response
       // format does not (the proxy handle drops it without structured outputs), see ADR-236.
