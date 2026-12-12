@@ -115,10 +115,23 @@ Feature: Sending only chosen fields to the PII redaction model
     And the prose and the other messages are sent
 
   @unit
+  Scenario: A system message in another message shape never reaches the model
+    Given a scope whose resolved Strict policy skips the "system" category
+    When a process redacts a LangChain system message, a message with duplicate role keys one of which is "system", or a value that is one JSON-encoded string holding a system message
+    Then the system message is not sent to the model
+    And the other messages are sent
+
+  @unit
+  Scenario: Prose before a skipped message is read first
+    Given a scope whose resolved Strict policy skips the "system" category
+    When a process redacts prose followed by an object holding a user message and a system message
+    Then the prose is the first piece sent, so a span over its limit keeps the head of the text
+
+  @unit
   Scenario: Structured text too deep to walk under a skipped category gets only the floor
     Given a scope whose resolved Strict policy skips the "system" category
-    When a process redacts valid JSON nested deeper than the walker follows
-    Then nothing from that value is sent to the model
+    When a process redacts valid JSON nested deeper than the walker follows, whole or inside prose
+    Then nothing from that JSON is sent to the model
 
   @unit
   Scenario: An object with a business role is not a chat message
@@ -185,6 +198,8 @@ Feature: Sending only chosen fields to the PII redaction model
 
   @integration
   Scenario: The drawer stops adding fields at the limit
-    Given the privacy rule drawer at the Strict level with 50 fields
+    Given the privacy rule drawer at the Strict level with 50 distinct field names
     Then the admin cannot add another field
     And the drawer says 50 fields is the most a rule holds
+    And a repeated name counts once toward the limit
+    And a rule with more than 50 distinct names is not saved

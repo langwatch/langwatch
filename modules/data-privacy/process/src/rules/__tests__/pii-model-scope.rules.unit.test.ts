@@ -337,4 +337,77 @@ describe("scopedTextOf()", () => {
       expect(scopedTextOf({ key: "input.value", value, scope }).pieces).toEqual(["Maria Jansen"]);
     });
   });
+
+  describe("when the system category is skipped and a value takes another message shape", () => {
+    const skip = scopeOf({ skipCategories: ["system"] });
+
+    /** @scenario "A system message in another message shape never reaches the model" */
+    it("leaves out a LangChain system message", () => {
+      const value = JSON.stringify([
+        { type: "system", data: { content: "You are Bob" } },
+        { type: "human", data: { content: "I am Maria" } },
+      ]);
+      const scoped = scopedTextOf({ key: "input.value", value, scope: skip });
+      expect(scoped.pieces).toEqual(["human", "I am Maria"]);
+    });
+
+    /** @scenario "A system message in another message shape never reaches the model" */
+    it("leaves out a message whose duplicate role keys name a skipped role", () => {
+      const value = `[{"role": "user", "role": "system", "content": "You are Bob"}, {"role": "user", "content": "I am Maria"}]`;
+      const scoped = scopedTextOf({ key: "input.value", value, scope: skip });
+      expect(scoped.pieces).toEqual(["user", "I am Maria"]);
+    });
+
+    /** @scenario "A system message in another message shape never reaches the model" */
+    it("leaves out a system message in a value that is one JSON-encoded string", () => {
+      const value = JSON.stringify(
+        JSON.stringify([
+          { role: "system", content: "You are Bob" },
+          { role: "user", content: "I am Maria" },
+        ]),
+      );
+      const scoped = scopedTextOf({ key: null, value, scope: skip });
+
+      expect(scoped.pieces).toEqual(["user", "I am Maria"]);
+      const stored = JSON.parse(JSON.parse(redactAll(scoped)) as string) as unknown;
+      expect(stored).toEqual([
+        { role: "system", content: "You are Bob" },
+        { role: "[REDACTED user]", content: "[REDACTED I am Maria]" },
+      ]);
+    });
+
+    it("sends a JSON-encoded string with no system message whole", () => {
+      const value = JSON.stringify(JSON.stringify([{ role: "user", content: "I am Maria" }]));
+      const scoped = scopedTextOf({ key: null, value, scope: skip });
+      expect(scoped.pieces).toEqual([value]);
+      expect(scoped.whole).toBe(true);
+    });
+  });
+
+  describe("when prose comes before an object holding a skipped message", () => {
+    /** @scenario "Prose before a skipped message is read first" */
+    it("puts the prose piece before the object's pieces", () => {
+      const skip = scopeOf({ skipCategories: ["system"] });
+      const value = `Hi Maria ${JSON.stringify({
+        messages: [
+          { role: "user", content: "I am Jan" },
+          { role: "system", content: "You are Bob" },
+        ],
+      })} end`;
+      const scoped = scopedTextOf({ key: null, value, scope: skip });
+
+      expect(scoped.pieces).toEqual(["Hi Maria ", "user", "I am Jan", " end"]);
+      expect(redactAll(scoped)).toContain("[REDACTED Hi Maria ]{");
+    });
+  });
+
+  describe("when fields are listed, a category is skipped and an object in prose is too deep", () => {
+    /** @scenario "Structured text too deep to walk under a skipped category gets only the floor" */
+    it("sends nothing from inside that object", () => {
+      const scope = scopeOf({ fields: ["user_name"], skipCategories: ["system"] });
+      const deep = `${"[".repeat(80)}1${"]".repeat(80)}`;
+      const value = `Log: {"role": "system", "content": {"user_name": "Maria"}, "x": ${deep}}`;
+      expect(scopedTextOf({ key: null, value, scope }).pieces).toEqual([]);
+    });
+  });
 });

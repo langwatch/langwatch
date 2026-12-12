@@ -12,7 +12,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { PII_FIELDS_FLOOR_NOTE } from "../pii-model-scope-fields.tsx";
+import { PII_FIELDS_FLOOR_NOTE } from "../pii-model-field-list.tsx";
 import { PrivacyRuleDrawer } from "../privacy-rule-drawer.tsx";
 
 const available: DataPrivacyScopeAvailable = {
@@ -102,21 +102,57 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
 
   describe("when the rule already holds the most fields allowed", () => {
     /** @scenario "The drawer stops adding fields at the limit" */
-    it("disables adding another field and names the limit", async () => {
+    it("disables adding another field once 50 distinct names are entered", async () => {
       renderDrawer();
-      const user = userEvent.setup();
-
       await choosePiiLevel("Strict");
       const add = screen.getByRole("button", { name: /Add field/ });
-      for (let count = 0; count < 50; count++) fireEvent.click(add);
+      for (let count = 1; count <= 50; count++) {
+        fireEvent.click(add);
+        fireEvent.change(screen.getByLabelText(`Deep detection field ${count}`), {
+          target: { value: `field_${count}` },
+        });
+      }
 
-      expect(screen.getByLabelText("Deep detection field 50")).toBeTruthy();
       expect((add as HTMLButtonElement).disabled).toBe(true);
       expect(screen.getByTestId("pii-fields-limit").textContent).toBe(
         "A rule holds at most 50 fields.",
       );
-      await user.click(add);
-      expect(screen.queryByLabelText("Deep detection field 51")).toBeNull();
+    });
+
+    /** @scenario "The drawer stops adding fields at the limit" */
+    it("counts a repeated name once", async () => {
+      renderDrawer();
+      await choosePiiLevel("Strict");
+      const add = screen.getByRole("button", { name: /Add field/ });
+      for (let count = 1; count <= 50; count++) {
+        fireEvent.click(add);
+        fireEvent.change(screen.getByLabelText(`Deep detection field ${count}`), {
+          target: { value: `field_${Math.min(count, 49)}` },
+        });
+      }
+
+      expect((add as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.queryByTestId("pii-fields-limit")).toBeNull();
+    });
+
+    /** @scenario "The drawer stops adding fields at the limit" */
+    it("refuses to save more than 50 distinct names", async () => {
+      const onSave = renderDrawer();
+      const user = userEvent.setup();
+      await choosePiiLevel("Strict");
+      const add = screen.getByRole("button", { name: /Add field/ });
+      for (let count = 1; count <= 51; count++) fireEvent.click(add);
+      for (let count = 1; count <= 51; count++) {
+        fireEvent.change(screen.getByLabelText(`Deep detection field ${count}`), {
+          target: { value: `field_${count}` },
+        });
+      }
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.getByTestId("pii-fields-limit").textContent).toBe(
+        "A rule holds at most 50 fields.",
+      );
     });
   });
 

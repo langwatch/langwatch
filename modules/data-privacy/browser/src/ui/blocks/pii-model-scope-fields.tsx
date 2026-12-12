@@ -1,14 +1,9 @@
 import { CONTENT_CATEGORIES, type ContentCategory } from "@langwatch/data-privacy-contract";
 import { Checkbox } from "@langwatch/design-system/checkbox";
-import { Box, Button, SimpleGrid, Text, VStack } from "@langwatch/design-system/primitives";
-import { Plus } from "lucide-react";
+import { SimpleGrid, Text, VStack } from "@langwatch/design-system/primitives";
 
-import {
-  PII_FIELDS_MAX,
-  piiFieldError,
-  type RuleFormState,
-} from "../../model/data-privacy-rule-config.ts";
-import { PatternListField } from "../elements/pattern-list-field.tsx";
+import { type RuleFormState } from "../../model/data-privacy-rule-config.ts";
+import { PiiModelFieldList } from "./pii-model-field-list.tsx";
 
 type ModelScopeFields = Pick<RuleFormState, "piiFields" | "piiSkipCategories">;
 
@@ -18,10 +13,6 @@ const CATEGORY_LABELS: Record<ContentCategory, string> = {
   system: "System instructions",
   tools: "Tool calls",
 };
-
-/** Text outside the listed fields keeps the pattern-based floor only. */
-export const PII_FIELDS_FLOOR_NOTE =
-  "Text outside these fields only gets pattern-based redaction (emails, IBANs, cards, phones).";
 
 /** Which JSON fields and content categories deep detection reads, for strict and custom. */
 export function PiiModelScopeFields({
@@ -38,48 +29,12 @@ export function PiiModelScopeFields({
         : [...form.piiSkipCategories, category],
     });
 
-  const atLimit = form.piiFields.length >= PII_FIELDS_MAX;
-
   return (
     <VStack gap={3} align="stretch" paddingLeft={6} data-testid="pii-model-scope-fields">
-      <VStack gap={2} align="stretch">
-        <VStack align="start" gap={0}>
-          <Text fontWeight="600" fontSize="sm">
-            Deep detection fields
-          </Text>
-          <Text fontSize="xs" color="fg.muted">
-            Send only the values of these JSON keys to deep detection, wherever they appear.
-          </Text>
-        </VStack>
-        <PatternListField
-          patterns={form.piiFields}
-          onChange={(piiFields) => onChange({ piiFields })}
-          errorOf={piiFieldError}
-          placeholder="user_name"
-          label="Deep detection field"
-          removeLabel="deep detection field"
-        />
-        <Box>
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={atLimit}
-            onClick={() => onChange({ piiFields: [...form.piiFields, ""] })}
-          >
-            <Plus size={14} /> Add field
-          </Button>
-        </Box>
-        {atLimit && (
-          <Text fontSize="xs" color="fg.muted" data-testid="pii-fields-limit">
-            A rule holds at most {PII_FIELDS_MAX} fields.
-          </Text>
-        )}
-        <Text fontSize="xs" color="fg.muted" data-testid="pii-fields-note">
-          {form.piiFields.some((field) => field.trim().length > 0)
-            ? PII_FIELDS_FLOOR_NOTE
-            : "With no fields, deep detection reads all text."}
-        </Text>
-      </VStack>
+      <PiiModelFieldList
+        fields={form.piiFields}
+        onChange={(piiFields) => onChange({ piiFields })}
+      />
       <VStack gap={1.5} align="stretch">
         <Text fontWeight="600" fontSize="xs">
           Skip deep detection for

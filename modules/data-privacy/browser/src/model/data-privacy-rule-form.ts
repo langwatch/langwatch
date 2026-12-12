@@ -10,7 +10,9 @@ import {
   isEmptyRuleConfig,
   piiFieldError,
   restrictsContentCategory,
+  PII_FIELDS_MAX,
   scopesPiiModel,
+  validPiiFields,
   type RuleFormState,
 } from "./data-privacy-rule-config.ts";
 
@@ -27,7 +29,8 @@ export function formHasInvalidPatterns(form: RuleFormState): boolean {
     form.secretsPatterns.some((pattern) => customSecretPatternError(pattern) !== null) ||
     form.piiExceptPatterns.some((pattern) => secretPatternError(pattern) !== null) ||
     (scopesPiiModel(form.piiChoice) &&
-      form.piiFields.some((field) => piiFieldError(field) !== null)) ||
+      (form.piiFields.some((field) => piiFieldError(field) !== null) ||
+        validPiiFields(form.piiFields).length > PII_FIELDS_MAX)) ||
     form.customAttributes.some((row) => attributePatternError(row.pattern) !== null)
   );
 }

@@ -18,11 +18,11 @@ const MAX_JSON_DEPTH = 64;
 /** Thrown, as one shared value, when the depth limit is passed. */
 const JSON_TOO_DEEP = SyntaxError("JSON too deep");
 
-/** `text` as one JSON object or array with only whitespace around it, else null. */
+/** `text` as one JSON object, array or string with only whitespace around it, else null. */
 export function parseWholeJson(text: string): JsonNode | TooDeep | null {
   const start = skipWhitespace(text, 0);
   const first = text[start];
-  if (first !== "{" && first !== "[") return null;
+  if (first !== "{" && first !== "[" && first !== '"') return null;
   const parsed = parseJsonAt(text, start);
   if (parsed === null || parsed === TOO_DEEP) return parsed;
   if (skipWhitespace(text, parsed.end) !== text.length) return null;

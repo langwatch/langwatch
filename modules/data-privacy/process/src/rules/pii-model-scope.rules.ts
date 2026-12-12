@@ -5,6 +5,14 @@ import {
 } from "@langwatch/data-privacy-contract";
 
 import {
+  type Edit,
+  nestedEdit,
+  pieceEdit,
+  rawEdits,
+  render,
+  type Template,
+} from "./json-template.rules.ts";
+import {
   type JsonNode,
   type ObjectNode,
   parseJsonAt,
@@ -47,13 +55,13 @@ const SKIPPED_ROLES: Partial<Record<ContentCategory, readonly string[]>> = {
   tools: ["tool", "function"],
 };
 
-/** Keys that make an object with a `role` a chat message rather than a business record. */
-const CHAT_MESSAGE_KEYS = new Set([
-  "content",
-  "parts",
-  "tool_calls",
-  "tool_call_id",
-  "function_call",
+/**
+ * Keys naming a chat message's role, with the keys that make such an object a message rather
+ * than a business record: OpenAI-style `role`, and LangChain's serialised `type`.
+ */
+const ROLE_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["role", ["content", "parts", "tool_calls", "tool_call_id", "function_call"]],
+  ["type", ["content", "data", "tool_calls", "tool_call_id", "additional_kwargs"]],
 ]);
 
 /** JSON held in a string held in a string, this many levels down at most. */
@@ -115,14 +123,6 @@ function mayHoldKey(text: string, names: Iterable<string>): boolean {
   return false;
 }
 
-type Template = { source: string; edits: Edit[] };
-type Edit = { start: number; end: number; slot: Slot };
-/** `piece` is a JSON string value, `raw` a stretch of prose, `nested` JSON inside a string. */
-type Slot =
-  | { kind: "piece"; index: number }
-  | { kind: "raw"; index: number }
-  | { kind: "nested"; decoded: string; template: Template };
-
 /** One value's walk: pieces are numbered across it, nested templates included. */
 type Walk = { scope: PiiModelScope; pieces: string[]; nesting: number };
 
@@ -135,48 +135,6 @@ function fromTemplate({ template, pieces }: { template: Template; pieces: string
   };
 }
 
-function render({
-  template,
-  pieces,
-  stored,
-}: {
-  template: Template;
-  pieces: readonly string[];
-  stored: readonly (string | undefined)[];
-}): string {
-  let out = "";
-  let position = 0;
-  for (const edit of template.edits) {
-    out += template.source.slice(position, edit.start);
-    out += replacementOf({ edit, source: template.source, pieces, stored });
-    position = edit.end;
-  }
-  return out + template.source.slice(position);
-}
-
-/** An unchanged value keeps its original bytes; a changed one is written as a JSON string. */
-function replacementOf({
-  edit,
-  source,
-  pieces,
-  stored,
-}: {
-  edit: Edit;
-  source: string;
-  pieces: readonly string[];
-  stored: readonly (string | undefined)[];
-}): string {
-  const original = source.slice(edit.start, edit.end);
-  if (edit.slot.kind === "raw") return stored[edit.slot.index] ?? original;
-  if (edit.slot.kind === "piece") {
-    const before = pieces[edit.slot.index];
-    const next = stored[edit.slot.index] ?? before;
-    return next === before ? original : JSON.stringify(next);
-  }
-  const inner = render({ template: edit.slot.template, pieces, stored });
-  return inner === edit.slot.decoded ? original : JSON.stringify(inner);
-}
-
 /** Under a field rule: the listed keys' strings in `text`, as JSON or JSON inside prose. */
 function fieldTemplate(text: string, walk: Walk): Template {
   const template: Template = { source: text, edits: [] };
@@ -187,9 +145,14 @@ function fieldTemplate(text: string, walk: Walk): Template {
     walkFields({ node: whole, underField: false, walk, template });
     return template;
   }
+  const mark = walk.pieces.length;
   let from = text.indexOf("{");
   for (let attempt = 0; from !== -1 && attempt < MAX_EMBEDDED_ATTEMPTS; attempt++) {
     const parsed = parseJsonAt(text, from);
+    if (parsed === TOO_DEEP && walk.scope.skippedRoles.size > 0) {
+      walk.pieces.length = mark;
+      return { source: text, edits: [] };
+    }
     if (parsed !== null && parsed !== TOO_DEEP && parsed.node.kind === "object") {
       walkFields({ node: parsed.node, underField: false, walk, template });
       from = text.indexOf("{", parsed.end);
@@ -243,19 +206,6 @@ function stringEdits({
   return [nestedEdit(node, nested)];
 }
 
-function nestedEdit(node: StringNode, template: Template): Edit {
-  return {
-    start: node.start,
-    end: node.end,
-    slot: { kind: "nested", decoded: node.value, template },
-  };
-}
-
-function pieceEdit(node: StringNode, pieces: string[]): Edit {
-  pieces.push(node.value);
-  return { start: node.start, end: node.end, slot: { kind: "piece", index: pieces.length - 1 } };
-}
-
 /**
  * Text read whole but for skipped messages, found in JSON, in JSON held in strings and in
  * JSON inside prose. `withheld`: some text was kept from the model. `deep`: structured text
@@ -265,7 +215,7 @@ type Collected = { template: Template; withheld: boolean; deep: boolean };
 
 function collectTemplate(text: string, walk: Walk): Collected {
   const template: Template = { source: text, edits: [] };
-  if (!mayHoldKey(text, ["role"])) return { template, withheld: false, deep: false };
+  if (!mayHoldKey(text, [...ROLE_KEYS.keys()])) return { template, withheld: false, deep: false };
   if (walk.nesting > MAX_STRING_NESTING) return { template, withheld: true, deep: true };
   const whole = parseWholeJson(text);
   if (whole === TOO_DEEP) return { template, withheld: true, deep: true };
@@ -329,14 +279,14 @@ function collectProse(text: string, walk: Walk): Collected {
     }
     const pieceMark = walk.pieces.length;
     const editMark = template.edits.length;
-    if (collectJson({ node: parsed.node, walk, template })) {
-      const gap = rawEdits({ text, start: position, end: from, pieces: walk.pieces });
-      template.edits.splice(editMark, 0, ...gap);
+    const holdsSkipped = collectJson({ node: parsed.node, walk, template });
+    walk.pieces.length = pieceMark;
+    template.edits.length = editMark;
+    if (holdsSkipped) {
+      template.edits.push(...rawEdits({ text, start: position, end: from, pieces: walk.pieces }));
+      collectJson({ node: parsed.node, walk, template });
       position = parsed.end;
       withheld = true;
-    } else {
-      walk.pieces.length = pieceMark;
-      template.edits.length = editMark;
     }
     from = text.indexOf("{", parsed.end);
   }
@@ -348,28 +298,18 @@ function collectProse(text: string, walk: Walk): Collected {
   return { template, withheld, deep: false };
 }
 
-/** A stretch of prose as one piece, written back as the model returns it; none if blank. */
-function rawEdits({
-  text,
-  start,
-  end,
-  pieces,
-}: {
-  text: string;
-  start: number;
-  end: number;
-  pieces: string[];
-}): Edit[] {
-  const stretch = text.slice(start, end);
-  if (stretch.trim().length === 0) return [];
-  pieces.push(stretch);
-  return [{ start, end, slot: { kind: "raw", index: pieces.length - 1 } }];
-}
-
-/** A chat message whose role is skipped; a record with a business `role` is not a message. */
+/**
+ * A chat message whose role is skipped. Every `role` or `type` entry counts, so a duplicate
+ * key cannot hide a skipped role; a record with a business `role` and no message keys is no
+ * message.
+ */
 function isSkippedMessage(node: ObjectNode, scope: PiiModelScope): boolean {
   if (scope.skippedRoles.size === 0) return false;
-  const role = node.entries.find((entry) => entry.key === "role")?.value;
-  if (role?.kind !== "string" || !scope.skippedRoles.has(role.value)) return false;
-  return node.entries.some((entry) => CHAT_MESSAGE_KEYS.has(entry.key));
+  const keys = new Set(node.entries.map((entry) => entry.key));
+  return node.entries.some(({ key, value }) => {
+    const messageKeys = ROLE_KEYS.get(key);
+    if (messageKeys === undefined || value.kind !== "string") return false;
+    if (!scope.skippedRoles.has(value.value)) return false;
+    return messageKeys.some((messageKey) => keys.has(messageKey));
+  });
 }
