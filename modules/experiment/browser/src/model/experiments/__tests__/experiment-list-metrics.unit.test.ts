@@ -610,6 +610,15 @@ describe("given a cost to scan", () => {
       "–",
     ]);
   });
+
+  it("never shows a real cost as zero", () => {
+    expect([formatUsd(0.00004), formatUsd(0.0007), formatUsd(0.001), formatUsd(0)]).toEqual([
+      "<$0.001",
+      "<$0.001",
+      "$0.001",
+      "$0.000",
+    ]);
+  });
 });
 
 describe("given an experiment with no runs or one run", () => {

@@ -45,7 +45,7 @@ export function ExperimentTargetsTable({
     ranked.some(
       (entry) => decidedItems({ target: entry.target, metric }) < MIN_DECIDED_ITEMS_TO_CALL,
     );
-  const tieNote = isRate ? tieNoteOf({ ranked, tooFew }) : undefined;
+  const tieNote = isRate ? tieNoteOf({ ranked, metric }) : undefined;
   const rivalCanBeBeaten = ranked.some(
     (entry) =>
       entry.rank !== 1 &&

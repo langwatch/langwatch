@@ -249,17 +249,21 @@ export const describeGap = (delta: number): string =>
     ? "tied"
     : `${Math.abs(delta).toFixed(1)} pt ${delta > 0 ? "ahead" : "behind"}`;
 
-/** The one line above the target table when the top is a tie, else undefined. */
+/**
+ * The one line above the target table when the top is a tie, else undefined. Only the tied
+ * leaders can be too thin to call: a thin target further down did not cause the tie.
+ */
 export function tieNoteOf({
   ranked,
-  tooFew,
+  metric,
 }: {
   ranked: RankedTarget[];
-  tooFew: boolean;
+  metric: ListMetric;
 }): { lead: string; rest: string } | undefined {
-  const leaders = ranked.filter((entry) => entry.rank === 1).length;
-  if (ranked.length < 2 || leaders < 2) return undefined;
-  if (tooFew) {
+  const tied = ranked.filter((entry) => entry.rank === 1);
+  const leaders = tied.length;
+  if (leaders < 2) return undefined;
+  if (tied.some(({ target }) => decidedItems({ target, metric }) < MIN_DECIDED_ITEMS_TO_CALL)) {
     return {
       lead: "Too few items to call a winner:",
       rest: `a target needs at least ${MIN_DECIDED_ITEMS_TO_CALL} scored items.`,

@@ -272,7 +272,7 @@ describe("given three targets inside each other's interval", () => {
       ]),
     );
     const ranked = rankTargets({ targets, metric });
-    expect(tieNoteOf({ ranked, tooFew: false })).toEqual({
+    expect(tieNoteOf({ ranked, metric })).toEqual({
       lead: "No clear winner:",
       rest: "all 3 within noise (gaps inside the 95% interval).",
     });
@@ -286,7 +286,7 @@ describe("given three targets inside each other's interval", () => {
         { id: "t3", n: 1000, passed: 600 },
       ]),
     );
-    const note = tieNoteOf({ ranked: rankTargets({ targets, metric }), tooFew: false });
+    const note = tieNoteOf({ ranked: rankTargets({ targets, metric }), metric });
     expect(note?.rest).toContain("the top 2");
   });
 
@@ -297,8 +297,22 @@ describe("given three targets inside each other's interval", () => {
         { id: "t2", n: 5, passed: 0 },
       ]),
     );
-    const note = tieNoteOf({ ranked: rankTargets({ targets, metric }), tooFew: true });
+    const note = tieNoteOf({ ranked: rankTargets({ targets, metric }), metric });
     expect(note?.lead).toBe("Too few items to call a winner:");
+  });
+
+  it("blames noise, not a thin target further down, when the leaders have enough items", () => {
+    const targets = targetResultsOf(
+      runOf([
+        { id: "t1", n: 1000, passed: 900 },
+        { id: "t2", n: 1000, passed: 895 },
+        { id: "t3", n: 5, passed: 2 },
+      ]),
+    );
+    expect(tieNoteOf({ ranked: rankTargets({ targets, metric }), metric })).toEqual({
+      lead: "No clear winner:",
+      rest: "the top 2 within noise (gaps inside the 95% interval).",
+    });
   });
 
   it("says nothing with a single leader", () => {
@@ -308,7 +322,7 @@ describe("given three targets inside each other's interval", () => {
         { id: "t2", n: 100, passed: 50 },
       ]),
     );
-    expect(tieNoteOf({ ranked: rankTargets({ targets, metric }), tooFew: false })).toBeUndefined();
+    expect(tieNoteOf({ ranked: rankTargets({ targets, metric }), metric })).toBeUndefined();
   });
 });
 

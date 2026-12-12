@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   rows: [] as { id: string; name: string }[],
-  client: undefined as undefined | { invalidateQueries: (input: unknown) => Promise<void> },
+  client: undefined as QueryClient | undefined,
 }));
 
 vi.mock("@langwatch/browser-host/use-router", () => ({

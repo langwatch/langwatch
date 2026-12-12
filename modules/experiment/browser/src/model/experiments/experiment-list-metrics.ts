@@ -233,11 +233,15 @@ export function runCost(run: ExperimentRun): number | undefined {
     : (datasetCost ?? 0) + (evaluationsCost ?? 0);
 }
 
-/** A cost the way a scan reads it: "$9.28", "$0.019", "$128"; a dash without one. */
+/**
+ * A cost the way a scan reads it: "$9.28", "$0.019", "$128"; a dash without one. A real cost
+ * under a tenth of a cent is "<$0.001", so a paid run never reads as free.
+ */
 export function formatUsd(value: number | undefined | null): string {
   if (value === undefined || value === null) return "–";
   if (value >= 100) return `$${value.toFixed(0)}`;
   if (value >= 0.1) return `$${value.toFixed(2)}`;
+  if (value > 0 && value < 0.001) return "<$0.001";
   return `$${value.toFixed(3)}`;
 }
 
