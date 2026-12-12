@@ -244,6 +244,8 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
       it), and its sent findings, clipped to each line, become that line's answer.
     - A text that holds escaped JSON is read by lines even with nothing held, so its lines can be
       kept: sent whole, the model unfolds the escapes and its findings no longer place on the lines.
+      When line answers cannot be kept (no key pepper, no store, a failed read), such a text of
+      8,000 or less goes whole, as before lines.
     - Otherwise only runs of consecutive unanswered lines are sent, one run up to a piece (4,000
       when the span splits, else 8,000), never across a skipped token. A run that would read as
       JSON on its own is sent line by line. When one line still would, the text is sent as before
@@ -260,8 +262,10 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     - Billing is unchanged: the span is priced on all its characters, held lines included
       (ADR-201). Usage `characters` counts the characters of text sent, an overlap of cut pieces
       once, and is 0 when nothing is sent; `held` counts texts with nothing sent.
-    - A line answered in two places of one batch keeps every finding of both, and the write
-      replaces any earlier answer, so a name the model found in only one place is not dropped.
+    - A line answered in two places of one batch keeps every finding of both. A write first reads
+      the answer already kept for the line and keeps its findings too, so a clean answer never
+      replaces a kept name; when that read fails, nothing is written. Two spans writing the same
+      new line at the same moment can still race, and the last write wins.
     - Only an answered span keeps lines; a span that falls back keeps none.
       **Trade-off, needs human review (masking):** a held line was answered with the context of the
       text it first came in. A name the model finds only from context (a first name alone, a
@@ -436,7 +440,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 | matches the unsplit call          | a name found in one piece is masked wherever one unsplit call would mask it in that text, but for the differences decision 7 lists                                                                                                                                                                                                                           | decision 7; the cases of the model's own name rule tests, and unit tests of each listed difference that has a rule |
 
 | markers stay markers | a mask never lands inside, over or around a known redaction marker (v13) | decision 16; marker range unit tests |
-| a held line is no less masked | a line cleared from its kept answer gets the masks its first text gave it, plus any name its new text names elsewhere; the context loss is decision 16's trade-off | decision 16; line reuse unit tests |
+| a held line is no less masked | a line cleared from its kept answer gets every mask a kept answer for it gave, plus any name its new text names elsewhere; the context loss is decision 16's trade-off | decision 16; line reuse unit tests |
 
 ## Assumptions
 

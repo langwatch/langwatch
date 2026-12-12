@@ -61,12 +61,6 @@ export type SplitPiece = Readonly<{
  */
 export type SplitCall = Readonly<{ pieces: readonly SplitPiece[] }>;
 
-/** How a span batch reaches the model: one call, split, or not at all where it may not split. */
-type SpanPlan =
-  | Readonly<{ kind: "single" }>
-  | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>
-  | Readonly<{ kind: "too_long" }>;
-
 /** How an evaluator text reaches the model. */
 type EvaluationPlan =
   | Readonly<{ kind: "single" }>
@@ -109,26 +103,6 @@ export function isTooLongForModel({
   splitting: boolean;
 }): boolean {
   return !splitting && characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS;
-}
-
-/** The plan for a span batch; `splitting` says whether this batch may split (decisions 8, 9). */
-export function planSpan({
-  texts,
-  splitting,
-}: {
-  texts: readonly string[];
-  splitting: boolean;
-}): SpanPlan {
-  const characters = batchCharactersOf(texts);
-  if (isTooLongForModel({ characters, splitting })) return { kind: "too_long" };
-  if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return { kind: "single" };
-  // A text that fits one call goes whole (v12), so its answer is the one it gets alone and the
-  // process can hold it (decision 14); only a text over 8,000 is cut, the same way as alone. A
-  // text of only whitespace is not sent: the model would trim it away, so it stays as it was.
-  const pieces = texts.flatMap((text, index) =>
-    isBlankText(text) ? [] : textPiecesOf({ text, index }),
-  );
-  return { kind: "split", calls: packCalls(pieces) };
 }
 
 /** A text's pieces, read as a whole: whole up to 8,000 characters, else cut (v12). */

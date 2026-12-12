@@ -88,12 +88,14 @@ export function clearPlannedBatch({
 
 /**
  * One answer per line text, holding every finding of each place it was answered in: a name the
- * model found in only one place is kept, and the kept answer replaces any earlier one.
+ * model found in only one place is kept.
  */
 export function unitedLineAnswers(lines: readonly LineAnswer[]): LineAnswer[] {
   const byText = new Map<string, PresidioFinding[]>();
   for (const { text, findings } of lines) {
-    byText.set(text, [...(byText.get(text) ?? []), ...findings]);
+    const kept = byText.get(text);
+    if (kept) kept.push(...findings);
+    else byText.set(text, [...findings]);
   }
   return [...byText].map(([text, findings]) => ({ text, findings: mergeOverlapping(findings) }));
 }

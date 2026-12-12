@@ -11,6 +11,8 @@ import {
   PiiPieceAnswerRepository,
 } from "../../repositories/pii-piece-answer.repository.ts";
 import { PII_LINE_ANSWER_TTL_MS } from "../../rules/pii-line-answers.rules.ts";
+import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
+import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import { presidioAnswer, setup } from "./pii-redaction-model.split-setup.fixture.ts";
 import type { PlantedValue } from "./pii-redaction-split.fixture.ts";
 
@@ -230,5 +232,58 @@ describe("given a text holding a base64 image, a hex digest and a name", () => {
     expect(sent).not.toContain(image);
     expect(sent).not.toContain(digest);
     expect(cleared).toBe(text.replace("Ana Silva", "[PERSON]"));
+  });
+});
+
+describe("given a line whose kept answer holds a name", () => {
+  const scope = {
+    projectId: "project-1",
+    piiRedactionLevel: "STRICT" as const,
+    entities: undefined,
+  };
+  const text = "Escalate disputed transactions to Ana Silva, the team lead on duty.";
+  const name = { entity_type: "PERSON", start: 34, end: 43, score: 0.9 };
+  const answers = (repository: PiiPieceAnswerRepository) =>
+    PiiPieceAnswersService.create({
+      repository,
+      key: piiPieceAnswerKey("test-key-pepper"),
+      model: "test-model",
+      metrics: { pieceAnswers: () => void 0 },
+    });
+
+  describe("when the same line is answered clean in a later span", () => {
+    /** @scenario "A clean answer never replaces a kept name" */
+    it("still holds the name", async () => {
+      const service = answers(MemoryPiiPieceAnswerRepository.create());
+      await service.rememberLines({ scope, lines: [{ text, findings: [name] }], ttlMs: 60_000 });
+
+      await service.rememberLines({ scope, lines: [{ text, findings: [] }], ttlMs: 60_000 });
+
+      const [kept] = await service.recall({ scope, texts: [text] });
+      expect(kept?.findings).toEqual([name]);
+    });
+  });
+
+  describe("when the kept answers cannot be read before the write", () => {
+    it("writes nothing", async () => {
+      const writes: KeptPieceAnswer[][] = [];
+      class Unreadable extends PiiPieceAnswerRepository {
+        findValues(): Promise<KeptPieceAnswer[]> {
+          return Promise.reject(new Error("down"));
+        }
+        setValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
+          writes.push([...entries]);
+          return Promise.resolve(entries.length);
+        }
+      }
+
+      await answers(new Unreadable()).rememberLines({
+        scope,
+        lines: [{ text, findings: [] }],
+        ttlMs: 60_000,
+      });
+
+      expect(writes).toEqual([]);
+    });
   });
 });

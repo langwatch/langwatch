@@ -17,6 +17,8 @@ import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.cha
 import type { PresidioChannel, SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import type { PiiPieceAnswerRepository } from "../../repositories/pii-piece-answer.repository.ts";
+import { layoutOf } from "../../rules/pii-line-layout.rules.ts";
+import { planBatch } from "../../rules/pii-line-plan.rules.ts";
 import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import {
   type ModelCallContext,
@@ -25,7 +27,7 @@ import {
   PII_REDACTION_MODEL_TIMEOUT_MS,
 } from "../../rules/pii-redaction-model.rules.ts";
 import { piiRedactionRequestIdKey } from "../../rules/pii-redaction-spend.rules.ts";
-import { planSpan, type SplitCall } from "../../rules/pii-redaction-split.rules.ts";
+import { packCalls, type SplitCall } from "../../rules/pii-redaction-split.rules.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { GoogleDlpRedactionService } from "../google-dlp-redaction.service.ts";
 import type {
@@ -71,10 +73,11 @@ export const presidioAnswer = (count: number): PiiDetectionOutcome => ({
   })),
 });
 
-/** The calls the planner makes for `texts` when splitting is on. */
+/** The calls a split batch of `texts` makes when nothing of it is held. */
 export function planSpanCalls(texts: readonly string[]): readonly SplitCall[] {
-  const plan = planSpan({ texts, splitting: true });
-  return plan.kind === "split" ? plan.calls : [];
+  const layouts = texts.map(layoutOf);
+  const held = texts.map(() => []);
+  return packCalls(planBatch({ texts, layouts, held, splitting: true }).pieces);
 }
 
 /** What a test reads back: fallbacks, usage lines, priced facts, call contexts, flag reads. */

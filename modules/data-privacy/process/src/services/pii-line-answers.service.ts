@@ -23,7 +23,7 @@ export class PiiLineAnswersService {
 
   /**
    * Each text's lines the model answered in the last day (ADR-207 decision 16), per segment of
-   * its layout; none where no answer is kept, and none when the answers cannot be read.
+   * its layout, and whether new answers can be kept: not without a store, a key or a read.
    */
   async heldLines({
     scope,
@@ -33,7 +33,7 @@ export class PiiLineAnswersService {
     scope: PieceAnswerScope;
     texts: readonly string[];
     layouts: readonly TextLayout[];
-  }): Promise<(HeldLine | undefined)[][]> {
+  }): Promise<Readonly<{ held: (HeldLine | undefined)[][]; keeping: boolean }>> {
     const held = layouts.map((layout) =>
       layout.segments.map((): HeldLine | undefined => undefined),
     );
@@ -42,20 +42,22 @@ export class PiiLineAnswersService {
         segment.kind === "cacheable" ? [{ text, at, segment }] : [],
       ),
     );
-    if (!this.pieceAnswers || asked.length === 0) return held;
-    const recalled = await this.pieceAnswers.recall({
+    const keeping = this.pieceAnswers?.keeps ?? false;
+    if (!this.pieceAnswers || !keeping || asked.length === 0) return { held, keeping };
+    const recalled = await this.pieceAnswers.recallKept({
       scope,
       texts: asked.map(({ text, segment }) =>
         (texts[text] ?? "").slice(segment.start, segment.end),
       ),
     });
+    if (recalled === "unavailable") return { held, keeping: false };
     asked.forEach(({ text, at, segment }, index) => {
       const answer = recalled[index];
       const row = held[text];
       if (!answer || !row) return;
       [row[at]] = findHeldLines({ text: texts[text] ?? "", segment, findings: answer.findings });
     });
-    return held;
+    return { held, keeping };
   }
 
   /** Keeps the newly answered lines; a failed write only costs a later call. */

@@ -240,8 +240,12 @@ export class PiiRedactionModelService {
       entities: input.entities,
     };
     const layouts = input.texts.map(layoutOf);
-    const held = await this.lineAnswers.heldLines({ scope, texts: input.texts, layouts });
-    const plan = planBatch({ texts: input.texts, layouts, held, splitting });
+    const { held, keeping } = await this.lineAnswers.heldLines({
+      scope,
+      texts: input.texts,
+      layouts,
+    });
+    const plan = planBatch({ texts: input.texts, layouts, held, splitting, keeping });
     const sentTexts = new Set(plan.pieces.map((piece) => piece.text));
     const heldTexts = plan.texts.filter(
       (text, index) => text.kind === "lines" && text.held.length > 0 && !sentTexts.has(index),

@@ -171,6 +171,22 @@ describe("planBatch", () => {
       expect(plan.texts[0]).toMatchObject({ kind: "lines" });
       expect(plan.pieces.every((piece) => !piece.whole)).toBe(true);
     });
+
+    /** @scenario "Without a store for line answers, escaped JSON is sent whole" */
+    it("sends it whole when line answers cannot be kept", () => {
+      const text = `[{"role":"system","content":"${line("You are the assistant")}\\n${line("Never guess")}"}]`;
+
+      const plan = planBatch({
+        texts: [text],
+        layouts: [layoutOf(text)],
+        held: [[]],
+        splitting: false,
+        keeping: false,
+      });
+
+      expect(plan.texts).toEqual([{ kind: "fresh" }]);
+      expect(plan.pieces[0]).toMatchObject({ whole: true });
+    });
   });
 
   describe("given split calls", () => {

@@ -34,6 +34,24 @@ Feature: Strict redaction sends the PII model only the lines it has not answered
     Then the name is masked in both lines
 
   @unit
+  Scenario: A long span sent again in another process is not sent to the model
+    Given a span of 20,000 characters the model cleared in split calls
+    When another process redacts the same span within a day
+    Then the model is not called and the span is cleared the same way
+
+  @unit
+  Scenario: Without a store for line answers, escaped JSON is sent whole
+    Given line answers cannot be kept, as with no key pepper or no Redis
+    When a text of 8,000 characters or less holds escaped JSON lines
+    Then the text is sent whole, as before lines
+
+  @unit
+  Scenario: A clean answer never replaces a kept name
+    Given a line whose kept answer holds a name
+    When the same line is answered clean in a later span
+    Then the kept answer still holds the name
+
+  @unit
   Scenario: Short lines are always sent
     Given a line of fewer than 40 characters
     Then its answer is never kept and it is sent every time

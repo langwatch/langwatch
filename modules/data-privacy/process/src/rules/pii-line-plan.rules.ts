@@ -67,12 +67,15 @@ export function planBatch({
   layouts,
   held,
   splitting,
+  keeping = true,
 }: {
   texts: readonly string[];
   layouts: readonly TextLayout[];
   /** Per text, per segment of its layout: its earlier answer, if any. */
   held: readonly (readonly (HeldLine | undefined)[])[];
   splitting: boolean;
+  /** Whether line answers can be kept; when not, escaped JSON goes whole, as before lines. */
+  keeping?: boolean;
 }): BatchPlan {
   const plans: TextPlan[] = [];
   const pieces: SplitPiece[] = [];
@@ -87,7 +90,7 @@ export function planBatch({
     const fresh =
       !heldLines.some(Boolean) &&
       layout.skipped.length === 0 &&
-      !(fits && readsAsEscapedJson(text));
+      !(keeping && fits && readsAsEscapedJson(text));
     const runs = fresh ? "unplaceable" : lineRunsOf({ text, index, layout, held: heldLines, most });
     if (runs !== "unplaceable") {
       plans.push({ kind: "lines", held: heldLines.filter((line) => line !== undefined) });

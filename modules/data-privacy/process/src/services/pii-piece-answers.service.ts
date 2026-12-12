@@ -11,6 +11,7 @@ import type {
   PiiPieceAnswerRepository,
 } from "../repositories/pii-piece-answer.repository.ts";
 import type { PresidioFinding } from "../rules/pii-analysis.rules.ts";
+import { type LineAnswer, unitedLineAnswers } from "../rules/pii-line-answers.rules.ts";
 import {
   PII_PIECE_ANSWER_TTL_MS,
   type PieceAnswerBody,
@@ -73,20 +74,35 @@ export class PiiPieceAnswersService {
   }
 
   /** Each text's earlier answer in `scope`, in order; undefined where there is none to reuse. */
-  async recall({
+  async recall(input: {
+    scope: PieceAnswerScope;
+    texts: readonly string[];
+  }): Promise<(RecalledPieceAnswer | undefined)[]> {
+    const recalled = await this.recallKept(input);
+    return recalled === "unavailable" ? input.texts.map(() => undefined) : recalled;
+  }
+
+  /** Whether answers are kept at all: without the key pepper nothing is read or written. */
+  get keeps(): boolean {
+    return this.key !== undefined;
+  }
+
+  /** As `recall`, but `unavailable` when nothing can be kept or the answers could not be read. */
+  async recallKept({
     scope,
     texts,
   }: {
     scope: PieceAnswerScope;
     texts: readonly string[];
-  }): Promise<(RecalledPieceAnswer | undefined)[]> {
+  }): Promise<(RecalledPieceAnswer | undefined)[] | "unavailable"> {
     const key = this.key;
-    if (!key || texts.length === 0) return texts.map(() => undefined);
+    if (!key) return "unavailable";
+    if (texts.length === 0) return [];
     const keys = texts.map((text) => pieceAnswerKeyOf({ key, model: this.model, scope, text }));
     const found = await this.#read([...new Set(keys)]);
     if (!found) {
       this.metrics.pieceAnswers("unavailable", texts.length);
-      return texts.map(() => undefined);
+      return "unavailable";
     }
     const values = new Map(found.map((entry) => [entry.key, entry.value]));
     const answers = texts.map((text, index): RecalledPieceAnswer | undefined => {
@@ -122,8 +138,9 @@ export class PiiPieceAnswersService {
   }
 
   /**
-   * Keeps each line's findings, in its own code points, for `ttlMs` (ADR-207 decision 16); a line
-   * kept twice in one batch is written once.
+   * Keeps each line's findings, in its own code points, for `ttlMs` (ADR-207 decision 16), with
+   * those already kept for it read just before: a clean answer never replaces a kept name. When
+   * the kept answers cannot be read, nothing is written.
    */
   async rememberLines({
     scope,
@@ -131,10 +148,17 @@ export class PiiPieceAnswersService {
     ttlMs,
   }: {
     scope: PieceAnswerScope;
-    lines: readonly Readonly<{ text: string; findings: readonly PresidioFinding[] }>[];
+    lines: readonly LineAnswer[];
     ttlMs: number;
   }): Promise<void> {
-    const unique = [...new Map(lines.map((line) => [line.text, line])).values()];
+    const fresh = unitedLineAnswers(lines);
+    const earlier = await this.recallKept({ scope, texts: fresh.map(({ text }) => text) });
+    if (earlier === "unavailable") return;
+    const kept = fresh.flatMap(({ text }, index) => {
+      const answer = earlier[index];
+      return answer ? [{ text, findings: answer.findings }] : [];
+    });
+    const unique = unitedLineAnswers([...kept, ...fresh]);
     await this.#keep({
       scope,
       stored: unique.map(({ text, findings }) => ({
