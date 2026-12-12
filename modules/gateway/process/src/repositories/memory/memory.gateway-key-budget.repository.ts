@@ -1,12 +1,16 @@
 import type { GatewayBudget } from "@langwatch/gateway-contract";
-import { nowInstant, type Instant } from "@langwatch/time";
+import type { Instant } from "@langwatch/time";
 
 import {
   GatewayKeyBudgetRepository,
   type GatewayKeyBudgetFields,
   type GatewayKeyBudgetScope,
 } from "../gateway-key-budget.repository.ts";
-import { memoryGatewayDecimal, type MemoryGatewayStore } from "./memory.gateway.store.ts";
+import {
+  memoryGatewayDecimal,
+  nowRowInstant,
+  type MemoryGatewayStore,
+} from "./memory.gateway.store.ts";
 
 /** A key drawer's own budgets, over the budget rows every memory budget read shares. */
 export class MemoryGatewayKeyBudgetRepository extends GatewayKeyBudgetRepository {
@@ -36,9 +40,7 @@ export class MemoryGatewayKeyBudgetRepository extends GatewayKeyBudgetRepository
     resetsAt: Instant;
     fields: GatewayKeyBudgetFields;
   }): Promise<GatewayBudget> {
-    // Truncate to milliseconds to match the real TIMESTAMP(3) columns; paging
-    // cursors round-trip through epoch milliseconds (see cache-rule twin).
-    const now = nowInstant().round({ smallestUnit: "millisecond", roundingMode: "trunc" });
+    const now = nowRowInstant();
     const budget: GatewayBudget = {
       id: this.store.newId("gatewaybudget"),
       organizationId: input.organizationId,
@@ -111,7 +113,7 @@ export class MemoryGatewayKeyBudgetRepository extends GatewayKeyBudgetRepository
   #replace(id: string, changes: Partial<GatewayBudget>): GatewayBudget {
     const current = this.store.budgets.get(id);
     if (!current) throw new Error(`No gateway budget ${id} to update`);
-    const next = { ...current, ...changes, updatedAt: nowInstant() };
+    const next = { ...current, ...changes, updatedAt: nowRowInstant() };
     this.store.budgets.set(id, next);
 
     return next;

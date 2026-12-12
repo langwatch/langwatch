@@ -182,12 +182,17 @@ export class MemoryGatewayRowNotFoundError extends Error {
   }
 }
 
+/** Match Prisma row precision so sub-millisecond values cannot sort past a Date-backed cursor. */
+export function nowRowInstant(): Instant {
+  return Temporal.Instant.fromEpochMilliseconds(nowInstant().epochMilliseconds);
+}
+
 /** A provider row with the columns its table defaults, for seeding a store. */
 export function memoryGatewayModelProvider(
   input: Pick<ModelProvider, "id" | "name" | "provider" | "organizationId"> &
     Partial<MemoryGatewayModelProvider>,
 ): MemoryGatewayModelProvider {
-  const now = nowInstant();
+  const now = nowRowInstant();
   return {
     routingHandle: null,
     enabled: true,

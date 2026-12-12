@@ -58,6 +58,7 @@ import {
   memoryKeysetAfter,
   memoryKeysetCompare,
   MemoryGatewayUniqueConflictError,
+  nowRowInstant,
   type MemoryGatewayStore,
   type MemoryKeysetColumn,
 } from "./memory.gateway.store.ts";
@@ -402,9 +403,7 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
       throw new GatewayScopeOrgMismatchError("model provider");
     }
 
-    // Truncate to milliseconds to match the real TIMESTAMP(3) columns; paging
-    // cursors round-trip through epoch milliseconds (see cache-rule twin).
-    const now = nowInstant().round({ smallestUnit: "millisecond", roundingMode: "trunc" });
+    const now = nowRowInstant();
     const projectId = input.scope.kind === "PROJECT" ? input.scope.projectId : null;
     const created = await this.store
       .atomically(async () => {
@@ -476,7 +475,7 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
           onBreach: input.onBreach ?? existing.onBreach,
           timezone: input.timezone === undefined ? existing.timezone : input.timezone,
           ...identityPatchData(input),
-          updatedAt: nowInstant(),
+          updatedAt: nowRowInstant(),
         };
         this.#assertExternalIdFree(updated);
         this.store.budgets.set(updated.id, updated);
@@ -496,7 +495,7 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
   async archive(input: ArchiveBudgetInput): Promise<GatewayBudgetResource> {
     const existing = this.#stored(input);
     if (!existing) throw new GatewayBudgetNotFoundError();
-    const now = nowInstant();
+    const now = nowRowInstant();
     const updated: GatewayBudget = { ...existing, archivedAt: now, updatedAt: now };
     this.store.budgets.set(updated.id, updated);
     await this.#recordChange({
@@ -520,7 +519,7 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
   }): Promise<GatewayBudgetResource> {
     const existing = this.#stored(input);
     if (!existing) throw new GatewayBudgetNotFoundError();
-    const now = nowInstant();
+    const now = nowRowInstant();
 
     if (input.endUserId) {
       if (existing.scopeType !== "ATTRIBUTED_USER") {
