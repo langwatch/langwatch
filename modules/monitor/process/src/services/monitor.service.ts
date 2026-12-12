@@ -148,7 +148,11 @@ export class MonitorService {
     });
     return enabledGuardrailMonitorSchema.parse({
       ...monitor,
-      checkType: resolveEvaluatorEngine({ config: record, checkType: monitor.checkType }),
+      checkType: resolveEvaluatorEngine({
+        config: record,
+        checkType: monitor.checkType,
+        evaluator,
+      }),
       parameters: settings ?? monitor.parameters,
       workflowId: evaluator.type === "workflow" ? evaluator.workflowId : monitor.workflowId,
       evaluatorVersion: evaluator.version ?? null,

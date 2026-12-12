@@ -19461,6 +19461,15 @@
           "documentation": ""
         },
         {
+          "name": "engine",
+          "columnName": "engine",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "How the evaluator judges (evaluatorEngineSchema, ADR-234); null until a write records it."
+        },
+        {
           "name": "workflowId",
           "columnName": "workflowId",
           "type": "String",
@@ -19673,6 +19682,15 @@
           "isList": false,
           "isOptional": false,
           "documentation": ""
+        },
+        {
+          "name": "engine",
+          "columnName": "engine",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The engine this version snapshots (ADR-234); null for versions written before it."
         },
         {
           "name": "workflowId",

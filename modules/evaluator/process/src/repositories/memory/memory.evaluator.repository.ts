@@ -115,6 +115,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       slug: this.#freeSlug(input),
       type: input.type,
       config: evaluatorConfigSchema.parse(input.config),
+      engine: input.engine ?? null,
       workflowId: input.workflowId ?? null,
       copiedFromEvaluatorId: input.copiedFromEvaluatorId ?? null,
       archivedAt: null,
@@ -140,6 +141,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       ...(input.data.config !== void 0
         ? { config: evaluatorConfigSchema.parse(input.data.config) }
         : {}),
+      ...(input.engine !== void 0 ? { engine: input.engine } : {}),
       updatedAt: toDate(nowInstant()),
       ...(input.author ? { updatedById: input.author.authorId } : {}),
     });
@@ -310,6 +312,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       name: evaluator.name,
       type: evaluator.type,
       config: structuredClone(evaluatorConfigSchema.parse(evaluator.config ?? {})),
+      engine: evaluator.engine ? structuredClone(evaluator.engine) : null,
       workflowId: evaluator.workflowId,
       commitMessage: null,
       authorId: input.createdById,
@@ -345,6 +348,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       name: evaluator.name,
       type: evaluator.type,
       config: structuredClone(evaluatorConfigSchema.parse(evaluator.config ?? {})),
+      engine: evaluator.engine ? structuredClone(evaluator.engine) : null,
       workflowId: evaluator.workflowId,
       commitMessage: input.commitMessage ?? null,
       authorId: input.author?.authorId ?? null,

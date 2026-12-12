@@ -1,0 +1,190 @@
+/**
+ * The engine and the legacy `evaluatorType` alias, derived from each other both ways.
+ * @see dev/docs/adr/234-evaluator-engine-union.md
+ */
+import { CODE_EVALUATOR_CHECK_PREFIX } from "./code-evaluator.ts";
+import {
+  evaluatorEngineSchema,
+  type EvaluatorEngine,
+  type EvaluatorJudgeResultType,
+} from "./evaluator-engine.ts";
+import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
+
+const JUDGE_TYPE_BY_RESULT: Readonly<Record<EvaluatorJudgeResultType, string>> = {
+  pass_fail: "langevals/llm_boolean",
+  score: "langevals/llm_score",
+  category: "langevals/llm_category",
+};
+
+const JUDGE_RESULT_BY_TYPE: Readonly<Record<string, EvaluatorJudgeResultType>> = Object.fromEntries(
+  Object.entries(JUDGE_TYPE_BY_RESULT).map(([resultType, type]) => [type, resultType]),
+) as Record<string, EvaluatorJudgeResultType>;
+
+/** The legacy fields an evaluator version holds, which the engine is derived from. */
+export type EvaluatorLegacyFields = {
+  type: string;
+  config: unknown;
+  workflowId?: string | null | undefined;
+};
+
+export type EvaluatorEngineDerivation =
+  | { kind: "derived"; engine: EvaluatorEngine }
+  | { kind: "unknown_evaluator_type"; evaluatorType: string | null };
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** The judge model a config runs: nested settings win, else a saved top-level `model`. */
+function judgeModelOf(fields: Record<string, unknown>): unknown {
+  const nested = recordOf(fields.settings);
+  return Object.keys(nested).length > 0 ? nested.model : fields.model;
+}
+
+/**
+ * The engine an evaluator's legacy fields name. An LLM judge whose model is a decision model is
+ * the decision engine; the caller says which models are (the model-provider catalogue owns it).
+ */
+export function deriveEvaluatorEngine({
+  type,
+  config,
+  isDecisionModel,
+}: EvaluatorLegacyFields & {
+  isDecisionModel: (model: string) => boolean;
+}): EvaluatorEngineDerivation {
+  if (type === "code") return { kind: "derived", engine: { kind: "code", source: "inline" } };
+  if (type === "workflow") return { kind: "derived", engine: { kind: "code", source: "workflow" } };
+  const fields = recordOf(config);
+  const evaluatorType = typeof fields.evaluatorType === "string" ? fields.evaluatorType : null;
+  if (
+    type !== "evaluator" ||
+    !evaluatorType ||
+    !Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
+  ) {
+    return { kind: "unknown_evaluator_type", evaluatorType };
+  }
+  const resultType = Object.hasOwn(JUDGE_RESULT_BY_TYPE, evaluatorType)
+    ? JUDGE_RESULT_BY_TYPE[evaluatorType]
+    : undefined;
+  if (!resultType) return { kind: "derived", engine: { kind: "specialised", evaluatorType } };
+  const model = judgeModelOf(fields);
+  const decision = typeof model === "string" && isDecisionModel(model);
+
+  return { kind: "derived", engine: { kind: decision ? "decision" : "llm_judge", resultType } };
+}
+
+/**
+ * A judge engine as a run with these effective settings dispatches it: a decision model is the
+ * decision engine, any other model the LLM judge. Other engines are returned as they are.
+ */
+export function judgeEngineOnSettings({
+  engine,
+  settings,
+  isDecisionModel,
+}: {
+  engine: EvaluatorEngine;
+  settings: Record<string, unknown> | null | undefined;
+  isDecisionModel: (model: string) => boolean;
+}): EvaluatorEngine {
+  if (engine.kind !== "llm_judge" && engine.kind !== "decision") return engine;
+  const model = settings?.model;
+  const decision = typeof model === "string" && isDecisionModel(model);
+
+  return { kind: decision ? "decision" : "llm_judge", resultType: engine.resultType };
+}
+
+/** The legacy `evaluatorType` a caller reads: one alias, or none and why. */
+export type EvaluatorTypeAlias =
+  | { kind: "alias"; evaluatorType: string }
+  /** The engine has no legacy type yet (agent, query), or its alias needs an id not given. */
+  | { kind: "no_alias" };
+
+const NO_ALIAS: EvaluatorTypeAlias = { kind: "no_alias" };
+const aliasOf = (evaluatorType: string): EvaluatorTypeAlias => ({ kind: "alias", evaluatorType });
+
+/** The legacy `evaluatorType` alias of an engine, as REST, the SDKs and MCP name it. */
+export function evaluatorTypeAliasOfEngine({
+  engine,
+  evaluatorId,
+  workflowId,
+}: {
+  engine: EvaluatorEngine;
+  evaluatorId?: string | null | undefined;
+  workflowId?: string | null | undefined;
+}): EvaluatorTypeAlias {
+  switch (engine.kind) {
+    case "llm_judge":
+    case "decision":
+      return aliasOf(JUDGE_TYPE_BY_RESULT[engine.resultType]);
+    case "specialised":
+      return aliasOf(engine.evaluatorType);
+    case "code":
+      if (engine.source === "workflow")
+        return workflowId ? aliasOf(`custom/${workflowId}`) : NO_ALIAS;
+      return evaluatorId ? aliasOf(`${CODE_EVALUATOR_CHECK_PREFIX}${evaluatorId}`) : NO_ALIAS;
+    case "agent":
+    case "query":
+      return NO_ALIAS;
+  }
+}
+
+/** A stored engine, or null when the column is empty or holds a shape this release cannot read. */
+export function parseStoredEvaluatorEngine(stored: unknown): EvaluatorEngine | null {
+  const parsed = evaluatorEngineSchema.safeParse(stored);
+  return parsed.success ? parsed.data : null;
+}
+
+function sameEngine(a: EvaluatorEngine, b: EvaluatorEngine): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** The engine a version runs, or none when its legacy type is unknown and none is stored. */
+export type EvaluatorEngineReading =
+  | { kind: "engine"; engine: EvaluatorEngine }
+  | { kind: "unknown_evaluator_type"; evaluatorType: string | null };
+
+/**
+ * The engine an evaluator version runs. While a previous release can still write the legacy
+ * fields without the engine, those fields win: a stored engine they no longer name is stale.
+ * A version with no stored engine reads the derived one.
+ */
+export function readEvaluatorEngine({
+  engine,
+  isDecisionModel,
+  ...legacy
+}: EvaluatorLegacyFields & {
+  engine?: unknown;
+  isDecisionModel: (model: string) => boolean;
+}): EvaluatorEngineReading {
+  const stored = parseStoredEvaluatorEngine(engine);
+  const derived = deriveEvaluatorEngine({ ...legacy, isDecisionModel });
+  if (derived.kind === "unknown_evaluator_type") {
+    return stored ? { kind: "engine", engine: stored } : derived;
+  }
+  if (stored && sameEngine(stored, derived.engine)) return { kind: "engine", engine: stored };
+  return { kind: "engine", engine: derived.engine };
+}
+
+/**
+ * The `evaluatorType` a version runs as: the legacy name on its config when it has one, else
+ * the alias of its engine (stored, or derived for code and workflow evaluators).
+ */
+export function evaluatorTypeAliasOfVersion({
+  type,
+  config,
+  engine,
+  evaluatorId,
+  workflowId,
+}: EvaluatorLegacyFields & {
+  engine?: unknown;
+  evaluatorId?: string | null | undefined;
+}): EvaluatorTypeAlias {
+  const named = recordOf(config).evaluatorType;
+  if (typeof named === "string" && named.length > 0) return aliasOf(named);
+  // The alias names no model, so the decision split does not matter here.
+  const read = readEvaluatorEngine({ type, config, engine, isDecisionModel: () => false });
+  if (read.kind !== "engine") return NO_ALIAS;
+  return evaluatorTypeAliasOfEngine({ engine: read.engine, evaluatorId, workflowId });
+}
