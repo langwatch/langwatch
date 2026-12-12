@@ -136,7 +136,7 @@ GROUP BY bucket ORDER BY bucket
 
 ### Prebuilt charts: `@langwatch/charts`
 
-Nine chart primitives, prebuilt and themed, so most widgets don't need to hand-roll a Recharts layout: `MetricStat`, `Sparkline`, `AreaTimeseries`, `StackedBars`, `GroupedBars`, `ProjectionBars`, `Donut`, `Leaderboard`, `Heatmap`. Plus `LwqlChart`, an auto-picker that infers a chart type (area / bars / donut / leaderboard) from a query's row shape: pass it `data`, and optionally `kind` to force one. Never pass `kind="table"` for a card face.
+Nine chart primitives, prebuilt and themed, so most widgets don't need to hand-roll a Recharts layout: `MetricStat`, `Sparkline`, `AreaTimeseries`, `StackedBars`, `GroupedBars`, `ProjectionBars`, `Donut`, `Leaderboard`, `Heatmap`. Plus `LwqlChart`, an auto-picker that infers a chart type (area / bars / donut / leaderboard / table) from a query's row shape: pass it `data`, and `kind` to force one. A widget always passes `kind` for a card face, `kind="leaderboard"` for a ranked list: left to itself the picker can land on a donut of up to 8 parts or a table, which the Design rules keep off a card. Never pass `kind="table"` for a card face.
 
 Map the kit to the Design rules: `MetricStat` or `Sparkline` for the headline, `AreaTimeseries` for a trend, `Leaderboard` for sorted bars. A ranked list (say, traces by model) is a `Leaderboard`, never a table, and each row opens its traces over the dashboard period: `navigateTo={{ target: "traces", params: (row) => ({ "spans.model": row.model, startDate: timeWindow.start, endDate: timeWindow.end }) }}`, with `timeWindow` from `LW.useDashboardContext()`.
 
@@ -148,7 +148,7 @@ export default function Widget() {
 
   if (data === null) return null;
 
-  return <LwqlChart data={data} />;
+  return <LwqlChart data={data} kind="leaderboard" />;
 }
 ```
 
