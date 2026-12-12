@@ -15,7 +15,6 @@ import {
 import {
   AVAILABLE_EVALUATORS,
   type EvaluatorApi,
-  type EvaluatorEngine,
   type EvaluatorTypes,
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
@@ -104,8 +103,8 @@ export interface EvaluationExecutionDeps {
   installEnvironment: EvaluatorInstallEnvironment;
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
-  /** Runs an LLM judge engine in TypeScript where the project has it on (ADR-238). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "isOn" | "judge">;
+  /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
+  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere">;
 }
 
 // ---------------------------------------------------------------------------
@@ -115,8 +114,6 @@ export interface EvaluationExecutionDeps {
 /** A queued command, and the monitor it runs for when a monitor queued it (ADR-189 section 5). */
 export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
   monitor?: EvaluationMonitorReference | undefined;
-  /** The engine of the evaluator version the monitor resolved (ADR-234). */
-  engine?: EvaluatorEngine | null | undefined;
 };
 
 /**
@@ -140,7 +137,6 @@ type TraceEvaluationParams = {
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
   monitor?: EvaluationMonitorReference | undefined;
-  engine?: EvaluatorEngine | null | undefined;
 };
 
 /** One trace scored, or the reason it was not, before either caller shapes it. */
@@ -170,7 +166,6 @@ type RunEvaluationParams = {
   signal?: AbortSignal | undefined;
   guardrailDirection?: GuardrailCheckDirection | undefined;
   monitor?: EvaluationMonitorRun | undefined;
-  engine?: EvaluatorEngine | null | undefined;
 };
 
 export class EvaluationExecutionService {
@@ -242,7 +237,6 @@ export class EvaluationExecutionService {
       idempotencyKey,
       protections = INTERNAL_PROTECTIONS,
       monitor,
-      engine,
     } = params;
 
     const trace = await this.loadTraceForEvaluation({ projectId, traceId, mappings, protections });
@@ -295,7 +289,6 @@ export class EvaluationExecutionService {
       parentCausalityDepth,
       idempotencyKey,
       monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
-      engine,
     });
 
     return { kind: "scored", result, evaluationThreadId, inputs: data.data };
@@ -421,8 +414,8 @@ export class EvaluationExecutionService {
     }
 
     const droppedCategories = trace?.privacy?.droppedCategories ?? [];
-    const judged = await this.judgeInTypeScript({ params, droppedCategories });
-    if (judged) return judged;
+    const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
+    if (here?.kind === "judged") return here.result;
 
     // Before any provider lookup, so a project with no model provider can judge too.
     const dispatch = instantEvalJudgeOf({ evaluatorType: builtInType, settings });
@@ -430,8 +423,6 @@ export class EvaluationExecutionService {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
     }
 
-    // Native evaluators skip the analysis service; both kinds run through the shared
-    // augmenter so redaction or drop at ingestion never hides a leak from the result.
     if (isNativeEvaluatorType(builtInType)) {
       const native = { builtInType, data: data.data, settings };
       return this.runNativeEvaluation({ ...native, droppedCategories });
@@ -466,29 +457,6 @@ export class EvaluationExecutionService {
       settings,
       droppedCategories,
       result,
-    });
-  }
-
-  /** An LLM judge engine answered here, or null where it runs on langevals (ADR-238). */
-  private async judgeInTypeScript({
-    params,
-    droppedCategories,
-  }: {
-    params: RunEvaluationParams;
-    droppedCategories: string[];
-  }): Promise<SingleEvaluationResult | null> {
-    const { engine, projectId } = params;
-    const judge = this.deps.llmJudge;
-    if (!judge || engine?.kind !== "llm_judge" || params.data.type !== "default") return null;
-    if (!(await judge.isOn({ projectId }))) return null;
-    return judge.judge({
-      projectId,
-      evaluatorType: params.evaluatorType,
-      engine,
-      settings: params.settings,
-      data: params.data.data,
-      droppedCategories,
-      signal: params.signal,
     });
   }
 

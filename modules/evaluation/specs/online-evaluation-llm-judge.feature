@@ -41,7 +41,7 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   Scenario: The online run hands the execution the engine of the version it resolved
     Given a monitor whose label points at an LLM judge version
     When an evaluation runs for a trace
-    Then the execution is handed that version's engine
+    Then the execution is handed that version's engine on the monitor it runs for
 
   # --- The judge call ---
 
@@ -67,9 +67,23 @@ Feature: An online evaluation's LLM judge runs in TypeScript
 
   @unit
   Scenario: A category judge with no categories is skipped without a call
-    Given a category judge whose settings and catalogue default list no categories
+    Given a category judge whose saved settings list no categories
     When it runs
     Then the run is skipped and no model is called
+    And the catalogue default categories are read only when the setting is unset
+
+  @unit
+  Scenario: Content over the judge's max tokens is cut keeping both ends
+    Given a judge whose max tokens is far below the length of a trace's output
+    When it judges the trace
+    Then the output is cut keeping its opening and its ending
+    And the run's details say how many tokens were left out
+
+  @unit
+  Scenario: A prompt that leaves no room within the max tokens skips the run
+    Given a judge whose prompt alone fills its max tokens
+    When it runs
+    Then the run is skipped saying the prompt leaves no room, and no model is called
 
   # --- The verdict ---
 
@@ -90,6 +104,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a category judge with no failOn
     When it answers "solved"
     Then the run records the label and no pass or fail
+
+  @unit
+  Scenario: A decision model's answer reads the judge's failing answers too
+    Given a decision model judge whose failOn is "unsolved", or "true" for pass/fail
+    When the decision model answers "unsolved", or true
+    Then the run is reported as failed, with the answer kept as its label
+    And applying the failing answers again to that result changes nothing
 
   @unit
   Scenario: A score judge records its score with no verdict
@@ -116,7 +137,8 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   Scenario: A provider failure records an error result, not an unknown failure
     Given a judge call that fails at the provider after its retries
     When the LLM judge runs
-    Then the run records an error with the provider's message
+    Then the run records an error with a reference to the logged provider message
+    And the provider's own text, which can echo a key, is not stored on the run
 
   @unit
   Scenario: A refusal the customer can fix is thrown to be reported as a skip

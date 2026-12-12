@@ -2,7 +2,9 @@
  * @vitest-environment node
  * @see modules/evaluator/specs/evaluator-engine.feature
  */
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { HandledError } from "@langwatch/handled-error";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
@@ -169,6 +171,29 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
       });
     });
 
+    describe("when a user saves a category judge that lists no categories with failOn smalltalk", () => {
+      /** @scenario failOn naming an answer the judge cannot give is refused */
+      it("accepts it, since the judge answers with the catalogue's default categories", async () => {
+        const { app } = createEvaluatorTestApp({ foundations: true });
+
+        const created = await app.create({
+          id: "evaluator_d",
+          projectId,
+          name: "Topic",
+          type: "evaluator",
+          config: { evaluatorType: "langevals/llm_category", settings: { prompt: "Classify" } },
+          caller: ada,
+          failOn: ["smalltalk"],
+        });
+
+        expect(created.engine).toEqual({
+          kind: "llm_judge",
+          resultType: "category",
+          failOn: ["smalltalk"],
+        });
+      });
+    });
+
     describe("when a user marks both pass/fail answers as failing", () => {
       /** @scenario failOn that marks every answer is refused */
       it("refuses the save", async () => {
@@ -207,6 +232,25 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
             caller: ada,
             failOn: ["true"],
           }),
+        );
+
+        expect(refusal.code).toBe("validation_error");
+        expect(refusal.message).toContain("online evaluations");
+      });
+    });
+
+    describe("when a user clears the failing answers a judge saved while it was on", () => {
+      /** @scenario failOn is refused while the project records no engine */
+      it("refuses the clear instead of acknowledging a save that keeps them", async () => {
+        let foundations = true;
+        const { app } = createEvaluatorTestApp({
+          flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => foundations }),
+        });
+        await createCategoryJudge(app, ["unsolved"]);
+        foundations = false;
+
+        const refusal = await refusalOf(
+          app.update({ id: "evaluator_c", projectId, data: {}, caller: ada, failOn: null }),
         );
 
         expect(refusal.code).toBe("validation_error");

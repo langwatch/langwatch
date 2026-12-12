@@ -6,6 +6,8 @@ import { CODE_EVALUATOR_CHECK_PREFIX } from "./code-evaluator.ts";
 import {
   evaluatorEngineSchema,
   isJudgeEngine,
+  judgeAnswersOf,
+  keptFailOnOf,
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
   type EvaluatorJudgeResultType,
@@ -37,6 +39,27 @@ function recordOf(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+/**
+ * The settings a judge config runs: nested settings win, else the top level of the config. An
+ * unset category list reads the catalogue default, as the judge itself does (ADR-238).
+ */
+export function judgeSettingsOfConfig({
+  resultType,
+  config,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  config: unknown;
+}): Record<string, unknown> {
+  const fields = recordOf(config);
+  const nested = recordOf(fields.settings);
+  const settings = Object.keys(nested).length > 0 ? nested : fields;
+  if (resultType !== "category" || Array.isArray(settings.categories)) return settings;
+  const catalogue = AVAILABLE_EVALUATORS["langevals/llm_category"]?.settings as
+    | Record<string, { default?: unknown }>
+    | undefined;
+  return { ...settings, categories: catalogue?.categories?.default ?? [] };
 }
 
 /** The judge model a config runs: nested settings win, else a saved top-level `model`. */
@@ -159,19 +182,25 @@ function sameEngine(a: EvaluatorEngine, b: EvaluatorEngine): boolean {
 
 /**
  * The engine read when a stored one differs from the derived one: a stored judge whose result
- * the legacy fields still name keeps its failing answers, which no legacy field holds, under the
- * kind they derive (ADR-238); anything else stored is stale and the derived engine is read.
+ * the legacy fields still name keeps the failing answers it can still give, which no legacy field
+ * holds (ADR-238), under the kind they derive; anything else stored is stale.
  */
 function engineReadOver({
   stored,
   derived,
+  config,
 }: {
   stored: EvaluatorEngine;
   derived: EvaluatorEngine;
+  config: unknown;
 }): EvaluatorEngine {
   if (!isJudgeEngine(stored) || !isJudgeEngine(derived)) return derived;
   if (stored.resultType !== derived.resultType) return derived;
-  return judgeEngineAs({ engine: stored, kind: derived.kind });
+  const { resultType } = derived;
+  const settings = judgeSettingsOfConfig({ resultType, config });
+  const answers = judgeAnswersOf({ resultType, settings });
+  const failOn = keptFailOnOf({ failOn: stored.failOn ?? [], answers });
+  return failOn.length > 0 ? { kind: derived.kind, resultType, failOn } : derived;
 }
 
 /** The engine a version runs, or none when its legacy type is unknown and none is stored. */
@@ -199,7 +228,8 @@ export function readEvaluatorEngine({
   }
   if (stored && sameEngine(stored, derived.engine)) return { kind: "engine", engine: stored };
   if (!stored) return { kind: "engine", engine: derived.engine };
-  return { kind: "engine", engine: engineReadOver({ stored, derived: derived.engine }) };
+  const read = engineReadOver({ stored, derived: derived.engine, config: legacy.config });
+  return { kind: "engine", engine: read };
 }
 
 /**

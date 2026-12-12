@@ -3,6 +3,8 @@ import {
   isJudgeEngine,
   judgeAnswersOf,
   judgeFailOnCheckOf,
+  judgeSettingsOfConfig,
+  keptFailOnOf,
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
 } from "@langwatch/evaluator-contract";
@@ -21,19 +23,6 @@ type Dependencies = {
   flags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
 };
-
-function recordOf(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-/** The settings a judge config runs: nested settings win, else the top level of the config. */
-function judgeSettingsOf(config: unknown): Record<string, unknown> {
-  const fields = recordOf(config);
-  const nested = recordOf(fields.settings);
-  return Object.keys(nested).length > 0 ? nested : fields;
-}
 
 function failOnRefused(message: string): ValidationError {
   return new ValidationError(message, { meta: { fieldErrors: { failOn: [message] } } });
@@ -75,7 +64,9 @@ export class EvaluatorEngineService {
     if (failOn) this.#assertFailOn({ engine: derived, config: input.config, failOn });
     if (derived.kind !== "derived") return { engine: null };
     const recording = await this.#isRecording(input.projectId);
-    if (failOn && !recording) {
+    const storedFailOn = input.stored && isJudgeEngine(input.stored) ? input.stored.failOn : void 0;
+    const clearing = input.failOn !== undefined && !failOn && (storedFailOn?.length ?? 0) > 0;
+    if ((failOn || clearing) && !recording) {
       throw failOnRefused(
         "Failing answers are saved once online evaluations are on for this project.",
       );
@@ -102,11 +93,9 @@ export class EvaluatorEngineService {
     if (engine.kind !== "derived" || !isJudgeEngine(engine.engine)) {
       throw failOnRefused("Only an LLM judge marks answers as failing.");
     }
-    const check = judgeFailOnCheckOf({
-      resultType: engine.engine.resultType,
-      settings: judgeSettingsOf(config),
-      failOn,
-    });
+    const { resultType } = engine.engine;
+    const settings = judgeSettingsOfConfig({ resultType, config });
+    const check = judgeFailOnCheckOf({ resultType, settings, failOn });
     if (check.kind === "refused") throw failOnRefused(check.message);
   }
 
@@ -121,13 +110,11 @@ export class EvaluatorEngineService {
     config: unknown;
   }): string[] | undefined {
     if (!stored || !isJudgeEngine(stored) || stored.resultType !== judge.resultType) return void 0;
-    const answers = judgeAnswersOf({
-      resultType: judge.resultType,
-      settings: judgeSettingsOf(config),
-    });
-    const kept = (stored.failOn ?? []).filter((answer) => answers.includes(answer));
-    if (kept.length === 0 || new Set(kept).size === answers.length) return void 0;
-    return kept;
+    const { resultType } = judge;
+    const settings = judgeSettingsOfConfig({ resultType, config });
+    const answers = judgeAnswersOf({ resultType, settings });
+    const kept = keptFailOnOf({ failOn: stored.failOn ?? [], answers });
+    return kept.length > 0 ? kept : void 0;
   }
 
   async #isRecording(projectId: string): Promise<boolean> {

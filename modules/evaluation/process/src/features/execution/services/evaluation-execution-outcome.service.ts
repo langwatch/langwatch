@@ -14,6 +14,7 @@ import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
+import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   evaluationRetryDelayMs,
   isWithinEvaluationRetryWindow,
@@ -142,8 +143,11 @@ export class EvaluationExecutionOutcomeService {
         evaluatorVersion:
           prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
         idempotencyKey: operationKey,
-        monitor: { id: prepared.monitor.id, isGuardrail: !!data.isGuardrail },
-        engine: prepared.engine,
+        monitor: {
+          id: prepared.monitor.id,
+          isGuardrail: !!data.isGuardrail,
+          engine: prepared.engine,
+        },
       },
       cost: {
         isGuardrail: !!data.isGuardrail,
@@ -152,7 +156,9 @@ export class EvaluationExecutionOutcomeService {
         traceId: data.traceId,
       },
     });
-    const { result, costId } = execution;
+    const { costId } = execution;
+    // Every engine's answer reads the judge's failing answers the same way (ADR-238).
+    const result = failOnApplied({ engine: prepared.engine, result: execution.result });
     // A trace that cannot be evaluated records no run: bulk re-evaluations would
     // otherwise write one verdictless row per monitor and trace (#6835). An
     // evaluator's own skip is an answer, so it records a skipped run.

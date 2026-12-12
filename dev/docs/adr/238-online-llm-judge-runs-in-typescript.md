@@ -22,12 +22,16 @@
 
 ## Decision
 
-1. **Routing.** The online run hands the execution the engine of the version it resolved
-   (`judgeEngineOnSettings`, so a decision model stays the decision engine). An `llm_judge` engine
+1. **Routing.** The online run hands the execution the engine of the version it resolved, on the
+   monitor reference it runs for (`judgeEngineOnSettings`, so a decision model stays the decision
+   engine). An `llm_judge` engine
    runs on `EvaluationLlmJudgeService` while the project has the flag on. Off, unreadable, any other
    engine, a guardrail call, a re-score or an `executeForData` run stays on the path it took before.
 2. **The judge.** Settings are read as today (`prompt`, `model`, `categories`, `min`, `max`), each
-   unset one at its catalogue default. The system turn is the prompt (with the category list, or the
+   unset one at its catalogue default; a saved empty category list stays empty and skips the
+   run. The content is fitted to the evaluator's `max_tokens` the way langevals'
+   `fit_judge_content` does it (cut keeping both ends, a note in `details`, a skip when the prompt
+   leaves no room). The system turn is the prompt (with the category list, or the
    score range, or the pass/fail polarity framing ported from langevals); the user turn holds the
    mapped input, output and contexts read exactly as the langevals request reads them, then the
    task. `{{name}}` in the prompt is filled with the mapped value of that name. The verdict tool is
@@ -36,15 +40,21 @@
    judge answers `"true"` or `"false"` and fails on `["false"]` unless marked otherwise; a category
    judge fails on the labels listed, and records no verdict with none listed; a score judge records
    its score and takes no `failOn`. `passed` is derived from `failOn`, never from free text.
+   The online run applies `failOn` to every judge engine's result in one place
+   (`failOnApplied`, in the outcome service), so a decision model and a flag-off langevals run
+   read it too. A pass/fail answer is kept as the label, so applying it twice changes nothing.
 4. **Writes.** `evaluators.create` and `evaluators.update` take `failOn` (absent keeps, null or
    empty clears). It is stored on the engine column, so only while the project records engines
    (`release_online_evaluations_foundations`); otherwise the save is refused rather than dropping
-   it. An answer the judge cannot give, a score judge, a non-judge engine, or every answer marked is
+   it, and clearing answers a judge already holds is refused the same way. A category judge with
+   no categories saved is checked against the catalogue default ones it answers with. An answer
+   the judge cannot give, a score judge, a non-judge engine, or every answer marked is
    refused as a validation error on `failOn`. A save that does not send `failOn` keeps the stored
    answers the judge can still give.
 5. **Reading.** A stored judge engine whose result type the legacy fields still name keeps its
-   `failOn` and takes the kind the legacy fields derive (ADR-234 rule 5 with one exception: no
-   legacy field holds `failOn`, so it is never stale on its own).
+   the `failOn` answers it can still give and takes the kind the legacy fields derive (ADR-234
+   rule 5 with one exception: no legacy field holds `failOn`). A sync from a source evaluator that
+   replaced the categories therefore drops the answers the judge can no longer give.
 6. **The answer list from the prompt** (`proposeJudgeAnswers`, evaluator contract) is an editor aid
    only: a bullet or numbered list, then "one of a, b or c", then quoted words. The judge never
    reads answers from free text at run time; it reads the saved categories.
@@ -52,8 +62,8 @@
    `costUsd` as the run's cost (null when nothing prices the call), and the run's `Engine` column
    reads `llm_judge`. `Reason` stays for reason codes (plan row 2.4). The verdict passes through the
    shared result augmenter like every other evaluator.
-8. **Failures.** `ai_call_failed` after the provider's retries records an error result with the
-   provider's message. A refusal the customer can fix (`model_not_configured`,
+8. **Failures.** `ai_call_failed` after the provider's retries records an error result with a
+   reference id; the provider's own text, which can echo a key, goes to the log under that id. A refusal the customer can fix (`model_not_configured`,
    `model_input_unsupported`) is thrown, and the online run reports it as skipped.
 
 ## Rationale / Trade-offs

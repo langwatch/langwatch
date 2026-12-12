@@ -8,6 +8,10 @@ import { proposeJudgeAnswers, readEvaluatorEngine } from "../index.ts";
 
 const DECISION_MODEL = "langwatch/decision-1";
 const isDecisionModel = (model: string) => model === DECISION_MODEL;
+const SOLVED_OR_NOT = [
+  { name: "solved", description: "" },
+  { name: "unsolved", description: "" },
+];
 
 describe("Feature: The engine an evaluator judges with, failing answers", () => {
   describe("given a stored LLM judge engine marking unsolved as failing", () => {
@@ -21,7 +25,7 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
             type: "evaluator",
             config: {
               evaluatorType: "langevals/llm_category",
-              settings: { model: DECISION_MODEL },
+              settings: { model: DECISION_MODEL, categories: SOLVED_OR_NOT },
             },
             engine,
             isDecisionModel,
@@ -30,6 +34,27 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
           kind: "engine",
           engine: { kind: "decision", resultType: "category", failOn: ["unsolved"] },
         });
+      });
+    });
+
+    describe("when a sync from its source replaced the categories with solved and escalated", () => {
+      /** @scenario A stored judge engine keeps its failing answers when the legacy fields name its result */
+      it("reads the judge without the answer it can no longer give", () => {
+        const categories = [
+          { name: "solved", description: "" },
+          { name: "escalated", description: "" },
+        ];
+        expect(
+          readEvaluatorEngine({
+            type: "evaluator",
+            config: {
+              evaluatorType: "langevals/llm_category",
+              settings: { model: "openai/x", categories },
+            },
+            engine,
+            isDecisionModel,
+          }),
+        ).toEqual({ kind: "engine", engine: { kind: "llm_judge", resultType: "category" } });
       });
     });
 

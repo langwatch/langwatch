@@ -36,29 +36,41 @@ function buildTrace(overrides: Partial<Trace> = {}): Trace {
 }
 
 type JudgeStructured = ModelProviderApi["judgeStructured"];
+type JudgeStructuredInput = Parameters<JudgeStructured>[0];
+
+const USAGE = {
+  inputTokens: 120,
+  cacheReadInputTokens: 0,
+  cacheWriteInputTokens: 0,
+  outputTokens: 20,
+  reasoningTokens: 0,
+};
+
+/** A judgeStructured stand-in: the verdict `answer` gives is read by the caller's own schema. */
+function judgeStructuredAnswering(answer: () => Promise<unknown>) {
+  const calls: JudgeStructuredInput[] = [];
+  const judgeStructured: JudgeStructured = async (input) => {
+    calls.push(input);
+    const object = input.schema.parse(await answer());
+    return { object, model: MODEL, usage: USAGE, costUsd: 0.0004 };
+  };
+  return { judgeStructured, calls };
+}
+
+const TRUE_VERDICT = async () => ({ reasoning: "The output answers the question.", result: true });
 
 function buildService({
   flag = async () => true,
-  judgeStructured = vi.fn<JudgeStructured>().mockResolvedValue({
-    object: { reasoning: "The output answers the question.", result: true },
-    model: MODEL,
-    usage: {
-      inputTokens: 120,
-      cacheReadInputTokens: 0,
-      cacheWriteInputTokens: 0,
-      outputTokens: 20,
-      reasoningTokens: 0,
-    },
-    costUsd: 0.0004,
-  }),
+  answer = TRUE_VERDICT,
   trace = buildTrace(),
   augmentResult = ({ result }: { result: unknown }) => result,
 }: {
   flag?: () => Promise<boolean>;
-  judgeStructured?: ReturnType<typeof vi.fn<JudgeStructured>>;
+  answer?: () => Promise<unknown>;
   trace?: Trace;
   augmentResult?: (input: { result: unknown }) => unknown;
 } = {}) {
+  const { judgeStructured, calls } = judgeStructuredAnswering(answer);
   const evaluate = vi
     .fn<LangevalsEvaluatorService["evaluate"]>()
     .mockResolvedValue({ status: "processed", score: 1, passed: true, details: "langevals" });
@@ -100,17 +112,20 @@ function buildService({
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
-      // A vi.fn mock loses the generic signature, so it is handed over as the generic it stubs.
-      models: createApiFixture<ModelProviderApi>({
-        judgeStructured: judgeStructured as unknown as JudgeStructured,
-      }),
+      models: createApiFixture<ModelProviderApi>({ judgeStructured }),
       flags: createApiFixture<FeatureFlagApi>({ isEnabled }),
       projects,
       evaluators,
     }),
   });
-  return { service, evaluate, judgeStructured, isEnabled, augment };
+  return { service, evaluate, calls, isEnabled, augment };
 }
+
+const monitorWith = (engine: EvaluatorEngine | null) => ({
+  id: "monitor-1",
+  isGuardrail: false,
+  engine,
+});
 
 const judgeRun = {
   projectId: "proj-1",
@@ -118,7 +133,7 @@ const judgeRun = {
   evaluatorType: "langevals/llm_boolean",
   settings: { model: MODEL, prompt: "Return false when the output is rude" },
   mappings: null,
-  engine: PASS_FAIL,
+  monitor: monitorWith(PASS_FAIL),
 };
 
 describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
@@ -126,7 +141,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     describe("when a pass/fail LLM judge evaluation runs for a trace", () => {
       /** @scenario An LLM judge engine runs in TypeScript while the flag is on */
       it("asks judgeStructured with the evaluator's model and never calls langevals", async () => {
-        const { service, evaluate, judgeStructured, isEnabled } = buildService();
+        const { service, evaluate, calls, isEnabled } = buildService();
 
         const result = await service.execute(judgeRun);
 
@@ -136,7 +151,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           projectId: "proj-1",
           organizationId: "org-1",
         });
-        const call = judgeStructured.mock.calls[0]?.[0];
+        const call = calls[0];
         expect(call).toMatchObject({ projectId: "proj-1", model: MODEL });
         expect(call?.system).toContain("Return false when the output is rude");
         expect(result).toMatchObject({
@@ -152,20 +167,20 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     describe("when a decision model judge, a specialised check or a run with no engine runs", () => {
       /** @scenario Only the LLM judge engine moves; a decision model and other engines do not */
       it("runs each on langevals as before", async () => {
-        const { service, evaluate, judgeStructured } = buildService();
+        const { service, evaluate, calls } = buildService();
 
         await service.execute({
           ...judgeRun,
-          engine: { kind: "decision", resultType: "pass_fail" },
+          monitor: monitorWith({ kind: "decision", resultType: "pass_fail" }),
         });
         await service.execute({
           ...judgeRun,
           evaluatorType: "openai/moderation",
-          engine: { kind: "specialised", evaluatorType: "openai/moderation" },
+          monitor: monitorWith({ kind: "specialised", evaluatorType: "openai/moderation" }),
         });
-        await service.execute({ ...judgeRun, engine: null });
+        await service.execute({ ...judgeRun, monitor: monitorWith(null) });
 
-        expect(judgeStructured).not.toHaveBeenCalled();
+        expect(calls).toHaveLength(0);
         expect(evaluate).toHaveBeenCalledTimes(3);
       });
     });
@@ -194,36 +209,37 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     describe("when the trace has nothing to read", () => {
       /** @scenario A judge with nothing to read is skipped without a call */
       it("skips and calls no model", async () => {
-        const { service, judgeStructured } = buildService({
+        const { service, calls } = buildService({
           trace: buildTrace({ input: undefined, output: undefined }),
         });
 
         const result = await service.execute(judgeRun);
 
-        expect(judgeStructured).not.toHaveBeenCalled();
+        expect(calls).toHaveLength(0);
         expect(result).toMatchObject({ status: "skipped", details: "No content to evaluate" });
       });
     });
 
     describe("when the judge call fails at the provider after its retries", () => {
       /** @scenario A provider failure records an error result, not an unknown failure */
-      it("records an error with the provider's message", async () => {
-        const judgeStructured = vi.fn<JudgeStructured>().mockRejectedValue(
-          new AiCallFailedError({
+      it("records an error with a reference and keeps the provider's text out of it", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
             featureKey: "evaluator.create_default",
             role: "DEFAULT",
             featureDisplayName: "New evaluator model",
-            originalErrorMessage: "429 Too Many Requests",
-          }),
-        );
-        const { service } = buildService({ judgeStructured });
+            originalErrorMessage: "401 invalid key sk-live-1234",
+          });
+        };
+        const { service } = buildService({ answer });
 
         const result = await service.execute(judgeRun);
 
-        expect(result).toMatchObject({
-          status: "error",
-          error: "The judge model call failed: 429 Too Many Requests",
-        });
+        expect(result).toMatchObject({ status: "error" });
+        expect(result.error).toMatch(
+          /^The judge model call failed \(reference evaluation_\w+\)\.$/,
+        );
+        expect(JSON.stringify(result)).not.toContain("sk-live-1234");
       });
     });
 
@@ -236,8 +252,11 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           featureDisplayName: "New evaluator model",
           projectId: "proj-1",
         });
-        const judgeStructured = vi.fn<JudgeStructured>().mockRejectedValue(refusal);
-        const { service } = buildService({ judgeStructured });
+        const { service } = buildService({
+          answer: async () => {
+            throw refusal;
+          },
+        });
 
         await expect(service.execute(judgeRun)).rejects.toBe(refusal);
         expect(refusal.fault).toBe("customer");
@@ -249,11 +268,11 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
   describe("given a project with release_online_evaluations_editor off", () => {
     /** @scenario The flag off keeps the LLM judge on langevals */
     it("answers on langevals and never calls judgeStructured", async () => {
-      const { service, evaluate, judgeStructured } = buildService({ flag: async () => false });
+      const { service, evaluate, calls } = buildService({ flag: async () => false });
 
       const result = await service.execute(judgeRun);
 
-      expect(judgeStructured).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(0);
       expect(evaluate).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({ details: "langevals" });
     });
@@ -262,7 +281,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
   describe("given a project whose flag read fails", () => {
     /** @scenario A flag that cannot be read keeps the LLM judge on langevals */
     it("answers on langevals and the run is not held up", async () => {
-      const { service, evaluate, judgeStructured } = buildService({
+      const { service, evaluate, calls } = buildService({
         flag: async () => {
           throw new Error("flag store down");
         },
@@ -270,7 +289,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
       const result = await service.execute(judgeRun);
 
-      expect(judgeStructured).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(0);
       expect(evaluate).toHaveBeenCalledTimes(1);
       expect(result.status).toBe("processed");
     });

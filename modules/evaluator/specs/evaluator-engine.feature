@@ -164,6 +164,7 @@ Feature: The engine an evaluator judges with
     When a user saves a category judge with failOn "maybe" that its categories do not list
     Then the save is refused as a validation error on failOn naming the answers it can give
     And nothing is saved
+    And a category judge listing no categories accepts the catalogue default's, which it answers with
 
   @unit
   Scenario: failOn on a judge with no answers or on another engine is refused
@@ -182,6 +183,7 @@ Feature: The engine an evaluator judges with
     Given a project with release_online_evaluations_foundations off
     When a user saves a pass/fail judge with failOn "true"
     Then the save is refused, so the failing answers are never silently dropped
+    And clearing the failing answers a judge already holds is refused the same way
 
   @unit
   Scenario: A stored judge engine keeps its failing answers when the legacy fields name its result
@@ -190,6 +192,7 @@ Feature: The engine an evaluator judges with
     When its engine is read
     Then it is the decision engine with failOn "unsolved"
     And a stored engine whose result type no longer matches is read as the derived one
+    And a sync that replaced its categories reads only the failing answers it can still give
 
   @unit
   Scenario: The editor proposes the answers a category prompt names

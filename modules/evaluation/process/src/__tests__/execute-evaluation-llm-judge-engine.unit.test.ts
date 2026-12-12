@@ -2,6 +2,11 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
  */
+import type {
+  EvaluationExecutionResult,
+  EvaluationProcessingEvent,
+} from "@langwatch/evaluation-contract";
+import type { EvaluatorEngine } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
@@ -11,47 +16,116 @@ import {
   buildMonitor,
 } from "./support/evaluation-execution.fixtures.ts";
 
+const CATEGORIES = [
+  { name: "solved", description: "The agent solved it" },
+  { name: "unsolved", description: "The agent did not solve it" },
+];
+
+function judgeMonitor({
+  engine,
+  evaluatorType,
+  model = "openai/gpt-6-luna",
+}: {
+  engine: EvaluatorEngine;
+  evaluatorType: string;
+  model?: string;
+}) {
+  return buildMonitor({
+    id: "monitor_j",
+    projectId: "project_j",
+    checkType: evaluatorType,
+    evaluatorLabel: "production",
+    evaluator: {
+      id: "evaluator_j",
+      projectId: "project_j",
+      version: 4,
+      type: "evaluator",
+      config: { evaluatorType, settings: { model, prompt: "Solved?", categories: CATEGORIES } },
+      engine,
+    },
+  });
+}
+
+async function runMonitor({
+  engine,
+  evaluatorType,
+  model,
+  executionResult,
+}: {
+  engine: EvaluatorEngine;
+  evaluatorType: string;
+  model?: string;
+  executionResult?: EvaluationExecutionResult;
+}) {
+  const deps = buildExecutionDeps({
+    monitor: judgeMonitor({ engine, evaluatorType, ...(model ? { model } : {}) }),
+    ...(executionResult ? { executionResult } : {}),
+  });
+  const events = await EvaluationExecutionIntentService.create(deps).handle(
+    buildExecuteCommand({
+      tenantId: "project_j",
+      evaluatorId: "monitor_j",
+      evaluatorType,
+      evaluationId: "eval_j",
+      traceId: "trace_j",
+    }),
+  );
+  return { deps, events };
+}
+
+function reportedOf(events: EvaluationProcessingEvent[]) {
+  const event = events.find((candidate) => candidate.type === "lw.evaluation.reported");
+  if (!event || event.type !== "lw.evaluation.reported") {
+    throw new Error("expected a reported evaluation event");
+  }
+  return event.data;
+}
+
 describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
   describe("given a monitor whose label points at an LLM judge version marking unsolved as failing", () => {
     describe("when an evaluation runs for a trace", () => {
       /** @scenario The online run hands the execution the engine of the version it resolved */
-      it("hands the execution that version's engine, failing answers included", async () => {
-        const deps = buildExecutionDeps({
-          monitor: buildMonitor({
-            id: "monitor_j",
-            projectId: "project_j",
-            checkType: "langevals/llm_category",
-            evaluatorLabel: "production",
-            evaluator: {
-              id: "evaluator_j",
-              projectId: "project_j",
-              version: 4,
-              type: "evaluator",
-              config: {
-                evaluatorType: "langevals/llm_category",
-                settings: { model: "openai/gpt-6-luna", prompt: "Solved?" },
-              },
-              engine: { kind: "llm_judge", resultType: "category", failOn: ["unsolved"] },
-            },
-          }),
-        });
-
-        await EvaluationExecutionIntentService.create(deps).handle(
-          buildExecuteCommand({
-            tenantId: "project_j",
-            evaluatorId: "monitor_j",
-            evaluatorType: "langevals/llm_category",
-            evaluationId: "eval_j",
-            traceId: "trace_j",
-          }),
-        );
-
-        const call = deps.evaluations.executeForTrace.mock.calls[0]?.[0];
-        expect(call?.engine).toEqual({
+      it("hands the execution that version's engine on the monitor, failing answers included", async () => {
+        const engine: EvaluatorEngine = {
           kind: "llm_judge",
           resultType: "category",
           failOn: ["unsolved"],
+        };
+        const { deps } = await runMonitor({ engine, evaluatorType: "langevals/llm_category" });
+
+        expect(deps.evaluations.executeForTrace).toHaveBeenCalledWith(
+          expect.objectContaining({ monitor: expect.objectContaining({ id: "monitor_j", engine }) }),
+        );
+      });
+    });
+  });
+
+  describe("given a decision model judge marking unsolved as failing", () => {
+    describe("when the decision model answers unsolved", () => {
+      /** @scenario A decision model's answer reads the judge's failing answers too */
+      it("reports the run as failed with the label kept", async () => {
+        const { events } = await runMonitor({
+          engine: { kind: "decision", resultType: "category", failOn: ["unsolved"] },
+          evaluatorType: "langevals/llm_category",
+          model: "openai/decisions:gpt-6-luna",
+          executionResult: { status: "processed", label: "unsolved" },
         });
+
+        expect(reportedOf(events)).toMatchObject({ label: "unsolved", passed: false });
+      });
+    });
+
+    describe("when a pass/fail decision judge marking true as failing answers true", () => {
+      /** @scenario A decision model's answer reads the judge's failing answers too */
+      it("reports the run as failed", async () => {
+        const { events } = await runMonitor({
+          engine: { kind: "decision", resultType: "pass_fail", failOn: ["true"] },
+          evaluatorType: "langevals/llm_boolean",
+          model: "openai/decisions:gpt-6-luna",
+          executionResult: { status: "processed", passed: true, score: 1 },
+        });
+
+        expect(reportedOf(events)).toMatchObject({ passed: false, score: 0, label: "true" });
       });
     });
   });

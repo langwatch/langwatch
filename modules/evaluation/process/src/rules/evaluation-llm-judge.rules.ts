@@ -7,7 +7,9 @@ import { convertTo } from "@langwatch/dataset-contract";
  */
 import {
   AVAILABLE_EVALUATORS,
+  isJudgeEngine,
   judgeCategoryNamesOf,
+  type EvaluatorEngine,
   type EvaluatorJudgeEngine,
   type EvaluatorJudgeResultType,
   type SingleEvaluationResult,
@@ -15,6 +17,11 @@ import {
 import type { JudgeMessage } from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
+import {
+  type LlmJudgeContent,
+  llmJudgeFittedContentOf,
+  llmJudgeOmissionNoteOf,
+} from "./evaluation-llm-judge-budget.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The legacy judge type of each result, whose catalogue defaults an unset setting reads. */
@@ -24,9 +31,6 @@ const JUDGE_TYPE_OF: Readonly<Record<EvaluatorJudgeResultType, keyof typeof AVAI
     score: "langevals/llm_score",
     category: "langevals/llm_category",
   };
-
-/** A pass/fail judge with no failing answers marked fails on `false`, as langevals did. */
-const DEFAULT_PASS_FAIL_FAIL_ON: readonly string[] = ["false"];
 
 const REASONING = z
   .string()
@@ -48,6 +52,8 @@ export type LlmJudgeSettings = {
   categories: LlmJudgeCategory[];
   min: number | undefined;
   max: number | undefined;
+  /** The evaluator's max tokens for the whole call; unset reads as langevals' default. */
+  maxTokens: number | undefined;
 };
 
 function defaultOf({
@@ -88,12 +94,14 @@ export function llmJudgeSettingsOf({
   return {
     prompt: typeof prompt === "string" && prompt.trim() ? prompt : defaultPrompt,
     model: typeof settings?.model === "string" && settings.model ? settings.model : void 0,
+    // Saved categories, an empty list included, win; only an unset list reads the default.
     categories:
-      resultType !== "category" || saved.length > 0
+      resultType !== "category" || Array.isArray(settings?.categories)
         ? saved
         : categoriesOf(defaultOf({ resultType, key: "categories" })),
     min: typeof settings?.min === "number" ? settings.min : void 0,
     max: typeof settings?.max === "number" ? settings.max : void 0,
+    maxTokens: typeof settings?.max_tokens === "number" ? settings.max_tokens : void 0,
   };
 }
 
@@ -141,20 +149,19 @@ function textOf(value: unknown): string {
   return typeof text === "string" && text.trim().length > 0 ? text : "";
 }
 
-/**
- * The content sections, in langevals' order: input, output, then numbered contexts, each read
- * the way the langevals request reads it.
- */
-function contentOf(data: Record<string, unknown>): string {
-  const input = textOf(data.input);
-  const output = textOf(data.output);
-  const kept = toLangevalsContexts(data.contexts) ?? [];
-  if (!input && !output && kept.length === 0) return "";
+/** The mapped input, output and contexts, each read the way the langevals request reads it. */
+function contentOf(data: Record<string, unknown>): LlmJudgeContent {
+  const contexts = (toLangevalsContexts(data.contexts) ?? []).filter((text) => text.trim());
+  return { input: textOf(data.input), output: textOf(data.output), contexts };
+}
+
+/** The content sections, in langevals' order: input, output, then numbered contexts. */
+function sectionsOf({ input, output, contexts }: LlmJudgeContent): string {
   const sections = [
     ...(input ? [`# Input\n${input}`] : []),
     ...(output ? [`# Output\n${output}`] : []),
-    ...(kept.length > 0
-      ? [`# Contexts\n${kept.map((context, index) => `${index + 1}. ${context}`).join("\n")}`]
+    ...(contexts.length > 0
+      ? [`# Contexts\n${contexts.map((context, index) => `${index + 1}. ${context}`).join("\n")}`]
       : []),
   ];
   return sections.join("\n\n");
@@ -200,6 +207,8 @@ export type LlmJudgeRequest =
       system: string;
       messages: JudgeMessage[];
       schema: z.ZodType<LlmJudgeVerdict>;
+      /** What the judge did not see when the content was cut to the max tokens. */
+      note?: string | undefined;
     }
   | { kind: "skip"; details: string };
 
@@ -217,51 +226,84 @@ export function llmJudgeRequestOf({
     return { kind: "skip", details: "The category judge lists no categories to answer with" };
   }
   const content = contentOf(data);
-  if (!content) return { kind: "skip", details: "No content to evaluate" };
+  if (!content.input && !content.output && content.contexts.length === 0) {
+    return { kind: "skip", details: "No content to evaluate" };
+  }
   const task = taskOf({ resultType, settings, data });
   const system = resultType === "pass_fail" ? `${task}\n\n${RESULT_FRAMING}` : task;
+  const fitted = llmJudgeFittedContentOf({
+    content,
+    maxTokens: settings.maxTokens,
+    reservedTexts: [system, task],
+  });
+  if (fitted.kind === "skip") return fitted;
+  const text = `${sectionsOf(fitted.content)}\n\n# Task\n${task}`;
 
   return {
     kind: "ask",
     system,
-    messages: [
-      { role: "user", content: [{ type: "text", text: `${content}\n\n# Task\n${task}` }] },
-    ],
+    messages: [{ role: "user", content: [{ type: "text", text }] }],
     schema: llmJudgeVerdictSchemaOf({ resultType, categories: settings.categories }),
+    ...(fitted.omittedTokens > 0 ? { note: llmJudgeOmissionNoteOf(fitted) } : {}),
   };
 }
 
-/** The answers that fail a run: the judge's own, else `false` for pass/fail; empty, none. */
-function failOnOf(engine: EvaluatorJudgeEngine): readonly string[] {
-  if (engine.failOn && engine.failOn.length > 0) return engine.failOn;
-  return engine.resultType === "pass_fail" ? DEFAULT_PASS_FAIL_FAIL_ON : [];
+/** The verdict fields of a result, which the failing answers decide. */
+type JudgedFields = {
+  status: string;
+  passed?: boolean | null | undefined;
+  score?: number | null | undefined;
+  label?: string | null | undefined;
+};
+
+/**
+ * A judge's result with its failing answers applied: a marked answer fails the run, any other
+ * passes. A pass/fail answer is kept as the label, so applying it twice changes nothing. A judge
+ * with none marked keeps its result: pass/fail fails on `false`, category records no verdict.
+ */
+export function failOnApplied<Result extends JudgedFields>({
+  engine,
+  result,
+}: {
+  engine: EvaluatorEngine | null | undefined;
+  result: Result;
+}): Result {
+  if (!engine || !isJudgeEngine(engine) || result.status !== "processed") return result;
+  const failOn = engine.failOn ?? [];
+  if (failOn.length === 0) return result;
+  if (engine.resultType === "category") {
+    const { label } = result;
+    return typeof label === "string" ? { ...result, passed: !failOn.includes(label) } : result;
+  }
+  if (engine.resultType !== "pass_fail") return result;
+  const answer = result.label ?? (typeof result.passed === "boolean" ? String(result.passed) : "");
+  if (answer !== "true" && answer !== "false") return result;
+  const passed = !failOn.includes(answer);
+  return { ...result, label: answer, passed, score: passed ? 1 : 0 };
 }
 
 /**
- * The result one verdict records. A pass/fail or category answer the judge marks as failing
- * fails the run; a category judge with none marked records its label with no verdict, and a
- * score judge records its score, as langevals did.
+ * The result one verdict records, with the judge's failing answers applied. A score judge
+ * records its score, as langevals did; a note on cut content follows the justification.
  */
 export function llmJudgeResultOf({
   engine,
   verdict,
   costUsd,
+  note,
 }: {
   engine: EvaluatorJudgeEngine;
   verdict: LlmJudgeVerdict;
   costUsd: number | null;
+  note?: string | undefined;
 }): SingleEvaluationResult {
   const cost = costUsd === null ? {} : { cost: { amount: costUsd, currency: "USD" } };
-  const failOn = failOnOf(engine);
-  const base = { status: "processed" as const, details: verdict.reasoning, ...cost };
+  const details = note ? `${verdict.reasoning}\n\n${note}` : verdict.reasoning;
+  const base = { status: "processed" as const, details, ...cost };
   if ("result" in verdict) {
-    const passed = !failOn.includes(String(verdict.result));
-    return { ...base, passed, score: passed ? 1 : 0 };
+    const raw = { ...base, passed: verdict.result, score: verdict.result ? 1 : 0 };
+    return failOnApplied({ engine, result: raw });
   }
   if ("score" in verdict) return { ...base, score: verdict.score };
-  return {
-    ...base,
-    label: verdict.label,
-    ...(failOn.length > 0 ? { passed: !failOn.includes(verdict.label) } : {}),
-  };
+  return failOnApplied({ engine, result: { ...base, label: verdict.label } });
 }

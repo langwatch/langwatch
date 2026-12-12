@@ -97,6 +97,18 @@ export function judgeAnswersOf({
   return [];
 }
 
+/** The marked answers the judge can still give; none when they would mark every answer. */
+export function keptFailOnOf({
+  failOn,
+  answers,
+}: {
+  failOn: readonly string[];
+  answers: readonly string[];
+}): string[] {
+  const kept = failOn.filter((answer) => answers.includes(answer));
+  return new Set(kept).size === answers.length ? [] : kept;
+}
+
 /** Whether a `failOn` list can be saved for a judge, and why not. */
 export type JudgeFailOnCheck = { kind: "allowed" } | { kind: "refused"; message: string };
 

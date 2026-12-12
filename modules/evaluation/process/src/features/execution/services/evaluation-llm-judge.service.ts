@@ -1,15 +1,17 @@
+import type {
+  EvaluatorApi,
+  EvaluatorEngine,
+  EvaluatorJudgeEngine,
+  SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 /**
  * Runs an online evaluation's LLM judge in TypeScript through `ModelProviderApi.judgeStructured`
  * while the project has release_online_evaluations_editor on (ADR-238). Off, or when the flag
  * cannot be read, the run goes to langevals as before.
  * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
  */
-import type {
-  EvaluatorApi,
-  EvaluatorJudgeEngine,
-  SingleEvaluationResult,
-} from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { generate } from "@langwatch/ksuid";
 import { AiCallFailedError, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -38,6 +40,16 @@ type EvaluationLlmJudgeDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "augmentResult">;
 }>;
 
+/** The run judged here, or handed on to the path it took before ADR-238. */
+export type LlmJudgeHere =
+  | { kind: "judged"; result: SingleEvaluationResult }
+  | { kind: "elsewhere" };
+
+const ELSEWHERE: LlmJudgeHere = { kind: "elsewhere" };
+
+/** The mapped data of a run: built-in evaluators read `default`, workflows `custom`. */
+type LlmJudgeRunData = { type: string; data: Record<string, unknown> };
+
 export class EvaluationLlmJudgeService {
   static create(deps: EvaluationLlmJudgeDeps): EvaluationLlmJudgeService {
     return new EvaluationLlmJudgeService(deps);
@@ -62,6 +74,31 @@ export class EvaluationLlmJudgeService {
       );
       return false;
     }
+  }
+
+  /** A run's LLM judge engine judged here where the project has it on, else handed on. */
+  async judgeHere({
+    projectId,
+    evaluatorType,
+    data,
+    settings,
+    monitor,
+    droppedCategories,
+    signal,
+  }: {
+    projectId: string;
+    evaluatorType: string;
+    data: LlmJudgeRunData;
+    settings?: Record<string, unknown> | undefined;
+    monitor?: { engine?: EvaluatorEngine | null | undefined } | undefined;
+    droppedCategories: string[];
+    signal?: AbortSignal | undefined;
+  }): Promise<LlmJudgeHere> {
+    const engine = monitor?.engine;
+    if (engine?.kind !== "llm_judge" || data.type !== "default") return ELSEWHERE;
+    if (!(await this.isOn({ projectId }))) return ELSEWHERE;
+    const args = { projectId, evaluatorType, engine, settings, data: data.data, signal };
+    return { kind: "judged", result: await this.judge({ ...args, droppedCategories }) };
   }
 
   /**
@@ -107,7 +144,13 @@ export class EvaluationLlmJudgeService {
       });
     } catch (error) {
       if (!AiCallFailedError.is(error)) throw error;
-      const details = `The judge model call failed: ${error.originalErrorMessage}`;
+      // A provider's text can echo a key: it stays in the log, the run keeps the reference.
+      const reference = generate("evaluation").toString();
+      logger.warn(
+        { projectId, reference, providerMessage: error.originalErrorMessage },
+        "The LLM judge's model call failed",
+      );
+      const details = `The judge model call failed (reference ${reference}).`;
       return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
     }
 
@@ -116,7 +159,12 @@ export class EvaluationLlmJudgeService {
       mappedData: data,
       settings,
       droppedCategories,
-      result: llmJudgeResultOf({ engine, verdict: answered.object, costUsd: answered.costUsd }),
+      result: llmJudgeResultOf({
+        engine,
+        verdict: answered.object,
+        costUsd: answered.costUsd,
+        note: request.note,
+      }),
     });
   }
 }

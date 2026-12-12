@@ -6,6 +6,7 @@ import type { EvaluatorJudgeEngine } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  failOnApplied,
   llmJudgeRequestOf,
   llmJudgeResultOf,
   llmJudgeSettingsOf,
@@ -104,12 +105,68 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       const fromDefault = llmJudgeSettingsOf({ resultType: "category", settings: {} });
       expect(fromDefault.categories.length).toBeGreaterThan(0);
 
+      const saved = llmJudgeSettingsOf({
+        resultType: "category",
+        settings: { prompt: "Classify", categories: [] },
+      });
       const request = llmJudgeRequestOf({
         resultType: "category",
-        settings: { ...fromDefault, categories: [] },
+        settings: saved,
         data: { output: "x" },
       });
+      expect(saved.categories).toEqual([]);
       expect(request.kind).toBe("skip");
+    });
+  });
+
+  describe("given a judge whose max tokens is far below a long output", () => {
+    /** @scenario Content over the judge's max tokens is cut keeping both ends */
+    it("cuts the output keeping its opening and ending, and notes what was left out", () => {
+      const output = `OPENING ${"filler ".repeat(4_000)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Rude?", max_tokens: 1_000 },
+      });
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+      const text = userTextOf(request);
+
+      expect(text.length).toBeLessThan(output.length / 4);
+      expect(text).toContain("OPENING");
+      expect(text).toContain("ENDING");
+      expect(request.note).toMatch(/tokens were omitted .* maximum of 1000 tokens/);
+    });
+
+    /** @scenario A prompt that leaves no room within the max tokens skips the run */
+    it("skips when the prompt alone fills the budget", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "word ".repeat(400), max_tokens: 300 },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings,
+        data: { output: "x" },
+      });
+
+      expect(request).toMatchObject({ kind: "skip" });
+      expect(request.kind === "skip" && request.details).toContain("leaves no room");
+    });
+  });
+
+  describe("given a judge result whose failing answers were already applied", () => {
+    /** @scenario A decision model's answer reads the judge's failing answers too */
+    it("reads the same verdict when applied again", () => {
+      const engine = judge({ resultType: "pass_fail", failOn: ["true"] });
+      const once = failOnApplied({
+        engine,
+        result: { status: "processed", passed: true, score: 1 },
+      });
+
+      expect(once).toMatchObject({ passed: false, score: 0, label: "true" });
+      expect(failOnApplied({ engine, result: once })).toEqual(once);
     });
   });
 
