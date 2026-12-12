@@ -119,8 +119,8 @@ min_threshold } }`, and a result with the findings and the anonymized text.
     carries the whole conversation and its tools on every turn, so most pieces of a check were checked
     the turn before. After every answered call, data-privacy keeps each piece's answer in the app's Redis
     for 1 hour, and a later call whose every piece has a kept answer is not sent. This covers a check's
-    pieces, a short check's one call, and a redaction span's split calls. A redaction batch of one call
-    is not covered: the in-process repeats of ADR-207 decision 14 already hold its long texts.
+    pieces and a short check's one call. Redaction keeps its answers per line instead, in the same key
+    space for a day (ADR-207 decision 16, v13), and no longer reuses pieces.
     - **The same answer.** The key covers everything the answer depends on: the project, the level, the
       entities in force (sorted), the threshold, the deployment's model endpoint, a version, and the
       piece's text. A kept answer is used only where it rebuilds exactly into what the call returned:
@@ -134,7 +134,7 @@ min_threshold } }`, and a result with the findings and the anonymized text.
     - **Never a failure.** A read waits at most 250 ms; a failed or slow read or a failed write only
       means the model is called. `pii_model_piece_answers{outcome}` counts hits, misses, kept and
       unkept answers and reads or writes that did not happen, and a usage line names `heldCalls`. While the Redis
-      connection is not ready, or 1,000 of these commands are in flight in the process, nothing is
+      connection is not ready, or 20,000 of these commands (one a line since ADR-207 v13) are in flight in the process, nothing is
       read or written, so an outage never fills the shared client's offline queue. A check whose
       deadline passes while its earlier answers are read fails as `timeout`, unbilled.
     - **Billing does not change.** An answered check or span is priced by its characters, held pieces

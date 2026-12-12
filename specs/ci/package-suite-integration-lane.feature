@@ -106,6 +106,68 @@ Feature: A package's integration suite runs in CI when it declares one
       When the package suites job starts
       Then it fails instead of running every package on every shard
 
+  # One package script can outlast every other shard on its own: analytics-process's
+  # integration lane ran 639s of shard 1's 13 minutes while the others ran 4 to 9.
+  # `.github/package-suites.split` names such a script and a part count; each part runs
+  # the script with vitest's `--shard=<index>/<parts>`, which splits its files by a hash
+  # of their path, so the parts together run every file exactly once.
+  Rule: A slow script runs as parts on different shards
+
+    @unit
+    Scenario: A split register line names a package, a script and its part count
+      Given a split register line "<package>  <script>  <parts>" with an optional note
+      When the package suites job starts
+      Then it splits that script of that package into that many parts
+
+    @unit
+    Scenario: A malformed split register is refused
+      Given a split line without a part count, with fewer than two parts, or naming a script twice
+      When the package suites job starts
+      Then it fails instead of running the script whole
+
+    @unit
+    Scenario: A split naming a script no package runs is refused
+      Given a split naming a package the workspace does not have, a script the gate does not run, or a script that does not end in vitest run
+      When the package suites job starts
+      Then it fails, naming the line
+
+    @unit
+    Scenario: A split script runs as parts the balancer places apart
+      Given a package whose integration script is split into three parts
+      When the units are split over the shards
+      Then the package's other scripts stay one unit and each part is a unit of its own
+      And every unit is run by exactly one shard, heavy parts on different shards
+
+    @unit
+    Scenario: A part weighs its share of the script
+      Given a weights file with the package's seconds and a line for the split script
+      When the units are weighed
+      Then each part weighs the script's seconds divided by the part count
+      And the package's other scripts weigh what is left of the package
+      And a split script without its own line weighs its package's even share
+
+    @unit
+    Scenario: A part runs its script with vitest's shard argument, uncached
+      Given one part of a split script
+      When the package suites job runs it
+      Then it runs through pnpm with "--shard=<index>/<parts>" appended, even for a script Nx caches
+
+    @unit
+    Scenario: A part's log group and report name its shard
+      Given one part of a split script
+      When it ends, in the package suites job or the nightly flaky-test hunt
+      Then its log group names the script with its shard argument
+      And its nightly report has a name of its own that reads back as the command to rerun
+
+    # Shard 1 also runs the repo-scanning suites, the api's Postgres suites, the live api suite
+    # and the LWQL manifest check, about 240s, after its package suites.
+    @unit
+    Scenario: Shard 1 gets fewer suites for the steps it runs after them
+      Given PACKAGE_SUITES_FIRST_SHARD_SECONDS names what shard 1 runs after its suites
+      When the units are split over the shards
+      Then shard 1 starts the balance with those seconds already counted
+      And a malformed value is refused
+
   Rule: A pull request runs the suites its change reaches
 
     @unit
