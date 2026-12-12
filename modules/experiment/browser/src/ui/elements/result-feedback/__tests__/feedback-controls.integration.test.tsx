@@ -97,7 +97,7 @@ describe("FeedbackThumbs", () => {
 
   /** @scenario A quick change of mind saves the last thumb pressed */
   it("does not resend the last thumb when an earlier write settles first", async () => {
-    const settle: Array<() => void> = [];
+    const settle: (() => void)[] = [];
     const onRate = vi
       .fn()
       .mockImplementation(() => new Promise<void>((resolve) => settle.push(resolve)));

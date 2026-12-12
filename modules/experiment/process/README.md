@@ -1346,7 +1346,7 @@ interface Input {
   verdict: "up" | "down";
   comment?: string;
 }
-type Output = z.infer<typeof resultFeedbackSavedSchema>; // ../contract/src/experiment-run.ts:532
+type Output = z.infer<typeof resultFeedbackSavedSchema>; // ../contract/src/experiment-run.ts:531
 
 // experiments.removeResultFeedback
 // Input: removeResultFeedbackInputSchema, ../contract/src/experiment-run.ts:452
