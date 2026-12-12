@@ -123,10 +123,11 @@ function renderFeedback({
       {children}
     </experimentApi.Provider>
   );
-  return renderHook(
+  const rendered = renderHook(
     (props: { runId: string }) => useResultFeedback({ ...SCOPE, runId: props.runId, storedOnly }),
     { wrapper, initialProps: { runId } },
   );
+  return { ...rendered, queryClient };
 }
 
 const ownVerdictOf = (hook: { current: ReturnType<typeof useResultFeedback> }) =>
@@ -331,6 +332,50 @@ describe("useResultFeedback", () => {
       feedbackOfCell({ index: result.current.index, cell }).map((item) => item.id);
     expect(ids(CELL)).toEqual(["fb-row0"]);
     await waitFor(() => expect(ids(cell1)).toEqual(["fb-row1"]));
+  });
+
+  /** @scenario A verdict still being saved stays when the list is read again by an event */
+  it("keeps pending verdicts on screen when a run event reads the list again", async () => {
+    let releaseSlow: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    const cell2 = { rowIndex: 1, targetId: "target-a", traceId: "trace-2" };
+    const server = fakeServer({
+      list: () => [],
+      set: async (input) => {
+        await gate;
+        return answered(
+          entry({
+            id: `fb-${String(input.traceId)}`,
+            traceId: String(input.traceId),
+            rowIndex: Number(input.rowIndex),
+          }),
+        );
+      },
+    });
+    const { result, queryClient } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(server.calls).toHaveLength(1));
+
+    let first: Promise<boolean> = Promise.resolve(false);
+    let second: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      first = result.current.rate({ cell: CELL, verdict: "up", comment: undefined });
+      second = result.current.rate({ cell: cell2, verdict: "down", comment: undefined });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await act(async () => {
+      await queryClient.refetchQueries();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(server.calls.filter((call) => call.path.endsWith("listResultFeedback")).length).toBe(2);
+    expect(ownVerdictOf(result)?.verdict).toBe("up");
+    expect(feedbackOfCell({ index: result.current.index, cell: cell2 })[0]?.verdict).toBe("down");
+    releaseSlow();
+    await act(async () => {
+      await Promise.all([first, second]);
+    });
   });
 
   /** @scenario A verdict still being saved stays while another write settles */

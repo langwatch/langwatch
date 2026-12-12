@@ -352,6 +352,18 @@ Feature: People rate a stored output with a thumb and a comment
     Then the other row shows no verdict and keeps its own
 
   @integration
+  Scenario: A verdict still being saved stays when the list is read again by an event
+    Given a slow save and a run event that makes the list read again without it
+    When the list answers
+    Then the pending verdict is still shown
+
+  @integration
+  Scenario: A typed comment is saved when the control goes away with its popover open
+    Given the thumbs popover is open with a typed comment
+    When the row is unmounted
+    Then the comment is saved with the verdict
+
+  @integration
   Scenario: A verdict still being saved stays while another write settles
     Given a slow save on one cell
     When a write to another cell settles

@@ -141,10 +141,14 @@ const writeOptimistically = async ({
   rollback,
   failureTitle,
   inFlight,
+  pending,
+  pendingWrite,
 }: {
   list: ListUtils;
   input: ListInput;
   inFlight: RefObject<number>;
+  pending: PendingWrites;
+  pendingWrite: PendingWrite;
   apply: () => void;
   settle: () => Promise<void>;
   rollback: () => void;
@@ -152,6 +156,8 @@ const writeOptimistically = async ({
 }): Promise<boolean> => {
   await list.cancel(input);
   apply();
+  const token = Symbol("feedback-write");
+  pending.current.set(token, pendingWrite);
   inFlight.current += 1;
   try {
     await settle();
@@ -162,6 +168,7 @@ const writeOptimistically = async ({
     return false;
   } finally {
     inFlight.current -= 1;
+    pending.current.delete(token);
     // Only the last write to settle reads again, or a refetch would drop the ones still pending.
     // A verdict sits in every run that carries its output, so all of the experiment's lists go.
     if (inFlight.current === 0) {
@@ -171,6 +178,27 @@ const writeOptimistically = async ({
 };
 
 type ListInputOrNull = ListInput | null;
+
+/** A write still waiting on the server: what it shows, and the entry it takes off the screen. */
+type PendingWrite = Readonly<{ shown?: FeedbackEntry; hiddenId?: string }>;
+type PendingWrites = RefObject<Map<symbol, PendingWrite>>;
+
+/** Lays the writes still saving over a list read from the server, so a refetch cannot undo them. */
+function withPendingWrites({
+  entries,
+  pending,
+}: {
+  entries: readonly FeedbackEntry[];
+  pending: ReadonlyMap<symbol, PendingWrite>;
+}): readonly FeedbackEntry[] {
+  if (pending.size === 0) return entries;
+  let result = [...entries];
+  for (const { shown, hiddenId } of pending.values()) {
+    if (hiddenId) result = withoutId(result, hiddenId);
+    if (shown) result = [shown, ...withoutId(result, shown.id)];
+  }
+  return result;
+}
 
 /** What a handle's writes need from the hook: the run's list and the entries on screen. */
 type WriteContext = Readonly<{
@@ -182,6 +210,8 @@ type WriteContext = Readonly<{
   storedOnly: boolean;
   /** How many optimistic writes have not settled yet. */
   inFlight: RefObject<number>;
+  /** Writes not yet confirmed, laid over every list read until they settle. */
+  pending: PendingWrites;
 }>;
 
 /** Runs `task` after the earlier writes to the same cell, and records it as the new tail. */
@@ -231,10 +261,12 @@ function useFeedbackIndex({
   input,
   storedOnly,
   onScreen,
+  pending,
 }: {
   input: ListInputOrNull;
   storedOnly: boolean;
   onScreen: { current: readonly FeedbackEntry[] };
+  pending: PendingWrites;
 }): FeedbackIndex {
   const query = experimentApi.experiments.listResultFeedback.useQuery(
     input ?? { projectId: "", experimentId: "", runId: "" },
@@ -248,12 +280,16 @@ function useFeedbackIndex({
   );
   const shownFor = useRef<ListInput | null>(null);
   if (input && query.data && !query.isPlaceholderData) shownFor.current = input;
-  const entries = carriedEntriesOf({
+  const carried = carriedEntriesOf({
     entries: query.data?.entries,
     isPlaceholder: query.isPlaceholderData,
     from: shownFor.current,
     to: input,
   });
+  const entries =
+    carried && pending.current.size > 0
+      ? withPendingWrites({ entries: carried, pending: pending.current })
+      : carried;
   onScreen.current = entries ?? [];
   return useMemo(
     () => (entries ? indexFeedback({ entries, storedOnly }) : EMPTY_FEEDBACK_INDEX),
@@ -297,6 +333,7 @@ async function rateCell({
   setFeedback,
   storedOnly,
   inFlight,
+  pending,
 }: Omit<WriteContext, "queues"> & {
   input: ListInput;
   list: ListUtils;
@@ -317,6 +354,8 @@ async function rateCell({
     list,
     input,
     inFlight,
+    pending,
+    pendingWrite: { shown: optimistic },
     apply: () => change((all) => withEntry({ all, entry: optimistic, replacing: optimistic.id })),
     settle: async () => {
       const saved = await setFeedback.mutateAsync({
@@ -344,6 +383,7 @@ function useRate({
   queues,
   storedOnly,
   inFlight,
+  pending,
 }: WriteContext): ResultFeedbackHandle["rate"] {
   const { user } = useSession();
   const list = experimentApi.useUtils().experiments.listResultFeedback;
@@ -358,10 +398,20 @@ function useRate({
         queues,
         key: cellKeyOf({ cell: request.cell, storedOnly }),
         task: () =>
-          rateCell({ list, input, onScreen, user, request, setFeedback, storedOnly, inFlight }),
+          rateCell({
+            list,
+            input,
+            onScreen,
+            user,
+            request,
+            setFeedback,
+            storedOnly,
+            inFlight,
+            pending,
+          }),
       });
     },
-    [input, onScreen, queues, user, list, setFeedback, storedOnly, inFlight],
+    [input, onScreen, queues, user, list, setFeedback, storedOnly, inFlight, pending],
   );
 }
 
@@ -372,6 +422,7 @@ function useRemove({
   queues,
   storedOnly,
   inFlight,
+  pending,
 }: WriteContext): ResultFeedbackHandle["remove"] {
   const list = experimentApi.useUtils().experiments.listResultFeedback;
   const removeFeedback = experimentApi.experiments.removeResultFeedback.useMutation();
@@ -386,6 +437,8 @@ function useRemove({
             list,
             input,
             inFlight,
+            pending,
+            pendingWrite: { hiddenId: entry.id },
             apply: () =>
               rewrite({ list, input, onScreen, change: (all) => withoutId(all, entry.id) }),
             settle: async () => {
@@ -406,7 +459,7 @@ function useRemove({
           }),
       });
     },
-    [input, onScreen, queues, list, removeFeedback, storedOnly, inFlight],
+    [input, onScreen, queues, list, removeFeedback, storedOnly, inFlight, pending],
   );
 }
 
@@ -434,12 +487,13 @@ export function useResultFeedback({
   const onScreen = useRef<readonly FeedbackEntry[]>([]);
   const queues = useRef(new Map<string, Promise<unknown>>());
   const inFlight = useRef(0);
+  const pending = useRef(new Map<symbol, PendingWrite>());
   const context = useMemo(
-    () => ({ input, onScreen, queues, storedOnly, inFlight }),
+    () => ({ input, onScreen, queues, storedOnly, inFlight, pending }),
     [input, storedOnly],
   );
   return {
-    index: useFeedbackIndex({ input, storedOnly, onScreen }),
+    index: useFeedbackIndex({ input, storedOnly, onScreen, pending }),
     mayRate: useMayRateResults() && input !== null,
     rate: useRate(context),
     remove: useRemove(context),

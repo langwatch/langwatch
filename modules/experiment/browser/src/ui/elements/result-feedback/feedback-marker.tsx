@@ -1,6 +1,5 @@
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, HStack, Text } from "@langwatch/design-system/primitives";
-import { useRef } from "react";
 import { LuMessageSquare, LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
 import {
@@ -11,6 +10,7 @@ import {
 } from "../../../model/result-feedback.ts";
 import { FeedbackPanel } from "./feedback-panel.tsx";
 import { FeedbackPopoverContent, useReportedOpen } from "./feedback-popover-shell.tsx";
+import { useFeedbackDraft } from "./use-feedback-draft.ts";
 
 /** How the marker reads aloud: "Feedback: 1 up, 2 down, with comments". */
 const markerLabelOf = (entries: readonly FeedbackEntry[]): string => {
@@ -35,25 +35,28 @@ export function FeedbackMarker({
   entries: readonly FeedbackEntry[];
   mayRate: boolean;
 }) {
-  const draftRef = useRef<string | null>(null);
+  const own = ownFeedbackOf(entries);
+  const {
+    draftRef,
+    dismiss: saveDraft,
+    discard,
+  } = useFeedbackDraft({
+    own,
+    verdict: own?.verdict,
+    canSave: mayRate,
+    onRate,
+  });
   const isGone = entries.length === 0;
   // A marker that empties while open closes with its last entry.
   const { isOpen: isShown, setOpen } = useReportedOpen({ onOpenChange, isHidden: isGone });
   if (isGone) return null;
   const { up, down, hasComment } = summariseFeedback(entries);
-  const own = ownFeedbackOf(entries);
-  // Dismissed with a typed comment: it is saved, never dropped.
   const close = () => {
-    draftRef.current = null;
+    discard();
     setOpen(false);
   };
   const dismiss = () => {
-    const draft = draftRef.current;
-    draftRef.current = null;
-    const isChanged = draft !== null && draft.trim() !== (own?.comment ?? "").trim();
-    if (own && mayRate && isChanged) {
-      void onRate({ verdict: own.verdict, comment: draft });
-    }
+    saveDraft();
     close();
   };
 
@@ -62,7 +65,7 @@ export function FeedbackMarker({
       open={isShown}
       onOpenChange={({ open }) => {
         if (!open) return dismiss();
-        draftRef.current = null;
+        discard();
         setOpen(true);
       }}
       positioning={{ placement: "bottom-start" }}

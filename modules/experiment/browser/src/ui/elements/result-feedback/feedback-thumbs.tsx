@@ -10,6 +10,7 @@ import {
 } from "../../../model/result-feedback.ts";
 import { FeedbackPanel } from "./feedback-panel.tsx";
 import { FeedbackPopoverContent, useReportedOpen } from "./feedback-popover-shell.tsx";
+import { useFeedbackDraft } from "./use-feedback-draft.ts";
 
 type Verdict = FeedbackEntry["verdict"];
 
@@ -35,27 +36,33 @@ export function FeedbackThumbs({
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
   // The thumb last pressed, for a save that lands before the saved verdict is listed.
   const pressed = useRef<Verdict>("up");
-  const draftRef = useRef<string | null>(null);
   const own = ownFeedbackOf(entries);
+  const {
+    draftRef,
+    dismiss: saveDraft,
+    discard,
+  } = useFeedbackDraft({
+    own,
+    verdict: own?.verdict ?? pressed.current,
+    canSave: true,
+    onRate,
+  });
   const { isOpen, setOpen } = useReportedOpen({ onOpenChange });
   const close = () => {
-    draftRef.current = null;
+    discard();
     setOpen(false);
-    thumbs.current[own?.verdict ?? "up"]?.focus();
+    thumbs.current[own?.verdict ?? pressed.current]?.focus();
   };
   // Dismissed by a click away or Escape: a typed comment is saved, never dropped.
   const dismiss = () => {
-    const draft = draftRef.current;
-    if (draft !== null && draft.trim() !== (own?.comment ?? "").trim()) {
-      void onRate({ verdict: own?.verdict ?? pressed.current, comment: draft });
-    }
+    saveDraft();
     close();
   };
   const press = (verdict: Verdict) => {
     pressed.current = verdict;
     draftRef.current = null;
     // Only the verdict changes here; the saved comment stays as the server has it.
-    if (own?.verdict !== verdict) onRate({ verdict, comment: undefined });
+    if (own?.verdict !== verdict) void onRate({ verdict, comment: undefined });
     setOpen(true);
   };
 

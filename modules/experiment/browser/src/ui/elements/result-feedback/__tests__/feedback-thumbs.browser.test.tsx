@@ -139,4 +139,19 @@ describe("feedback thumbs in real Chromium", () => {
       );
     });
   });
+
+  describe("when the control goes away with its popover open and a typed comment", () => {
+    /** @scenario A typed comment is saved when the control goes away with its popover open */
+    it("saves the comment", async () => {
+      const rates: RateCall[] = [];
+      const { unmount } = renderWithDesignSystem(<Harness rates={rates} />);
+      screen.getByTestId("feedback-up-target-a").focus();
+      await userEvent.keyboard("{Enter}");
+      await screen.findByTestId("feedback-panel");
+      await waitFor(() => expect(screen.getByTestId("feedback-own-label")).toBeVisible());
+      await userEvent.type(screen.getByLabelText("Comment on this output"), "gone with the row");
+      unmount();
+      expect(rates.at(-1)).toEqual({ verdict: "up", comment: "gone with the row" });
+    });
+  });
 });
