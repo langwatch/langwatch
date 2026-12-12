@@ -18,14 +18,17 @@ import {
   type MonitorExecutionMode,
   type MonitorExperimentUpsertInput,
   type MonitorMappingState,
+  type MonitorMatchPlan,
   type MonitorSummary,
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   type MonitorUsageCount,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
+import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on clears a pause it recorded itself. */
@@ -83,7 +86,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
   async findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]> {
     return this.#rows
       .filter(
-        (row) => row.projectId === projectId && row.enabled && row.executionMode === "ON_MESSAGE",
+        (row) =>
+          row.projectId === projectId &&
+          row.enabled &&
+          row.executionMode === "ON_MESSAGE" &&
+          row.level !== "batch",
       )
       .map((row) =>
         monitorSummarySchema.parse({
@@ -107,6 +114,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
           row.projectId === input.projectId &&
           row.enabled &&
           row.executionMode === "AS_GUARDRAIL" &&
+          row.level !== "batch" &&
           row.evaluatorId !== null &&
           input.evaluatorIds.includes(row.evaluatorId),
       )
@@ -136,6 +144,16 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return this.#rows
       .filter((row) => row.projectId === input.projectId && row.slug === input.slug)
       .map((row) => this.#withEvaluator(row));
+  }
+
+  async findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]> {
+    const row = this.#rows.find((r) => r.id === input.id && r.projectId === input.projectId);
+    return row
+      ? unreadableQuerySettings({ endRule: row.endRule ?? null, schedule: row.schedule ?? null })
+      : [];
   }
 
   async findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]> {
@@ -176,7 +194,12 @@ export class MemoryMonitorRepository implements MonitorRepository {
   }
 
   async create(
-    input: MonitorCreateInput & { id: string; slug: string; mappings: MonitorMappingState },
+    input: MonitorCreateInput & {
+      id: string;
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
 
@@ -199,6 +222,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
       evaluatorLabel: input.evaluatorLabel ?? null,
       createdById: input.actorId ?? null,
       updatedById: input.actorId ?? null,
+      query: input.query ?? null,
+      endRule: input.endRule ?? null,
+      schedule: input.schedule ?? null,
+      dailyCapUsd: input.dailyCapUsd ?? null,
+      matchPlan: input.matchPlan ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -217,7 +245,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
   }
 
   async update(
-    input: MonitorUpdateInput & { slug: string; mappings: MonitorMappingState },
+    input: MonitorUpdateInput & {
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor> {
     const row = this.#require(input);
 
@@ -248,6 +280,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
+      ...(input.query === undefined ? {} : { query: input.query }),
+      ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
+      ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
+      ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
+      ...(input.matchPlan === undefined ? {} : { matchPlan: input.matchPlan }),
     });
 
     return this.#asMonitor(row);

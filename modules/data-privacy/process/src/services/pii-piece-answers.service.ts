@@ -11,9 +11,12 @@ import type {
   PiiPieceAnswerRepository,
 } from "../repositories/pii-piece-answer.repository.ts";
 import type { PresidioFinding } from "../rules/pii-analysis.rules.ts";
+import { type LineAnswer, unitedLineAnswers } from "../rules/pii-line-answers.rules.ts";
 import {
   PII_PIECE_ANSWER_TTL_MS,
   type PieceAnswerBody,
+  type StoredPieceAnswer,
+  storedLineAnswerOf,
   type PieceAnswerScope,
   pieceAnswerKeyOf,
   pieceAnswerOfStored,
@@ -71,20 +74,40 @@ export class PiiPieceAnswersService {
   }
 
   /** Each text's earlier answer in `scope`, in order; undefined where there is none to reuse. */
-  async recall({
-    scope,
-    texts,
-  }: {
+  async recall(input: {
     scope: PieceAnswerScope;
     texts: readonly string[];
   }): Promise<(RecalledPieceAnswer | undefined)[]> {
+    const recalled = await this.recallKept(input);
+    return recalled === "unavailable" ? input.texts.map(() => undefined) : recalled;
+  }
+
+  /** Whether answers are kept at all: without the key pepper nothing is read or written. */
+  get keeps(): boolean {
+    return this.key !== undefined;
+  }
+
+  /**
+   * As `recall`, but `unavailable` when nothing can be kept or the answers could not be read.
+   * `counted: false` reads without counting hits and misses, for a read that serves a write.
+   */
+  async recallKept({
+    scope,
+    texts,
+    counted = true,
+  }: {
+    scope: PieceAnswerScope;
+    texts: readonly string[];
+    counted?: boolean;
+  }): Promise<(RecalledPieceAnswer | undefined)[] | "unavailable"> {
     const key = this.key;
-    if (!key || texts.length === 0) return texts.map(() => undefined);
+    if (!key) return "unavailable";
+    if (texts.length === 0) return [];
     const keys = texts.map((text) => pieceAnswerKeyOf({ key, model: this.model, scope, text }));
     const found = await this.#read([...new Set(keys)]);
     if (!found) {
-      this.metrics.pieceAnswers("unavailable", texts.length);
-      return texts.map(() => undefined);
+      if (counted) this.metrics.pieceAnswers("unavailable", texts.length);
+      return "unavailable";
     }
     const values = new Map(found.map((entry) => [entry.key, entry.value]));
     const answers = texts.map((text, index): RecalledPieceAnswer | undefined => {
@@ -95,6 +118,7 @@ export class PiiPieceAnswersService {
         ? { findings: read.findings, anonymized: read.anonymized }
         : undefined;
     });
+    if (!counted) return answers;
     const hits = answers.filter((answer) => answer !== undefined).length;
     this.metrics.pieceAnswers("hit", hits);
     this.metrics.pieceAnswers("miss", texts.length - hits);
@@ -109,19 +133,73 @@ export class PiiPieceAnswersService {
     scope: PieceAnswerScope;
     answered: readonly Readonly<{ text: string; answer: PieceAnswerBody }>[];
   }): Promise<void> {
+    await this.#keep({
+      scope,
+      stored: answered.map(({ text, answer }) => ({
+        text,
+        stored: storedPieceAnswerOf({ text, answer }),
+      })),
+      ttlMs: PII_PIECE_ANSWER_TTL_MS,
+    });
+  }
+
+  /**
+   * Keeps each line's findings, in its own code points, for `ttlMs` (ADR-207 decision 16), with
+   * those already kept for it read just before: a clean answer never replaces a kept name. When
+   * the kept answers cannot be read, nothing is written.
+   */
+  async rememberLines({
+    scope,
+    lines,
+    ttlMs,
+  }: {
+    scope: PieceAnswerScope;
+    lines: readonly LineAnswer[];
+    ttlMs: number;
+  }): Promise<void> {
+    const fresh = unitedLineAnswers(lines);
+    const earlier = await this.recallKept({
+      scope,
+      texts: fresh.map(({ text }) => text),
+      counted: false,
+    });
+    if (earlier === "unavailable") return;
+    const kept = fresh.flatMap(({ text }, index) => {
+      const answer = earlier[index];
+      return answer ? [{ text, findings: answer.findings }] : [];
+    });
+    const unique = unitedLineAnswers([...kept, ...fresh]);
+    await this.#keep({
+      scope,
+      stored: unique.map(({ text, findings }) => ({
+        text,
+        stored: storedLineAnswerOf({ text, findings }),
+      })),
+      ttlMs,
+    });
+  }
+
+  async #keep({
+    scope,
+    stored,
+    ttlMs,
+  }: {
+    scope: PieceAnswerScope;
+    stored: readonly Readonly<{ text: string; stored: StoredPieceAnswer }>[];
+    ttlMs: number;
+  }): Promise<void> {
     const key = this.key;
-    if (!key || answered.length === 0) return;
+    if (!key || stored.length === 0) return;
     const entries: KeptPieceAnswer[] = [];
-    for (const { text, answer } of answered) {
-      const stored = storedPieceAnswerOf({ text, answer });
-      if (stored.kind === "unkept") continue;
+    for (const { text, stored: value } of stored) {
+      if (value.kind === "unkept") continue;
       const entryKey = pieceAnswerKeyOf({ key, model: this.model, scope, text });
-      entries.push({ key: entryKey, value: stored.value });
+      entries.push({ key: entryKey, value: value.value });
     }
-    this.metrics.pieceAnswers("unkept", answered.length - entries.length);
+    this.metrics.pieceAnswers("unkept", stored.length - entries.length);
     if (entries.length === 0) return;
     try {
-      const written = await this.repository.setValues({ entries, ttlMs: PII_PIECE_ANSWER_TTL_MS });
+      const written = await this.repository.setValues({ entries, ttlMs });
       this.metrics.pieceAnswers("kept", written);
       this.metrics.pieceAnswers("unavailable", entries.length - written);
     } catch (error) {

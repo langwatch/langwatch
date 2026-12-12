@@ -88,6 +88,7 @@ class LangyTurnDispatchEffect {
 
     // A probe hit is only a latency hint: the worker may die before this durable effect reaches
     // it. The key is recovered once from the actor and persisted into the retryable handoff.
+    // A team turn never probes and its handoff carries the team key, so it never lands here.
     if (outcome === "credentialsRequired" && !current.credentials.langwatchApiKey) {
       current = await this.recoverCredentials({ turn, handoff: current });
       intent = current.resumeToken ? "revive" : "create";

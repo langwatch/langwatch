@@ -1,4 +1,5 @@
 import type { EvaluationCost, EvaluationResultColumns } from "@langwatch/evaluation-contract";
+import type { EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -35,6 +36,8 @@ export class EvaluationResultColumnsService {
   async forOnlineRun(input: {
     projectId: string;
     evaluatorType: string;
+    /** The resolved version's engine; absent, the engine is read off `evaluatorType`. */
+    engine?: EvaluatorEngine | null | undefined;
     threadId: string | undefined;
     judged: boolean;
     cost?: EvaluationCost | undefined;

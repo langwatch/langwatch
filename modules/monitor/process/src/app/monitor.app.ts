@@ -2,6 +2,7 @@
  * The monitor feature's application layer; all business rules for monitors
  * live here.
  */
+import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { type AuthzPermission } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -23,11 +24,13 @@ import {
   type Monitor,
   type MonitorCopyInput,
   type MonitorCreateInput,
+  type MonitorDescribeQueryInput,
   type MonitorEnabledGuardrailInput,
   type MonitorExperimentUpsertInput,
   type MonitorIdInput,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
+  type MonitorQueryDescription,
   type MonitorReplicationInput,
   type MonitorRunnableCheckInput,
   type MonitorServerConfig,
@@ -37,6 +40,7 @@ import {
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorSummary,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { FeatureSetup } from "@langwatch/process";
@@ -56,6 +60,7 @@ import type { MonitorRepositories } from "../repositories/monitor.repositories.t
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
+import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
 
@@ -84,6 +89,8 @@ export class MonitorModule implements MonitorApi {
     users: UserApi,
     /** Sends the paused-monitor email through this install's gateway. */
     notifications: NotificationService,
+    /** Judges and describes an online evaluation's LangWatchQL statement (ADR-235). */
+    analytics: AnalyticsApi,
   };
   /** The shared deployment origin, absent where the deployment named no `BASE_HOST`. */
   static readonly config = monitorConfig;
@@ -94,6 +101,7 @@ export class MonitorModule implements MonitorApi {
   #permissions: AuthzApi;
   #replication: MonitorReplicationService;
   #autoPause: MonitorAutoPauseService;
+  #queries: MonitorQueryService;
   readonly #publicBaseUrl: string | undefined;
 
   private constructor(
@@ -109,6 +117,11 @@ export class MonitorModule implements MonitorApi {
       generateId: () => generate(MONITOR_KSUID_RESOURCE).toString(),
     });
     this.#catalogue = MonitorCatalogService.create({ repository: repositories.monitors });
+    this.#queries = MonitorQueryService.create({
+      analytics: dependencies.analytics,
+      featureFlags: dependencies.featureFlags,
+      projects: dependencies.projects,
+    });
     this.#usage = repositories.monitors;
     this.#permissions = dependencies.permissions;
     this.#replication = MonitorReplicationService.create({
@@ -148,6 +161,30 @@ export class MonitorModule implements MonitorApi {
 
   list(input: Readonly<{ projectId: string }>): Promise<MonitorWithEvaluator[]> {
     return this.#monitors.getAllForProject(input);
+  }
+
+  async listForReaders(input: Readonly<{ projectId: string }>): Promise<MonitorWithEvaluator[]> {
+    return this.#queries.forReaders({
+      projectId: input.projectId,
+      monitors: await this.#monitors.getAllForProject(input),
+    });
+  }
+
+  findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]> {
+    return this.#monitors.findUnreadableQuerySettings(input);
+  }
+
+  async getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator> {
+    const monitor = await this.#monitors.getById(input);
+    const [shown] = await this.#queries.forReaders({
+      projectId: input.projectId,
+      monitors: [monitor],
+    });
+    return shown ?? monitor;
+  }
+
+  describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {
+    return this.#queries.describe(input);
   }
 
   findByEvaluator(input: {
@@ -199,12 +236,32 @@ export class MonitorModule implements MonitorApi {
     if (!settings.success) throw new MonitorCheckSettingsInvalidError(checkType, settings.error);
   }
 
-  create(input: MonitorCreateInput): Promise<Monitor> {
-    return this.#monitors.create(input);
+  /** Writes the query fields only where the project has them, with the plan derived from them. */
+  async create(input: MonitorCreateInput): Promise<Monitor> {
+    const columns = await this.#queries.columnsFor({ projectId: input.projectId, write: input });
+    return this.#asReaderSees(await this.#monitors.create({ ...input, ...columns }));
   }
 
-  update(input: MonitorUpdateInput): Promise<Monitor> {
-    return this.#monitors.update(input);
+  async update(input: MonitorUpdateInput): Promise<Monitor> {
+    const [[existing], unreadable] = await Promise.all([
+      this.#monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
+      this.#monitors.findUnreadableQuerySettings({ id: input.id, projectId: input.projectId }),
+    ]);
+    const columns = await this.#queries.columnsFor({
+      projectId: input.projectId,
+      write: input,
+      existing,
+      unreadable,
+    });
+    return this.#asReaderSees(await this.#monitors.update({ ...input, ...columns }));
+  }
+
+  async #asReaderSees(monitor: Monitor): Promise<Monitor> {
+    const [shown] = await this.#queries.forReaders({
+      projectId: monitor.projectId,
+      monitors: [monitor],
+    });
+    return shown ?? monitor;
   }
 
   /**
@@ -241,11 +298,12 @@ export class MonitorModule implements MonitorApi {
       evaluatorId: changes.evaluatorId,
       evaluatorLabel: changes.evaluatorLabel,
       actorId: input.actorId,
-      level: changes.level ?? (existing.level as "trace" | "thread"),
-      threadIdleTimeout:
-        changes.threadIdleTimeout !== undefined
-          ? changes.threadIdleTimeout
-          : existing.threadIdleTimeout,
+      level: changes.level,
+      query: changes.query,
+      endRule: changes.endRule,
+      schedule: changes.schedule,
+      dailyCapUsd: changes.dailyCapUsd,
+      threadIdleTimeout: changes.threadIdleTimeout,
     });
   }
 
@@ -292,13 +350,15 @@ export class MonitorModule implements MonitorApi {
     }
 
     try {
-      return await this.replicate({
-        sourceMonitorId: monitorId,
-        sourceProjectId,
-        targetProjectId,
-        evaluatorId: newEvaluatorId,
-        actorId: input.actorId ?? null,
-      });
+      return await this.#asReaderSees(
+        await this.replicate({
+          sourceMonitorId: monitorId,
+          sourceProjectId,
+          targetProjectId,
+          evaluatorId: newEvaluatorId,
+          actorId: input.actorId ?? null,
+        }),
+      );
     } catch (createError) {
       await this.#replication.rollback({
         evaluatorId: newEvaluatorId,

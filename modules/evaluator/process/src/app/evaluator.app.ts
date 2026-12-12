@@ -46,6 +46,7 @@ import {
   withCodeEvaluatorOutputFields,
 } from "@langwatch/evaluator-contract";
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -64,6 +65,7 @@ import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
 import { EvaluatorCreationCapService } from "../services/evaluator-creation-cap.service.ts";
+import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
 import {
   EvaluatorLifecycleFactsService,
@@ -140,6 +142,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     projects: ProjectApi,
     /** The plan whose cloud Free evaluator cap a create is checked against. */
     plans: EntitlementApi,
+    /** Whether a project's saves record the evaluator engine (online evaluations foundations). */
+    flags: FeatureFlagApi,
   };
 
   static create(setup: EvaluatorSetup): EvaluatorModule {
@@ -171,6 +175,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       }),
       codeExecution: EvaluatorCodeExecutionService.create({ workflows: dependencies.workflows }),
       generateId: (kind: string) => generate(kind).toString(),
+      engines: EvaluatorEngineService.create({
+        flags: dependencies.flags,
+        projects: dependencies.projects,
+      }),
     });
 
     const creationCaps = EvaluatorCreationCapService.create({

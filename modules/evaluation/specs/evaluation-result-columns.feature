@@ -22,6 +22,7 @@ Feature: An online evaluation run records its result columns
     Given an evaluator type
     Then an LLM judge records "llm_judge", a code evaluator "code" and a built-in check "specialised"
     And a workflow or an SDK-reported evaluator records no engine
+    And when the resolved evaluator version has an engine, that engine is recorded: an LLM judge on a decision model records "decision", and workflow code records none
 
   @unit
   Scenario: A cost in another currency records no US dollar cost

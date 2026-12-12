@@ -6,11 +6,13 @@ import type {
   MonitorExecutionMode,
   MonitorExperimentUpsertInput,
   MonitorMappingState,
+  MonitorMatchPlan,
   MonitorSummary,
   MonitorToggleInput,
   MonitorUpdateInput,
   MonitorWithEvaluator,
   MonitorUsageCount,
+  MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -22,6 +24,11 @@ export interface MonitorRepository {
   findById(input: { id: string; projectId: string }): Promise<MonitorWithEvaluator | undefined>;
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
   findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]>;
+  /** The stored query settings this release cannot read (and so reads as unset). */
+  findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]>;
   /** The monitor already holding this name in the project, if one does. */
   findIdByName(input: { projectId: string; name: string }): Promise<string | undefined>;
   /** Switches it on or off; switching it on clears a pause the monitor recorded itself. */
@@ -38,11 +45,20 @@ export interface MonitorRepository {
     reason: string;
   }): Promise<boolean>;
   create(
-    input: MonitorCreateInput & { id: string; slug: string; mappings: MonitorMappingState },
+    input: MonitorCreateInput & {
+      id: string;
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
   update(
-    input: MonitorUpdateInput & { slug: string; mappings: MonitorMappingState },
+    input: MonitorUpdateInput & {
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;
   deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void>;
