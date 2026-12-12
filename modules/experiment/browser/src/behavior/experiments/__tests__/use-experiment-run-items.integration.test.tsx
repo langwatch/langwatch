@@ -43,7 +43,11 @@ function Panel({ updatedAt }: { updatedAt: number }) {
     runId: "r",
     timestamps: { updatedAt },
   });
-  return <span data-testid="items">{(query.data as { items?: number } | undefined)?.items}</span>;
+  return (
+    <span data-testid="items" data-behind={String(query.itemsBehind)}>
+      {(query.data as { items?: number } | undefined)?.items}
+    </span>
+  );
 }
 
 function List({ updatedAt }: { updatedAt: number }) {
@@ -56,6 +60,18 @@ function List({ updatedAt }: { updatedAt: number }) {
   );
 }
 
+async function openFresh() {
+  const client = new QueryClient();
+  const wrap = (updatedAt: number) => (
+    <QueryClientProvider client={client}>
+      <List updatedAt={updatedAt} />
+    </QueryClientProvider>
+  );
+  const view = render(wrap(20));
+  await flush();
+  return { view, wrap };
+}
+
 beforeEach(() => {
   server.reads = 0;
   server.answer = { items: 20 };
@@ -66,14 +82,7 @@ describe("given a row opened while its run is going", () => {
   describe("when it is closed, the run finishes, and the row is opened again", () => {
     /** @scenario A finished run replaces the partial numbers of a running one */
     it("reads the items again instead of showing the half-done answer", async () => {
-      const client = new QueryClient();
-      const wrap = (updatedAt: number) => (
-        <QueryClientProvider client={client}>
-          <List updatedAt={updatedAt} />
-        </QueryClientProvider>
-      );
-      const view = render(wrap(20));
-      await flush();
+      const { view, wrap } = await openFresh();
       expect(view.getByTestId("items").textContent).toBe("20");
       expect(server.reads).toBe(1);
 
@@ -87,11 +96,21 @@ describe("given a row opened while its run is going", () => {
       expect(view.getByTestId("items").textContent).toBe("50");
       expect(server.reads).toBe(2);
     });
+
+    /** @scenario An open panel hides items that are behind the run while newer ones load */
+    it("calls the cached older items behind on the first render of the reopened row", async () => {
+      const { view, wrap } = await openFresh();
+      expect(view.getByTestId("items").dataset.behind).toBe("false");
+      await act(async () => view.getByText("toggle").click());
+      view.rerender(wrap(50));
+      await act(async () => view.getByText("toggle").click());
+      expect(view.getByTestId("items").dataset.behind).toBe("true");
+    });
   });
 });
 
 describe("given a row whose items are already newer than the list's run", () => {
-  /** @scenario An open panel hides items that are behind the run while newer ones load */
+  /** @scenario An open panel keeps items that are newer than the run and reads them once */
   it("reads the items once and does not read them again", async () => {
     server.answer = { items: 90 };
     const client = new QueryClient();

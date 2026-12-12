@@ -7,10 +7,7 @@ import { explainAnyError } from "@langwatch/handled-error/presentation";
 import { ChevronUp } from "lucide-react";
 import { useMemo } from "react";
 
-import {
-  itemsOlderThanRuns,
-  useExperimentRunItems,
-} from "../../../behavior/experiments/use-experiment-list-runs.ts";
+import { useExperimentRunItems } from "../../../behavior/experiments/use-experiment-list-runs.ts";
 import {
   noMetricNote,
   type ListMetric,
@@ -99,10 +96,7 @@ export function ExperimentRowDetails({
   const targets = useMemo(() => (run ? targetResultsOf(run) : NO_TARGETS), [run]);
   const testedOn = useMemo(() => (run ? testedOnOf(run) : undefined), [run]);
   // Items older than the list's run are not drawn while the newer ones are on their way.
-  const itemsBehind =
-    !!run &&
-    items.isFetching &&
-    itemsOlderThanRuns({ items: run.timestamps, runs: runs.at(-1)?.timestamps });
+  const itemsBehind = !!run && items.itemsBehind;
   const shown = itemsBehind ? undefined : run;
   const runsBehind = hasRuns && !fresh && !!runsQuery.data && !runsQuery.isError;
   const scoredTargets = !!metric && targets.some((target) => target.evaluators[metric.evaluatorId]);

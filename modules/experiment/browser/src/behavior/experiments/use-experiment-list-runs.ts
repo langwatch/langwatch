@@ -145,15 +145,13 @@ export function useExperimentListRuns({
   return { ...query, requeue, busy };
 }
 
+type RunTimestamps = { updatedAt?: unknown; finishedAt?: unknown; stoppedAt?: unknown };
+
 /** Changes whenever the run is touched, finished or stopped. */
-export function runStampOf(
-  timestamps: { updatedAt?: unknown; finishedAt?: unknown; stoppedAt?: unknown } | undefined,
-): string | undefined {
+function runStampOf(timestamps: RunTimestamps | undefined): string | undefined {
   if (!timestamps) return undefined;
   return [timestamps.updatedAt, timestamps.finishedAt, timestamps.stoppedAt].join(":");
 }
-
-type RunTimestamps = { updatedAt?: unknown; finishedAt?: unknown; stoppedAt?: unknown };
 
 /** True when `items` show an earlier state of the run than `runs`; newer items are not behind. */
 export function itemsOlderThanRuns({
@@ -201,13 +199,17 @@ export function useExperimentRunItems({
   const asked = useRef<string | undefined>(undefined);
   const { refetch } = query;
   const behindList =
-    !!runId && !!stamp && itemsOlderThanRuns({ items: query.data?.timestamps, runs: timestamps });
+    !!stamp && itemsOlderThanRuns({ items: query.data?.timestamps, runs: timestamps });
   useEffect(() => {
-    if (!behindList || asked.current === stamp || query.fetchStatus === "fetching") return;
+    if (!runId || !behindList || asked.current === stamp || query.fetchStatus === "fetching")
+      return;
     asked.current = stamp;
     void refetch();
-  }, [behindList, stamp, refetch, query.fetchStatus]);
-  return query;
+  }, [runId, behindList, stamp, refetch, query.fetchStatus]);
+  // Older items that no read has been asked for yet are behind too, before the effect runs.
+  const itemsBehind =
+    behindList && ((!!runId && asked.current !== stamp) || query.fetchStatus === "fetching");
+  return { ...query, itemsBehind };
 }
 
 /**

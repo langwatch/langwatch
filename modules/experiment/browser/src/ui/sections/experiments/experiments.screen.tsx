@@ -120,7 +120,6 @@ export function ExperimentsPage() {
     {
       enabled: !!project && router.isReady,
       placeholderData: keepPreviousData,
-      refetchOnMount: false,
       refetchOnWindowFocus: false,
       refetchInterval: controls.filters.statuses.length > 0 ? STATUS_FILTER_REFRESH_MS : false,
     },

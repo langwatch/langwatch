@@ -259,6 +259,12 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then the panel shows its skeleton, not the old table
 
   @integration
+  Scenario: An open panel keeps items that are newer than the run and reads them once
+    Given an opened row whose cached items are newer than the list's latest run
+    When the panel is drawn
+    Then the items stay drawn and no second read is made
+
+  @integration
   Scenario: A row gives its slot back when its call fails or the row goes away
     Given four rows with a call in flight and a fifth waiting
     When one call fails, or one row leaves the list while its call is on the wire
