@@ -1,0 +1,16 @@
+# Package scripts `.github/scripts/run-package-suites.ts` runs as several parts, each on
+# the shard the balancer picks, so one slow script does not pace the whole job. One script
+# per line: `<package>  <script>  <parts>`, optionally followed by `# note`.
+#
+# Each part runs the script with vitest's `--shard=<index>/<parts>`, which splits the
+# script's test files by a hash of their path, so the parts together run every file once.
+# The script must end in `vitest run`, since pnpm appends the argument to its end. A part
+# runs through pnpm, uncached, and weighs the script's line in package-suites.weights
+# divided by the part count.
+#
+# Every shard reads this file from the checkout, like the weights. A line naming a package
+# or script the gate does not run fails the job.
+
+# 639s of the job's 13-minute shard 1 (run 48972333641); three parts of 32 files each
+# measure 130 to 225s of file time at three workers.
+@langwatch/analytics-process  test:integration  3
