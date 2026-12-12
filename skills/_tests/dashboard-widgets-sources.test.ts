@@ -147,6 +147,23 @@ describe("the dashboard-widgets skill on time bounds, design and completeness", 
     );
     expect(rendered).toContain("startDate: timeWindow.start, endDate: timeWindow.end");
   });
+
+  /** @scenario "AC265e Langy widgets: every number opens its traces over the dashboard period, and a ranked list is a Leaderboard whose rows open theirs" */
+  it("draws the worked ranked-list example as a Leaderboard whose rows open their traces", () => {
+    const rendered = renderedSkill();
+    const examples = (rendered.match(/```jsx[\s\S]*?```/g) ?? []).filter(
+      (block) =>
+        block.includes("export default function Widget") &&
+        block.includes('LW.useChartQuery("cost_by_model"'),
+    );
+
+    expect(examples).toHaveLength(1);
+    const [example] = examples;
+    expect(example).toContain("<Leaderboard");
+    expect(example).toContain("navigateTo={{");
+    expect(example).not.toContain("<LwqlChart");
+    expect(rendered).not.toContain('kind="leaderboard"');
+  });
 });
 
 describe("the dashboard-widgets skill on a broad question", () => {
