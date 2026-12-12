@@ -237,8 +237,9 @@ const statusOf = async (id: string) =>
     (each) => each.id === id,
   )?.status;
 
-describe.concurrent.skipIf(!DB_URL)(
+describe.skipIf(!DB_URL)(
   "re-runnable Prisma migrations, resolved and retried by the upgrade",
+  { concurrent: true },
   () => {
     it("names test migrations either side of the marker", () => {
       expect(NEWER > RERUNNABLE_PRISMA_FROM && OLDER <= RERUNNABLE_PRISMA_FROM).toBe(true);
@@ -450,7 +451,7 @@ describe.concurrent.skipIf(!DB_URL)(
   },
 );
 
-describe.concurrent.skipIf(!DB_URL)("re-running a migration below the marker", () => {
+describe.skipIf(!DB_URL)("re-running a migration below the marker", { concurrent: true }, () => {
   const HALF = "20261001120001_organization_instant_evals_opt_in";
   const ledgerStep = async (id: string) =>
     (await UpgradeLedgerRepository.create({ postgres: scratch().postgres }).findSteps()).find(

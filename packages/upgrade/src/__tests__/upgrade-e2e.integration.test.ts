@@ -415,428 +415,434 @@ async function clickhouseColumns(client = scratch().clickhouse): Promise<string[
   return rows.map((row) => row.name);
 }
 
-describe.concurrent.skipIf(!DB_URL || !CH_URL)("the upgrade, end to end over live stores", () => {
-  describe("when the databases are empty", () => {
-    /** @scenario "A fresh install from an empty database applies every migration, then a re-run is a no-op" */
-    it(
-      "applies every migration, records it done, and a second run changes nothing",
-      inScratch(async () => {
-        const outcome = await run(
-          runnerFor({ release: "3.21.0", codeSteps: [copyNotes(async () => ({}))] }),
-        );
-        expect(outcome).toMatchObject({ code: "done", exitCode: 0 });
-        expect(await columns("Alpha")).toEqual(["id", "note"]);
-        expect(await clickhouseColumns()).toEqual(["id", "note"]);
-        for (const id of ALL_SCHEMA) expect(await statusOf(id), id).toBe("done");
-        expect(await statusOf("dataset:copy-notes")).toBe("not-needed");
-
-        const before = await ledger().findSteps();
-        const again = runnerFor({ release: "3.21.0" });
-        const second = await run(again);
-        expect(second).toMatchObject({ code: "done", detail: { applied: [] } });
-        expect(await ledger().findSteps()).toEqual(before);
-        expect(await tablesIn("public")).toEqual(["Alpha", "_prisma_migrations"]);
-        expect(await tablesIn("public_upgrade_ledger")).toEqual([
-          "_langwatch_serving_roster",
-          "_langwatch_upgrade_lease",
-          "_langwatch_upgrade_run",
-          "_langwatch_upgrade_step",
-          "_langwatch_upgrade_target",
-          "_langwatch_upgrade_tenant_state",
-        ]);
-      }),
-    );
-
-    /** @scenario "A first run announces itself, the number of migrations, and that serving follows" */
-    it(
-      "narrates the first run from its first line to its last",
-      inScratch(async () => {
-        const lines: Line[] = [];
-        await run(
-          runnerFor({ release: "3.21.0", lines, codeSteps: [copyNotes(async () => ({}))] }),
-        );
-        expect(lines[0]?.message).toMatch(
-          /^first run: .*creates its ledger in its own Postgres schema/,
-        );
-        expect(lines.map((line) => line.message)).toContainEqual(
-          expect.stringMatching(
-            /^first run: applying 4 schema migrations \(2 Postgres, 2 ClickHouse\).*then the api and worker serve/,
-          ),
-        );
-        expect(lines.at(-1)?.message).toMatch(/^first run finished in \d+ ms/);
-        expect(lines.at(-1)?.fields).toMatchObject({
-          next: expect.stringContaining("pnpm task upgrade status"),
-        });
-      }),
-    );
-
-    /** @scenario "No log line of a full upgrade carries the database password" */
-    it(
-      "never logs the password the database URL carries",
-      inScratch(async () => {
-        const lines: Line[] = [];
-        expect(decodeURIComponent(scratch().postgresUrl)).toContain(scratch().password);
-        await run(
-          runnerFor({ release: "3.21.0", lines, codeSteps: [copyNotes(async () => ({}))] }),
-        );
-        expect(lines.length).toBeGreaterThan(5);
-        expect(JSON.stringify(lines)).not.toContain(scratch().password);
-      }),
-    );
-  });
-
-  describe("when the installation is on 3.20.1", () => {
-    const prepare = async () => {
-      const installed = await run(runnerFor({ release: "3.20.1" }));
-      if (installed.code !== "done")
-        throw new Error(`installing 3.20.1 failed: ${installed.message}`);
-    };
-
-    /** @scenario "An installation on an older release upgrades to the next release" */
-    it(
-      "applies the next release on both stores and runs its blocking step once",
-      inScratch(async () => {
-        expect(await columns("Alpha")).toEqual(["id"]);
-        let runs = 0;
-        const steps = [copyNotes(async () => ({ copied: ++runs }))];
-        const outcome = await run(runnerFor({ release: "3.21.0", codeSteps: steps }));
-        expect(outcome.code).toBe("done");
-        expect(await columns("Alpha")).toEqual(["id", "note"]);
-        expect(await clickhouseColumns()).toEqual(["id", "note"]);
-        expect(runs).toBe(1);
-        expect(
-          (await ledger().findSteps()).find((s) => s.id === "dataset:copy-notes"),
-        ).toMatchObject({
-          status: "done",
-          report: { copied: 1 },
-        });
-      }, prepare),
-    );
-
-    /** @scenario "A private route the release apply leaves behind is caught up by goose alone" */
-    it(
-      "applies the release once, then runs goose alone on the route",
-      inScratch(async () => {
-        const database = `${scratch().name}_org_3`;
-        const route = createClient({ url: CH_URL, database });
-        const real = realApplier({
-          image: "3.21.0",
-          privateRoutes: [{ organizationId: "org_3", database }],
-        });
-        const calls: (string | null)[] = [];
-        const catchUps: string[][] = [];
-        // The route is unreachable while the release applies and answers by the catch-up.
-        const applier: UpgradeSchemaApplier = {
-          ...real,
-          apply: (args) => {
-            calls.push(args.release);
-            const skipTargets = new Set([...(args.skipTargets ?? []), "private:org_3"]);
-            return real.apply({ ...args, skipTargets });
-          },
-          catchUpClickHouse: async (args) => {
-            catchUps.push([...args.targets]);
-            return (await real.catchUpClickHouse?.(args)) ?? [];
-          },
-        };
-        try {
-          const steps = [copyNotes(async () => ({}))];
-          const outcome = await run(runnerFor({ release: "3.21.0", applier, codeSteps: steps }));
+describe.skipIf(!DB_URL || !CH_URL)(
+  "the upgrade, end to end over live stores",
+  { concurrent: true },
+  () => {
+    describe("when the databases are empty", () => {
+      /** @scenario "A fresh install from an empty database applies every migration, then a re-run is a no-op" */
+      it(
+        "applies every migration, records it done, and a second run changes nothing",
+        inScratch(async () => {
+          const outcome = await run(
+            runnerFor({ release: "3.21.0", codeSteps: [copyNotes(async () => ({}))] }),
+          );
           expect(outcome).toMatchObject({ code: "done", exitCode: 0 });
-          expect(calls).toEqual(["3.21.0"]);
-          expect(catchUps).toEqual([["private:org_3"]]);
-          const applied = await gooseAppliedStepIds({ clickhouse: reader(route) });
-          expect([...applied].toSorted()).toEqual(["clickhouse:00001", "clickhouse:00002"]);
-          expect(await clickhouseColumns(route)).toEqual(["id", "note"]);
-        } finally {
-          await route.close();
-          await scratch().root.command({ query: `DROP DATABASE IF EXISTS ${database}` });
-        }
-      }, prepare),
-    );
+          expect(await columns("Alpha")).toEqual(["id", "note"]);
+          expect(await clickhouseColumns()).toEqual(["id", "note"]);
+          for (const id of ALL_SCHEMA) expect(await statusOf(id), id).toBe("done");
+          expect(await statusOf("dataset:copy-notes")).toBe("not-needed");
 
-    /** @scenario "Each phase is logged as it starts and ends, with its elapsed time and the next action" */
-    it(
-      "logs a start and an end line for every phase, each with the next action",
-      inScratch(async () => {
-        const lines: Line[] = [];
-        await run(
-          runnerFor({ release: "3.21.0", lines, codeSteps: [copyNotes(async () => ({}))] }),
-        );
-        for (const phase of ["preflight", "postgres-schema", "clickhouse-schema", "reconcile"]) {
-          const own = lines.filter((line) => line.fields.phase === phase);
-          expect(
-            own.map((line) => line.message),
-            phase,
-          ).toEqual([
-            expect.stringMatching(/started: waiting on /),
-            expect.stringMatching(/succeeded in \d+ ms$/),
+          const before = await ledger().findSteps();
+          const again = runnerFor({ release: "3.21.0" });
+          const second = await run(again);
+          expect(second).toMatchObject({ code: "done", detail: { applied: [] } });
+          expect(await ledger().findSteps()).toEqual(before);
+          expect(await tablesIn("public")).toEqual(["Alpha", "_prisma_migrations"]);
+          expect(await tablesIn("public_upgrade_ledger")).toEqual([
+            "_langwatch_serving_roster",
+            "_langwatch_upgrade_lease",
+            "_langwatch_upgrade_run",
+            "_langwatch_upgrade_step",
+            "_langwatch_upgrade_target",
+            "_langwatch_upgrade_tenant_state",
           ]);
-          expect(own[0]?.fields).toMatchObject({
-            waitingOn: expect.any(String),
-            elapsedMs: expect.any(Number),
-          });
-          expect(own[1]?.fields).toMatchObject({ phaseElapsedMs: expect.any(Number) });
-          for (const line of own) expect(line.fields.next, phase).toEqual(expect.any(String));
-        }
-      }, prepare),
-    );
-
-    /** @scenario "A blocking code step is announced and timed" */
-    it(
-      "announces the step by id and description, then reports it done with its time",
-      inScratch(async () => {
-        const lines: Line[] = [];
-        await run(
-          runnerFor({ release: "3.21.0", lines, codeSteps: [copyNotes(async () => ({}))] }),
-        );
-        const messages = lines.filter((line) => line.fields.step === "dataset:copy-notes");
-        expect(messages.map((line) => line.message)).toEqual([
-          "blocking step dataset:copy-notes started (from the start): copies the notes",
-          expect.stringMatching(/^blocking step dataset:copy-notes done in \d+ ms$/),
-        ]);
-      }, prepare),
-    );
-
-    /** @scenario "A blocking step interrupted mid-run resumes from its checkpoint" */
-    it(
-      "hands the second run the checkpoint the interrupted one saved",
-      inScratch(async () => {
-        const interrupt = new AbortController();
-        const seen: unknown[] = [];
-        const step = copyNotes(async ({ checkpoint, signal }) => {
-          seen.push(checkpoint.resumeFrom);
-          if (checkpoint.resumeFrom === null) {
-            await checkpoint.save({ report: { copied: 2 } });
-            interrupt.abort(new Error("the pod was stopped"));
-            signal.throwIfAborted();
-          }
-          return { copied: 5 };
-        });
-        const first = await run(
-          runnerFor({ release: "3.21.0", codeSteps: [step] }),
-          interrupt.signal,
-        );
-        expect(first.exitCode).toBe(1);
-        const second = await run(runnerFor({ release: "3.21.0", codeSteps: [step] }));
-        expect(second.code).toBe("done");
-        expect(seen).toEqual([null, { copied: 2 }]);
-        expect(await statusOf("dataset:copy-notes")).toBe("done");
-      }, prepare),
-    );
-
-    /** @scenario "Two upgraders at once - one takes the lease, the other waits and reports the holder" */
-    /** @scenario "A second upgrader waiting for the lease says who holds it, how long it has waited and what to do" */
-    it(
-      "lets one upgrader apply while the other waits, names the holder, then finds nothing",
-      inScratch(async () => {
-        const linesA: Line[] = [];
-        const linesB: Line[] = [];
-        const slow = copyNotes(async () => {
-          await sleep(1_500);
-          return {};
-        });
-        const outcomes = await Promise.all([
-          run(runnerFor({ release: "3.21.0", host: "pod-a", lines: linesA, codeSteps: [slow] })),
-          sleep(300).then(() =>
-            run(runnerFor({ release: "3.21.0", host: "pod-b", lines: linesB, codeSteps: [slow] })),
-          ),
-        ]);
-        expect(outcomes.map((outcome) => outcome.code)).toEqual(["done", "done"]);
-        expect(
-          outcomes
-            .map((outcome) => (outcome.detail.applied as string[]).length)
-            .toSorted((a, b) => a - b),
-        ).toEqual([0, 3]);
-        const waiting = linesB.find((line) => line.fields.phase === "lease");
-        expect(waiting?.message).toMatch(
-          /^waiting for the upgrade lease held by pod-a:\S+ on pod-a \(3\.21\.0\)/,
-        );
-        expect(waiting?.fields).toMatchObject({
-          waitedMs: expect.any(Number),
-          waitMs: 90_000,
-          next: expect.any(String),
-        });
-      }, prepare),
-    );
-
-    /** @scenario "A step that throws leaves the ledger consistent and the next run names the failing step" */
-    it(
-      "records the failure consistently and names the step on the next run",
-      inScratch(async () => {
-        const broken = copyNotes(async () => {
-          throw new Error('relation "Ghost" does not exist');
-        });
-        const first = await run(runnerFor({ release: "3.21.0", codeSteps: [broken] }));
-        expect(first).toMatchObject({
-          code: "step_failed",
-          detail: { step: "dataset:copy-notes" },
-        });
-        const steps = await ledger().findSteps();
-        expect(steps.filter((each) => each.status === "running")).toEqual([]);
-        expect(steps.find((each) => each.id === "dataset:copy-notes")).toMatchObject({
-          status: "failed",
-          lastError: expect.stringContaining("Ghost"),
-        });
-        expect((await ledger().findRuns()).at(-1)).toMatchObject({ outcome: "failed" });
-        const runner = UpgradeRunnerRepository.create({ postgres: scratch().postgres });
-        expect(await runner.findLease({ name: "upgrade" })).toBeNull();
-
-        const second = await run(runnerFor({ release: "3.21.0", codeSteps: [broken] }));
-        expect(second).toMatchObject({
-          code: "step_failed",
-          detail: { step: "dataset:copy-notes" },
-        });
-        expect(second.message).toContain("dataset:copy-notes");
-      }, prepare),
-    );
-
-    /** @scenario "Hostile text in a step id or description is stored verbatim and never executed" */
-    it(
-      "stores the text as data and leaves every ledger table in place",
-      inScratch(async () => {
-        const steps = [copyNotes(async () => ({}), HOSTILE)];
-        const outcome = await run(
-          runnerFor({ release: "3.21.0", hostile: true, codeSteps: steps }),
-        );
-        expect(outcome.code).toBe("done");
-        const recorded = await ledger().findSteps();
-        expect(recorded.find((each) => each.id === `dataset:${HOSTILE}`)).toMatchObject({
-          description: HOSTILE,
-        });
-        expect(recorded.find((each) => each.id === "dataset:copy-notes")).toMatchObject({
-          description: HOSTILE,
-        });
-        const tables = await scratch().postgres.query<{ present: string | null }>(
-          "SELECT to_regclass('public_upgrade_ledger._langwatch_upgrade_run')::text AS present",
-        );
-        expect(tables.rows[0]?.present).toBe("public_upgrade_ledger._langwatch_upgrade_run");
-      }, prepare),
-    );
-
-    /** @scenario "A roster outage never takes an admitted process out of service" */
-    it(
-      "keeps serving through a roster outage past the stale bound, and after it",
-      inScratch(async () => {
-        const repository = ledger();
-        const roster = createServingRoster({
-          ledger: repository,
-          staleAfterMs: 600,
-          refreshEveryMs: 100,
-        });
-        const gate = createUpgradeGate({
-          role: "worker",
-          processId: "pod-c:1:worker",
-          image: { release: "3.20.1", blockingSteps: [], name: "3.20.1", declaredSteps: [] },
-          ledger: {
-            findSteps: () => repository.findSteps(),
-            findRuns: () => repository.findRuns(),
-          },
-          roster,
-          schemaIsEmpty: async () => false,
-        });
-        expect(await gate.admit()).toMatchObject({ admitted: true });
-        expect(gate.serving()).toBe(true);
-        await scratch().postgres.query(
-          'ALTER TABLE "public_upgrade_ledger"."_langwatch_serving_roster" RENAME TO "_roster_away"',
-        );
-        await sleep(1_200);
-        expect(gate.serving()).toBe(true);
-        await scratch().postgres.query(
-          'ALTER TABLE "public_upgrade_ledger"."_roster_away" RENAME TO "_langwatch_serving_roster"',
-        );
-        await sleep(400);
-        expect(gate.serving()).toBe(true);
-        await gate.release();
-      }, prepare),
-    );
-
-    /** @scenario "A serving process with no ClickHouse refuses by name" */
-    it(
-      "refuses an api on a live installation when no ClickHouse is configured",
-      inScratch(async () => {
-        const declared = Object.values(storesOwner.secrets);
-        const environment = { DATABASE_URL: scratch().postgresUrl };
-        const secrets = SecretsResolver.over(SecretsChain.start({ environment }).withEnv());
-        const gate = await servingUpgradeGate({
-          secrets: secrets.scopeTo("upgrade-e2e", declared),
-          role: "api",
-        });
-        const verdict = await gate.admit();
-        expect(verdict).toMatchObject({ admitted: false, outcome: "no-clickhouse" });
-        expect(verdict.admitted ? "" : verdict.refusal).toContain("CLICKHOUSE_URL");
-      }, prepare),
-    );
-  });
-
-  describe("when a ClickHouse target falls behind a current ledger", () => {
-    const GOOSE_IDS = ["clickhouse:00001", "clickhouse:00002"];
-    const codeSteps = () => [copyNotes(async () => ({}))];
-    const messages = (lines: Line[]) => lines.map((line) => line.message);
-    const statusesOn = (target: string) =>
-      Promise.all(
-        GOOSE_IDS.map(
-          async (stepId) =>
-            (await ledger().findTargets({ stepId })).find((row) => row.target === target)?.status,
-        ),
+        }),
       );
 
-    const prepare = async () => {
-      const installed = await run(runnerFor({ release: "3.21.0", codeSteps: codeSteps() }));
-      if (installed.code !== "done")
-        throw new Error(`installing 3.21.0 failed: ${installed.message}`);
-    };
-
-    /** @scenario "A new private ClickHouse route on a live server is caught up" */
-    it(
-      "applies goose on the route's database, records its rows done and says why",
-      inScratch(async () => {
-        const database = `${scratch().name}_org_2`;
-        await scratch().root.command({ query: `CREATE DATABASE ${database}` });
-        const route = createClient({ url: CH_URL, database });
-        try {
+      /** @scenario "A first run announces itself, the number of migrations, and that serving follows" */
+      it(
+        "narrates the first run from its first line to its last",
+        inScratch(async () => {
           const lines: Line[] = [];
-          const privateRoutes = [{ organizationId: "org_2", database }];
-          const applier = realApplier({ image: "3.21.0", privateRoutes });
+          await run(
+            runnerFor({ release: "3.21.0", lines, codeSteps: [copyNotes(async () => ({}))] }),
+          );
+          expect(lines[0]?.message).toMatch(
+            /^first run: .*creates its ledger in its own Postgres schema/,
+          );
+          expect(lines.map((line) => line.message)).toContainEqual(
+            expect.stringMatching(
+              /^first run: applying 4 schema migrations \(2 Postgres, 2 ClickHouse\).*then the api and worker serve/,
+            ),
+          );
+          expect(lines.at(-1)?.message).toMatch(/^first run finished in \d+ ms/);
+          expect(lines.at(-1)?.fields).toMatchObject({
+            next: expect.stringContaining("pnpm task upgrade status"),
+          });
+        }),
+      );
+
+      /** @scenario "No log line of a full upgrade carries the database password" */
+      it(
+        "never logs the password the database URL carries",
+        inScratch(async () => {
+          const lines: Line[] = [];
+          expect(decodeURIComponent(scratch().postgresUrl)).toContain(scratch().password);
+          await run(
+            runnerFor({ release: "3.21.0", lines, codeSteps: [copyNotes(async () => ({}))] }),
+          );
+          expect(lines.length).toBeGreaterThan(5);
+          expect(JSON.stringify(lines)).not.toContain(scratch().password);
+        }),
+      );
+    });
+
+    describe("when the installation is on 3.20.1", () => {
+      const prepare = async () => {
+        const installed = await run(runnerFor({ release: "3.20.1" }));
+        if (installed.code !== "done")
+          throw new Error(`installing 3.20.1 failed: ${installed.message}`);
+      };
+
+      /** @scenario "An installation on an older release upgrades to the next release" */
+      it(
+        "applies the next release on both stores and runs its blocking step once",
+        inScratch(async () => {
+          expect(await columns("Alpha")).toEqual(["id"]);
+          let runs = 0;
+          const steps = [copyNotes(async () => ({ copied: ++runs }))];
+          const outcome = await run(runnerFor({ release: "3.21.0", codeSteps: steps }));
+          expect(outcome.code).toBe("done");
+          expect(await columns("Alpha")).toEqual(["id", "note"]);
+          expect(await clickhouseColumns()).toEqual(["id", "note"]);
+          expect(runs).toBe(1);
+          expect(
+            (await ledger().findSteps()).find((s) => s.id === "dataset:copy-notes"),
+          ).toMatchObject({
+            status: "done",
+            report: { copied: 1 },
+          });
+        }, prepare),
+      );
+
+      /** @scenario "A private route the release apply leaves behind is caught up by goose alone" */
+      it(
+        "applies the release once, then runs goose alone on the route",
+        inScratch(async () => {
+          const database = `${scratch().name}_org_3`;
+          const route = createClient({ url: CH_URL, database });
+          const real = realApplier({
+            image: "3.21.0",
+            privateRoutes: [{ organizationId: "org_3", database }],
+          });
+          const calls: (string | null)[] = [];
+          const catchUps: string[][] = [];
+          // The route is unreachable while the release applies and answers by the catch-up.
+          const applier: UpgradeSchemaApplier = {
+            ...real,
+            apply: (args) => {
+              calls.push(args.release);
+              const skipTargets = new Set([...(args.skipTargets ?? []), "private:org_3"]);
+              return real.apply({ ...args, skipTargets });
+            },
+            catchUpClickHouse: async (args) => {
+              catchUps.push([...args.targets]);
+              return (await real.catchUpClickHouse?.(args)) ?? [];
+            },
+          };
+          try {
+            const steps = [copyNotes(async () => ({}))];
+            const outcome = await run(runnerFor({ release: "3.21.0", applier, codeSteps: steps }));
+            expect(outcome).toMatchObject({ code: "done", exitCode: 0 });
+            expect(calls).toEqual(["3.21.0"]);
+            expect(catchUps).toEqual([["private:org_3"]]);
+            const applied = await gooseAppliedStepIds({ clickhouse: reader(route) });
+            expect([...applied].toSorted()).toEqual(["clickhouse:00001", "clickhouse:00002"]);
+            expect(await clickhouseColumns(route)).toEqual(["id", "note"]);
+          } finally {
+            await route.close();
+            await scratch().root.command({ query: `DROP DATABASE IF EXISTS ${database}` });
+          }
+        }, prepare),
+      );
+
+      /** @scenario "Each phase is logged as it starts and ends, with its elapsed time and the next action" */
+      it(
+        "logs a start and an end line for every phase, each with the next action",
+        inScratch(async () => {
+          const lines: Line[] = [];
+          await run(
+            runnerFor({ release: "3.21.0", lines, codeSteps: [copyNotes(async () => ({}))] }),
+          );
+          for (const phase of ["preflight", "postgres-schema", "clickhouse-schema", "reconcile"]) {
+            const own = lines.filter((line) => line.fields.phase === phase);
+            expect(
+              own.map((line) => line.message),
+              phase,
+            ).toEqual([
+              expect.stringMatching(/started: waiting on /),
+              expect.stringMatching(/succeeded in \d+ ms$/),
+            ]);
+            expect(own[0]?.fields).toMatchObject({
+              waitingOn: expect.any(String),
+              elapsedMs: expect.any(Number),
+            });
+            expect(own[1]?.fields).toMatchObject({ phaseElapsedMs: expect.any(Number) });
+            for (const line of own) expect(line.fields.next, phase).toEqual(expect.any(String));
+          }
+        }, prepare),
+      );
+
+      /** @scenario "A blocking code step is announced and timed" */
+      it(
+        "announces the step by id and description, then reports it done with its time",
+        inScratch(async () => {
+          const lines: Line[] = [];
+          await run(
+            runnerFor({ release: "3.21.0", lines, codeSteps: [copyNotes(async () => ({}))] }),
+          );
+          const messages = lines.filter((line) => line.fields.step === "dataset:copy-notes");
+          expect(messages.map((line) => line.message)).toEqual([
+            "blocking step dataset:copy-notes started (from the start): copies the notes",
+            expect.stringMatching(/^blocking step dataset:copy-notes done in \d+ ms$/),
+          ]);
+        }, prepare),
+      );
+
+      /** @scenario "A blocking step interrupted mid-run resumes from its checkpoint" */
+      it(
+        "hands the second run the checkpoint the interrupted one saved",
+        inScratch(async () => {
+          const interrupt = new AbortController();
+          const seen: unknown[] = [];
+          const step = copyNotes(async ({ checkpoint, signal }) => {
+            seen.push(checkpoint.resumeFrom);
+            if (checkpoint.resumeFrom === null) {
+              await checkpoint.save({ report: { copied: 2 } });
+              interrupt.abort(new Error("the pod was stopped"));
+              signal.throwIfAborted();
+            }
+            return { copied: 5 };
+          });
+          const first = await run(
+            runnerFor({ release: "3.21.0", codeSteps: [step] }),
+            interrupt.signal,
+          );
+          expect(first.exitCode).toBe(1);
+          const second = await run(runnerFor({ release: "3.21.0", codeSteps: [step] }));
+          expect(second.code).toBe("done");
+          expect(seen).toEqual([null, { copied: 2 }]);
+          expect(await statusOf("dataset:copy-notes")).toBe("done");
+        }, prepare),
+      );
+
+      /** @scenario "Two upgraders at once - one takes the lease, the other waits and reports the holder" */
+      /** @scenario "A second upgrader waiting for the lease says who holds it, how long it has waited and what to do" */
+      it(
+        "lets one upgrader apply while the other waits, names the holder, then finds nothing",
+        inScratch(async () => {
+          const linesA: Line[] = [];
+          const linesB: Line[] = [];
+          const slow = copyNotes(async () => {
+            await sleep(1_500);
+            return {};
+          });
+          const outcomes = await Promise.all([
+            run(runnerFor({ release: "3.21.0", host: "pod-a", lines: linesA, codeSteps: [slow] })),
+            sleep(300).then(() =>
+              run(
+                runnerFor({ release: "3.21.0", host: "pod-b", lines: linesB, codeSteps: [slow] }),
+              ),
+            ),
+          ]);
+          expect(outcomes.map((outcome) => outcome.code)).toEqual(["done", "done"]);
+          expect(
+            outcomes
+              .map((outcome) => (outcome.detail.applied as string[]).length)
+              .toSorted((a, b) => a - b),
+          ).toEqual([0, 3]);
+          const waiting = linesB.find((line) => line.fields.phase === "lease");
+          expect(waiting?.message).toMatch(
+            /^waiting for the upgrade lease held by pod-a:\S+ on pod-a \(3\.21\.0\)/,
+          );
+          expect(waiting?.fields).toMatchObject({
+            waitedMs: expect.any(Number),
+            waitMs: 90_000,
+            next: expect.any(String),
+          });
+        }, prepare),
+      );
+
+      /** @scenario "A step that throws leaves the ledger consistent and the next run names the failing step" */
+      it(
+        "records the failure consistently and names the step on the next run",
+        inScratch(async () => {
+          const broken = copyNotes(async () => {
+            throw new Error('relation "Ghost" does not exist');
+          });
+          const first = await run(runnerFor({ release: "3.21.0", codeSteps: [broken] }));
+          expect(first).toMatchObject({
+            code: "step_failed",
+            detail: { step: "dataset:copy-notes" },
+          });
+          const steps = await ledger().findSteps();
+          expect(steps.filter((each) => each.status === "running")).toEqual([]);
+          expect(steps.find((each) => each.id === "dataset:copy-notes")).toMatchObject({
+            status: "failed",
+            lastError: expect.stringContaining("Ghost"),
+          });
+          expect((await ledger().findRuns()).at(-1)).toMatchObject({ outcome: "failed" });
+          const runner = UpgradeRunnerRepository.create({ postgres: scratch().postgres });
+          expect(await runner.findLease({ name: "upgrade" })).toBeNull();
+
+          const second = await run(runnerFor({ release: "3.21.0", codeSteps: [broken] }));
+          expect(second).toMatchObject({
+            code: "step_failed",
+            detail: { step: "dataset:copy-notes" },
+          });
+          expect(second.message).toContain("dataset:copy-notes");
+        }, prepare),
+      );
+
+      /** @scenario "Hostile text in a step id or description is stored verbatim and never executed" */
+      it(
+        "stores the text as data and leaves every ledger table in place",
+        inScratch(async () => {
+          const steps = [copyNotes(async () => ({}), HOSTILE)];
           const outcome = await run(
-            runnerFor({ release: "3.21.0", lines, applier, codeSteps: codeSteps() }),
+            runnerFor({ release: "3.21.0", hostile: true, codeSteps: steps }),
+          );
+          expect(outcome.code).toBe("done");
+          const recorded = await ledger().findSteps();
+          expect(recorded.find((each) => each.id === `dataset:${HOSTILE}`)).toMatchObject({
+            description: HOSTILE,
+          });
+          expect(recorded.find((each) => each.id === "dataset:copy-notes")).toMatchObject({
+            description: HOSTILE,
+          });
+          const tables = await scratch().postgres.query<{ present: string | null }>(
+            "SELECT to_regclass('public_upgrade_ledger._langwatch_upgrade_run')::text AS present",
+          );
+          expect(tables.rows[0]?.present).toBe("public_upgrade_ledger._langwatch_upgrade_run");
+        }, prepare),
+      );
+
+      /** @scenario "A roster outage never takes an admitted process out of service" */
+      it(
+        "keeps serving through a roster outage past the stale bound, and after it",
+        inScratch(async () => {
+          const repository = ledger();
+          const roster = createServingRoster({
+            ledger: repository,
+            staleAfterMs: 600,
+            refreshEveryMs: 100,
+          });
+          const gate = createUpgradeGate({
+            role: "worker",
+            processId: "pod-c:1:worker",
+            image: { release: "3.20.1", blockingSteps: [], name: "3.20.1", declaredSteps: [] },
+            ledger: {
+              findSteps: () => repository.findSteps(),
+              findRuns: () => repository.findRuns(),
+            },
+            roster,
+            schemaIsEmpty: async () => false,
+          });
+          expect(await gate.admit()).toMatchObject({ admitted: true });
+          expect(gate.serving()).toBe(true);
+          await scratch().postgres.query(
+            'ALTER TABLE "public_upgrade_ledger"."_langwatch_serving_roster" RENAME TO "_roster_away"',
+          );
+          await sleep(1_200);
+          expect(gate.serving()).toBe(true);
+          await scratch().postgres.query(
+            'ALTER TABLE "public_upgrade_ledger"."_roster_away" RENAME TO "_langwatch_serving_roster"',
+          );
+          await sleep(400);
+          expect(gate.serving()).toBe(true);
+          await gate.release();
+        }, prepare),
+      );
+
+      /** @scenario "A serving process with no ClickHouse refuses by name" */
+      it(
+        "refuses an api on a live installation when no ClickHouse is configured",
+        inScratch(async () => {
+          const declared = Object.values(storesOwner.secrets);
+          const environment = { DATABASE_URL: scratch().postgresUrl };
+          const secrets = SecretsResolver.over(SecretsChain.start({ environment }).withEnv());
+          const gate = await servingUpgradeGate({
+            secrets: secrets.scopeTo("upgrade-e2e", declared),
+            role: "api",
+          });
+          const verdict = await gate.admit();
+          expect(verdict).toMatchObject({ admitted: false, outcome: "no-clickhouse" });
+          expect(verdict.admitted ? "" : verdict.refusal).toContain("CLICKHOUSE_URL");
+        }, prepare),
+      );
+    });
+
+    describe("when a ClickHouse target falls behind a current ledger", () => {
+      const GOOSE_IDS = ["clickhouse:00001", "clickhouse:00002"];
+      const codeSteps = () => [copyNotes(async () => ({}))];
+      const messages = (lines: Line[]) => lines.map((line) => line.message);
+      const statusesOn = (target: string) =>
+        Promise.all(
+          GOOSE_IDS.map(
+            async (stepId) =>
+              (await ledger().findTargets({ stepId })).find((row) => row.target === target)?.status,
+          ),
+        );
+
+      const prepare = async () => {
+        const installed = await run(runnerFor({ release: "3.21.0", codeSteps: codeSteps() }));
+        if (installed.code !== "done")
+          throw new Error(`installing 3.21.0 failed: ${installed.message}`);
+      };
+
+      /** @scenario "A new private ClickHouse route on a live server is caught up" */
+      it(
+        "applies goose on the route's database, records its rows done and says why",
+        inScratch(async () => {
+          const database = `${scratch().name}_org_2`;
+          await scratch().root.command({ query: `CREATE DATABASE ${database}` });
+          const route = createClient({ url: CH_URL, database });
+          try {
+            const lines: Line[] = [];
+            const privateRoutes = [{ organizationId: "org_2", database }];
+            const applier = realApplier({ image: "3.21.0", privateRoutes });
+            const outcome = await run(
+              runnerFor({ release: "3.21.0", lines, applier, codeSteps: codeSteps() }),
+            );
+            expect(outcome).toMatchObject({ code: "done", exitCode: 0 });
+            const tables = await reader(route).queryRows<{ name: string }>(
+              "SELECT name FROM system.tables WHERE database = currentDatabase() ORDER BY name",
+            );
+            expect(tables.map((table) => table.name)).toEqual(["alpha_events", "goose_db_version"]);
+            const applied = await gooseAppliedStepIds({ clickhouse: reader(route) });
+            expect([...applied].toSorted()).toEqual(GOOSE_IDS);
+            expect(await clickhouseColumns(route)).toEqual(["id", "note"]);
+            expect(await statusesOn("private:org_2")).toEqual(["done", "done"]);
+            expect(messages(lines)).toContain(
+              "caught up ClickHouse target private:org_2: it holds no goose history",
+            );
+          } finally {
+            await route.close();
+            await scratch().root.command({ query: `DROP DATABASE IF EXISTS ${database}` });
+          }
+        }, prepare),
+      );
+
+      /** @scenario "A dropped shared ClickHouse database is recreated and caught up" */
+      it(
+        "recreates the shared database, applies goose on it and logs why",
+        inScratch(async () => {
+          await scratch().root.command({ query: `DROP DATABASE ${scratch().name}` });
+          const lines: Line[] = [];
+          // As the image does: a database that does not exist reads as no goose history.
+          const clickhouse = sqlReader({ client: scratch().clickhouse });
+          const outcome = await run(
+            runnerFor({ release: "3.21.0", lines, clickhouse, codeSteps: codeSteps() }),
           );
           expect(outcome).toMatchObject({ code: "done", exitCode: 0 });
-          const tables = await reader(route).queryRows<{ name: string }>(
-            "SELECT name FROM system.tables WHERE database = currentDatabase() ORDER BY name",
-          );
-          expect(tables.map((table) => table.name)).toEqual(["alpha_events", "goose_db_version"]);
-          const applied = await gooseAppliedStepIds({ clickhouse: reader(route) });
-          expect([...applied].toSorted()).toEqual(GOOSE_IDS);
-          expect(await clickhouseColumns(route)).toEqual(["id", "note"]);
-          expect(await statusesOn("private:org_2")).toEqual(["done", "done"]);
+          expect(await clickhouseColumns()).toEqual(["id", "note"]);
+          expect(await statusesOn("shared")).toEqual(["done", "done"]);
           expect(messages(lines)).toContain(
-            "caught up ClickHouse target private:org_2: it holds no goose history",
+            "caught up ClickHouse target shared: it holds no goose history",
           );
-        } finally {
-          await route.close();
-          await scratch().root.command({ query: `DROP DATABASE IF EXISTS ${database}` });
-        }
-      }, prepare),
-    );
-
-    /** @scenario "A dropped shared ClickHouse database is recreated and caught up" */
-    it(
-      "recreates the shared database, applies goose on it and logs why",
-      inScratch(async () => {
-        await scratch().root.command({ query: `DROP DATABASE ${scratch().name}` });
-        const lines: Line[] = [];
-        // As the image does: a database that does not exist reads as no goose history.
-        const clickhouse = sqlReader({ client: scratch().clickhouse });
-        const outcome = await run(
-          runnerFor({ release: "3.21.0", lines, clickhouse, codeSteps: codeSteps() }),
-        );
-        expect(outcome).toMatchObject({ code: "done", exitCode: 0 });
-        expect(await clickhouseColumns()).toEqual(["id", "note"]);
-        expect(await statusesOn("shared")).toEqual(["done", "done"]);
-        expect(messages(lines)).toContain(
-          "caught up ClickHouse target shared: it holds no goose history",
-        );
-      }, prepare),
-    );
-  });
-});
+        }, prepare),
+      );
+    });
+  },
+);
