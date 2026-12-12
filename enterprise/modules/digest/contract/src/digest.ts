@@ -11,10 +11,11 @@ export const digestTemplateIdSchema = z.enum(DIGEST_TEMPLATE_IDS);
 export type DigestTemplateId = z.infer<typeof digestTemplateIdSchema>;
 
 /**
- * A staff test's rows: "auto" is what the person would get today; "every-row" lifts the
- * thresholds and the five-row cap, so every row with data for the person is sent, for review.
+ * A staff test's version: "auto" is the feed the person would get today; "every-row" lifts the
+ * thresholds and the five-row cap, so every row with data is sent; "stats" is the simple stats
+ * email (`digest-traces-week`), whatever the person's A/B arm (ADR-004).
  */
-export const DIGEST_TEST_TEMPLATES = ["auto", "every-row"] as const;
+export const DIGEST_TEST_TEMPLATES = ["auto", "every-row", "stats"] as const;
 export const digestTestTemplateSchema = z.enum(DIGEST_TEST_TEMPLATES);
 export type DigestTestTemplate = z.infer<typeof digestTestTemplateSchema>;
 
@@ -50,7 +51,7 @@ export const DIGEST_MY_TEST_SKIP_REASONS = [
   "deactivated",
   /** Delivery to the person was asked for, and they have no email address. */
   "no_address",
-  /** No row has data for the person here in every-row mode; the name predates the one template. */
+  /** Nothing for the person here in every-row or stats mode; the name predates the one template. */
   "no_data_for_template",
 ] as const;
 

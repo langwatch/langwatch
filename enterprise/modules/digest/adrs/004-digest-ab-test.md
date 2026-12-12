@@ -28,8 +28,9 @@ differ between the halves, and clicks that can be counted per version.
 - **One eligibility.** A person is sent anything only when the feed would be sent. Then a
   `simple-stats` person with a traced visible project gets A; everyone else gets B.
   `DigestSend.templateId` records the version that went out.
-- **Weekly send only.** Staff test sends keep sending the feed, whatever the person's arm, and
-  tag their links `utm_campaign=weekly-digest-test`, so a staff click counts for neither version.
+- **Weekly send only.** The arm picks the version only in the weekly send. A staff test sends
+  the version staff choose (amendment below), whatever the person's arm, and tags its links
+  `utm_campaign=weekly-digest-test`, so a staff click counts for neither version.
 - **Clicks via UTM tags.** Every link into the app in both versions of the weekly send carries
   `utm_source=langwatch&utm_medium=email&utm_campaign=weekly-digest`, then
   `utm_content=<templateId>` (which email it was) and `utm_term=<arm>` (`simple-stats` or
@@ -42,8 +43,20 @@ differ between the halves, and clicks that can be counted per version.
 - A `simple-stats` person with no traced project gets the feed, so fewer than half of all sends
   are version A. Compare the arms by `utm_term`, clicks per person sent, only within
   `utm_campaign=weekly-digest`, so that person still counts for A; `utm_content` says which
-  email the click came from. Staff test sends carry `utm_term=feed` whatever the member's arm,
-  so the campaign filter leaves them out.
+  email the click came from. Staff test sends carry the `utm_term` of the version tested, not the
+  member's arm, so the campaign filter leaves them out.
 - A person's arm never changes; a rerun with fresh halves hashes a salt with the id.
 - The mail studio's Weekly digests tab shows A beside B.
 - Out of scope: tracked redirects (links stay direct) and a metrics view of the split.
+
+## Amendment 2026-12-12: staff tests choose the version
+
+The owner reviews every version before it goes out, so a staff test now chooses it: `auto` (the
+feed the person would get), `every-row` (the feed, every row with data) or `stats` (version A,
+`digest-traces-week`). A `stats` test needs the feed's eligibility and a traced visible project,
+as the weekly send does, but never falls back to the feed: without one it is refused as nothing to
+send, reported as skipped. Delivery to the operator or the person, the [Test] subject, the test
+campaign and the unwritten `DigestSend` row are unchanged. The owner's agent endpoint (ADR-005)
+still sends only what the owner would get. A staff-access `digest.send_test` call may now ask
+up to three tests, one per version, so at five calls an hour an organization's ceiling goes from
+10 to 15 test emails an hour, each only to the member's own address.
