@@ -197,6 +197,51 @@ const withEntry = ({
   replacing: string;
 }): FeedbackEntry[] => [entry, ...withoutId(withoutId(all, replacing), entry.id)];
 
+type SetMutation = ReturnType<typeof experimentApi.experiments.setResultFeedback.useMutation>;
+
+/** One rating, shown at once and put back if the server refuses; true when it was kept. */
+async function rateCell({
+  list,
+  input,
+  onScreen,
+  user,
+  request,
+  setFeedback,
+}: WriteContext & {
+  input: ListInput;
+  list: ListUtils;
+  user: { id: string; name?: string | null };
+  request: RateRequest;
+  setFeedback: SetMutation;
+}): Promise<boolean> {
+  const { cell, verdict, comment } = request;
+  const shown = list.getData(input)?.entries ?? onScreen.current;
+  const own = shown.find(
+    (entry) => entry.isOwn && entry.targetId === cell.targetId && matchesCell({ entry, cell }),
+  );
+  const optimistic = optimisticEntryOf({ request, input, user, own });
+  const change = (apply: (all: FeedbackEntry[]) => FeedbackEntry[]) =>
+    rewrite({ list, input, onScreen, change: apply });
+  return writeOptimistically({
+    list,
+    input,
+    apply: () => change((all) => withEntry({ all, entry: optimistic, replacing: optimistic.id })),
+    settle: async () => {
+      const saved = await setFeedback.mutateAsync({
+        ...input,
+        rowIndex: cell.rowIndex,
+        targetId: cell.targetId,
+        traceId: cell.traceId ? cell.traceId : null,
+        verdict,
+        ...(comment === undefined ? {} : { comment }),
+      });
+      change((all) => withEntry({ all, entry: saved, replacing: optimistic.id }));
+    },
+    rollback: () => change((all) => [...withoutId(all, optimistic.id), ...(own ? [own] : [])]),
+    failureTitle: "Couldn't save your feedback",
+  });
+}
+
 /**
  * Saving a verdict: shown at once, asked again while the run has not stored the cell. Writes to
  * one cell run in order, so a later one sees the id the earlier one was given.
@@ -212,52 +257,10 @@ function useRate({ input, onScreen }: WriteContext): ResultFeedbackHandle["rate"
   return useCallback(
     (request: RateRequest) => {
       if (!input || !user) return Promise.resolve(false);
-      const { cell, verdict, comment } = request;
-      const key = cellKeyOf(cell);
-      const run = async (): Promise<boolean> => {
-        const shown = list.getData(input)?.entries ?? onScreen.current;
-        const own = shown.find(
-          (entry) =>
-            entry.isOwn && entry.targetId === cell.targetId && matchesCell({ entry, cell }),
-        );
-        const optimistic = optimisticEntryOf({ request, input, user, own });
-        return writeOptimistically({
-          list,
-          input,
-          apply: () =>
-            rewrite({
-              list,
-              input,
-              onScreen,
-              change: (all) => withEntry({ all, entry: optimistic, replacing: optimistic.id }),
-            }),
-          settle: async () => {
-            const saved = await setFeedback.mutateAsync({
-              ...input,
-              rowIndex: cell.rowIndex,
-              targetId: cell.targetId,
-              traceId: cell.traceId ? cell.traceId : null,
-              verdict,
-              ...(comment === undefined ? {} : { comment }),
-            });
-            rewrite({
-              list,
-              input,
-              onScreen,
-              change: (all) => withEntry({ all, entry: saved, replacing: optimistic.id }),
-            });
-          },
-          rollback: () =>
-            rewrite({
-              list,
-              input,
-              onScreen,
-              change: (all) => [...withoutId(all, optimistic.id), ...(own ? [own] : [])],
-            }),
-          failureTitle: "Couldn't save your feedback",
-        });
-      };
-      const result = (queues.current.get(key) ?? Promise.resolve()).then(run);
+      const key = cellKeyOf(request.cell);
+      const result = (queues.current.get(key) ?? Promise.resolve()).then(() =>
+        rateCell({ list, input, onScreen, user, request, setFeedback }),
+      );
       queues.current.set(
         key,
         result.catch(() => false),

@@ -61,18 +61,16 @@ describe.skipIf(!clickHouseUrl)("reading a run's stored cells (real ClickHouse)"
     });
     await clickHouse.insert({
       table: "experiment_runs",
-      values: [
-        ...[tenantId, otherTenantId].map((TenantId) => ({
-          TenantId,
-          RunId: runId,
-          ExperimentId: experimentId,
-          Total: 3,
-          Progress: 3,
-          Targets: "[]",
-          CreatedAt: now(),
-          UpdatedAt: now(),
-        })),
-      ],
+      values: [tenantId, otherTenantId].map((TenantId) => ({
+        TenantId,
+        RunId: runId,
+        ExperimentId: experimentId,
+        Total: 3,
+        Progress: 3,
+        Targets: "[]",
+        CreatedAt: now(),
+        UpdatedAt: now(),
+      })),
       format: "JSONEachRow",
     });
     await clickHouse.insert({
