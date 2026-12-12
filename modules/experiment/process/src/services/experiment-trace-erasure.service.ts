@@ -51,7 +51,7 @@ export class ExperimentTraceErasureService {
 
   private constructor(
     private readonly rows: RunItemRows,
-    private readonly feedback?: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">,
+    private readonly feedback: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">,
   ) {
     this.pipeline = buildExperimentTraceErasurePipeline({
       eraseMarkedTraces: (input) => this.eraseMarkedTraces(input),
@@ -63,7 +63,7 @@ export class ExperimentTraceErasureService {
     feedback,
   }: {
     rows: RunItemRows;
-    feedback?: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">;
+    feedback: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">;
   }): ExperimentTraceErasureService {
     return new ExperimentTraceErasureService(rows, feedback);
   }
@@ -146,7 +146,7 @@ export class ExperimentTraceErasureService {
       await events.rebuild({ tenantId, aggregateIds });
     }
     // Comments may quote the output; deleted before the rows, so a retry repeats it.
-    await this.feedback?.deleteOfTraces({ projectId: tenantId, traceIds });
+    await this.feedback.deleteOfTraces({ projectId: tenantId, traceIds });
     await this.rows.eraseTraces({ tenantId, traceIds });
   }
 

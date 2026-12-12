@@ -6,6 +6,7 @@
  */
 import type { TrpcAccess, TrpcProcedureFactory } from "@langwatch/api/trpc";
 import type { AuthzPermission } from "@langwatch/authorization";
+import { type BuiltinRoleKey, builtinRoleGrants } from "@langwatch/authz-contract";
 import { batchRecordTrpc, experimentsTrpc } from "@langwatch/experiment-contract";
 import { describe, expect, it } from "vitest";
 
@@ -102,6 +103,28 @@ describe("given the experiments tRPC namespace", () => {
         ]),
       ).toEqual(PROCEDURES.map(([name, , permission]) => [name, permission]));
     });
+  });
+});
+
+describe("given the built-in roles", () => {
+  const permissionOf = (name: string): string => {
+    const declared = accessDeclaredBy(experimentTrpcTransport);
+    const index = Object.keys(experimentsTrpc.members).indexOf(name);
+    return String(declared[index]);
+  };
+  const mayDo = (role: BuiltinRoleKey, name: string) =>
+    builtinRoleGrants({ role, permission: permissionOf(name) });
+
+  /** @scenario "Rating needs the annotation permission and reading needs the view permission" */
+  it.each([
+    ["admin", true, true],
+    ["member", true, true],
+    ["lite-member", true, true],
+    ["viewer", false, true],
+  ] as const)("lets %s rate: %s, and read: %s", (role, mayRate, mayRead) => {
+    expect(mayDo(role, "setResultFeedback")).toBe(mayRate);
+    expect(mayDo(role, "removeResultFeedback")).toBe(mayRate);
+    expect(mayDo(role, "listResultFeedback")).toBe(mayRead);
   });
 });
 

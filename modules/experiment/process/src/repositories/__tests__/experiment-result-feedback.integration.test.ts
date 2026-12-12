@@ -18,9 +18,12 @@ import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  getResultKey,
-  type StoredResultCell,
-} from "../../rules/experiment-result-feedback-key.rules.ts";
+  sampleEntry,
+  sampleEvent,
+  storedByCarryOver,
+  storedByLiveRun,
+} from "../../__tests__/support/carry-over-cell.ts";
+import { getResultKey } from "../../rules/experiment-result-feedback-key.rules.ts";
 import { PrismaExperimentResultFeedbackRepository } from "../prisma/prisma.experiment-result-feedback.repository.ts";
 
 class AllowTestQueries extends PrismaQueryGuard {
@@ -157,6 +160,18 @@ describe.skipIf(!databaseUrl)("Experiment result feedback persistence", () => {
     expect([refused, wrongPerson, removed]).toEqual([false, false, true]);
   });
 
+  /** @scenario "A rating sent without a comment keeps the saved comment" */
+  it("keeps the stored comment when a write sends none and clears it on null", async () => {
+    const repository = PrismaExperimentResultFeedbackRepository.create({ prisma: database() });
+    await repository.upsert(write({ comment: "Too curt" }));
+
+    const kept = await repository.upsert(write({ verdict: "up", comment: undefined }));
+    const cleared = await repository.upsert(write({ comment: null }));
+
+    expect(kept.comment).toBe("Too curt");
+    expect(cleared.comment).toBeNull();
+  });
+
   /** @scenario "Erasing a trace deletes the verdicts given on it" */
   it("deletes the verdicts given on the erased traces only", async () => {
     const repository = PrismaExperimentResultFeedbackRepository.create({ prisma: database() });
@@ -178,14 +193,9 @@ describe.skipIf(!databaseUrl)("Experiment result feedback persistence", () => {
   });
 
   /** @scenario "The key survives a real carry-over through the saved board" */
-  it("computes the same key from a cell after Postgres reordered its keys", async () => {
-    const stored: StoredResultCell = {
-      rowIndex: 2,
-      targetId: "target_a",
-      traceId: null,
-      entry: { question: "Zażółć", nested: { z: 1, a: [3, { b: 1, a: 2 }] }, n: 1.5 },
-      predicted: { output: "Réponse", usage: { total: 7, input: 3 }, list: ["b", "a"] },
-    };
+  it("computes the same key from a cell the next run carries out of the saved board", async () => {
+    const event = sampleEvent();
+    const live = storedByLiveRun({ event, datasetEntry: sampleEntry });
     const experiment = await database().experiment.create({
       data: {
         id: `experiment_${randomUUID()}`,
@@ -193,13 +203,25 @@ describe.skipIf(!databaseUrl)("Experiment result feedback persistence", () => {
         slug: namespace,
         type: "EVALUATIONS_V3",
         projectId,
-        workbenchState: { cell: JSON.parse(JSON.stringify(stored)) },
+        workbenchState: {},
       },
     });
 
-    const read = await database().experiment.findUniqueOrThrow({ where: { id: experiment.id } });
-    const carried = (read.workbenchState as { cell: StoredResultCell }).cell;
+    const carried = await storedByCarryOver({
+      event,
+      datasetEntry: sampleEntry,
+      copy: async (board) => {
+        await database().experiment.update({
+          where: { id: experiment.id },
+          data: { workbenchState: { results: JSON.parse(JSON.stringify(board)) } },
+        });
+        const read = await database().experiment.findUniqueOrThrow({
+          where: { id: experiment.id },
+        });
+        return (read.workbenchState as { results: unknown }).results;
+      },
+    });
 
-    expect(getResultKey(carried)).toBe(getResultKey(stored));
+    expect(getResultKey(carried)).toBe(getResultKey(live));
   });
 });

@@ -1543,4 +1543,25 @@ describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
 
     expect((await request("/nope/runs/run-1/feedback")).status).toBe(404);
   });
+
+  /** @scenario "The REST read returns the run's verified verdicts" */
+  it("looks the experiment up in the key's own project and reads nothing of another's", async () => {
+    const list = vi.fn();
+    const getBySlugOrId = vi.fn(async (input: { projectId: string }) => {
+      if (input.projectId !== "project-of-another-key") {
+        throw new NotFoundError("experiment_not_found", { resource: "Experiment", id: "theirs" });
+      }
+      return { id: "experiment-of-another-key" } as Experiment;
+    });
+    const { request } = await harness({
+      experiments: { getBySlugOrId },
+      resultFeedback: { list, set: vi.fn(), remove: vi.fn() },
+    });
+
+    const response = await request("/theirs/runs/run-1/feedback?projectId=project-of-another-key");
+
+    expect(response.status).toBe(404);
+    expect(getBySlugOrId).toHaveBeenCalledWith({ projectId: PROJECT, slugOrId: "theirs" });
+    expect(list).not.toHaveBeenCalled();
+  });
 });

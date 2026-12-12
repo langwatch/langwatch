@@ -16,8 +16,10 @@ function databaseRecording({ failOn }: { failOn?: string } = {}) {
   const writes: string[] = [];
   const outboxRows: unknown[] = [];
   const erasureRows: unknown[] = [];
+  const arguments_: Record<string, unknown> = {};
   const write = (name: string) =>
-    vi.fn(async () => {
+    vi.fn(async (args?: unknown) => {
+      arguments_[name] = args;
       if (failOn === name) throw new Error(`${name} unavailable`);
       writes.push(name);
       return { count: 0 };
@@ -76,7 +78,7 @@ function databaseRecording({ failOn }: { failOn?: string } = {}) {
     }),
   });
   const repository = PrismaGdprUserDataEraseRepository.create({ database: client });
-  return { repository, writes, state, outboxRows, erasureRows };
+  return { repository, writes, state, outboxRows, erasureRows, arguments_ };
 }
 
 const ACCOUNT_CREATED_AT = new Date("2024-01-01T00:00:00Z");
@@ -85,10 +87,14 @@ const ERASE = { userId: "user-1", projectIds: [], soleOwnedTeamIds: [], soleOwne
 describe("PrismaGdprUserDataEraseRepository's erased fact", () => {
   /** @scenario "Erasing a user keeps the verdicts they gave on stored outputs, without their name" */
   it("detaches the author from the person's feedback before the user row goes", async () => {
-    const { repository, writes } = databaseRecording();
+    const { repository, writes, arguments_ } = databaseRecording();
 
     await repository.eraseUserAndOwnedResources(ERASE);
 
+    expect(arguments_["experimentResultFeedback.updateMany"]).toEqual({
+      where: { userId: "user-1" },
+      data: { userId: null },
+    });
     expect(writes.indexOf("experimentResultFeedback.updateMany")).toBeGreaterThanOrEqual(0);
     expect(writes.indexOf("experimentResultFeedback.updateMany")).toBeLessThan(
       writes.indexOf("user.delete"),

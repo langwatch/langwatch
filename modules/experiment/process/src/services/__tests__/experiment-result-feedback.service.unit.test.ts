@@ -101,6 +101,18 @@ describe("ExperimentResultFeedbackService", () => {
     expect(second).toMatchObject({ id: first.id, verdict: "up", comment: null });
   });
 
+  /** @scenario "A rating sent without a comment keeps the saved comment" */
+  it("keeps the saved comment when none is sent and clears it on an empty one", async () => {
+    const { service } = build({ run_1: [cell()] });
+    await rate(service, ANA, { comment: "Too curt" });
+
+    const kept = await rate(service, ANA, { verdict: "up" });
+    const cleared = await rate(service, ANA, { verdict: "up", comment: "" });
+
+    expect(kept.comment).toBe("Too curt");
+    expect(cleared.comment).toBeNull();
+  });
+
   /** @scenario "Two people rate the same output and both verdicts show" */
   it("lists both people's verdicts", async () => {
     const { service } = build({ run_1: [cell()] });

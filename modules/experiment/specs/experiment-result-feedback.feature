@@ -134,6 +134,12 @@ Feature: People rate a stored output with a thumb and a comment
     When they are rated, changed and removed
     Then each person has one row per output and no project sees another's
 
+  @unit
+  Scenario: A carried copy of a cell gets the key it was saved under
+    Given a cell stored by a run and the same event folded into the board and carried
+    When both copies' keys are computed
+    Then the keys are equal, and another output gives another key
+
   @integration
   Scenario: The key survives a real carry-over through the saved board
     Given a run's stored cells and the same cells carried through the board's saved JSON
@@ -223,3 +229,39 @@ Feature: People rate a stored output with a thumb and a comment
     Given a results row whose target stored no entry of its own
     When the row is shown
     Then the cell has no thumbs and no marker
+
+  @unit
+  Scenario: A rating sent without a comment keeps the saved comment
+    Given a person's verdict with a saved comment
+    When the same person rates again and sends no comment
+    Then the comment is still saved and an empty comment clears it
+
+  @integration
+  Scenario: Writes to one cell run in order and leave one entry
+    Given two writes to one cell while the first is still waiting for the server
+    When the first answers
+    Then the second is sent after it and the list holds one entry for the cell
+
+  @integration
+  Scenario: Rating while the next run's list loads keeps the other verdicts on screen
+    Given verdicts shown from the previous run and the new run's list still loading
+    When the person rates one cell
+    Then the other verdicts are still shown
+
+  @integration
+  Scenario: A comment being typed survives the server answering the first save
+    Given a thumb pressed on an unrated cell and a comment typed in the open box
+    When the server answers and the verdict changes from pending to saved
+    Then the typed comment and the focus are still in the box
+
+  @integration
+  Scenario: A refused comment save keeps the box open with the typed text
+    Given a comment typed in the open box
+    When the save is refused
+    Then the box stays open with the text and closes once a save is kept
+
+  @integration
+  Scenario: A control that goes away with its box open frees the cell's Escape
+    Given an open comment box
+    When the control is removed from the cell
+    Then the cell is told the box is closed

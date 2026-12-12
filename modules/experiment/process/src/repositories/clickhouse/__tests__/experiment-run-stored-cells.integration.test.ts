@@ -62,8 +62,8 @@ describe.skipIf(!clickHouseUrl)("reading a run's stored cells (real ClickHouse)"
     await clickHouse.insert({
       table: "experiment_runs",
       values: [
-        {
-          TenantId: tenantId,
+        ...[tenantId, otherTenantId].map((TenantId) => ({
+          TenantId,
           RunId: runId,
           ExperimentId: experimentId,
           Total: 3,
@@ -71,7 +71,7 @@ describe.skipIf(!clickHouseUrl)("reading a run's stored cells (real ClickHouse)"
           Targets: "[]",
           CreatedAt: now(),
           UpdatedAt: now(),
-        },
+        })),
       ],
       format: "JSONEachRow",
     });
@@ -82,7 +82,7 @@ describe.skipIf(!clickHouseUrl)("reading a run's stored cells (real ClickHouse)"
         target({ RowIndex: 1 }),
         target({ RowIndex: 2, TargetId: "target_b", TraceId: "trace_2" }),
         target({ RowIndex: 1, ResultType: "evaluator", EvaluatorId: "judge", Predicted: null }),
-        target({ TenantId: otherTenantId, RowIndex: 1 }),
+        target({ TenantId: otherTenantId, RowIndex: 1, Predicted: '{"output":"Other"}' }),
       ],
       format: "JSONEachRow",
     });
@@ -121,5 +121,38 @@ describe.skipIf(!clickHouseUrl)("reading a run's stored cells (real ClickHouse)"
     ]);
     expect(cells[0]?.predicted).toEqual({ output: "Hello" });
     expect(cells[0]?.entry).toEqual({ question: "Hi" });
+  });
+
+  /** @scenario "A run's stored cells are read by row and by trace" */
+  it("reads a tenant's own cell and never another tenant's for the same row", async () => {
+    const cells = await repository.findStoredCells({
+      tenantId: otherTenantId,
+      experimentId,
+      runId,
+      rowIndices: [1],
+      traceIds: [],
+    });
+
+    expect(cells.map((cell) => cell.predicted)).toEqual([{ output: "Other" }]);
+  });
+
+  /** @scenario "A run's stored cells are read by row and by trace" */
+  it("reads every row of a request larger than one lookup", async () => {
+    const rows = Array.from({ length: 1100 }, (_, index) => 100 + index);
+    await clickHouse.insert({
+      table: "experiment_run_items",
+      values: rows.map((RowIndex) => target({ RowIndex, TargetId: "target_bulk" })),
+      format: "JSONEachRow",
+    });
+
+    const cells = await repository.findStoredCells({
+      tenantId,
+      experimentId,
+      runId,
+      rowIndices: rows,
+      traceIds: [],
+    });
+
+    expect(cells.filter((cell) => cell.targetId === "target_bulk")).toHaveLength(rows.length);
   });
 });

@@ -48,6 +48,18 @@ Feature: Erasing a user removes their personal data everywhere
     When their erasure runs
     Then their verdicts lose the author and stay, and the user row goes after that
 
+  @integration
+  Scenario: Erasing a user in Postgres detaches only their verdicts and keeps the rows
+    Given two users who rated stored outputs in one project
+    When one of them is erased
+    Then their verdict keeps its comment with no author and the other's verdict is untouched
+
+  @integration
+  Scenario: Erasing a project deletes the verdicts given inside it
+    Given verdicts in a project that is erased and in another that is not
+    When the erase runs with the project listed
+    Then only the other project's verdicts are left
+
   @unit
   Scenario: Erasing a user with no blockers runs the erase transaction for the resolved user
     Given a user with no erasure blockers

@@ -1,14 +1,14 @@
 import { PrismaRepository } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
-/** Only the table this repository owns, so composition names the slice it needs. */
-export type ExperimentResultFeedbackDatabase = Pick<PrismaClient, "experimentResultFeedback">;
-
 import type {
   ExperimentResultFeedbackRepository,
   ResultFeedbackRow,
   ResultFeedbackWrite,
 } from "../experiment-result-feedback.repository.ts";
+
+/** Only the table this repository owns, so composition names the slice it needs. */
+export type ExperimentResultFeedbackDatabase = Pick<PrismaClient, "experimentResultFeedback">;
 
 type StoredFeedback = Omit<ResultFeedbackRow, "verdict" | "createdAt" | "updatedAt"> & {
   verdict: string;
@@ -38,13 +38,14 @@ export class PrismaExperimentResultFeedbackRepository
       where: {
         projectId_experimentId_resultKey_userId: { projectId, experimentId, resultKey, userId },
       },
-      create: input,
+      create: { ...input, comment: input.comment ?? null },
       update: {
         runId: changeable.runId,
         rowIndex: changeable.rowIndex,
         targetId: changeable.targetId,
         traceId: changeable.traceId,
         verdict: changeable.verdict,
+        // Undefined leaves the stored comment alone.
         comment: changeable.comment,
       },
     });

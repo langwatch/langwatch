@@ -21,6 +21,7 @@ export class MemoryExperimentResultFeedbackRepository extends ExperimentResultFe
     const at = this.now();
     const row: ResultFeedbackRow = {
       ...input,
+      comment: input.comment === undefined ? (existing?.comment ?? null) : input.comment,
       id: existing?.id ?? input.id,
       createdAt: existing?.createdAt ?? at,
       updatedAt: at,

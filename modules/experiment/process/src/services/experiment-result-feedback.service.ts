@@ -27,6 +27,14 @@ import type { ExperimentService } from "./experiment.service.ts";
 /** How many of an experiment's verdicts one read looks at, newest first. */
 export const RESULT_FEEDBACK_READ_LIMIT = 5000;
 
+export type ExperimentResultFeedbackServiceOptions = Readonly<{
+  feedback: ExperimentResultFeedbackRepository;
+  runs: Pick<ExperimentRunRepository, "findStoredCells">;
+  experiments: Pick<ExperimentService, "getById">;
+  people: Pick<ExperimentPeopleRepository, "namesOf">;
+  newId: () => string;
+}>;
+
 type Author = Readonly<{ id: string }>;
 
 /**
@@ -35,23 +43,9 @@ type Author = Readonly<{ id: string }>;
  * still holds that output.
  */
 export class ExperimentResultFeedbackService {
-  private constructor(
-    private readonly options: {
-      feedback: ExperimentResultFeedbackRepository;
-      runs: Pick<ExperimentRunRepository, "findStoredCells">;
-      experiments: Pick<ExperimentService, "getById">;
-      people: Pick<ExperimentPeopleRepository, "namesOf">;
-      newId: () => string;
-    },
-  ) {}
+  private constructor(private readonly options: ExperimentResultFeedbackServiceOptions) {}
 
-  static create(options: {
-    feedback: ExperimentResultFeedbackRepository;
-    runs: Pick<ExperimentRunRepository, "findStoredCells">;
-    experiments: Pick<ExperimentService, "getById">;
-    people: Pick<ExperimentPeopleRepository, "namesOf">;
-    newId: () => string;
-  }): ExperimentResultFeedbackService {
+  static create(options: ExperimentResultFeedbackServiceOptions): ExperimentResultFeedbackService {
     return new ExperimentResultFeedbackService(options);
   }
 
@@ -62,7 +56,8 @@ export class ExperimentResultFeedbackService {
     if (!hasOutput(cell)) {
       throw new ExperimentResultNotStoredError({ runId, rowIndex: input.rowIndex });
     }
-    const comment = input.comment?.trim();
+    // No comment sent means keep the saved one; an empty one clears it.
+    const comment = input.comment === undefined ? undefined : input.comment.trim() || null;
     const row = await this.options.feedback.upsert({
       id: this.options.newId(),
       projectId,
@@ -74,7 +69,7 @@ export class ExperimentResultFeedbackService {
       traceId: getTraceId(cell) || null,
       userId: by.id,
       verdict: input.verdict,
-      comment: comment ? comment : null,
+      comment,
     });
     const names = await this.#namesOf([row]);
     return entryOf({ row, names, isStoredInRun: true });

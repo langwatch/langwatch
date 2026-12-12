@@ -206,7 +206,7 @@ class FailingFolds extends MemoryExperimentRunFoldRepository {
 async function ran({
   rows = MemoryExperimentRunRepository.create({ workflowVersions }),
   folds = MemoryExperimentRunFoldRepository.create(),
-  feedback,
+  feedback = MemoryExperimentResultFeedbackRepository.create(),
 }: {
   rows?: MemoryExperimentRunRepository;
   folds?: MemoryExperimentRunFoldRepository;

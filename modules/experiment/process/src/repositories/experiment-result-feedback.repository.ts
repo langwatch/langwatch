@@ -17,8 +17,9 @@ export type ResultFeedbackRow = Readonly<{
   updatedAt: number;
 }>;
 
-export type ResultFeedbackWrite = Omit<ResultFeedbackRow, "createdAt" | "updatedAt"> &
-  Readonly<{ userId: string }>;
+/** A write; with no `comment` the stored one is kept, and only null or text replaces it. */
+export type ResultFeedbackWrite = Omit<ResultFeedbackRow, "createdAt" | "updatedAt" | "comment"> &
+  Readonly<{ userId: string; comment?: string | null }>;
 
 /** People's verdicts on stored outputs, one per person per output. */
 export abstract class ExperimentResultFeedbackRepository {
