@@ -10,7 +10,9 @@ Feature: Sign-up refuses disposable email addresses
   # The check belongs to the sign-up policy, so every door that creates an
   # account asks it: the confirmation link, the registration form, a passkey
   # sign-up and a first sign-in through an identity provider. It is asked of a
-  # new address only, so an existing account is never affected.
+  # new address only, so an existing account is never affected. Domains a
+  # platform operator bans at runtime are refused the same way, whatever this
+  # setting says: specs/auth/sign-up-banned-domains.feature (ADR-218).
 
   @unit
   Scenario: A new address on a disposable email domain is refused
@@ -22,7 +24,7 @@ Feature: Sign-up refuses disposable email addresses
   Scenario: A new address on a permanent email domain is admitted
     Given the installation refuses disposable email addresses
     When "sam@acme.com" signs up
-    Then the sign-up policy admits it without reading anything
+    Then the sign-up policy admits it after one read of the banned domains
 
   @unit
   Scenario: A disposable domain is refused whatever its case and on any subdomain
@@ -30,6 +32,30 @@ Feature: Sign-up refuses disposable email addresses
     When "Sam@Mailinator.COM" or "sam@mx.mailinator.com" signs up
     Then the sign-up is refused as a disposable address
     But "sam@lookalikemailinator.com" is admitted
+
+  @unit
+  Scenario: A reserved address that can never receive mail is refused like a disposable one
+    Given the installation refuses disposable email addresses
+    When "sam@example.com", "sam@mail.example.org" or "sam@corp.test" or "sam@ripelane.com" signs up
+    Then the sign-up is refused as a disposable address
+    But "sam@notexample.com" and "sam@example.com.acme.io" are admitted
+
+  # The vendored list is the union of two community lists: the curated
+  # disposable-email-domains/disposable-email-domains and the larger
+  # disposable/disposable-email-domains, which carries services the first has not listed
+  # yet. Real providers the curated list dropped as false positives stay out of the union.
+  @unit
+  Scenario: A throwaway inbox service only the larger community list carries is refused
+    Given the installation refuses disposable email addresses
+    When "sam@thepiratebay.cloud", "sam@temp-mail.cc" or "sam@temp-mail.io" signs up
+    Then the sign-up is refused as a disposable address
+    But "sam@nottemp-mail.cc" is admitted
+
+  @unit
+  Scenario: A real mail provider the curated list dropped stays admitted
+    Given the installation refuses disposable email addresses
+    When "sam@sify.com" or "sam@hola.org" signs up
+    Then the sign-up is admitted
 
   @unit
   Scenario: An invited address on a disposable domain is admitted

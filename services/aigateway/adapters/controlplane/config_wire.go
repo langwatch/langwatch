@@ -54,6 +54,10 @@ type configWire struct {
 	// | "skip"). Present and non-skip only for Langy virtual keys, so ordinary
 	// customer traffic is never mirrored. Empty/absent ⇒ no mirror.
 	LangyMirrorTier string `json:"langy_mirror_tier"`
+	// TraceContent is the key's trace content setting ("content" |
+	// "structural"). Absent from a control plane older than the field, which
+	// reads as content: the bodies stay on the span, as before.
+	TraceContent string `json:"trace_content"`
 	// ExpiresAt is the key's own expiration date in unix seconds, or null when
 	// the key has no date. Held raw so decode can tell an explicit null from a
 	// field a control plane older than it never sent, which are different
@@ -62,6 +66,57 @@ type configWire struct {
 	// Status is "active" or "revoked". Empty from a control plane older than
 	// the field, which reads as active.
 	Status string `json:"status"`
+	// HostedModels lists the LangWatch models a LangWatch key may call. Sent
+	// only for such a key.
+	HostedModels []hostedModelWire `json:"hosted_models"`
+	// PrivateEndpoints are the organization's private endpoint bindings
+	// (ADR-203): [{"hostname","addresses","port"}]. Held raw so a malformed
+	// list fails the fetch rather than decoding to "no bindings"; absent or
+	// empty means none.
+	PrivateEndpoints json.RawMessage `json:"private_endpoints"`
+}
+
+type hostedModelWire struct {
+	ID      string   `json:"id"`
+	Aliases []string `json:"aliases"`
+	OwnedBy string   `json:"owned_by"`
+	Pricing struct {
+		InputPer1MTokensUSD  *float64 `json:"input_per_1m_tokens_usd"`
+		OutputPer1MTokensUSD *float64 `json:"output_per_1m_tokens_usd"`
+		Per1MCharactersUSD   *float64 `json:"per_1m_characters_usd"`
+		IsAverage            bool     `json:"is_average"`
+		PricingVersion       string   `json:"pricing_version"`
+	} `json:"pricing"`
+}
+
+func toHostedModels(ws []hostedModelWire) []domain.HostedModel {
+	if len(ws) == 0 {
+		return nil
+	}
+	out := make([]domain.HostedModel, 0, len(ws))
+	for _, w := range ws {
+		if w.ID == "" {
+			continue
+		}
+		out = append(out, domain.HostedModel{
+			ID: w.ID, Aliases: w.Aliases, OwnedBy: w.OwnedBy,
+			Pricing: domain.HostedModelPricing{
+				InputPer1MTokensUSD:  w.Pricing.InputPer1MTokensUSD,
+				OutputPer1MTokensUSD: w.Pricing.OutputPer1MTokensUSD,
+				Per1MCharactersUSD:   w.Pricing.Per1MCharactersUSD,
+				IsAverage:            w.Pricing.IsAverage,
+				PricingVersion:       w.Pricing.PricingVersion,
+			},
+		})
+	}
+	return out
+}
+
+// privateEndpoints decodes the bindings. A malformed list is an error: taking
+// the rest of the config and dropping the bindings would send a bound
+// hostname through DNS, which is what a binding forbids.
+func (w *configWire) privateEndpoints() ([]domain.PrivateEndpoint, error) {
+	return domain.ParsePrivateEndpoints(w.PrivateEndpoints)
 }
 
 // keyExpiry reads the key's own expiration date off the wire as the tri-state
@@ -221,6 +276,39 @@ type cacheActionWire struct {
 	TTL  *int   `json:"ttl"`
 }
 
+// platformCredentialIDPrefix marks a credential the platform synthesized from
+// its own keys rather than one the organization stored (PLATFORM_PROVIDER_ID_PREFIX
+// in modules/model-provider/contract).
+const platformCredentialIDPrefix = "platform-"
+
+// customerCredential reports whether cred is one the organization owns. Only
+// those carry the organization's bindings: a binding must never pull a call
+// made with LangWatch's own key, or to LangWatch, to a customer's endpoint.
+func customerCredential(cred domain.Credential) bool {
+	return !strings.HasPrefix(cred.ID, platformCredentialIDPrefix) &&
+		cred.ProviderID != domain.ProviderLangWatch
+}
+
+// withPrivateEndpoints sets the organization's bindings on the config and on
+// every customer credential in it: the credential is what the provider router
+// gets per request, so that is where the binding has to ride.
+func withPrivateEndpoints(cfg domain.BundleConfig, eps []domain.PrivateEndpoint) domain.BundleConfig {
+	if len(eps) == 0 {
+		return cfg
+	}
+	cfg.PrivateEndpoints = eps
+	set := domain.NewPrivateEndpointSet(eps)
+	creds := make([]domain.Credential, len(cfg.Credentials))
+	for i, cred := range cfg.Credentials {
+		if customerCredential(cred) {
+			cred.PrivateEndpoints = set
+		}
+		creds[i] = cred
+	}
+	cfg.Credentials = creds
+	return cfg
+}
+
 func (w *configWire) toDomain() domain.BundleConfig {
 	creds := make([]domain.Credential, 0, len(w.Providers))
 	for _, p := range w.Providers {
@@ -232,12 +320,14 @@ func (w *configWire) toDomain() domain.BundleConfig {
 		TraceProjectID:           w.ProjectID,
 		ProjectOTLPToken:         w.ProjectOTLPToken,
 		MirrorTier:               w.LangyMirrorTier,
+		TraceContent:             w.TraceContent,
 		VKDisplayPrefix:          w.DisplayPrefix,
 		VKTags:                   w.VKTags,
 		AllowedModels:            w.ModelsAllowed,
 		ProvidersAllowed:         w.ProvidersAllowed,
 		RoutingMode:              w.RoutingMode,
 		RoutingExcludedProviders: toExcludedProviders(w.RoutingExcludedProviders),
+		HostedModels:             toHostedModels(w.HostedModels),
 		AccessExcludedProviders:  toExcludedProviders(w.AccessExcludedProviders),
 		RoutingPolicyName:        w.RoutingPolicyName,
 		Fallback: domain.FallbackConfig{

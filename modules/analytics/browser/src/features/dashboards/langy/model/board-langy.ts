@@ -4,12 +4,18 @@
  * widget on it (AC120, AC140, AC142), and the editor's starting prompt. Pure.
  */
 
+import type {
+  WidgetAction,
+  WidgetButtonAction,
+  WidgetClickAction,
+} from "@langwatch/analytics-catalogue";
 import type { ChartAskSubject } from "@langwatch/analytics-contract/chart-frame-protocol";
 import { type LangyContextChip, LANGY_WIDGET_CHIP_LABEL_PREFIX } from "@langwatch/langy-contract";
 import { Temporal } from "@langwatch/time";
 
 import type {
   AnalyticsLangyAskRequest,
+  AnalyticsLangyChatStart,
   AnalyticsLangyContext,
   AnalyticsLangyDraftAbout,
 } from "../../../../model/analytics-host.ts";
@@ -35,6 +41,19 @@ export const SUGGESTED_QUESTIONS: readonly string[] = [
   "What needs attention?",
   "Is quality holding?",
 ];
+
+/**
+ * The chat a new board starts: named for it, about its data,
+ * offering the empty board's questions.
+ */
+export function newBoardChat({ name }: { name: string }): AnalyticsLangyChatStart {
+  return {
+    title: name,
+    intro: "I read this board, its data and its period.",
+    topic: "About this board",
+    questions: SUGGESTED_QUESTIONS,
+  };
+}
 
 /** Langy's own bounds on a context reference and its label. */
 const MAX_REF_LENGTH = 4_000;
@@ -403,33 +422,6 @@ export function widgetMissingDataDraft({
     "it is, how I start sending it from my agent, and what the widget will show once it arrives.";
   return widgetDraft({ prompt, widget, board, period });
 }
-
-/** A button under a widget's chart (AC243), drafting its own prompt about the widget. */
-export interface WidgetButtonAction {
-  readonly kind: "investigate" | "propose-fix";
-  /** The button's words where "Investigate" or "Propose a fix" would read wrong. */
-  readonly label?: string;
-  /** "problem": only while the widget's code signals its problem (AC244); "always" otherwise. */
-  readonly shown: "problem" | "always";
-  /** With `{question}` and `{period}` to fill. */
-  readonly prompt: string;
-}
-
-/** What a click on one of a widget's values drafts (AC245): a prompt per kind of value. */
-export interface WidgetClickAction {
-  readonly kind: "click";
-  /** The kind of value the click names, as the widget's code sends it: "day", "model". */
-  readonly on: string;
-  /** Set when one kind has a prompt per raw value, as a field per field: the value it is for. */
-  readonly value?: string;
-  /** The placeholder the series under the pointer fills, as "outcome" in "{outcome} on {day}". */
-  readonly series?: string;
-  /** With `{question}`, `{period}`, `{<on>}` and `{<series>}` to fill. */
-  readonly prompt: string;
-}
-
-/** What a catalogue widget declares about asking Langy from its card. */
-export type WidgetAction = WidgetButtonAction | WidgetClickAction;
 
 const BUTTON_LABELS: Readonly<Record<WidgetButtonAction["kind"], string>> = {
   investigate: "Investigate",

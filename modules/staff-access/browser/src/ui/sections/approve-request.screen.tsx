@@ -22,13 +22,14 @@ import {
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
-import type { StaffAccessApprovalView } from "@langwatch/staff-access-contract";
+import { leaseLengthText, type StaffAccessApprovalView } from "@langwatch/staff-access-contract";
 import { toEpochMs } from "@langwatch/time";
 import { KeyRound } from "lucide-react";
 import { useState } from "react";
 
 import { useApproval } from "../../behavior/use-approval.ts";
 import { useNowMs } from "../../behavior/use-now-ms.ts";
+import { useStaffAccessNotifications } from "../../behavior/use-staff-access-notifications.ts";
 import {
   approvalPhase,
   canApprove,
@@ -36,6 +37,7 @@ import {
   isTypedNameRequired,
   type ApprovalPhase,
 } from "../../model/approval-view.ts";
+import { NotificationSetup } from "../blocks/notification-setup.tsx";
 import { RequestDetails } from "../blocks/request-details.tsx";
 import { SuspendPreview } from "../blocks/suspend-preview.tsx";
 import { PasskeyFailure } from "../elements/passkey-failure.tsx";
@@ -96,6 +98,7 @@ function ApprovalBody({
   const nowMs = useNowMs({ running: view.status === "pending" });
   const phase = approvalPhase({ view, nowMs });
   const msLeft = toEpochMs(view.expiresAt) - nowMs;
+  const notifications = useStaffAccessNotifications();
 
   return (
     <VStack align="stretch" gap={6}>
@@ -131,8 +134,15 @@ function ApprovalBody({
           ),
         )}
       {phase === "pending" && <Decision view={view} approval={approval} />}
+      <NotificationSetup notifications={notifications} hideWhenOn />
     </VStack>
   );
+}
+
+/** How long access lasts once picked up: a lease's own length (ADR-219), else one hour. */
+function accessLength(view: Pick<StaffAccessApprovalView, "leaseMinutes">): string {
+  const length = view.leaseMinutes === null ? "one hour" : leaseLengthText(view.leaseMinutes);
+  return `Access lasts ${length} from pickup.`;
 }
 
 function PhaseBanner({ phase, view }: { phase: ApprovalPhase; view: StaffAccessApprovalView }) {
@@ -157,8 +167,8 @@ function PhaseBanner({ phase, view }: { phase: ApprovalPhase; view: StaffAccessA
         data-testid="staff-access-phase-approved"
       >
         {view.spendApproved
-          ? "The agent can now pick up its key, including runs that spend the organization's money. Access lasts one hour from pickup."
-          : "The agent can now pick up its key. Access lasts one hour from pickup."}
+          ? `The agent can now pick up its key, including runs that spend the organization's money. ${accessLength(view)}`
+          : `The agent can now pick up its key. ${accessLength(view)}`}
       </Banner>
     );
   }
@@ -182,14 +192,14 @@ function PhaseBanner({ phase, view }: { phase: ApprovalPhase; view: StaffAccessA
         title="In use"
         data-testid="staff-access-phase-live"
       >
-        The agent picked up its key. Access lasts one hour from pickup.
+        The agent picked up its key. {accessLength(view)}
       </Banner>
     );
   }
   if (phase === "ended") {
     return (
       <Banner status="info" placement="inline" title="Ended" data-testid="staff-access-phase-ended">
-        The agent's hour of access is over and its key no longer works.
+        The agent's access is over and its key no longer works.
       </Banner>
     );
   }

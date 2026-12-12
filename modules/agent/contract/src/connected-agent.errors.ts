@@ -277,7 +277,8 @@ export class AgentRegisterRefusedError extends HandledError {
       fault: "customer",
       // `frame` is the refused frame the connect protocol's clients read at
       // the response body's root; the connect routes' protocol refusal writes it.
-      meta: { reason, ...meta, frame },
+      // The code wins over a wrapped error's own `reason`, which stays in `frame.meta`.
+      meta: { ...meta, reason, frame },
       ...remediation("agent_register_refused"),
     });
     this.name = "AgentRegisterRefusedError";

@@ -12,8 +12,22 @@ export interface AgentMessage {
   [key: string]: unknown;
 }
 
-/** The value of one run parameter as the platform sends it. */
-export type AgentParameterValue = string | number | boolean;
+/** Any JSON value inside an object or list parameter. */
+export type AgentJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | AgentJsonValue[]
+  | { [key: string]: AgentJsonValue };
+
+/** The value of one run parameter as the platform sends it: a scalar, or a JSON object or list. */
+export type AgentParameterValue =
+  | string
+  | number
+  | boolean
+  | Record<string, AgentJsonValue>
+  | AgentJsonValue[];
 
 /** A JSON Schema object as the SDK sends it in `register`. */
 export type JsonSchemaObject = Record<string, unknown>;
@@ -51,6 +65,10 @@ export interface RegisterAgent {
   timeoutMs?: number;
   sticky?: boolean;
   hooks?: AgentHooks;
+  /** The agent's setup inputs as one JSON Schema object (ADR-226). */
+  inputSchema?: JsonSchemaObject;
+  /** A hash of `inputSchema`, a hint that it changed. */
+  inputSchemaHash?: string;
 }
 
 export interface RegisterFrame {
@@ -238,13 +256,16 @@ const readRefused = (frame: Record<string, unknown>): RefusedFrame => ({
   ...(isRecord(frame.meta) ? { meta: frame.meta } : {}),
 });
 
+const isScalarParam = (item: unknown): boolean =>
+  typeof item === "string" || typeof item === "number" || typeof item === "boolean";
+
+const isJsonParam = (item: unknown): boolean => typeof item === "object" && item !== null;
+
 const readParams = (value: unknown): Record<string, AgentParameterValue> => {
   if (!isRecord(value)) return {};
   const params: Record<string, AgentParameterValue> = {};
   for (const [name, item] of Object.entries(value)) {
-    if (typeof item === "string" || typeof item === "number" || typeof item === "boolean") {
-      params[name] = item;
-    }
+    if (isScalarParam(item) || isJsonParam(item)) params[name] = item as AgentParameterValue;
   }
   return params;
 };

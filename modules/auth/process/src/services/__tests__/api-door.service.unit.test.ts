@@ -116,7 +116,12 @@ const peers: ApiDoorPeers = {
       }),
     getOrganizationIdByTeamId: refuseEverything,
     findPersonalTeamOwners: refuseEverything,
+    holdsConfirmedMember: refuseEverything,
+    isUnderReview: refuseEverything,
+    isOrganizationUnderReview: refuseEverything,
   },
+  users: { findById: refuseEverything },
+  mail: { getMailDelivery: refuseEverything },
   entitlements: { getActivePlan: refuseEverything },
   auditLog: { record: refuseEverything },
 };
@@ -1049,6 +1054,129 @@ describe("the organization's second-factor gate (Q184)", () => {
       await authz.assertSecondFactor?.(at("project", "project-1"));
 
       expect(asked.standings).toHaveLength(2);
+    });
+  });
+});
+
+describe("the door's review hold (ADR-223 decision 3)", () => {
+  function held(underReview: readonly string[]) {
+    const asked: string[] = [];
+    const { authz } = ApiDoorService.create({
+      ...peers,
+      organizations: {
+        ...peers.organizations,
+        isUnderReview: async ({ userId }) => {
+          asked.push(userId);
+          return underReview.includes(userId);
+        },
+        isOrganizationUnderReview: async ({ organizationId }) => {
+          asked.push(organizationId);
+          return underReview.includes(organizationId);
+        },
+      },
+    }).door();
+    return {
+      assertReviewSettled: (input: Parameters<typeof authz.assertReviewSettled>[0]) =>
+        authz.assertReviewSettled(input),
+      asked,
+    };
+  }
+
+  describe("given a person whose account waits on review", () => {
+    /** @scenario "In enforce mode an account under review is refused the doors that spend, mint a credential or send to a URL" */
+    it("refuses with account_under_review and the review words, asking organization by user id", async () => {
+      const { assertReviewSettled, asked } = held(["user-unsure"]);
+
+      await expect(assertReviewSettled({ userId: "user-unsure" })).rejects.toMatchObject({
+        code: "account_under_review",
+        httpStatus: 403,
+        message: "Your account is being reviewed; this unlocks shortly.",
+      });
+      expect(asked).toEqual(["user-unsure"]);
+    });
+  });
+
+  describe("given a person whose account does not wait on review", () => {
+    it("admits", async () => {
+      const { assertReviewSettled } = held(["user-unsure"]);
+
+      await expect(assertReviewSettled({ userId: "user-allowed" })).resolves.toBeUndefined();
+    });
+  });
+
+  describe("given a key with no person behind it, in an organization a member holds", () => {
+    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+    it("refuses with account_under_review, asking organization by organization id", async () => {
+      const { assertReviewSettled, asked } = held(["org-held"]);
+
+      await expect(assertReviewSettled({ organizationId: "org-held" })).rejects.toMatchObject({
+        code: "account_under_review",
+        httpStatus: 403,
+      });
+      await expect(assertReviewSettled({ organizationId: "org-free" })).resolves.toBeUndefined();
+      expect(asked).toEqual(["org-held", "org-free"]);
+    });
+  });
+
+  describe("given a declaration that mints a credential", () => {
+    /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
+    it("asks organization to hold the caller should the review not be read; spending asks not to", async () => {
+      const asked: unknown[] = [];
+      const unread = async (input: { failClosed?: boolean }) => {
+        asked.push(input);
+        return input.failClosed === true;
+      };
+      const { authz } = ApiDoorService.create({
+        ...peers,
+        organizations: {
+          ...peers.organizations,
+          isUnderReview: unread,
+          isOrganizationUnderReview: unread,
+        },
+      }).door();
+
+      await expect(
+        authz.assertReviewSettled({ userId: "user-1", failClosed: true }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      await expect(authz.assertReviewSettled({ userId: "user-1" })).resolves.toBeUndefined();
+      await expect(
+        authz.assertReviewSettled({ organizationId: "org-1", failClosed: true }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      expect(asked).toEqual([
+        { userId: "user-1", failClosed: true, runsCode: false },
+        { userId: "user-1", failClosed: false, runsCode: false },
+        { organizationId: "org-1", failClosed: true, runsCode: false },
+      ]);
+    });
+
+    /** @scenario "Every door that reaches the workflow runner carries the runsCode mark" */
+    it("asks organization with the runner gate for a declaration that runs code", async () => {
+      const asked: unknown[] = [];
+      const gated = async (input: { runsCode?: boolean }) => {
+        asked.push(input);
+        return input.runsCode === true;
+      };
+      const { authz } = ApiDoorService.create({
+        ...peers,
+        organizations: {
+          ...peers.organizations,
+          isUnderReview: gated,
+          isOrganizationUnderReview: gated,
+        },
+      }).door();
+
+      await expect(
+        authz.assertReviewSettled({ userId: "user-1", runsCode: true }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      await expect(
+        authz.assertReviewSettled({ organizationId: "org-1", runsCode: true }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      await expect(authz.assertReviewSettled({ userId: "user-1" })).resolves.toBeUndefined();
+      expect(asked).toEqual([
+        { userId: "user-1", failClosed: false, runsCode: true },
+        { organizationId: "org-1", failClosed: false, runsCode: true },
+        { userId: "user-1", failClosed: false, runsCode: false },
+      ]);
     });
   });
 });

@@ -783,6 +783,26 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* ============================================================ */}}
 {{/* Common env vars shared between app and workers deployments */}}
 
+{{/* Private model endpoints (ADR-203): the app and the workers sign an organization's bindings with
+     the private key and hand the public key to each per-project NLP Lambda they create. Only those
+     two containers get them: a migrate job, a hook or the NLP service holding the signing key could
+     forge bindings. Optional keys of the app Secret, never generated: without them no bindings are
+     sent or honoured. Keys and rotation: .env.example and ADR-203. */}}
+{{- define "langwatch.privateEndpointsEnv" }}
+- name: LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" . }}
+      key: LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+      optional: true
+- name: LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" . }}
+      key: LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
+      optional: true
+{{- end }}
+
 {{- define "langwatch.sharedEnv" }}
 - name: NODE_ENV
   value: {{ .Values.app.nodeEnv | default .Values.global.env | default "production" }}
@@ -803,12 +823,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* SKIP_ENV_VALIDATION is no longer emitted: no process reads it, since config
      parses at each owner (ADR-132). app.features.skipEnvValidation is inert. */}}
 {{- if .Values.app.features.disableStrictPiiRedaction }}
-- name: OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED
+- name: OPS_PII_STRICT_REDACTION_DISABLED
   value: "1"
 {{- end }}
 
+{{/* Read by the app and workers to save and prepare Bedrock rows; the NLP
+     service and the gateway read the same variable, so all of them agree. */}}
+- name: BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
+  value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
+
 - name: LANGWATCH_NLP_SERVICE
-  value: {{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
+  value: {{ include "langwatch.nlpServiceUrl" . }}
 
 {{/* Shared credential for the app -> NLP service hop. The app sends it on every
      NLP request and the NLP service refuses requests that do not carry it, so
@@ -1700,6 +1725,7 @@ containers:
   args: ['run', 'start']
   env:
     {{- include "langwatch.sharedEnv" . | nindent 4 }}
+    {{- include "langwatch.privateEndpointsEnv" . | nindent 4 }}
     {{- include "langwatch.shutdownEnv" (dict "component" .Values.workers "name" "workers") | nindent 4 }}
     # See the app deployment — named per role so worker telemetry is
     # separable from the app's.
@@ -2079,6 +2105,14 @@ here, once, by name, so both consuming templates agree.
 - name: TRUST_CLOUDFLARE_CLIENT_IP
   value: "true"
 {{- end }}
+{{- if eq (toString .Values.app.internalRoutesPrivateNetworkOnly) "false" }}
+- name: INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY
+  value: "false"
+{{- end }}
+{{- with .Values.app.internalRoutesExtraNetworks }}
+- name: INTERNAL_ROUTES_EXTRA_NETWORKS
+  value: {{ . | quote }}
+{{- end }}
 
 # Content-hashed asset base (ADR-086). Empty by default → assets are
 # served same-origin from the pod. Set to a commit-prefixed CDN base
@@ -2128,6 +2162,14 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ include "langwatch.appSecretName" . }}
       key: {{ include "langwatch.gatewayJwtSecretKey" . }}
+{{- with ((.Values.gateway).secrets).internalSecretPreviousKey }}
+# Also accepted on the internal door while the internal secret rotates.
+- name: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" $ }}
+      key: {{ . }}
+{{- end }}
 {{- end }}
 
 {{- if (index .Values "langyagent").chartManaged }}
@@ -2141,6 +2183,14 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ (index .Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" .) }}
       key: {{ (index .Values "langyagent").secrets.internalSecretKey | default "LANGY_INTERNAL_SECRET" }}
+{{- with (index .Values "langyagent").secrets.internalSecretPreviousKey }}
+# Also accepted on Langy's internal routes while the secret rotates.
+- name: LANGY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ (index $.Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" $) }}
+      key: {{ . }}
+{{- end }}
 {{- include "langwatch.langyCallbackUrlEnv" . | nindent 0 }}
 {{- end }}
 {{- /* Strict PII analysis goes to this model; unset, it stays on Presidio.
@@ -2434,4 +2484,10 @@ envFrom:
 {{- if eq $override "" -}}{{- $bytes = divf $bytes 2.0 -}}{{- end -}}
 {{- printf "%d" (int64 (floor $bytes)) -}}
 {{- end -}}
+{{- end }}
+
+{{/* The NLP service URL. The app calls it, and langevals derives the one engine
+     proxy it may route a call through from it (ADR-203), so both read this. */}}
+{{- define "langwatch.nlpServiceUrl" -}}
+{{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
 {{- end }}

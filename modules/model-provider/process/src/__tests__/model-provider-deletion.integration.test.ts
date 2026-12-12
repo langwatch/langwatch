@@ -46,6 +46,7 @@ describe.skipIf(!DB_URL)("ModelProviderCommandService.delete (real Postgres)", (
     ModelProviderAuthorizationService.create(alwaysPermitAuthz),
   );
   const command = ModelProviderCommandService.create({
+    privateEndpoints: { bindingsForOrganization: async () => [] },
     repository,
     scopes,
     writeAuthorization,
@@ -90,6 +91,7 @@ describe.skipIf(!DB_URL)("ModelProviderCommandService.delete (real Postgres)", (
           customKeys: { OPENAI_API_KEY: `sk-org-${ns}` },
           scopes: [{ scopeType: "ORGANIZATION", scopeId: fixture.organizationId }],
         }),
+        { userId: null, apiKeyId: null },
       );
 
       await command.delete({
@@ -119,6 +121,7 @@ describe.skipIf(!DB_URL)("ModelProviderCommandService.delete (real Postgres)", (
           customKeys: { ANTHROPIC_API_KEY: `sk-sib-${ns}` },
           scopes: [{ scopeType: "PROJECT", scopeId: siblingProjectId }],
         }),
+        { userId: null, apiKeyId: null },
       );
 
       await command.delete({
@@ -144,6 +147,7 @@ describe.skipIf(!DB_URL)("ModelProviderCommandService.delete (real Postgres)", (
           customKeys: { OPENAI_API_KEY: `sk-other-${ns}` },
           scopes: [{ scopeType: "ORGANIZATION", scopeId: otherFixture.organizationId }],
         }),
+        { userId: null, apiKeyId: null },
       );
 
       await expect(
@@ -174,6 +178,7 @@ describe.skipIf(!DB_URL)("ModelProviderCommandService.delete (real Postgres)", (
           customKeys: { GROQ_API_KEY: `sk-groq-${ns}` },
           scopes: [{ scopeType: "PROJECT", scopeId: fixture.projectId }],
         }),
+        { userId: null, apiKeyId: null },
       );
 
       await command.delete({

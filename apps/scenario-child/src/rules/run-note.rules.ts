@@ -19,7 +19,10 @@ export function runNoteText({ params, state, setupChanges }: RunNote): string | 
   const lines: string[] = [];
   const entries = Object.entries(params);
   if (entries.length > 0) {
-    const pairs = entries.map(([name, value]) => `${name}=${String(value)}`);
+    // Object and list values are test data (ADR-230): JSON, not "[object Object]".
+    const pairs = entries.map(
+      ([name, value]) => `${name}=${typeof value === "string" ? value : JSON.stringify(value)}`,
+    );
     lines.push(`Parameters: ${pairs.join(", ")}`);
   }
   if (setupChanges) {

@@ -1,11 +1,14 @@
 // A regex pattern (ADR-129) that never compiles matches nothing, so storing it would leave the
 // operator believing a model is trusted when the gate always says no — the save must be refused.
 
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   ModelProviderNotFoundError,
   ModelProviderSkipPermissionsPatternInvalidError,
 } from "@langwatch/model-provider-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { UnavailableModelProviderCredentialProbeService } from "../../features/credential-probe/services/unavailable-model-provider-credential-probe.service.ts";
@@ -68,6 +71,11 @@ function serviceWith(
       ids,
       onboardingDefaults,
       credentialPolicy: ModelProviderKeysService.create(),
+      standing: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
+      apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
+      privateEndpoints: { bindingsForOrganization: async () => [] },
     } as never),
   };
 }

@@ -22,6 +22,9 @@
   ],
   "references": [
     {
+      "path": "../../organization/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/module/tsconfig.build.json"
     },
     {
@@ -34,10 +37,10 @@
       "path": "../../authz/contract/tsconfig.build.json"
     },
     {
-      "path": "../../account-suspension/contract/tsconfig.build.json"
+      "path": "../../auth/contract/tsconfig.build.json"
     },
     {
-      "path": "../../auth/contract/tsconfig.build.json"
+      "path": "../../account-suspension/contract/tsconfig.build.json"
     }
   ]
 }

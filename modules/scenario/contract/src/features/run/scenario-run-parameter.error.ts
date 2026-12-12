@@ -9,6 +9,7 @@ type ScenarioParameterErrorCode =
   | "scenario_parameter_required"
   | "scenario_parameter_template_invalid"
   | "scenario_parameter_unknown"
+  | "scenario_parameter_values_too_large"
   | "scenario_secret_parameter_conflict"
   | "scenario_secret_parameter_in_text"
   | "scenario_secret_parameter_missing";
@@ -85,13 +86,31 @@ export class ScenarioParameterOptionInvalidError extends ScenarioParameterError 
   }) {
     super({
       message: `The value of "${name}" is not one of its options: ${options
-        .map((option) => String(option))
+        .map((option) => (typeof option === "string" ? option : JSON.stringify(option)))
         .join(", ")}`,
       code: "scenario_parameter_option_invalid",
       httpStatus: 422,
       meta: { name, value, options },
     });
     this.name = "ScenarioParameterOptionInvalidError";
+  }
+}
+
+/**
+ * Thrown when the run's values, with the scenario's defaults merged in, pass the byte cap the
+ * runner enforces. Refused here so an oversized default fails before any job is scheduled.
+ */
+export class ScenarioParameterValuesTooLargeError extends ScenarioParameterError {
+  declare readonly code: "scenario_parameter_values_too_large";
+
+  constructor({ bytes, limit }: { bytes: number; limit: number }) {
+    super({
+      message: `Parameter values are limited to ${limit} bytes in total; with the scenario's defaults they come to ${bytes}`,
+      code: "scenario_parameter_values_too_large",
+      httpStatus: 422,
+      meta: { bytes, limit },
+    });
+    this.name = "ScenarioParameterValuesTooLargeError";
   }
 }
 

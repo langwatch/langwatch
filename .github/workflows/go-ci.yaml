@@ -23,6 +23,7 @@ on:
       - "sdks/go/**"
       - "infra/clickhouse-serverless/**"
       - "packages/handled-error/**"
+      - "packages/architecture-enforcer/src/tools/check-feature-parity.ts"
       - "modules/*/process/src/*.module.ts"
       - "enterprise/modules/*/process/src/*.module.ts"
       - "modules/*/process/src/migrations/*.ts"
@@ -37,6 +38,7 @@ on:
       - "charts/*/Chart.yaml"
       - "infra/docker/Dockerfile.*.lambda"
       - "infra/docker/Dockerfile.go-services"
+      - "infra/docker/langevals-lambda-memory.json"
       - "go.work"
       - "go.work.sum"
   # Evaluate against the queued merge commit too, so the generated-code drift
@@ -117,6 +119,8 @@ jobs:
               - 'sdks/go/**'
               - 'infra/clickhouse-serverless/**'
               - 'packages/handled-error/**'
+              # tools/featureparity keeps a Go copy of this file's lists and tests that they match.
+              - 'packages/architecture-enforcer/src/tools/check-feature-parity.ts'
               - '*/go.mod'
               - '*/go.sum'
               - '.golangci.yml'
@@ -133,6 +137,8 @@ jobs:
               - '.github/pr-filters.yml'
               - 'cmd/prfilters/**'
               - 'tools/ciguard/**'
+              - 'tools/lambdaboot/**'
+              - 'infra/docker/langevals-lambda-memory.json'
               - 'pkg/ciscan/**'
               # The static-cloud-keys guard walks composite actions too.
               - '.github/actions/**'
@@ -140,7 +146,8 @@ jobs:
               - 'charts/*/Chart.yaml'
               # The lambda-workdir guard reads the Lambda images' Dockerfiles.
               - 'infra/docker/Dockerfile.*.lambda'
-              # The lambda-extensions guard reads the go-services Dockerfile.
+              # The lambda-extensions and exec-only-interpreter guards read the
+              # go-services Dockerfile.
               - 'infra/docker/Dockerfile.go-services'
       - name: Force the filter true on non-PR events
         if: github.event_name != 'pull_request'
@@ -258,8 +265,9 @@ jobs:
       - run: go test -count=1 -race $GO_PKGS
       - run: go test -count=1 -tags dev ./cmd/service/...
 
-  # Memory ceilings skip under -race (it multiplies memory and time), so they run
-  # in a plain build. A job of their own, beside `test` rather than after it.
+  # Memory ceilings skip under -race (it multiplies memory and time), as does the
+  # medium plan's single-goroutine count, so they run in a plain build. A job of
+  # their own, beside `test` rather than after it.
   memory-ceilings:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.heavy == 'true' }}
@@ -279,6 +287,8 @@ jobs:
         with:
           suffix: memory-ceilings
       - run: go test -count=1 -run 'TestLargePlanWalkStaysUnder256MB' ./tools/seedgen/
+      # A process of its own, so its memory is not counted against the ceiling above.
+      - run: go test -count=1 -run 'TestTierMRequestCount' ./tools/seedgen/
 
   lint:
     needs: changes

@@ -1105,6 +1105,67 @@
                 "input"
               ],
               "available": true
+            },
+            {
+              "name": "EvaluatorVersion",
+              "type": "Nullable(UInt32)",
+              "description": "Version of the evaluator that judged the run. Null when the evaluator has no versions, or the run was written before this column existed.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Origin",
+              "type": "LowCardinality(Nullable(String))",
+              "description": "Why the run happened: online (as traces arrive), backfill (over past traces) or audit (a stronger model re-judging a sample). Null when the run did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Engine",
+              "type": "LowCardinality(Nullable(String))",
+              "description": "Kind of evaluator that judged the run: llm_judge, decision, agent, code, query or specialised. Null when the run did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "JudgedOn",
+              "type": "LowCardinality(Nullable(String))",
+              "description": "What the judge read: text, audio or image. Null when the run never reached its evaluator or did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Reason",
+              "type": "Nullable(String)",
+              "description": "Reason code the judge gave for a fail. Null when it gave none.",
+              "unit": null,
+              "gates": [
+                "output"
+              ],
+              "available": true
+            },
+            {
+              "name": "ConversationId",
+              "type": "Nullable(String)",
+              "description": "Conversation (thread) the evaluated trace belongs to. Null when it has none or the run did not record it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "CostUsd",
+              "type": "Nullable(Float64)",
+              "description": "What the run cost, in US dollars. Null when it cost nothing billable or the run did not record it.",
+              "unit": "USD",
+              "gates": [
+                "costs",
+                "cost:view"
+              ],
+              "available": true
             }
           ],
           "exampleSql": "SELECT EvaluationId, TraceId, EvaluatorId\nFROM evaluations\nWHERE ScheduledAt >= subtractDays(now(), 7)\nORDER BY ScheduledAt DESC\nLIMIT 100"
@@ -3277,7 +3338,7 @@
             {
               "name": "EventKind",
               "type": "LowCardinality(String)",
-              "description": "What kind of event this row is.",
+              "description": "What kind of event this row is. attributes_declared and prompt_attributes_declared rows are attribute declarations, not activity: filter on EventKind when counting events.",
               "unit": null,
               "gates": [],
               "available": true
@@ -3665,6 +3726,14 @@
               "name": "AccountLimitedUntil",
               "type": "Nullable(DateTime64(3))",
               "description": "While the account is out of usage, when it can run again. Set on model_call and rate_limit rows only; NULL otherwise.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Attributes",
+              "type": "Map(String, String)",
+              "description": "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared. Declarations are rows of their own, EventKind attributes_declared or prompt_attributes_declared.",
               "unit": null,
               "gates": [],
               "available": true
@@ -14368,6 +14437,22 @@
               "available": true
             },
             {
+              "name": "ScopeType",
+              "type": "Nullable(String)",
+              "description": "The kind of project the conversation belongs to: llm_ops_project, gateway_project, governance_project or personal_project.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Visibility",
+              "type": "Nullable(String)",
+              "description": "team or private.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
               "name": "PendingHandoffTurnId",
               "type": "Nullable(String)",
               "description": "PendingHandoffTurnId",
@@ -17579,6 +17664,14 @@
               "type": "Nullable(Int32)",
               "description": "TraceWaitTimeoutMs",
               "unit": "ms",
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "MaxParallel",
+              "type": "Nullable(Int32)",
+              "description": "MaxParallel",
+              "unit": null,
               "gates": [],
               "available": true
             },

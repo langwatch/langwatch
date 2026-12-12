@@ -15,6 +15,12 @@ Feature: Ops functions
     And every input is strict, so an unknown field is refused
 
   @unit
+  Scenario: Only a lease's sign-up read answers emails and organization names
+    Given every function in the registry
+    Then only "signups.recent", a platform read a lease may call, answers an email or a name
+    And no other output field it answers reads as content or a secret
+
+  @unit
   Scenario: No org function input names an organization
     Given every function with the "org" scope
     Then its input has no organization, project list or user field that could reach another organization
@@ -149,6 +155,27 @@ Feature: Ops functions
     Then each evaluator carries its run count, its error count by code and its last error time
     And its creator's user id, and when and why it was paused when it is off
     And no error message
+
+  @unit
+  Scenario: org.evaluator_errors answers a stored evaluator type only from the product's own set
+    Given ACME's evaluators ran under built-in, custom, workflow and code check types, and under types written as free text
+    When the agent calls "org.evaluator_errors"
+    Then built-in, "custom" and "workflow" types come back as stored
+    And a code check comes back as "code" and a workflow check as "workflow"
+    And every other type comes back as "other"
+
+  @unit
+  Scenario: org.evaluator_errors answers an evaluator id only when it is one of the project's monitors
+    Given ACME's evaluation runs name a monitor and an id an SDK wrote from an evaluation's name
+    When the agent calls "org.evaluator_errors"
+    Then the monitor's id comes back as stored
+    And the other id comes back as "other:" and a digest that stays the same between calls
+
+  @unit
+  Scenario: org.evaluator_errors reads monitors at most 8 projects at a time
+    Given an organization whose evaluators ran in 300 projects
+    When the agent calls "org.evaluator_errors"
+    Then it reads every project's monitors, never more than 8 projects at a time
 
   @integration
   Scenario: queues.tenant answers the queue groups of one organization

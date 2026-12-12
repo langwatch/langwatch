@@ -13,6 +13,10 @@ import type {
   CreateUserInput,
   CreatedUser,
   UserEmailInput,
+  AdoptByFederatedSignInInput,
+  EmailConfirmationOutcome,
+  MarkEmailConfirmedInput,
+  ProofAdoption,
   MeProject,
   CredentialAccountInput,
   RemoveUserAvatarInput,
@@ -44,14 +48,17 @@ import type {
   UserTourPreference,
   UserCodeAccessPreference,
   UserNotificationPreference,
+  UserNotificationPreferenceSaved,
   UserNotificationTopicInput,
   SetUserNotificationPreferenceInput,
   UpdateUserEmailInput,
   UpdateUserProfileInput,
+  UserAccountOnDomain,
   UserUsageCount,
   UserAvatarRestParams,
   UserAvatarUrl,
   UserServerConfig,
+  InboxHolder,
 } from "@langwatch/user-contract";
 import {
   EmailAlreadyRegisteredError,
@@ -79,6 +86,7 @@ import {
   type UserCreatedFactBackfillReport,
   type UserCreatedFactBackfillRun,
 } from "../services/user-created-fact-backfill.service.ts";
+import { UserEmailConfirmationService } from "../services/user-email-confirmation.service.ts";
 import {
   UserLifecycleNoticeService,
   type UserLifecycleSenders,
@@ -87,6 +95,7 @@ import { UserOrganizationDirectoryService } from "../services/user-organization-
 import { type UserPasswordHasher, UserPasswordService } from "../services/user-password.service.ts";
 import { UserSignInAccountService } from "../services/user-sign-in-account.service.ts";
 import { UserCredentialService } from "../services/user-signin-credential.service.ts";
+import { UserSignupReadsService } from "../services/user-signup-reads.service.ts";
 import { UserSuspensionHoldService } from "../services/user-suspension-hold.service.ts";
 import { UserService } from "../services/user.service.ts";
 
@@ -206,8 +215,10 @@ export class UserModule implements UserApi {
         platformOperators: dependencies.authz,
         lifecycle,
       }),
+      emailConfirmation: UserEmailConfirmationService.create({ repository: repositories.users }),
       lifecycle,
       holds: UserSuspensionHoldService.create({ repository: repositories.users }),
+      signupReads: UserSignupReadsService.create({ repository: repositories.users }),
       createdFactBackfill: UserCreatedFactBackfillService.create({
         users: repositories.users,
         standings: repositories.standings,
@@ -236,12 +247,14 @@ export class UserModule implements UserApi {
   }
 
   readonly #users: UserService;
+  readonly #signupReads: UserSignupReadsService;
   readonly #lifecycle: UserLifecycleNoticeService;
   readonly #holds: UserSuspensionHoldService;
   readonly #createdFactBackfill: UserCreatedFactBackfillService;
   readonly #credentials: UserCredentialService;
   readonly #signInAccounts: UserSignInAccountService;
   readonly #account: UserAccountService;
+  readonly #emailConfirmation: UserEmailConfirmationService;
   readonly #peers: UserAppDependencies;
   readonly #authReads: UserChannels["authReads"];
   readonly #directory: UserOrganizationDirectoryService;
@@ -254,8 +267,10 @@ export class UserModule implements UserApi {
 
   private constructor(input: {
     users: UserService;
+    emailConfirmation: UserEmailConfirmationService;
     lifecycle: UserLifecycleNoticeService;
     holds: UserSuspensionHoldService;
+    signupReads: UserSignupReadsService;
     createdFactBackfill: UserCreatedFactBackfillService;
     credentials: UserCredentialService;
     signInAccounts: UserSignInAccountService;
@@ -270,12 +285,14 @@ export class UserModule implements UserApi {
     facts: UserFacts;
   }) {
     this.#users = input.users;
+    this.#signupReads = input.signupReads;
     this.#lifecycle = input.lifecycle;
     this.#holds = input.holds;
     this.#createdFactBackfill = input.createdFactBackfill;
     this.#credentials = input.credentials;
     this.#signInAccounts = input.signInAccounts;
     this.#account = UserAccountService.create();
+    this.#emailConfirmation = input.emailConfirmation;
     this.#peers = input.dependencies;
     this.#authReads = input.channels.authReads;
     this.#directory = input.directory;
@@ -319,6 +336,10 @@ export class UserModule implements UserApi {
 
   findByEmail(input: UserEmailInput): Promise<UserProfile | null> {
     return this.#users.findByEmail(input);
+  }
+
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    return this.#signInAccounts.findInboxHolders(input);
   }
 
   findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]> {
@@ -388,7 +409,7 @@ export class UserModule implements UserApi {
   /** Records the person's answer about one topic's browser notifications. */
   setNotificationPreference(
     input: SetUserNotificationPreferenceInput,
-  ): Promise<UserNotificationPreference> {
+  ): Promise<UserNotificationPreferenceSaved> {
     return this.#users.setNotificationPreference(input);
   }
 
@@ -406,6 +427,22 @@ export class UserModule implements UserApi {
   /** Confirms an unfinished account and drops its pre-proof sign-in methods, as one step. */
   adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountOutcome> {
     return this.#users.adoptUnconfirmedAccount(input);
+  }
+
+  markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
+    return this.#emailConfirmation.markEmailConfirmed(input);
+  }
+
+  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption> {
+    return this.#emailConfirmation.adoptByPasswordReset(input);
+  }
+
+  adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption> {
+    return this.#emailConfirmation.adoptByFederatedSignIn(input);
+  }
+
+  countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number> {
+    return this.#emailConfirmation.countFederatedAdoptionDrops(input);
   }
 
   /** Mints the account a passkey ceremony is about to register its key against. */
@@ -719,6 +756,14 @@ export class UserModule implements UserApi {
 
   hasAccountOnDomain(input: { domain: string }): Promise<boolean> {
     return this.#users.hasAccountOnDomain(input);
+  }
+
+  findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]> {
+    return this.#signupReads.findCreatedSince(input);
+  }
+
+  findAccountsOnDomain(input: { domain: string; limit: number }): Promise<UserAccountOnDomain[]> {
+    return this.#signupReads.findAccountsOnDomain(input);
   }
 
   hasAnyAccount(): Promise<boolean> {

@@ -131,8 +131,8 @@ export function traceCountsOf({
 
 /**
  * A row's applied ids after a write: a spans row's last delivery, a failures row's newest `cap`
- * facts, so a re-sent fact among them counts once (project-usage.feature, "A usage fact re-sent
- * after it already folded is counted once"). The Postgres twin runs the same union in SQL.
+ * facts, so a re-sent fact counts once (project-usage.feature); the Postgres twin unions in SQL.
+ * An id carries the customer's trace id, so its NUL bytes go: Postgres text refuses them (22021).
  */
 export function storedAppliedEventIds({
   source,
@@ -145,7 +145,10 @@ export function storedAppliedEventIds({
   applied: readonly string[];
   cap: number;
 }>): string[] {
-  if (source !== "failures") return [...applied];
-  const fresh = new Set(applied);
-  return [...stored.filter((id) => !fresh.has(id)), ...applied].slice(-cap);
+  const storable = applied.map(withoutNulBytes);
+  if (source !== "failures") return storable;
+  const fresh = new Set(storable);
+  return [...stored.filter((id) => !fresh.has(id)), ...storable].slice(-cap);
 }
+
+const withoutNulBytes = (id: string) => id.replaceAll("\u0000", "");

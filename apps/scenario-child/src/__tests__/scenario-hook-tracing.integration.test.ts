@@ -4,9 +4,16 @@
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
+import {
+  installTestTracing,
+  type InstalledTestTracing,
+} from "@langwatch/observability/trace/testing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { runAroundHooks } from "../services/scenario-child-execution.service.ts";
@@ -22,11 +29,14 @@ vi.mock("@langwatch/scenario", async (importOriginal) => ({
 
 describe("runAroundHooks()", () => {
   const exporter = new InMemorySpanExporter();
-  const provider = new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
-  tracing.start = () => provider.register();
+  const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
+  let installed: InstalledTestTracing | undefined;
+  tracing.start = () => {
+    installed = installTestTracing({ provider });
+  };
 
   afterAll(async () => {
-    await provider.shutdown();
+    await (installed ? installed.uninstall() : provider.shutdown());
   });
 
   describe("when setup reports changes before anything has started tracing", () => {

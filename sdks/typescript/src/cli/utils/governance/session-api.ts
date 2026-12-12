@@ -1,3 +1,5 @@
+import { readFailedBody } from "@/client-sdk/services/_shared/read-failed-body";
+import { handledErrorFrom } from "@/internal/api/errors";
 import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
 /**
  * Session-authenticated calls that trade the device session for project
@@ -15,6 +17,7 @@ import {
   logout,
   type ProjectLoginKeyKind,
 } from "./device-flow";
+import { clearLoginKeys } from "./login-organizations";
 import { refreshSession as sharedRefreshSession } from "./session-refresh";
 
 export interface SessionApiOptions {
@@ -78,6 +81,7 @@ async function refreshSession(cfg: GovernanceConfig, opts: SessionApiOptions): P
     delete cfg.refresh_token;
     delete cfg.expires_at;
     delete cfg.personal_project;
+    clearLoginKeys(cfg);
     saveConfig(cfg);
   }
   return false;
@@ -131,7 +135,7 @@ export interface SessionPersonalProject {
 /**
  * The personal project, read through the device session, which also proves the session live.
  * Returns null when the server predates the endpoint (404); throws SessionApiError on auth
- * failures and server errors.
+ * failures and server errors, carrying the code a refusal body named (e.g. `membership_ended`).
  */
 export async function fetchPersonalProject(
   cfg: GovernanceConfig = loadConfig(),
@@ -147,11 +151,12 @@ export async function fetchPersonalProject(
     );
   }
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
+    const body = await readFailedBody(res).catch(() => "");
+    const shown = typeof body === "string" ? body : JSON.stringify(body);
     throw new SessionApiError(
       res.status,
-      "server_error",
-      `personal-project exchange failed (${res.status}): ${text.slice(0, 200)}`,
+      handledErrorFrom({ body, status: res.status })?.code ?? "server_error",
+      `personal-project exchange failed (${res.status}): ${shown.slice(0, 200)}`,
     );
   }
   const parsed = (await res.json()) as { project?: SessionPersonalProject };

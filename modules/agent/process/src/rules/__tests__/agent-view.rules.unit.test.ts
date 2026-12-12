@@ -1,7 +1,9 @@
 /**
  * @see specs/experiments-v3/workflow-agent-target-fields.feature
  * @see specs/scenarios/scenario-run-parameters.feature
+ * @see modules/agent/specs/scenario-connector-agent.feature
  */
+import { resolveRunParameters } from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
 
 import { agentFixture } from "../../app/__tests__/agent.fixture.ts";
@@ -116,6 +118,24 @@ describe("declaredAgentParameters", () => {
     });
   });
 
+  describe("given a stored entry whose default is an object or a list", () => {
+    /** @scenario "An authored agent's stored object default is declared with it" */
+    it.each([
+      { shape: "a list", defaultValue: [{ name: "Anna" }] },
+      { shape: "an object", defaultValue: { name: "Acme" } },
+    ])("declares the entry holding $shape with its default", ({ defaultValue }) => {
+      expect(
+        declaredAgentParameters({
+          type: "connector",
+          config: {
+            call: CALL_BLOCK,
+            runParameters: [{ name: "customers", defaultValue }, WORLD],
+          },
+        }),
+      ).toEqual([{ name: "customers", defaultValue }, WORLD]);
+    });
+  });
+
   describe("given a connected agent declaring past the scenario's limits", () => {
     /** @scenario "A connected agent's stored declarations are read as stored" */
     it("still declares a parameter with a 501 character description", () => {
@@ -164,5 +184,54 @@ describe("runParametersKeepingStored", () => {
 
       expect(runParametersKeepingStored({ stored, incoming })).toEqual(incoming);
     });
+  });
+});
+
+describe("given a connector config stored with fixture types", () => {
+  /** @scenario "A stored connector config with fixture types still parses and keeps them unread" */
+  it("declares only its run parameters, none for the stored types", () => {
+    const config = {
+      call: CALL_BLOCK,
+      runParameters: [WORLD],
+      fixtureTypes: [{ name: "users", list: true, schema: { type: "object" } }],
+    };
+
+    expect(declaredAgentParameters({ type: "connector", config })).toEqual([WORLD]);
+  });
+});
+
+describe("given a connector stored with a users fixture type and a scenario users default", () => {
+  /** @scenario "A connector's stored fixture types shape no run" */
+  it("resolves the users exactly as the scenario set them, with no role filled", async () => {
+    const config = {
+      call: CALL_BLOCK,
+      fixtureTypes: [
+        {
+          name: "users",
+          list: true,
+          schema: {
+            type: "object",
+            properties: { role: { type: "string", default: "MEMBER" }, email: { type: "string" } },
+            required: ["email"],
+          },
+        },
+      ],
+    };
+    const users = [{ name: "Anna" }];
+    const scenario = {
+      id: "scenario_1",
+      name: "Refund",
+      version: 1,
+      situation: "A customer asks for a refund",
+      criteria: [],
+      parameters: [{ name: "users", defaultValue: users }],
+    };
+
+    const resolved = await resolveRunParameters({
+      scenarios: [scenario],
+      targetDefinitions: declaredAgentParameters({ type: "connector", config }),
+    });
+
+    expect(resolved.get("scenario_1")?.parameters).toEqual({ users });
   });
 });

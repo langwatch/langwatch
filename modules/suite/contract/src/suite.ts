@@ -10,6 +10,7 @@ import {
   runActorSchema,
   runNoteSchema,
   runParameterValuesSchema,
+  scenarioParameterValueSchema,
   traceQuietPeriodMsSchema,
   traceWaitTimeoutMsSchema,
 } from "@langwatch/scenario-contract";
@@ -119,6 +120,19 @@ export const MAX_SUITE_REPEAT_COUNT = 5;
 /** The same limit under the name the run dialog and the plan editor read. */
 export const MAX_REPEAT_COUNT = MAX_SUITE_REPEAT_COUNT;
 
+/** The most runs a suite run may keep in flight at once: a product cap, far inside the column. */
+export const MAX_PARALLEL_RUNS = 100;
+
+/**
+ * How many of a suite run's runs may be in flight at once; unset queues them all at once.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+export const maxParallelSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_PARALLEL_RUNS, `At most ${MAX_PARALLEL_RUNS} runs can be in flight at once`);
+
 const suiteSchemaDefinition = z
   .object({
     id: z.string().min(1),
@@ -137,6 +151,8 @@ const suiteSchemaDefinition = z
     // The plan-wide judge trace wait in ms; optional so pre-column rows still parse.
     traceQuietPeriodMs: z.number().int().nullish(),
     traceWaitTimeoutMs: z.number().int().nullish(),
+    /** At most this many runs in flight; null queues all at once. Optional so old rows parse. */
+    maxParallel: maxParallelSchema.nullish(),
     archivedAt: z.date().nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),
@@ -151,7 +167,7 @@ export type Suite = z.infer<typeof suiteSchema>;
  * `z.string().min(1)` on the key.
  */
 const suiteRunParametersSchemaDefinition = z
-  .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+  .record(z.string(), scenarioParameterValueSchema)
   .superRefine((parameters, ctx) => {
     for (const name of Object.keys(parameters)) {
       if (name.length === 0) {
@@ -187,6 +203,8 @@ const suiteRunInputSchemaDefinition = z
      * @see specs/scenarios/run-actor-on-runs.feature
      */
     actor: runActorSchema.optional(),
+    /** At most this many runs of this batch in flight, whatever the plan holds. */
+    maxParallel: maxParallelSchema.optional(),
   })
   .strict();
 export interface SuiteRunInputSchema extends Named<typeof suiteRunInputSchemaDefinition> {}
@@ -215,6 +233,8 @@ const runPlanConfigSchemaDefinition = z
     judgeModel: z.string().nullish(),
     traceQuietPeriodMs: traceQuietPeriodMsSchema.nullish(),
     traceWaitTimeoutMs: traceWaitTimeoutMsSchema.nullish(),
+    /** The plan's max parallel runs, as the run dialog sets it; null clears, absent keeps. */
+    maxParallel: maxParallelSchema.nullable().optional(),
     /** The scenarios a hand-picked scope covers; ignored by every other. */
     scenarioIds: z.array(z.string()).optional(),
     /** The plan's own evaluators, beside the suites'. Absent keeps what the plan holds. */
@@ -282,6 +302,30 @@ export type SuiteRunResult = {
 
 export type SuiteRunAllResult = SuiteRunResult & { suiteId: string; planSlug: string };
 
+/**
+ * A run a capped suite run holds back until a slot frees: what the run view shows of it.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const suiteRunHeldBackRunSchemaDefinition = z.object({
+  batchRunId: z.string(),
+  scenarioRunId: z.string(),
+  scenarioId: z.string(),
+  name: z.string().optional(),
+  targetType: z.string(),
+  targetReferenceId: z.string(),
+  /**
+   * The status the run closed with before it was ever queued (a stop, or a queue that failed);
+   * absent while it still waits for a free slot.
+   */
+  closedStatus: z.string().optional(),
+});
+export interface SuiteRunHeldBackRunSchema extends Named<
+  typeof suiteRunHeldBackRunSchemaDefinition
+> {}
+export const suiteRunHeldBackRunSchema: SuiteRunHeldBackRunSchema =
+  suiteRunHeldBackRunSchemaDefinition;
+export type SuiteRunHeldBackRun = z.infer<typeof suiteRunHeldBackRunSchema>;
+
 /** The durable fold state exposed by the Suite run read model. */
 const suiteRunStateDataSchemaDefinition = z
   .object({
@@ -303,6 +347,8 @@ const suiteRunStateDataSchemaDefinition = z
     FinishedAt: z.number().nullable(),
     PassedCount: z.number(),
     GradedCount: z.number(),
+    /** The runs a capped suite run has not queued yet; absent on rows written before it. */
+    HeldBackRuns: z.array(suiteRunHeldBackRunSchema).optional(),
   })
   .strict();
 export interface SuiteRunStateDataSchema extends Named<typeof suiteRunStateDataSchemaDefinition> {}

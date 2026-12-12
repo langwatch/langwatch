@@ -55,6 +55,7 @@ function invitationStub(create: OrganizationInvitations["create"]): Organization
     revoke: unreachable("revoke"),
     findPendingForAddresses: unreachable("findPendingForAddresses"),
     findPendingByEmail: unreachable("findPendingByEmail"),
+    findOpenByEmail: unreachable("findOpenByEmail"),
     assertSendAllowed: unreachable("assertSendAllowed"),
     resend: unreachable("resend"),
     extend: unreachable("extend"),

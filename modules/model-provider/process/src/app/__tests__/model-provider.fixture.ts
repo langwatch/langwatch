@@ -3,6 +3,7 @@
  * for what a deployment would supply: a registry with no managed providers,
  * a fixed id suffix, and a rate limiter that never refuses. No network, no DB.
  */
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { ManagedProviderApi } from "@langwatch/enterprise-managed-provider-contract";
@@ -39,6 +40,7 @@ export function createModelProviderTestProjects(): ProjectApi {
   return createApiFixture<ProjectApi>({
     getWithTeam: async (id: string) => testProject(id),
     findWithTeam: async (id: string) => testProject(id),
+    findOrganizationId: async () => "organization-1",
   });
 }
 
@@ -147,6 +149,7 @@ export function createModelProviderTestApp(
       managed: ManagedProviderApi;
       secrets: SecretApi;
       featureFlags: FeatureFlagApi;
+      apiKeys: ApiKeyApi;
     }>;
   }> = {},
 ): ModelProviderModule {
@@ -158,13 +161,18 @@ export function createModelProviderTestApp(
       organizations: input.dependencies?.organizations ?? createModelProviderTestOrganizations(),
       permissions:
         input.dependencies?.permissions ??
-        createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
+        createApiFixture<AuthzApi>({
+          hasProjectPermission: async () => true,
+          getStanding: async () => ({ person: true, organization: true }),
+        }),
       dataPrivacy: input.dependencies?.dataPrivacy ?? createModelProviderTestDataPrivacy(),
       managed: input.dependencies?.managed ?? createModelProviderTestManagedProviders(),
       secrets: input.dependencies?.secrets ?? createModelProviderTestSecrets(),
       featureFlags:
         input.dependencies?.featureFlags ??
         createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+      apiKeys:
+        input.dependencies?.apiKeys ?? createApiFixture<ApiKeyApi>({ findById: async () => null }),
     },
   });
 }

@@ -24,14 +24,15 @@ const OWN_ORG = "org_own";
 const SHARED_ORG = "org_shared";
 const ELSEWHERE_ORG = "org_elsewhere";
 
-function harness() {
+function harness({ unreadableOrganizationId }: { unreadableOrganizationId?: string } = {}) {
   const repository = MemoryApiKeyRepository.create({ memory: MemoryApiKeyDatabase.create() });
   const forgotten: { lookupId: string; revoked: boolean }[] = [];
   const bindingsRevoked: { organizationId: string; apiKeyId: string | undefined }[] = [];
   const rolesDeleted: string[] = [];
   const authz = createApiFixture<AuthzApi>({
-    listApiKeyBindings: async ({ organizationId, apiKeyIds }) =>
-      apiKeyIds.map((apiKeyId): AuthzAccessBinding => ({
+    listApiKeyBindings: async ({ organizationId, apiKeyIds }) => {
+      if (organizationId === unreadableOrganizationId) throw new Error("authz unavailable");
+      return apiKeyIds.map((apiKeyId): AuthzAccessBinding => ({
         id: `grant-${apiKeyId}`,
         organizationId,
         userId: null,
@@ -46,7 +47,8 @@ function harness() {
         group: null,
         apiKey: null,
         customRole: null,
-      })),
+      }));
+    },
     revokeBindingsWhere: async ({ organizationId, where }) => {
       bindingsRevoked.push({ organizationId, apiKeyId: where.apiKeyId ?? void 0 });
       return 1;
@@ -102,8 +104,8 @@ function harness() {
 
 describe("ApiKeyLifecycleService.revokeForSuspension", () => {
   describe("given the person's keys, their sole-member organization's keys and someone else's", () => {
-    async function seeded() {
-      const h = harness();
+    async function seeded(options: Parameters<typeof harness>[0] = {}) {
+      const h = harness(options);
       const keys = {
         ownInShared: await h.key("own-in-shared", SHARED_ORG, SUSPENDED),
         ownInOwn: await h.key("own-in-own", OWN_ORG, SUSPENDED),
@@ -170,6 +172,26 @@ describe("ApiKeyLifecycleService.revokeForSuspension", () => {
       });
     });
 
+    describe("when one organization's grants cannot be read", () => {
+      /** @scenario "A suspension revokes the person's keys and their sole-member organizations' keys" */
+      it("still releases the keys of every other organization", async () => {
+        const { lifecycle, keys, bindingsRevoked } = await seeded({
+          unreadableOrganizationId: SHARED_ORG,
+        });
+
+        const answer = await lifecycle.revokeForSuspension({
+          userId: SUSPENDED,
+          organizationIds: [OWN_ORG],
+        });
+
+        expect(answer).toEqual({ revoked: 3 });
+        expect(bindingsRevoked).toEqual([
+          { organizationId: OWN_ORG, apiKeyId: keys.ownInOwn.id },
+          { organizationId: OWN_ORG, apiKeyId: keys.serviceInOwn.id },
+        ]);
+      });
+    });
+
     describe("when the suspension runs a second time", () => {
       /** @scenario "Revoking for a suspension twice changes nothing more" */
       it("answers 0 and forgets nothing more", async () => {
@@ -216,7 +238,9 @@ describe("ApiKeyLifecycleService.revokeForSuspension", () => {
       });
 
       expect(answer).toEqual({ revoked: 0 });
-      await expect(repository.activate({ id: pending.id })).rejects.toMatchObject({
+      await expect(
+        repository.activate({ id: pending.id, organizationId: pending.organizationId }),
+      ).rejects.toMatchObject({
         code: "api_key_already_revoked",
       });
       const row = await repository.findById({ id: pending.id });
@@ -247,7 +271,9 @@ describe("given a key written to wait for its activation more than a day ago", (
     });
     memory.replaceKey({ ...pending, revokedAt: new Date(Date.UTC(2020, 0, 1)) });
 
-    await expect(repository.activate({ id: pending.id })).rejects.toMatchObject({
+    await expect(
+      repository.activate({ id: pending.id, organizationId: pending.organizationId }),
+    ).rejects.toMatchObject({
       code: "api_key_already_revoked",
     });
   });
@@ -281,5 +307,43 @@ describe("given a key written to wait for its activation more than a day ago", (
     });
 
     expect((await repository.findById({ id: pending.id }))?.revocationCause).toBe("suspended");
+  });
+});
+
+describe("ApiKeyLifecycleService.revokeForSuspension in an organisation the person shares", () => {
+  describe("when a service key descends from the person and another from someone else", () => {
+    /** @scenario A suspension revokes the keys that descend from the person in every organisation */
+    it("revokes the one that descends from the person, cause suspended, and keeps the other", async () => {
+      const { repository, lifecycle } = harness();
+      const serviceKey = (name: string, lineageUserId: string) =>
+        repository.create({
+          name,
+          description: null,
+          lookupId: `lookup-${name}`,
+          hashedSecret: "hashed",
+          permissionMode: "all",
+          userId: null,
+          createdByUserId: null,
+          lineageUserId,
+          organizationId: SHARED_ORG,
+          expiresAt: null,
+          ingestSourceType: null,
+          ingestionTemplateId: null,
+          startsDisabled: false,
+          grants: [],
+        });
+      const descendsFromSuspended = await serviceKey("from-suspended", SUSPENDED);
+      const descendsFromOther = await serviceKey("from-other", OTHER);
+
+      const answer = await lifecycle.revokeForSuspension({
+        userId: SUSPENDED,
+        organizationIds: [OWN_ORG],
+      });
+
+      expect(answer).toEqual({ revoked: 1 });
+      const revoked = await repository.findById({ id: descendsFromSuspended.id });
+      expect(revoked?.revocationCause).toBe("suspended");
+      expect((await repository.findById({ id: descendsFromOther.id }))?.revokedAt).toBeNull();
+    });
   });
 });

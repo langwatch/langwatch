@@ -22,3 +22,41 @@ Feature: Evaluation counts evaluator usage across the platform for a staff inves
     Given a run scheduled before the range starts
     When evaluation counts usage by evaluator type over the range
     Then the run is not counted
+
+  @integration
+  Scenario: One evaluator type is counted per project
+    Given runs of one evaluator type in two projects within the range, one of them as a guardrail
+    When evaluation counts that type's runs per project over the range
+    Then each project carries its runs, errors, last run time and the evaluator ids behind them, each marked guardrail or not
+    And no error message
+
+  @integration
+  Scenario: A run counts per project under the type of its latest revision
+    Given a run whose later revision changed its evaluator type
+    When evaluation counts each type's runs per project
+    Then the run counts under its latest type only
+
+  @unit
+  Scenario: More projects than the cap mark the per-project answer truncated
+    Given more projects ran one evaluator type than the per-project count answers
+    When evaluation counts that type's runs per project
+    Then it answers the cap's worth of projects, busiest first, marked truncated
+
+  @integration
+  Scenario: Runs of other evaluator types are not counted per project
+    Given a project that ran only another evaluator type within the range
+    When evaluation counts one evaluator type's runs per project
+    Then the project is not answered
+
+  @integration
+  Scenario: The staff reports read each run at its newest revision while its revisions sit in separate parts
+    Given runs written as several revisions in separate inserts, with merges stopped so none collapse
+    When evaluation counts usage by type, runs per project and version coverage
+    Then each run counts once, with the status, evaluator type and version of its newest revision
+
+  @unit
+  Scenario: A staff report runs once, bounded, and dedups in sort-key order
+    When evaluation reads usage by type, runs per project or version coverage for a staff report
+    Then the statement asks to aggregate in the order of its sort key, with a 25 second cap
+    And a statement that reached its cap is not run again
+    And no attempt starts after 90 seconds, so the read ends well inside 120 seconds

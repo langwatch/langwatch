@@ -204,6 +204,7 @@ const projectPaginationSchemaDefinition = z
     projectIds: z.array(z.string().min(1)).optional(),
     includeGovernance: z.boolean().optional(),
     hiddenKinds: z.array(projectKindSchema).optional(),
+    personalWorkspacesOf: z.string().min(1).optional(),
   })
   .strict();
 export interface ProjectPaginationSchema extends Named<typeof projectPaginationSchemaDefinition> {}

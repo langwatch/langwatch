@@ -38,6 +38,8 @@ class PostApiSuitesResponse201:
             groups scenarios filed into it. Absent on servers that predate test suites.
         scope (None | PostApiSuitesResponse201ScopeType0Type0 | PostApiSuitesResponse201ScopeType0Type1 |
             PostApiSuitesResponse201ScopeType0Type2 | PostApiSuitesResponse201ScopeType0Type3 | Unset):
+        max_parallel (int | None | Unset): The most runs of the suite in flight at once, or null to queue them all at
+            once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
     """
 
     id: str
@@ -60,6 +62,7 @@ class PostApiSuitesResponse201:
         | PostApiSuitesResponse201ScopeType0Type3
         | Unset
     ) = UNSET
+    max_parallel: int | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.post_api_suites_response_201_scope_type_0_type_0 import PostApiSuitesResponse201ScopeType0Type0
@@ -111,6 +114,12 @@ class PostApiSuitesResponse201:
         else:
             scope = self.scope
 
+        max_parallel: int | None | Unset
+        if isinstance(self.max_parallel, Unset):
+            max_parallel = UNSET
+        else:
+            max_parallel = self.max_parallel
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -132,6 +141,8 @@ class PostApiSuitesResponse201:
             field_dict["kind"] = kind
         if scope is not UNSET:
             field_dict["scope"] = scope
+        if max_parallel is not UNSET:
+            field_dict["maxParallel"] = max_parallel
 
         return field_dict
 
@@ -241,6 +252,15 @@ class PostApiSuitesResponse201:
 
         scope = _parse_scope(d.pop("scope", UNSET))
 
+        def _parse_max_parallel(data: object) -> int | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(int | None | Unset, data)
+
+        max_parallel = _parse_max_parallel(d.pop("maxParallel", UNSET))
+
         post_api_suites_response_201 = cls(
             id=id,
             name=name,
@@ -255,6 +275,7 @@ class PostApiSuitesResponse201:
             platform_url=platform_url,
             kind=kind,
             scope=scope,
+            max_parallel=max_parallel,
         )
 
         return post_api_suites_response_201

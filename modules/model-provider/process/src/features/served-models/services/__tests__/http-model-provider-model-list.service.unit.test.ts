@@ -1,7 +1,10 @@
 /**
  * @see specs/model-providers/model-picker-callable-ids.feature
  */
-import { MASKED_KEY_PLACEHOLDER } from "@langwatch/model-provider-contract";
+import {
+  MASKED_KEY_PLACEHOLDER,
+  type PrivateEndpointBindingWire,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,7 +18,11 @@ import {
 
 /** An egress that answers every GET with one body and records what was asked. */
 class AnsweringEgress extends ModelProviderEgress {
-  readonly asked: { url: string; headers: Record<string, string> }[] = [];
+  readonly asked: {
+    url: string;
+    headers: Record<string, string>;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
+  }[] = [];
 
   constructor(private readonly answer: (url: string) => { status: number; body: unknown }) {
     super();
@@ -23,9 +30,12 @@ class AnsweringEgress extends ModelProviderEgress {
 
   fetch(
     url: string,
-    request: { headers: Record<string, string> },
+    request: {
+      headers: Record<string, string>;
+      privateEndpoints?: readonly PrivateEndpointBindingWire[];
+    },
   ): Promise<ModelProviderEgressResponse> {
-    this.asked.push({ url, headers: request.headers });
+    this.asked.push({ url, headers: request.headers, privateEndpoints: request.privateEndpoints });
     const { status, body } = this.answer(url);
     return Promise.resolve({
       ok: status < 300,
@@ -112,6 +122,25 @@ describe("given a provider credential", () => {
 
       expect(ids).toEqual(["llama-4"]);
       expect(egress.asked[0]?.url).toBe("https://llm.example.com/v1/models");
+    });
+
+    it("asks a bound endpoint over its binding, never through DNS (ADR-203)", async () => {
+      const egress = new AnsweringEgress(() => ({
+        status: 200,
+        body: { data: [{ id: "llama-4" }] },
+      }));
+      const binding = {
+        hostname: "llm.internal.acme.test",
+        addresses: ["10.20.1.21"],
+        port: 443,
+      };
+      await HttpModelProviderModelListService.create({ egress }).findServedModelIds({
+        provider: "custom",
+        customKeys: { CUSTOM_API_KEY: "k", CUSTOM_BASE_URL: "https://llm.internal.acme.test/v1" },
+        privateEndpoints: [binding],
+      });
+
+      expect(egress.asked[0]?.privateEndpoints).toEqual([binding]);
     });
   });
 

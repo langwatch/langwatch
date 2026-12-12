@@ -214,6 +214,10 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		return nil, fmt.Errorf("evaluatorblock: build request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	// The app answers a slow evaluator as an event stream it keeps alive, so an
+	// edge proxy that closes silent requests at 100 s never cuts a judge off.
+	// An app that predates the stream ignores this and answers JSON.
+	httpReq.Header.Set("Accept", eventStreamMediaType+", application/json")
 	httpReq.Header.Set("X-Auth-Token", req.APIKey)
 	if req.TraceID != "" {
 		httpReq.Header.Set("X-LangWatch-Trace-Id", req.TraceID)
@@ -253,14 +257,19 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	}
 	duration := time.Since(start)
 
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	statusCode, respBody, err := unwrapEventStream(resp.Header.Get("Content-Type"), resp.StatusCode, respBody)
+	if err != nil {
+		return nil, fmt.Errorf("evaluatorblock: %s: %w", endpoint, err)
+	}
+
+	if statusCode < 200 || statusCode >= 300 {
 		// Truncate the body in the error so we don't blow up logs on
 		// HTML 500 pages.
 		preview := string(respBody)
 		if len(preview) > 4096 {
 			preview = preview[:4096] + "…"
 		}
-		return nil, &HTTPError{StatusCode: resp.StatusCode, URL: endpoint, Body: preview}
+		return nil, &HTTPError{StatusCode: statusCode, URL: endpoint, Body: preview}
 	}
 
 	res, err := parseResult(respBody)

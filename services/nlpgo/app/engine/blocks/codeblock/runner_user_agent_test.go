@@ -55,7 +55,7 @@ func TestCodeBlock_UrllibCallsNameTheCodeBlock(t *testing.T) {
 	tlsServer := httptest.NewTLSServer(tls.handler())
 	t.Cleanup(tlsServer.Close)
 
-	res, err := newExec(t).Execute(context.Background(), codeblock.Request{
+	res, err := newExecReaching(t, "127.0.0.1").Execute(context.Background(), codeblock.Request{
 		Code: `
 import ssl
 import urllib.request
@@ -94,7 +94,7 @@ func TestCodeBlock_UrllibKeepsTheBlocksOwnUserAgent(t *testing.T) {
 	server := httptest.NewServer(recorder.handler())
 	t.Cleanup(server.Close)
 
-	res, err := newExec(t).Execute(context.Background(), codeblock.Request{
+	res, err := newExecReaching(t, "127.0.0.1").Execute(context.Background(), codeblock.Request{
 		Code: `
 import urllib.request
 
@@ -121,7 +121,7 @@ func TestCodeBlock_UrllibUsesAProxyTheBlockSets(t *testing.T) {
 	}))
 	t.Cleanup(proxy.Close)
 
-	res, err := newExec(t).Execute(context.Background(), codeblock.Request{
+	res, err := newExecReaching(t, "127.0.0.1").Execute(context.Background(), codeblock.Request{
 		Code: `
 import os
 import urllib.request

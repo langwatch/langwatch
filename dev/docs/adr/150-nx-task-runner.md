@@ -610,3 +610,84 @@ the application tests and package suites of that package and its dependants, not
 its package needs a `testReads` row: `@langwatch/ui` has one for the browser manifests, the
 SDK and `@langwatch/mcp-server` one for the OpenAPI document. An edit to that document still
 reaches 263 projects, through the `@langwatch/handled-error` row.
+
+## Amendment, 2026-12-01: type-aware lint hashes the SDK's declarations
+
+`lint:types` hashed every dependency's source (`^production`), and the 2026-11-30
+amendment said tsgolint never reads a declaration. That holds where a project reference
+leads to the package. None leads to the SDK (`langwatch` is an ignored sync dependency and
+has no declaration project), so a dependant reads it through `dist`: tracing
+`modules/annotation/process` gave 9 SDK `dist` declarations, no SDK source, and
+handled-error from source. The target also had no `dependsOn`. CI builds the SDK before the
+job, a laptop did not, so a result of an old `dist` could be cached under the new source's
+key, while a key for the same declarations changed with every SDK edit.
+
+**Keys.** `lint:types` takes `^typeReads` and `builtReads`. `typeReads` is `production`;
+a package dependants read only through what its build writes (`isReadThroughDist`, today the
+SDK) overrides it with its manifest. `builtReads` is `emittedReads`, as typecheck has it:
+the declarations such a package's build wrote, and the generated sources of the rest of the
+closure (the Prisma client). The declarations on disk are the key, so an old `dist` never
+shares one with a fresh build.
+
+**Order.** `lint:types` depends on the builds of the packages a dependant resolves to built
+files (the SDK, the MCP server, mail) and on `prisma:generate`. Every `lint:types` waits for
+the same tasks, so the misses are still one batch. A unit test derives the list from the
+manifests.
+
+**Native rules.** `lint:types` runs the native rules too, and their import rules read the
+SDK's built JavaScript: export names and import edges. The declarations stand in for it: both
+come from the same tsup entries, every name the six entries export in JavaScript is in their
+declarations, and no chunk imports a workspace package. The MCP server publishes declarations
+written by hand, which say nothing about its JavaScript, so its source stays in the key. Plugin
+rules read nothing of the SDK (`lint-inputs.unit.test.mjs`). Plain `lint` keeps `^production`,
+and `lint:tree` hashes the tree.
+
+**Typecheck** hashed no dependency manifest: an export dropped from handled-error, or pointed
+at another file, moved no dependant's key. It now hashes the `package.json` of every
+dependency, without the fields no resolver reads.
+
+Replayed over 300 commits on main (2026-11-19 to 2026-12-01, the project graph of
+2026-12-01, SDK declarations emitted with tsc for the 21 commits that touched it): 12 changed
+them. Projects re-linted per commit fall from 97.3 to 91.7 on average and from 39 to 32 at the
+median; commits that re-lint 200 or more, from 66 to 59. What is left is `handled-error` (30),
+lint globals (17) and the SDK's REST types (8 commits that nothing else made wide).
+
+**Not covered.** A file no tsconfig includes is linted in an inferred program, which follows no
+reference, so it reads a dependency's typecheck `dist` when there is one and the source when
+there is not. That is every `vitest.config.ts` (through `@langwatch/vitest-config`) and about a
+hundred imports in tests, scripts and end-to-end files. The key holds the source, so a laptop
+with an old typecheck `dist` can still lint those files against it.
+
+## Amendment, 2026-12-07: tests hash what they run of the SDK
+
+`test` and `test:unit` hashed every production file of every dependency (`^production`). The
+SDK is a dependency of `@langwatch/observability`, so its files were in 233 of the 246 test
+keys, including files its built JavaScript never holds. A security bump in
+`sdks/typescript/examples` reran almost every package suite.
+
+Both targets now take `^runtimeReads`. It is `production`, and the SDK overrides it to leave
+out three directories: `examples`, `specs` and the generated REST types
+(`src/internal/generated/openapi`), which compile to no JavaScript. A unit test fails if that
+last directory gains another file or a runtime value. The SDK's `production` already left out
+`src/cli`. Builds, lint and typecheck keep their inputs, and the SDK's own tests still hash all
+of its files.
+
+| Edited SDK file          | Test keys moved before | After |
+| ------------------------ | ---------------------- | ----- |
+| an example's manifest    | 233                    | 3     |
+| the generated REST types | 233                    | 2     |
+| `src/observability-sdk`  | 233                    | 233   |
+
+The SDK and the architecture enforcer, which reads `sdks/**`, still move on every SDK edit. The
+server's pack tests read the example manifests, so `@langwatch/server` declares them.
+
+`check-test-reads.ts` counted every file of a dependency as hashed, except tests and vitest
+configs. It now reads the exclusions from `nx.json` and the dependency's manifest, so a test that
+reads one of those files, or lists such a directory, needs a `testReads` row.
+Two packages read SDK CLI sources without one and could replay a stale pass after a CLI edit:
+`@langwatch/langy-browser` and `@langwatch/api-key-process` now have theirs. A full run of the
+suites found one more: `@langwatch/langy-browser` also reads the compiled skills, Markdown files
+that `production` leaves out.
+
+`nx show projects --affected` follows the dependency graph, so it still selects every dependant;
+they replay from the cache.

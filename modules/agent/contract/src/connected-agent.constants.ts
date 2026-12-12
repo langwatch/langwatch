@@ -28,6 +28,16 @@ export const HOOK_CHANGE_MAX_LENGTH = 500;
 /** What one hook or call block's changes may weigh in all, as JSON, in bytes. */
 export const HOOK_CHANGES_MAX_BYTES = 16 * 1024;
 
+/** An agent's registered input schema, serialized, in bytes (ADR-226, "Schema blow-up"). */
+export const INPUT_SCHEMA_MAX_BYTES = 64 * 1024;
+
+/**
+ * How deep an input schema's JSON nests, the root counted as one. A schema level costs about two
+ * (`properties`, then the name), so 64 fits a 31-deep inlined zod model; pydantic hoists its
+ * models to `$defs`, so stays shallow.
+ */
+export const INPUT_SCHEMA_MAX_DEPTH = 64;
+
 /** Every cap that derives from the envelope cap, resolved together. */
 export interface RelayPayloadCaps {
   /** The relay request body and the call envelope, in bytes. */

@@ -1,6 +1,9 @@
 package nlpgo
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"strings"
 	"testing"
 )
 
@@ -123,4 +126,79 @@ func TestBlockTimeoutDefaultsMatchTodaysHardcodedValues(t *testing.T) {
 				tc.name, tc.got, twelveMinutes)
 		}
 	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigRefusesADeployedEnvironmentWithoutTheEgressFence(t *testing.T) {
+	for _, block := range []string{"", "false"} {
+		t.Run("BLOCK_LOCAL_HTTP_CALLS="+block, func(t *testing.T) {
+			t.Setenv("ENVIRONMENT", "production")
+			t.Setenv("BLOCK_LOCAL_HTTP_CALLS", block)
+
+			_, err := LoadConfig(t.Context())
+			if err == nil || !strings.Contains(err.Error(), "BLOCK_LOCAL_HTTP_CALLS=true") {
+				t.Fatalf("LoadConfig error = %v, want a refusal naming BLOCK_LOCAL_HTTP_CALLS=true", err)
+			}
+		})
+	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigStartsADeployedEnvironmentWithTheEgressFence(t *testing.T) {
+	t.Setenv("ENVIRONMENT", "production")
+	t.Setenv("BLOCK_LOCAL_HTTP_CALLS", "true")
+
+	if _, err := LoadConfig(t.Context()); err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigKeepsTheLocalDefaultWithTheEgressFenceUnset(t *testing.T) {
+	for _, environment := range []string{"", "local", "development", "test"} {
+		t.Run("ENVIRONMENT="+environment, func(t *testing.T) {
+			t.Setenv("ENVIRONMENT", environment)
+			t.Setenv("BLOCK_LOCAL_HTTP_CALLS", "")
+
+			cfg, err := LoadConfig(t.Context())
+			if err != nil {
+				t.Fatalf("LoadConfig: %v", err)
+			}
+			if cfg.BlockLocalHTTPCalls {
+				t.Error("BlockLocalHTTPCalls = true, want the permissive local default")
+			}
+		})
+	}
+}
+
+// LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY takes a comma-separated list so the
+// signing key can rotate: add the new verify key, switch the app's signing
+// key, then drop the old one.
+func TestLoadConfigAcceptsAListOfPrivateEndpointsVerifyKeys(t *testing.T) {
+	key1, key2 := testVerifyKey(t), testVerifyKey(t)
+	t.Setenv("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", key1+","+key2)
+
+	if _, err := LoadConfig(t.Context()); err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+}
+
+// One malformed entry refuses to start: an engine that silently trusted
+// fewer keys than its operator listed would refuse envelopes at request time.
+func TestLoadConfigRefusesAMalformedPrivateEndpointsVerifyKeyInTheList(t *testing.T) {
+	t.Setenv("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", testVerifyKey(t)+",not-a-key")
+
+	_, err := LoadConfig(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY") {
+		t.Fatalf("LoadConfig error = %v, want a refusal naming LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", err)
+	}
+}
+
+func testVerifyKey(t *testing.T) string {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(pub)
 }

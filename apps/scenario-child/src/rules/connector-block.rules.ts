@@ -113,7 +113,6 @@ export function connectorBlockInput({
   threadId,
   idempotencyKey,
   params,
-  rows,
   state,
   turn,
 }: {
@@ -123,7 +122,6 @@ export function connectorBlockInput({
   threadId?: string;
   idempotencyKey: string;
   params: RunParameterValues;
-  rows: ConnectorObject[] | undefined;
   state: ConnectorObject | null;
   turn?: { message: string; history: ConnectorMessage[] };
 }): ConnectorObject {
@@ -133,7 +131,6 @@ export function connectorBlockInput({
     ...(threadId ? { threadId } : {}),
     idempotencyKey,
     params,
-    ...(rows ? { rows } : {}),
     ...(kind === "setup" ? {} : { state: state ?? {} }),
     ...(turn ? { message: turn.message, history: turn.history } : {}),
   };

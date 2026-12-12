@@ -91,12 +91,32 @@ Feature: test:affected and lint:changed rerun only what an edit can change
 
   Scenario: Type-aware lint batches the projects Nx did not replay
     Given a full or --base lint:types run
-    Then no typecheck runs first, since tsgolint reads each dependency's source and never its emitted declarations
-    And every TypeScript project's lint:types is cached on its own files and its dependencies' sources, whatever the --base value
+    Then no typecheck runs first, since tsgolint reads a referenced dependency's source and never its emitted declarations
+    And every TypeScript project's lint:types is cached on its own files and what it reads of its dependencies, whatever the --base value
     And the lint runner and its executor are lint globals, so a change to either relints every project
     And the projects Nx did not replay are linted in one oxlint run, each failing only on findings in its own files
     And an oxlint process that could not run fails every project in the run, printing its output once
     And the plain lint does not wait for typecheck
+
+  Scenario: A type-aware lint hashes the SDK's declarations, not its source
+    Given the SDK, the one package its dependants read only through what its build writes to dist
+    When an SDK edit leaves its declarations unchanged
+    Then the SDK's own lint:types key changes and every dependant replays
+    But an edit that changes a declaration, or where the SDK's exports point, changes every dependant's key
+    And a declaration on disk that no build of the current source wrote never shares a key with one that did
+    And a dependency read from source, as handled-error is, still changes its dependants' keys on any source edit
+
+  Scenario: A type-aware lint runs after the builds it reads
+    Given a checkout whose SDK or MCP server dist, or Prisma client, is older than its source
+    When lint:types runs
+    Then it builds them first, so no result of an old dist is cached under the new source's key
+    And every lint:types waits for the same tasks, so the misses still form one batch
+
+  Scenario: A typecheck hashes the manifests its imports resolve through
+    Given a dependency whose package.json drops an export or points one at another file
+    When pnpm typecheck runs
+    Then every dependant's typecheck runs, though no declaration changed
+    But a change to the dependency's version, scripts, description or dependency lists does not rerun them
 
   Scenario: A module's dependency edit relints that module and its dependants only
     Given a module package.json whose dependencies, devDependencies, scripts or description change
@@ -137,6 +157,18 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     When the REST client types change
     Then the SDK build's cache key changes
     And it stays the same when only a file the build itself writes changes, so a build never misses its own entry
+
+  Scenario: An SDK file its built JavaScript never holds replays the dependants' tests
+    Given a package that depends on the SDK and runs the JavaScript its build wrote
+    When an SDK example, an SDK spec or the generated REST types change
+    Then the package's test cache key is unchanged
+    But any other change to the SDK's source or manifest changes it, except one to its CLI
+    And the generated REST types compile to no JavaScript
+
+  Scenario: A test that reads a file outside its key declares it
+    Given a test that reads a dependency's file or lists its directory, which nx.json or that dependency leaves out of its dependants' test keys
+    When the CI check compares the recorded reads with the key
+    Then it fails with the row to add, until the reading package declares the file
 
   Scenario: A cache replay never writes over a committed file
     Given every cached target

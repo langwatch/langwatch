@@ -2,6 +2,7 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
 import { createLogger } from "@langwatch/observability";
+import { type OrganizationApi, plusAddressChangeSchema } from "@langwatch/organization-contract";
 import {
   isStaffAccessFunctionName,
   STAFF_ACCESS_FUNCTIONS,
@@ -22,6 +23,7 @@ import type {
 } from "../repositories/staff-access.repository.ts";
 import {
   awaitingApproval,
+  signedFeatureFlagRuleOf,
   isoText,
   later,
   shownStatus,
@@ -29,6 +31,7 @@ import {
   STAFF_ACCESS_REQUEST_TTL_MS,
 } from "../rules/staff-access.rules.ts";
 import type { StaffAccessNoticeService } from "./staff-access-notice.service.ts";
+import type { StaffAccessRequestFactsService } from "./staff-access-request-facts.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 
 const logger = createLogger("langwatch:staff-access:session");
@@ -44,7 +47,10 @@ type SessionDeps = Readonly<{
   apiKeys: Pick<ApiKeyApi, "revokeStaffAccessKey">;
   auditLog: Pick<AuditLogApi, "record" | "hasRecordedSince">;
   users: Pick<UserApi, "findById">;
+  /** The names of the organizations a feature flag request names, for its page. */
+  organizations: Pick<OrganizationApi, "findProvisioningSummary">;
   notices: StaffAccessNoticeService;
+  facts: Pick<StaffAccessRequestFactsService, "changed">;
   now: () => Instant;
 }>;
 
@@ -52,6 +58,9 @@ type SessionDeps = Readonly<{
  * Staff access sessions once they exist (ADR-202): how they are shown, ended by the agent or an
  * operator, killed all at once, and audited when their hour runs out.
  */
+/** Organization name lookups in flight at once while building the views. */
+const ORGANIZATION_LOOKUPS_AT_ONCE = 10;
+
 export class StaffAccessSessionService {
   private constructor(private readonly deps: SessionDeps) {}
 
@@ -174,17 +183,25 @@ export class StaffAccessSessionService {
       since: later({ at, ms: -STAFF_ACCESS_REQUEST_TTL_MS }),
       limit: AWAITING_SCAN_LIMIT,
     });
-    return awaitingApproval({ sessions: await this.viewsOf({ rows }), userId, at });
+    return awaitingApproval({
+      sessions: await this.viewsOf({ rows, viewerUserId: userId }),
+      userId,
+      at,
+    });
   }
 
   /** Live and recent sessions across every operator, newest first. */
-  async findRecentSessions(): Promise<StaffAccessSessionView[]> {
+  async findRecentSessions({
+    viewerUserId,
+  }: {
+    viewerUserId: string;
+  }): Promise<StaffAccessSessionView[]> {
     const at = this.deps.now();
     const rows = await this.deps.requests.findRecent({
       since: later({ at, ms: -STAFF_ACCESS_RECENT_WINDOW_MS }),
       limit: RECENT_SESSIONS_LIMIT,
     });
-    return this.viewsOf({ rows });
+    return this.viewsOf({ rows, viewerUserId });
   }
 
   /**
@@ -234,6 +251,7 @@ export class StaffAccessSessionService {
   }): Promise<boolean> {
     const at = this.deps.now();
     if (!(await this.deps.requests.revoke({ id: row.id, at, byUserId, cause }))) return false;
+    await this.deps.facts.changed({ row, change: "ended" });
     const [current] = await this.deps.requests.findById({ id: row.id });
     const ended = current ?? {
       ...row,
@@ -332,10 +350,29 @@ export class StaffAccessSessionService {
     return shownStatus({ ...row, status, at });
   }
 
+  /** Each organization's name, null when gone; a few lookups in flight at a time. */
+  private async organizationNamesOf({
+    ids,
+  }: {
+    ids: readonly string[];
+  }): Promise<ReadonlyMap<string, string | null>> {
+    const names = new Map<string, string | null>();
+    for (let start = 0; start < ids.length; start += ORGANIZATION_LOOKUPS_AT_ONCE) {
+      const batch = ids.slice(start, start + ORGANIZATION_LOOKUPS_AT_ONCE);
+      const summaries = await Promise.all(
+        batch.map((id) => this.deps.organizations.findProvisioningSummary(id)),
+      );
+      batch.forEach((id, index) => names.set(id, summaries[index]?.name ?? null));
+    }
+    return names;
+  }
+
   async viewsOf({
     rows,
+    viewerUserId,
   }: {
     rows: readonly StaffAccessRequestRow[];
+    viewerUserId: string;
   }): Promise<StaffAccessSessionView[]> {
     const at = this.deps.now();
     const requesters = await this.deps.requesters.findByIds({
@@ -345,6 +382,8 @@ export class StaffAccessSessionService {
     const users = await Promise.all(userIds.map((id) => this.deps.users.findById({ id })));
     const emailOf = new Map(userIds.map((id, index) => [id, users[index]?.email ?? null]));
     const nameOf = new Map(requesters.map((requester) => [requester.id, requester.name]));
+    const flagOrganizationIds = [...new Set(rows.flatMap((row) => row.featureFlagOrganizationIds))];
+    const organizationNameOf = await this.organizationNamesOf({ ids: flagOrganizationIds });
 
     return rows.map((row) => ({
       requestId: row.id,
@@ -359,12 +398,18 @@ export class StaffAccessSessionService {
         userId,
         email: emailOf.get(userId) ?? null,
       })),
+      bannedDomains: row.bannedDomains,
+      plusAddressDomains: row.plusAddressDomains,
+      plusAddressChange: plusAddressChangeSchema.safeParse(row.plusAddressChange).data ?? null,
+      leaseMinutes: row.leaseMinutes,
+      featureFlagRule: featureFlagViewOf({ row, organizationNameOf }),
       reason: row.reason,
       machine: row.machine,
       requestIp: row.requestIp,
       requesterName: nameOf.get(row.requesterId) ?? "",
       ownerUserId: row.ownerUserId,
       ownerEmail: emailOf.get(row.ownerUserId) ?? null,
+      isOwnedByViewer: row.ownerUserId === viewerUserId,
       spendApproved: row.spendApproved,
       createdAt: isoText(row.createdAt),
       expiresAt: isoText(row.expiresAt),
@@ -385,4 +430,25 @@ function functionViewOf({ name }: { name: string }): {
   if (!isStaffAccessFunctionName(name)) return { name, title: name, scope: "unknown" };
   const { title, scope } = STAFF_ACCESS_FUNCTIONS[name];
   return { name, title, scope };
+}
+
+/** The flag rule a request writes, each organization with its name, as the page shows it. */
+function featureFlagViewOf({
+  row,
+  organizationNameOf,
+}: {
+  row: StaffAccessRequestRow;
+  organizationNameOf: ReadonlyMap<string, string | null>;
+}): StaffAccessSessionView["featureFlagRule"] {
+  const signed = signedFeatureFlagRuleOf(row);
+  if (signed.kind !== "rule") return null;
+  const { rule } = signed;
+  return {
+    flagKey: rule.flagKey,
+    enabled: rule.enabled,
+    organizations: rule.organizationIds.map((id) => ({
+      id,
+      name: organizationNameOf.get(id) ?? null,
+    })),
+  };
 }

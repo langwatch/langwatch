@@ -245,7 +245,6 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
         turn: turnIndex,
       }),
       params: this.parameters,
-      rows: this.config.rows,
       state: this.state,
       ...(turn ? { turn: { message: turn.message, history: turn.history } } : {}),
     });

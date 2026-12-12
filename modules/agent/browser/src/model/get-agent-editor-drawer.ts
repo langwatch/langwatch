@@ -2,6 +2,9 @@ import type { AgentType } from "@langwatch/agent-contract";
 
 import type { AgentEditorDrawer } from "./agent-management-host.ts";
 
+/** The one remembered width every agent editor drawer opens at once the reader resizes one. */
+export const AGENT_EDITOR_WIDTH_KEY = "agent-editor";
+
 /** Every name here is declared in `agent.web.ts`: drawer names are the wire. */
 export function getAgentEditorDrawer(type: AgentType): AgentEditorDrawer {
   switch (type) {

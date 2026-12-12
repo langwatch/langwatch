@@ -73,6 +73,12 @@ const LISTED_IN_SHOP = {
   updatedAt: new Date("2026-11-01"),
 };
 
+/** What a board reads of the reader's own data to say what its Data from runs. */
+const DATA_FROM_READS: readonly string[] = ["boards.dataFromSources", "organization.getScopeGraph"];
+
+/** How the Data from reads answer: never, or refused at once (a refusal not retried). */
+type DataFromReadsAnswer = "pending" | "refused";
+
 const LANGY_EDITOR_PERMISSIONS = [...ANALYTICS_MEMBER_PERMISSIONS, "langy:create"];
 
 /**
@@ -122,6 +128,7 @@ function renderBoard({
   projectInView = inView(TEST_PROJECT),
   switchTo = [],
   asLangyEditor = false,
+  dataFromReads,
 }: {
   answer: unknown;
   /** The home the project's list answers for the board. */
@@ -131,6 +138,8 @@ function renderBoard({
   /** The projects the top bar can switch to, in place. */
   switchTo?: readonly AnalyticsHostProject[];
   asLangyEditor?: boolean;
+  /** Unset, the Data from reads are left unanswered and fail after the query layer's retries. */
+  dataFromReads?: DataFromReadsAnswer;
 }) {
   const calls: UiProcedureCall[] = [];
   const host = hostIn(projectInView ?? undefined, asLangyEditor ? LANGY_EDITOR : {});
@@ -146,6 +155,12 @@ function renderBoard({
     if (call.path === "boards.getAll") return Promise.resolve([{ ...LISTED_IN_SHOP, homeProduct }]);
     if (call.path === "boards.listStarred") return Promise.resolve([]);
     if (call.path === "dashboardWidgets.list") return Promise.resolve([]);
+    if (dataFromReads === "pending" && DATA_FROM_READS.includes(call.path)) {
+      return new Promise<never>(() => void 0);
+    }
+    if (dataFromReads === "refused" && DATA_FROM_READS.includes(call.path)) {
+      return Promise.reject(new UiProcedureRefusal("forbidden", 403));
+    }
     return NO_PROCEDURES(call);
   };
   const element = (
@@ -208,8 +223,7 @@ describe("a board opened at /dashboards/<id>", () => {
     });
 
     describe("given it is homed in Gateway", () => {
-      /** @scenario "Only an empty LLM Ops board offers templates" */
-      it("offers no template, and keeps the ask bar, its questions and Add a widget", async () => {
+      const renderGatewayBoard = (dataFromReads?: DataFromReadsAnswer) =>
         renderBoard({
           answer: resolved({
             id: "board-org",
@@ -220,7 +234,12 @@ describe("a board opened at /dashboards/<id>", () => {
           homeProduct: "gateway",
           projectInView: inView(SHOP),
           asLangyEditor: true,
+          ...(dataFromReads ? { dataFromReads } : {}),
         });
+
+      /** @scenario "Only an empty LLM Ops board offers templates" */
+      it("offers no template, and keeps the ask bar, its questions and Add a widget", async () => {
+        renderGatewayBoard();
 
         expect(
           await screen.findByRole("button", { name: "Where does my money go?" }),
@@ -230,6 +249,26 @@ describe("a board opened at /dashboards/<id>", () => {
         ).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Add a widget" })).toBeInTheDocument();
         expect(screen.queryByText("Or start from a template")).not.toBeInTheDocument();
+      });
+
+      /** @scenario "Only an empty LLM Ops board offers templates" */
+      it("shows its questions while what its Data from reads is still loading", async () => {
+        renderGatewayBoard("pending");
+
+        expect(
+          await screen.findByRole("button", { name: "Where does my money go?" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+      });
+
+      /** @scenario "Only an empty LLM Ops board offers templates" */
+      it("shows its questions beside Retry when what its Data from reads failed", async () => {
+        renderGatewayBoard("refused");
+
+        expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible();
+        expect(
+          await screen.findByRole("button", { name: "Where does my money go?" }),
+        ).toBeInTheDocument();
       });
     });
   });
@@ -346,7 +385,10 @@ describe("a board opened at /dashboards/<id>", () => {
         expect(
           await screen.findByRole("heading", { name: "Everyone's board" }),
         ).toBeInTheDocument();
-        expect(screen.queryByLabelText(/^Data from /)).not.toBeInTheDocument();
+        // Its Data from was never picked: no project is named (dashboards-v4.feature).
+        for (const project of [SHOP, OPS]) {
+          expect(screen.queryByLabelText(`Data from ${project.name}`)).not.toBeInTheDocument();
+        }
         expect(listReadProjects(calls)).toEqual([SHOP.id]);
       });
     },

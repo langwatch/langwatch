@@ -1,8 +1,8 @@
 ---
 title: Scenario Run Parameters
 sidebarTitle: Run parameters
-keywords: langwatch, agent simulations, scenario parameters, run parameters, params, test suite, run plan, tenant, fixture, test account
-description: Run the same scenario with different parameters, to set different setup conditions or fixtures for your agent.
+keywords: langwatch, agent simulations, scenario parameters, run parameters, params, test suite, run plan, tenant, test data, JSON, test account
+description: Run the same scenario with different parameters, to set different setup conditions or test data for your agent.
 ---
 
 ## What are Run Parameters
@@ -31,7 +31,7 @@ Each run records the values it used, so every result shows which plan it tested.
 ## When to use parameters
 
 - **Plans and tiers.** One cancellation scenario, run for `free` and run for `enterprise`.
-- **Test accounts and fixtures.** Point the run at seeded data with `--param fixture=order-1042`. The agent under test answers from that account, and the criteria can name its facts.
+- **Test data for setup.** A parameter such as `customer` or `orders` can hold a JSON object or list: the records setup creates. Type the JSON into the parameter's value in the scenario editor. The scenario carries its own test data, so a different world is a different scenario. See [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 - **Regions, tenants and languages.** The same conversation against `eu-central` and `us-east`, or against two tenants of your product.
 - **Values your agent's API needs.** An HTTP target puts `{{ params.NAME }}` in its URL or request body, so your endpoint receives the value on every request.
 
@@ -45,14 +45,20 @@ Open the scenario and click **Parameters**, next to **Labels** at the bottom of 
 
 <img
   src="/images/agent-testing/scenario-parameters-form.png"
-  alt="The scenario editor with the parameters dialog open over it, declaring a fixture parameter with a description and a default value, referenced as params.fixture in the situation and criteria"
+  alt="The scenario editor with the parameters dialog open over it, declaring a parameter with a description and a default value, referenced as params.NAME in the situation and criteria"
   width="100%"
 />
 
 - **Name** is what `{{ params.NAME }}` reads. Letters, digits and underscores, and the first character is a letter or an underscore.
 - **Description** appears beside the field when someone starts a run.
-- **Default value** applies when the run does not set the value. `42` is a number, `true` is a boolean, and everything else is text. Quote a value to force text: `"007"`.
+- **Default value** applies when the run does not set the value. `42` is a number, `true` is a boolean, and everything else is text. Quote a value to force text: `"007"`. A default can also be a JSON object or list, such as test data for [setup](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data): see below.
 - **Secret** makes the value a credential. See [Secret parameters](#secret-parameters).
+
+The scenario editor in **Agent Testing** also lists the parameters as rows: choose **Add parameters**, under **Customize scenario**. **+ Parameter** adds a name and a default. In a row with no type, text that starts with `{` or `[` is read as JSON and saved as an object or list, shown on one line; the field grows as you type.
+
+Text that is not valid JSON shows "Not valid JSON" on the row and the scenario cannot be saved until it is fixed. To keep such text as text, quote it: `"{ not json"` saves as a string. A row typed `string` always keeps text.
+
+**View as JSON** shows every parameter as one JSON object, to edit or paste, and **View as rows** goes back once the JSON parses. These rows keep the description and the secret flag a parameter already has; set those in the **Parameters** dialog.
 
 A scenario can declare up to 20 parameters.
 
@@ -119,7 +125,7 @@ A [connected agent](/agent-testing/connect-your-agent) declares its parameters i
     );
     ```
 
-    `z.enum` becomes a closed option list, `.default()` the default, `.describe()` the description, and `z.number()` or `z.boolean()` the type. Give every property a default, or the run must supply a value for it. Keep the schema flat and scalar: nested objects and arrays are not run parameters.
+    `z.enum` becomes a closed option list, `.default()` the default, `.describe()` the description, and `z.number()` or `z.boolean()` the type. Give every property a default, or the run must supply a value for it. A `z.object()` or `z.array()` property, or a nested schema, is an untyped parameter: the run takes JSON for it and the handler receives the value as sent.
 
     valibot and arktype work the same way, and so does any other Standard Schema object that carries a JSON Schema converter. For a project with no schema library, `parameters` also takes a definition map (`{ model: { options: ["gpt-6-sol", "gpt-6-luna"], default: "gpt-6-luna" } }`) or a plain JSON Schema object.
 
@@ -141,26 +147,9 @@ A secret parameter stays on the scenario, so a declaration marked `secret` is re
 
 When a scenario of the run declares the same name, the scenario's default wins, as it does for a connected agent.
 
-Today you set them through the API, with the agent's create or update call. For example, a Scenario Connector whose setup block builds a different project for each run:
+Set them in the agent's editor: the HTTP, code, workflow and [Scenario Connector](/agent-testing/scenario-connector) editors each have a **Run parameters** section, one row per parameter with its name, type, options (comma-separated), default, whether it is required and a description. A signature agent has no editor yet, so set its parameters through the API, with the agent's create or update call, which works for every kind.
 
-```json title="PATCH /api/agents/{id}"
-{
-  "config": {
-    "call": { "language": "python", "code": "..." },
-    "setup": { "language": "python", "code": "..." },
-    "runParameters": [
-      {
-        "name": "world",
-        "description": "Which project state the run starts from",
-        "options": ["no-recent-traces", "busy-project"],
-        "defaultValue": "no-recent-traces"
-      }
-    ]
-  }
-}
-```
-
-The setup, call and teardown blocks read the value as `input["params"]["world"]`, and the scenario text reads it as `{{ params.world }}`. An update that leaves `runParameters` out keeps the declarations the agent already has, so saving the agent from its editor never drops them. Send an empty list to remove them. The agent's `parameters` field in the API response lists what it declares.
+An update that leaves `runParameters` out keeps the declarations the agent already has, so saving the agent from its editor never drops them. Send an empty list to remove them. The agent's `parameters` field in the API response lists what it declares.
 
 ### How the run dialog offers them
 
@@ -227,7 +216,7 @@ https://api.your-company.internal/{{ params.region }}/chat
 
 <img
   src="/images/agent-testing/scenario-parameters-body-template.png"
-  alt="The HTTP agent body template editor referencing params.fixture, with the available variables hint listing params.NAME"
+  alt="The HTTP agent body template editor referencing a run parameter, with the available variables hint listing params.NAME"
   width="100%"
 />
 
@@ -286,7 +275,7 @@ Running a test suite opens a confirmation dialog with one field per parameter, p
 
 <img
   src="/images/agent-testing/scenario-parameters-run-dialog.png"
-  alt="The test suite run confirmation dialog with a Parameters block, the fixture field prefilled from the scenario's default value"
+  alt="The test suite run confirmation dialog with a Parameters block, each field prefilled from the scenario's default value"
   width="100%"
 />
 
@@ -306,7 +295,7 @@ langwatch run-plan run --target http:<agent-id> --all --param plan=free
 
 ### With the API
 
-`POST /api/v1/test-suites/{id}/run` takes a `parameters` object. Values are strings, numbers or booleans:
+`POST /api/v1/test-suites/{id}/run` takes a `parameters` object. Values are strings, numbers or booleans, or a JSON object or list, which replaces that parameter's whole default:
 
 ```bash
 curl -X POST "https://app.langwatch.ai/api/v1/test-suites/suite_abc123/run" \
@@ -379,7 +368,7 @@ console.log(result.batchRunId);
 
 A secret parameter is a run parameter that carries a credential. The platform encrypts the value before it writes anything down, and keeps it out of the stored run, the APIs, the exports, the audit log and everything it displays. The target under test reads the value while the run executes, which is the purpose of the parameter. Use one for an API key, a bearer token, or a password that changes per run.
 
-Declare it in the same editor: add the row, then turn on the **Secret** switch. A secret parameter takes no default value, so the field for it is empty and disabled.
+Declare it in the **Parameters** dialog: add the row, then turn on the **Secret** switch. A secret parameter takes no default value, so the field for it is empty and disabled.
 
 Supply the value when the run starts, in the run dialog, the CLI, the API or an SDK. The run does not start without it.
 
@@ -416,8 +405,10 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | Parameters declared by one agent    | 20              |
 | Options in one closed list          | 50              |
 | Names one run supplies values for   | 50              |
-| All of a run's values together      | 16 kilobytes    |
+| All of a run's values together      | 64 KiB          |
 | One string value                    | 4096 characters |
+| One object or list value            | Any JSON object or list; no field inside it may be named `__proto__`, `constructor` or `prototype` |
+| How deep one value nests            | 32 levels of objects and lists, checked on save and when the run starts |
 | Parameter name                      | 64 characters   |
 | Parameter description               | 500 characters  |
 
@@ -429,6 +420,7 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | `scenario_parameter_option_invalid`   | A value is outside the closed option list its declaration carries. The message names the parameter and lists the accepted values.                                                                            | Use one of the listed values, or widen the option list where it is declared.                  |
 | `scenario_parameter_missing`          | The situation or a criterion reads a name with no value: the run set none and the scenario has no default. The message names the parameter and the field.                                                    | Set a value for the run, or give the parameter a default.                                     |
 | `scenario_parameter_template_invalid` | A field references a parameter in a form that cannot be rendered.                                                                                                                                            | Write the reference as `{{ params.name }}`.                                                   |
+| `scenario_parameter_values_too_large` | The run's values, with the scenario's own defaults merged in, come to more than 64 KiB. Saving a scenario whose defaults alone pass the cap is refused the same way. The message gives the size and the limit. | Shrink the object and list values, or split the world across scenarios. |
 | `scenario_secret_parameter_missing`   | A scenario declares a secret parameter and the run set no value for it. A secret has no default, so the run cannot fall back.                                                                                | Set the value when you start the run.                                                         |
 | `scenario_secret_parameter_in_text`   | The situation or a criterion reads a secret parameter. Scenario text is recorded with the run, so it cannot carry a secret.                                                                                  | Read the value from the target instead, as `{{ secrets.NAME }}`.                              |
 | `scenario_secret_parameter_conflict`  | One scenario in the run declares the name as secret and another declares it as plain.                                                                                                                        | Give the two parameters different names, or make both declarations agree.                     |

@@ -16,26 +16,101 @@ import {
 } from "./staff-access-function-shapes.ts";
 import { STAFF_ACCESS_ACTIVITY_FUNCTIONS } from "./staff-access-functions-activity.ts";
 import { STAFF_ACCESS_BILLING_FUNCTIONS } from "./staff-access-functions-billing.ts";
+import { STAFF_ACCESS_DIGEST_FUNCTIONS } from "./staff-access-functions-digest.ts";
+import { STAFF_ACCESS_EXPERIMENT_FUNCTIONS } from "./staff-access-functions-experiments.ts";
 import { STAFF_ACCESS_LANGY_FUNCTIONS } from "./staff-access-functions-langy.ts";
+import { STAFF_ACCESS_OBSERVABILITY_FUNCTIONS } from "./staff-access-functions-observability.ts";
 import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.ts";
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
+import { STAFF_ACCESS_PROVIDER_FUNCTIONS } from "./staff-access-functions-providers.ts";
 import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telemetry.ts";
+import { STAFF_ACCESS_TRACE_FUNCTIONS } from "./staff-access-functions-traces.ts";
 
 export {
+  STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
+  STAFF_ACCESS_TRACE_FUNCTIONS,
   STAFF_ACCESS_TELEMETRY_FUNCTIONS,
   STAFF_ACCESS_LANGY_FUNCTIONS,
   STAFF_ACCESS_PEOPLE_FUNCTIONS,
   STAFF_ACCESS_ACTIVITY_FUNCTIONS,
   STAFF_ACCESS_PLATFORM_FUNCTIONS,
   STAFF_ACCESS_BILLING_FUNCTIONS,
+  STAFF_ACCESS_DIGEST_FUNCTIONS,
+  STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
+  STAFF_ACCESS_PROVIDER_FUNCTIONS,
 };
+export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
+export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
+export {
+  STAFF_ACCESS_METRIC_LABEL,
+  STAFF_ACCESS_METRICS,
+  STAFF_ACCESS_OBSERVABILITY_LIMITS,
+  isStaffAccessCounter,
+  type StaffAccessMetric,
+  type StaffAccessMetricLabel,
+  type StaffAccessMetricName,
+  type StaffAccessMetricNameOf,
+} from "./staff-access-functions-observability.ts";
 export {
   STAFF_ACCESS_FUNCTION_LIMITS,
   staffAccessFunctionScopeSchema,
   staffAccessPageSchema,
+  type StaffAccessFunctionEntry,
   type StaffAccessFunctionScope,
   type StaffAccessPageSchema,
 } from "./staff-access-function-shapes.ts";
+
+const topicCount = z.number().int();
+const topicLabelCounts = {
+  /** Conversations whose label names a stored topic (and subtopic, when it has one). */
+  resolved: topicCount,
+  /** Conversations whose label names a topic or subtopic no longer stored. */
+  dangling: topicCount,
+  /** Conversations a repair could not place, marked with an empty label so runs skip them. */
+  empty: topicCount,
+  unlabelled: topicCount,
+};
+
+/** The topic ops function; ids and counts, never a topic name (ADR-202). */
+export const STAFF_ACCESS_TOPIC_FUNCTIONS = {
+  "org.topic_health": entry({
+    title: "Stored topics and how recent conversations' topic labels resolve, per project",
+    scope: "org",
+    answers:
+      "Whether topic clustering is healthy: how many topics each project stores, how many " +
+      "conversations of the last 49 days carry a label that resolves, dangles or was marked " +
+      "unassignable, and how the last clustering run ended.",
+    input: z
+      .object({
+        /** Also answer the labels per UTC week, Monday first. */
+        weekly: z.boolean().optional(),
+        ...pageInput,
+      })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          projectId: z.string(),
+          topics: topicCount,
+          subtopics: topicCount,
+          /** The 49-day window the labels were counted over. */
+          windowStart: isoTime,
+          windowEnd: isoTime,
+          ...topicLabelCounts,
+          /** Null unless `weekly` was asked. */
+          weeks: staffAccessPageSchema(
+            z.object({ weekStart: isoTime, ...topicLabelCounts }).strict(),
+          ).nullable(),
+          lastRunAt: isoTime.nullable(),
+          lastRunOutcome: z.string().nullable(),
+          lastRunMode: z.string().nullable(),
+          lastRunErrorCode: z.string().nullable(),
+          runInProgress: z.boolean(),
+        })
+        .strict(),
+    ),
+  }),
+} as const satisfies Record<string, StaffAccessFunctionEntry>;
 
 const STAFF_ACCESS_CORE_FUNCTIONS = {
   "orgs.find": entry({
@@ -205,11 +280,17 @@ const STAFF_ACCESS_CORE_FUNCTIONS = {
 export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_CORE_FUNCTIONS,
   ...STAFF_ACCESS_TELEMETRY_FUNCTIONS,
+  ...STAFF_ACCESS_TRACE_FUNCTIONS,
   ...STAFF_ACCESS_LANGY_FUNCTIONS,
   ...STAFF_ACCESS_PEOPLE_FUNCTIONS,
   ...STAFF_ACCESS_ACTIVITY_FUNCTIONS,
   ...STAFF_ACCESS_PLATFORM_FUNCTIONS,
+  ...STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
   ...STAFF_ACCESS_BILLING_FUNCTIONS,
+  ...STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
+  ...STAFF_ACCESS_PROVIDER_FUNCTIONS,
+  ...STAFF_ACCESS_TOPIC_FUNCTIONS,
+  ...STAFF_ACCESS_DIGEST_FUNCTIONS,
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
 export type StaffAccessFunctionName = keyof typeof STAFF_ACCESS_FUNCTIONS;

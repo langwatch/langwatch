@@ -213,6 +213,12 @@ const KEYED_FOLD_OPTIONS = { refoldOnOutOfOrder: false } as const;
 const RESEND_ON_REDELIVERY = { resendOnRedelivery: true } as const;
 
 /**
+ * The trace-day folds only sum and take maxima, so a spent job is dead-lettered, as trace's own
+ * order-insensitive folds are (§9): one poison fact must not stall its project's day.
+ */
+const DEAD_LETTER_WHEN_SPENT = { onExhausted: "dead-letter" } as const;
+
+/**
  * The owners whose usage comes out the same however often and in whatever order a fact lands: a
  * maximum, a set and a flag with its days. A prompt or evaluator re-sent after its deletion would
  * count it again, so those folds keep the dead letter.
@@ -460,7 +466,11 @@ export function nurturingTraceDaySpansFold(
         traceDayKeyOf({ projectId: String(tenantId), day: utcDayOf(createdAt) }),
       store,
       LastEventOccurredAtKey: NO_LAST_EVENT_OCCURRED_AT,
-      options: { ...KEYED_FOLD_OPTIONS, enqueue: { filter: ({ data }) => isCountedTrace(data) } },
+      options: {
+        ...KEYED_FOLD_OPTIONS,
+        ...DEAD_LETTER_WHEN_SPENT,
+        enqueue: { filter: ({ data }) => isCountedTrace(data) },
+      },
     },
   };
 }
@@ -494,6 +504,7 @@ export function nurturingTraceDayFailuresFold(
       options: {
         ...KEYED_FOLD_OPTIONS,
         ...RESEND_ON_REDELIVERY,
+        ...DEAD_LETTER_WHEN_SPENT,
         enqueue: { filter: ({ data }) => isCustomerOrigin(data.origin) },
       },
     },

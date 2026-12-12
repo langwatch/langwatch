@@ -100,6 +100,20 @@ Feature: The analytics pages
     Then the named group is plotted
     And the unknown bucket is not
 
+  @integration @regression
+  Scenario: A chart grouped by topic names each topic as the Top Topics list does
+    Given a result grouped by topic id, with one bucket for traces without a topic
+    And the project's topic counts name each topic id
+    When the chart renders
+    Then each topic is plotted under its name, not its id
+    And the bucket without a topic reads "No topic"
+
+  @unit
+  Scenario: A topic the chart cannot name keeps its id
+    Given a chart grouped by topic
+    When a bucket's topic id has no name among the project's topics
+    Then the series still reads the topic id rather than disappearing
+
   @integration
   Scenario: A chart that could not be read says so instead of drawing nothing
     Given a timeseries read the server refused

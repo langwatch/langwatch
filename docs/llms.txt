@@ -33,6 +33,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 ### Connect your agent
 
 - [Connect Your Agent](https://langwatch.ai/docs/agent-testing/connect-your-agent.md): Add a small connect function beside your service startup that calls the agent you already have, so your team can run test suites from the platform against the real agent.
+- [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector.md): Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from its parameters.
 - [Targets](https://langwatch.ai/docs/agent-testing/targets.md): A target is the agent, prompt, code agent or workflow a run sends the conversation to, together with the parameters it runs with.
 - [Environments and Personal Agents](https://langwatch.ai/docs/agent-testing/environments.md): One agent name, one row per environment. Your machine, staging and production are separate targets that a single run compares.
 - [Linking Your Traces](https://langwatch.ai/docs/agent-testing/linking-your-traces.md): Judge scenario criteria against what your agent did, tool calls, writes and retrievals, read from its own traces rather than from its reply text.
@@ -44,7 +45,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Scenarios](https://langwatch.ai/docs/agent-testing/scenarios.md): A scenario is a situation a simulated user acts out against your agent, and the criteria a judge scores the conversation against.
 - [Test Suites](https://langwatch.ai/docs/agent-testing/test-suites.md): A test suite is a named group of scenarios you run together. It defines the fields a scenario may carry a value for and the evaluators that run after each scenario. The targets, the models and the repeat count are set on the run plan.
 - [Evaluators](https://langwatch.ai/docs/agent-testing/evaluators.md): An evaluator attached to a test suite runs after every scenario run and reports beside the judge's verdict, such as a faithfulness check on a RAG agent, an answer clarity score, a PII scan, or a comparison against a golden answer the scenario carries. A required evaluator fails the run when it fails.
-- [Scenario Run Parameters](https://langwatch.ai/docs/agent-testing/run-parameters.md): Run the same scenario with different parameters, to set different setup conditions or fixtures for your agent.
+- [Scenario Run Parameters](https://langwatch.ai/docs/agent-testing/run-parameters.md): Run the same scenario with different parameters, to set different setup conditions or test data for your agent.
 - [Setup and Teardown Hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks.md): Create the test data a scenario needs before its first turn and remove it after its last, with setup and teardown hooks on a connected agent.
 
 ### Runs and results
@@ -53,6 +54,14 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Results](https://langwatch.ai/docs/agent-testing/results.md): The Results tab lists every run plan of the project with its pass rate and trend. Open a plan for its runs, and a run for every conversation and verdict.
 - [Compare Agents](https://langwatch.ai/docs/agent-testing/compare-agents.md): A comparison run sends every scenario to two or more targets in one run, so you see the pass rate, the cost and the latency of each side by side.
 - [Run from CI](https://langwatch.ai/docs/agent-testing/run-from-ci.md): Start a test suite from a CI job and wait for every run of the batch to finish.
+
+### Scenario testing best practices
+
+- [Scenario Testing Best Practices](https://langwatch.ai/docs/agent-testing/best-practices/overview.md): One worked story, a refund-support agent and its gold customer Anna, that takes a scenario from its first line to a gate in CI, and a table to choose how to build it.
+- [Write Scenarios a Judge Can Check](https://langwatch.ai/docs/agent-testing/best-practices/writing-scenarios.md): Give every scenario the world it assumes, write criteria a judge can verify, and let the judge read the agent's traces.
+- [Create and Remove a Scenario's Test Data](https://langwatch.ai/docs/agent-testing/best-practices/test-data.md): Write test data as plain JSON, create it in setup through your real API, and remove it in reverse in teardown, so every run starts from the same world.
+- [Use Parameters and Test Suites Well](https://langwatch.ai/docs/agent-testing/best-practices/parameters-and-suites.md): Use run parameters for values that change between runs of the same world, keep test data with its scenario, and group scenarios into test suites by what they protect.
+- [Run Scenarios Often and Gate Releases on Them](https://langwatch.ai/docs/agent-testing/best-practices/running-and-ci.md): Repeat runs to measure flakiness, compare agents on the same world, gate CI on the result, and tell a Not scored run from a failed one.
 
 ### Improve your agent
 
@@ -84,6 +93,15 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Custom Events](https://langwatch.ai/docs/user-events/custom.md): Track custom user events in your LLM application using LangWatch to support analytics, evaluations, and agent testing workflows.
 
 - [Querying your data](https://langwatch.ai/docs/features/querying-your-data.md): LangWatch answers two query languages, analytics SQL and the trace filter. One endpoint describes both, and the CLI runs either without a browser.
+
+### LangWatchQL
+
+- [LangWatchQL](https://langwatch.ai/docs/features/langwatchql/overview.md): Read-only SQL over your traces, spans, evaluations, simulations and coding-agent sessions, from the REST API, the CLI or an MCP client.
+- [LangWatchQL first queries: one example per view](https://langwatch.ai/docs/features/langwatchql/first-query.md): Worked LangWatchQL statements for traces, spans, evaluations, simulations, per-minute rollups, conversations, coding-agent sessions and Instant Eval judgments.
+- [LangWatchQL extraction and eval functions](https://langwatch.ai/docs/features/langwatchql/extraction-functions.md): Pull conversation transcripts, model calls and whole traces into a query result, and ask a question of each one with an eval function.
+- [LangWatchQL limits, rate limits and cost](https://langwatch.ai/docs/features/langwatchql/limits-and-cost.md): How many rows a query returns, how large and long it can be, how many queries a plan runs per minute, and what is charged.
+- [LangWatchQL common questions: error messages and fixes](https://langwatch.ai/docs/features/langwatchql/common-questions.md): The messages LangWatchQL returns when it refuses or stops a query, and what to change in each case.
+
 - [Dashboards](https://langwatch.ai/docs/features/dashboards.md): Build dashboards of charts over your LangWatch data, or start one from the My agent at a glance template for a quick view of your project.
 - [Alerts and Automations](https://langwatch.ai/docs/features/automations.md): Configure Alerts and Automations in LangWatch to detect regressions, notify teams, and enforce automated guardrails for AI agent testing.
 - [Braids](https://langwatch.ai/docs/features/braids.md): Show another project's matching spans inside your traces, so an agent that calls agents in other projects can follow each call all the way down. The spans stay where they were recorded.
@@ -195,10 +213,12 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Audit Log](https://langwatch.ai/docs/platform/audit-log.md): Every change made through the LangWatch settings, API and AI Gateway, with who did it, from where, and what changed.
 - [Data Privacy](https://langwatch.ai/docs/platform/data-privacy.md): One policy that controls which trace content LangWatch stores, who can read it, and how personal data and secrets are redacted, set at the organization, department, team or project level.
 - [Data Retention](https://langwatch.ai/docs/platform/data-retention.md): Set how long LangWatch keeps traces, scenario runs and experiment runs per organization, team or project before it deletes them.
+- [Archive and Delete Traces](https://langwatch.ai/docs/platform/data-deletion.md): Archive traces you no longer want to see, or delete every trace of a person on a GDPR request and keep a record of it.
 - [Secrets](https://langwatch.ai/docs/platform/secrets.md): Encrypted, write-only credentials stored per project and referenced by name from workflow code blocks and HTTP agents.
 - [SCIM Provisioning](https://langwatch.ai/docs/platform/scim.md): Provision and deprovision LangWatch users from your identity provider (Okta, Entra ID and others) over SCIM 2.0.
 - [SCIM Groups & Role Mapping](https://langwatch.ai/docs/platform/scim-groups.md): Bind roles to the groups your identity provider pushes over SCIM, so every member of a group holds the same access.
 - [Model Providers](https://langwatch.ai/docs/platform/model-providers.md): Store the LLM credentials that LangWatch uses for evaluators, Workflows, the playground, Agent Testing and Langy once, at the organization, team or project scope.
+- [Private endpoints](https://langwatch.ai/docs/platform/private-endpoints.md): Connect LangWatch Cloud to a model gateway in your own AWS network over PrivateLink, with no public endpoint, and use it as a custom model provider.
 
 ## Examples & Cookbooks
 
@@ -210,6 +230,12 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Evaluating Tool Selection](https://langwatch.ai/docs/cookbooks/tool-selection.md): Understand how to evaluate tools and components in your RAG pipeline, covering retrievers, embedding models, chunking strategies, and vector stores.
 - [Finetuning Agents with GRPO](https://langwatch.ai/docs/cookbooks/finetuning-agents.md): Fine-tuning agentic systems with Group Relative Policy Optimization (GRPO) to improve their performance.
 - [Multi-Turn Conversations](https://langwatch.ai/docs/cookbooks/evaluating-multi-turn-conversations.md): A simulation-based approach for evaluating multi-turn customer support agents, with success criteria on outcomes rather than specific steps.
+
+#### Scenario testing
+
+- [Test an Agent Fully in Code](https://langwatch.ai/docs/cookbooks/scenario-testing-in-code.md): Create Anna's customer and order in a pytest fixture or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
+- [Test an Agent with Code and the Platform](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid.md): Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their test data and the suite in the platform.
+- [Test an Agent in the App with a Scenario Connector](https://langwatch.ai/docs/cookbooks/scenario-testing-in-the-app.md): Build Anna's refund scenario in the platform, with a Scenario Connector that creates her customer and order before the run and deletes them after, then run it and read the results.
 
 ### Use Cases
 
@@ -665,6 +691,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 ## See Your Usage
 
 - [Coding Agent Sessions and Terminal Replay](https://langwatch.ai/docs/coding-agents/sessions.md): Every coding-agent session on one list, with the context it carried, what it cost, the pull requests it drove, and a terminal replay of the whole conversation.
+- [Measure Pull Requests from Coding Agents](https://langwatch.ai/docs/coding-agents/measure-pull-requests.md): Set up Claude Code or Codex so every pull request it works on shows its token cost in LangWatch.
 - [Pull Request Cost for Coding Agents](https://langwatch.ai/docs/coding-agents/pull-requests.md): What each pull request cost in coding-agent usage, across every session and every contributor that worked on it.
 - [Coding Agent Usage Analytics and Cost](https://langwatch.ai/docs/coding-agents/usage-analytics.md): Spend, tokens and activity for your coding agents, on your personal page, over the command line, and over the API.
 - [Repository and Pull Request Attribution](https://langwatch.ai/docs/coding-agents/repository-and-pr-attribution.md): How a coding-agent session gets joined to the repository, branch and pull request it worked on.
@@ -734,7 +761,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Data and telemetry: every outbound connection](https://langwatch.ai/docs/self-hosting/data-and-telemetry.md): Every connection a self-hosted install can open to LangWatch and to third parties, what each one carries, and the switch that stops it
 - [Usage report dictionary: every field an install sends](https://langwatch.ai/docs/self-hosting/usage-report-dictionary.md): The fields of the daily usage report, their category, their window, why each is collected, and what is never collected. Generated from the dictionary the install reports from.
 - [Hybrid Setup](https://langwatch.ai/docs/hybrid-setup/overview.md): Use LangWatch Cloud with your own data plane, keep full data ownership while using LangWatch's managed control plane.
-- [Dashboards on your own ClickHouse (hybrid install)](https://langwatch.ai/docs/hybrid-setup/dashboards.md): Set up the read-only ClickHouse user that dashboards use in a hybrid install, and check that it only sees your projects
+- [Dashboards on your own ClickHouse (hybrid install)](https://langwatch.ai/docs/hybrid-setup/dashboards.md): Run dashboards on your own ClickHouse in a hybrid install, set up together with the LangWatch team
 - [Checkup](https://langwatch.ai/docs/self-hosting/checkup.md): Check that a self-hosted install is wired correctly, and see what it sends to LangWatch
 - [Troubleshooting & FAQ](https://langwatch.ai/docs/self-hosting/troubleshooting.md): Common issues and solutions for LangWatch self-hosting
 
@@ -1184,7 +1211,9 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 
 - [Overview](https://langwatch.ai/docs/api-reference/model-providers/overview.md): Manage model provider configurations (API keys for OpenAI, Anthropic, etc.) used across the platform.
 - [List Model Providers](https://langwatch.ai/docs/api-reference/model-providers/list-model-providers.md)
+- [List Organization](https://langwatch.ai/docs/api-reference/model-providers/list-organization.md)
 - [Create or update a model provider](https://langwatch.ai/docs/api-reference/model-providers/update-model-providers.md)
+- [Update Organization](https://langwatch.ai/docs/api-reference/model-providers/update-organization.md)
 
 ## Projects
 

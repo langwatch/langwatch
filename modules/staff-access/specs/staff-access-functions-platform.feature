@@ -1,7 +1,10 @@
 Feature: Platform ops functions
   Platform functions answer facts that span organizations or the deployment itself: which
   release each service runs, which upgrade steps fail and on which tenants, and which evaluators
-  run across the platform. The org function org.retention reads one approved organization.
+  run across the platform and in which projects, whether their runs record the evaluator version,
+  how old traces were when evaluation alerts fired, whether the TriggerSent prune keeps up, how
+  often Strict PII redaction fell back to Presidio, and how public bug reports were screened. The org function org.retention reads one
+  approved organization.
   Outputs carry ids, counts, states, codes and times only. ADR-202, amendment 2026-11-25.
 
   Background:
@@ -17,6 +20,16 @@ Feature: Platform ops functions
     Then it answers the installed release, the image release and commit, and the step counts
     And one service row per role and release with its process count, image tag and when it started
     And no process id or host
+
+  @integration
+  Scenario: releases.state names the upgrade steps that are not finished
+    Given a redeemed "ops:read" session naming "releases.state"
+    And one step failed, one waits on a process of an older image and one is done
+    When the agent calls "releases.state"
+    Then the failed and the waiting step are answered with their state, attempt and times
+    And the waiting step says how many processes it waits on
+    And the done step is left out
+    And no error text, report or log line is answered
 
   @integration
   Scenario: releases.state answers only allowlisted settings
@@ -89,6 +102,19 @@ Feature: Platform ops functions
     When the agent calls "org.retention" with an organization or project field
     Then it is refused 422 with "staff_function_bad_input"
 
+  @unit
+  Scenario: org.retention reads only the projects of the page it answers
+    Given a redeemed "org:metadata" session on an organization with 3,000 projects naming "org.retention"
+    When the agent calls "org.retention" with a limit of 1, then with the cursor it answered
+    Then each call reads retention days, rewrites and monthly traces for its one project only
+    And it still counts all 3,000 projects in total
+
+  @unit
+  Scenario: org.retention reads at most 8 projects at a time
+    Given a redeemed "org:metadata" session on an organization with 3,000 projects naming "org.retention"
+    When the agent calls "org.retention" with a limit of 200
+    Then it reads the 200 projects of the page, never more than 8 at a time
+
   @integration
   Scenario: evaluators.platform_usage answers runs and failures per evaluator type across the platform
     Given a redeemed "ops:read" session naming "evaluators.platform_usage"
@@ -101,3 +127,263 @@ Feature: Platform ops functions
     Given a redeemed "ops:read" session naming "evaluators.platform_usage"
     When the agent calls it with a range of 40 days
     Then it is refused 422 with "staff_function_bad_input"
+
+  @integration
+  Scenario: evaluators.projects_by_type answers each project that ran one evaluator type
+    Given a redeemed "ops:read" session naming "evaluators.projects_by_type"
+    And "acme-support" ran "presidio/pii_detection" from an enabled monitor and as a guardrail
+    When the agent calls "evaluators.projects_by_type" for "presidio/pii_detection" over the last 7 days
+    Then the row carries ACME's id and the project's id
+    And the kinds "guardrail" and "monitor", one enabled monitor, its runs, errors and last run time
+    And ACME's plan, whether it pays, the project's traces in the range and its last trace time
+    And ACME's member count and how many members had a session since the range started
+    And no organization or project name or slug, error message or evaluator setting
+
+  @integration
+  Scenario: evaluators.projects_by_type answers projects of several organizations on one page
+    Given projects of ACME and Globex, and a project since deleted, ran one evaluator type
+    When the agent calls "evaluators.projects_by_type" for it on the live api
+    Then one page carries ACME's and Globex's projects with their own traces, plan and members
+    And the deleted project reads no organization and no traces
+
+  @integration
+  Scenario: evaluators.projects_by_type leaves out projects that ran other evaluator types
+    Given a redeemed "ops:read" session naming "evaluators.projects_by_type"
+    And "acme-support" ran only "langevals/exact_match" in the range
+    When the agent calls "evaluators.projects_by_type" for "presidio/pii_detection"
+    Then it answers no project
+
+  @unit
+  Scenario: A run no monitor of the project explains reads as an api run
+    Given a project whose runs of one type came from a deleted monitor, an experiment monitor and a guardrail
+    When the projects by type are folded
+    Then the kinds are "api", "experiment" and "guardrail"
+
+  @unit
+  Scenario: evaluators.projects_by_type reads only the projects of the page it answers
+    Given 3 projects in 2 organizations ran the evaluator type
+    When the agent calls "evaluators.projects_by_type" with a limit of 1, then with the cursor it answered
+    Then each call reads monitors, plan, traces and members for its one project and its organization only
+    And it still counts all 3 projects in total
+
+  @unit
+  Scenario: evaluators.projects_by_type keeps the kind of a monitor since moved to another type
+    Given a monitor ran the evaluator type in the range and now runs another type
+    When the agent calls "evaluators.projects_by_type" for the first type
+    Then the project's kinds are "monitor"
+    And it counts no monitor of the type
+
+  @unit
+  Scenario: evaluators.projects_by_type says when a project's kinds may be incomplete
+    Given a project ran the evaluator type from as many evaluators as evaluation names
+    When the agent calls "evaluators.projects_by_type"
+    Then the row is marked as having incomplete kinds
+
+  @unit
+  Scenario: evaluators.projects_by_type counts traces one organization at a time
+    Given 3 projects in 2 organizations ran the evaluator type
+    When the agent reads them on one page
+    Then each trace read names the projects of one organization only
+
+  @unit
+  Scenario: evaluators.projects_by_type says when evaluation answered only the busiest projects
+    Given more projects ran the evaluator type than evaluation answers in one read
+    When the agent reads the last page of "evaluators.projects_by_type"
+    Then the page is marked truncated, so the answer never reads as every project
+
+  @integration
+  Scenario: evaluators.projects_by_type refuses an evaluator type that is not a plain path
+    Given a redeemed "ops:read" session naming "evaluators.projects_by_type"
+    When the agent calls it with the evaluator type "pii detection!"
+    Then it is refused 422 with "staff_function_bad_input"
+
+  @integration
+  Scenario: pii.redaction_fallbacks answers Strict fallbacks to Presidio per day and reason
+    Given a redeemed "ops:read" session naming "pii.redaction_fallbacks"
+    And on two days ACME's Strict batches went to the PII redaction model
+    And some of them fell back to Presidio with "timeout" and "breaker_open"
+    When the agent calls "pii.redaction_fallbacks" over the last 7 days
+    Then each day carries its model batches, its fallbacks by reason and how many organizations fell back
+    And the totals carry every fallback, every model batch and the organizations affected
+    And each organization carries its fallbacks by reason and its model batches
+    And no text, finding or error message
+
+  @integration
+  Scenario: pii.redaction_fallbacks refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "pii.redaction_fallbacks"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+
+  @integration
+  Scenario: pii.usage_by_org answers the PII model's use and spend per organization and day
+    Given a redeemed "ops:read" session naming "pii.usage_by_org"
+    And gateway's ledger holds ACME's billed PII model batches on two days and Globex's free ones
+    And data-privacy tallied ACME's Strict spans, its held span, a timeout to Presidio and an evaluator check
+    When the agent calls "pii.usage_by_org" over the last 7 days
+    Then each organization carries its slug and plan, never its name, its ledger figures with price and estimated cost, and its tallied figures per use
+    And the organizations come most estimated cost first, one since deleted with null slug and plan
+    And each organization and each day carry the same figures per UTC day, an organization's days as one page
+    And both sources are read over the whole UTC days the range touches
+    And no text, finding or error message, only how many strings each batch carried
+
+  @integration
+  Scenario: pii.usage_by_org says how many ClickHouse servers it could not read
+    Given a redeemed "ops:read" session naming "pii.usage_by_org"
+    And one private ClickHouse server's ledger cannot be read
+    When the agent calls "pii.usage_by_org" over the last 7 days
+    Then it answers the organizations it could read and counts one unread server
+
+  @integration
+  Scenario: pii.usage_by_org refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "pii.usage_by_org"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+    And neither the ledger nor the tally is read
+
+  @integration
+  Scenario: pii.usage_by_org reads the model's ledger per organization and day
+    Given gateway's ledger holds two confirmed PII model rows of one organization on one day, one priced at zero
+    And one ClickHouse server cannot be read
+    When the ledger is read for that day
+    Then it answers one row with both batches, their texts and characters, the free characters apart, the price and our cost
+    And it counts the server it could not read
+
+  @unit
+  Scenario: pii.usage_by_org folds the ledger and the tally per organization and day
+    Given ledger days and tallied usage rows of two organizations on two days
+    When they are folded
+    Then each use sums its sizes and outcomes, and only Strict fallbacks count as Presidio batches
+    And a use the read does not know is left out
+
+  @integration
+  Scenario: evaluators.version_coverage answers the versioned share of runs per evaluator type
+    Given a redeemed "ops:read" session naming "evaluators.version_coverage"
+    And evaluation counted a mostly versioned LLM judge type, a never versioned type and two custom checks
+    When the agent calls "evaluators.version_coverage" over the last 7 days
+    Then it answers the runs with and without a version and the versioned share, overall and per type
+    And each type carries its evaluators, those with a versioned run and those with both kinds
+    And the custom checks sum under "workflow", types busiest first, with no evaluator name
+
+  @integration
+  Scenario: evaluators.version_coverage refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "evaluators.version_coverage"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+    And no run is read
+
+  @integration
+  Scenario: evaluators.version_coverage counts runs with and without a version per evaluator type
+    Given runs of two evaluators of one type, one with and one without the evaluator version, and a run of another type
+    When the version coverage is counted over the range
+    Then the type answers its runs, its versioned runs, its evaluators and those with a versioned run
+
+  @integration
+  Scenario: evaluators.version_coverage reads each run's latest revision across every project
+    Given two projects' runs in ClickHouse, one run revised to carry its version
+    When the version coverage is read over the range
+    Then each run counts once by its latest revision, versioned or not
+    And an evaluator with both kinds of run counts as mixed
+
+  @unit
+  Scenario: evaluators.version_coverage says how many ClickHouse servers it could not read
+    Given one private ClickHouse server cannot be read
+    When the version coverage is read
+    Then it answers the runs of the servers it could read and counts one unread server
+
+  @integration
+  Scenario: automation.trigger_sent_retention answers the prune's state and the rows past retention
+    Given a redeemed "ops:read" session naming "automation.trigger_sent_retention"
+    When the agent calls "automation.trigger_sent_retention"
+    Then it answers the prune's last and next wake, its runs of the last week by state and the last finished run
+    And every sent-alert row, those past 90 days and those the prune would delete now, with the oldest row's time
+    And a prune that never woke or an empty table answers nulls
+
+  @unit
+  Scenario: automation.trigger_sent_retention answers the prune's last runs and the rows it has left
+    Given the prune process woke and its runs are kept in the outbox in several delivery states
+    When automation answers its retention state
+    Then it answers the wakes, the runs per state, the newest finished run and the row counts
+
+  @integration
+  Scenario: automation.trigger_sent_retention counts rows past ninety days by the prune's own rule
+    Given sent-alert rows inside and past 90 days, one past it held by an open incident
+    When the rows are counted
+    Then the expired rows count both and the prunable rows only the one the prune would delete
+
+  @integration
+  Scenario: automation.alert_fire_lag buckets evaluation alerts by trace age at send time
+    Given a redeemed "ops:read" session naming "automation.alert_fire_lag"
+    And ACME's evaluation alerts were sent on traces 2 minutes, 30 minutes and 3 hours old
+    And Globex's on a trace a week old and on a trace with no summary
+    When the agent calls "automation.alert_fire_lag" since the start of yesterday
+    Then it answers the fires under 5 minutes, from 5 to 60 minutes, over 1 hour, from 1 to 24 hours, over 24 hours and with no trace found
+    And the same per UTC day of sending and per project with its triggers, projects most over 1 hour first
+    And no trace id
+
+  @integration
+  Scenario: automation.alert_fire_lag looks a fired trace's start up from 30 days before the range
+    Given a redeemed "ops:read" session naming "automation.alert_fire_lag"
+    When the agent calls "automation.alert_fire_lag" since the start of yesterday
+    Then it reads at most 20,001 alerts in the range, newest first
+    And each project's fired traces' starts once, from 30 days before the range to its end
+
+  @integration
+  Scenario: automation.alert_fire_lag refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "automation.alert_fire_lag"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+    And no alert is read
+
+  @unit
+  Scenario: automation.alert_fire_lag counts each trace age at its bucket's lower edge
+    Given alerts sent exactly 0 minutes, 5 minutes, 1 hour and 24 hours after their traces started
+    When their ages are bucketed
+    Then each lands in the bucket that starts at its age, and over 1 hour sums the two buckets above it
+
+  @unit
+  Scenario: automation.alert_fire_lag says when the range held more alerts than one read takes
+    Given 20,005 evaluation alerts sent in the range
+    When the agent calls "automation.alert_fire_lag"
+    Then it answers truncated, counts the newest 20,000 and reads their traces a thousand at a time
+
+  @unit
+  Scenario: automation.alert_fire_lag keeps only triggers that read evaluations
+    Given triggers with sent alerts, some filtering on evaluations and some on other fields
+    When automation reads the evaluation alert fires
+    Then only the fires of triggers that read evaluations are answered
+
+  @integration
+  Scenario: automation.alert_fire_lag reads the sent alerts of triggers that read evaluations
+    Given sent alerts on traces in and out of the range across projects
+    When automation reads the fires of the triggers that read evaluations
+    Then it answers each fire's project, trigger, trace and send time, newest first and at most the limit
+
+  @integration
+  Scenario: platform.bug_reports answers screening counts, busiest callers and repeated titles
+    Given a redeemed "ops:read" session naming "platform.bug_reports"
+    And one caller flooded the bug report intake with one title shape beside two ordinary reports
+    When the agent calls "platform.bug_reports" over the last 7 days
+    Then it answers the reports by verdict and reason, and how many were linked and unlinked
+    And the callers as hashes and the title shapes as fingerprints, most reports first
+    And no report text, contact or address
+
+  @integration
+  Scenario: platform.bug_reports pages callers over the window the first page read
+    Given a redeemed "ops:read" session naming "platform.bug_reports"
+    And the agent read the first callers page without an end to the range
+    When it asks for the next page after time has moved on
+    Then the next page counts the same window as the first
+    And a cursor sent with a different range end is refused with "staff_function_bad_cursor"
+
+  @integration
+  Scenario: platform.bug_reports refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "platform.bug_reports"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+
+  @unit
+  Scenario: evaluators.version_coverage pages read the range the first page read
+    Given a first page of version coverage read with no range end, and a cursor for the rest
+    When the next page is read an hour later with that cursor
+    Then it reads the same range end as the first page
+    And a cursor sent with a different range end is refused with "staff_function_bad_cursor"

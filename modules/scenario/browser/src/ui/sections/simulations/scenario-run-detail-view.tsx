@@ -1,6 +1,7 @@
 /**
  * One run's detail: the identity band, the chip strip and the accordion
  * sections. The run detail drawer and the standalone run page both render it.
+ * @see modules/scenario/specs/run-drawer-parameters.feature
  */
 
 import { Chip } from "@langwatch/design-system/chip";
@@ -25,10 +26,10 @@ import type { ScenarioRunState } from "../../../behavior/simulations/use-run-sta
 import { redTeamReportOf } from "../../../model/red-team-report.ts";
 import { type RunHooksView, runHooksViewOf } from "../../../model/run-hooks.ts";
 import { hasNoResults } from "../../../model/scenario-run-status.utils.ts";
+import { CONSOLE_COLORS } from "../../../model/simulation-console/constants.ts";
 import { RedTeamReportPanel } from "../../blocks/red-team-report-panel.tsx";
 import { CopyIdChip } from "../../elements/copy-id-chip.tsx";
 import { CutAtLimitBadge, isCutAtLimitOf } from "../../elements/cut-at-limit-badge.tsx";
-import { ParameterRow, SECRET_VALUE_MASK } from "../../elements/parameter-row.tsx";
 import { RunCriteriaChip } from "../../elements/run-criteria-chip.tsx";
 import { RunDetailSection } from "../../elements/run-detail-section.tsx";
 import {
@@ -37,6 +38,7 @@ import {
   SetupBand,
   TeardownBand,
 } from "../../elements/run-hook-bands.tsx";
+import { RunParameterList } from "../../elements/run-parameter-list.tsx";
 import { ScenarioRunActions } from "../../elements/scenario-run-actions.tsx";
 import { ScenarioRunStatusIcon } from "../../elements/scenario-run-status-icon.tsx";
 import { SimulationConsole } from "../../elements/simulation-console/simulation-console.tsx";
@@ -163,7 +165,9 @@ export function RunDetailView({
   });
   const openHookTrace = (traceId: string) => openDrawer("traceV2Details", { traceId });
   const redTeamReport = redTeamReportOf(scenarioState.metadata);
+  const parameterCount = parameters.length + secretParameterNames.length;
   const hasSetupBand = hooks.setup !== null || hooks.noHooks;
+  const hasLeadingSection = parameterCount > 0 || hasSetupBand;
   const showsNoResponse = shouldShowNoResponse && !hooks.notScored;
 
   return (
@@ -237,6 +241,13 @@ export function RunDetailView({
 
       {/* Body — accordion sections, Traces V2 drawer language */}
       <Accordion.Root multiple value={openSections} onValueChange={(e) => setOpenSections(e.value)}>
+        {/* What the run was given reads first, before what it did with it. */}
+        {parameterCount > 0 && (
+          <RunDetailSection value="parameters" title="Parameters" count={parameterCount} isFirst>
+            <RunParameterList parameters={parameters} secretParameterNames={secretParameterNames} />
+          </RunDetailSection>
+        )}
+
         {hooks.setup && <SetupBand result={hooks.setup} onOpenTrace={openHookTrace} />}
         {hooks.noHooks && <NoHooksBand />}
 
@@ -246,7 +257,7 @@ export function RunDetailView({
             value="conversation"
             title="Conversation"
             count={conversationCount}
-            isFirst={!hasSetupBand}
+            isFirst={!hasLeadingSection}
             actions={
               <ConversationExpandButton
                 expandAllMessages={expandAllMessages}
@@ -278,7 +289,7 @@ export function RunDetailView({
         {/* No-response — explicit empty state when a finished run
             produced no messages (agent under test returned nothing). */}
         {showsNoResponse && (
-          <RunDetailSection value="no-response" title="Conversation" isFirst={!hasSetupBand}>
+          <RunDetailSection value="no-response" title="Conversation" isFirst={!hasLeadingSection}>
             <VStack
               align="center"
               justify="center"
@@ -304,7 +315,7 @@ export function RunDetailView({
           value="results"
           title="Results"
           count={criteria?.total}
-          isFirst={!hasConversation && !showsNoResponse && !hasSetupBand && !hooks.teardown}
+          isFirst={!hasConversation && !showsNoResponse && !hasLeadingSection && !hooks.teardown}
         >
           {hooks.notScored ? (
             <Text fontSize="sm" color="fg.muted" data-testid="run-not-scored">
@@ -317,7 +328,7 @@ export function RunDetailView({
                 borderRadius="xl"
                 overflow="hidden"
                 borderWidth="1px"
-                borderColor="border.muted"
+                borderColor={CONSOLE_COLORS.border}
                 boxShadow="sm"
               >
                 <SimulationConsole
@@ -331,8 +342,8 @@ export function RunDetailView({
                         value={formatResultsForCopy(scenarioState.results)}
                         label="Results"
                         size="2xs"
-                        color="fg.subtle"
-                        _hover={{ color: "fg.subtle", bg: "bg.panel" }}
+                        color={CONSOLE_COLORS.keyText}
+                        _hover={{ color: CONSOLE_COLORS.consoleText, bg: CONSOLE_COLORS.border }}
                       />
                     ) : undefined
                   }
@@ -341,23 +352,6 @@ export function RunDetailView({
             </VStack>
           )}
         </RunDetailSection>
-
-        {parameters.length + secretParameterNames.length > 0 && (
-          <RunDetailSection
-            value="parameters"
-            title="Parameters"
-            count={parameters.length + secretParameterNames.length}
-          >
-            <VStack align="stretch" gap={1.5} data-testid="run-parameters">
-              {parameters.map(([name, value]) => (
-                <ParameterRow key={name} name={name} value={String(value)} />
-              ))}
-              {secretParameterNames.map((name) => (
-                <ParameterRow key={name} name={name} value={SECRET_VALUE_MASK} muted={true} />
-              ))}
-            </VStack>
-          </RunDetailSection>
-        )}
       </Accordion.Root>
     </>
   );

@@ -4,30 +4,24 @@
  * registered would take the next file's spans.
  */
 
+import { installTestTracing } from "@langwatch/observability/trace/testing";
 import { context, propagation, trace } from "@opentelemetry/api";
-import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
-
-function clearGlobals(): void {
-  trace.disable();
-  context.disable();
-  propagation.disable();
-}
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
 
 /** Registers the provider; call `release` in `afterAll` to shut it down and unregister it. */
 export function registerInMemoryTracing(): {
   exporter: InMemorySpanExporter;
   release: () => Promise<void>;
 } {
-  clearGlobals();
+  trace.disable();
+  context.disable();
+  propagation.disable();
   const exporter = new InMemorySpanExporter();
-  const provider = new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
-  provider.register();
-  return {
-    exporter,
-    release: async () => {
-      await provider.shutdown();
-      clearGlobals();
-    },
-  };
+  const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
+  const tracing = installTestTracing({ provider });
+  return { exporter, release: () => tracing.uninstall() };
 }

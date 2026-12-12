@@ -6,7 +6,7 @@ The server half of [workflow](../README.md). Workflows: definitions, graph versi
 
 ## Installation
 
-`defineProcessModule("workflow").withRepositories(workflowRepositories).withChannels(workflowChannels).withApi(WorkflowModule).withTransports(…, workflowTrpcTransport, workflowOptimizationTrpcTransport, workflowRunRest, workflowStudioRest, workflowExecuteSyncRest).withEventing(workflowNlpLambdaCleanupEventing).withEventing(workflowLifecycleEventing).withEventing(workflowAgentArchiveCascadeEventing).withMigrations(…).provideMiddlewareContext(…)`, `src/workflow.module.ts:30`.
+`defineProcessModule("workflow").withRepositories(workflowRepositories).withChannels(workflowChannels).withApi(WorkflowModule).withTransports(…, workflowTrpcTransport, workflowOptimizationTrpcTransport, workflowRunRest, workflowStudioRest, workflowExecuteSyncRest).withEventing(workflowNlpLambdaCleanupEventing).withEventing(workflowLifecycleEventing).withEventing(workflowAgentArchiveCascadeEventing).withEventing(workflowProviderSpendEventing).withTasks(…).withMigrations(…).provideMiddlewareContext(…)`, `src/workflow.module.ts:32`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -426,7 +426,7 @@ Answers at `/api/scenario/execute-sync`.
 ```typescript
 // Body: executeSyncRelayEventSchema, ../contract/src/workflow-rest.schemas.ts:210
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/workflow-execute-sync.rest.ts:29
+// Response: inline, src/transport/workflow-execute-sync.rest.ts:30
 type Response = unknown;
 ```
 
@@ -462,7 +462,7 @@ type Response = z.infer<typeof workflowRunAnswerSchema>; // ../contract/src/work
 
 Run a workflow
 
-Permission `workflows:manage`. Declared at `src/transport/workflow-run.rest.ts:85`.
+Permission `workflows:manage`. Declared at `src/transport/workflow-run.rest.ts:86`.
 
 Answers at `/api/workflows/:workflowId/run`, `/api/v1/workflows/:workflowId/run`.
 
@@ -479,7 +479,7 @@ type Response = z.infer<typeof workflowRunAnswerSchema>; // ../contract/src/work
 
 Run a specific workflow version
 
-Permission `workflows:manage`. Declared at `src/transport/workflow-run.rest.ts:115`.
+Permission `workflows:manage`. Declared at `src/transport/workflow-run.rest.ts:117`.
 
 Answers at `/api/workflows/:workflowId/:versionId/run`, `/api/v1/workflows/:workflowId/:versionId/run`.
 
@@ -526,8 +526,8 @@ Permission `workflows:manage`. Declared at `src/transport/workflow-studio.rest.t
 Answers at `/api/workflows/post_event`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/workflow-studio.rest.ts:42)
-// Response: inline, src/transport/workflow-studio.rest.ts:49
+// Rawbody: "text" (inline, src/transport/workflow-studio.rest.ts:44)
+// Response: inline, src/transport/workflow-studio.rest.ts:51
 type Response = unknown;
 ```
 
@@ -899,18 +899,40 @@ Declared at `src/eventing/workflow-nlp-lambda-cleanup.pipeline.ts:31`.
 | --------------- | -------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | process manager | `workflowNlpLambdaCleanup` | every 1 d (`NLP_LAMBDA_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/workflow-nlp-lambda-cleanup.pipeline.ts:36` |
 
+### Pipeline `workflow_provider_spend` (aggregate `workflow_provider_usage`)
+
+Declared at `src/eventing/workflow-provider-spend.pipeline.ts:51`. Events: `providerUsageWriteRequestedEventSchema`.
+
+| Kind            | Name                        | Handles                               | Declared at                                           |
+| --------------- | --------------------------- | ------------------------------------- | ----------------------------------------------------- |
+| command         | `requestProviderUsageWrite` | –                                     | `src/eventing/workflow-provider-spend.pipeline.ts:56` |
+| process manager | `workflowProviderSpend`     | intents `writeProviderUsage` (outbox) | `src/eventing/workflow-provider-spend.pipeline.ts:57` |
+
+### Tasks
+
+Run by the tasks process, before serve.
+
+| Task                              | Class                              | Declared at                                            |
+| --------------------------------- | ---------------------------------- | ------------------------------------------------------ |
+| `workflow-provider-usage-reenter` | `WorkflowProviderUsageReenterTask` | `src/tasks/workflow-provider-usage-reenter.task.ts:15` |
+
 ## Configuration
 
 | Kind   | Leaf                         | Environment variable                      | Declared at                              |
 | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:516`            |
-| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:517`            |
-| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:518`            |
-| config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:123` |
-| config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:125` |
-| config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:126` |
-| config | `relayTurnCeilingMs`         | `NLP_FETCH_MAX_TIMEOUT_MS`                | `../contract/src/workflow.config.ts:128` |
-| config | `publicBaseUrl`              | `BASE_HOST`                               | `../contract/src/workflow.config.ts:130` |
-| config | `nlpCodeBlockTimeoutSeconds` | `NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS` | `../contract/src/workflow.config.ts:132` |
+| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:530`            |
+| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:531`            |
+| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:532`            |
+| config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:127` |
+| config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:129` |
+| config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:130` |
+| config | `relayTurnCeilingMs`         | `NLP_FETCH_MAX_TIMEOUT_MS`                | `../contract/src/workflow.config.ts:132` |
+| config | `publicBaseUrl`              | `BASE_HOST`                               | `../contract/src/workflow.config.ts:134` |
+| config | `nlpCodeBlockTimeoutSeconds` | `NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS` | `../contract/src/workflow.config.ts:136` |
+| config | `isSaas`                     | `IS_SAAS`                                 | `../contract/src/workflow.config.ts:138` |
+| config | `blockLocalHttpCalls`        | `BLOCK_LOCAL_HTTP_CALLS`                  | `../contract/src/workflow.config.ts:139` |
+| config | `allowedProxyHosts`          | `ALLOWED_PROXY_HOSTS`                     | `../contract/src/workflow.config.ts:140` |
+| config | `deploymentEnvironment`      | `ENVIRONMENT`                             | `../contract/src/workflow.config.ts:141` |
+| config | `privateEndpointsVerifyKey`  | `LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY`  | `../contract/src/workflow.config.ts:146` |
 
 <!-- readme:generated:end -->

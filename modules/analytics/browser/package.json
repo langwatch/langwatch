@@ -24,6 +24,7 @@
     "@dnd-kit/core": "catalog:",
     "@dnd-kit/sortable": "catalog:",
     "@dnd-kit/utilities": "catalog:",
+    "@langwatch/analytics-catalogue": "workspace:*",
     "@langwatch/analytics-client": "workspace:*",
     "@langwatch/analytics-contract": "workspace:*",
     "@langwatch/analytics-filters": "workspace:*",
@@ -85,6 +86,7 @@
     "jsdom": "catalog:",
     "playwright": "catalog:",
     "react-dom": "catalog:",
+    "react-router": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "vitest-browser-react": "catalog:"

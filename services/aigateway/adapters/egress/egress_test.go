@@ -19,6 +19,11 @@ func TestCheckDialRefusesWhatThePolicyDoesNotAllow(t *testing.T) {
 	}{
 		{"8.8.8.8:443", true, true},
 		{"127.0.0.1:80", true, false},
+		{"100.64.0.7:443", true, false},
+		{"[64:ff9b::808:808]:443", true, false},
+		{"[64:ff9b::7f00:1]:443", true, false},
+		{"[::ffff:127.0.0.1]:443", true, false},
+		{"[::ffff:10.0.0.5]:443", true, false},
 		{"127.0.0.1:80", false, true},
 		{"10.0.0.5:80", true, false},
 		{"169.254.169.254:80", false, false},
@@ -102,4 +107,53 @@ func TestDialerDoesNotConnectToLoopbackThroughARebindingName(t *testing.T) {
 	conn, err := admitting.DialContext(context.Background(), "tcp", net.JoinHostPort("rebind.example", port))
 	require.NoError(t, err, "an allowlisted name still reaches loopback")
 	_ = conn.Close()
+}
+
+// @scenario "A gateway provider or A2A endpoint refusal reads the same whatever the reason"
+func TestEveryRefusalReadsTheSameAndKeepsItsReasonForTheLog(t *testing.T) {
+	lookup := func(_ context.Context, host string) ([]netip.Addr, error) {
+		switch host {
+		case "imds.example":
+			return []netip.Addr{netip.MustParseAddr("169.254.169.254")}, nil
+		case "internal.example":
+			return []netip.Addr{netip.MustParseAddr("10.0.5.3")}, nil
+		}
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	dialer := NewPolicy(true, nil).WithLookup(lookup).Dialer(time.Second)
+
+	reasons := map[string]string{}
+	for _, host := range []string{"imds.example", "internal.example", "nowhere.example"} {
+		_, err := dialer.DialContext(context.Background(), "tcp", net.JoinHostPort(host, "443"))
+		require.ErrorIs(t, err, ErrBlocked, host)
+		assert.Equal(t, ErrBlocked.Error(), err.Error(), "%s: the message never says why", host)
+		reasons[host] = RefusalReason(err)
+	}
+	assert.Equal(t, map[string]string{
+		"imds.example":     "metadata_endpoint",
+		"internal.example": "private_address",
+		"nowhere.example":  "unresolvable_host",
+	}, reasons)
+}
+
+// @scenario "A gateway provider or A2A endpoint refusal reads the same whatever the reason"
+func TestAnUnresolvableNameKeepsTheResolverErrorWhenLocalCallsAreAllowed(t *testing.T) {
+	lookup := func(_ context.Context, host string) ([]netip.Addr, error) {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	_, err := NewPolicy(false, nil).WithLookup(lookup).Dialer(time.Second).
+		DialContext(context.Background(), "tcp", "nowhere.example:443")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrBlocked)
+}
+
+// @scenario "A gateway provider or A2A endpoint refusal reads the same whatever the reason"
+func TestATransientLookupFailureIsNotCalledARefusal(t *testing.T) {
+	lookup := func(_ context.Context, host string) ([]netip.Addr, error) {
+		return nil, &net.DNSError{Err: "server misbehaving", Name: host, IsTemporary: true}
+	}
+	_, err := NewPolicy(true, nil).WithLookup(lookup).Dialer(time.Second).
+		DialContext(context.Background(), "tcp", "flaky.example:443")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrBlocked, "a resolver outage is retried, never reported as a policy refusal")
 }

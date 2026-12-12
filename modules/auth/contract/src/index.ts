@@ -1,6 +1,8 @@
 export {
   AuthApi,
   type AuthUsageCount,
+  type BlockedSignUp,
+  type BlockedSignUpRefusal,
   type BrowserSessionApi,
   type CliAccessSession,
   cliAccessSessionSchema,

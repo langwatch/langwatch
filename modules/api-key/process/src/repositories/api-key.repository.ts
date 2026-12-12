@@ -27,6 +27,9 @@ export type ApiKeyCreateRecord = {
   isSystemManaged?: boolean;
   /** The browser session minting a docs session key, so its sign-out revokes it. */
   createdByBrowserSessionId?: string | null;
+  /** The person and the requesting key this key descends from (ADR-210). */
+  lineageUserId?: string | null;
+  lineageApiKeyId?: string | null;
   startsDisabled: boolean;
   grants: ApiKeyScope[];
 };
@@ -60,9 +63,10 @@ export abstract class ApiKeyRepository {
   abstract create(input: ApiKeyCreateRecord): Promise<ApiKeyRow>;
   /**
    * Activates a key written revoked, unless something revoked it for a cause meanwhile.
+   * @throws {ApiKeyNotFoundError} when the key belongs to another organization
    * @throws {ApiKeyAlreadyRevokedError} when a suspension or a revoke reached it first
    */
-  abstract activate(input: { id: string }): Promise<ApiKeyRow>;
+  abstract activate(input: { id: string; organizationId: string }): Promise<ApiKeyRow>;
   abstract findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null>;
   abstract findById(input: { id: string }): Promise<ApiKeyRow | null>;
   abstract findByIdInOrganization(input: {

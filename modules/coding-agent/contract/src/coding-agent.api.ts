@@ -161,7 +161,10 @@ export interface CodingAgentApi {
     projectIds: readonly string[];
     since?: number;
   }): Promise<CodingAgentUsageCount>;
-  /** Sessions started in `[since, until)` per project, UTC day and agent; epoch milliseconds. */
+  /**
+   * Sessions started in `[since, until)` per project, UTC day and agent; epoch milliseconds.
+   * The projects are one organization's, read as one set.
+   */
   findDailySessionCounts(input: {
     projectIds: readonly string[];
     since: number;

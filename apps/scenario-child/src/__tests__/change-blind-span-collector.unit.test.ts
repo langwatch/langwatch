@@ -5,7 +5,7 @@
  */
 
 import * as ScenarioRunner from "@langwatch/scenario";
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { TracerProvider } from "@opentelemetry/sdk-trace";
 import { describe, expect, it } from "vitest";
 
 import { ChangeBlindSpanCollector } from "../services/change-blind-span-collector.service.ts";
@@ -15,7 +15,7 @@ describe("ChangeBlindSpanCollector", () => {
     /** @scenario "A connector call block's changes attach to their turn" */
     it("keeps the span and its other events from the judge's digest, and not the changes", () => {
       const inner = new ScenarioRunner.JudgeSpanCollector();
-      const tracer = new NodeTracerProvider({ spanProcessors: [inner] }).getTracer("test");
+      const tracer = new TracerProvider({ spanProcessors: [inner] }).getTracer("test");
       const turn = tracer.startSpan("turn 1", {
         attributes: { "langwatch.thread.id": "thread_1" },
       });

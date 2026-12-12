@@ -3,33 +3,44 @@
  * @vitest-environment node
  */
 
+import {
+  installTestTracing,
+  type InstalledTestTracing,
+} from "@langwatch/observability/trace/testing";
 import { type AgentInput, AgentRole } from "@langwatch/scenario";
 import type { HttpAgentData } from "@langwatch/scenario-contract";
 import { context, trace } from "@opentelemetry/api";
-import type { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { registerInMemoryTracing } from "./support/in-memory-tracing.ts";
 import { createOtelEchoServer } from "./support/otel-echo-server.ts";
 import { createNativeHttpAgentAdapter } from "./support/test-scenario-http.fixture.ts";
 
 const W3C_TRACEPARENT_REGEX = /^00-([a-f0-9]{32})-([a-f0-9]{16})-([0-9]{2})$/;
 
 describe("HTTP trace context propagation", () => {
+  let provider: TracerProvider;
   let exporter: InMemorySpanExporter;
-  let release: () => Promise<void>;
+  let tracing: InstalledTestTracing;
   let echoServer: Awaited<ReturnType<typeof createOtelEchoServer>>;
 
   beforeAll(async () => {
-    // Registers the global tracer provider and the W3C trace context propagator.
-    ({ exporter, release } = registerInMemoryTracing());
+    exporter = new InMemorySpanExporter();
+    provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    });
+    tracing = installTestTracing({ provider });
 
     echoServer = await createOtelEchoServer();
   });
 
   afterAll(async () => {
     await echoServer.close();
-    await release();
+    await tracing.uninstall();
   });
 
   afterEach(() => {

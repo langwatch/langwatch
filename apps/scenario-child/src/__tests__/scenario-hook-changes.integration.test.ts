@@ -9,7 +9,7 @@ import * as ScenarioRunner from "@langwatch/scenario";
 import type { ConnectorAgentData } from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { trace } from "@opentelemetry/api";
-import type { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
+import type { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import type { ConnectorBlockChannel } from "../channels/connector-block.channel.ts";

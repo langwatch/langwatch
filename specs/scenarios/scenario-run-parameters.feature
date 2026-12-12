@@ -67,7 +67,7 @@ Feature: Scenario run parameters
     Given a run supplying values for more than fifty names
     When the run is requested
     Then the request is rejected before any job is scheduled
-    And a payload whose values together exceed sixteen kilobytes is rejected the same way
+    And a payload whose values together exceed 64 KiB (65,536 bytes) is rejected the same way
 
   # --- Rendering the scenario's own text ---
 
@@ -448,6 +448,35 @@ Feature: Scenario run parameters
     Then it declares only "world", and its runs go on without the unreadable one
 
   @unit
+  Scenario: An authored agent's stored object default is declared with it
+    Given an authored agent whose stored "runParameters" hold "customers" with an object default and "world"
+    When the agent's declared parameters are read
+    Then it declares "customers" with its object default, and "world"
+
+  @unit
+  Scenario: An authored agent's object default survives an edit of the agent
+    Given an authored agent whose stored "runParameters" hold "account" with an object default
+    When the user edits another parameter and saves
+    Then "account" keeps its object default
+    And the editor shows that default as JSON in a mono text area on its own line under the row
+    And each parameter keeps its cells, JSON box and description together in a block of its own
+    And the row's type reads "JSON", and it is saved with no type, which takes any JSON
+    And a JSON row with no default reloads as JSON, not as text
+    And only the JSON type reads its default as JSON, so a string default "[EN] Hello" stays text
+    And text that does not parse is marked invalid, with an icon and a short message under the field
+
+  @integration
+  Scenario: The definitions editor takes an object or list default as JSON
+    Given the parameters editor of a scenario
+    When the parameter's JSON switch is turned on and an object is typed into its default
+    Then the default is edited in a JSON field on its own line, which takes the focus
+    And the saved scenario holds the default as an object, shown as plain JSON when reopened
+    And with the switch off, a default "[EN] Hello" stays a string
+    And switching off carries the text to the one-line field, and switching on again gives it back
+    And text that does not parse is marked invalid, with an icon and a short message under the field
+    And the save is refused, and the editor reopens on that field
+
+  @unit
   Scenario: An agent's config cannot declare a secret parameter
     Given an agent config declaring "api_token" as secret
     When the config is saved
@@ -513,6 +542,84 @@ Feature: Scenario run parameters
     When the agent is saved with an empty "runParameters" list
     Then the agent declares none
 
+  # --- Declaring run parameters in the agent editor ---
+  #
+  # The HTTP, code, workflow and Scenario Connector editors show a "Run
+  # parameters" section: one row per parameter with its name, type, options,
+  # default, required flag and description. Options are typed comma-separated
+  # and read by the row's type. A row's problem shows on the row once a save is
+  # tried, and nothing is saved until it is fixed. Signature and voice agents
+  # have no such editor.
+
+  @integration
+  Scenario: An agent editor adds a run parameter and saves it
+    Given an agent editor open on an agent declaring no run parameters
+    When the user adds the parameter "world" in the run parameters section and saves
+    Then the agent is saved declaring "world"
+
+  @integration
+  Scenario: An agent editor saves a run parameter's type, options, default, required flag and description
+    Given an agent editor open on an agent declaring "world"
+    When the user makes "world" a required string with the options "empty" and "busy", the default "busy" and a description
+    Then the agent is saved declaring "world" with exactly those fields
+
+  @integration
+  Scenario: Removing every run parameter in an agent editor saves an empty list
+    Given an agent editor open on an agent declaring "world"
+    When the user removes "world" and saves
+    Then the agent is saved with an empty "runParameters" list, which clears it
+
+  @integration
+  Scenario: Saving an agent editor without touching its run parameters keeps the stored list
+    Given an agent editor open on an agent declaring "world"
+    When the user renames the agent and saves without touching the run parameters
+    Then the agent still declares "world" as stored
+
+  @unit
+  Scenario: Run parameter rows seeded from a stored list it cannot read are left as stored
+    Given run parameter rows seeded from a stored list holding an entry that no longer parses
+    When the rows are saved without being touched
+    Then the save leaves "runParameters" out, so the stored list is kept
+
+  @integration
+  Scenario: An agent editor shows a run parameter name outside the grammar on its row and does not save
+    Given an agent editor open on an agent declaring no run parameters
+    When the user adds the parameter "my-world" and saves
+    Then the row shows that the name is not allowed
+    And nothing is saved
+
+  @unit
+  Scenario: An agent editor shows a repeated run parameter name on the second row
+    Given run parameter rows declaring "world" twice
+    When the rows are checked
+    Then the second row shows the duplicate name
+    And the rows cannot be saved
+
+  @unit
+  Scenario: An agent editor shows a run parameter default outside its options on its row
+    Given a run parameter row "world" with the options "empty" and "busy" and the default "half"
+    When the rows are checked
+    Then the row shows that the default must be one of its options
+    And the rows cannot be saved
+
+  @integration
+  Scenario: An agent editor holds at most twenty run parameters
+    Given an agent editor holding twenty run parameters
+    Then "Add parameter" is disabled
+    And twenty one rows are refused with the limit
+
+  @integration
+  Scenario: An agent editor saves a number parameter's options and default as numbers
+    Given an agent editor open on an agent declaring no run parameters
+    When the user adds "max_items" of type number with the options "5, 10" and the default "10" and saves
+    Then the agent is saved declaring "max_items" with the options 5 and 10 and the default 10, as numbers
+
+  @integration
+  Scenario: The HTTP, code, workflow and Scenario Connector editors each save the run parameters they show
+    Given each of those editors open on an agent
+    When the user adds "world" in its run parameters section and saves
+    Then each one saves "world" in the agent's config
+
   @unit
   Scenario: A run reads what its target agent declares
     Given a Scenario Connector declaring "world"
@@ -552,6 +659,13 @@ Feature: Scenario run parameters
     When the run supplies no value
     Then the connector's runs carry the default of "world"
     And the HTTP agent's runs carry no "world"
+
+  @unit
+  Scenario: A suite run carries an object value to each scenario run unchanged
+    Given a run plan whose scenario declares "customers"
+    When the plan is run with "customers" as a list of objects, one holding a "$ref" key
+    Then the values are accepted
+    And the queued run's parameters hold "customers" exactly as sent
 
   @unit
   Scenario: A suite run checks each target's names against its own agent
@@ -613,3 +727,21 @@ Feature: Scenario run parameters
     Then the stored target carries no override
     And the run target carries no override
     And the scenario runs with "world" set to "a"
+
+  # Decision 2026-12-10, drop scenario fixtures: a connector's stored fixture types are kept on its
+  # config but never read, so no schema fills, checks or orders an object value.
+  Rule: A connector's stored fixture types are not read
+
+    @unit
+    Scenario: A connector's stored fixture types shape no run
+      Given a connector stored with a "users" fixture type whose "role" defaults to "MEMBER" and "email" is required
+      And a scenario whose "users" default is one user with only a name
+      When the run's parameters are resolved
+      Then the users reach the connector exactly as the scenario set them, with no role filled
+      And the run carries no refusal
+
+    @unit
+    Scenario: A scenario's object default is saved without reading the project's agents
+      Given a project connector stored with a "users" fixture type that needs an email
+      When a scenario is created, updated or restored with a "users" default that has no email
+      Then it is saved

@@ -8,6 +8,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type {
   ModelProviderApi,
   ModelProviderCredentialVerdict,
+  PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { mintTestAuthorization, testAuthorizeDefaults } from "@langwatch/test-harness/trpc-members";
@@ -74,6 +75,8 @@ export function modelProviderTrpcTestMembers(
 export class RecordingCredentialProbe extends ModelProviderCredentialProbe {
   readonly probed: { provider: string; customKeys: Record<string, string> }[] = [];
   readonly probedStored: { projectId: string; provider: string }[] = [];
+  /** The bound hostnames each probe carried, in call order across both kinds (ADR-203). */
+  readonly probedBindings: (readonly PrivateEndpointBindingWire[] | undefined)[] = [];
 
   static create(verdict: ModelProviderCredentialVerdict): RecordingCredentialProbe {
     return new RecordingCredentialProbe(verdict);
@@ -83,11 +86,18 @@ export class RecordingCredentialProbe extends ModelProviderCredentialProbe {
     super();
   }
 
-  probe(input: {
+  probe({
+    privateEndpoints,
+    model: _model,
+    ...input
+  }: {
     provider: string;
     customKeys: Record<string, string>;
+    model?: string;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict> {
     this.probed.push(input);
+    this.probedBindings.push(privateEndpoints);
 
     return Promise.resolve(this.verdict);
   }
@@ -95,8 +105,10 @@ export class RecordingCredentialProbe extends ModelProviderCredentialProbe {
   probeStored(input: {
     projectId: string;
     provider: string;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict> {
     this.probedStored.push({ projectId: input.projectId, provider: input.provider });
+    this.probedBindings.push(input.privateEndpoints);
 
     return Promise.resolve(this.verdict);
   }
@@ -159,6 +171,7 @@ export function mountableModelProviderApp(options: {
           permitted: permits(permission, scope),
           organizationRole: null,
         }),
+        getStanding: async () => ({ person: true, organization: true }),
       }),
     },
     infrastructure: {
@@ -176,6 +189,7 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
   return {
     estimateCost: (...args) => app.estimateCost(...args),
     countUsage: (...args) => app.countUsage(...args),
+    findOpsFactsForOrganization: (...args) => app.findOpsFactsForOrganization(...args),
     countEnabledInScopes: (...args) => app.countEnabledInScopes(...args),
     countInOrganization: (...args) => app.countInOrganization(...args),
     findEnabledProviderKeysInScopes: (...args) => app.findEnabledProviderKeysInScopes(...args),
@@ -192,6 +206,7 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
     getExecutionProviders: (...args) => app.getExecutionProviders(...args),
     listForProjectWithServedModels: (...args) => app.listForProjectWithServedModels(...args),
     prepareExecution: (...args) => app.prepareExecution(...args),
+    prepareLangevalsExecution: (...args) => app.prepareLangevalsExecution(...args),
     prepareEvaluatorModelEnv: (...args) => app.prepareEvaluatorModelEnv(...args),
     generateStructured: (...args) => app.generateStructured(...args),
     generateText: (...args) => app.generateText(...args),
@@ -230,5 +245,18 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
     resolveDecisionModel: (...args) => app.resolveDecisionModel(...args),
     listDecisionModelsForProject: (...args) => app.listDecisionModelsForProject(...args),
     listDecisionModelsForScopes: (...args) => app.listDecisionModelsForScopes(...args),
+    privateEndpointBindingsForOrganization: (...args) =>
+      app.privateEndpointBindingsForOrganization(...args),
+    privateEndpointBindingsForProject: (...args) => app.privateEndpointBindingsForProject(...args),
+    privateEndpointsHeadersForProject: (...args) => app.privateEndpointsHeadersForProject(...args),
+    listPrivateEndpointsForOrganization: (...args) =>
+      app.listPrivateEndpointsForOrganization(...args),
+    bindPrivateEndpointHostname: (...args) => app.bindPrivateEndpointHostname(...args),
+    rebindPrivateEndpointHostname: (...args) => app.rebindPrivateEndpointHostname(...args),
+    unbindPrivateEndpointHostname: (...args) => app.unbindPrivateEndpointHostname(...args),
+    listPrivateEndpointsForStaff: (...args) => app.listPrivateEndpointsForStaff(...args),
+    registerPrivateEndpoint: (...args) => app.registerPrivateEndpoint(...args),
+    updatePrivateEndpoint: (...args) => app.updatePrivateEndpoint(...args),
+    removePrivateEndpoint: (...args) => app.removePrivateEndpoint(...args),
   };
 }

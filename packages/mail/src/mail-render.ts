@@ -3,6 +3,7 @@ import type { DigestWeekProps } from "./templates/digest-week.tsx";
 import type { MonitorAutoPausedEmailProps } from "./templates/monitor-auto-paused-email.tsx";
 import type { PlatformOperatorChangeEmailProps } from "./templates/platform-operator-change-email.tsx";
 import type { StaffAccessNoticeEmailProps } from "./templates/staff-access-notice-email.tsx";
+import type { TraceErasureCompletedEmailProps } from "./templates/trace-erasure-completed-email.tsx";
 import type { TriggerDigestMail } from "./templates/trigger-digest-email.tsx";
 import type { UpgradeAlertEmailProps } from "./templates/upgrade-alert-email.tsx";
 
@@ -36,6 +37,11 @@ export abstract class MailRender {
   /** An online evaluation that paused itself, sent to each of its organization's admins. */
   abstract renderMonitorAutoPaused(
     input: MonitorAutoPausedEmailProps,
+  ): Promise<{ subject: string; html: string }>;
+
+  /** A GDPR erasure request whose traces are all erased, sent to the person who filed it. */
+  abstract renderTraceErasureCompleted(
+    input: TraceErasureCompletedEmailProps,
   ): Promise<{ subject: string; html: string }>;
 
   /** What one platform operator did with staff access, sent to each of the other operators. */

@@ -44,6 +44,8 @@ function run({
   evaluationId,
   updatedAt = scheduledAt,
   evaluatorType = TYPE,
+  evaluatorVersion = null,
+  evaluatorId = `${tenantId}-monitor`,
 }: {
   tenantId: string;
   status: EvaluationRunData["status"];
@@ -52,14 +54,17 @@ function run({
   evaluationId?: string;
   updatedAt?: number;
   evaluatorType?: string;
+  evaluatorVersion?: number | null;
+  evaluatorId?: string;
 }): StoredRun {
   sequence += 1;
   return {
     tenantId,
     data: {
       evaluationId: evaluationId ?? `evaluation-${sequence}`,
-      evaluatorId: `${tenantId}-monitor`,
+      evaluatorId,
       evaluatorType,
+      evaluatorVersion,
       evaluatorName: "Secret evaluator name",
       traceId: `trace-${sequence}`,
       isGuardrail: false,
@@ -84,6 +89,69 @@ function run({
 }
 
 describe.each(backends)("given the $name monitor performance repository", ({ given }) => {
+  describe("when one evaluator type is counted per project (findTypeProjectRows)", () => {
+    it("counts each project's runs, errors, last run and evaluator ids", async () => {
+      const guardrail = run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE + HOUR_MS });
+      const repository = await given([
+        run({ tenantId: FIRST, status: "error", scheduledAt: SINCE + 2 * HOUR_MS, error: "x" }),
+        { ...guardrail, data: { ...guardrail.data, isGuardrail: true, evaluatorId: "guardrail" } },
+        run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE - HOUR_MS }),
+        run({ tenantId: SECOND, status: "processed", scheduledAt: SINCE + 3 * HOUR_MS }),
+        run({
+          tenantId: SECOND,
+          status: "processed",
+          scheduledAt: SINCE + 4 * HOUR_MS,
+          evaluatorType: "langevals/other",
+        }),
+      ]);
+
+      const rows = await repository.findTypeProjectRows({
+        evaluatorType: TYPE,
+        since: SINCE,
+        until: UNTIL,
+        limit: 10,
+        evaluatorsPerRow: 20,
+      });
+
+      expect(rows).toEqual([
+        {
+          tenantId: FIRST,
+          runs: 2,
+          errors: 1,
+          lastRunAt: SINCE + 2 * HOUR_MS,
+          evaluators: [
+            { evaluatorId: "guardrail", guardrail: true },
+            { evaluatorId: `${FIRST}-monitor`, guardrail: false },
+          ],
+        },
+        {
+          tenantId: SECOND,
+          runs: 1,
+          errors: 0,
+          lastRunAt: SINCE + 3 * HOUR_MS,
+          evaluators: [{ evaluatorId: `${SECOND}-monitor`, guardrail: false }],
+        },
+      ]);
+    });
+
+    it("stops at the limit, busiest project first", async () => {
+      const repository = await given([
+        run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE + HOUR_MS }),
+        run({ tenantId: SECOND, status: "processed", scheduledAt: SINCE + HOUR_MS }),
+        run({ tenantId: SECOND, status: "processed", scheduledAt: SINCE + 2 * HOUR_MS }),
+      ]);
+
+      const rows = await repository.findTypeProjectRows({
+        evaluatorType: TYPE,
+        since: SINCE,
+        until: UNTIL,
+        limit: 1,
+        evaluatorsPerRow: 20,
+      });
+
+      expect(rows.map((row) => row.tenantId)).toEqual([SECOND]);
+    });
+  });
   describe("when evaluator usage is counted per type (findTypeUsageRows)", () => {
     it("counts each type's projects, runs, errors by code and skipped runs", async () => {
       const repository = await given([
@@ -197,6 +265,74 @@ describe.each(backends)("given the $name monitor performance repository", ({ giv
         ["c/two", 2, 2],
         ["a/one", 1, 1],
       ]);
+    });
+  });
+
+  describe("when runs are counted with and without an evaluator version (findTypeVersionRows)", () => {
+    /** @scenario "evaluators.version_coverage counts runs with and without a version per evaluator type" */
+    it("splits each type's runs and evaluators by whether the latest revision names a version", async () => {
+      const repository = await given([
+        run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE, evaluatorVersion: 2 }),
+        run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE + HOUR_MS }),
+        run({
+          tenantId: FIRST,
+          status: "processed",
+          scheduledAt: SINCE,
+          evaluatorId: "versioned-only",
+          evaluatorVersion: 1,
+        }),
+        run({ tenantId: SECOND, status: "error", scheduledAt: SINCE, evaluationId: "revised" }),
+        run({
+          tenantId: SECOND,
+          status: "processed",
+          scheduledAt: SINCE,
+          evaluationId: "revised",
+          updatedAt: SINCE + HOUR_MS,
+          evaluatorVersion: 3,
+        }),
+        run({ tenantId: SECOND, status: "processed", scheduledAt: UNTIL, evaluatorVersion: 3 }),
+        run({
+          tenantId: SECOND,
+          status: "processed",
+          scheduledAt: SINCE,
+          evaluatorType: "langevals/other",
+          evaluatorId: "other-monitor",
+        }),
+      ]);
+
+      const read = await repository.findTypeVersionRows({ since: SINCE, until: UNTIL });
+
+      expect(read).toEqual({
+        rows: [
+          {
+            evaluatorType: TYPE,
+            runs: 4,
+            versionedRuns: 3,
+            evaluators: 3,
+            versionedEvaluators: 3,
+            mixedEvaluators: 1,
+          },
+          {
+            evaluatorType: "langevals/other",
+            runs: 1,
+            versionedRuns: 0,
+            evaluators: 1,
+            versionedEvaluators: 0,
+            mixedEvaluators: 0,
+          },
+        ],
+        unreadServers: 0,
+      });
+    });
+
+    it("answers no rows for an empty window", async () => {
+      const repository = await given([
+        run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE, evaluatorVersion: 1 }),
+      ]);
+
+      await expect(repository.findTypeVersionRows({ since: UNTIL, until: SINCE })).resolves.toEqual(
+        { rows: [], unreadServers: 0 },
+      );
     });
   });
 });

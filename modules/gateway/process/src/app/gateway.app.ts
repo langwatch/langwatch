@@ -11,12 +11,15 @@ import {
   PermissionDeniedError,
 } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type {
+  EventingCommands,
   EventingCommandSender,
   EventingParticipation,
+  OwnEventStore,
   Projection,
   RegisteredCommand,
   StaticPipelineDefinition,
@@ -57,6 +60,7 @@ import {
   type GatewaySpendEventsQuery,
   type GatewaySpendSummariesPage,
   type GatewaySpendSummariesQuery,
+  type GatewayPiiRedactionSpendDay,
   type GatewaySpendByRequestTypeQuery,
   type GatewayConfirmedSpendPage,
   type GatewayConfirmedSpendQuery,
@@ -77,6 +81,7 @@ import {
   type gatewayInternalGuardrailAnswers,
   type gatewayInternalPatchSessionAnswers,
   type gatewayInternalReportUsageAnswers,
+  type gatewayInternalModelsAnswers,
   type gatewayInternalReserveSessionAnswers,
   type gatewayInternalResolveKeyAnswers,
   type gatewayInternalSpendCommandsAnswers,
@@ -115,6 +120,9 @@ import {
   gatewaySpendEventEnvelopeSchema,
   type GatewayUsageCount,
   type GatewayDailyKeySpend,
+  type GatewayKeyDispatchChain,
+  type GatewayProjectKeyRef,
+  type GatewayVirtualKeyOpsFacts,
   gatewayBrowserConfig,
   gatewayConfig,
   type GatewayDeploymentAddresses,
@@ -153,8 +161,11 @@ import {
   type GatewayPrincipalSpendSummary,
   type GatewayPrincipalSpendWindow,
   VirtualKeyNotFoundError,
+  assertPreviousGatewaySecretsUsable,
+  assertHostedEgressFence,
 } from "@langwatch/gateway-contract";
 import { ValidationError } from "@langwatch/handled-error";
+import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -204,6 +215,7 @@ import {
   EventingGatewaySpendAdapter,
   GatewaySpendProducerAdapter,
 } from "../eventing/gateway-spend.pipeline.ts";
+import type { GatewayTraceErasurePipeline } from "../eventing/gateway-trace-erasure.pipeline.ts";
 import { GatewayApplicableBudgetsService } from "../features/budget/services/gateway-applicable-budgets.service.ts";
 import { GatewayBudgetChangeDedupeService } from "../features/budget/services/gateway-budget-change-dedupe.service.ts";
 import { GatewayBudgetCrossingService } from "../features/budget/services/gateway-budget-crossing.service.ts";
@@ -219,6 +231,7 @@ import {
   type GatewayEndUserCap,
 } from "../features/budget/services/gateway-end-user-caps.service.ts";
 import { GatewayPersonalBudgetService } from "../features/budget/services/gateway-personal-budget.service.ts";
+import { GatewayRealtimeSessionErasureSweepService } from "../features/realtime-session/services/gateway-realtime-session-erasure-sweep.service.ts";
 import {
   GatewayRealtimeSessionReconciliationService,
   realtimeSessionReconciliationConfig,
@@ -226,7 +239,9 @@ import {
 import { GatewayRealtimeSessionSweepService } from "../features/realtime-session/services/gateway-realtime-session-sweep.service.ts";
 import type { GatewayRealtimeSessionCollaborators } from "../features/realtime-session/services/gateway-realtime-session.service.ts";
 import { FixedGatewaySettlementPolicyService } from "../features/spend/services/fixed-gateway-settlement-policy.service.ts";
+import { GatewayErasedSpendService } from "../features/spend/services/gateway-erased-spend.service.ts";
 import { GatewayInstantEvalJudgeSpendService } from "../features/spend/services/gateway-instant-eval-judge-spend.service.ts";
+import { GatewayPiiRedactionLedgerService } from "../features/spend/services/gateway-pii-redaction-ledger.service.ts";
 import { GatewayPiiRedactionSpendService } from "../features/spend/services/gateway-pii-redaction-spend.service.ts";
 import { GatewaySpendDebitService } from "../features/spend/services/gateway-spend-debit.service.ts";
 import { GatewaySpendEventsService } from "../features/spend/services/gateway-spend-events.service.ts";
@@ -292,22 +307,29 @@ import { GatewayInternalDoorService } from "../services/gateway-internal-door.se
 import { GatewayInternalIdentityService } from "../services/gateway-internal-identity.service.ts";
 import { GatewayInternalProtocolService } from "../services/gateway-internal-protocol.service.ts";
 import type { GatewaySpendCommandSender } from "../services/gateway-internal-protocol.service.ts";
+import { GatewayInternalSealingService } from "../services/gateway-internal-sealing.service.ts";
 import { GatewayJwtService } from "../services/gateway-jwt.service.ts";
 import { GatewayOrganizationDirectoryService } from "../services/gateway-organization-directory.service.ts";
 import {
   GatewayScopeResolutionService,
   type GatewayPlatformProviders,
 } from "../services/gateway-scope-resolution.service.ts";
+import { GatewaySpendErasureService } from "../services/gateway-spend-erasure.service.ts";
+import { GatewayTraceErasureService } from "../services/gateway-trace-erasure.service.ts";
 import { GatewayTraceExportKeyService } from "../services/gateway-trace-export-key.service.ts";
 import { GatewayService } from "../services/gateway.service.ts";
+import { LangwatchModelsKeyService } from "../services/langwatch-models-door-key.service.ts";
+import { LangwatchModelsDoorService } from "../services/langwatch-models-door.service.ts";
 import { TwilioCredentialService } from "../services/twilio-credential.service.ts";
 import type {
   GatewayInternalBucketRequest,
   GatewayInternalChangesRequest,
+  GatewayInternalCodexRefreshRequest,
   GatewayInternalConfigRequest,
   GatewayInternalDoorApi,
   GatewayInternalGuardrailRequest,
   GatewayInternalRawRequest,
+  GatewayInternalModelsRequest,
   GatewayInternalResolveKeyRequest,
   GatewayInternalSessionRequest,
 } from "../transport/gateway-internal.rest.ts";
@@ -534,6 +556,8 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
   principalSpend: GatewayPrincipalSpendRepository | undefined;
   /** The spend-event ledger reader. Absent likewise. */
   spendEvents: GatewaySpendEventsService | undefined;
+  /** The staff read of every server's PII redaction ledger rows. Absent likewise. */
+  piiRedactionLedger?: GatewayPiiRedactionLedgerService | undefined;
   /** Project reads: organization resolution and trace-destination facts. */
   projects: ProjectApi;
   /** The usage reader, already bound to the spend sources above. */
@@ -737,6 +761,7 @@ type GatewayVoiceServices = Readonly<{
   elevenLabsCredential: GatewayElevenLabsCredentialService;
   twilioCredential: TwilioCredentialService;
   reconciliation: GatewayRealtimeSessionReconciliationService;
+  erasureSweep: GatewayRealtimeSessionErasureSweepService;
 }>;
 
 /** A grouped spend command record, as the queue takes it; anything else is a composition bug. */
@@ -756,6 +781,7 @@ type GatewaySpendPipelineParts = Readonly<{
   foldCache: GatewaySpendFoldCacheRepository;
   /** Absent without the ClickHouse budget ledger, the only store a debit lands in. */
   debits: GatewaySpendDebitService | undefined;
+  erasedSpend: GatewayErasedSpendService;
 }>;
 
 type GatewaySpendDefinition = StaticPipelineDefinition<
@@ -793,6 +819,8 @@ const virtualKeyDtos = GatewayVirtualKeyDtoService.create();
 type GatewayControlPlanePeers = Readonly<{
   /** The permission service every other surface on this process authorizes with. */
   authz: AuthzApi;
+  /** The requesting API key a new virtual key's person is read from (ADR-210). */
+  apiKeys: Pick<ApiKeyApi, "findById">;
   /** The project directory the tenancy graph composed. */
   projects: ProjectApi;
   /** The organization directory: existence, membership, groups and their members. */
@@ -862,6 +890,9 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     auditLog: repositories.audit,
     crypto: VirtualKeyCryptoService.create({ pepper: options.virtualKeyPepper }),
     ...(options.governanceSignals ? { governanceSignals: options.governanceSignals } : {}),
+    standing: peers.authz,
+    apiKeys: peers.apiKeys,
+    destinationPolicy: options.destinationPolicy,
   });
   const { budgetSpend, principalSpend, openAdmissions } = repositories;
   const spendLedger = repositories.spendEvents;
@@ -905,6 +936,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     changeEvents: changes,
     principalSpend,
     spendEvents,
+    piiRedactionLedger: GatewayPiiRedactionLedgerService.create(repositories.piiRedactionLedger),
     projects,
     usage,
     // The repositories hold a spend ledger in every tier, so the spend source
@@ -1188,6 +1220,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     apiKeys: ApiKeyApi,
     /** Derives the install's Connect upstream token; gateway pulls it on licensing's fact. */
     licensing: LicensingApi,
+    /** The metered judge a System One call on the LangWatch models door is answered by. */
+    instantEvalJudge: InstantEvalJudgeApi,
+    /** The PII model a LangWatch models PII call is answered and priced by. */
+    dataPrivacy: DataPrivacyApi,
   };
   static readonly config = gatewayConfig;
   static readonly publicConfig = gatewayBrowserConfig.project;
@@ -1198,16 +1234,29 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
    */
   static readonly secrets = {
     internalSecret: gatewayInternalSecret,
+    /** Also admitted on the internal door while the internal secret rotates. */
+    internalSecretPrevious: Secret.load("LW_GATEWAY_INTERNAL_SECRET_PREVIOUS", { optional: true }),
     jwtSecret: Secret.load("LW_GATEWAY_JWT_SECRET", { optional: true }),
     virtualKeyPepper,
   } as const;
   static async create(setup: GatewaySetup): Promise<GatewayModule> {
+    if (setup.config) assertHostedEgressFence(setup.config);
     return setup.secrets.into(GatewayModule.secrets.internalSecret, (internalSecret) =>
-      setup.secrets.into(GatewayModule.secrets.jwtSecret, (jwtSecret) =>
-        setup.secrets.into(GatewayModule.secrets.virtualKeyPepper, (virtualKeyPepper) =>
-          GatewayModule.#createWithSecrets(setup, { internalSecret, jwtSecret, virtualKeyPepper }),
-        ),
-      ),
+      setup.secrets.into(GatewayModule.secrets.internalSecretPrevious, (internalSecretPrevious) => {
+        assertPreviousGatewaySecretsUsable({
+          LW_GATEWAY_INTERNAL_SECRET_PREVIOUS: internalSecretPrevious,
+        });
+        return setup.secrets.into(GatewayModule.secrets.jwtSecret, (jwtSecret) =>
+          setup.secrets.into(GatewayModule.secrets.virtualKeyPepper, (virtualKeyPepper) =>
+            GatewayModule.#createWithSecrets(setup, {
+              internalSecret,
+              internalSecretPrevious,
+              jwtSecret,
+              virtualKeyPepper,
+            }),
+          ),
+        );
+      }),
     );
   }
 
@@ -1215,6 +1264,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     setup: GatewaySetup,
     secrets: Readonly<{
       internalSecret: string | undefined;
+      internalSecretPrevious: string | undefined;
       jwtSecret: string | undefined;
       virtualKeyPepper: string | undefined;
     }>,
@@ -1227,6 +1277,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       repositories,
       peers: {
         authz: setup.dependencies.authz,
+        apiKeys: setup.dependencies.apiKeys,
         projects: setup.dependencies.projects,
         organizations: setup.dependencies.organizations,
         evaluators: setup.dependencies.evaluators,
@@ -1245,6 +1296,23 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     // `LW_SPEND_SETTLEMENT_GRACE_MS` string, so the reconciliation door and the
     // sweeper carry one answer. `setup.config` is undefined only in a test stub.
     const graceMs = settlementGraceMs(setup.config?.spendSettlementGraceMs);
+    const spendDebits = controlPlane.budgetSpend
+      ? GatewaySpendDebitService.create({
+          budgets: controlPlane.budgetDecisions,
+          spend: controlPlane.budgetSpend,
+          dedupe: GatewayBudgetChangeDedupeService.create(repositories.budgetChangeDedupe),
+          changes: controlPlane.changeEvents,
+          crossings: GatewayBudgetCrossingService.create({
+            budgets: controlPlane.budgetDecisions,
+            spend: controlPlane.budgetSpend,
+            facts: governanceEvents,
+          }),
+        })
+      : void 0;
+    const erasedSpend = GatewayErasedSpendService.create({
+      traces: setup.dependencies.traces,
+      debits: spendDebits,
+    });
     const connectUpstream = GatewayConnectUpstreamService.create({
       repository: repositories.connectUpstream,
       licensing: setup.dependencies.licensing,
@@ -1257,6 +1325,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const realtimeSessions: GatewayRealtimeSessionCollaborators = {
       sessions: repositories.realtimeSessions,
       spendRating: spend.rating,
+      erasedSpend,
       // The senders `connectSpend` fills once the pipeline registers, read at call time.
       spendConfirmation: {
         confirmSpend: async (data) => {
@@ -1288,6 +1357,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       },
     };
     const config = GatewayConfigMaterialiserService.create({
+      ownCredentials: repositories.virtualKeys,
       scopeResolution: controlPlane.internalScopeResolution,
       projects: setup.dependencies.projects,
       chRepo: controlPlane.budgetSpend ?? null,
@@ -1318,6 +1388,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const internalProtocol = GatewayInternalProtocolService.create({
       virtualKeys: controlPlane.internalVirtualKeys,
       projects: setup.dependencies.projects,
+      standing: setup.dependencies.authz,
       jwt: secrets.jwtSecret ? GatewayJwtService.create({ secret: secrets.jwtSecret }) : void 0,
       store: repositories.internalStore,
       changes: controlPlane.internalChanges,
@@ -1331,7 +1402,28 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       firstRequests: governanceEvents,
     });
 
+    const spendErasure = GatewaySpendErasureService.create({
+      rows: repositories.spendEvents,
+      foldCache: repositories.spendFoldCache,
+    });
+
+    const virtualKeys = controlPlane.internalVirtualKeys;
+    const langwatchModels = LangwatchModelsKeyService.create({
+      apiKeys: setup.dependencies.apiKeys,
+      authz: setup.dependencies.authz,
+      featureFlags: setup.dependencies.featureFlags,
+      managedKeys: {
+        ensureForProjectInternal: (input) => virtualKeys.ensureLangwatchModelsKeyInternal(input),
+      },
+    });
+    const modelsDoor = LangwatchModelsDoorService.create({
+      judge: setup.dependencies.instantEvalJudge,
+      pii: setup.dependencies.dataPrivacy,
+    });
+
     return new GatewayModule({
+      langwatchModels,
+      modelsDoor,
       infrastructure: { ...controlPlane, agentCache: repositories.agentCache },
       voice: {
         webhook: GatewayElevenLabsWebhookService.create({
@@ -1348,28 +1440,30 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           config: realtimeSessionReconciliationConfig,
           clock: { now: () => nowInstant() },
         }),
+        erasureSweep: GatewayRealtimeSessionErasureSweepService.create({
+          sessions: repositories.realtimeSessions,
+          spend: spendErasure,
+        }),
       },
       internalProtocol,
-      internalDoor: GatewayInternalIdentityService.create({ secret: secrets.internalSecret }),
+      internalDoor: GatewayInternalIdentityService.create({
+        secret: secrets.internalSecret,
+        previousSecret: secrets.internalSecretPrevious,
+        strict: setup.config?.internalStrict ?? false,
+        nonces: repositories.internalNonces,
+      }),
+      internalSealing: GatewayInternalSealingService.create({
+        publicKey: setup.config?.configSealingPublicKey,
+        strict: setup.config?.internalStrict ?? false,
+      }),
       spendPipeline: {
         ledger: controlPlane.spendLedger,
         commands: spendCommands,
         openAdmissions: controlPlane.openAdmissions,
         settlementGraceMs: graceMs,
         foldCache: repositories.spendFoldCache,
-        debits: controlPlane.budgetSpend
-          ? GatewaySpendDebitService.create({
-              budgets: controlPlane.budgetDecisions,
-              spend: controlPlane.budgetSpend,
-              dedupe: GatewayBudgetChangeDedupeService.create(repositories.budgetChangeDedupe),
-              changes: controlPlane.changeEvents,
-              crossings: GatewayBudgetCrossingService.create({
-                budgets: controlPlane.budgetDecisions,
-                spend: controlPlane.budgetSpend,
-                facts: governanceEvents,
-              }),
-            })
-          : void 0,
+        debits: spendDebits,
+        erasedSpend,
       },
       spend: {
         spendScope: repositories.spendScope,
@@ -1397,6 +1491,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         projects: setup.dependencies.projects,
         facts: governanceEvents,
       }),
+      spendErasure,
+      traceErasure: GatewayTraceErasureService.create({
+        sessions: repositories.realtimeSessions,
+        spend: spendErasure,
+      }),
     });
   }
 
@@ -1406,6 +1505,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #voice: GatewayVoiceServices;
   #spend: GatewaySpendCollaborators | undefined;
   #spendPipeline: GatewaySpendPipelineParts | undefined;
+  #spendErasure: GatewaySpendErasureService | undefined;
   #spendProcessing: EventingGatewaySpendAdapter | undefined;
   #spendScope: GatewaySpendScopeService | undefined;
   #settlementPolicy: FixedGatewaySettlementPolicyService | undefined;
@@ -1415,6 +1515,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #budgetLedger: GatewayBudgetLedgerService | undefined;
   #internalProtocol: GatewayInternalProtocolService;
   #internalAnswers: GatewayInternalDoorService;
+  #modelsDoor: LangwatchModelsDoorService | undefined;
   #spendAnswers: GatewaySpendReconciliationService;
   #internalDoor: RestIdentity;
   #connectUpstream: GatewayConnectUpstreamService | undefined;
@@ -1422,12 +1523,14 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #oneTimeReveals: SecretApi | undefined;
   #governanceEvents: GatewayGovernanceEventsService | undefined;
   #unbudgetedSpend: GatewayUnbudgetedSpendService | undefined;
+  #traceErasure: GatewayTraceErasureService | undefined;
 
   private constructor({
     infrastructure,
     voice,
     internalProtocol,
     internalDoor,
+    internalSealing,
     spendPipeline,
     spend,
     budgetOverviewDeps,
@@ -1440,11 +1543,18 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     oneTimeReveals,
     governanceEvents,
     unbudgetedSpend,
+    spendErasure,
+    traceErasure,
+    langwatchModels,
+    modelsDoor,
   }: {
+    langwatchModels?: LangwatchModelsKeyService;
+    modelsDoor?: LangwatchModelsDoorService;
     infrastructure: GatewayInfrastructure;
     voice: GatewayVoiceServices;
     internalProtocol: GatewayInternalProtocolService;
     internalDoor: RestIdentity;
+    internalSealing: GatewayInternalSealingService;
     spendPipeline?: GatewaySpendPipelineParts;
     spend?: GatewaySpendCollaborators;
     budgetOverviewDeps?: GatewayBudgetOverviewDeps;
@@ -1453,7 +1563,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     oneTimeReveals?: SecretApi;
     governanceEvents?: GatewayGovernanceEventsService;
     unbudgetedSpend?: GatewayUnbudgetedSpendService;
+    spendErasure?: GatewaySpendErasureService;
+    traceErasure?: GatewayTraceErasureService;
   }) {
+    this.#spendErasure = spendErasure;
+    this.#traceErasure = traceErasure;
     this.#addresses = addresses;
     this.#oneTimeReveals = oneTimeReveals;
     this.#governanceEvents = governanceEvents;
@@ -1462,7 +1576,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     this.#spend = spend;
     this.#spendPipeline = spendPipeline;
     this.#internalProtocol = internalProtocol;
-    this.#internalAnswers = GatewayInternalDoorService.create({ protocol: internalProtocol });
+    this.#internalAnswers = GatewayInternalDoorService.create({
+      protocol: internalProtocol,
+      sealing: internalSealing,
+      langwatchModels,
+    });
+    this.#modelsDoor = modelsDoor;
     this.#spendAnswers = GatewaySpendReconciliationService.create({ collaborators: this });
     this.#internalDoor = internalDoor;
     this.#budgetOverviewDeps = budgetOverviewDeps;
@@ -1476,12 +1595,27 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     this.#voice = voice;
   }
 
+  /** gateway_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): GatewayTraceErasurePipeline {
+    if (!this.#traceErasure) {
+      throw new Error("Gateway was asked for its trace erasure pipeline, but none was composed");
+    }
+    return this.#traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<GatewayTraceErasurePipeline>): void {
+    this.#traceErasure?.connect(commands);
+  }
+
   /** gateway_spend as this role registers it: the worker folds the ledger, the api only sends. */
   spendPipeline({
     participation,
+    eventStore,
   }: {
     participation: EventingParticipation;
+    eventStore?: OwnEventStore | undefined;
   }): GatewaySpendDefinition {
+    this.#spendErasure?.bindSpendEvents(eventStore);
     const parts = this.#spendPipeline;
     if (participation === "produce" || (participation === "describe" && !parts)) {
       return GatewaySpendProducerAdapter.create().createGatewaySpendProducerPipeline({
@@ -1489,10 +1623,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       });
     }
     if (!parts) throw this.spendStoreUnavailable();
-    const { openAdmissions, foldCache, debits } = parts;
+    const { openAdmissions, foldCache, debits, erasedSpend } = parts;
     const processing = EventingGatewaySpendAdapter.create({
       spendEvents: parts.ledger,
       cacheStore: (inner) => foldCache.cached(inner),
+      erasedSpend,
       gatewayDebits: debits
         ? {
             name: GATEWAY_DEBITS_PROCESS_NAME,
@@ -1596,6 +1731,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#internalProtocol.findVirtualKeyBySecret(secret);
   }
 
+  getPersonStanding(input: { organizationId: string; userId: string }): Promise<boolean> {
+    return this.#internalProtocol.getPersonStanding(input);
+  }
+
   resolveLicenseToken(input: {
     token: string;
     instanceId: string | undefined;
@@ -1628,6 +1767,25 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   configVersionToken(input: VirtualKeyWithScopes): Promise<string> {
     return this.#internalProtocol.configVersionToken(input);
+  }
+
+  /** Staff investigation reads (ADR-202): each key's dispatch chain, as its bundle resolves it. */
+  findKeyDispatchChains(input: {
+    organizationId: string;
+    virtualKeyIds: readonly string[];
+  }): Promise<GatewayKeyDispatchChain[]> {
+    return this.#internalProtocol.findKeyDispatchChains(input);
+  }
+
+  findVirtualKeysForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<GatewayProjectKeyRef[]> {
+    return this.#internalProtocol.findVirtualKeysForProject(input);
+  }
+
+  findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]> {
+    return this.#internalProtocol.findVirtualKeyOpsFacts(input);
   }
 
   materialiseConfig(input: VirtualKeyWithScopes): Promise<unknown> {
@@ -1722,7 +1880,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   }
 
   answerInternalCodexRefresh(
-    input: GatewayInternalRawRequest,
+    input: GatewayInternalCodexRefreshRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalCodexRefreshAnswers>> {
     return this.#internalAnswers.answerCodexRefresh(input);
   }
@@ -1773,6 +1931,13 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     input: GatewayInternalSessionRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalReportUsageAnswers>> {
     return this.#internalAnswers.answerReportRealtimeUsage(input);
+  }
+
+  answerInternalModelsCall(
+    input: GatewayInternalModelsRequest,
+  ): Promise<RestDeclaredResult<typeof gatewayInternalModelsAnswers>> {
+    if (!this.#modelsDoor) return Promise.resolve(LangwatchModelsDoorService.unavailable());
+    return this.#modelsDoor.answer(input);
   }
 
   getAgentCacheEntry(input: { projectId: string; name: string }): Promise<{
@@ -1828,6 +1993,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     estimated: number;
   }> {
     return this.#voice.reconciliation.poll();
+  }
+
+  /** One sweep clearing erased voice sessions' later spend and deleting their old tombstones. */
+  sweepErasedRealtimeSessions(): Promise<{ deleted: number; cleared: number }> {
+    return this.#voice.erasureSweep.sweep();
   }
 
   // ── The billing reconciliation family (ADR-072) ─────────────────────────
@@ -2252,6 +2422,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.usage.summaryForVirtualKey(input);
   }
 
+  async findPiiRedactionSpendDays(input: {
+    fromMs: number;
+    toMs: number;
+  }): Promise<{ days: GatewayPiiRedactionSpendDay[]; unreadServers: number }> {
+    const service = this.#dependencies.piiRedactionLedger;
+    // No ledger means no PII redaction call was ever recorded on it.
+    if (!service) return { days: [], unreadServers: 0 };
+    return service.findDays(input);
+  }
+
   async sumSpendNanoUsdByRequestType(input: GatewaySpendByRequestTypeQuery): Promise<number> {
     const service = this.#dependencies.spendEvents;
     // No ledger means nothing was ever recorded on it, so nothing was spent.
@@ -2388,6 +2568,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   revokeVirtualKey(input: GatewayVirtualKeyRevokeInput): Promise<GatewayVirtualKeyRecord> {
     return this.#dependencies.virtualKeys.revoke(input);
+  }
+
+  revokeManagedVirtualKey(input: GatewayVirtualKeyRevokeInput): Promise<void> {
+    return this.#dependencies.virtualKeys.revokeManagedInternal(input);
   }
 
   revokeOrganizationVirtualKeys(
@@ -2781,6 +2965,21 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   // ── The virtual-key write pre-flights ────────────────────────────────────
 
   /**
+   * A key's own credential decides where its traffic goes, as a model provider row does, so
+   * writing one needs provider manage at every scope the key lives in.
+   */
+  private async assertCanManageProviderCredential(input: {
+    actor: GatewayActor;
+    scopes: readonly GatewayVirtualKeyScope[];
+  }): Promise<void> {
+    await this.#dependencies.assertCanOperateOnAnyScope({
+      actor: input.actor,
+      scopes: input.scopes,
+      permission: "gatewayProviders:manage",
+    });
+  }
+
+  /**
    * Requires manage on every requested scope (anchored to this org) and manage on the
    * destination project too — NOT mere tenancy, since the destination also routes budget debits
    * and tenancy alone would let a team manager point a key at a sibling team's budget.
@@ -2845,9 +3044,14 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     traceProjectId: string | null | undefined;
     guardrailAttachments: readonly GuardrailAttachment[] | undefined;
     callerProjectId?: string | undefined;
+    /** The key carries its own provider credential, which needs provider manage. */
+    setsProviderCredential?: boolean | undefined;
   }): Promise<void> {
     const { actor, organizationId, scopes, traceProjectId, guardrailAttachments } = input;
     refuseImpersonatedMint({ impersonatorId: input.impersonatorId });
+    if (input.setsProviderCredential) {
+      await this.assertCanManageProviderCredential({ actor, scopes });
+    }
     if (input.callerProjectId === undefined) {
       await this.authorizeVirtualKeyScopeSelection({
         actor,
@@ -2886,6 +3090,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     scopes?: readonly GatewayVirtualKeyScope[] | undefined;
     traceProjectId?: string | null | undefined;
     guardrailAttachments?: readonly GuardrailAttachment[] | undefined;
+    /** The update sets, replaces or clears the key's own provider credential. */
+    setsProviderCredential?: boolean | undefined;
   }): Promise<VirtualKeyWithScopes> {
     const { actor, organizationId, id, scopes, guardrailAttachments } = input;
     const existing = await this.#dependencies.getExistingVirtualKey({ organizationId, id });
@@ -2894,6 +3100,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       scopes: existing.scopes,
       permission: "virtualKeys:update",
     });
+    if (input.setsProviderCredential) {
+      await this.assertCanManageProviderCredential({
+        actor,
+        scopes: [...existing.scopes, ...(scopes ?? [])],
+      });
+    }
 
     if (scopes) {
       await this.#dependencies.assertCanManageAllScopes({ actor, scopes });
@@ -2986,6 +3198,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           projectId: caller.projectId,
           actor: { kind: "legacyProjectKey", projectId: caller.projectId },
           actorUserId: `svc_${caller.projectId}`,
+          requestedBy: { apiKeyId: null, userId: null },
         };
       case "cliAccessToken":
         return {
@@ -2993,6 +3206,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           projectId: caller.projectId,
           actor: { kind: "cliAccessToken", userId: caller.userId, projectId: caller.projectId },
           actorUserId: caller.userId,
+          requestedBy: { apiKeyId: null, userId: caller.userId },
         };
       case "apiKey":
         return {
@@ -3005,6 +3219,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
             organizationId: caller.organizationId,
           },
           actorUserId: caller.userId ?? `svc_${caller.resolvedProject?.id ?? caller.apiKeyId}`,
+          requestedBy: { apiKeyId: caller.apiKeyId, userId: caller.userId },
         };
     }
   }

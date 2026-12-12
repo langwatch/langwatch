@@ -9,7 +9,7 @@ import type { Logger } from "@langwatch/observability";
 import { injectTraceContextHeaders } from "@langwatch/observability/tracing";
 import type { AgentInput } from "@langwatch/scenario";
 import { AgentRole } from "@langwatch/scenario";
-import type { ConnectedAgentData, RunParameterValues } from "@langwatch/scenario-contract";
+import { type ConnectedAgentData, type RunParameterValues } from "@langwatch/scenario-contract";
 import { nowInstant } from "@langwatch/time";
 
 import { type ServedInstance, SerializedAgentChannel } from "../serialized-agent.channel.ts";
@@ -99,7 +99,7 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
 
   private readonly config: ConnectedAgentData;
   private readonly projectApiKey: string;
-  private readonly parameters: RunParameterValues;
+  private readonly params: RunParameterValues;
   private readonly logger: Logger;
   private readonly fetchImpl: FetchLike;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -145,7 +145,7 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
     this.name = "SerializedConnectedAgentAdapter";
     this.config = config;
     this.projectApiKey = projectApiKey;
-    this.parameters = parameters ?? {};
+    this.params = parameters ?? {};
     this.logger = logger;
     this.fetchImpl = fetchImpl ?? ((url, init) => fetch(url, init) as ReturnType<FetchLike>);
     this.sleep = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -241,7 +241,7 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
       messages,
       newMessages,
       threadId,
-      params: this.parameters,
+      params: this.params,
       session,
       state: this.state,
       run: this.run,

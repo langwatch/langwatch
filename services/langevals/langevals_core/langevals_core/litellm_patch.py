@@ -8,8 +8,6 @@ import warnings
 
 import anyio
 import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
-import litellm
-import litellm.cost_calculator
 from openai import OpenAI, AzureOpenAI
 import json
 
@@ -21,8 +19,13 @@ from langevals_core.egress import (
     install_egress_fence,
     server_egress_policy,
 )
+from langevals_core.engine_proxy import (
+    engine_route_admits,
+    without_redirects_for_engine_credential,
+)
 from langevals_core.model_capabilities import output_tokens_parameter
 from langevals_core.model_pricing import register_langwatch_model_pricing
+from langevals_core.on_import import when_imported
 from langevals_core.request_env import current_request_env
 from langevals_core.usage_ledger import record_usage
 
@@ -619,6 +622,64 @@ def refuse_request_endpoint_without_key(kwargs: dict, env: dict) -> None:
     )
 
 
+class VertexServiceAccountKeyRequiredError(ValueError):
+    """Vertex AI credentials that are not the service account key the provider documents."""
+
+    def __init__(self):
+        super().__init__(
+            "Vertex AI credentials must be a Google Cloud service account key in JSON"
+            ' ("type": "service_account")'
+        )
+
+
+# The token endpoints a Google Cloud service account key names.
+GOOGLE_TOKEN_URIS = frozenset(
+    {"https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"}
+)
+
+
+def is_service_account_key(credentials) -> bool:
+    """A service account key, as JSON or already parsed, and not an OAuth client file."""
+    try:
+        key = json.loads(credentials) if isinstance(credentials, str) else credentials
+    except ValueError:
+        return False
+    if not isinstance(key, dict):
+        return False
+    token_uri = key.get("token_uri")
+    names_google_token_endpoint = "token_uri" not in key or (
+        isinstance(token_uri, str) and token_uri in GOOGLE_TOKEN_URIS
+    )
+    return (
+        key.get("type") == "service_account"
+        and names_google_token_endpoint
+        and "installed" not in key
+        and "web" not in key
+    )
+
+
+# litellm reads its Vertex credentials under either name.
+VERTEX_CREDENTIAL_ARGUMENTS = ("vertex_credentials", "vertex_ai_credentials")
+
+
+def refuse_vertex_credentials_other_than_a_service_account_key(
+    kwargs: dict, env: dict, settings_prefix: str
+) -> None:
+    """Checks what the caller and the request supplied, never the server's own environment.
+
+    Runs before the server's credentials are merged into kwargs. An absent or
+    empty credential is not checked here.
+    """
+    supplied = [kwargs.get(argument) for argument in VERTEX_CREDENTIAL_ARGUMENTS] + [
+        env.get(settings_prefix + argument) for argument in VERTEX_CREDENTIAL_ARGUMENTS
+    ]
+    for credentials in supplied:
+        if credentials is None or (isinstance(credentials, str) and not credentials.strip()):
+            continue
+        if not is_service_account_key(credentials):
+            raise VertexServiceAccountKeyRequiredError()
+
+
 # litellm falls back to server variables named like these (OPENAI_BASE_URL,
 # AZURE_API_BASE, AWS_BEDROCK_RUNTIME_ENDPOINT, ...) when a call names no endpoint.
 _SERVER_ENDPOINT_SUFFIXES = ("_API_BASE", "_BASE_URL", "_ENDPOINT")
@@ -657,7 +718,10 @@ def egress_fence(kwargs: dict, env: dict) -> Fence:
     ]
     admitted = set() if endpoints else _server_endpoint_hosts()
     for argument, value in endpoints:
-        if _chosen_by_request(kwargs, env, argument):
+        # The engine proxy a bound call goes to was named by the app's header (ADR-203).
+        if _chosen_by_request(kwargs, env, argument) and not engine_route_admits(
+            value, env, kwargs.get("model")
+        ):
             request_fence.judge_url(value)
         else:
             admitted.add(_endpoint_host(value))
@@ -704,6 +768,9 @@ def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
     request_env = current_request_env()
 
     request_credentials(kwargs)
+    refuse_vertex_credentials_other_than_a_service_account_key(
+        kwargs, request_env, "X_LITELLM_"
+    )
 
     # The server environment is the fallback for vertex, after the request env
     # had its turn through the table above and only when the caller named
@@ -807,6 +874,9 @@ def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
         kwargs["model"] = "azure/" + embeddings_deployment
 
     request_credentials(kwargs)
+    refuse_vertex_credentials_other_than_a_service_account_key(
+        kwargs, request_env, "X_LITELLM_EMBEDDINGS_"
+    )
 
     for key, value in {**os.environ, **request_env}.items():
         if key.startswith("X_LITELLM_EMBEDDINGS_"):
@@ -829,9 +899,21 @@ def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
 originals: dict = {}
 
 
+def patch_litellm_on_import() -> None:
+    """Patch litellm the moment anything imports it; litellm itself loads only
+    when an evaluator uses it."""
+    when_imported("litellm", lambda _litellm: patch_litellm())
+
+
 def patch_litellm():
+    # Importing litellm here can run this function through the import hook first.
+    import litellm
+    import litellm.cost_calculator
+
     if originals:
         return
+    # litellm loads .env at import, so the server environment can be fuller now.
+    _alias_baseline_azure_env()
     install_egress_fence()
     # aiohttp keeps its own DNS cache and connection pool, which the fence cannot
     # judge; httpx connections are pinned and judged before every write.
@@ -900,6 +982,7 @@ def patch_litellm():
     def patched_completion(*args, **kwargs):
         requested_model = kwargs.get("model")
         kwargs, fence = _patch_litellm_params(kwargs)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=False)
         while True:
             try:
                 with fence.active():
@@ -922,6 +1005,7 @@ def patch_litellm():
         requested_model = kwargs.get("model")
         # Judging a request-chosen endpoint may look its name up: off the event loop.
         kwargs, fence = await anyio.to_thread.run_sync(_patch_litellm_params, kwargs)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=True)
         while True:
             try:
                 with fence.active():
@@ -943,6 +1027,7 @@ def patch_litellm():
     def patched_embedding(*args, **kwargs):
         requested_model = kwargs.get("model")
         kwargs, fence = _patch_litellm_embedding_params(kwargs)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=False)
         try:
             with fence.active():
                 response = originals["embedding"](*args, **kwargs)

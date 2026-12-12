@@ -1,6 +1,7 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { internalActor } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import {
@@ -34,6 +35,7 @@ import {
 import {
   AVAILABLE_EVALUATORS,
   EvaluatorApi,
+  PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { EventingCommands } from "@langwatch/eventing";
@@ -42,7 +44,9 @@ import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
+import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
+import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { openAiApiKey, Secret } from "@langwatch/secrets";
@@ -56,9 +60,10 @@ import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecyc
 import {
   EvaluationProcessingPipelineAdapter,
   type EvaluationProcessingPipeline,
-  type EvaluationTraceReactions,
+  type EvaluationPeerReactions,
 } from "../eventing/evaluation-processing-definition.pipeline.ts";
 import { EvaluationProcessingStoresAdapter } from "../eventing/evaluation-processing-stores.pipeline.ts";
+import { createLogEvaluationResultReport } from "../eventing/log-evaluation-result.subscriber.ts";
 import { createTraceCollectorEvaluationReport } from "../eventing/trace-collector-evaluation.subscriber.ts";
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
@@ -71,6 +76,7 @@ import { LangevalsEvaluatorService } from "../features/evaluators/services/lange
 import { LangevalsPiiDetectionService } from "../features/evaluators/services/langevals-pii-detection.service.ts";
 import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
+import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionMetricsService } from "../features/execution/services/evaluation-execution-metrics.service.ts";
@@ -86,6 +92,8 @@ import {
 import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
 import { EvaluationModelCascadeService } from "../features/execution/services/evaluation-model-cascade.service.ts";
+import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
+import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationMonitorLookupService } from "../features/monitors/services/evaluation-monitor-lookup.service.ts";
@@ -94,11 +102,14 @@ import { MonitorTrendService } from "../features/monitors/services/monitor-trend
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
 import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
+import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationDatasetLookupService } from "../services/evaluation-dataset-lookup.service.ts";
+import { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import { EvaluationRetentionDaysService } from "../services/evaluation-retention-days.service.ts";
 import { EvaluationRunProjectionService } from "../services/evaluation-run-projection.service.ts";
+import { EvaluationTraceErasureService } from "../services/evaluation-trace-erasure.service.ts";
 import { EvaluationService } from "../services/evaluation.service.ts";
 
 export type EvaluationInfrastructure = Readonly<{
@@ -274,8 +285,14 @@ export class EvaluationModule implements EvaluationApiContract {
     judges: InstantEvalJudgeApi,
     /** Mints the own-only proof each evaluation_runs read is fenced by; a leaf (AGG-EVAL-PROOF). */
     authz: AuthzApi,
-    /** A project's organization, so the judge router flag is read with its organization rule. */
+    /** A project's organization, so the judge router and kept-results flags read its rules. */
     projects: ProjectApi,
+    /** Whether an organization holds a confirmed member, before an unattended run spends. */
+    organizations: OrganizationApi,
+    /** Whether this installation sends email at all: without it nobody can confirm (ADR-220). */
+    notifications: NotificationService,
+    /** Runs the PII evaluator on the PII redaction model where routed; a leaf here (ADR-213). */
+    privacy: DataPrivacyApi,
   };
   static readonly secrets = {
     openAi: openAiApiKey,
@@ -284,6 +301,8 @@ export class EvaluationModule implements EvaluationApiContract {
 
   readonly #service: EvaluationService;
   readonly #azureSafety: AzureSafetyCredentialsService;
+  /** Whether the PII evaluator runs for a project's organization (ADR-213). */
+  readonly #privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   readonly #environment: Pick<EvaluatorEnvironmentService, "read">;
   readonly #customEvaluators: EvaluationCustomEvaluators;
   readonly #rescore: EvaluationRescore;
@@ -303,8 +322,9 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #monitorTrend: MonitorTrendService;
   readonly #executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
   readonly #eventing: EvaluationProcessingStoresAdapter;
+  readonly #erasedTraces: EvaluationErasedTraceService;
   readonly #lifecycle: EvaluationLifecycleService | undefined;
-  readonly #traceReactions: EvaluationTraceReactions;
+  readonly #peerReactions: EvaluationPeerReactions;
 
   private constructor({
     service,
@@ -337,7 +357,9 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#piiDetection = piiDetection;
     this.#executionIntent = executionIntent;
     this.#eventing = eventing;
+    this.#erasedTraces = EvaluationErasedTraceService.create({ traces: dependencies.traces });
     this.#azureSafety = AzureSafetyCredentialsService.create(dependencies.modelProviders);
+    this.#privacy = dependencies.privacy;
     this.#environment = members.environment;
     this.#customEvaluators = members.customEvaluators;
     this.#rescore = members.rescore;
@@ -355,7 +377,7 @@ export class EvaluationModule implements EvaluationApiContract {
     });
     this.#commands = commands;
     this.#filterMatching = EvaluationFilterMatchingService.create();
-    this.#traceReactions = {
+    this.#peerReactions = {
       evaluationTrigger: createTraceEvaluationTrigger({
         findSummary: (input) => dependencies.traces.findSummary(input),
         featureFlags: dependencies.featureFlags,
@@ -369,6 +391,10 @@ export class EvaluationModule implements EvaluationApiContract {
       }),
       collectorEvaluation: createTraceCollectorEvaluationReport({
         reportEvaluation: (data) => this.reportEvaluation(data),
+      }),
+      logEvaluationResult: createLogEvaluationResultReport({
+        reportEvaluation: (data) => this.reportEvaluation(data),
+        deriveEvaluatorId: (name) => deriveEvaluatorId({ name }),
       }),
     };
   }
@@ -394,18 +420,29 @@ export class EvaluationModule implements EvaluationApiContract {
     environment: EvaluatorEnvironmentService,
   ): EvaluationModule {
     const commands = EvaluationCommandDispatcherService.create();
+    const erasedTraces = EvaluationErasedTraceService.create({ traces: dependencies.traces });
+    const traceErasure = EvaluationTraceErasureService.create({
+      runs: repositories.runs,
+      inputs: repositories.inputs,
+      record: (fact) => lifecycle.traceRowsErased(fact),
+      recordFailed: (fact) => lifecycle.traceRowsEraseFailed(fact),
+    });
     const lifecycle = EvaluationLifecycleService.create({
       retention: {
         resolve: (tenantId) =>
           dependencies.retention.getResolvedForProject({ projectId: tenantId }),
       },
+      eraseMarkedTraces: (delivery) => traceErasure.eraseMarkedTraces(delivery),
     });
     const { langevals } = channels;
     const providerSpend = LangevalsProviderSpendService.create({ spend: channels.spend });
     const staging = repositories.langevalsStaging;
     const telemetry = EvaluationExecutionMetricsService.create();
     const unavailable = createUnavailableEvaluationInfrastructure(EVALUATION_PROCESS_NAME);
-    const monitorLookup = EvaluationMonitorLookupService.create(dependencies.monitors);
+    const monitorLookup = EvaluationMonitorLookupService.create({
+      monitors: dependencies.monitors,
+      settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
+    });
     const datasets = EvaluationDatasetLookupService.create(dependencies.datasets);
     const costs = EvaluationCostService.create({ repository: repositories.costs });
     const azureSafety = AzureSafetyCredentialsService.create(dependencies.modelProviders);
@@ -442,11 +479,14 @@ export class EvaluationModule implements EvaluationApiContract {
       evaluators: dependencies.evaluators,
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
       judges: dependencies.judges,
+      privacy: dependencies.privacy,
       decisionModels: dependencies.modelProviders,
-      judgeRouting: EvaluationJudgeRoutingService.create({
+      judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
+      monitorJudgments: EvaluationMonitorJudgmentsService.create({
+        results: channels.instantEvalResults,
         flags: dependencies.featureFlags,
-        projects: dependencies.projects,
       }),
+      projects: dependencies.projects,
       installEnvironment: environment.read(),
       telemetry,
     });
@@ -513,6 +553,11 @@ export class EvaluationModule implements EvaluationApiContract {
         traces: dependencies.traces,
         azureSafetyCredentials: azureSafety,
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
+        confirmedOrganization: EvaluationConfirmedOrganizationService.create({
+          projects: dependencies.projects,
+          organizations: dependencies.organizations,
+          mail: dependencies.notifications,
+        }),
         inputsOffload: FlaggedEvaluationInputsOffloadService.create({
           inputs,
           flags: dependencies.featureFlags,
@@ -527,6 +572,10 @@ export class EvaluationModule implements EvaluationApiContract {
           counts: repositories.monitorErrorRates,
           lifecycle,
         }),
+        resultColumns: EvaluationResultColumnsService.create({
+          flags: dependencies.featureFlags,
+          projects: dependencies.projects,
+        }),
       }),
       eventing: EvaluationProcessingStoresAdapter.create({
         runs: EvaluationRunProjectionService.create({
@@ -535,6 +584,8 @@ export class EvaluationModule implements EvaluationApiContract {
         }),
         analytics: dependencies.analytics,
         analyticsFoldCache: repositories.analyticsFoldCache,
+        erasedTraces,
+        eraseTraces: (input) => traceErasure.eraseTraces(input),
         defaultRetentionDays: () => dependencies.retention.getPlatformDefaultRetentionDays(),
         tenantRetention: {
           resolve: (tenantId) =>
@@ -602,8 +653,9 @@ export class EvaluationModule implements EvaluationApiContract {
     return EvaluationProcessingPipelineAdapter.createPipeline({
       ...this.#eventing.buildStores(),
       executeEvaluationCommand: ExecuteEvaluationCommand.create(this.#executionIntent),
+      erasedTraces: this.#erasedTraces,
       ...(this.#lifecycle ? { lifecycle: this.#lifecycle } : {}),
-      traceReactions: this.#traceReactions,
+      peerReactions: this.#peerReactions,
     });
   }
 
@@ -651,6 +703,10 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#service.countEvaluatorOutcomes(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>
     this.#service.countEvaluatorUsageByType(input);
+  countEvaluatorVersionCoverage: EvaluationApiContract["countEvaluatorVersionCoverage"] = (input) =>
+    this.#service.countEvaluatorVersionCoverage(input);
+  countEvaluatorRunsByProject: EvaluationApiContract["countEvaluatorRunsByProject"] = (input) =>
+    this.#service.countEvaluatorRunsByProject(input);
 
   runEvaluator: EvaluationApiContract["runEvaluator"] = (input) =>
     this.#runner.runEvaluation(input);
@@ -691,13 +747,14 @@ export class EvaluationModule implements EvaluationApiContract {
     const azure = await this.#azureSafety.resolveForTenant({ tenantId: input.projectId });
     const azureMissing = azure.kind === "configured" ? [] : [...AZURE_SAFETY_ENV_VARS];
     const environment = this.#environment.read();
+    const piiAccess = await this.#privacy.getPiiEvaluationAccess({ projectId: input.projectId });
     const catalogue: EvaluatorCatalogue = {};
 
     for (const [key, evaluator] of Object.entries(AVAILABLE_EVALUATORS)) {
-      const unavailable = findUnavailability({
-        evaluatorType: key,
-        environment,
-      });
+      const unavailable =
+        key === PII_DETECTION_EVALUATOR
+          ? piiEvaluatorAvailabilityOf(piiAccess).unavailable
+          : findUnavailability({ evaluatorType: key, environment });
 
       catalogue[key] = {
         ...evaluator,

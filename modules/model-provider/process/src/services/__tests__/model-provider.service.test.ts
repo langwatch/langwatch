@@ -1,3 +1,4 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   ModelCostNotFoundError,
@@ -28,12 +29,17 @@ import { MemoryModelProviderCodexGatewayPingChannel } from "../../channels/memor
 import { MemoryModelProviderConnectionPingChannel } from "../../channels/memory/memory.model-provider-connection-ping.channel.ts";
 import { CodexTokenRefresher } from "../../features/codex/services/codex-oauth-model-provider-token-refresher.service.ts";
 import { ModelProviderConnectionRateLimiter } from "../../features/credential-probe/services/windowed-model-provider-connection-rate-limiter.service.ts";
+import { PrivateModelEndpointService } from "../../features/private-endpoint/services/private-model-endpoint.service.ts";
+import { MemoryPrivateModelEndpointRepository } from "../../repositories/memory/memory.private-model-endpoint.repository.ts";
 import type { ModelCostRepository } from "../../repositories/model-cost.repository.ts";
 import type {
   ModelDefaultConfigSaveInput,
   ModelDefaultRepository,
 } from "../../repositories/model-default.repository.ts";
-import type { ModelProviderRepository } from "../../repositories/model-provider.repository.ts";
+import type {
+  ModelProviderRepository,
+  ModelProviderWithKeyState,
+} from "../../repositories/model-provider.repository.ts";
 import { ModelProviderCredentialPolicy } from "../model-provider-keys.service.ts";
 import { ModelProviderService } from "../model-provider.service.ts";
 import { ModelProviderIdService } from "../prefixed-model-provider-id.service.ts";
@@ -116,6 +122,14 @@ class Providers implements ModelProviderRepository {
   }
   findForOrganization(): Promise<ModelProvider[]> {
     return Promise.resolve(this.rows);
+  }
+  findWithKeyStateForOrganization(): Promise<ModelProviderWithKeyState[]> {
+    return Promise.resolve(
+      this.rows.map((provider) => ({
+        provider,
+        keyState: provider.customKeys === null ? "absent" : "read",
+      })),
+    );
   }
   create(input: ModelProvider): Promise<ModelProvider> {
     this.rows.push(input);
@@ -382,6 +396,7 @@ const project = projectWithTeamSchema.parse({
 function createProjects(): ProjectApi {
   return createApiFixture<ProjectApi>(
     {
+      findOrganizationId: () => Promise.resolve(project.team.organizationId),
       getWithTeam: () => Promise.resolve(project),
       findWithTeam: () => Promise.resolve(project),
       listNamesByIds: () =>
@@ -567,8 +582,12 @@ function organizationApi(organizations = new Organizations()): OrganizationApi {
 function authorizationApi(authorization = new Authorization()): AuthzApi {
   return createApiFixture<AuthzApi>({
     getDecision: (input) => authorization.getDecision(input),
+    getStanding: async () => ({ person: true, organization: true }),
   });
 }
+
+/** No requesting key is known: these suites create rows as a signed-in person. */
+const noApiKeys = createApiFixture<ApiKeyApi>({ findById: async () => null });
 
 class Defaults implements ModelDefaultRepository {
   configs: ModelDefaultConfig[] = [];
@@ -865,6 +884,7 @@ function service(
   return ModelProviderService.create({
     isOwnDecisionModelAllowed: () => Promise.resolve(false),
     isJudgePreviewAllowed: () => Promise.resolve(false),
+    privateEndpoints: noPrivateEndpoints(),
     repository: providers,
     projects: createProjects(),
     organizations: organizationApi(),
@@ -875,6 +895,7 @@ function service(
     costs: new Costs(),
     catalog,
     authorization: authorizationApi(authorization),
+    apiKeys: noApiKeys,
     translation: new Translator(),
     connectionPing: MemoryModelProviderConnectionPingChannel.create(),
     codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -1414,6 +1435,7 @@ describe("ModelProviderService", () => {
     const modelProviders = ModelProviderService.create({
       isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
+      privateEndpoints: noPrivateEndpoints(),
       repository: new Providers(),
       projects: createProjects(),
       organizations: organizationApi(),
@@ -1424,6 +1446,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog,
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation,
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -1450,6 +1473,7 @@ describe("ModelProviderService", () => {
     const modelProviders = ModelProviderService.create({
       isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
+      privateEndpoints: noPrivateEndpoints(),
       repository: providers,
       projects: createProjects(),
       organizations: organizationApi(),
@@ -1460,6 +1484,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog: managed,
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation: new Translator(),
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -1824,7 +1849,8 @@ describe("ModelProviderService", () => {
       region: "europe-west4",
     });
   });
-  it("uses injected configuration when preparing a Vertex execution", async () => {
+  /** @scenario "A Vertex AI provider that stores no service account is refused" */
+  it("sends the invalid sentinel for a Vertex row that stores no service account", async () => {
     const providers = new Providers();
     providers.rows = [
       provider({
@@ -1848,7 +1874,7 @@ describe("ModelProviderService", () => {
       }),
     ).resolves.toEqual({
       model: "vertex_ai/gemini-2.5-pro",
-      vertex_credentials: "vertex-credential",
+      vertex_credentials: "invalid",
       vertex_project: "vertex-project",
       vertex_location: "europe-west4",
     });
@@ -2020,6 +2046,7 @@ describe("ModelProviderService", () => {
     const modelProviders = ModelProviderService.create({
       isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
+      privateEndpoints: noPrivateEndpoints(),
       repository: providers,
       projects: createProjects(),
       organizations: organizationApi(),
@@ -2030,6 +2057,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog: new Catalog(),
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation: new Translator(),
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -2072,6 +2100,7 @@ describe("ModelProviderService", () => {
     await ModelProviderService.create({
       isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
+      privateEndpoints: noPrivateEndpoints(),
       repository: providers,
       projects: createProjects(),
       organizations: organizationApi(),
@@ -2082,6 +2111,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog: new Catalog(),
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation: new Translator(),
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -2627,3 +2657,12 @@ describe("ModelProviderService", () => {
     ]);
   });
 });
+
+/** No organization in these suites binds a hostname. */
+function noPrivateEndpoints(): PrivateModelEndpointService {
+  return PrivateModelEndpointService.create({
+    repository: MemoryPrivateModelEndpointRepository.create(),
+    ids: { generate: () => "pvtendpoint_unused" },
+    projects: createProjects(),
+  });
+}

@@ -221,6 +221,9 @@ model User {
   updatedAt                     DateTime                 @default(now()) @updatedAt
   lastLoginAt                   DateTime?
   deactivatedAt                 DateTime?
+  /// Who minted the account, as a ledger actor's string (`system:scim` for a directory push);
+  /// NULL when the mint named nobody. The inbox rule exempts directory accounts (ADR-221 v11).
+  createdBy                     String?
   /// Set while an account suspension holds the account: no path but lifting it reactivates (ADR-209).
   suspensionHeldAt              DateTime?
   suspensionHeldBy              String?
@@ -2053,6 +2056,10 @@ model Project {
   /// When the legacy apiKey last authenticated a request, written at most once a
   /// minute per project and process. Spec: modules/api-key/specs/request-credential-type.feature
   legacyApiKeyLastUsedAt DateTime?
+  /// SHA-256 hex digest of a live legacy `apiKey`, the column the door looks the key up by; NULL
+  /// for a revoked key and for a row an older release wrote. Spec:
+  /// modules/project/specs/legacy-key-hash-lookup.feature
+  apiKeyHash          String?
   /// Random per-project secret whose SHA-256 digest is this project's LangWatchQL
   /// SQL tenant capability in ClickHouse. Deliberately NOT the API key: the
   /// credential a caller authenticates with and the capability the database
@@ -2186,6 +2193,7 @@ model Project {
   @@index([ownerUserId])
   @@index([teamId, kind])
   @@index([departmentId])
+  @@index([apiKeyHash])
 }
 
 /// A department is a single-valued accounting dimension, separate from
@@ -2583,6 +2591,22 @@ model DashboardSidebarOrder {
   @@unique([userId, organizationId, homeProduct])
 }
 
+/// One member's own placement of a board in a product sidebar, over its shared home (ADR-003).
+model DashboardSidebarPlacement {
+  id             String   @id @default(nanoid())
+  userId         String
+  organizationId String
+  /// The sidebar the placement is in: llm-ops or me (Coding agents).
+  homeProduct    String
+  dashboardId    String
+  /// "added" lists the board there for the member; "removed" leaves it out. The last write wins.
+  placement      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@unique([userId, organizationId, homeProduct, dashboardId], map: "DashboardSidebarPlacement_member_board_key")
+}
+
 /// A Dashboards v2 board, apart from the Analytics Reports boards in Dashboard. Boards
 /// made before the split were copied here with their ids, so stars and insight
 /// pointers still name them. No relation, per the database rule.
@@ -2609,6 +2633,9 @@ model DashboardsV2 {
   /// Deprecated: unused since each widget query names its own sources (dashboards-v2 AC200,
   /// 2026-10-28); dropped in a later migration, once no serving release reads it.
   excludedOrigins Json?
+  /// Where every widget reads (ADR-003, decision 5): a project, a member's coding agents,
+  /// Gateway or Governance, as JSON; null on a board whose Data from was never picked.
+  dataFrom        Json?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @default(now()) @updatedAt
 
@@ -2752,6 +2779,49 @@ model InsightDailyScheduleProjection {
 
   /// Named by hand: the generated name is longer than Postgres keeps.
   @@unique([projectId, userId, boardKind, boardId], map: "InsightDailySchedule_projectId_userId_board_key")
+}
+
+/// A daily insights schedule's last run that started, folded from its run events (modules/insight,
+/// ADR-004): in flight until it settles, then the last run: its start and how it ended.
+model InsightRunInFlightProjection {
+  /// The schedule id, which is also its aggregate id.
+  id                      String  @id
+  projectId               String
+  /// The last run that started, its Langy conversation and when. NULL until one started.
+  runId                   String?
+  conversationId          String?
+  startedAt               Float?
+  /// The last run that settled, started or not, and how it ended. NULL until one did.
+  lastSettledRunId        String?
+  lastRunAt               Float?
+  /// filed | nothing | failed | skipped
+  lastRunOutcome          String?
+  lastRunReason           String?
+  lastRunFiled            Int?
+  /// How many insights the run found still true and renewed.
+  lastRunRenewed          Int?
+  lastRunConversationId   String?
+  /// The newest run the row took, started or settled: its id, its slot and when it started
+  /// (NULL on a run that did not carry it). An older run's event leaves the row. NULL until one.
+  newestRunId             String?
+  newestRunSlot           Float?
+  newestRunSince          Float?
+  /// The last settled run's slot and when it started (NULL on a run that did not carry it). An
+  /// outcome of a run older than it leaves the row. NULL until one settled.
+  lastSettledRunSlot      Float?
+  lastSettledRunSince     Float?
+  /// When the last settled run's turn started. NULL on a run that never started.
+  lastSettledRunStartedAt Float?
+  /// The run a newer run's start took the place of before it settled, and when its turn
+  /// started, so its own outcome still reads its start. NULL until a start took one's place.
+  overtakenRunId          String?
+  overtakenRunStartedAt   Float?
+  createdAt               Float
+  updatedAt               Float
+  occurredAt              Float
+  acceptedAt              Float
+  lastEventId             String
+  projectionVersion       String
 }
 
 model SavedView {
@@ -3353,6 +3423,11 @@ model ModelProvider {
   updatedAt  DateTime             @default(now()) @updatedAt
   scopes     ModelProviderScope[]
 
+  // The person and the API key the provider was created through, written once at creation
+  // (ADR-210). Null on rows written before it.
+  lineageUserId   String?
+  lineageApiKeyId String?
+
   // Single-organization tenancy anchor (ADR-021). Every scope of a given
   // provider resolves to the same organization, so this column is that org.
   organizationId String
@@ -3605,6 +3680,12 @@ model LangyConversationProjection {
   /// module acting for them with nobody at the keyboard. A row folded before the column
   /// existed reads as interactive.
   Origin               String                     @default("interactive") @map("origin")
+  /// The kind of project the conversation belongs to (ADR-232): llm_ops_project,
+  /// gateway_project, governance_project or personal_project. Null when none was recorded,
+  /// so the project decides it.
+  ScopeType            String?                    @map("scopeType")
+  /// team or private (ADR-232). Null on a row folded before the column, which reads as private.
+  Visibility           String?                    @map("visibility")
   Status               String                     @map("status")
   IsShared             Boolean                    @default(false) @map("isShared")
   SharedAt             Float?                     @map("sharedAt")
@@ -4049,6 +4130,36 @@ model TraceEditOverlay {
   @@index([projectId])
 }
 
+/// The `trace_erasure` aggregate's Postgres projection (ADR-217): one GDPR erasure request, who
+/// asked, for whom, which projects and how far each owner got, folded from the request's events.
+/// It holds no trace content.
+model TraceErasureRequest {
+  id                 String    @id
+  organizationId     String
+  requestedByUserId  String
+  reference          String?
+  subjectKind        String
+  subjectUserId      String?
+  source             String
+  projectIds         String[]
+  traceCount         Int
+  erasedTraceCount   Int       @default(0)
+  status             String
+  progress           Json
+  timeline           Json
+  requestedAt        DateTime
+  erasingStartedAt   DateTime?
+  finishedAt         DateTime?
+  lastAppliedEventId String
+  lastAcceptedAt     BigInt
+  lastOccurredAt     BigInt
+  projectionVersion  String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @default(now()) @updatedAt
+
+  @@index([organizationId, requestedAt])
+}
+
 model TraceIngestSourceBilling {
   organizationId String
   sourceType     String
@@ -4250,6 +4361,37 @@ model CustomLLMModelCost {
   @@index([organizationId])
   @@index([scopeType, scopeId])
   @@index([projectId])
+}
+
+/// A private endpoint staff registered for one organization (ADR-203): the exact addresses of a
+/// PrivateLink endpoint's interfaces and the one port it serves. Owned by model-provider.
+model PrivateModelEndpoint {
+  id             String   @id
+  organizationId String
+  name           String
+  region         String
+  addresses      String[]
+  port           Int
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@index([organizationId])
+}
+
+/// A hostname an organization bound to one of its own private endpoints (ADR-203). The endpoint
+/// is a plain column: the owning service removes the bindings with the endpoint.
+model PrivateModelEndpointBinding {
+  id             String   @id
+  organizationId String
+  endpointId     String
+  hostname       String
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@unique([organizationId, hostname])
+  @@index([endpointId])
 }
 
 model Workflow {
@@ -4807,6 +4949,9 @@ model SimulationSuite {
   // the way the models do. See specs/scenarios/judge-trace-wait-settings.feature.
   traceQuietPeriodMs Int?
   traceWaitTimeoutMs Int?
+  // How many of the plan's runs may be in flight at once; null queues them all
+  // at once. See modules/suite/specs/suite-run-max-parallel.feature.
+  maxParallel        Int?
   // "test_suite" | "run_plan" (see SUITE_KINDS in server/suites/types.ts). A
   // test suite groups scenarios through Scenario.testSuiteId; a run plan is
   // hand-assembled. String rather than a Prisma enum so a new kind needs no
@@ -5299,6 +5444,13 @@ model ApiKey {
   /// sign-out filters by the indexed `userId` first.
   createdByBrowserSessionId String?
 
+  /// The person this key descends from, written once at creation: its owner, else the person of
+  /// the key or session that created it. Resolution refuses the key while that person is out of
+  /// standing (ADR-210). NULL on keys written before it and on keys nobody asked for.
+  lineageUserId   String?
+  /// The API key whose request created this one, else the CLI parent; never cascades (ADR-210).
+  lineageApiKeyId String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
   // DELIBERATELY UNINDEXED: the Langy session-key reaper sweeps on
@@ -5568,6 +5720,8 @@ model BillingMeterCheckpoint {
   meter                String   @default("langwatch_billable_events")
   lastReportedTotal    Int      @default(0)
   pendingReportedTotal Int? // non-null = in-flight Stripe call
+  // When the in-flight total was written; an older replay is checked against Stripe first.
+  pendingSince         DateTime?
   consecutiveFailures  Int      @default(0)
   // The newest usage month_counted event id applied (k-sortable); an older one is stale.
   lastCountedEventId   String?
@@ -5619,6 +5773,7 @@ enum VirtualKeyPurpose {
   USER
   LANGY
   CONNECT
+  LANGWATCH_MODELS
 }
 
 // Rotation policy for gateway provider credentials.
@@ -5863,6 +6018,17 @@ model VirtualKey {
   licenseExpiresAt  DateTime?
   // The licence a CONNECT key serves; gateway finds the key by it before minting one (C3b).
   licenseId         String?
+
+  // The person this key descends from (its principal, else the creating credential's person) and
+  // the API key whose request created it, written once at creation. Resolve-key refuses the key
+  // while that person is out of standing (ADR-210). Null on keys written before it.
+  lineageUserId   String?
+  lineageApiKeyId String?
+
+  // The key's own provider credential, or null. The secret fields rest sealed
+  // with the deployment's credentials cipher in `sealedKeys`; kind, base URL and
+  // models sit beside them in clear for reads. A key with one routes only to it.
+  providerCredential Json?
 
   @@unique([hashedSecret])
   @@unique([organizationId, externalId])
@@ -7260,6 +7426,13 @@ model BugReport {
   cliVersion       String?
   linkedProjectId  String?
   metadata         Json?
+  /// Intake screening: "ok" or "suspicious"; null on reports filed before screening.
+  screeningVerdict String?
+  screeningReasons String[] @default([])
+  /// A hash of the caller's rate-limit bucket, never the address.
+  callerBucket     String?
+  /// A hash of the title's shape (case, digits, punctuation and spacing collapsed).
+  titleFingerprint String?
 
   @@index([createdAt])
 }
@@ -7409,6 +7582,10 @@ model GatewayRealtimeSession {
   reportedCostNanoUsd BigInt    @default(0)
   reportCount         Int       @default(0)
 
+  // Its trace was erased (ADR-217 §10): the row is a tombstone keeping only
+  // what report matching and billing need, deleted past the late-report window.
+  erasurePending Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
@@ -7424,6 +7601,8 @@ model GatewayRealtimeSession {
   @@index([projectId, status, mintedAt])
   // The settlement sweep: metered sessions past the window, across tenants.
   @@index([status, metering, mintedAt])
+  // The erasure sweep: tombstones past the late-report window, across tenants.
+  @@index([erasurePending, mintedAt])
 }
 
 // One usage report of a realtime voice session: a model response, a
@@ -8348,6 +8527,19 @@ model StaffAccessRequest {
   copyGrant            String[]  @default([])
   /// The people an `account:suspend` request names; the passkey signs them (ADR-209).
   subjectUserIds       String[]  @default([])
+  /// The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218).
+  bannedDomains        String[]  @default([])
+  /// The domains a `signup:allow-plus-domain` request names; the passkey signs them (ADR-221).
+  plusAddressDomains   String[]  @default([])
+  /// `allow` or `remove`, only on a `signup:allow-plus-domain` request; signed (ADR-221).
+  plusAddressChange    String?
+  /// How long an `ops:lease` lasts from its redeem; the passkey signs it (ADR-219).
+  leaseMinutes         Int?
+  /// The flag a `platform:feature-flag-rule` request sets, the value, and the organizations it
+  /// names; the passkey signs all three (ADR-222).
+  featureFlagKey             String?
+  featureFlagEnabled         Boolean?
+  featureFlagOrganizationIds String[] @default([])
   reason               String
   codeChallenge        String
   machine              String
@@ -8474,7 +8666,7 @@ model DigestSend {
   @@index([userId])
 }
 
-/// The digest's one settings row. `armed` is the weekly send's master switch; it starts off.
+/// The digest's one settings row. `armed` is unread, kept until a later drop (digest ADR-006).
 model DigestSettings {
   id              String   @id @default("singleton")
   armed           Boolean  @default(false)
@@ -8541,4 +8733,177 @@ model AccountSuspension {
   @@index([userId])
   @@index([suspendedAt])
   @@index([status])
+}
+
+/// A sign-up email domain a platform operator banned (ADR-218): it and every subdomain are refused
+/// at sign-up as a throwaway address. Platform-wide; owned by the organization module.
+model BannedEmailDomain {
+  id                   String   @id
+  /// Lowercase, no leading `@` or dot, at least two labels.
+  domain               String   @unique
+  reason               String?
+  /// The operator who banned it, or who approved the agent that did.
+  bannedById           String
+  /// `ops` (the Ops screen) or `agent` (an approved staff access session).
+  via                  String   @default("ops")
+  /// The staff access request an agent's ban ran under.
+  staffAccessRequestId String?
+  createdAt            DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// One sign-up screening's personal details and verdict (ADR-223), by the screening id the
+/// SignUpScreened fact carries; the fact holds ids and enums only. Platform-wide: written before
+/// any tenant exists. Owned by the organization module.
+model SignUpAttempt {
+  screeningId String   @id
+  /// Trimmed and lowercased.
+  email       String
+  name        String?
+  /// `social`, `passkey`, `email`, `existing` or `company`.
+  door        String
+  /// `allow`, `refuse` or `unsure`: what the screening decided, refused or not.
+  decision    String
+  /// `let_in`, `hard_rule`, `series`, `score` or `model`.
+  decidedBy   String
+  signalIds   String[]
+  underReview Boolean  @default(false)
+  /// The account the door wrote after this screening; null until it is written.
+  userId      String?
+  /// How #new-signups heard of it: `card`, `held` for the flood digest, or `digest`; null until then.
+  announcement String?
+  /// How staff settled it: `accepted` or `switched_off`; null while open.
+  review      String?
+  /// The company created or renamed, on the `company` door only (ADR-223 decision 8).
+  companyName String?
+  /// The company name folded with each run of digits read as `#`: what a series check matches on.
+  companySeriesKey String?
+  /// The company name folded the same way, digits kept: the same name is no look-alike of itself.
+  companyFoldedName String?
+  /// `allow`, `refuse` or `unsure`: the other layers' verdict where an enforcing decision model gave
+  /// none, which the runner gate reads; null otherwise (ADR-223).
+  runnerDecision String?
+  createdAt   DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([userId])
+  @@index([createdAt])
+  @@index([announcement, createdAt])
+  @@index([companySeriesKey, createdAt])
+}
+
+/// Whether one account waits on sign-up review (ADR-223 decision 3): held from the doors that
+/// spend, mint a credential or send to a URL until accepted. Ids only, so it outlives the attempt
+/// sweep; deleted when the account is erased. Platform-wide. Owned by the organization module.
+model SignUpReview {
+  userId      String    @id
+  /// The screening that decided it: at sign-up, or at the account's first gated door.
+  screeningId String
+  /// That screening's verdict: allow, unsure or refuse.
+  decision    String
+  underReview Boolean
+  /// When an operator or an agent accepted it; null while it waits or when it never waited.
+  settledAt   DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+/// One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal
+/// details, and its Slack message. Found by its inbox; swept at 90 days. Erasure tombstones the
+/// row (no address, details or state left); what stays in Slack follows ADR-228's own cleanup
+/// rules, not this row's. Platform-wide. Owned by the organization module.
+model SignUpCard {
+  /// A random id, the card's aggregate id in the event log: nothing links it to a person once
+  /// this row is erased.
+  cardKey        String   @id
+  /// The inbox the card is found by (`cardInboxOf`): every alias of one inbox shares it.
+  inbox          String   @unique
+  /// The first address seen for this inbox.
+  email          String
+  /// Each event's personal details (address, company and organisation names), by event key.
+  details        Json     @default("{}")
+  /// The card lane's fold: verdict, chips, thread lines, applied keys, announcement. Null until then.
+  state          Json?
+  /// The verdict word, beside the state, for the flood count and the digest.
+  verdict        String?
+  /// null not shown yet, `held` for the flood digest, `digest`, or `card` shown.
+  announcement   String?
+  /// Live card: every account linked to its inbox. Tombstone or account marker: the accounts it
+  /// refuses (ADR-228 v4 bot review).
+  userIds        String[] @default([])
+  /// Event keys whose thread line Slack has.
+  postedLineKeys String[]
+  /// Line keys of an erased account scrubbed from a live card, for its lane to delete in Slack.
+  scrubbedLineKeys String[] @default([])
+  /// Counts scrubs of an erased account: a lane's save from before one fails and is retried.
+  scrubs           Int      @default(0)
+  /// The line being posted when a run stopped; looked up in the thread before it is posted again.
+  pendingLineKey String?
+  slackChannel   String?
+  slackTs        String?
+  /// Set when the person was erased: the row is a tombstone (no address, no details) that stops a
+  /// late event recreating the card, until the 90-day sweep.
+  erasedAt       DateTime?
+  /// When the card last turned shown or held; the flood counts refusals by it.
+  announcedAt    DateTime?
+  /// Events whose send failed in their request, by event key: the digest run sends them again.
+  unsent         Json?
+  /// On a tombstone: the message key and attempt time of a post whose id was never saved, so a
+  /// retried lane can find that message and delete it.
+  erasedPost     Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userIds], type: Gin)
+  @@index([announcement, createdAt])
+  @@index([announcedAt])
+  @@index([createdAt])
+}
+
+/// The email domains that allow plus-addressed sign-ups (ADR-221); organization owns it.
+model PlusAddressDomain {
+  id                   String   @id
+  /// Lowercase ASCII, no leading `@` or dot, at least two labels.
+  domain               String   @unique
+  reason               String?
+  /// The operator who allowed it, or who approved the agent that did; null for the seed.
+  allowedById          String?
+  /// `ops` (the Ops screen), `agent` (an approved staff access session) or `seed` (migration).
+  via                  String   @default("ops")
+  /// The staff access request an agent's change ran under.
+  staffAccessRequestId String?
+  createdAt            DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned
+/// by data-privacy: "ok" or "held" when the model answered, else the reason it fell back to Presidio.
+model PiiRedactionDailyOutcome {
+  day            DateTime @db.Date
+  organizationId String
+  outcome        String
+  batches        Int      @default(0)
+  updatedAt      DateTime @updatedAt
+
+  @@id([day, organizationId, outcome])
+}
+
+/// PII redaction model usage per UTC day, organization, use ("trace_masking", "evaluator") and
+/// outcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.
+model PiiRedactionDailyUsage {
+  day              DateTime @db.Date
+  organizationId   String
+  use              String
+  outcome          String
+  batches          Int      @default(0)
+  texts            BigInt   @default(0)
+  characters       BigInt   @default(0)
+  calls            BigInt   @default(0)
+  heldTexts        BigInt   @default(0)
+  heldCalls        BigInt   @default(0)
+  oversizedBatches Int      @default(0)
+  updatedAt        DateTime @updatedAt
+
+  @@id([day, organizationId, use, outcome])
 }

@@ -14,8 +14,18 @@ import {
   answer,
   type CliDeviceFlowAnswer,
 } from "../rules/cli-device-flow.rules.ts";
+import { loginReachesProject } from "../rules/cli-login.rules.ts";
 import type { AuthDirectoryProject } from "./cli-device-directory.service.ts";
 import type { CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
+import {
+  assertLoginOpensProject,
+  assertParentKeyHolds,
+  findLoginKeyIds,
+  refuseEndedRotation,
+  rotateLogin,
+  type CliRotatedSession,
+} from "./cli-device-login-rotation.service.ts";
+import type { CliDeviceLoginService } from "./cli-device-login.service.ts";
 import type { CliRotationOutcome } from "./cli-device-rotation-replay.service.ts";
 import { type CliRefreshTokenRecord, type CliMintedSession } from "./cli-device-session.service.ts";
 
@@ -35,9 +45,11 @@ function refused(error: string, description: string, status: number): CliDeviceF
  */
 async function refresh({
   flow,
+  logins,
   raw,
 }: {
   flow: CliDeviceFlowCollaborators;
+  logins: CliDeviceLoginService;
   raw: string;
 }): Promise<CliDeviceFlowAnswer> {
   const parsed = refreshRequestSchema.safeParse(posted(raw));
@@ -46,6 +58,7 @@ async function refresh({
 
   const rotated = await rotateRefreshToken({
     flow,
+    logins,
     refreshToken: parsed.data.refresh_token,
     projectRef: parsed.data.project_id ?? parsed.data.project_slug,
   });
@@ -57,20 +70,20 @@ async function refresh({
     refresh_token: rotated.refreshToken,
     refresh_expires_in: rotated.refreshTtlSeconds,
     ...(rotated.project ? { project: rotated.project } : {}),
+    ...(rotated.login ? { login: rotated.login } : {}),
   });
 }
 
 /** A rotated or forked pair, and the project it is capped at where it is capped at one. */
-export type CliRotatedSession = CliMintedSession &
-  Readonly<{ project?: Readonly<{ id: string; slug: string; name: string }> }>;
-
 /** One rotation of a refresh token, for the CLI's `/refresh` and for any peer holding a pair. */
 async function rotateRefreshToken({
   flow,
+  logins,
   refreshToken,
   projectRef,
 }: {
   flow: CliDeviceFlowCollaborators;
+  logins: CliDeviceLoginService;
   refreshToken: string;
   /** A project id or slug to re-scope the rotated pair to; the person's access is checked. */
   projectRef?: string | undefined;
@@ -79,6 +92,12 @@ async function rotateRefreshToken({
     refreshToken,
     rotate: async (remember) => {
       const record = await flow.sessions().getRefreshToken(refreshToken);
+      if (record.login && projectRef === undefined && record.project_id === undefined) {
+        return rotateLogin({ flow, logins, refreshToken, record, login: record.login, remember });
+      }
+      if (record.login) {
+        await assertLoginOpensProject({ flow, logins, refreshToken, record, login: record.login });
+      }
       return rotateClaimed({ flow, refreshToken, record, projectRef, remember });
     },
   });
@@ -107,6 +126,13 @@ async function getReplayedRotation({
   // The pair's own refresh token is the session's liveness: logout and revocation drop it. The
   // pair is admitted, and its project re-proved, exactly as presenting that pair would be.
   const record = await flow.sessions().getRefreshToken(remembered.refreshToken);
+  if (record.login) {
+    // Its parts were re-proved by the rotation a moment ago; a logout since drops the token.
+    if (nowInstant().epochMilliseconds > record.expires_at) {
+      throw refused("invalid_grant", "Refresh token has expired", 401);
+    }
+    return remembered;
+  }
   await assertSessionAdmitted({ flow, refreshToken: remembered.refreshToken, record });
   if (project !== undefined) await reScopedProjectOf({ flow, record, projectRef: project.id });
 
@@ -277,6 +303,7 @@ async function rotateClaimed({
     record,
   });
 
+  await assertParentKeyHolds({ flow, refreshToken: refresh_token, record });
   // Checked before anything is dropped: a refusal leaves the refresh token valid. A bound
   // project is re-proved on every rotation; a locked one never moves.
   const targetRef = projectRef ?? record.project_id;
@@ -296,7 +323,10 @@ async function rotateClaimed({
       projectLocked: true,
       clientInfo: record.client_info,
       parentFamilyId: await flow.sessions().familyOf({ refreshToken: refresh_token, record }),
+      parentApiKeyId: findLoginKeyIds(record)[0],
     });
+
+    await refuseEndedRotation({ flow, refreshToken: refresh_token, rotated: child });
 
     // Never shared: the parent stays live, so its retry simply forks again.
     return { forked: { ...child, project } };
@@ -313,8 +343,10 @@ async function rotateClaimed({
     cliApiKeyId: record.cli_api_key_id,
     familyId: record.family_id,
     parentFamilyId: record.parent_family_id,
+    parentApiKeyId: record.parent_api_key_id,
   });
 
+  await refuseEndedRotation({ flow, refreshToken: refresh_token, rotated });
   await extendKeyExpiry({ flow, record, sessionAnchorMs, maxDurationDays });
 
   // Shared before the drop, so a retry never finds the token gone and its pair not yet held.
@@ -345,6 +377,12 @@ async function reScopedProjectOf({
   const reaches =
     project !== null &&
     (!record.project_locked || project.id === record.project_id) &&
+    (!record.login ||
+      loginReachesProject({
+        login: record.login,
+        organizationId: record.organization_id,
+        projectId: project.id,
+      })) &&
     (await personReachesProject({ flow, userId: record.user_id, project }));
 
   // One answer for a missing project, a locked session and one the person cannot reach.
@@ -413,18 +451,27 @@ async function issueLockedProjectSession({
 
 /** Rotating and re-scoping the CLI sessions a device grant minted. */
 export class CliDeviceRotationService {
-  static create({ flow }: { flow: CliDeviceFlowCollaborators }): CliDeviceRotationService {
-    return new CliDeviceRotationService(flow);
+  static create({
+    flow,
+    logins,
+  }: {
+    flow: CliDeviceFlowCollaborators;
+    logins: CliDeviceLoginService;
+  }): CliDeviceRotationService {
+    return new CliDeviceRotationService(flow, logins);
   }
 
-  private constructor(private readonly flow: CliDeviceFlowCollaborators) {}
+  private constructor(
+    private readonly flow: CliDeviceFlowCollaborators,
+    private readonly logins: CliDeviceLoginService,
+  ) {}
 
   refreshSession({ raw }: { raw: string }): Promise<CliDeviceFlowAnswer> {
-    return refresh({ flow: this.flow, raw });
+    return refresh({ flow: this.flow, logins: this.logins, raw });
   }
 
   rotateSession({ refreshToken }: { refreshToken: string }): Promise<CliRotatedSession> {
-    return rotateRefreshToken({ flow: this.flow, refreshToken });
+    return rotateRefreshToken({ flow: this.flow, logins: this.logins, refreshToken });
   }
 
   issueProjectSession(

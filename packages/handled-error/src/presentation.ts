@@ -154,10 +154,11 @@ const budgetMetaWord = (
   return Object.hasOwn(words, value) ? words[value] : undefined;
 };
 
-/** The request field that sets each list name, which the supplied-parameter copy points at. */
+/** The request field that sets each reserved name, which the supplied-parameter copy points at. */
 const LIST_REQUEST_FIELDS: Readonly<Record<string, string>> = {
   dashboard_context_sources: "sources",
   dashboard_context_projects: "projects",
+  dashboard_context_timezone: "timeZone",
 };
 
 /**
@@ -235,53 +236,16 @@ const reachableSentence = (error: HandledErrorShape): string => {
 const strEq = (error: HandledErrorShape, key: string, expected: string): boolean =>
   str(error, key, "") === expected;
 
-/** Why the outbound policy refused a base URL, and what lifts it, keyed by `meta.refusal`. */
-const ENDPOINT_REFUSAL_COPY: Readonly<Record<string, { title: string; remedy: string }>> = {
-  cloud_internal_domain: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "Its outbound policy refuses cloud provider internal domains such as amazonaws.com, and no setting allows them. Point a DNS name of your own at the endpoint, such as a CNAME to the load balancer, and use that as the base URL.",
-  },
-  on_premise_domain: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "Its outbound policy refuses .local and .localhost names unless each is allowed by name. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  },
-  private_address: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "Its outbound policy refuses private and local addresses. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  },
-  metadata_endpoint: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "It points at a cloud metadata endpoint, which is always refused. Use the address the provider serves.",
-  },
-  unresolvable_host: {
-    title: "That base URL's host wasn't found",
-    remedy: "Its hostname doesn't resolve. Check the base URL is spelled correctly.",
-  },
-  invalid_url: {
-    title: "That base URL can't be used",
-    remedy: "Use a full http or https address, such as https://inference.acme.internal/v1.",
-  },
-};
+/**
+ * What lifts an outbound-policy refusal. One sentence whatever the reason: whether the name did not
+ * resolve, resolved privately or is an internal domain is logged, never told to the caller.
+ */
+const OUTBOUND_REFUSAL_REMEDY =
+  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and cloud provider internal domains are never allowed.";
 
-const endpointRefusal = (error: HandledErrorShape) =>
-  ENDPOINT_REFUSAL_COPY[str(error, "refusal", "")];
-
-/** What lifts an A2A target URL refusal, keyed by `meta.refusal`. */
-const A2A_TARGET_REFUSAL_REMEDY: Readonly<Record<string, string>> = {
-  metadata_endpoint: "It points at a cloud metadata endpoint, which is always refused.",
-  cloud_internal_domain:
-    "Cloud provider internal domains are always refused. Use a DNS name of your own that points at the agent.",
-  on_premise_domain:
-    ".local and .localhost names are refused unless allowed by name. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  private_address:
-    "Private and local addresses are refused. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  unresolvable_host: "Its hostname does not resolve. Check the URL is spelled correctly.",
-  invalid_url: "Use a full http or https address.",
-};
+/** What fixes a base URL that does not parse or is not http or https: it is about what was typed. */
+const INVALID_BASE_URL_REMEDY =
+  "Use a full http or https address, such as https://inference.acme.internal/v1.";
 
 const describeMissingModel = (error: HandledErrorShape): string =>
   (missingModelDescriptions as Record<string, string>)[str(error, "request_type", "")] ??
@@ -631,6 +595,11 @@ const presentations = {
     title: "Queries are queued up right now",
     describe: () => "Too many queries were running at once. Try again in a few seconds.",
   },
+  lwql_source_unavailable: {
+    title: "A table could not be reached",
+    describe: () =>
+      "A table this query reads could not be reached. Try again in a few seconds, or contact support if it keeps failing.",
+  },
   lwql_member_grant_closed: {
     title: "A member project is shared up to a date",
     describe: (error) => {
@@ -678,6 +647,11 @@ const presentations = {
     title: "Too many queries just now",
     describe: () => "Wait a minute, then run the query again.",
   },
+  lwql_dataset_not_on_server: {
+    title: "That dataset isn't on this organisation's own server",
+    describe: () =>
+      "This organisation's analytics run on its own server, which does not hold that dataset. Remove it from the query and run it again.",
+  },
   lwql_table_modifier_unsupported: {
     title: "FINAL and SAMPLE can't be used here",
     describe: () =>
@@ -721,13 +695,23 @@ const presentations = {
       const lists = names.filter(
         (name) => name === "dashboard_context_sources" || name === "dashboard_context_projects",
       );
-      const listRule = `Declare ${listLabels(lists)} as Array(String), for example {dashboard_context_sources:Array(String)}`;
-      const windowRule =
-        "Declare period_start and period_end as DateTime, for example {period_start:DateTime}";
-      if (lists.length === 0) return `${windowRule}, and run the query again.`;
-      if (lists.length === names.length) return `${listRule}, and run the query again.`;
+      const zone = names.includes("dashboard_context_timezone");
+      const zoneCount = zone ? 1 : 0;
+      const declaresWindow = names.length === 0 || lists.length + zoneCount < names.length;
+      const rules = [
+        ...(lists.length > 0
+          ? [
+              `Declare ${listLabels(lists)} as Array(String), for example {dashboard_context_sources:Array(String)}`,
+            ]
+          : []),
+        ...(zone ? ["Declare the time zone as String: {dashboard_context_timezone:String}"] : []),
+        ...(declaresWindow
+          ? ["Declare period_start and period_end as DateTime, for example {period_start:DateTime}"]
+          : []),
+      ];
+      if (rules.length === 1) return `${rules[0]}, and run the query again.`;
 
-      return `${listRule}. ${windowRule}. Then run the query again.`;
+      return `${rules.join(". ")}. Then run the query again.`;
     },
   },
   lwql_result_too_large: {
@@ -822,6 +806,10 @@ const presentations = {
     title: "Dashboard not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
   },
+  dashboard_data_from_refused: {
+    title: "You can't read that data",
+    describe: () => "Pick a project or product you can read. The dashboard is unchanged.",
+  },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",
     describe: () => "Share it with everyone in the organization, or keep it to yourself.",
@@ -872,12 +860,17 @@ const presentations = {
       "The new order wasn't saved. Reload to see the current list, then arrange it again.",
   },
   lwql_unavailable: {
-    // Names the workspace administrator first: on a self-hosted deployment
-    // the reader's own operator controls whether this is provisioned, and
-    // LangWatch support cannot switch it on there.
-    title: "Analytics SQL isn't available here",
-    describe: () =>
-      "This feature isn't switched on for this workspace yet. Ask your workspace administrator to enable it, or contact support.",
+    // `retryable` names the cause: a key map filling in or a server not answering
+    // clears on retry; not set up, or a key map conflict, lasts until someone fixes
+    // it, so that copy gives the setup step and no retry. Administrator first: on
+    // self-hosted the reader's own operator controls the set-up, not LangWatch.
+    title: "Analytics SQL can't answer for this workspace",
+    titleFor: (error) =>
+      error.retryable ? "Analytics SQL can't answer for this workspace right now" : undefined,
+    describe: (error) =>
+      error.retryable
+        ? "This usually clears within a few minutes, so try again shortly. If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering. If it keeps happening, ask your workspace administrator or contact support."
+        : "Analytics SQL isn't set up on the server that holds this workspace's data, or its set-up needs a fix only an administrator can make. Ask your workspace administrator to check how analytics SQL is set up, or contact LangWatch support.",
   },
   lwql_provisioning_incomplete: {
     // Deliberately does NOT name the workspace administrator: unlike
@@ -910,6 +903,10 @@ const presentations = {
   cli_session_record_not_found: {
     title: "This sign-in session has ended",
     describe: () => "Run langwatch login again to sign the command line back in.",
+  },
+  cli_session_revoke_incomplete: {
+    title: "This device is still signed in to some organizations",
+    describe: () => "We could not sign it out everywhere. Try again.",
   },
   clickhouse_unavailable: {
     // Every surface that reads the analytics store raises this code: a trace
@@ -1468,6 +1465,13 @@ const presentations = {
     describe: () =>
       "No email was sent. An administrator has to set up an email provider before LangWatch can send email.",
   },
+  email_confirmation_required: {
+    // Reading still works, so this is not a sign-in problem: only spending, keys and sending
+    // outside wait for the address. The screen offers to send the confirmation link again.
+    title: "Confirm your email address to continue",
+    describe: () =>
+      "This needs a confirmed email address. Open the link we emailed you, or send a new one from Settings > Security, then try again.",
+  },
   email_already_registered: {
     // Reached from the sign-up screen, and the reader there is usually looking
     // at their own account: either a previous sign-up created it and could not
@@ -1786,16 +1790,22 @@ const presentations = {
       "Saving this would remove the credentials already stored for this provider. Leave the credential fields as they are to keep them, or empty them yourself if removing them is what you want.",
   },
   model_provider_invalid: {
-    // `meta.refusal` names why the outbound policy refused the base URL, the same reason the
-    // credential probe reports as `provider_endpoint_refused`, so both say the same thing.
+    // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
+    // credential probe's `provider_endpoint_refused` is, and as silent about why.
     title: "That provider can't be saved",
     describe: (error) => {
-      const refusal = endpointRefusal(error);
-      if (refusal) return `${refusal.title}, so nothing was saved. ${refusal.remedy}`;
+      if (strEq(error, "reason", "endpoint_invalid_url")) {
+        return `That base URL can't be used, so nothing was saved. ${INVALID_BASE_URL_REMEDY}`;
+      }
       return strEq(error, "reason", "endpoint_not_allowed")
-        ? "The base URL can't be used. Check it is a full address such as https://inference.acme.internal/v1 that resolves to a public host, then save again."
+        ? `This instance doesn't send requests to that base URL, so nothing was saved. ${OUTBOUND_REFUSAL_REMEDY}`
         : "Check the provider's fields, then save again.";
     },
+  },
+  model_provider_ambiguous: {
+    title: "More than one provider matches",
+    describe: () =>
+      "This organization has several providers of this kind. Pass the id of the one to update, then try again.",
   },
   model_provider_custom_keys_missing: {
     title: "This provider has no credentials saved",
@@ -1942,17 +1952,15 @@ const presentations = {
       "We don't follow redirects when sending a credential. Point the base URL at the address the provider actually serves — an http:// URL redirecting to https:// is the usual cause.",
   },
   provider_endpoint_refused: {
-    // Not "we couldn't reach it": nothing was sent. The instance's outbound policy refused the
-    // base URL, and `meta.refusal` says which part of the policy, so the copy names what lifts
-    // it instead of sending an operator to debug a network that works.
+    // Not "we couldn't reach it": nothing was sent. The copy names what can lift the refusal, the
+    // same whatever the policy's reason; only a malformed URL (`invalid_url`) is named as such.
     title: "This instance doesn't send requests to that base URL",
-    titleFor: (error) => endpointRefusal(error)?.title,
-    describe: (error) => {
-      const refusal = endpointRefusal(error);
-      return refusal
-        ? `Nothing was sent, so this API key was not checked. ${refusal.remedy}`
-        : "Its outbound policy refused the base URL, so nothing was sent and this API key was not checked.";
-    },
+    titleFor: (error) =>
+      strEq(error, "refusal", "invalid_url") ? "That base URL can't be used" : undefined,
+    describe: (error) =>
+      `Nothing was sent, so this API key was not checked. ${
+        strEq(error, "refusal", "invalid_url") ? INVALID_BASE_URL_REMEDY : OUTBOUND_REFUSAL_REMEDY
+      }`,
   },
   provider_key_missing: {
     title: "No API key to check",
@@ -2438,6 +2446,13 @@ const presentations = {
     describe: () =>
       "Your membership is still here with everything you did. An organization admin can turn your access back on when a seat is free.",
   },
+  membership_ended: {
+    // The CLI's device login outlived the person's place in the organization.
+    // Signing in again only helps elsewhere, so the copy names both ways out.
+    title: "Your access to this organization has ended",
+    describe: () =>
+      "Ask an organization admin to add you back, or sign in to another organization.",
+  },
   migration_enrolled_automatically: {
     title: "This migration already covers every organization",
     describe: (error) => {
@@ -2683,6 +2698,141 @@ const presentations = {
     title: "No account has this id",
     describe: () => "Check the user id and try again.",
   },
+  account_under_review: {
+    // A new account waits on a short review before it may spend, mint keys or send outside.
+    // Reading and setting up still work; nothing the person does speeds it up.
+    title: "Your account is being reviewed",
+    describe: () =>
+      "Your account is being reviewed; this unlocks shortly. Everything else keeps working in the meantime.",
+  },
+  banned_email_domain_invalid: {
+    title: "That is not a valid domain name",
+    describe: () => "Enter a domain such as spam-domain.example, without an address or a path.",
+  },
+  banned_email_domain_mail_provider: {
+    title: "That is a consumer mail provider",
+    describe: () =>
+      "Banning it would refuse everyone who signs up with an address there. Ban only domains used for throwaway sign-ups.",
+  },
+  banned_email_domain_bare_suffix: {
+    title: "That is a bare or public suffix",
+    describe: () =>
+      "Banning a top-level domain such as com, or a public suffix such as co.uk, would refuse everyone registered under it. Enter a domain such as spam-domain.example.",
+  },
+  banned_email_domain_duplicate: {
+    title: "That domain is already banned",
+    describe: () => "It is in the list already, with every subdomain.",
+  },
+  banned_email_domain_not_found: {
+    title: "That domain is not banned",
+    describe: () => "Someone may have unbanned it already. Reload the list.",
+  },
+  staff_feature_flag_mismatch: {
+    title: "This approval sets another flag rule",
+    describe: () =>
+      "An approval to set a feature flag names exactly the flag, the value and the organizations, and this call names others.",
+  },
+  staff_feature_flag_organization_unknown: {
+    title: "An organization does not exist",
+    describe: () => "Every organization a feature flag rule names must exist on this installation.",
+  },
+  staff_feature_flag_rules_full: {
+    title: "The flag has too many rules",
+    describe: () => "A feature flag holds at most 50 targeting rules, and this would go past that.",
+  },
+  staff_feature_flag_unknown: {
+    title: "There is no product feature flag by that name",
+    describe: () =>
+      "An approved agent sets only registered product flags. System flags are set in Ops.",
+  },
+  plus_address_domain_invalid: {
+    title: "That is not a valid domain name",
+    describe: () => "Enter a domain such as your-domain.example, without an address or a path.",
+  },
+  plus_address_domain_mail_provider: {
+    title: "That is a consumer mail provider",
+    describe: () =>
+      "Listing it would let everyone with an address there make several accounts from one inbox. List only domains your team controls.",
+  },
+  plus_address_domain_bare_suffix: {
+    title: "That is a bare or public suffix",
+    describe: () =>
+      "Listing a top-level domain such as com, or a public suffix such as co.uk, would let everyone under it make several accounts from one inbox. Enter a domain such as your-domain.example.",
+  },
+  plus_address_domain_duplicate: {
+    title: "That domain is already on the list",
+    describe: () => "It is in the list already, with every subdomain.",
+  },
+  plus_address_domain_not_found: {
+    title: "That domain is not on the list",
+    describe: () => "Someone may have removed it already. Reload the list.",
+  },
+  plus_address_domain_decision_used: {
+    title: "This signed change was already used",
+    describe: () => "Each passkey signature makes one change. Make the change again to sign it.",
+  },
+  plus_address_domain_decision_expired: {
+    title: "The signature took too long",
+    describe: () => "A signed change is good for five minutes. Make the change again.",
+  },
+  staff_plus_domain_mismatch: {
+    title: "This approval changes other domains",
+    describe: () =>
+      "An approval to change plus-address domains names exactly the change and the domains it covers, and this call asks for something else.",
+  },
+  staff_ban_domain_mismatch: {
+    title: "This approval bans other domains",
+    describe: () =>
+      "An approval to ban sign-up domains names exactly the domains it covers, and this call names others.",
+  },
+  staff_lease_account_domain_in_use: {
+    title: "This account's email domain is used by an established team",
+    describe: () =>
+      "A lease suspends only accounts on a domain no established, shared or paying account uses.",
+  },
+  staff_lease_account_not_recent: {
+    title: "This account is too old for a lease",
+    describe: () => "A lease suspends only accounts created in the last 48 hours.",
+  },
+  staff_lease_account_paying: {
+    title: "This account's organization has a plan or subscription",
+    describe: () =>
+      "A lease never suspends an account in an organization with a subscription or a paid plan, or one whose billing it cannot read.",
+  },
+  staff_lease_account_shared: {
+    title: "This account shares an organization",
+    describe: () =>
+      "A lease suspends only accounts alone in their organizations, with no other member and no open invitation.",
+  },
+  staff_lease_account_suspended_before: {
+    title: "This account was suspended before",
+    describe: () =>
+      "A lease never suspends again an account that was suspended before, so a person's lift stays.",
+  },
+  staff_lease_batch_too_large: {
+    title: "Too many targets in one call",
+    describe: () => "A lease call names at most 10 accounts or domains.",
+  },
+  staff_lease_cap_reached: {
+    title: "This lease reached its hourly limit",
+    describe: () => "A lease suspends at most 30 accounts and bans at most 12 domains an hour.",
+  },
+  staff_lease_domain_established: {
+    title: "An established account uses this domain",
+    describe: () =>
+      "A lease bans only domains no account older than 48 hours uses, and that at most 25 accounts use.",
+  },
+  staff_lease_domain_in_use: {
+    title: "A shared or paying account uses this domain",
+    describe: () =>
+      "A lease never bans a domain an account in a shared or paying organization uses.",
+  },
+  staff_lease_target_failed: {
+    title: "This target's outcome is unknown",
+    describe: () =>
+      "The change failed part way for this target only, so it may or may not have taken effect. " +
+      "Check its state before you try it again.",
+  },
   staff_suspend_subject_mismatch: {
     title: "This approval suspends someone else",
     describe: () =>
@@ -2880,6 +3030,32 @@ const presentations = {
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
   },
+  auth_human_check_failed: {
+    title: "We could not confirm you are a person",
+    describe: () => "Wait for the check on this page to finish, then try again.",
+  },
+  auth_human_check_unavailable: {
+    title: "Checking is briefly unavailable",
+    describe: () => "We could not confirm you are a person just now. Try again shortly.",
+  },
+  auth_sign_up_challenge_failed: {
+    title: "We could not confirm you are a person",
+    describe: () => "Complete the check on this page, then try again.",
+  },
+  auth_sign_up_challenge_unavailable: {
+    title: "Sign-up checking is briefly unavailable",
+    describe: () => "No link was sent. Try again shortly.",
+  },
+  auth_sign_up_inbox_taken: {
+    title: "This inbox already has an account",
+    describe: () =>
+      "This address reaches the same inbox as an existing account. Sign in with the address you first used.",
+  },
+  auth_sign_up_closed: {
+    // One refusal for every sign-up the screening refuses, with no reason (ADR-223 decision 4).
+    title: "Sign-ups are closed for now",
+    describe: () => "No account was created.",
+  },
   auth_sign_up_disposable_email: {
     title: "Please use a permanent email address",
     describe: () =>
@@ -2893,6 +3069,12 @@ const presentations = {
   organization_slug_taken: {
     title: "That organization slug is already in use",
     describe: () => "Pick a different slug, or leave it out to generate one from the name.",
+  },
+  organization_suspended: {
+    // Nobody in the organization is in standing (ADR-210), so no new credential may be made in it.
+    title: "This organization can't create new keys",
+    describe: () =>
+      "None of its members is active. An administrator needs to bring a member back before new API keys, virtual keys or model providers can be created.",
   },
   scim_sync_not_found: {
     title: "Directory sync not found",
@@ -3242,6 +3424,35 @@ const presentations = {
     describe: () =>
       "The project or record the function asked for is not in the approved organization.",
   },
+  staff_observability_not_configured: {
+    title: "This store is not configured",
+    describe: () => "This deployment names no address for the store.",
+  },
+  staff_observability_store_unavailable: {
+    title: "The store did not answer",
+    describe: () => "Prometheus failed, refused the read or took too long.",
+  },
+  staff_trace_busy: {
+    title: "Another trace query is running",
+    describe: () => "Trace queries run one at a time in a session and a few at a time in all.",
+  },
+  staff_trace_too_large: {
+    title: "The trace is too large to read",
+    describe: () => "The trace store answered more than one read takes.",
+  },
+  staff_trace_query_refused: {
+    title: "The TraceQL query is refused",
+    describe: () =>
+      "The query could not be read, or asks for a field or stage trace functions do not answer.",
+  },
+  staff_traces_not_configured: {
+    title: "Traces are not configured",
+    describe: () => "This deployment names no trace store for staff access to read.",
+  },
+  staff_trace_store_unavailable: {
+    title: "The trace store did not answer",
+    describe: () => "The trace store failed or took too long.",
+  },
   staff_write_not_allowed: {
     title: "Staff access cannot make this change",
     describe: () =>
@@ -3280,6 +3491,11 @@ const presentations = {
     title: "The code verifier does not match",
     describe: () =>
       "The agent that redeems a request must present the verifier behind the challenge it sent.",
+  },
+  organization_ambiguous: {
+    title: "Several organizations match",
+    describe: () =>
+      "More than one organization answers to that slug or name. Name the one you mean by its id.",
   },
   organization_name_mismatch: {
     title: "The organization name does not match",
@@ -3460,6 +3676,10 @@ const presentations = {
     title: "That test suite isn't available",
     describe: () => "It may have been archived or removed. Reload, then pick a test suite again.",
   },
+  scenario_batch_stopped: {
+    title: "This run was stopped",
+    describe: () => "Its run was stopped before it started. Run it again to start a new one.",
+  },
   scenario_folder_slug_unavailable: {
     title: "That test suite name isn't available",
     describe: () => "Choose a different name and try again.",
@@ -3495,6 +3715,13 @@ const presentations = {
         ? "Set values for this run, or give each parameter a default on the scenario."
         : "Set a value for this run, or give the parameter a default on the scenario.";
       return `${subject} ${scenarioFieldLabel(error)} reads ${plural ? "them" : "it"}. ${remedy}`;
+    },
+  },
+  scenario_parameter_values_too_large: {
+    title: "This run's parameter values are too large",
+    describe: (error) => {
+      const limit = num(error, "limit", 65_536);
+      return `A run's parameter values, the scenario's defaults included, are limited to ${limit} bytes in total. Supply smaller values for this run, or trim the scenario's defaults.`;
     },
   },
   scenario_parameter_option_invalid: {
@@ -4653,6 +4880,26 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  model_call_incomplete: {
+    title: "The model could not finish this call",
+    describe: () =>
+      "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  pii_price_not_accepted: {
+    title: "PII Redaction 1 isn't switched on yet",
+    describe: () =>
+      "An organization admin must accept its price in the Data privacy settings before PII calls run. Nothing was charged.",
+  },
+  pii_model_plan_required: {
+    title: "PII detection needs a paid plan",
+    describe: () =>
+      "PII detection runs on the LangWatch PII model, which needs a paid plan, or an Enterprise licence on a self-hosted deployment. Upgrade the organization to use it.",
+  },
+  pii_text_too_long: {
+    title: "That text is too long for PII detection",
+    describe: () =>
+      "PII detection takes at most 1,000,000 characters per text. Split it into shorter parts and check each one.",
+  },
 
   // ---- data retention ----
   data_retention_not_on_plan: {
@@ -4660,20 +4907,15 @@ const presentations = {
     describe: () =>
       "Every project keeps data for the platform default until the organization upgrades.",
   },
-  data_retention_length_below_plan_minimum: {
-    // `meta.minimumDays` is the floor this plan sells, and it is the whole
-    // remediation: the reader raises the number and saves again.
-    title: "That retention length is too short",
+  data_retention_length_above_plan_maximum: {
+    // `meta.maximumDays` is the ceiling this plan sells; a shorter length saves.
+    title: "That retention length is too long for this plan",
     describe: (error) => {
-      const minimum = str(error, "minimumDays", "");
-      return minimum
-        ? `The shortest length on this plan is ${minimum} days. Pick that or longer.`
-        : "Pick a longer retention length, or one of the offered options.";
+      const maximum = num(error, "maximumDays", 0);
+      return maximum > 0
+        ? `The longest length on this plan is ${maximum} days. Pick that or shorter, or contact us about Enterprise.`
+        : "Pick a shorter retention length, or contact us about Enterprise.";
     },
-  },
-  data_retention_length_not_on_plan: {
-    title: "That retention length isn't on this plan",
-    describe: () => "Choose one of the offered lengths, or contact us to unlock more.",
   },
   data_retention_scope_write_forbidden: {
     // `meta.requiredPermission` is the exact permission the tier asks for, so
@@ -4939,6 +5181,20 @@ const presentations = {
       return `${subject} no longer in this organization, so it cannot be put in a department. Reload and try again.`;
     },
   },
+  private_model_endpoint_not_found: {
+    // Also the answer for another organization's endpoint or binding: the copy must not say
+    // whether one exists elsewhere.
+    title: "Private endpoint not found",
+    describe: () =>
+      "It may have been removed, or it isn't available in this organization. Reload to see the current list.",
+  },
+  private_model_endpoints_unavailable: {
+    // fault: platform. The organization bound private endpoints, but the deployment cannot sign
+    // them for the engine, so the call is refused instead of going out over public DNS.
+    title: "Your private endpoints can't be reached right now",
+    describe: () =>
+      "Nothing was sent. An administrator has to finish setting up private endpoints on this deployment.",
+  },
   private_dataplane_unavailable: {
     // fault: platform. The organization keeps its data on its own servers and this
     // deployment cannot reach them; nothing is served from the shared ones instead.
@@ -5019,6 +5275,14 @@ const presentations = {
   trace_sharing_disabled: {
     title: "Sharing is turned off for this project",
     describe: () => "Ask a project admin to turn on trace sharing before creating a link.",
+  },
+  trace_deleted: {
+    title: "This trace was deleted forever",
+    describe: () => "It was erased on a GDPR request, so there is nothing to restore.",
+  },
+  no_matching_traces: {
+    title: "No trace carries this user ID",
+    describe: () => "Nothing was filed. Check the user ID as your SDK sends it.",
   },
 
   // ---- suites (run plans) ----
@@ -5172,6 +5436,11 @@ const presentations = {
   digest_operator_address_missing: {
     title: "Your account has no email address",
     describe: () => "Add an email address to your account, then send the test again.",
+  },
+  digest_member_tests_rate_limited: {
+    title: "Too many test digests just now",
+    describe: () =>
+      "This organization made five test digest requests this hour. Wait an hour, then ask again.",
   },
   digest_owner_tests_rate_limited: {
     title: "Too many test digests just now",
@@ -6179,6 +6448,10 @@ const presentations = {
     title: "That model isn't allowed",
     describe: () => "Pick a different model, or ask an admin to allow it.",
   },
+  operation_unsupported: {
+    title: "That model isn't answered here",
+    describe: () => "Call this model on the route it supports, or pick a different model.",
+  },
   no_provider_configured: {
     title: "No model provider configured",
     describe: () => "Add a provider in settings to continue.",
@@ -6421,6 +6694,11 @@ const presentations = {
     title: "Redis did not answer",
     describe: () => "Check REDIS_URL and that Redis accepts connections from the app.",
   },
+  checkup_sign_up_screening_keys: {
+    title: "A sign-up screening gateway key is missing or refused",
+    describe: () =>
+      "Mint the key in the screening prompt project, allow the sign-up-screening model and set the secret.",
+  },
   checkup_smtp_refused: {
     title: "The SMTP server refused the connection",
     describe: () => "Check the SMTP host, port and credentials.",
@@ -6539,6 +6817,10 @@ const presentations = {
     describe: () =>
       "It may have been deleted, or it isn't shared with you. Reload to see the keys you can open.",
   },
+  virtual_key_provider_credential_destination_refused: {
+    title: "The gateway does not call that address",
+    describe: () => OUTBOUND_REFUSAL_REMEDY,
+  },
   virtual_key_expiry_in_past: {
     // Says what to do rather than what was wrong: the date is still in the
     // field, so the only useful sentence is the one that gets it saved.
@@ -6617,9 +6899,7 @@ const presentations = {
   },
   gateway_a2a_target_destination_refused: {
     title: "The gateway does not call that address",
-    describe: (error) =>
-      A2A_TARGET_REFUSAL_REMEDY[str(error, "refusal", "")] ??
-      "This instance's outbound policy refuses that URL. Use the public address the agent serves.",
+    describe: () => OUTBOUND_REFUSAL_REMEDY,
   },
   gateway_a2a_target_headers_need_replacing: {
     title: "Upstream headers need replacing",
@@ -7277,9 +7557,14 @@ const presentations = {
     title: "The run couldn't be set up",
     describe: () => "Check the workflow and its dataset, then try again.",
   },
+  evaluation_results_not_saved: {
+    title: "The evaluation's results could not be saved",
+    describe: () => "Run or stop the evaluation again in a moment.",
+  },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",
-    describe: () => "Nothing was judged and nothing was charged. Try again in a moment.",
+    describe: () =>
+      "Try again in a moment. A LangWatch models call that timed out may still have been charged, so check its usage first.",
   },
   secret_already_revealed: {
     title: "This key was shown once and cannot be shown again",
