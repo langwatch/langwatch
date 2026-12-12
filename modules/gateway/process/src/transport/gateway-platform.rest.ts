@@ -301,6 +301,9 @@ function parseBudgetWire(
   return parsed.data;
 }
 
+/** The list name the virtual-key list seals its cursors under. */
+const VIRTUAL_KEY_LIST = "virtual-keys";
+
 export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withNamespace("gateway")
   .withVersion(MANAGEMENT_API_VERSION)
@@ -329,16 +332,23 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
     const rows = await app.getVirtualKeyPage({
       organizationId: authorized.organizationId,
       limit: input.limit,
-      cursor: input.cursor === undefined ? null : decodeCreatedAtIdCursor(input.cursor),
+      cursor:
+        input.cursor === undefined
+          ? null
+          : decodeCreatedAtIdCursor(
+              app.openPageCursor({ list: VIRTUAL_KEY_LIST, cursor: input.cursor }),
+            ),
       externalId: input.external_id,
     });
     const visible = await app.visibleToVirtualKeyCaller({ caller: authorized, virtualKeys: rows });
+    const next = buildNextPageCursor(rows, input.limit, (vk) => [
+      vk.createdAt.epochMilliseconds,
+      vk.id,
+    ]);
     return {
       data: await app.toVirtualKeySnakeDtos({ virtualKeys: visible }),
-      next_cursor: buildNextPageCursor(rows, input.limit, (vk) => [
-        vk.createdAt.epochMilliseconds,
-        vk.id,
-      ]),
+      // Sealed, so the cursor is opaque to the caller it is handed to.
+      next_cursor: next ? app.sealPageCursor({ list: VIRTUAL_KEY_LIST, cursor: next }) : null,
     };
   })
 

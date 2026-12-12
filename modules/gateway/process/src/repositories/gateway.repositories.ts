@@ -81,4 +81,6 @@ export interface GatewayRepositories {
   readonly budgetChangeDedupe: GatewayBudgetChangeDedupeRepository;
   /** The one-time values signed internal calls carry (ADR-224 decision 8). */
   readonly internalNonces: GatewayInternalNonceRepository;
+  /** Seals the cursors a list hands out, so one names no row its reader was not served. */
+  readonly cursorCipher: GatewayCipher;
 }

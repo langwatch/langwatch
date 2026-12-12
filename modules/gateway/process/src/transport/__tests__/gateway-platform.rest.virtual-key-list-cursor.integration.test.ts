@@ -1,0 +1,240 @@
+/**
+ * The virtual-key list's page cursor over the real application on its memory twins.
+ * @vitest-environment node
+ * @see specs/ai-gateway/public-rest-api.feature
+ */
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  createRestRuntime,
+  type IdempotentRunner,
+} from "@langwatch/api/rest";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
+import { ResourceScope } from "@langwatch/process";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { ScopedSecrets } from "@langwatch/secrets";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { memoryVirtualKeySeed } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
+import { GatewayModule } from "../../app/gateway.app.ts";
+import { MemoryGatewayChannels } from "../../channels/memory/memory.gateway.channels.ts";
+import { MemoryGatewayRepositories } from "../../repositories/memory/memory.gateway.repositories.ts";
+import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
+import {
+  gatewayKeyCaller,
+  gatewayPlatformRest,
+  gatewayRestCredential,
+  gatewayVirtualKeyCaller,
+} from "../gateway-platform.rest.ts";
+
+const ORGANIZATION_ID = "org_1";
+const PROJECT_ID = "project_1";
+const OTHER_PROJECT_ID = "project_2";
+/** Newest first: the hidden key sits last on a two-row first page. */
+const KEYS = [
+  { id: "vk_a_older", projectId: PROJECT_ID, createdAtMs: 1_760_000_111_111 },
+  { id: "vk_b_hidden", projectId: OTHER_PROJECT_ID, createdAtMs: 1_760_000_222_222 },
+  { id: "vk_c_newer", projectId: PROJECT_ID, createdAtMs: 1_760_000_333_333 },
+] as const;
+const HIDDEN = KEYS[1];
+
+const secrets = new ScopedSecrets(async (handle, build) =>
+  build(handle.id === "LW_VIRTUAL_KEY_PEPPER" ? "test-virtual-key-pepper" : undefined),
+);
+
+const wire = z.looseObject({
+  code: z.string().optional(),
+  data: z.array(z.object({ id: z.string() })).optional(),
+  next_cursor: z.string().nullable().optional(),
+});
+
+const passthroughIdempotency: IdempotentRunner = async ({ handler }) => {
+  const response = await handler();
+  return { isReplayed: false, status: response.status, response };
+};
+
+/** The cursor as sent and in each text encoding a reader might try. */
+function readingsOf(cursor: string): string[] {
+  const texts = [cursor, ...cursor.split(".")].flatMap((part) => [
+    part,
+    Buffer.from(part, "base64url").toString("latin1"),
+  ]);
+  const hexRuns = texts.flatMap((text) => text.split(/[^0-9a-f]+/i));
+  return [...texts, ...hexRuns.map((run) => Buffer.from(run, "hex").toString("latin1"))];
+}
+
+/** A keyset cursor this list did not seal. */
+function unsealedCursor(key: { id: string; createdAtMs: number }): string {
+  return Buffer.from(`${key.createdAtMs}\x00${key.id}`, "utf8").toString("base64url");
+}
+
+/** The caller acting in one project is doubled; the page, visibility and sealing are real. */
+async function mountedKeyList() {
+  const store = MemoryGatewayStore.create();
+  const { repositories } = new MemoryGatewayRepositories(store);
+  for (const key of KEYS) {
+    await repositories.virtualKeys.create({
+      ...memoryVirtualKeySeed({ id: key.id, name: key.id, organizationId: ORGANIZATION_ID }),
+      scopes: [{ scopeType: "PROJECT", scopeId: key.projectId }],
+    });
+    const row = store.virtualKeys.get(key.id);
+    if (!row) throw new Error(`seeded key ${key.id} is missing`);
+    store.virtualKeys.set(key.id, {
+      ...row,
+      createdAt: Temporal.Instant.fromEpochMilliseconds(key.createdAtMs),
+    });
+  }
+  const real: GatewayApi = await GatewayModule.create({
+    channels: MemoryGatewayChannels.create(),
+    dependencies: {
+      authz: createApiFixture<AuthzApi>({}),
+      projects: createApiFixture<ProjectApi>({
+        findIdentity: async () => null,
+        listTraceDestinations: async () => [],
+      }),
+      evaluators: createApiFixture({}),
+      evaluations: createApiFixture({}),
+      monitors: createApiFixture({}),
+      organizations: createApiFixture({}),
+      featureFlags: createApiFixture({}),
+      modelProviders: createApiFixture({}),
+      traces: createApiFixture({}),
+      oneTimeReveals: createApiFixture({}),
+      apiKeys: createApiFixture({}),
+      licensing: createApiFixture({}),
+      instantEvalJudge: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
+    },
+    repositories,
+    config: {
+      foldCacheTtlSeconds: 300,
+      spendSettlementGraceMs: void 0,
+      internalUrl: void 0,
+      controlPlaneUrl: void 0,
+      publicBaseUrl: "https://app.acme.example",
+      baseUrl: void 0,
+      publicUrl: void 0,
+      isSaas: false,
+      nodeEnvironment: void 0,
+      allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
+    },
+    resources: new ResourceScope(),
+    secrets,
+  });
+  const app = createApiFixture<GatewayApi>({
+    getVirtualKeyCaller: async () => ({
+      organizationId: ORGANIZATION_ID,
+      actor: { kind: "legacyProjectKey" },
+      actorUserId: `svc_${PROJECT_ID}`,
+      projectId: PROJECT_ID,
+      requestedBy: { apiKeyId: null, userId: null },
+    }),
+    getVirtualKeyPage: (input) => real.getVirtualKeyPage(input),
+    visibleToVirtualKeyCaller: (input) => real.visibleToVirtualKeyCaller(input),
+    toVirtualKeySnakeDtos: (input) => real.toVirtualKeySnakeDtos(input),
+    sealPageCursor: (input) => real.sealPageCursor(input),
+    openPageCursor: (input) => real.openPageCursor(input),
+  });
+  const door = ({ request }: { request: Request }) => {
+    void request;
+    return {
+      actor: { type: "api_key" as const, id: "gateway-key" },
+      scope: { tier: "organization" as const, id: ORGANIZATION_ID },
+    };
+  };
+  const runtime = createRestRuntime({
+    authorization: restTestAuthorization(),
+    audit: { record: () => {} },
+    identity: { authenticate: door, identify: door },
+    doors: { api_key: { authenticate: door, identify: door } },
+    idempotency: passthroughIdempotency,
+  });
+  const hono = runtime.mount(gatewayPlatformRest.router(), {
+    app: () => app,
+    onError: canonicalErrorResponse,
+    middlewareContext: [
+      bindMiddlewareContext(gatewayRestCredential, () => ({ kind: "legacyProjectKey" as const })),
+      bindMiddlewareContext(gatewayKeyCaller, () => ({
+        kind: "project" as const,
+        projectId: PROJECT_ID,
+      })),
+      bindMiddlewareContext(gatewayVirtualKeyCaller, () => ({
+        kind: "project" as const,
+        projectId: PROJECT_ID,
+      })),
+    ],
+  });
+  return async ({ cursor }: { cursor?: string } = {}) => {
+    const query = new URLSearchParams({ limit: "2", ...(cursor === undefined ? {} : { cursor }) });
+    const response = await hono.request(`/api/gateway/v1/virtual-keys?${query.toString()}`, {
+      method: "GET",
+      headers: { Authorization: "Bearer sk-lw-test" },
+    });
+    return { status: response.status, body: wire.parse(await response.json()) };
+  };
+}
+
+describe("the virtual-key list's page cursor", () => {
+  describe("given a caller whose first page reads past a key it may not see", () => {
+    /** @scenario A virtual key list's cursor names no key its caller was not served */
+    it("hands out a cursor that names no key it was not served", async () => {
+      const list = await mountedKeyList();
+
+      const first = await list();
+
+      expect(first.status).toBe(200);
+      expect(first.body.data?.map((row) => row.id)).toEqual(["vk_c_newer"]);
+      const cursor = first.body.next_cursor ?? "";
+      expect(cursor).not.toBe("");
+      const hiddenCreatedAt = Temporal.Instant.fromEpochMilliseconds(HIDDEN.createdAtMs);
+      const unseen = [HIDDEN.id, String(HIDDEN.createdAtMs), hiddenCreatedAt.toString()];
+      for (const reading of readingsOf(cursor)) {
+        for (const value of unseen) expect(reading).not.toContain(value);
+      }
+    });
+
+    /** @scenario A virtual key list's cursor names no key its caller was not served */
+    it("returns the next page when that cursor is followed", async () => {
+      const list = await mountedKeyList();
+      const first = await list();
+
+      const second = await list({ cursor: first.body.next_cursor ?? "" });
+
+      expect(second.status).toBe(200);
+      expect(second.body.data?.map((row) => row.id)).toEqual(["vk_a_older"]);
+      expect(second.body.next_cursor).toBeNull();
+    });
+
+    /** @scenario A virtual key list's cursor names no key its caller was not served */
+    it("refuses that cursor altered by one character as an invalid cursor", async () => {
+      const list = await mountedKeyList();
+      const cursor = (await list()).body.next_cursor ?? "";
+      const at = Math.floor(cursor.length / 2);
+      const altered = cursor.slice(0, at) + (cursor[at] === "A" ? "B" : "A") + cursor.slice(at + 1);
+
+      const answer = await list({ cursor: altered });
+
+      expect([answer.status, answer.body.code]).toEqual([400, "invalid_cursor"]);
+    });
+  });
+
+  describe("given a keyset cursor this list did not seal", () => {
+    /** @scenario A virtual key list's cursor names no key its caller was not served */
+    it("refuses it as an invalid cursor", async () => {
+      const list = await mountedKeyList();
+
+      const answer = await list({ cursor: unsealedCursor(KEYS[2]) });
+
+      expect([answer.status, answer.body.code]).toEqual([400, "invalid_cursor"]);
+    });
+  });
+});

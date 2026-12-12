@@ -91,6 +91,26 @@ export function decodeCreatedAtIdCursor(encoded: string): { createdAt: Instant; 
   return { createdAt: cursorInstant(createdAt), id };
 }
 
+/** Marks a sealed cursor on the wire, so a cursor another list minted is refused unread. */
+const SEALED_CURSOR_MARK = "sealed.";
+
+/** The wire cursor for a sealed one. */
+export function encodeSealedCursor(sealed: string): string {
+  return SEALED_CURSOR_MARK + Buffer.from(sealed, "utf8").toString("base64url");
+}
+
+/** The sealed cursor a wire cursor carries, refused when this surface never issued it. */
+export function decodeSealedCursor(encoded: string): string {
+  if (!encoded.startsWith(SEALED_CURSOR_MARK)) throw new GatewayInvalidCursorError();
+  const body = encoded.slice(SEALED_CURSOR_MARK.length);
+  const bytes = Buffer.from(body, "base64url");
+  // base64url decoding skips stray characters, so only the exact encoding counts as unaltered.
+  if (bytes.length === 0 || bytes.toString("base64url") !== body) {
+    throw new GatewayInvalidCursorError();
+  }
+  return bytes.toString("utf8");
+}
+
 /** The `(priority, createdAt, id)` keyset the cache-rule list minted, refused otherwise. */
 export function decodeCacheRuleCursor(encoded: string): GatewayCacheRuleCursor {
   const [priority, createdAt, id] = decodePageCursor(encoded, 3) ?? [];
