@@ -17,6 +17,7 @@ function strict(pii: Partial<ResolvedDataPrivacy["pii"]>): ResolvedDataPrivacy {
 
 describe("strictestDataPrivacy model field rule", () => {
   describe("when every member lists fields", () => {
+    /** @scenario "A fold over projects keeps a field rule only when every project has one" */
     it("keeps the union of their fields and the categories all of them skip", () => {
       const folded = strictestDataPrivacy([
         strict({ fields: ["user_name"], skipCategories: ["system", "tools"] }),
@@ -29,6 +30,7 @@ describe("strictestDataPrivacy model field rule", () => {
   });
 
   describe("when one member lists no fields", () => {
+    /** @scenario "A fold over projects keeps a field rule only when every project has one" */
     it("sends every text to the model", () => {
       const folded = strictestDataPrivacy([
         strict({ fields: ["user_name"], skipCategories: ["system"] }),

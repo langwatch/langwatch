@@ -230,7 +230,7 @@ function piiConfig({
 }): NonNullable<DataPrivacyConfig["pii"]> {
   const exceptions =
     level === "disabled" ? [] : piiExceptPatterns.map((p) => p.trim()).filter(Boolean);
-  const scopesModel = level === "strict" || level === "custom";
+  const scopesModel = scopesPiiModel(level);
   const fields = scopesModel ? validPiiFields(piiFields) : [];
   const skipCategories = scopesModel
     ? CONTENT_CATEGORIES.filter((category) => piiSkipCategories.includes(category))
@@ -243,6 +243,14 @@ function piiConfig({
     ...(skipCategories.length > 0 ? { skipCategories } : {}),
   };
 }
+
+/** Whether a level runs deep detection, so model fields and skipped categories apply. */
+export function scopesPiiModel(level: PiiChoice): boolean {
+  return level === "strict" || level === "custom";
+}
+
+/** The most model fields one rule holds, as the contract allows. */
+export const PII_FIELDS_MAX = 50;
 
 /** Trimmed, non-empty and distinct field names, in the order the admin typed them. */
 export function validPiiFields(fields: string[]): string[] {

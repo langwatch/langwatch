@@ -50,7 +50,7 @@ describe("dataPrivacyConfigSchema model field rule", () => {
 
 describe("resolveDataPrivacy model field rule", () => {
   describe("when a project rule lists fields under an organization rule that lists none", () => {
-    /** @scenario "The nearest rule's fields apply, and a fold keeps only what every project keeps" */
+    /** @scenario "The nearest rule's fields apply" */
     it("applies the project rule's fields and skipped categories", () => {
       const resolved = resolveDataPrivacy({
         rows: [

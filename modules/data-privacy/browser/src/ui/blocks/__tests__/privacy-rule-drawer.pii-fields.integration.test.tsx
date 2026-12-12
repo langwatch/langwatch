@@ -7,18 +7,13 @@ import {
   type DataPrivacyScopeAvailable,
   PLATFORM_DEFAULT_DATA_PRIVACY,
 } from "@langwatch/data-privacy-contract";
-import { DesignSystemProvider } from "@langwatch/design-system/provider";
-import { cleanup, render, screen } from "@testing-library/react";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PII_FIELDS_FLOOR_NOTE } from "../pii-model-scope-fields.tsx";
 import { PrivacyRuleDrawer } from "../privacy-rule-drawer.tsx";
-
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <DesignSystemProvider forcedTheme="light">{children}</DesignSystemProvider>
-);
 
 const available: DataPrivacyScopeAvailable = {
   organization: { id: "org-1", name: "Acme" },
@@ -28,7 +23,7 @@ const available: DataPrivacyScopeAvailable = {
 };
 
 function renderDrawer(onSave = vi.fn()) {
-  render(
+  renderWithDesignSystem(
     <PrivacyRuleDrawer
       open={true}
       editingRule={null}
@@ -43,7 +38,6 @@ function renderDrawer(onSave = vi.fn()) {
       onSave={onSave}
       scopePicker={() => <div data-testid="scope-picker" />}
     />,
-    { wrapper },
   );
   return onSave;
 }
@@ -83,6 +77,46 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
           skipCategories: ["system"],
         },
       });
+    });
+  });
+
+  describe("when a field too long for Strict is left and the level becomes Essential", () => {
+    /** @scenario "Fields left from Strict do not block saving another level" */
+    it("saves the Essential rule without fields", async () => {
+      const onSave = renderDrawer();
+      const user = userEvent.setup();
+
+      await choosePiiLevel("Strict");
+      await user.click(screen.getByRole("button", { name: /Add field/ }));
+      fireEvent.change(screen.getByLabelText("Deep detection field 1"), {
+        target: { value: "x".repeat(129) },
+      });
+      await choosePiiLevel("Essential");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(onSave).toHaveBeenCalledWith([{ scopeType: "PROJECT", scopeId: "proj-1" }], {
+        pii: { level: "essential" },
+      });
+    });
+  });
+
+  describe("when the rule already holds the most fields allowed", () => {
+    /** @scenario "The drawer stops adding fields at the limit" */
+    it("disables adding another field and names the limit", async () => {
+      renderDrawer();
+      const user = userEvent.setup();
+
+      await choosePiiLevel("Strict");
+      const add = screen.getByRole("button", { name: /Add field/ });
+      for (let count = 0; count < 50; count++) fireEvent.click(add);
+
+      expect(screen.getByLabelText("Deep detection field 50")).toBeTruthy();
+      expect((add as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId("pii-fields-limit").textContent).toBe(
+        "A rule holds at most 50 fields.",
+      );
+      await user.click(add);
+      expect(screen.queryByLabelText("Deep detection field 51")).toBeNull();
     });
   });
 

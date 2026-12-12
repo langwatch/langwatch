@@ -64,7 +64,13 @@ describe.skipIf(!databaseUrl)("given a Strict rule with model fields stored in P
   const clean = () => cleanupTestRows(database(), [["dataPrivacyPolicy", { organizationId }]]);
 
   beforeEach(clean);
-  afterAll(clean);
+  afterAll(async () => {
+    try {
+      await clean();
+    } finally {
+      await connection?.closeOnce();
+    }
+  });
 
   describe("when a span from that project is redacted", () => {
     /** @scenario "A stored field rule reaches ingestion" */

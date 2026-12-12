@@ -227,4 +227,114 @@ describe("scopedTextOf()", () => {
       expect(scopedTextOf({ key: "input.value", value, scope: fields }).pieces).toEqual(["Maria"]);
     });
   });
+
+  describe("when a listed key is spelled with JSON escapes", () => {
+    /** @scenario "A listed key spelled with JSON escapes reaches the model" */
+    it("matches the key by its decoded name", () => {
+      const value = `{"user\\u005fname": "Maria Jansen", "code": "X12"}`;
+      const scoped = scopedTextOf({ key: "input.value", value, scope: fields });
+
+      expect(scoped.pieces).toEqual(["Maria Jansen"]);
+      expect(redactAll(scoped)).toBe(
+        `{"user\\u005fname": "[REDACTED Maria Jansen]", "code": "X12"}`,
+      );
+    });
+  });
+
+  describe("when broken JSON holds a complete object with a listed key", () => {
+    /** @scenario "A complete JSON object inside broken JSON is still read" */
+    it("sends the value of the complete object and keeps the rest", () => {
+      const value = `{"meta": {"user_name": "Maria Jansen"}, "amount": }`;
+      const scoped = scopedTextOf({ key: "input.value", value, scope: fields });
+
+      expect(scoped.pieces).toEqual(["Maria Jansen"]);
+      expect(redactAll(scoped)).toBe(
+        `{"meta": {"user_name": "[REDACTED Maria Jansen]"}, "amount": }`,
+      );
+    });
+  });
+
+  describe("when an attribute named for a listed field holds a skipped message", () => {
+    /** @scenario "An attribute named for a listed field still leaves out a skipped message" */
+    it("sends every string of the attribute except the skipped message", () => {
+      const scope = scopeOf({ fields: ["messages"], skipCategories: ["system"] });
+      const value = JSON.stringify([
+        { role: "system", content: "You are Bob" },
+        { role: "user", content: "I am Maria" },
+      ]);
+      const scoped = scopedTextOf({ key: "gen_ai.input.messages", value, scope });
+
+      expect(scoped.pieces).toEqual(["user", "I am Maria"]);
+      expect(scoped.whole).toBe(false);
+    });
+
+    it("sends the attribute whole when it holds no skipped message", () => {
+      const scope = scopeOf({ fields: ["messages"], skipCategories: ["system"] });
+      const value = JSON.stringify([{ role: "user", content: "I am Maria" }]);
+      const scoped = scopedTextOf({ key: "gen_ai.input.messages", value, scope });
+
+      expect(scoped.pieces).toEqual([value]);
+      expect(scoped.whole).toBe(true);
+    });
+  });
+
+  describe("when a skipped message sits inside prose or inside a JSON string", () => {
+    const skip = scopeOf({ skipCategories: ["system"] });
+
+    /** @scenario "A skipped message inside prose or a JSON string never reaches the model" */
+    it("sends the prose around a chat object but not its system message", () => {
+      const value = `Request for Maria: {"role": "system", "content": "You are Bob"} done.`;
+      const scoped = scopedTextOf({ key: null, value, scope: skip });
+
+      expect(scoped.pieces).toEqual(["Request for Maria: ", " done."]);
+      expect(scoped.rebuild(["Request for [PERSON]: ", " done."])).toBe(
+        `Request for [PERSON]: {"role": "system", "content": "You are Bob"} done.`,
+      );
+    });
+
+    /** @scenario "A skipped message inside prose or a JSON string never reaches the model" */
+    it("leaves out a system message held in a JSON string", () => {
+      const inner = JSON.stringify([
+        { role: "system", content: "You are Bob" },
+        { role: "user", content: "I am Maria" },
+      ]);
+      const value = JSON.stringify({ request: inner });
+      const scoped = scopedTextOf({ key: "input.value", value, scope: skip });
+
+      expect(scoped.pieces).toEqual(["user", "I am Maria"]);
+      const stored = JSON.parse(redactAll(scoped)) as { request: string };
+      expect(JSON.parse(stored.request)).toEqual([
+        { role: "system", content: "You are Bob" },
+        { role: "[REDACTED user]", content: "[REDACTED I am Maria]" },
+      ]);
+    });
+
+    it("sends prose with no skipped message whole", () => {
+      const value = `Request for Maria: {"role": "user", "content": "hi"} done.`;
+      const scoped = scopedTextOf({ key: null, value, scope: skip });
+      expect(scoped.pieces).toEqual([value]);
+      expect(scoped.whole).toBe(true);
+    });
+  });
+
+  describe("when a skipped category is set and structured text is too deep to walk", () => {
+    /** @scenario "Structured text too deep to walk under a skipped category gets only the floor" */
+    it("sends nothing from the value", () => {
+      const skip = scopeOf({ skipCategories: ["system"] });
+      const value = JSON.stringify({
+        messages: [{ role: "system", content: "You are Bob" }],
+        deep: JSON.parse(`${"[".repeat(80)}"Maria"${"]".repeat(80)}`) as unknown,
+      });
+      expect(scopedTextOf({ key: "input.value", value, scope: skip }).pieces).toEqual([]);
+    });
+  });
+
+  describe("when an object holds a business role rather than a chat message", () => {
+    /** @scenario "An object with a business role is not a chat message" */
+    it("sends its listed strings", () => {
+      const scope = scopeOf({ fields: ["user_name"], skipCategories: ["system"] });
+      const value = JSON.stringify({ role: "system", user_name: "Maria Jansen", amount: 3 });
+      expect(scopedTextOf({ key: "input.value", value, scope }).pieces).toEqual(["Maria Jansen"]);
+    });
+  });
 });

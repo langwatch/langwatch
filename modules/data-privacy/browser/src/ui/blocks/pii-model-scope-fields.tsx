@@ -3,7 +3,11 @@ import { Checkbox } from "@langwatch/design-system/checkbox";
 import { Box, Button, SimpleGrid, Text, VStack } from "@langwatch/design-system/primitives";
 import { Plus } from "lucide-react";
 
-import { piiFieldError, type RuleFormState } from "../../model/data-privacy-rule-config.ts";
+import {
+  PII_FIELDS_MAX,
+  piiFieldError,
+  type RuleFormState,
+} from "../../model/data-privacy-rule-config.ts";
 import { PatternListField } from "../elements/pattern-list-field.tsx";
 
 type ModelScopeFields = Pick<RuleFormState, "piiFields" | "piiSkipCategories">;
@@ -34,6 +38,8 @@ export function PiiModelScopeFields({
         : [...form.piiSkipCategories, category],
     });
 
+  const atLimit = form.piiFields.length >= PII_FIELDS_MAX;
+
   return (
     <VStack gap={3} align="stretch" paddingLeft={6} data-testid="pii-model-scope-fields">
       <VStack gap={2} align="stretch">
@@ -57,11 +63,17 @@ export function PiiModelScopeFields({
           <Button
             size="xs"
             variant="ghost"
+            disabled={atLimit}
             onClick={() => onChange({ piiFields: [...form.piiFields, ""] })}
           >
             <Plus size={14} /> Add field
           </Button>
         </Box>
+        {atLimit && (
+          <Text fontSize="xs" color="fg.muted" data-testid="pii-fields-limit">
+            A rule holds at most {PII_FIELDS_MAX} fields.
+          </Text>
+        )}
         <Text fontSize="xs" color="fg.muted" data-testid="pii-fields-note">
           {form.piiFields.some((field) => field.trim().length > 0)
             ? PII_FIELDS_FLOOR_NOTE

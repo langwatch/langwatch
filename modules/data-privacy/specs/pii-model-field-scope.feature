@@ -54,8 +54,21 @@ Feature: Sending only chosen fields to the PII redaction model
   @unit
   Scenario: A value that is not valid JSON gets only the floor
     Given a scope whose resolved Strict policy lists the field "user_name"
-    When a process redacts a value that names "user_name" but is broken JSON
+    When a process redacts a value whose "user_name" sits in the broken part of invalid JSON
     Then nothing from that value is sent to the model
+
+  @unit
+  Scenario: A complete JSON object inside broken JSON is still read
+    Given a scope whose resolved Strict policy lists the field "user_name"
+    When a process redacts broken JSON that holds a complete object with "user_name"
+    Then the model receives the value under "user_name"
+    And every other byte is stored as it was
+
+  @unit
+  Scenario: A listed key spelled with JSON escapes reaches the model
+    Given a scope whose resolved Strict policy lists the field "user_name"
+    When a process redacts a JSON object whose key spells "user_name" with a unicode escape
+    Then the model receives the value under that key
 
   @unit
   Scenario: A listed key holding a number, boolean or null sends nothing
@@ -89,6 +102,31 @@ Feature: Sending only chosen fields to the PII redaction model
     And the user and assistant messages are sent
 
   @unit
+  Scenario: An attribute named for a listed field still leaves out a skipped message
+    Given a scope whose resolved Strict policy lists the field "messages" and skips the "system" category
+    When a process redacts the attribute "gen_ai.input.messages" holding a system message
+    Then the model receives every string of the attribute except the system message
+
+  @unit
+  Scenario: A skipped message inside prose or a JSON string never reaches the model
+    Given a scope whose resolved Strict policy skips the "system" category and lists no field
+    When a process redacts a log body with a system message written into prose, or held in a JSON string
+    Then the system message is not sent to the model
+    And the prose and the other messages are sent
+
+  @unit
+  Scenario: Structured text too deep to walk under a skipped category gets only the floor
+    Given a scope whose resolved Strict policy skips the "system" category
+    When a process redacts valid JSON nested deeper than the walker follows
+    Then nothing from that value is sent to the model
+
+  @unit
+  Scenario: An object with a business role is not a chat message
+    Given a scope whose resolved Strict policy lists the field "user_name" and skips the "system" category
+    When a process redacts a record whose "role" is "system" but has no message content
+    Then the model receives the value under "user_name"
+
+  @unit
   Scenario: Log records and metric attributes follow the same fields
     Given a scope whose resolved Strict policy lists the field "user_name"
     When a process redacts a log record whose body holds JSON with "user_name"
@@ -107,11 +145,17 @@ Feature: Sending only chosen fields to the PII redaction model
     Then the rule is refused
 
   @unit
-  Scenario: The nearest rule's fields apply, and a fold keeps only what every project keeps
+  Scenario: The nearest rule's fields apply
     Given a project rule that lists fields under an organization rule that lists none
     When the project's policy is resolved
     Then the project rule's fields apply
-    And a fold over projects keeps a field rule only when every project has one
+
+  @unit
+  Scenario: A fold over projects keeps a field rule only when every project has one
+    Given several projects with Strict policies
+    When their policies are folded into one
+    Then the fold keeps the union of the fields only when every project lists fields
+    And it skips only the categories every project skips
 
   @unit
   Scenario: Setting the public PII level to Essential drops the field rule
@@ -132,3 +176,15 @@ Feature: Sending only chosen fields to the PII redaction model
     When the admin adds fields and ticks a category to skip
     Then the rule saved lists those fields and that category
     And the drawer says that text outside the fields only gets pattern-based redaction
+
+  @integration
+  Scenario: Fields left from Strict do not block saving another level
+    Given the privacy rule drawer with an invalid field entered at the Strict level
+    When the admin switches the level to Essential and saves
+    Then the rule saves without fields
+
+  @integration
+  Scenario: The drawer stops adding fields at the limit
+    Given the privacy rule drawer at the Strict level with 50 fields
+    Then the admin cannot add another field
+    And the drawer says 50 fields is the most a rule holds
