@@ -2779,7 +2779,9 @@ Feature: Dashboards v2 polish and bring-your-own-AI
   @unit
   Scenario: AC212 Skill: the dashboard-widgets skill teaches projects, the reserved names and params
     Given Langy builds or edits a widget with the dashboard-widgets skill
-    Then the skill names {dashboard_context_sources} and {dashboard_context_projects} as reserved, the type Array(String), that a query is kept to its sources only where its SQL reads the first, that `projects` defaults to the board's project, and that every run answers with params, a flat map of each declared placeholder by its SQL name, and diagnostics, which say when the server limited the run or ignored a setting (SHARE_WINDOW_LIMITED, SOURCES_IGNORED, GRANULARITY_COARSENED)
+    Then the skill names {dashboard_context_sources} and {dashboard_context_projects} as reserved, the type Array(String), that a query is kept to its sources only where its SQL reads the first, that `projects` defaults to the board's project, and that every run answers with params, a flat map of each declared placeholder by its SQL name, and diagnostics, which say when the server limited the run, ignored a setting or kept one copy of a shared row (SHARE_WINDOW_LIMITED, SHARE_WINDOW_MISSING, SOURCES_IGNORED, GRANULARITY_COARSENED, SHARED_ROWS_UNDER_LOWEST_PROJECT)
+    And it says SHARE_WINDOW_MISSING means a project the run reads is not shared with it, so none of that project's rows are included
+    And it says SHARED_ROWS_UNDER_LOWEST_PROJECT means a row several of the projects share is counted once, under the lowest project, so a TenantId filter or GROUP BY finds it there only
     And it shows `--projects A,B` and the queries file's "projects"
     # Evidence: the compiled skill text, quoted
 

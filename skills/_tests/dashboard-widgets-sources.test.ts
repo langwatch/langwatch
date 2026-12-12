@@ -42,6 +42,8 @@ describe("the dashboard-widgets skill on projects and params", () => {
     expect(rendered).toContain("{dashboard_context_projects:Array(String)}");
     expect(rendered).toContain("`SOURCES_IGNORED` means the query counts every origin");
     expect(rendered).toContain("`SHARE_WINDOW_LIMITED` means");
+    expect(rendered).toContain("`SHARE_WINDOW_MISSING` means");
+    expect(rendered).toContain("`SHARED_ROWS_UNDER_LOWEST_PROJECT` means");
     expect(rendered).toContain(
       'the editor says "The SQL does not read {dashboard_context_sources}"',
     );

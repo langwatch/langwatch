@@ -27,6 +27,7 @@ import { ClickHouseLangWatchQLProvisioningRepository } from "../../repositories/
 import type { LwqlProvisioningDatabase } from "../../repositories/langwatch-ql-postgres.repository.ts";
 import { LWQL_VIEW_CATALOG, TENANT_COLUMN } from "../../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLNames } from "../../services/langwatch-ql-access-model.service.ts";
+import { LangWatchQLCapabilityService } from "../../services/langwatch-ql-capability.service.ts";
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
 import { convergeLwqlAccessModel, type LwqlConvergencePlan } from "../lwql-provision.task.ts";
 
@@ -36,6 +37,36 @@ const viewStatements = LangWatchQLViewStatementsService.create();
 const POSTGRES_VIEWS = LangWatchQLCatalogShapesService.create().postgresViews(LWQL_VIEW_CATALOG);
 const ENGINE_TABLES = [...new Set(POSTGRES_VIEWS.map((view) => view.sourceTable))];
 const GATEWAY_BUDGETS = POSTGRES_VIEWS.find((view) => view.name === "gateway_budgets");
+const lwqlCapability = LangWatchQLCapabilityService.create();
+
+const ORGANIZATION_ID = "lwql-collapse-org";
+const TEAM_ID = "lwql-collapse-team";
+const BUDGET_ID = "lwql-collapse-budget";
+/** Two projects of one organization, so its organization-level budget reaches both. */
+const SHARING_PROJECTS = [1, 2].map((index) => ({
+  id: `lwql-collapse-project-${index}`,
+  lwqlKey: `raw-lwql-key-COLLAPSE-DO-NOT-LOG-${index}`,
+}));
+
+/** One organization-level budget in the suite's own PostgreSQL, read by `gateway_budgets_pg`. */
+const sharedBudgetSeed = (): string[] => [
+  `INSERT INTO "Organization" ("id", "name", "slug") ` +
+    `VALUES ('${ORGANIZATION_ID}', 'Collapse org', '${ORGANIZATION_ID}-slug')`,
+  `INSERT INTO "Team" ("id", "name", "slug", "organizationId") ` +
+    `VALUES ('${TEAM_ID}', 'Collapse team', '${TEAM_ID}-slug', '${ORGANIZATION_ID}')`,
+  `INSERT INTO "Project" ` +
+    `("id", "name", "slug", "apiKey", "lwqlKey", "teamId", "language", "framework") VALUES ` +
+    SHARING_PROJECTS.map(
+      ({ id }) =>
+        `('${id}', 'Project ${id}', '${id}-slug', 'excluded-apikey-of-${id}', ` +
+        `'excluded-lwqlkey-of-${id}', '${TEAM_ID}', 'python', 'openai')`,
+    ).join(", "),
+  `INSERT INTO "GatewayBudget" ` +
+    `("id", "organizationId", "scopeType", "scopeId", "name", "window", "limitUsd", ` +
+    `"resetsAt", "createdById") VALUES ('${BUDGET_ID}', '${ORGANIZATION_ID}', ` +
+    `'ORGANIZATION', '${ORGANIZATION_ID}', 'Collapse budget', 'MONTH', 250, ` +
+    `'2027-01-01T00:00:00Z', 'lwql-collapse-user')`,
+];
 
 /** The PostgreSQL half runs against the harness's own server in its own suite. */
 const noPostgres: LwqlProvisioningDatabase = {
@@ -120,7 +151,9 @@ describe("given an install whose gateway_budgets view was provisioned with the o
 
   async function budgetCount(): Promise<number> {
     const result = await harness.admin.query({
-      query: `SELECT count() AS n FROM ${names.database}.gateway_budgets`,
+      query:
+        `SELECT count() AS n FROM ${names.database}.gateway_budgets ` +
+        `WHERE GatewayBudgetId = '${BUDGET_ID}'`,
       format: "JSONEachRow",
     });
     const [row] = await result.json<{ n: string }>();
@@ -146,6 +179,16 @@ describe("given an install whose gateway_budgets view was provisioned with the o
       const result = await postgres.asAdmin(statement);
       if (result.exitCode !== 0) throw new Error(`reader role setup failed: ${result.stderr}`);
     }
+    await postgres.applyAsAdmin(sharedBudgetSeed());
+    // The view's tenant predicate bounds the read by the key map's lowest and highest project.
+    await harness.admin.insert({
+      table: `${names.database}.${names.keyMapTable}`,
+      format: "JSONEachRow",
+      values: SHARING_PROJECTS.map(({ id, lwqlKey }) => ({
+        KeyHash: lwqlCapability.tenantCapability({ secret: lwqlKey }),
+        TenantId: id,
+      })),
+    });
     await writeNamedCollectionFile({
       harness,
       collection,
@@ -182,12 +225,15 @@ describe("given an install whose gateway_budgets view was provisioned with the o
 
   describe("when the upgrade's LangWatchQL converge runs, and runs again", () => {
     /** @scenario "An install upgraded from views that collapsed shared rows reads the new view bodies" */
-    it("replaces the collapsing body, and the second run succeeds and leaves every body as the first left it", async () => {
+    it("replaces the collapsing body, so the shared budget reads once per project, and the second run leaves every body as the first left it", async () => {
       expect((await definitions()).gateway_budgets).toContain("LIMIT 1 BY");
-      const countBefore = await budgetCount();
+      // The old body kept one copy per budget; the new one keeps every project's copy and
+      // leaves the collapse to the read, so an admin count goes from 1 to one per project.
+      expect(await budgetCount()).toBe(1);
 
       await expect(converge()).resolves.toBeUndefined();
       const replaced = await definitions();
+      expect(await budgetCount()).toBe(SHARING_PROJECTS.length);
       await expect(converge()).resolves.toBeUndefined();
       const again = await definitions();
 
@@ -197,7 +243,7 @@ describe("given an install whose gateway_budgets view was provisioned with the o
       expect(replaced.gateway_budgets).not.toContain("LIMIT 1 BY");
       expect(Object.values(replaced).filter((body) => body.includes("LIMIT 1 BY"))).toEqual([]);
       expect(again).toEqual(replaced);
-      expect(await budgetCount()).toBeGreaterThanOrEqual(countBefore);
+      expect(await budgetCount()).toBe(SHARING_PROJECTS.length);
     });
   });
 });

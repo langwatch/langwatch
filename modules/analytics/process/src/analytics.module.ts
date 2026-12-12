@@ -29,7 +29,7 @@ export const REPROVISION_LWQL_VIEWS_STEP = defineMigrationStep({
   kind: "data",
   mode: "blocking",
   description:
-    "Re-provisions LangWatchQL's views, so team- and organization-level rows are kept once per read, not once per view.",
+    "Makes an install run the upgrade, whose LangWatchQL reconciler re-provisions the views without the in-view shared-row collapse; reads now keep one copy of a team- or organization-level row across projects. Writes nothing itself.",
   // Writes nothing: the run's LangWatchQL reconciler replaces the views (CREATE OR REPLACE).
   run: ({ dryRun }) => Promise.resolve({ dryRun, replacedBy: "langwatchql reconciler" }),
 });

@@ -320,6 +320,7 @@ Feature: Every catalogued Postgres model is queryable through LangWatchQL
       When the upgrade's LangWatchQL provisioning runs, and runs a second time
       Then gateway_budgets and every other PostgreSQL-backed view hold no LIMIT 1 BY
       And the second run succeeds and leaves every view body as the first left it
+      And an organization-level budget two projects share reads as one row before the first run and as one row per project after each run
 
   Rule: A read of a Postgres view takes no table modifier
 
