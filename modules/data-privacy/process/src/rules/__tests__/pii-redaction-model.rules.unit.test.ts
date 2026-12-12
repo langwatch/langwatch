@@ -9,7 +9,7 @@ import {
   SPLIT_RUN_RULES,
   piiRedactionModelTargetOf,
 } from "../pii-redaction-model.rules.ts";
-import { planSpan } from "../pii-redaction-split.rules.ts";
+import { isTooLongForModel } from "../pii-redaction-split.rules.ts";
 
 const ARN =
   "arn:aws:lambda:eu-central-1:123456789012:function:langwatch-pii-redaction-model-all:live";
@@ -45,16 +45,16 @@ describe("piiRedactionModelTargetOf", () => {
     );
   });
 });
-describe("planSpan with splitting off", () => {
+describe("isTooLongForModel with splitting off", () => {
   /** @scenario "A long batch skips the model and goes to Presidio" */
   it("keeps a batch of exactly 8,000 characters on the model", () => {
     expect(PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS).toBe(8_000);
-    expect(planSpan({ texts: ["a".repeat(8_000)], splitting: false }).kind).toBe("single");
+    expect(isTooLongForModel({ characters: 8_000, splitting: false })).toBe(false);
   });
 
   /** @scenario "A long batch skips the model and goes to Presidio" */
   it("sends one text over 8,000 characters to Presidio", () => {
-    expect(planSpan({ texts: ["a".repeat(8_001)], splitting: false }).kind).toBe("too_long");
+    expect(isTooLongForModel({ characters: 8_001, splitting: false })).toBe(true);
   });
 
   /** @scenario "A long batch skips the model and goes to Presidio" */
@@ -62,7 +62,9 @@ describe("planSpan with splitting off", () => {
     const texts = Array.from({ length: 5 }, () => "a".repeat(2_000));
 
     expect(batchCharactersOf(texts)).toBe(10_000);
-    expect(planSpan({ texts, splitting: false }).kind).toBe("too_long");
+    expect(isTooLongForModel({ characters: batchCharactersOf(texts), splitting: false })).toBe(
+      true,
+    );
   });
 });
 
