@@ -83,6 +83,8 @@ const LANGCHAIN_ROLES: ReadonlyMap<string, string> = new Map([
 const MAX_STRING_NESTING = 4;
 /** Failed parses per text when looking for JSON inside prose. */
 const MAX_FAILED_ATTEMPTS = 256;
+/** Characters failed parses may read, as a multiple of the text's length: keeps a scan linear. */
+const FAILED_READ_FACTOR = 4;
 
 export function piiModelScopeOf(pii: ResolvedDataPrivacy["pii"]): PiiModelScope {
   const skipped = pii.skipCategories ?? [];
@@ -187,8 +189,8 @@ type FoundObject = { node: ObjectNode; start: number; end: number };
 
 /**
  * Visits each JSON object written into prose, in order. Only failed parses count toward the
- * cap, so a long run of valid objects is read to the end. `stopped`: an object was too deep,
- * or the cap was reached with text left, so part of the text was not read.
+ * caps (their number, and the characters they read), so valid objects are read to the end.
+ * `stopped`: an object was too deep, or a cap was reached, so part of the text was not read.
  */
 function scanObjects({
   text,
@@ -198,13 +200,16 @@ function scanObjects({
   visit: (found: FoundObject) => void;
 }): "done" | "stopped" {
   let failures = 0;
+  let failedReads = 0;
   let from = text.indexOf("{");
   while (from !== -1) {
     if (failures >= MAX_FAILED_ATTEMPTS) return "stopped";
+    if (failedReads > text.length * FAILED_READ_FACTOR) return "stopped";
     const parsed = parseJsonAt(text, from);
     if (parsed === TOO_DEEP) return "stopped";
-    if (parsed === null || parsed.node.kind !== "object") {
+    if ("invalid" in parsed || parsed.node.kind !== "object") {
       failures++;
+      failedReads += "invalid" in parsed ? parsed.readTo - from : 0;
       from = text.indexOf("{", from + 1);
       continue;
     }
@@ -354,14 +359,20 @@ function isSkippedMessage(node: ObjectNode, scope: PiiModelScope): boolean {
   return node.entries.some(({ key, value }) => {
     const messageKeys = ROLE_KEYS.get(key);
     if (messageKeys === undefined) return false;
-    if (!scope.skippedRoles.has(roleNameOf(value))) return false;
+    if (!scope.skippedRoles.has(roleNameOf({ key, value }))) return false;
     return messageKeys.some((messageKey) => keys.has(messageKey));
   });
 }
 
-/** The role a value names (a role, a LangChain class, a class path's end), or "" for none. */
-function roleNameOf(value: JsonNode): string {
-  const last = value.kind === "array" ? value.items.at(-1) : value;
-  if (last?.kind !== "string") return "";
-  return LANGCHAIN_ROLES.get(last.value) ?? last.value;
+/**
+ * The role an entry names, or "" for none. `role` and `type` count only as strings, `type`
+ * also as a LangChain class; `id` only as a class path ending in a LangChain message class.
+ */
+function roleNameOf({ key, value }: { key: string; value: JsonNode }): string {
+  if (key === "id") {
+    const last = value.kind === "array" ? value.items.at(-1) : undefined;
+    return last?.kind === "string" ? (LANGCHAIN_ROLES.get(last.value) ?? "") : "";
+  }
+  if (value.kind !== "string") return "";
+  return key === "type" ? (LANGCHAIN_ROLES.get(value.value) ?? value.value) : value.value;
 }

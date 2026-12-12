@@ -77,6 +77,13 @@ Feature: Sending only chosen fields to the PII redaction model
     Then the model receives the value whole, as with no field rule
 
   @unit
+  Scenario: Scanning a large broken value stays linear in its length
+    Given a scope whose resolved Strict policy lists the field "user_name"
+    When a process redacts a large value holding many unclosed JSON objects
+    Then the scan stops once failed parses have read a few times the value's length
+    And the value is sent whole, or nothing is sent when a category is skipped
+
+  @unit
   Scenario: A listed field inside a JSON-encoded string value reaches the model
     Given a scope whose resolved Strict policy lists the field "user_name"
     When a process redacts a value that is one JSON string holding a JSON object with "user_name"
@@ -149,7 +156,7 @@ Feature: Sending only chosen fields to the PII redaction model
   @unit
   Scenario: An object with a business role is not a chat message
     Given a scope whose resolved Strict policy lists the field "user_name" and skips the "system" category
-    When a process redacts a record whose "role" is "system" but has no message content
+    When a process redacts a record whose "role" is "system" but has no message content, or whose "id" is "system", or whose "role" is a list
     Then the model receives the value under "user_name"
 
   @unit

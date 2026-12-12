@@ -246,6 +246,27 @@ describe("scopedTextOf()", () => {
     });
   });
 
+  describe("when broken JSON inside a large value would make the walk read it many times", () => {
+    /** @scenario "Scanning a large broken value stays linear in its length" */
+    it("stops after a bounded amount of reading and sends the value whole", () => {
+      const value = `log ${'{"user_name": '.repeat(60)}"${"x".repeat(1_000_000)}`;
+
+      const started = performance.now();
+      const scoped = scopedTextOf({ key: null, value, scope: fields });
+      const elapsed = performance.now() - started;
+
+      expect(scoped.pieces).toEqual([value]);
+      expect(elapsed).toBeLessThan(1_000);
+    });
+
+    /** @scenario "Scanning a large broken value stays linear in its length" */
+    it("sends nothing from it when a category is skipped", () => {
+      const scope = scopeOf({ fields: ["user_name"], skipCategories: ["system"] });
+      const value = `log ${'{"user_name": '.repeat(60)}"${"x".repeat(1_000_000)}`;
+      expect(scopedTextOf({ key: null, value, scope }).pieces).toEqual([]);
+    });
+  });
+
   describe("when the value is one JSON-encoded string holding a listed key", () => {
     /** @scenario "A listed field inside a JSON-encoded string value reaches the model" */
     it("sends the value and stores the string with it redacted", () => {
@@ -365,6 +386,20 @@ describe("scopedTextOf()", () => {
       const scope = scopeOf({ fields: ["user_name"], skipCategories: ["system"] });
       const value = JSON.stringify({ role: "system", user_name: "Maria Jansen", amount: 3 });
       expect(scopedTextOf({ key: "input.value", value, scope }).pieces).toEqual(["Maria Jansen"]);
+    });
+
+    /** @scenario "An object with a business role is not a chat message" */
+    it("reads neither a plain id, a role list nor a non-LangChain class path as a role", () => {
+      const scope = scopeOf({ fields: ["user_name"], skipCategories: ["system"] });
+      const records = [
+        { id: "system", kwargs: { user_name: "Maria Jansen" } },
+        { id: ["acme", "system"], kwargs: { user_name: "Maria Jansen" } },
+        { role: ["admin", "developer"], content: "note", user_name: "Maria Jansen" },
+      ];
+      for (const record of records) {
+        const value = JSON.stringify(record);
+        expect(scopedTextOf({ key: "input.value", value, scope }).pieces).toEqual(["Maria Jansen"]);
+      }
     });
   });
 

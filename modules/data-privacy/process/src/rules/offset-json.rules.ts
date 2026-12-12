@@ -7,6 +7,8 @@ export type JsonNode =
   | { kind: "array"; items: JsonNode[] }
   | { kind: "scalar" };
 export type Parsed<N extends JsonNode = JsonNode> = { node: N; end: number };
+/** Invalid JSON, and how far the parser read before it gave up (the work it cost). */
+export type InvalidJson = { invalid: true; readTo: number };
 
 /** Valid JSON nested deeper than the parser follows: neither JSON it read nor prose. */
 export const TOO_DEEP = "too-deep";
@@ -24,25 +26,29 @@ export function parseWholeJson(text: string): JsonNode | TooDeep | null {
   const first = text[start];
   if (first !== "{" && first !== "[" && first !== '"') return null;
   const parsed = parseJsonAt(text, start);
-  if (parsed === null || parsed === TOO_DEEP) return parsed;
+  if (parsed === TOO_DEEP) return parsed;
+  if ("invalid" in parsed) return null;
   if (skipWhitespace(text, parsed.end) !== text.length) return null;
   return parsed.node;
 }
 
-/** The JSON value starting at `start`, with string offsets into `text`; null when invalid. */
-export function parseJsonAt(text: string, start: number): Parsed | TooDeep | null {
+/** The JSON value starting at `start`, with string offsets into `text`. */
+export function parseJsonAt(text: string, start: number): Parsed | TooDeep | InvalidJson {
   try {
     return parseValue({ text, at: start, depth: 0 });
   } catch (error) {
     if (error === JSON_TOO_DEEP) return TOO_DEEP;
-    if (error instanceof SyntaxError) return null;
+    if (error instanceof SyntaxError) {
+      const at = "at" in error && typeof error.at === "number" ? error.at : text.length;
+      return { invalid: true, readTo: at };
+    }
     throw error;
   }
 }
 
-/** Every parse failure is a SyntaxError, as JSON.parse's own are. */
-function invalidJson(): SyntaxError {
-  return SyntaxError("Invalid JSON");
+/** Every parse failure is a SyntaxError, as JSON.parse's own are, carrying where it stopped. */
+function invalidJson(at: number): SyntaxError {
+  return Object.assign(SyntaxError("Invalid JSON"), { at });
 }
 
 const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
@@ -59,7 +65,7 @@ function parseValue({ text, at, depth }: { text: string; at: number; depth: numb
   if (literal !== undefined) return { node: { kind: "scalar" }, end: i + literal.length };
   NUMBER.lastIndex = i;
   const number = NUMBER.exec(text);
-  if (number === null || number[0].length === 0) throw invalidJson();
+  if (number === null || number[0].length === 0) throw invalidJson(i);
   return { node: { kind: "scalar" }, end: i + number[0].length };
 }
 
@@ -72,20 +78,20 @@ function parseString(text: string, start: number): Parsed<StringNode> {
       j++;
     } else if (code === 0x22) {
       const literal = text.slice(start, j + 1);
-      const value = escaped ? decodeEscaped(literal) : literal.slice(1, -1);
+      const value = escaped ? decodeEscaped(literal, j) : literal.slice(1, -1);
       return { node: { kind: "string", start, end: j + 1, value }, end: j + 1 };
     } else if (code < 0x20) {
-      throw invalidJson();
+      throw invalidJson(j);
     }
   }
-  throw invalidJson();
+  throw invalidJson(text.length);
 }
 
-function decodeEscaped(literal: string): string {
+function decodeEscaped(literal: string, at: number): string {
   try {
     return JSON.parse(literal) as string;
   } catch {
-    throw invalidJson();
+    throw invalidJson(at);
   }
 }
 
@@ -113,7 +119,7 @@ function parseObject({
     if (text[i] !== ",") break;
     i = skipWhitespace(text, i + 1);
   }
-  throw invalidJson();
+  throw invalidJson(i);
 }
 
 function parseArray({
@@ -136,7 +142,7 @@ function parseArray({
     if (text[i] !== ",") break;
     i++;
   }
-  throw invalidJson();
+  throw invalidJson(i);
 }
 
 function skipWhitespace(text: string, from: number): number {
