@@ -1,12 +1,16 @@
 /**
  * LangWatchQL analytics SQL: what the window rule's readers say. The required-window refusal,
- * the `UNBOUNDED_TIME_RANGE` note and the reads and hint a limit refusal carries all read
- * `timeWindowReads`, so they name the same reads the same way (analytics ADR-010).
+ * the `UNBOUNDED_TIME_RANGE` and `SLOW_QUERY` notes and a limit refusal's reads all read
+ * `timeWindowReads` through `isUnboundedWindow`, so they agree (analytics ADR-010).
  * @see specs/lwql/query-errors.feature
  */
-import type { LangWatchQLViolation } from "@langwatch/analytics-contract";
+import {
+  type LangWatchQLViolation,
+  LWQL_PERIOD_START_PARAMETER,
+} from "@langwatch/analytics-contract";
 
 import {
+  isUnboundedWindow,
   type LangWatchQLTimeWindowReach,
   requiresTimeWindow,
   type TimeWindowRead,
@@ -29,10 +33,15 @@ export function bareViewName(viewName: string): string {
   return viewName.slice(viewName.lastIndexOf(".") + 1);
 }
 
+/** The lower bound that follows the board's period, with no number in it. */
+export function periodLowerBound(timeColumn: string): string {
+  return `WHERE ${timeColumn} >= {${LWQL_PERIOD_START_PARAMETER}:DateTime}`;
+}
+
 /** The two lower bounds a caller can paste: the board's period, or a fixed week. */
 export function lowerBoundRewrite(timeColumn: string): string {
   return (
-    `WHERE ${timeColumn} >= {dashboard_context_period_start:DateTime} for a widget that ` +
+    `${periodLowerBound(timeColumn)} for a widget that ` +
     `follows the dashboard's period, or WHERE ${timeColumn} >= now() - INTERVAL 7 DAY`
   );
 }
@@ -63,11 +72,6 @@ export function readReports({
     window,
     wideColumns: [...wideColumns],
   }));
-}
-
-/** Whether a read has no lower bound its scan can use. */
-function isUnbounded({ window }: Pick<LangWatchQLReadReport, "window">): boolean {
-  return window === "none" || window === "not-usable";
 }
 
 /** The hints for one read, by how far its window reached: one, or none when no cause is known. */
@@ -108,7 +112,7 @@ export function hintsByLikelihood(reports: readonly LangWatchQLReadReport[]): st
   return [
     ...reports.filter(({ window }) => window === "none"),
     ...reports.filter(({ window }) => window === "not-usable"),
-    ...reports.filter((report) => !isUnbounded(report)),
+    ...reports.filter((report) => !isUnboundedWindow(report)),
   ].flatMap(readHints);
 }
 
@@ -124,7 +128,7 @@ export function timeRangeRequiredViolations({
   gatedColumns: readonly string[];
 }): LangWatchQLViolation[] {
   return reads
-    .filter((read) => requiresTimeWindow(read.view) && isUnbounded(read))
+    .filter((read) => requiresTimeWindow(read.view) && isUnboundedWindow(read))
     .map(({ viewName, timeColumn }) => {
       const view = bareViewName(viewName);
       const isVisible = isVisibleColumn({ column: timeColumn, gatedColumns });

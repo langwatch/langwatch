@@ -208,7 +208,7 @@ langwatch dashboard widget delete <dashboardId> <widgetId>
 
 ## Worked example: trend with a comparison
 
-Meets the Design rules: a grey line for the trend with the newest day in `chart-1`, a headline compared with the previous period, no gridlines or legend. The headline and every point open the period's traces. While the report says `partial`, the headline says so in words instead of a percentage.
+Meets the Design rules: a grey line for the trend with the newest day in `chart-1`, a headline compared with the previous period, and no legend; gridlines are left to the kit. The headline and every point open the period's traces. While the report says `partial`, the headline says so in words instead of a percentage.
 
 `widget.tsx`:
 
@@ -237,9 +237,10 @@ export default function Widget() {
   const total = rows.reduce((sum, row) => sum + row.traces, 0);
   const previous = Number(before.data[0]?.traces ?? 0);
   const change = previous > 0 ? Math.round(((total - previous) / previous) * 100) : null;
-  const direction = change >= 0 ? "up" : "down";
   const versus =
-    change === null ? "" : `, ${Math.abs(change)}% ${direction} on the previous period`;
+    change === null
+      ? ""
+      : `, ${Math.abs(change)}% ${change >= 0 ? "up" : "down"} on the previous period`;
   const trend = daily.completeness?.state === "partial" ? ", some data still missing" : versus;
   const newest = rows.length - 1;
 

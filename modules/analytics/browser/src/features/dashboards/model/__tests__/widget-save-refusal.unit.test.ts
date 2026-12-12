@@ -60,6 +60,10 @@ describe("widgetSaveRefusal", () => {
     /** @scenario "The widget editor shows a save refused for want of a time window inline" */
     it("has none for a refusal with no time-window read", () => {
       expect(widgetSaveRefusal(refused({ meta: { violations: [hiddenView] } }))).toBeUndefined();
+    });
+
+    /** @scenario "The widget editor shows a save refused for want of a time window inline" */
+    it("has none for a refusal with empty meta", () => {
       expect(widgetSaveRefusal(refused({ meta: {} }))).toBeUndefined();
     });
 
@@ -68,6 +72,10 @@ describe("widgetSaveRefusal", () => {
       expect(
         widgetSaveRefusal(refused({ code: "lwql_unavailable", meta: { violations: [traces] } })),
       ).toBeUndefined();
+    });
+
+    /** @scenario "The widget editor shows a save refused for want of a time window inline" */
+    it("has none for a plain error", () => {
       expect(widgetSaveRefusal(new Error("network down"))).toBeUndefined();
     });
   });

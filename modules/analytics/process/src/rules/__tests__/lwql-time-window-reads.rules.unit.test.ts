@@ -8,7 +8,11 @@ import { describe, expect, it } from "vitest";
 
 import { validateLangWatchQL } from "../../langwatch-ql/__tests__/lwql-validate.ts";
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
-import { timeWindowReads } from "../langwatch-ql-diagnostics-shape.rules.ts";
+import {
+  isUnboundedWindow,
+  timeWindowReads,
+  unboundedReadsOnce,
+} from "../langwatch-ql-diagnostics-shape.rules.ts";
 import type { AcceptedLangWatchQL } from "../langwatch-ql-validation-shape.rules.ts";
 import { floorLangWatchQLDedup, flooredViewName } from "../lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../lwql-view-catalog.rules.ts";
@@ -302,5 +306,34 @@ describe("given a bound the floor rewrite does or does not carry into a twin", (
     ],
   ])("reports %s as the rewrite treats it", (_case, view, sql, expected) => {
     expect(agreementOf(sql, view)).toEqual(expected);
+  });
+});
+
+describe("given the reads the window rule labels", () => {
+  /** @scenario "UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use" */
+  it.each([
+    ["none", true],
+    ["not-usable", true],
+    ["reaches-scan", false],
+    ["after-dedup", false],
+  ] as const)("judges a %s window unbounded: %s", (window, expected) => {
+    expect(isUnboundedWindow({ window })).toBe(expected);
+  });
+
+  /** @scenario "UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use" */
+  it("keeps one unbounded read per view, a read with no condition over one the scan cannot use", () => {
+    const reads = timeWindowReads({
+      validation: accepted(
+        "SELECT count() FROM traces AS t JOIN trace_metrics AS m ON m.TraceId = t.TraceId " +
+          `WHERE toDate(t.OccurredAt) >= toDate(${START}) AND m.OccurredAt >= ${START} ` +
+          "AND t.TraceId IN (SELECT TraceId FROM traces)",
+      ),
+      database: DATABASE,
+      views: LWQL_VIEW_CATALOG,
+    });
+
+    expect(
+      unboundedReadsOnce({ reads }).map(({ view, window }) => ({ view: view.name, window })),
+    ).toEqual([{ view: "traces", window: "none" }]);
   });
 });

@@ -16,6 +16,7 @@ import {
   isWideColumn,
   resolveTableReferences,
   timeWindowReads,
+  unboundedReadsOnce,
 } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 
@@ -35,7 +36,7 @@ interface HeavyColumn {
 interface ReadShape {
   readonly views: readonly string[];
   readonly heavyColumns: readonly HeavyColumn[];
-  /** Views read with no condition on their time column. */
+  /** Views read with no lower bound their scan can use, as `UNBOUNDED_TIME_RANGE` judges. */
   readonly unboundedTime: readonly { view: string; timeColumn: string }[];
   /** Views whose every column read the narrower twin also has, and that twin. */
   readonly narrower: readonly { view: string; twin: string }[];
@@ -110,13 +111,9 @@ function readShape({ validation, database, views }: LangWatchQLDiagnosticsInput)
   return {
     views: [...tally.read],
     heavyColumns: [...tally.heavy.values()],
-    unboundedTime: [
-      ...new Map(
-        timeWindowReads({ validation, database, views })
-          .filter(({ window }) => window === "none")
-          .map(({ view, timeColumn }) => [view.name, { view: view.name, timeColumn }]),
-      ).values(),
-    ],
+    unboundedTime: unboundedReadsOnce({
+      reads: timeWindowReads({ validation, database, views }),
+    }).map(({ view, timeColumn }) => ({ view: view.name, timeColumn })),
     narrower: [...tally.narrower.values()],
     returnsRawRows,
   };
@@ -165,7 +162,7 @@ function heavyPart(shape: ReadShape): string {
   }
   if (shape.unboundedTime.length > 0) {
     const names = shape.unboundedTime.map(({ view }) => view).join(", ");
-    return `it reads ${names} with no time range, so it covers the whole history`;
+    return `it reads ${names} with no time range its scan can use, so it covers the whole history`;
   }
   return shape.views.length > 0 ? `it reads ${shape.views.join(", ")}` : "the read itself";
 }

@@ -160,6 +160,34 @@ export interface TimeWindowRead {
   readonly wideColumns: readonly string[];
 }
 
+/**
+ * Whether a read has no lower bound its scan can use: no condition on its time column, or one the
+ * scan cannot use. Every reader of the window rule judges "unbounded" here (ADR-010).
+ */
+export function isUnboundedWindow({ window }: { window: LangWatchQLTimeWindowReach }): boolean {
+  return window === "none" || window === "not-usable";
+}
+
+/**
+ * The unbounded reads, one per view, in first-read order: a read with no condition is kept over
+ * one whose condition the scan cannot use.
+ */
+export function unboundedReadsOnce({
+  reads,
+}: {
+  reads: readonly TimeWindowRead[];
+}): TimeWindowRead[] {
+  const byView = new Map<string, TimeWindowRead>();
+  for (const read of reads) {
+    if (!isUnboundedWindow(read)) continue;
+    const seen = byView.get(read.viewName);
+    if (seen === undefined || (seen.window !== "none" && read.window === "none")) {
+      byView.set(read.viewName, read);
+    }
+  }
+  return [...byView.values()];
+}
+
 /** Whether the view dedups or joins over every version before a caller's filter applies. */
 function readsHistoryFirst(view: LangWatchQLViewDefinition): boolean {
   const { strategy } = view.dedup;

@@ -21,7 +21,9 @@ A statement with no such bound runs, and on a large tenant ends in "This search 
    an upper bound only, a bound under `OR` or only in `HAVING`, a SELECT or `WITH` alias of the
    column's name), `reaches-scan` or `after-dedup`. A bound counts only in the SELECT that reads
    the view and on the read's own column (qualified, `database.view.` included, or bare in a
-   one-table block). Three readers use it and nothing else.
+   one-table block). Four readers use it and nothing else: the required window, the
+   `UNBOUNDED_TIME_RANGE` note, limit refusals and the `SLOW_QUERY` note. All four judge
+   "unbounded" (`none` or `not-usable`) through the one predicate, `isUnboundedWindow`.
 2. **Required window (reader 1).** With `release_lwql_require_time_bound` on for every project
    a run reads, a read of a view `requiresTimeWindow` names (ClickHouse-resident, a time column,
    latest-in-order dedup or a derived join) whose window is `none` or `not-usable` is refused
