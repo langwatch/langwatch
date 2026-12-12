@@ -791,8 +791,8 @@ overrides:
   postcss: ^8.5.23
   prismjs@<1.30.0: '>=1.30.0'
   prosemirror-view@<1.42.3: '>=1.42.3 <2'
-  protobufjs@<7.5.6: '>=7.5.6 <8.0.0'
-  protobufjs@>=8.0.0 <8.6.0: '>=8.6.0'
+  protobufjs@<7.6.6: '>=7.6.6 <8.0.0'
+  protobufjs@>=8.0.0 <8.8.0: '>=8.8.0'
   proxy-addr@<2.0.8: '>=2.0.8 <3'
   qs@<6.17.0: '>=6.17.0 <7'
   react: ^19.2.7
@@ -29870,8 +29870,8 @@ packages:
     resolution: {integrity: sha512-E1sbAYg3aEbXrq0n1ojJkRHQJGE1kaE/O6GLA94y8rnJBfgvOPTOd1b9hOceQK1FFZI9qMh1vBERCyO2ifubcw==}
     engines: {node: '>=18'}
 
-  protobufjs@7.6.5:
-    resolution: {integrity: sha512-/FPD0nUc9jH6rfFjji9IBqOz4pcSE3CsT1m7Ep6Mdb0LxSUMj8hgl6GomOvZzpNpAqqGaXA0P3VSrZLFzIhQrw==}
+  protobufjs@7.6.6:
+    resolution: {integrity: sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==}
     engines: {node: '>=12.0.0'}
 
   proxy-addr@2.0.8:
@@ -33998,7 +33998,7 @@ snapshots:
   '@google-cloud/dlp@6.7.0(supports-color@10.2.2)':
     dependencies:
       google-gax: 5.0.7(supports-color@10.2.2)
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
     transitivePeerDependencies:
       - supports-color
 
@@ -34006,7 +34006,7 @@ snapshots:
     dependencies:
       google-auth-library: 10.6.2(supports-color@10.2.2)
       p-retry: 4.6.2
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       ws: 8.23.0(bufferutil@4.1.0)
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.32.0(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
@@ -34024,14 +34024,14 @@ snapshots:
     dependencies:
       lodash.camelcase: 4.3.0
       long: 5.3.2
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       yargs: 17.7.3
 
   '@grpc/proto-loader@0.8.1':
     dependencies:
       lodash.camelcase: 4.3.0
       long: 5.3.2
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       yargs: 17.7.3
 
   '@hexagon/base64@1.1.28': {}
@@ -35132,7 +35132,7 @@ snapshots:
       '@opentelemetry/sdk-logs': 0.55.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-metrics': 1.28.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace-base': '@opentelemetry/sdk-trace@3.1.1(@opentelemetry/api@1.10.0)'
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
 
   '@opentelemetry/redis-common@0.39.0': {}
 
@@ -39607,7 +39607,7 @@ snapshots:
       '@grpc/grpc-js': 1.14.6
       '@grpc/proto-loader': 0.7.15
       docker-modem: 5.0.7(supports-color@10.2.2)
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       tar-fs: 2.1.5
     transitivePeerDependencies:
       - supports-color
@@ -40369,7 +40369,7 @@ snapshots:
       node-fetch: 3.3.2
       object-hash: 3.0.0
       proto3-json-serializer: 3.0.4
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       retry-request: 8.0.3(supports-color@10.2.2)
       rimraf: 5.0.10
     transitivePeerDependencies:
@@ -42981,9 +42981,9 @@ snapshots:
 
   proto3-json-serializer@3.0.4:
     dependencies:
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
 
-  protobufjs@7.6.5:
+  protobufjs@7.6.6:
     dependencies:
       '@protobufjs/aspromise': 1.1.2
       '@protobufjs/base64': 1.1.2
