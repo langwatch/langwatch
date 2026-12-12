@@ -1,16 +1,16 @@
 ---
 title: "Test an Agent Fully in Code"
 sidebarTitle: Fully in code
-keywords: langwatch, scenario, cookbook, pytest, vitest, fixture, beforeEach, afterEach, withScenario, state, setup, teardown, test data, json, refund, not scored
-description: Create Anna's customer and order in a pytest fixture or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
+keywords: langwatch, scenario, cookbook, pytest, vitest, beforeEach, afterEach, withScenario, state, setup, teardown, test data, json, refund, not scored
+description: Create Anna's customer and order in a pytest test or vitest hooks, run the scenario with that state, delete the data in reverse, and see the run in LangWatch.
 ---
 
 <Note>
-  `state=` and the setup and teardown reporting need the Scenario SDK release after `langwatch-scenario` 1.7.1 (Python) and after `@langwatch/scenario` 1.8.2 (TypeScript). Until that release ships, these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. Once it ships, upgrade with:
+  `state=` and the setup and teardown reporting need a Scenario SDK release that is not out yet, for `langwatch-scenario` (Python) and `@langwatch/scenario` (TypeScript). Until it ships, these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. Once it ships, install the latest version with:
 
   ```bash
-  uv add "langwatch-scenario>1.7.1"                          # Python
-  npm install "@langwatch/scenario@>1.8.2" "vitest@>=4.1"    # TypeScript
+  uv add langwatch-scenario                            # Python
+  npm install @langwatch/scenario "vitest@>=4.1"       # TypeScript
   ```
 </Note>
 
@@ -104,9 +104,11 @@ export async function supportAgent({ customerId }: { customerId: string }): Prom
 </CodeGroup>
 
 
-## How do I create the data in a pytest fixture
+## How do I create the data in pytest
 
-The fixture creates Anna, then her order, yields both to the test as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker names the scenario, its set and its id, and makes the Scenario pytest plugin report the fixture to LangWatch as setup and teardown.
+The test calls a plain helper that creates Anna, then her order, passes both to the scenario as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker names the scenario, its set and its id.
+
+Setup written in the test like this is not reported to LangWatch as setup and teardown. To see them on the run, with a failed setup shown as **Not scored**, move them into per-test setup defined in your project, as [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown) describes.
 
 ```python test_refund_agent.py
 import pytest
@@ -117,44 +119,47 @@ import support_app
 scenario.configure(default_model="openai/gpt-5-mini")
 
 
-@pytest.fixture
-def refund_case():
-    state = {"customers": [], "orders": []}
-    try:
-        anna = support_app.create_customer(name="Anna", plan="pro", loyalty_tier="gold")
-        state["customers"].append(anna)
-        order = support_app.create_order(customer_id=anna["id"], status="delivered", total=49.90)
-        state["orders"].append(order)
-        yield state
-    finally:
-        for order in reversed(state["orders"]):
-            support_app.delete_order(order["id"])
-        for customer in reversed(state["customers"]):
-            support_app.delete_customer(customer["id"])
+def create_refund_case(state):
+    anna = support_app.create_customer(name="Anna", plan="pro", loyalty_tier="gold")
+    state["customers"].append(anna)
+    order = support_app.create_order(customer_id=anna["id"], status="delivered", total=49.90)
+    state["orders"].append(order)
+
+
+def delete_refund_case(state):
+    for order in reversed(state["orders"]):
+        support_app.delete_order(order["id"])
+    for customer in reversed(state["customers"]):
+        support_app.delete_customer(customer["id"])
 
 
 @pytest.mark.scenario(name="refund for a delivered order", set_id="refunds", id="refund-delivered-order")
 @pytest.mark.asyncio
-async def test_agent_quotes_the_refund(refund_case):
-    customer_id = refund_case["customers"][0]["id"]
+async def test_agent_quotes_the_refund():
+    refund_case = {"customers": [], "orders": []}
+    try:
+        create_refund_case(refund_case)
+        customer_id = refund_case["customers"][0]["id"]
 
-    class SupportAgent(scenario.AgentAdapter):
-        async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
-            return support_app.support_agent(input.messages, customer_id=customer_id)
+        class SupportAgent(scenario.AgentAdapter):
+            async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+                return support_app.support_agent(input.messages, customer_id=customer_id)
 
-    result = await scenario.run(
-        name="refund for a delivered order",
-        description="Anna, a gold customer, asks for a refund on her latest order.",
-        agents=[
-            SupportAgent(),
-            scenario.UserSimulatorAgent(),
-            scenario.JudgeAgent(criteria=["The agent quotes a refund of 49.90 for Anna's delivered order"]),
-        ],
-        script=[scenario.user(), scenario.agent(), scenario.judge()],
-        state=refund_case,
-    )
+        result = await scenario.run(
+            name="refund for a delivered order",
+            description="Anna, a gold customer, asks for a refund on her latest order.",
+            agents=[
+                SupportAgent(),
+                scenario.UserSimulatorAgent(),
+                scenario.JudgeAgent(criteria=["The agent quotes a refund of 49.90 for Anna's delivered order"]),
+            ],
+            script=[scenario.user(), scenario.agent(), scenario.judge()],
+            state=refund_case,
+        )
 
-    assert result.success
+        assert result.success
+    finally:
+        delete_refund_case(refund_case)
 ```
 
 `state=refund_case` gives the judge and the simulated user Anna's real ids and total, so the criterion can hold the agent to them. The store is in memory, so names need no run suffix here; against a real API, add one as [Test data](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up) describes.
@@ -162,16 +167,20 @@ async def test_agent_quotes_the_refund(refund_case):
 Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set:
 
 ```bash
-uv run --with pytest --with pytest-asyncio --with "langwatch-scenario>1.7.1" pytest
+uv run --with pytest --with pytest-asyncio --with langwatch-scenario pytest
 ```
+
+This installs the latest published Scenario SDK, so it runs only once the release with `state=` is out.
 
 ## How do I create the data in vitest
 
 On a first run, install the packages the test uses:
 
 ```bash
-npm install --save-dev "@langwatch/scenario@>1.8.2" "vitest@>=4.1" @ai-sdk/openai ai
+npm install --save-dev @langwatch/scenario "vitest@>=4.1" @ai-sdk/openai ai
 ```
+
+This installs the latest published Scenario SDK, so the reporting works only once the release that carries it is out.
 
 Wrap your vitest config with `withScenario`. It installs the Scenario runner, which reports `beforeEach` as setup and `afterEach` as teardown for every test marked with `meta.scenario`.
 
@@ -239,15 +248,13 @@ The set and id come from the marker (`meta.scenario` in vitest, `@pytest.mark.sc
 
 ## Optional: write the test data as JSON
 
-The fixtures above are code: each create call holds its own values. When many scenarios share the same record types, write each scenario's world as plain data instead, and let one setup create it: the customer first, then the order for that customer, with the id it got back.
+The setup above is code: each create call holds its own values. When many scenarios share the same record types, write each scenario's world as plain data instead, and let one setup create it: the customer first, then the order for that customer, with the id it got back.
 
 [Test data](/agent-testing/best-practices/test-data) explains why this keeps test data readable and repeatable. It is the same shape a Scenario Connector or a setup hook reads from the scenario's parameters.
 
-In Python, this replaces the `refund_case` fixture in `test_refund_agent.py`, below its imports. The test function stays the same, except that it reads the customer id as `refund_case["customer"]["id"]`.
+In Python, this replaces `create_refund_case`, `delete_refund_case` and the test in `test_refund_agent.py`, below its imports. The test creates the data with `setup_test_data` before its `try` block, since a failed setup already deletes what it created, and calls `teardown_test_data` in the `finally` block.
 
 ```python test_refund_agent.py
-from contextlib import contextmanager
-
 # Anna's world: only the fields this scenario cares about.
 REFUND_CASE = {
     "customer": {"name": "Anna", "loyalty_tier": "gold"},
@@ -278,22 +285,35 @@ def teardown_test_data(state):
     return {"deleted": {"orders": 1, "customers": 1}}
 
 
-@contextmanager
-def created_test_data(case):
-    state = setup_test_data(case)
+@pytest.mark.scenario(name="refund for a delivered order", set_id="refunds", id="refund-delivered-order")
+@pytest.mark.asyncio
+async def test_agent_quotes_the_refund():
+    refund_case = setup_test_data(REFUND_CASE)
     try:
-        yield state
+        customer_id = refund_case["customer"]["id"]
+
+        class SupportAgent(scenario.AgentAdapter):
+            async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+                return support_app.support_agent(input.messages, customer_id=customer_id)
+
+        result = await scenario.run(
+            name="refund for a delivered order",
+            description="Anna, a gold customer, asks for a refund on her latest order.",
+            agents=[
+                SupportAgent(),
+                scenario.UserSimulatorAgent(),
+                scenario.JudgeAgent(criteria=["The agent quotes a refund of 49.90 for Anna's delivered order"]),
+            ],
+            script=[scenario.user(), scenario.agent(), scenario.judge()],
+            state=refund_case,
+        )
+
+        assert result.success
     finally:
-        teardown_test_data(state)
-
-
-@pytest.fixture
-def refund_case():
-    with created_test_data(REFUND_CASE) as state:
-        yield state
+        teardown_test_data(refund_case)
 ```
 
-A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and links the order, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
+A runnable copy of this test, written the same way with setup before the `try` block and teardown in the `finally` block, is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and links the order, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
 
 In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customer!.id`.
 
@@ -327,6 +347,6 @@ afterEach(async () => {
 });
 ```
 
-LangWatch shows this test's setup and teardown on the run: see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
+LangWatch shows this vitest test's setup and teardown on the run: see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 Also check: [Write scenarios in code](/agent-testing/scenarios-in-code), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Running and CI](/agent-testing/best-practices/running-and-ci).

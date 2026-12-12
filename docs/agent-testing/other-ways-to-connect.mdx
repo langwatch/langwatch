@@ -55,7 +55,7 @@ The body template renders as a Liquid template on every turn, and `outputPath` i
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                            |
 | `{{ session }}`                      | What the endpoint returned at `sessionPath` on the previous turn of the conversation, empty on the first turn |
 | `{{ params.NAME }}`                  | A [run parameter](/agent-testing/run-parameters)                                                              |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, see [Linking your traces](/agent-testing/linking-your-traces)                   |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, see [Linking your traces](/agent-testing/linking-your-traces) |
 
 The URL and the header values render the same variables.
 
@@ -87,7 +87,7 @@ An object or a list goes in the body without quotes. Give it a JSON value for th
 
 ### 4. Adopt the trace context
 
-The platform sends a W3C `traceparent` header on every call, one trace per conversation turn. When your server adopts it, the spans your agent produces land in that same trace, and the judge reads them before its verdict: tool calls, database writes, retrievals.
+The platform sends a W3C `traceparent` header on every call, carrying the run's trace context, one trace per run. When your server adopts it, the spans your agent produces land in that same trace, and the judge reads them before its verdict: tool calls, database writes, retrievals.
 
 This step belongs to HTTP agents only. A connected agent adopts the context inside the SDK, with no middleware.
 

@@ -5,7 +5,9 @@ keywords: langwatch, agent testing, agent simulations, scenarios, test suites, r
 description: Test your agents through multi-turn conversations with a simulated user to capture issues before production and prevent regressions.
 ---
 
-LangWatch tests AI agents with simulated users. A simulated user talks to your agent over a multi-turn conversation, then a judge reads the conversation and the agent's traces and passes or fails each of your criteria, with its reasoning. Write scenarios in the LangWatch platform with no code, or in code with [Scenario](https://langwatch.ai/scenario/), LangWatch's open-source testing library, as pytest or vitest tests that run in CI.
+LangWatch tests AI agents with simulated users. A simulated user talks to your agent over a multi-turn conversation, then a judge reads the conversation and the agent's traces and passes or fails each of your criteria, with its reasoning.
+
+There are three ways to work. **Code**: write scenarios with [Scenario](https://langwatch.ai/scenario/), LangWatch's open-source testing library, as pytest or vitest tests that run in CI. **Hybrid**: keep scenarios in the platform and run setup and teardown hooks in your own process. **App**: write, run and read scenarios in the LangWatch interface.
 
 <Tip>
   **Quick setup?** Paste the [Connect your agent prompt](/agent-testing/connect-your-agent) into your coding agent to connect your agent and run a first test suite, or the [scenarios prompt](/skills/directory) to add code-first scenario tests.
@@ -38,18 +40,19 @@ Use it to:
 
 A scenario is one situation and its criteria. A [test suite](/agent-testing/test-suites) groups the scenarios you run together. A [run plan](/agent-testing/run-plans) is the history of one configuration, and the [Results](/agent-testing/results) tab shows its pass rate over time.
 
-## Two ways to run
+## Choose your path
 
-Both use the same simulated user, the same judge and the same results pages. The difference is where you write the scenarios.
+Every path uses the same simulated user, the same judge and the same results pages. They differ in where the scenario, the test data and the run live, and [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team) compares them in a table, with the SDK versions each path needs.
 
-<CardGroup cols={2}>
-  <Card title="Test from the platform" icon="globe" href="/agent-testing/test-from-the-platform">
-    Connect your agent from your service startup, then write, run and see scenarios in the LangWatch
-    interface. No test code in your repository.
+<CardGroup cols={3}>
+  <Card title="Code" icon="code" href="/cookbooks/scenario-testing-in-code">
+    Scenarios, test data and runs live in your test files, run by pytest or vitest and in CI.
   </Card>
-  <Card title="Write scenarios in code" icon="code" href="/agent-testing/scenarios-in-code">
-    Write scenarios with the Scenario SDK in Python or TypeScript, run them with your test runner
-    and in CI, and see every run in LangWatch.
+  <Card title="Hybrid" icon="code-merge" href="/cookbooks/scenario-testing-hybrid">
+    Scenarios live in the platform. Setup and teardown hooks run in your own process, next to your database, private network and secrets.
+  </Card>
+  <Card title="App" icon="globe" href="/cookbooks/scenario-testing-in-the-app">
+    Write, run and read scenarios in the LangWatch interface, with setup and teardown blocks on a Scenario Connector.
   </Card>
 </CardGroup>
 

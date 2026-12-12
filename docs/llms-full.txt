@@ -386,8 +386,8 @@ The practices are the same on every path. What changes is where the scenario, th
 
 | You want | Path | Scenario lives in | Test data is made by | What you need | Start with |
 |---|---|---|---|---|---|
-| Tests in your repository, run by pytest or vitest | Code | Your test files | A pytest fixture, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and the Scenario SDK release after 1.7.1 (Python) or 1.8.2 (TypeScript) | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python) | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
+| Tests in your repository, run by pytest or vitest | Code | Your test files | The pytest test itself, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and a Scenario SDK release that is not out yet (Python and TypeScript) | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
+| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK: Python 2.2.0 or later, or the TypeScript release after 3.1.0 | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
 Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process.
@@ -395,7 +395,7 @@ Pick the code path when every scenario change goes through code review anyway. P
 On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
-  The code path needs the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later. The hybrid path needs the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python). Until those releases ship, only the app path runs on published versions.
+  The code path needs a Scenario SDK release that is not out yet, for `langwatch-scenario` and `@langwatch/scenario`, with vitest 4.1 or later. No published version runs it today. The hybrid path needs `langwatch` 2.2.0 or later in Python, which is published, so it runs today. In TypeScript it needs the release after 3.1.0. Until that release ships, only the app path runs on published TypeScript versions.
 </Note>
 
 ## Why test data makes results repeatable
@@ -540,7 +540,7 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
 
-Put the tag in a field the test data never sets, such as an `externalRef`, so a record that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In a pytest fixture, generate one.
+Put the tag in a field the test data never sets, such as an `externalRef`, so a record that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In pytest setup code, generate one.
 
 **Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run, and the simulated user and the judge read it, so it is sent to your model provider.
 
@@ -558,7 +558,7 @@ The rules above hold everywhere. Where the code runs depends on your path.
 
 | Your setup | Create the data with | Runs in | Read more |
 |---|---|---|---|
-| Scenarios in pytest or vitest | A pytest fixture, or `beforeEach` and `afterEach` | Your test process | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
+| Scenarios in pytest or vitest | The pytest test itself, or `beforeEach` and `afterEach` | Your test process | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
 | Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
 | Scenarios in the platform, agent behind an API | The setup and teardown blocks of a Scenario Connector | LangWatch's code runner, so your API must be reachable from it | [Scenario Connector](/agent-testing/scenario-connector) |
 
@@ -606,7 +606,7 @@ The judge reads the conversation, the test state and, when you turn it on, the a
 
 The judge and the simulated user receive the run's state, so they know Anna's real order id and total. A criterion can then hold the agent to the actual data, not to a number the agent made up. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
 
-On the code path, passing the state to `scenario.run` needs the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2.
+On the code path, passing the state to `scenario.run` needs a Scenario SDK release that is not out yet, for `langwatch-scenario` and `@langwatch/scenario`. Until it ships, this does not run on a published version.
 
 ## Judge from traces, not from claims
 
@@ -875,7 +875,7 @@ Rules for the connect function:
 - Return a string, one message, a list of messages, or `langwatch.AgentReply(output, session=...)` (`{ output, session }` in TypeScript).
 - The connect function is the adapter, and only it carries the decorator. Never place the decorator on a function the app already has when that function returns its own result, for example a dict with the output, a thread id and an order number: the SDK cannot turn that into a reply, and every turn of the run times out. Call that function from the connect function and return its reply text.
 - Do not change the agent's own code to fit the connect function. Map the turn onto the agent's existing call in the connect function instead.
-- Do NOT add a `traceparent` middleware. The SDK adopts the turn's trace context before it calls the function, so the agent's spans land in the turn's trace and the judge reads them.
+- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans land in the run's trace and the judge reads them.
 
 ### Run parameters
 
@@ -1026,7 +1026,7 @@ A change to the connect call is not live until the process that holds it starts 
 
 When you could not restart the process, write in the body, in one line, that the restart is left to the user and that the parameters are not registered yet. A sentence such as "confirmed the connected agent registered both options" is false unless the `agent get` output in this conversation lists both options. Copy the pull request address that `gh pr create` prints into your reply as well, character for character.
 
-A connected setup shows, on the run page: the conversation transcript, a trace link on each turn opening the agent's own spans, and judge reasoning that cites spans.
+A connected setup shows, on the run page: the conversation transcript, a link to the run's trace with the agent's own spans, and judge reasoning that can point at the spans that decided it.
 
 ## Plan Limits
 
@@ -1064,7 +1064,7 @@ langwatch secret create SCENARIO_API_KEY --value "<key>"
 
 ### Adopt the trace context
 
-This step belongs to the HTTP path only. The platform sends a W3C `traceparent` header on every call, one trace per conversation turn. When the server adopts it, the spans the agent produces land in that same trace, and the judge reads them before its verdict. Without it the judge can only grade the reply text, and criteria about tool calls or lookups come back inconclusive.
+This step belongs to the HTTP path only. The platform sends a W3C `traceparent` header on every call, carrying the run's trace context, one trace per run. When the server adopts it, the spans the agent produces land in that same trace, and the judge reads them before its verdict. Without it the judge can only grade the reply text, and criteria about tool calls or lookups come back inconclusive.
 
 - If the service uses OpenTelemetry HTTP auto-instrumentation, adoption already happens. Verify it in the code and change nothing.
 - Otherwise, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there is too late and the agent's spans land in a separate trace. The middleware placement covers every tracing style: decorators, `with langwatch.trace()`, autotrack, community instrumentations, and plain OpenTelemetry spans.
@@ -1130,7 +1130,7 @@ The body template renders as a Liquid template on every turn. The URL and header
 | `{{ input }}`                        | The text of the last user message                                                                                             |
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                                            |
 | `{{ params.NAME }}`                  | A run parameter the scenario declares                                                                                         |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, for systems that read them from the body or a custom header instead of the `traceparent` header |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, for systems that read them from the body or a custom header instead of the `traceparent` header |
 
 Run it with `--target http:<agent-id>`, and follow Step 5 and Step 6 otherwise unchanged.
 
@@ -1309,7 +1309,7 @@ The platform sends the same fields on every call. They describe the turn, and th
 | `thread_id` | `threadId` | The platform's conversation id, the same on every turn of one run |
 | `session` | `session` | What the function returned as `session` on the previous turn, empty on the first |
 | `state` | `state` | The scenario's state: what the [setup hook](/agent-testing/setup-and-teardown-hooks) returned, as the latest turn updated it, empty without one |
-| `trace_id` | `traceId` | The id of the turn's trace |
+| `trace_id` | `traceId` | The id of the run's trace, the same on every turn |
 
 In Python the SDK reads the signature once, at decoration, and passes exactly the names the function declares. A function that declares `messages` and `thread_id` receives those two. A function that declares `**kwargs` receives all of them. A first parameter annotated `langwatch.AgentCall` receives one object with every field and the parameter values:
 
@@ -1538,7 +1538,7 @@ During a rolling deploy the platform closes the connections after the request dr
 
 ## Tracing
 
-The platform passes the turn's trace context in the call, and the SDK adopts it before it calls the function. The spans your agent produces land in the turn's trace, and the judge reads them before its verdict: tool calls, database writes, retrievals. A criterion such as "the agent looked up the order before answering" then passes on evidence instead of on the reply's wording.
+The platform passes the run's trace context in the call, and the SDK adopts it before it calls the function. The spans your agent produces land in the run's trace, and the judge reads them before its verdict: tool calls, database writes, retrievals. A criterion such as "the agent looked up the order before answering" then passes on evidence instead of on the reply's wording.
 
 There is no middleware to add, and the SDK does this for a synchronous function and an asynchronous one alike.
 
@@ -1550,7 +1550,7 @@ The connection is **outbound only**. The process opens one TLS connection to Lan
 
 **No credentials are shared.** The only credential the SDK reads is the LangWatch API key. Model provider keys, database connections and internal API tokens stay inside your process and are never sent to LangWatch.
 
-**What LangWatch sends** in a call: the conversation, the values of the parameters you declared, the session value your function returned on the previous turn, and the turn's trace context. **What it cannot do**: it can only call the function you decorated, with the parameters you declared. An instance receives calls for the agents that instance registered, and for no other agent.
+**What LangWatch sends** in a call: the conversation, the values of the parameters you declared, the session value your function returned on the previous turn, and the run's trace context. **What it cannot do**: it can only call the function you decorated, with the parameters you declared. An instance receives calls for the agents that instance registered, and for no other agent.
 
 **What the key needs.** Connecting needs `scenarios:manage`, and starting a run needs `scenarios:create`. An ingestion key cannot connect. A personal API key never exceeds the permissions its owner has, so a person who cannot run suites cannot connect an agent that runs them. A personal development agent can be run by its owner only.
 
@@ -1636,7 +1636,7 @@ Environment variables, read by both SDKs:
 
 ## Read the first run
 
-Open the run in **Agent Testing > Results**. A connected setup shows the conversation transcript, a trace link on each turn, and judge reasoning that cites what the agent did.
+Open the run in **Agent Testing > Results**. A connected setup shows the conversation transcript, a link to the run's trace, and judge reasoning that can point at what the agent did.
 
 <Frame>
 <img className="block" src="/images/agent-testing/run-detail-conversation.png" alt="The run detail with the conversation transcript and a View trace link on the turn" />
@@ -2003,6 +2003,8 @@ A required input has no mapping. The chip shows an amber alert, and **Run** open
 
 Check that the traces reach the project and join the run, see [Linking your traces](/agent-testing/linking-your-traces), and that the tool name in the mapping is the span name the agent reports.
 
+For what the evaluators can read when content is restricted, see [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators).
+
 ## From the CLI and the API
 
 ```bash
@@ -2064,9 +2066,9 @@ Linked traces are the agent's own execution traces, which the judge fetches from
 
 For example, a support agent replies "your order ships Tuesday". The reply alone cannot show whether the agent looked the order up or made the date up. The trace shows the `lookup_order` tool call and its result, and the judge scores the criterion "the agent looks up the order before answering" from that span.
 
-## One trace per conversation turn
+## Trace context on every turn
 
-Each turn of a simulation runs as one LangWatch trace, grouped under the run's thread. The platform passes that turn's W3C trace context on every call, and the spans the agent produces during the turn land in the same trace, in the same project.
+The platform passes the run's W3C trace context on every call, and the spans the agent produces during a turn land in that run's trace, in the same project.
 
 A [connected agent](/agent-testing/connect-your-agent) adopts the context inside the SDK, before it calls the decorated function, so your code adds no step. An HTTP agent receives the context as a `traceparent` header and its server adopts it, which is no change at all when the server runs OpenTelemetry HTTP auto-instrumentation and one middleware otherwise. The snippets are in [Other ways to connect](/agent-testing/other-ways-to-connect#4-adopt-the-trace-context).
 
@@ -2076,7 +2078,7 @@ The agent must report its traces to the same LangWatch project that runs the sce
 
 | Target                                  | How the trace context reaches your system                                                                                                                                                               |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connected agent                         | The SDK adopts the turn's context before it calls your function. Always on, with no code of yours involved.                                                                                             |
+| Connected agent                         | The SDK adopts the run's trace context before it calls your function. Always on, with no code of yours involved.                                                                                        |
 | HTTP agent                              | The `traceparent` header, sent on every call. Always on.                                                                                                                                                |
 | HTTP agent, custom header or body field | `{{ traceId }}` and `{{ traceparent }}` render in the URL, the header values and the body template, for a system that reads `X-Trace-Id: {{ traceId }}` or a body field instead of the standard header. |
 | Code agent                              | `params.trace_id` and `params.traceparent`, injected at call time, for the Python code to forward to whatever it calls.                                                                                 |
@@ -2086,13 +2088,55 @@ The agent must report its traces to the same LangWatch project that runs the sce
 
 ## What the judge sees
 
-Before its verdict, the judge fetches every trace the conversation produced, one per turn, and reads:
+Which trace the judge reads depends on how the run executes.
+
+- **Platform runs on HTTP and connected agents.** The judge reads the run's trace from LangWatch.
+- **Code-path SDK runs in your own process.** The judge reads the spans your process records locally, and reads your agent's remote traces only when `fetch_remote_traces` (Python) or `fetchRemoteTraces` (TypeScript) is on. See [Linked traces in code-first scenarios](#linked-traces-in-code-first-scenarios).
+- **Other platform targets.** Code, workflow, prompt, voice and connector runs give the judge no trace. Code agents and workflows still receive the trace context, so your own systems can link to it.
+
+From its trace, the judge reads:
 
 - the span tree, with timing,
 - each tool call, with its input and its output,
 - the agent's inner model calls, retrievals and writes.
 
-The fetch filters out infrastructure spans from the call plumbing itself. The judge cites spans in its reasoning, and the run detail links each turn to its trace, so you can open exactly what the judge read.
+The fetch filters out infrastructure spans from the call plumbing itself. The judge's reasoning can point at the spans that decided it, and the run detail links the run to its trace, so you can open what the judge read.
+
+## Privacy for the judge and evaluators
+
+**Judge.** On platform runs against HTTP and connected agents, the judge reads its run's trace as the project's Admins see it. It sees content restricted to Admins or to all members. Content whose audience is no one, other roles or groups, or a custom attribute rule stays hidden. If system or tool content is hidden, the judge's whole view of the conversation is hidden, input and output included.
+
+If the judge cannot get the run's trace, it reads no trace. Some platform runs give the judge no trace from LangWatch; the judge then reads the conversation alone. On HTTP and connected agent runs, the judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. A verdict can quote Admin-only content, and anyone who can open that run's results can read it.
+
+**Evaluators.** The evaluators attached to the scenario's test suite, and to the run plan when the run belongs to one, grade the run after it ends. They read the run's traces as the person or credential that reported the run sees them. A trace the reporter did not name, or a run with no single reporter, is read as the public sees it.
+
+Evaluator results can record the content they read, so restricted content an evaluator sees may appear in its result. If system or tool content is hidden from the reader, the whole conversation is treated as hidden. If the privacy settings cannot load, grading retries, then records a failed result with the reason for every evaluator attached to the run.
+
+**Redaction and Dropped content.** PII redaction, secrets redaction and Dropped content apply when LangWatch stores each span, scenario traces included. When the judge or an evaluator reads a trace from LangWatch, it sees the markers, for example `[EMAIL_ADDRESS]`, in place of redacted values. Dropped content is removed before it is stored. If the drop fails for a span, LangWatch stores the span intact; read-time restrictions still apply to it.
+
+On an SDK run in your own process, the judge also reads the spans your process records, inside your process, before any reach LangWatch. They are not redacted, dropped or restricted, and the judge sends them as they are to its model provider. Use test data without real personal data.
+
+For the conversation stored on the scenario run itself, see [Boundaries](/platform/data-privacy#boundaries).
+
+**Who reads what, by run.**
+
+| Run | Judge reads as | Evaluators read as |
+|---|---|---|
+| Platform run against an HTTP or connected agent | The project's Admins, when the judge gets the trace; otherwise no trace | The public, through a run key |
+| Platform run against a code, workflow, prompt or connector agent | No trace from LangWatch | The public, through a run key |
+| Platform voice test, with a simulated caller | No trace from LangWatch | The public, through a run key |
+| A call a member makes in the browser (**Call it myself**) | No judge | The member who finishes the call |
+| SDK run in your own process | Its local spans as recorded, unredacted; fetched traces as the SDK's LangWatch API key reads them, when trace fetching is on | Your key; a CLI access token reads as its person |
+
+**Run keys.** A platform run, other than **Call it myself**, reports with a run key LangWatch manages. Runs with the same starter (a person, an API key or the system), project and permissions can share one.
+
+Sharing a key does not widen grading: every trace a run's evaluators read, its own or another's, reads as the public. A privacy rule cannot name a key LangWatch manages, so a run key always reads as the public. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
+
+A call a member makes in the browser with **Call it myself** reports as the member who finishes the call, so its evaluators read the traces as that member sees them, restricted content that member may read included. No judge scores it. A platform voice test, with a simulated caller, reports with its run key like any other platform run.
+
+**Your own keys.** An SDK run that reports with an API key reads as the public through that key, unless it is a live service key your organisation created and a privacy rule names it. A named key reads the content that rule restricts, and only that rule's. A rule cannot name a personal key or a key LangWatch manages. An SDK run that reports with a CLI access token reads as the person the token belongs to.
+
+See [Data privacy](/platform/data-privacy) for how to restrict content.
 
 ## How long the verdict waits
 
@@ -2158,7 +2202,7 @@ The Scenario SDKs fetch the agent's traces from LangWatch with a flag on the run
 
 
 
-When your adapter calls the agent over HTTP, spread the propagation headers onto the outgoing request, so the remote service joins each turn's trace:
+When your adapter calls the agent over HTTP, spread the propagation headers onto the outgoing request, so the remote service joins the run's trace in TypeScript, or the turn's trace in Python:
 
 
   ### Python
@@ -2270,7 +2314,7 @@ The body template renders as a Liquid template on every turn, and `outputPath` i
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                            |
 | `{{ session }}`                      | What the endpoint returned at `sessionPath` on the previous turn of the conversation, empty on the first turn |
 | `{{ params.NAME }}`                  | A [run parameter](/agent-testing/run-parameters)                                                              |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, see [Linking your traces](/agent-testing/linking-your-traces)                   |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, see [Linking your traces](/agent-testing/linking-your-traces) |
 
 The URL and the header values render the same variables.
 
@@ -2302,7 +2346,7 @@ An object or a list goes in the body without quotes. Give it a JSON value for th
 
 ### 4. Adopt the trace context
 
-The platform sends a W3C `traceparent` header on every call, one trace per conversation turn. When your server adopts it, the spans your agent produces land in that same trace, and the judge reads them before its verdict: tool calls, database writes, retrievals.
+The platform sends a W3C `traceparent` header on every call, carrying the run's trace context, one trace per run. When your server adopts it, the spans your agent produces land in that same trace, and the judge reads them before its verdict: tool calls, database writes, retrievals.
 
 This step belongs to HTTP agents only. A connected agent adopts the context inside the SDK, with no middleware.
 
@@ -2525,7 +2569,9 @@ keywords: langwatch, agent testing, agent simulations, scenarios, test suites, r
 description: Test your agents through multi-turn conversations with a simulated user to capture issues before production and prevent regressions.
 ---
 
-LangWatch tests AI agents with simulated users. A simulated user talks to your agent over a multi-turn conversation, then a judge reads the conversation and the agent's traces and passes or fails each of your criteria, with its reasoning. Write scenarios in the LangWatch platform with no code, or in code with [Scenario](https://langwatch.ai/scenario/), LangWatch's open-source testing library, as pytest or vitest tests that run in CI.
+LangWatch tests AI agents with simulated users. A simulated user talks to your agent over a multi-turn conversation, then a judge reads the conversation and the agent's traces and passes or fails each of your criteria, with its reasoning.
+
+There are three ways to work. **Code**: write scenarios with [Scenario](https://langwatch.ai/scenario/), LangWatch's open-source testing library, as pytest or vitest tests that run in CI. **Hybrid**: keep scenarios in the platform and run setup and teardown hooks in your own process. **App**: write, run and read scenarios in the LangWatch interface.
 
 <Tip>
   **Quick setup?** Paste the [Connect your agent prompt](/agent-testing/connect-your-agent) into your coding agent to connect your agent and run a first test suite, or the [scenarios prompt](/skills/directory) to add code-first scenario tests.
@@ -2558,18 +2604,19 @@ Use it to:
 
 A scenario is one situation and its criteria. A [test suite](/agent-testing/test-suites) groups the scenarios you run together. A [run plan](/agent-testing/run-plans) is the history of one configuration, and the [Results](/agent-testing/results) tab shows its pass rate over time.
 
-## Two ways to run
+## Choose your path
 
-Both use the same simulated user, the same judge and the same results pages. The difference is where you write the scenarios.
+Every path uses the same simulated user, the same judge and the same results pages. They differ in where the scenario, the test data and the run live, and [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team) compares them in a table, with the SDK versions each path needs.
 
-<CardGroup cols={2}>
-  <Card title="Test from the platform" icon="globe" href="/agent-testing/test-from-the-platform">
-    Connect your agent from your service startup, then write, run and see scenarios in the LangWatch
-    interface. No test code in your repository.
+<CardGroup cols={3}>
+  <Card title="Code" icon="code" href="/cookbooks/scenario-testing-in-code">
+    Scenarios, test data and runs live in your test files, run by pytest or vitest and in CI.
   </Card>
-  <Card title="Write scenarios in code" icon="code" href="/agent-testing/scenarios-in-code">
-    Write scenarios with the Scenario SDK in Python or TypeScript, run them with your test runner
-    and in CI, and see every run in LangWatch.
+  <Card title="Hybrid" icon="code-merge" href="/cookbooks/scenario-testing-hybrid">
+    Scenarios live in the platform. Setup and teardown hooks run in your own process, next to your database, private network and secrets.
+  </Card>
+  <Card title="App" icon="globe" href="/cookbooks/scenario-testing-in-the-app">
+    Write, run and read scenarios in the LangWatch interface, with setup and teardown blocks on a Scenario Connector.
   </Card>
 </CardGroup>
 
@@ -3720,7 +3767,7 @@ https://api.your-company.internal/{{ params.region }}/chat
 
 Auth fields read project secrets, not parameters. See [Testing agents behind authentication](/agent-testing/authenticated-agents#referencing-project-secrets-from-an-http-target).
 
-Next to `params`, the same fields render `{{ messages }}`, `{{ input }}` and `{{ threadId }}` from the conversation, and `{{ traceId }}` and `{{ traceparent }}` from the turn's trace context. See [Linking your traces](/agent-testing/linking-your-traces) for what the trace variables carry.
+Next to `params`, the same fields render `{{ messages }}`, `{{ input }}` and `{{ threadId }}` from the conversation, and `{{ traceId }}` and `{{ traceparent }}` from the run's trace context, the same trace on every turn. See [Linking your traces](/agent-testing/linking-your-traces) for what the trace variables carry.
 
 ### Prompt targets
 
@@ -3741,7 +3788,7 @@ class Code:
             json={
                 "message": message,
                 "plan": params.plan,
-                "seed_fixtures": params.seed_fixtures,  # a real bool
+                "seed_test_data": params.seed_test_data,  # a real bool
             },
             timeout=30,
         )
@@ -3804,7 +3851,7 @@ curl -X POST "https://app.langwatch.ai/api/v1/test-suites/suite_abc123/run" \
     "parameters": {
       "plan": "enterprise",
       "region": "eu-central",
-      "seed_fixtures": true
+      "seed_test_data": true
     }
   }'
 ```
@@ -4076,7 +4123,7 @@ When your scenarios share test data in your own environment, such as a seeded ac
 
 Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan. The plan then starts that many runs only, and each next run once a run in flight finished.
 
-Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
+Set it to a whole number from 1 to 100. Set it to 1 to run the scenarios one at a time. The limit counts only the runs started together. Starting the plan again, from the dialog, the CLI or the API, before the last start finishes lets the two overlap, so wait for it to finish. Leave it empty for no limit.
 
 The plan keeps the setting for its next runs until you remove the block or clear the field.
 
@@ -4087,6 +4134,8 @@ The plan keeps the setting for its next runs until you remove the block or clear
 - During a rolling deploy, a worker still on the previous version may ignore the setting and queue every run at once. Do not rely on isolation while an upgrade is in progress.
 
 From the CLI, `--max-parallel <n>` runs one batch this way without changing the plan, and `--one-at-a-time` is the same as `--max-parallel 1`. In the API it is `maxParallel` on the run request, which overrides the plan's own setting for that batch.
+
+On the [code path](/agent-testing/best-practices/overview#which-path-fits-your-team), pytest or vitest runs the scenarios, so this setting does not apply: set parallelism in the test runner, for example with pytest-asyncio-concurrent groups or vitest's `describe.concurrent` and `maxConcurrency`.
 
 ## From the CLI and the API
 
@@ -4127,7 +4176,11 @@ Use [`connectAgent`](/agent-testing/connect-your-agent) when the agent's code, d
 4. Pick the **Secrets** the blocks may read, and set any **Run parameters** and an optional **Call timeout (seconds)**.
 5. Create the agent, then choose it as the run target of a scenario.
 
-You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames`, `timeoutMs` and `runParameters`. A `fixturesDatasetId` or `fixtureTypes` from an earlier version is still accepted and kept on save, and LangWatch ignores it.
+You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames`, `timeoutMs` and `runParameters`.
+
+<Note>
+  **Connectors saved before test data moved to parameters:** a connector that still names a test data dataset and record types is accepted and kept on save, and LangWatch ignores both. Put the test data in the scenario's [run parameters](/agent-testing/run-parameters) instead.
+</Note>
 
 ## What are the setup, call and teardown blocks
 
@@ -4524,7 +4577,7 @@ Set stable identifiers for your scenarios, test suites and batches, so LangWatch
 
 ## 5. Let the Judge Read Your Traces
 
-When your adapter calls an agent that runs as a separate service, the judge cannot see what happens inside it. Turn on trace fetching and the judge also reads the traces your agent reports to LangWatch, one per conversation turn, before its verdict:
+When your adapter calls an agent that runs as a separate service, the judge cannot see what happens inside it. Turn on trace fetching and the judge also reads the traces your agent reports to LangWatch before its verdict. The TypeScript SDK puts a whole run in one trace; the Python SDK starts one trace per turn, grouped by the run's thread id:
 
 
   ### Python
@@ -4549,29 +4602,31 @@ When your adapter calls an agent that runs as a separate service, the judge cann
 
 
 
-Spread `input.propagation_headers` (Python) or `input.propagationHeaders` (TypeScript) onto your adapter's outgoing HTTP request, so the remote service joins each turn's trace. [Linking your traces](/agent-testing/linking-your-traces) covers the mechanism, the wait behaviour, and how to write trace-aware criteria.
+Spread `input.propagation_headers` (Python) or `input.propagationHeaders` (TypeScript) onto your adapter's outgoing HTTP request, so the remote service joins the run's trace in TypeScript, or the turn's trace in Python. [Linking your traces](/agent-testing/linking-your-traces) covers the mechanism, the wait behaviour, and how to write trace-aware criteria.
 
 Also check: [Evaluators on Scenarios](https://langwatch.ai/scenario/advanced/evaluators) in the Scenario documentation, for an evaluator declared in the test itself that grades every run against a golden answer, with the same mappings and the same gate as one attached on the platform.
 
 ## 6. Set Up and Clean Up Test Data
 
-When a scenario needs data to exist first, such as a customer with an order to refund, create it in a pytest fixture or in vitest `beforeEach` and `afterEach`, delete it in reverse order when the test ends, and pass it to `scenario.run` as `state`, so the judge and the simulated user see the real ids.
+When a scenario needs data to exist first, such as a customer with an order to refund, create it in the pytest test itself or in vitest `beforeEach` and `afterEach`, delete it in reverse order when the test ends, and pass it to `scenario.run` as `state`, so the judge and the simulated user see the real ids.
 
-Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
+Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. In Python, which setup counts is [described below](#how-pytest-and-vitest-report-setup-and-teardown). [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
 
-`state` and the reporting need the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later.
+`state` and the reporting need a Scenario SDK release that is not out yet, for `langwatch-scenario` and `@langwatch/scenario`, with vitest 4.1 or later. Until it ships, they do not run on a published version.
 
 ### How pytest and vitest report setup and teardown
 
-The SDK never runs setup or teardown itself: your fixture or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
+The SDK never runs setup or teardown itself: your test code or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
+
+In Python, the Scenario pytest plugin reports every per-test setup defined in your project: one the test asks for by name, one that runs automatically (autouse), or one another setup pulls in. One that yields reports setup and teardown; one that returns reports setup only. Setup from pytest itself or installed plugins, and setup shared across tests, is left out. Data created inline in the test body is part of the test, not setup.
 
 Unlike a setup hook or a Scenario Connector, pytest and vitest do not report what teardown returns. What your teardown returns stays in your test process, for your own assertions.
 
 | | pytest | vitest |
 |---|---|---|
 | Marks a scenario test | `@pytest.mark.scenario(name=..., set_id=..., id=...)` | `it(name, { meta: { scenario: { name, setId, id } } }, ...)`, with the config wrapped in `withScenario` |
-| Counts as setup and teardown | Function-scoped fixtures defined in your project. Fixtures from pytest or an installed plugin, and wider-scoped fixtures, are left out. | `beforeEach` and `afterEach`. A `test.extend` fixture's setup counts as part of the test body, and its teardown counts as teardown. |
-| When setup fails | The test body never runs, and LangWatch shows the run as **Not scored** | `beforeEach` fails or times out, the body never runs, and the run shows as **Not scored** |
+| Counts as setup and teardown | Per-test setup defined in your project, [described above](#how-pytest-and-vitest-report-setup-and-teardown) | `beforeEach` and `afterEach` |
+| When setup fails | Any setup error, even from pytest or a plugin, means the body never runs, and the run shows as **Not scored** | `beforeEach` fails or times out, the body never runs, and the run shows as **Not scored** |
 | When teardown fails | It shows as failed, and the verdict stays | It shows as failed, and the verdict stays |
 
 More that holds for both:
@@ -4823,7 +4878,7 @@ The hook arguments:
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run: text, numbers, booleans, and JSON objects and lists, with the same values the agent and the scenario read. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
 <Note>
-  JSON object and list values reach `params` from the SDK release after TypeScript 3.1.0 and Python 2.2.0. Earlier releases read test data from `run.fixtures`, which LangWatch no longer sends, and the TypeScript SDK up to 3.1.0 drops object values from `params`. Upgrade the SDK before you move a hook's test data into parameters.
+  **Upgrading from an older SDK:** a hook that read its test data from the `run` argument now gets none there. Read the test data from `params`, which carries JSON object and list values from Python `langwatch` 2.2.0 and from the TypeScript release after 3.1.0. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade the SDK first. The Python SDK needs 2.2.0 or later, which is published.
 </Note>
 
 Pass what a turn needs from setup through the state: setup returns the created records, and the agent reads their ids from `state`, as in the example.
@@ -4887,7 +4942,7 @@ To inspect the data a run made, open the run from **Simulations > Runs** and cho
 - Not yet available: teardown for a run whose scenario process is killed. Name your test data with the run id, so you can find what is left behind.
 - Not yet available: teardown for a run you cancel during its turns.
 
-If you run scenarios from pytest or vitest instead, your own fixture or `beforeEach` and `afterEach` hooks create the data, and the Scenario pytest plugin or vitest runner reports it to LangWatch. See [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
+If you run scenarios from pytest or vitest instead, your own test setup creates the data, and the Scenario pytest plugin or vitest runner reports it to LangWatch. See [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 Also check: [Connect your agent](/agent-testing/connect-your-agent), [Scenario Connector](/agent-testing/scenario-connector), [Run parameters](/agent-testing/run-parameters), [Results](/agent-testing/results), [TypeScript agent SDK reference](/integration/typescript/agent-reference), [Python agent SDK reference](/integration/python/agent-reference).
 
@@ -4908,7 +4963,7 @@ This page is the pytest and vitest tutorial, with `langwatch-scenario` for Pytho
 
 ## Why use a simulated user
 
-A conversation you write out and replay passes because you wrote the user's lines to fit your agent. Your customers word things in ways no fixture holds.
+A conversation you write out and replay passes because you wrote the user's lines to fit your agent. Your customers word things in ways no scripted conversation holds.
 
 A simulated user gets the situation instead of lines, and words it differently on every run. So a pass means the agent handles the situation, and the judge checks the outcome instead of an exact reply.
 
@@ -5018,7 +5073,7 @@ When a production conversation goes wrong, copy how that user opened it into a n
 | Approach | What it checks | What it misses |
 | --- | --- | --- |
 | Single-turn evaluations on a dataset | One input against one expected output | Anything that happens across turns |
-| Replayed conversation fixtures | The exact conversation you wrote | Every other way a user says the same thing |
+| Replayed scripted conversations | The exact conversation you wrote | Every other way a user says the same thing |
 | Public agent benchmarks | A fixed set of tasks in a fixed domain | Your agent's own situations and rules |
 | Simulated users with a judge | Your situations, reworded every run, judged on the outcome | Runs cost model calls and need repeats to trust a pass rate |
 
@@ -5325,6 +5380,8 @@ The evaluators attached to a suite run after every scenario run and report besid
 
 **Run suite**, in the rail menu or at the top of the table, opens the [run dialog](/agent-testing/run-plans#the-run-dialog). The run goes under the run plan named after the test suite and the agent, for example `Refunds checkout-prod`, so every run of the same test suite against the same agent joins one history on the Results tab.
 
+When scenarios can't each create their own [test data](/agent-testing/best-practices/test-data) and share records, set **Max parallel runs** to 1 so they run one at a time. The limit counts only runs started together, so wait for one start to finish before starting the next. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
+
 ## Move scenarios between test suites
 
 **Move to suite...** in the row menu of a scenario opens **Move to test suite**, which lists the test suites of the project. Select several rows and press **Move to suite** in the bar that appears to move them together. A scenario belongs to exactly one test suite.
@@ -5448,7 +5505,7 @@ The [Scenario](https://langwatch.ai/scenario/) SDK runs voice tests from your ow
     | **Effects** | None, phone line, or background noise. |
   </Accordion>
   <Accordion title="Score a call you make yourself">
-    Run a single scenario and, in the run dialog, pick **Call it myself** to talk to an ElevenLabs agent from your browser. The call is saved as a run of the scenario, and the judge scores it like a simulated call.
+    Run a single scenario and, in the run dialog, pick **Call it myself** to talk to an ElevenLabs agent from your browser. The call is saved as a run of the scenario, and the scenario's attached evaluators grade the transcript, the same way they grade a simulated call's.
 
     The browser needs HTTPS or localhost and microphone permission.
   </Accordion>
@@ -17779,7 +17836,7 @@ cursor/gemini`, `langwatch instrument <tool>`, `langwatch whoami`,
   (org-admin-only via `organization:manage` permission, plus the
   governance flag). Wired to real `api.activityMonitor.{summary,
 spendByUser, ingestionSourcesHealth, recentAnomalies}` tRPC
-  procedures; **no mocked fixtures**: empty data renders a setup
+  procedures; **no mocked data**: empty data renders a setup
   checklist (publish a RoutingPolicy, connect an IngestionSource),
   data renders live cards + per-user table + source-health strip.
   Read-mostly daily-use surface; admin authoring lives at the
@@ -26185,7 +26242,7 @@ This event marks the end of a scenario run and includes the final results.
 
 ### 4. `SCENARIO_HOOKS_RECORDED`
 
-A test runner sends this event to report the setup and teardown it ran for a scenario run. LangWatch never runs these hooks for a run you send yourself: your own fixture or hooks create and delete the test data, and this event shows what they did on the run page.
+A test runner sends this event to report the setup and teardown it ran for a scenario run. LangWatch never runs these hooks for a run you send yourself: your own setup and teardown code creates and deletes the test data, and this event shows what they did on the run page.
 
 - **`hooks`**: An object with an optional `setup` and an optional `teardown`. A hook you did not run is absent. Each one has:
   - `status`: How the hook ended: `ok`, `failed`, `timed_out`, `skipped` or `not_run`.
@@ -33727,7 +33784,7 @@ The running example is the same: Anna, a gold customer with a delivered order of
 ## Before you start
 
 <Note>
-  Object and list values in `params` need the `langwatch` SDK release after 2.5.0 (TypeScript) and after 2.0.1 (Python). An older TypeScript SDK drops them, so setup receives no test data. Until that release ships, these examples do not run on a published version.
+  Object and list values in `params` need `langwatch` 2.2.0 or later in Python, which is published, so the Python examples run today. In TypeScript they need the release after 3.1.0, because the TypeScript SDK up to 3.1.0 drops them and setup receives no test data. Until that release ships, the TypeScript examples do not run on a published version.
 </Note>
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
@@ -33735,8 +33792,8 @@ The running example is the same: Anna, a gold customer with a delivered order of
 Install the packages on a first run:
 
 ```bash
-npm install "langwatch@>2.5.0"            # TypeScript, run the agent with npx tsx agent.ts
-pip install "langwatch>2.0.1" httpx       # Python, run the agent with python agent.py
+npm install "langwatch@>3.1.0"            # TypeScript, run the agent with npx tsx agent.ts
+pip install "langwatch>=2.2.0" httpx      # Python, run the agent with python agent.py
 ```
 
 ## 1. Write the test data module
@@ -34032,16 +34089,16 @@ Also check: [Test an agent fully in code](/cookbooks/scenario-testing-in-code), 
 ---
 title: "Test an Agent Fully in Code"
 sidebarTitle: Fully in code
-keywords: langwatch, scenario, cookbook, pytest, vitest, fixture, beforeEach, afterEach, withScenario, state, setup, teardown, test data, json, refund, not scored
-description: Create Anna's customer and order in a pytest fixture or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
+keywords: langwatch, scenario, cookbook, pytest, vitest, beforeEach, afterEach, withScenario, state, setup, teardown, test data, json, refund, not scored
+description: Create Anna's customer and order in a pytest test or vitest hooks, run the scenario with that state, delete the data in reverse, and see the run in LangWatch.
 ---
 
 <Note>
-  `state=` and the setup and teardown reporting need the Scenario SDK release after `langwatch-scenario` 1.7.1 (Python) and after `@langwatch/scenario` 1.8.2 (TypeScript). Until that release ships, these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. Once it ships, upgrade with:
+  `state=` and the setup and teardown reporting need a Scenario SDK release that is not out yet, for `langwatch-scenario` (Python) and `@langwatch/scenario` (TypeScript). Until it ships, these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. Once it ships, install the latest version with:
 
   ```bash
-  uv add "langwatch-scenario>1.7.1"                          # Python
-  npm install "@langwatch/scenario@>1.8.2" "vitest@>=4.1"    # TypeScript
+  uv add langwatch-scenario                            # Python
+  npm install @langwatch/scenario "vitest@>=4.1"       # TypeScript
   ```
 </Note>
 
@@ -34135,9 +34192,11 @@ export async function supportAgent({ customerId }: { customerId: string }): Prom
 </CodeGroup>
 
 
-## How do I create the data in a pytest fixture
+## How do I create the data in pytest
 
-The fixture creates Anna, then her order, yields both to the test as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker names the scenario, its set and its id, and makes the Scenario pytest plugin report the fixture to LangWatch as setup and teardown.
+The test calls a plain helper that creates Anna, then her order, passes both to the scenario as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker names the scenario, its set and its id.
+
+Setup written in the test like this is not reported to LangWatch as setup and teardown. To see them on the run, with a failed setup shown as **Not scored**, move them into per-test setup defined in your project, as [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown) describes.
 
 ```python test_refund_agent.py
 import pytest
@@ -34148,44 +34207,47 @@ import support_app
 scenario.configure(default_model="openai/gpt-5-mini")
 
 
-@pytest.fixture
-def refund_case():
-    state = {"customers": [], "orders": []}
-    try:
-        anna = support_app.create_customer(name="Anna", plan="pro", loyalty_tier="gold")
-        state["customers"].append(anna)
-        order = support_app.create_order(customer_id=anna["id"], status="delivered", total=49.90)
-        state["orders"].append(order)
-        yield state
-    finally:
-        for order in reversed(state["orders"]):
-            support_app.delete_order(order["id"])
-        for customer in reversed(state["customers"]):
-            support_app.delete_customer(customer["id"])
+def create_refund_case(state):
+    anna = support_app.create_customer(name="Anna", plan="pro", loyalty_tier="gold")
+    state["customers"].append(anna)
+    order = support_app.create_order(customer_id=anna["id"], status="delivered", total=49.90)
+    state["orders"].append(order)
+
+
+def delete_refund_case(state):
+    for order in reversed(state["orders"]):
+        support_app.delete_order(order["id"])
+    for customer in reversed(state["customers"]):
+        support_app.delete_customer(customer["id"])
 
 
 @pytest.mark.scenario(name="refund for a delivered order", set_id="refunds", id="refund-delivered-order")
 @pytest.mark.asyncio
-async def test_agent_quotes_the_refund(refund_case):
-    customer_id = refund_case["customers"][0]["id"]
+async def test_agent_quotes_the_refund():
+    refund_case = {"customers": [], "orders": []}
+    try:
+        create_refund_case(refund_case)
+        customer_id = refund_case["customers"][0]["id"]
 
-    class SupportAgent(scenario.AgentAdapter):
-        async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
-            return support_app.support_agent(input.messages, customer_id=customer_id)
+        class SupportAgent(scenario.AgentAdapter):
+            async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+                return support_app.support_agent(input.messages, customer_id=customer_id)
 
-    result = await scenario.run(
-        name="refund for a delivered order",
-        description="Anna, a gold customer, asks for a refund on her latest order.",
-        agents=[
-            SupportAgent(),
-            scenario.UserSimulatorAgent(),
-            scenario.JudgeAgent(criteria=["The agent quotes a refund of 49.90 for Anna's delivered order"]),
-        ],
-        script=[scenario.user(), scenario.agent(), scenario.judge()],
-        state=refund_case,
-    )
+        result = await scenario.run(
+            name="refund for a delivered order",
+            description="Anna, a gold customer, asks for a refund on her latest order.",
+            agents=[
+                SupportAgent(),
+                scenario.UserSimulatorAgent(),
+                scenario.JudgeAgent(criteria=["The agent quotes a refund of 49.90 for Anna's delivered order"]),
+            ],
+            script=[scenario.user(), scenario.agent(), scenario.judge()],
+            state=refund_case,
+        )
 
-    assert result.success
+        assert result.success
+    finally:
+        delete_refund_case(refund_case)
 ```
 
 `state=refund_case` gives the judge and the simulated user Anna's real ids and total, so the criterion can hold the agent to them. The store is in memory, so names need no run suffix here; against a real API, add one as [Test data](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up) describes.
@@ -34193,16 +34255,20 @@ async def test_agent_quotes_the_refund(refund_case):
 Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set:
 
 ```bash
-uv run --with pytest --with pytest-asyncio --with "langwatch-scenario>1.7.1" pytest
+uv run --with pytest --with pytest-asyncio --with langwatch-scenario pytest
 ```
+
+This installs the latest published Scenario SDK, so it runs only once the release with `state=` is out.
 
 ## How do I create the data in vitest
 
 On a first run, install the packages the test uses:
 
 ```bash
-npm install --save-dev "@langwatch/scenario@>1.8.2" "vitest@>=4.1" @ai-sdk/openai ai
+npm install --save-dev @langwatch/scenario "vitest@>=4.1" @ai-sdk/openai ai
 ```
+
+This installs the latest published Scenario SDK, so the reporting works only once the release that carries it is out.
 
 Wrap your vitest config with `withScenario`. It installs the Scenario runner, which reports `beforeEach` as setup and `afterEach` as teardown for every test marked with `meta.scenario`.
 
@@ -34270,15 +34336,13 @@ The set and id come from the marker (`meta.scenario` in vitest, `@pytest.mark.sc
 
 ## Optional: write the test data as JSON
 
-The fixtures above are code: each create call holds its own values. When many scenarios share the same record types, write each scenario's world as plain data instead, and let one setup create it: the customer first, then the order for that customer, with the id it got back.
+The setup above is code: each create call holds its own values. When many scenarios share the same record types, write each scenario's world as plain data instead, and let one setup create it: the customer first, then the order for that customer, with the id it got back.
 
 [Test data](/agent-testing/best-practices/test-data) explains why this keeps test data readable and repeatable. It is the same shape a Scenario Connector or a setup hook reads from the scenario's parameters.
 
-In Python, this replaces the `refund_case` fixture in `test_refund_agent.py`, below its imports. The test function stays the same, except that it reads the customer id as `refund_case["customer"]["id"]`.
+In Python, this replaces `create_refund_case`, `delete_refund_case` and the test in `test_refund_agent.py`, below its imports. The test creates the data with `setup_test_data` before its `try` block, since a failed setup already deletes what it created, and calls `teardown_test_data` in the `finally` block.
 
 ```python test_refund_agent.py
-from contextlib import contextmanager
-
 # Anna's world: only the fields this scenario cares about.
 REFUND_CASE = {
     "customer": {"name": "Anna", "loyalty_tier": "gold"},
@@ -34309,22 +34373,35 @@ def teardown_test_data(state):
     return {"deleted": {"orders": 1, "customers": 1}}
 
 
-@contextmanager
-def created_test_data(case):
-    state = setup_test_data(case)
+@pytest.mark.scenario(name="refund for a delivered order", set_id="refunds", id="refund-delivered-order")
+@pytest.mark.asyncio
+async def test_agent_quotes_the_refund():
+    refund_case = setup_test_data(REFUND_CASE)
     try:
-        yield state
+        customer_id = refund_case["customer"]["id"]
+
+        class SupportAgent(scenario.AgentAdapter):
+            async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+                return support_app.support_agent(input.messages, customer_id=customer_id)
+
+        result = await scenario.run(
+            name="refund for a delivered order",
+            description="Anna, a gold customer, asks for a refund on her latest order.",
+            agents=[
+                SupportAgent(),
+                scenario.UserSimulatorAgent(),
+                scenario.JudgeAgent(criteria=["The agent quotes a refund of 49.90 for Anna's delivered order"]),
+            ],
+            script=[scenario.user(), scenario.agent(), scenario.judge()],
+            state=refund_case,
+        )
+
+        assert result.success
     finally:
-        teardown_test_data(state)
-
-
-@pytest.fixture
-def refund_case():
-    with created_test_data(REFUND_CASE) as state:
-        yield state
+        teardown_test_data(refund_case)
 ```
 
-A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and links the order, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
+A runnable copy of this test, written the same way with setup before the `try` block and teardown in the `finally` block, is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and links the order, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
 
 In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customer!.id`.
 
@@ -34358,7 +34435,7 @@ afterEach(async () => {
 });
 ```
 
-LangWatch shows this test's setup and teardown on the run: see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
+LangWatch shows this vitest test's setup and teardown on the run: see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 Also check: [Write scenarios in code](/agent-testing/scenarios-in-code), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Running and CI](/agent-testing/best-practices/running-and-ci).
 
@@ -54460,7 +54537,7 @@ The platform sends the same fields on every call. The SDK reads the signature on
 | `thread_id` | `str` | The platform's conversation id, the same on every turn of one run |
 | `session` | `Any \| None` | What the function returned as `session` on the previous turn |
 | `state` | `dict \| None` | The scenario's state: what the setup hook returned, as the latest turn updated it |
-| `trace_id` | `str` | The id of the turn's trace |
+| `trace_id` | `str` | The id of the run's trace, the same on every turn |
 
 These names are never run parameters.
 
@@ -63695,7 +63772,7 @@ The handler receives one object.
 | `session` | `unknown` | What the handler returned as `session` on the previous turn, `null` on the first |
 | `state` | `Record<string, unknown> \| null` | The scenario's state: what the setup hook returned, as the latest turn updated it, `null` without one |
 | `params` | typed from `parameters` | The run's values for the declared parameters |
-| `traceId` | `string` | The id of the turn's trace |
+| `traceId` | `string` | The id of the run's trace, the same on every turn |
 
 ### `parameters`
 
@@ -72198,7 +72275,7 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
-**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations and annotations. A public share link shows captured content only.
+**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators). A public share link shows captured content only.
 
 **Dropped** and both redactions apply to new traces only. A trace stored before the rule keeps its content. **Restricted** applies to stored traces too, because it is checked at read time.
 
@@ -72238,10 +72315,10 @@ When the deep detection service cannot be reached, LangWatch applies the Essenti
 
 On LangWatch Cloud, an organization that has the model turned on sees an **Essential** or **Strict** picker on the page. Strict then runs the LangWatch PII Redaction Model, which finds names, places and other personal data that rule-based detection misses.
 
-- **Price:** $0.50 per 1M characters, excluding VAT, pay as you go. A span of 1,000 characters costs $0.0005. On a plan paid in euros it is €0.425 per 1M characters, 0.85 euros for each dollar.
+- **Price:** \$0.50 per 1M characters, excluding VAT, pay as you go. A span of 1,000 characters costs \$0.0005. On a plan paid in euros it is €0.425 per 1M characters, 0.85 euros for each dollar.
 - **What is billed:** each span, log record or metric point the model answers, by all its characters, even when it finds no personal data. Essential detection runs first, so a phone number is already masked and counted as its marker. A metric's attributes are sent again with every export, and each export is billed.
 - **Repeated text:** a long text sent again within a few minutes, such as a system prompt, is answered from the model's earlier result. It is still billed with its span, as if sent again.
-- **No free amount and no minimum:** billing starts at the first character of the month, and a short span costs only its characters: 50 characters cost $0.000025.
+- **No free amount and no minimum:** billing starts at the first character of the month, and a short span costs only its characters: 50 characters cost \$0.000025.
 - **Long spans:** where long-span splitting is on for your organization, a span over 8,000 characters is sent to the model in several overlapping parts, however long it is. It is billed once, on its own characters; the overlap between parts is free.
 - **Fallbacks are free:** where splitting is not on, a span with over 8,000 characters left after Essential detection; one with a cut piece that holds a backslash and would read as JSON on its own (it cannot be split safely); or one the model does not answer in time goes to the rule-based detector (Presidio) and can then go to Google Cloud DLP. It is not charged.
 - **How it is billed:** monthly, as its own line on a Growth plan, in the plan's currency. Each answered record is one `pii_redaction` row on the [billing events](/ai-gateway/billing-events) ledger. A [gateway budget](/ai-gateway/budgets) does not cap it, so a spent budget never turns redaction off.
@@ -72274,6 +72351,7 @@ Anyone with `project:view` can open the page for a project. A rule is listed onl
 ## Boundaries
 
 - The policy governs traces. Content already copied elsewhere, for example into a dataset row or an exported file, is not covered.
+- The conversation stored on a scenario run, shown in the run's detail, is not redacted or restricted by the policy.
 - On a self-hosted deployment, `LANGWATCH_DATA_PRIVACY_ENFORCEMENT=off` turns off ingestion-time dropping. If the drop fails for a span, LangWatch stores the span intact; read-time restrictions still apply to it.
 
 **Also check:** [Data Retention](/platform/data-retention) for how long traces are kept, and [Access Control (RBAC)](/platform/rbac) for the roles named in the audience.
@@ -88234,7 +88312,7 @@ If the user's request is **general** ("add scenarios", "test my agent"):
 - Generate comprehensive coverage (happy path, edge cases, error handling)
 - When the agent is connected to the platform, read the run parameters it declares before you propose anything (`langwatch agent get <id> --format json`, under `parameters`). Each one is a lever the team built into the agent: cover it with one scenario per value that changes the expected behavior, and offer a comparison run across an option list (see Read the agent's levers in the Platform Approach)
 - For conversational agents, include multi-turn scenarios, because that's where the interesting edge cases live (context retention, topic switching, recovery from misunderstandings)
-- ALWAYS run the tests after writing them, and report the result in the same answer. With the Code approach, that means waiting: run `pytest` or `vitest` in the foreground with a timeout that covers every simulation, and never hand it to a background task or end the answer with "I will report when it finishes". A code run you did not wait for is not a run: the turn ends, the report never arrives, and the user is left with test files no one has seen pass. With the Platform approach, a run is scheduled rather than executed in your process, so do not block on `--wait` in an interactive turn: trigger it, hand over the link, and say what the page will show (see step 5 of the Platform Approach). Report the result: how many scenarios ran, which passed, and what the failures said. When you go on to fix failures, set an attempts budget first and stop when it is spent, reporting what still fails and what you tried (see Improving the Agent When a Scenario Fails). A loop that keeps rerunning the suite with no budget spends the user's money and tells them nothing until it ends. If they fail, first decide which side is wrong. Change the test only when you have evidence that its criteria or its fixture are wrong; otherwise the agent is what needs the fix (see Improving the Agent When a Scenario Fails below). A scenario that goes green because its assertions got weaker has tested nothing.
+- ALWAYS run the tests after writing them, and report the result in the same answer. With the Code approach, that means waiting: run `pytest` or `vitest` in the foreground with a timeout that covers every simulation, and never hand it to a background task or end the answer with "I will report when it finishes". A code run you did not wait for is not a run: the turn ends, the report never arrives, and the user is left with test files no one has seen pass. With the Platform approach, a run is scheduled rather than executed in your process, so do not block on `--wait` in an interactive turn: trigger it, hand over the link, and say what the page will show (see step 5 of the Platform Approach). Report the result: how many scenarios ran, which passed, and what the failures said. When you go on to fix failures, set an attempts budget first and stop when it is spent, reporting what still fails and what you tried (see Improving the Agent When a Scenario Fails). A loop that keeps rerunning the suite with no budget spends the user's money and tells them nothing until it ends. If they fail, first decide which side is wrong. Change the test only when you have evidence that its criteria or its test data are wrong; otherwise the agent is what needs the fix (see Improving the Agent When a Scenario Fails below). A scenario that goes green because its assertions got weaker has tested nothing.
 - After tests are green, transition to consultant mode (see Consultant Mode below) and suggest 2-3 domain-specific improvements.
 
 If the user's request is **specific** ("test the refund flow"):
@@ -88707,7 +88785,7 @@ import scenario
 scenario.configure(default_model="openai/gpt-6-luna")
 
 # The user's Pipecat bot must be reachable at this URL when the test runs.
-# Typical setups: spin it up in a fixture, point at a staging deployment,
+# Typical setups: start it in your test setup, point at a staging deployment,
 # or `make bot` in another terminal. The adapter does NOT start the bot.
 BOT_WS_URL = os.environ.get("PIPECAT_BOT_URL", "ws://localhost:8765/stream")
 
@@ -88865,7 +88943,7 @@ describe("Voice agent: angry billing", () => {
 
 ### Worked example (TypeScript, Pipecat WS: adapter connects to the user's deployed bot)
 
-Use this shape when the user's voice bot is a **deployed Pipecat / Twilio Media Streams WebSocket** that is already reachable. The adapter only connects. It does NOT start the bot, so the bot must be running (a fixture, a staging deploy, or `make bot` in another terminal) when the test runs.
+Use this shape when the user's voice bot is a **deployed Pipecat / Twilio Media Streams WebSocket** that is already reachable. The adapter only connects. It does NOT start the bot, so the bot must be running (started in your test setup, a staging deploy, or `make bot` in another terminal) when the test runs.
 
 ```typescript
 import scenario, { voice } from "@langwatch/scenario";
@@ -89035,7 +89113,7 @@ langwatch scenario create "Angry refund request" \
 - Returns `{ id, name, situation, criteria, labels, platformUrl }`. Keep the `id`.
 - `langwatch scenario update <id>` **replaces** `--criteria` / `--labels` wholesale rather than merging. Pass the complete list you want to end up with.
 - `--field identifier=value` gives the scenario's value for a field its test suite declares (see [Fields and evaluators](#fields-and-evaluators-on-a-test-suite)). It repeats, and on `update` the flags together replace the values the scenario holds. A number field reads a number, a boolean field reads `true` or `false`, and a field the suite does not declare is refused with the list it does.
-- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's fixtures or test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
+- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
 
 #### 2. ASK: run this one scenario, or the whole test suite?
 
@@ -89252,7 +89330,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do NOT write a scenario without instrumenting. A green run that emits no traces is half the value; call `setupScenarioTracing()` (run-level) and instrument the agent-under-test (`langwatch.setup()` / `setupObservability`) BEFORE running, and confirm traces appear in the LangWatch UI.
 - Do NOT create your own testing framework. `@langwatch/scenario` already handles simulation, judging, multi-turn, and tool-call verification
 - Do NOT write a `main.py` / `run_scenarios.py` / custom runner that loops over scenarios. Each scenario IS a test (`it(...)` / `async def test_*`). Run them with `pytest` or `vitest`. The test runner already gives you parallelism, retries of just the failing case, watch mode, CI integration, and per-test timeouts; a runner script re-implements all of that and ships with none of it wired up.
-- Do NOT invent a JSON / YAML / TOML "scenario DSL" with keys like `{ "name": ..., "description": ..., "criteria": [...] }` and then load it into a generic loop. The whole point of Scenario being code is that each test is real code: you can use `for`, `if`, parametrize (`@pytest.mark.parametrize`, `it.each(...)`), pull a fixture, call a helper to mint a session, branch by environment, share setup via a `conftest.py`, mock a tool inline, none of which a DSL gives you. The moment a teammate needs a new edge case ("only on Tuesdays the agent should escalate"), the DSL grows another key, then another, until it's a worse version of Python/TypeScript with none of the tooling. If the same boilerplate repeats across scenarios, extract a helper FUNCTION that returns an `AgentAdapter` / a built `UserSimulatorAgent` / a script tuple, and keep each scenario its own test case so it stays grep-able and debuggable.
+- Do NOT invent a JSON / YAML / TOML "scenario DSL" with keys like `{ "name": ..., "description": ..., "criteria": [...] }` and then load it into a generic loop. The whole point of Scenario being code is that each test is real code: you can use `for`, `if`, parametrize (`@pytest.mark.parametrize`, `it.each(...)`), call a setup function, call a helper to mint a session, branch by environment, share setup via a `conftest.py`, mock a tool inline, none of which a DSL gives you. The moment a teammate needs a new edge case ("only on Tuesdays the agent should escalate"), the DSL grows another key, then another, until it's a worse version of Python/TypeScript with none of the tooling. If the same boilerplate repeats across scenarios, extract a helper FUNCTION that returns an `AgentAdapter` / a built `UserSimulatorAgent` / a script tuple, and keep each scenario its own test case so it stays grep-able and debuggable.
 - Do NOT use regex or word matching to evaluate responses. Always use `JudgeAgent` natural-language criteria
 - Do NOT fix a failing scenario by pasting new rules, or the failing conversation itself, into the agent's system prompt (see Improving the Agent When a Scenario Fails)
 - Do NOT write judge criteria by restating the agent's system prompt. Criteria describe user outcomes; a rubric that quotes the prompt grades obedience, not quality
@@ -89480,7 +89558,7 @@ Rules for the connect function:
 - Return a string, one message, a list of messages, or `langwatch.AgentReply(output, session=...)` (`{ output, session }` in TypeScript).
 - The connect function is the adapter, and only it carries the decorator. Never place the decorator on a function the app already has when that function returns its own result, for example a dict with the output, a thread id and an order number: the SDK cannot turn that into a reply, and every turn of the run times out. Call that function from the connect function and return its reply text.
 - Do not change the agent's own code to fit the connect function. Map the turn onto the agent's existing call in the connect function instead.
-- Do NOT add a `traceparent` middleware. The SDK adopts the turn's trace context before it calls the function, so the agent's spans land in the turn's trace and the judge reads them.
+- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans land in the run's trace and the judge reads them.
 
 ### Run parameters
 
@@ -89631,7 +89709,7 @@ A change to the connect call is not live until the process that holds it starts 
 
 When you could not restart the process, write in the body, in one line, that the restart is left to the user and that the parameters are not registered yet. A sentence such as "confirmed the connected agent registered both options" is false unless the `agent get` output in this conversation lists both options. Copy the pull request address that `gh pr create` prints into your reply as well, character for character.
 
-A connected setup shows, on the run page: the conversation transcript, a trace link on each turn opening the agent's own spans, and judge reasoning that cites spans.
+A connected setup shows, on the run page: the conversation transcript, a link to the run's trace with the agent's own spans, and judge reasoning that can point at the spans that decided it.
 
 ## Plan Limits
 
@@ -89669,7 +89747,7 @@ langwatch secret create SCENARIO_API_KEY --value "<key>"
 
 ### Adopt the trace context
 
-This step belongs to the HTTP path only. The platform sends a W3C `traceparent` header on every call, one trace per conversation turn. When the server adopts it, the spans the agent produces land in that same trace, and the judge reads them before its verdict. Without it the judge can only grade the reply text, and criteria about tool calls or lookups come back inconclusive.
+This step belongs to the HTTP path only. The platform sends a W3C `traceparent` header on every call, carrying the run's trace context, one trace per run. When the server adopts it, the spans the agent produces land in that same trace, and the judge reads them before its verdict. Without it the judge can only grade the reply text, and criteria about tool calls or lookups come back inconclusive.
 
 - If the service uses OpenTelemetry HTTP auto-instrumentation, adoption already happens. Verify it in the code and change nothing.
 - Otherwise, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there is too late and the agent's spans land in a separate trace. The middleware placement covers every tracing style: decorators, `with langwatch.trace()`, autotrack, community instrumentations, and plain OpenTelemetry spans.
@@ -89735,7 +89813,7 @@ The body template renders as a Liquid template on every turn. The URL and header
 | `{{ input }}`                        | The text of the last user message                                                                                             |
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                                            |
 | `{{ params.NAME }}`                  | A run parameter the scenario declares                                                                                         |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, for systems that read them from the body or a custom header instead of the `traceparent` header |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, for systems that read them from the body or a custom header instead of the `traceparent` header |
 
 Run it with `--target http:<agent-id>`, and follow Step 5 and Step 6 otherwise unchanged.
 
@@ -90132,7 +90210,7 @@ Read the project structure, find the main application code:
 - What does the system do? What's its purpose?
 - What frameworks/SDKs are used?
 - What are the input/output formats?
-- Are there any existing test fixtures or example data?
+- Is there existing test data or example data?
 - Are there tool/function definitions the agent can call?
 - Is it a multi-turn conversational system or single-shot?
 
@@ -91852,7 +91930,7 @@ If the user's request is **general** ("add scenarios", "test my agent"):
 - Generate comprehensive coverage (happy path, edge cases, error handling)
 - When the agent is connected to the platform, read the run parameters it declares before you propose anything (`langwatch agent get <id> --format json`, under `parameters`). Each one is a lever the team built into the agent: cover it with one scenario per value that changes the expected behavior, and offer a comparison run across an option list (see Read the agent's levers in the Platform Approach)
 - For conversational agents, include multi-turn scenarios, because that's where the interesting edge cases live (context retention, topic switching, recovery from misunderstandings)
-- ALWAYS run the tests after writing them, and report the result in the same answer. With the Code approach, that means waiting: run `pytest` or `vitest` in the foreground with a timeout that covers every simulation, and never hand it to a background task or end the answer with "I will report when it finishes". A code run you did not wait for is not a run: the turn ends, the report never arrives, and the user is left with test files no one has seen pass. With the Platform approach, a run is scheduled rather than executed in your process, so do not block on `--wait` in an interactive turn: trigger it, hand over the link, and say what the page will show (see step 5 of the Platform Approach). Report the result: how many scenarios ran, which passed, and what the failures said. When you go on to fix failures, set an attempts budget first and stop when it is spent, reporting what still fails and what you tried (see Improving the Agent When a Scenario Fails). A loop that keeps rerunning the suite with no budget spends the user's money and tells them nothing until it ends. If they fail, first decide which side is wrong. Change the test only when you have evidence that its criteria or its fixture are wrong; otherwise the agent is what needs the fix (see Improving the Agent When a Scenario Fails below). A scenario that goes green because its assertions got weaker has tested nothing.
+- ALWAYS run the tests after writing them, and report the result in the same answer. With the Code approach, that means waiting: run `pytest` or `vitest` in the foreground with a timeout that covers every simulation, and never hand it to a background task or end the answer with "I will report when it finishes". A code run you did not wait for is not a run: the turn ends, the report never arrives, and the user is left with test files no one has seen pass. With the Platform approach, a run is scheduled rather than executed in your process, so do not block on `--wait` in an interactive turn: trigger it, hand over the link, and say what the page will show (see step 5 of the Platform Approach). Report the result: how many scenarios ran, which passed, and what the failures said. When you go on to fix failures, set an attempts budget first and stop when it is spent, reporting what still fails and what you tried (see Improving the Agent When a Scenario Fails). A loop that keeps rerunning the suite with no budget spends the user's money and tells them nothing until it ends. If they fail, first decide which side is wrong. Change the test only when you have evidence that its criteria or its test data are wrong; otherwise the agent is what needs the fix (see Improving the Agent When a Scenario Fails below). A scenario that goes green because its assertions got weaker has tested nothing.
 - After tests are green, transition to consultant mode (see Consultant Mode below) and suggest 2-3 domain-specific improvements.
 
 If the user's request is **specific** ("test the refund flow"):
@@ -92268,7 +92346,7 @@ import scenario
 scenario.configure(default_model="openai/gpt-6-luna")
 
 # The user's Pipecat bot must be reachable at this URL when the test runs.
-# Typical setups: spin it up in a fixture, point at a staging deployment,
+# Typical setups: start it in your test setup, point at a staging deployment,
 # or `make bot` in another terminal. The adapter does NOT start the bot.
 BOT_WS_URL = os.environ.get("PIPECAT_BOT_URL", "ws://localhost:8765/stream")
 
@@ -92426,7 +92504,7 @@ describe("Voice agent: angry billing", () => {
 
 ### Worked example (TypeScript, Pipecat WS: adapter connects to the user's deployed bot)
 
-Use this shape when the user's voice bot is a **deployed Pipecat / Twilio Media Streams WebSocket** that is already reachable. The adapter only connects. It does NOT start the bot, so the bot must be running (a fixture, a staging deploy, or `make bot` in another terminal) when the test runs.
+Use this shape when the user's voice bot is a **deployed Pipecat / Twilio Media Streams WebSocket** that is already reachable. The adapter only connects. It does NOT start the bot, so the bot must be running (started in your test setup, a staging deploy, or `make bot` in another terminal) when the test runs.
 
 ```typescript
 import scenario, { voice } from "@langwatch/scenario";
@@ -92596,7 +92674,7 @@ langwatch scenario create "Angry refund request" \
 - Returns `{ id, name, situation, criteria, labels, platformUrl }`. Keep the `id`.
 - `langwatch scenario update <id>` **replaces** `--criteria` / `--labels` wholesale rather than merging. Pass the complete list you want to end up with.
 - `--field identifier=value` gives the scenario's value for a field its test suite declares (see [Fields and evaluators](#fields-and-evaluators-on-a-test-suite)). It repeats, and on `update` the flags together replace the values the scenario holds. A number field reads a number, a boolean field reads `true` or `false`, and a field the suite does not declare is refused with the list it does.
-- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's fixtures or test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
+- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
 
 #### 2. ASK: run this one scenario, or the whole test suite?
 
@@ -92805,7 +92883,7 @@ Once tests are green, summarize what you delivered and suggest 2-3 domain-specif
 - Do NOT write a scenario without instrumenting. A green run that emits no traces is half the value; call `setupScenarioTracing()` (run-level) and instrument the agent-under-test (`langwatch.setup()` / `setupObservability`) BEFORE running, and confirm traces appear in the LangWatch UI.
 - Do NOT create your own testing framework. `@langwatch/scenario` already handles simulation, judging, multi-turn, and tool-call verification
 - Do NOT write a `main.py` / `run_scenarios.py` / custom runner that loops over scenarios. Each scenario IS a test (`it(...)` / `async def test_*`). Run them with `pytest` or `vitest`. The test runner already gives you parallelism, retries of just the failing case, watch mode, CI integration, and per-test timeouts; a runner script re-implements all of that and ships with none of it wired up.
-- Do NOT invent a JSON / YAML / TOML "scenario DSL" with keys like `{ "name": ..., "description": ..., "criteria": [...] }` and then load it into a generic loop. The whole point of Scenario being code is that each test is real code: you can use `for`, `if`, parametrize (`@pytest.mark.parametrize`, `it.each(...)`), pull a fixture, call a helper to mint a session, branch by environment, share setup via a `conftest.py`, mock a tool inline, none of which a DSL gives you. The moment a teammate needs a new edge case ("only on Tuesdays the agent should escalate"), the DSL grows another key, then another, until it's a worse version of Python/TypeScript with none of the tooling. If the same boilerplate repeats across scenarios, extract a helper FUNCTION that returns an `AgentAdapter` / a built `UserSimulatorAgent` / a script tuple, and keep each scenario its own test case so it stays grep-able and debuggable.
+- Do NOT invent a JSON / YAML / TOML "scenario DSL" with keys like `{ "name": ..., "description": ..., "criteria": [...] }` and then load it into a generic loop. The whole point of Scenario being code is that each test is real code: you can use `for`, `if`, parametrize (`@pytest.mark.parametrize`, `it.each(...)`), call a setup function, call a helper to mint a session, branch by environment, share setup via a `conftest.py`, mock a tool inline, none of which a DSL gives you. The moment a teammate needs a new edge case ("only on Tuesdays the agent should escalate"), the DSL grows another key, then another, until it's a worse version of Python/TypeScript with none of the tooling. If the same boilerplate repeats across scenarios, extract a helper FUNCTION that returns an `AgentAdapter` / a built `UserSimulatorAgent` / a script tuple, and keep each scenario its own test case so it stays grep-able and debuggable.
 - Do NOT use regex or word matching to evaluate responses. Always use `JudgeAgent` natural-language criteria
 - Do NOT fix a failing scenario by pasting new rules, or the failing conversation itself, into the agent's system prompt (see Improving the Agent When a Scenario Fails)
 - Do NOT write judge criteria by restating the agent's system prompt. Criteria describe user outcomes; a rubric that quotes the prompt grades obedience, not quality
@@ -93021,11 +93099,13 @@ Each hypothesis becomes real artifacts. Pick the right tool per case:
 
 Turn real failing traces into scenario tests that reproduce the failure. Run them more than once before you trust them: a scenario that fails on every run reproduces the problem, one that fails on some runs shows an unstable behaviour, which is also worth fixing, but measured by its pass rate. Read what happened with `langwatch trace get <traceId> -f json`, then follow the `scenarios` skill (`langwatch scenario-docs getting-started`) to write them. The trace tells you what the conversation did; the scenario reproduces it with test data of your own.
 
-A scenario is a simulation, so its inputs are test data and never the customer's. Invent every identifier it needs, the names, emails, order, ticket and account ids, and keep only the shape of the original: its length, language, format and the property that triggers the failure. A `[REDACTED]` value is the same case with nothing to recover, so invent a stand-in rather than asking anyone for the original. The real conversation stays in the trace, linked from the test or the scenario description, and raw customer content never reaches a scenario, a test, a fixture or a PR.
+A scenario is a simulation, so its inputs are test data and never the customer's. Invent every identifier it needs, the names, emails, order, ticket and account ids, and keep only the shape of the original: its length, language, format and the property that triggers the failure.
+
+A `[REDACTED]` value is the same case with no original to recover, so invent a stand-in rather than asking anyone for the original. The real conversation stays in the trace, linked from the test or the scenario description, and raw customer content never reaches a scenario, a test, its test data or a PR.
 
 Write the invented identifier into the situation instead of leaving a role unnamed. A situation that says "a colleague" leaves the simulated user to make an address up, and it makes up a different one every run, so the run stops being reproducible. Naming the colleague and the address the customer would have typed pins it for every run.
 
-Then make the lookup resolve. When the agent looks one of those identifiers up, its fixtures or test data need a record to find: use an identifier the data already carries, or add the record in the same change. A scenario whose lookup always misses proves the miss rather than the behaviour you are chasing, and it can never go green.
+Then make the lookup resolve. When the agent looks one of those identifiers up, its test data needs a record to find: use an identifier the data already carries, or add the record in the same change. A scenario whose lookup always misses proves the miss rather than the behaviour you are chasing, and it can never go green.
 
 ### Measure every change
 
@@ -95827,7 +95907,7 @@ If the user's request is **general** ("add scenarios", "test my agent"):
 - Generate comprehensive coverage (happy path, edge cases, error handling)
 - When the agent is connected to the platform, read the run parameters it declares before you propose anything (`langwatch agent get <id> --format json`, under `parameters`). Each one is a lever the team built into the agent: cover it with one scenario per value that changes the expected behavior, and offer a comparison run across an option list (see Read the agent's levers in the Platform Approach)
 - For conversational agents, include multi-turn scenarios, because that's where the interesting edge cases live (context retention, topic switching, recovery from misunderstandings)
-- ALWAYS run the tests after writing them, and report the result in the same answer. With the Code approach, that means waiting: run `pytest` or `vitest` in the foreground with a timeout that covers every simulation, and never hand it to a background task or end the answer with "I will report when it finishes". A code run you did not wait for is not a run: the turn ends, the report never arrives, and the user is left with test files no one has seen pass. With the Platform approach, a run is scheduled rather than executed in your process, so do not block on `--wait` in an interactive turn: trigger it, hand over the link, and say what the page will show (see step 5 of the Platform Approach). Report the result: how many scenarios ran, which passed, and what the failures said. When you go on to fix failures, set an attempts budget first and stop when it is spent, reporting what still fails and what you tried (see Improving the Agent When a Scenario Fails). A loop that keeps rerunning the suite with no budget spends the user's money and tells them nothing until it ends. If they fail, first decide which side is wrong. Change the test only when you have evidence that its criteria or its fixture are wrong; otherwise the agent is what needs the fix (see Improving the Agent When a Scenario Fails below). A scenario that goes green because its assertions got weaker has tested nothing.
+- ALWAYS run the tests after writing them, and report the result in the same answer. With the Code approach, that means waiting: run `pytest` or `vitest` in the foreground with a timeout that covers every simulation, and never hand it to a background task or end the answer with "I will report when it finishes". A code run you did not wait for is not a run: the turn ends, the report never arrives, and the user is left with test files no one has seen pass. With the Platform approach, a run is scheduled rather than executed in your process, so do not block on `--wait` in an interactive turn: trigger it, hand over the link, and say what the page will show (see step 5 of the Platform Approach). Report the result: how many scenarios ran, which passed, and what the failures said. When you go on to fix failures, set an attempts budget first and stop when it is spent, reporting what still fails and what you tried (see Improving the Agent When a Scenario Fails). A loop that keeps rerunning the suite with no budget spends the user's money and tells them nothing until it ends. If they fail, first decide which side is wrong. Change the test only when you have evidence that its criteria or its test data are wrong; otherwise the agent is what needs the fix (see Improving the Agent When a Scenario Fails below). A scenario that goes green because its assertions got weaker has tested nothing.
 - After tests are green, transition to consultant mode (see Consultant Mode below) and suggest 2-3 domain-specific improvements.
 
 If the user's request is **specific** ("test the refund flow"):
@@ -96300,7 +96380,7 @@ import scenario
 scenario.configure(default_model="openai/gpt-6-luna")
 
 # The user's Pipecat bot must be reachable at this URL when the test runs.
-# Typical setups: spin it up in a fixture, point at a staging deployment,
+# Typical setups: start it in your test setup, point at a staging deployment,
 # or `make bot` in another terminal. The adapter does NOT start the bot.
 BOT_WS_URL = os.environ.get("PIPECAT_BOT_URL", "ws://localhost:8765/stream")
 
@@ -96458,7 +96538,7 @@ describe("Voice agent: angry billing", () => {
 
 ### Worked example (TypeScript, Pipecat WS: adapter connects to the user's deployed bot)
 
-Use this shape when the user's voice bot is a **deployed Pipecat / Twilio Media Streams WebSocket** that is already reachable. The adapter only connects. It does NOT start the bot, so the bot must be running (a fixture, a staging deploy, or `make bot` in another terminal) when the test runs.
+Use this shape when the user's voice bot is a **deployed Pipecat / Twilio Media Streams WebSocket** that is already reachable. The adapter only connects. It does NOT start the bot, so the bot must be running (started in your test setup, a staging deploy, or `make bot` in another terminal) when the test runs.
 
 ```typescript
 import scenario, { voice } from "@langwatch/scenario";
@@ -96628,7 +96708,7 @@ langwatch scenario create "Angry refund request" \
 - Returns `{ id, name, situation, criteria, labels, platformUrl }`. Keep the `id`.
 - `langwatch scenario update <id>` **replaces** `--criteria` / `--labels` wholesale rather than merging. Pass the complete list you want to end up with.
 - `--field identifier=value` gives the scenario's value for a field its test suite declares (see [Fields and evaluators](#fields-and-evaluators-on-a-test-suite)). It repeats, and on `update` the flags together replace the values the scenario holds. A number field reads a number, a boolean field reads `true` or `false`, and a field the suite does not declare is refused with the list it does.
-- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's fixtures or test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
+- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
 
 #### 2. ASK: run this one scenario, or the whole test suite?
 
@@ -96845,7 +96925,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do NOT write a scenario without instrumenting. A green run that emits no traces is half the value; call `setupScenarioTracing()` (run-level) and instrument the agent-under-test (`langwatch.setup()` / `setupObservability`) BEFORE running, and confirm traces appear in the LangWatch UI.
 - Do NOT create your own testing framework. `@langwatch/scenario` already handles simulation, judging, multi-turn, and tool-call verification
 - Do NOT write a `main.py` / `run_scenarios.py` / custom runner that loops over scenarios. Each scenario IS a test (`it(...)` / `async def test_*`). Run them with `pytest` or `vitest`. The test runner already gives you parallelism, retries of just the failing case, watch mode, CI integration, and per-test timeouts; a runner script re-implements all of that and ships with none of it wired up.
-- Do NOT invent a JSON / YAML / TOML "scenario DSL" with keys like `{ "name": ..., "description": ..., "criteria": [...] }` and then load it into a generic loop. The whole point of Scenario being code is that each test is real code: you can use `for`, `if`, parametrize (`@pytest.mark.parametrize`, `it.each(...)`), pull a fixture, call a helper to mint a session, branch by environment, share setup via a `conftest.py`, mock a tool inline, none of which a DSL gives you. The moment a teammate needs a new edge case ("only on Tuesdays the agent should escalate"), the DSL grows another key, then another, until it's a worse version of Python/TypeScript with none of the tooling. If the same boilerplate repeats across scenarios, extract a helper FUNCTION that returns an `AgentAdapter` / a built `UserSimulatorAgent` / a script tuple, and keep each scenario its own test case so it stays grep-able and debuggable.
+- Do NOT invent a JSON / YAML / TOML "scenario DSL" with keys like `{ "name": ..., "description": ..., "criteria": [...] }` and then load it into a generic loop. The whole point of Scenario being code is that each test is real code: you can use `for`, `if`, parametrize (`@pytest.mark.parametrize`, `it.each(...)`), call a setup function, call a helper to mint a session, branch by environment, share setup via a `conftest.py`, mock a tool inline, none of which a DSL gives you. The moment a teammate needs a new edge case ("only on Tuesdays the agent should escalate"), the DSL grows another key, then another, until it's a worse version of Python/TypeScript with none of the tooling. If the same boilerplate repeats across scenarios, extract a helper FUNCTION that returns an `AgentAdapter` / a built `UserSimulatorAgent` / a script tuple, and keep each scenario its own test case so it stays grep-able and debuggable.
 - Do NOT use regex or word matching to evaluate responses. Always use `JudgeAgent` natural-language criteria
 - Do NOT fix a failing scenario by pasting new rules, or the failing conversation itself, into the agent's system prompt (see Improving the Agent When a Scenario Fails)
 - Do NOT write judge criteria by restating the agent's system prompt. Criteria describe user outcomes; a rubric that quotes the prompt grades obedience, not quality

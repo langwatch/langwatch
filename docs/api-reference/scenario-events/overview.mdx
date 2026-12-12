@@ -59,7 +59,7 @@ This event marks the end of a scenario run and includes the final results.
 
 ### 4. `SCENARIO_HOOKS_RECORDED`
 
-A test runner sends this event to report the setup and teardown it ran for a scenario run. LangWatch never runs these hooks for a run you send yourself: your own fixture or hooks create and delete the test data, and this event shows what they did on the run page.
+A test runner sends this event to report the setup and teardown it ran for a scenario run. LangWatch never runs these hooks for a run you send yourself: your own setup and teardown code creates and deletes the test data, and this event shows what they did on the run page.
 
 - **`hooks`**: An object with an optional `setup` and an optional `teardown`. A hook you did not run is absent. Each one has:
   - `status`: How the hook ended: `ok`, `failed`, `timed_out`, `skipped` or `not_run`.

@@ -71,7 +71,7 @@ The handler receives one object.
 | `session` | `unknown` | What the handler returned as `session` on the previous turn, `null` on the first |
 | `state` | `Record<string, unknown> \| null` | The scenario's state: what the setup hook returned, as the latest turn updated it, `null` without one |
 | `params` | typed from `parameters` | The run's values for the declared parameters |
-| `traceId` | `string` | The id of the turn's trace |
+| `traceId` | `string` | The id of the run's trace, the same on every turn |
 
 ### `parameters`
 

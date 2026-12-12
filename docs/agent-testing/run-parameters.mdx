@@ -222,7 +222,7 @@ https://api.your-company.internal/{{ params.region }}/chat
 
 Auth fields read project secrets, not parameters. See [Testing agents behind authentication](/agent-testing/authenticated-agents#referencing-project-secrets-from-an-http-target).
 
-Next to `params`, the same fields render `{{ messages }}`, `{{ input }}` and `{{ threadId }}` from the conversation, and `{{ traceId }}` and `{{ traceparent }}` from the turn's trace context. See [Linking your traces](/agent-testing/linking-your-traces) for what the trace variables carry.
+Next to `params`, the same fields render `{{ messages }}`, `{{ input }}` and `{{ threadId }}` from the conversation, and `{{ traceId }}` and `{{ traceparent }}` from the run's trace context, the same trace on every turn. See [Linking your traces](/agent-testing/linking-your-traces) for what the trace variables carry.
 
 ### Prompt targets
 
@@ -243,7 +243,7 @@ class Code:
             json={
                 "message": message,
                 "plan": params.plan,
-                "seed_fixtures": params.seed_fixtures,  # a real bool
+                "seed_test_data": params.seed_test_data,  # a real bool
             },
             timeout=30,
         )
@@ -306,7 +306,7 @@ curl -X POST "https://app.langwatch.ai/api/v1/test-suites/suite_abc123/run" \
     "parameters": {
       "plan": "enterprise",
       "region": "eu-central",
-      "seed_fixtures": true
+      "seed_test_data": true
     }
   }'
 ```
