@@ -13,6 +13,7 @@ describe("customerAuditAddress", () => {
         [
           "203.0.113.7",
           "::ffff:198.51.100.23",
+          "::ffff:c633:6417",
           "2001:db8:abcd:12:34::1",
           "2001:0DB8:0:0:0:0:0:1",
           "2001:db8::1",
@@ -21,6 +22,7 @@ describe("customerAuditAddress", () => {
         ].map((address) => customerAuditAddress({ address }).ipAddress),
       ).toEqual([
         "203.0.113.0/24",
+        "198.51.100.0/24",
         "198.51.100.0/24",
         "2001:db8:abcd::/48",
         "2001:db8:0::/48",

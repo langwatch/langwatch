@@ -125,6 +125,8 @@ export function createAgentRest(relayMaxPayloadMb?: number): Readonly<{
       .get("/", "listAgents")
       .withQuery(agentRestQuerySchema)
       .withPermission("project:view")
+      // A signature agent carries its prompt and messages.
+      .servesContent()
       .withOutput(agentListResponseSchema)
       .withDocs({ summary: "List agents with their current presence and owner" })
       .withMiddlewareContext(projectRequestContext)
@@ -170,6 +172,8 @@ export function createAgentRest(relayMaxPayloadMb?: number): Readonly<{
       .withParams(agentRestParamsSchema)
       .withQuery(agentRestGetQuerySchema)
       .withPermission("project:view")
+      // A signature agent carries its prompt and messages.
+      .servesContent()
       .withOutput(agentResponseSchema)
       .withDocs({
         summary: "Get an agent in the caller's project",
@@ -250,6 +254,8 @@ export function createAgentRest(relayMaxPayloadMb?: number): Readonly<{
       .get("/:agentId/versions", "listAgentVersions")
       .withParams(agentVersionsRestParamsSchema)
       .withPermission("project:view")
+      // Each version carries the agent configuration, its prompt included.
+      .servesContent()
       .withOutput(agentVersionListResponseSchema)
       .withDocs({
         summary: "List an agent's versions",

@@ -18,6 +18,9 @@ const READ_SENT_AS_A_POST = "read sent as a POST";
 
 /** Reads that answer what the organization's users or runs wrote: refused without org:content. */
 const CONTENT_ROUTES = [
+  "GET agents.getAgent",
+  "GET agents.listAgentVersions",
+  "GET agents.listAgents",
   "GET evaluations.getApiEvaluationsV3RunsByRunIdResults",
   "GET experiments.getApiExperimentsRunsByRunIdResults",
   "GET files.readNamedProjectStoredObjectBytes",
@@ -31,9 +34,6 @@ const CONTENT_ROUTES = [
 
 /** Reads reviewed as setup, configuration or aggregates only: an org:metadata key may call them. */
 const METADATA_ROUTES = [
-  "GET agents.getAgent",
-  "GET agents.listAgentVersions",
-  "GET agents.listAgents",
   "GET analytics-reports.getApiV1AnalyticsReports",
   "GET analytics-reports.getApiV1AnalyticsReportsByReportId",
   "GET coding-agent-v1.getOrganizationCodingAgentPullRequestUsage",
@@ -127,10 +127,9 @@ function metadataKeyReads(): { name: string; servesContent: boolean }[] {
           ? route.access.kind !== "public"
           : asked.length > 0 && asked.every((permission) => metadata.has(permission));
         if (!admitted) continue;
-        reads.set(
-          `${route.method.toUpperCase()} ${family.namespace}.${route.operation}`,
-          route.servesContent === true,
-        );
+        // Two families can share a name (a legacy twin): it is content only when both declare it.
+        const name = `${route.method.toUpperCase()} ${family.namespace}.${route.operation}`;
+        reads.set(name, (reads.get(name) ?? true) && route.servesContent === true);
       }
     }
   }
