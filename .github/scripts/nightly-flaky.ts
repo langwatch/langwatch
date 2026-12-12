@@ -200,8 +200,9 @@ export const renderFlaky = ({
 };
 
 /**
- * The package and script a report is named after by cmd/packagesuites (ReportFileName):
- * `<encoded package>__<script with : as ~>[.shard-<i>-<n>].json`; a part reads back with its --shard.
+ * The package and script a report is named after by cmd/packagesuites (ReportFileName),
+ * `<encoded package>__<script with : as ~>[.shard-<i>-<n>].json`. A part reads back
+ * with its --shard.
  */
 export const parseReportFileName = (name: string): { pkg: string; script: string } | undefined => {
   const shard = /\.shard-(\d+)-(\d+)\.json$/.exec(name);

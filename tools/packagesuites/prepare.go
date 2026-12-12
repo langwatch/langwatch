@@ -148,17 +148,25 @@ func parseScope(env Env) (Shard, map[string]bool, error) {
 	return shard, only, nil
 }
 
-// readOptional is a file's content, empty when it does not exist.
-func readOptional(path string) string {
-	source, err := os.ReadFile(path)
+// readOptional is a register's content, empty when it does not exist; any other read
+// error is a refusal, never a silently empty register.
+func readOptional(root, name string) (string, error) {
+	source, err := os.ReadFile(filepath.Join(root, ".github", name))
 	if errors.Is(err, os.ErrNotExist) {
-		return ""
+		return "", nil
 	}
-	return string(source)
+	if err != nil {
+		return "", refuse(fmt.Sprintf("::error file=.github/%s::cannot read it: %v", name, err))
+	}
+	return string(source), nil
 }
 
 func readSplits(root string, discovered []Package) ([]Split, error) {
-	splits, errs := ParseSplits(readOptional(filepath.Join(root, ".github", "package-suites.split")), ".github/package-suites.split")
+	source, err := readOptional(root, "package-suites.split")
+	if err != nil {
+		return nil, err
+	}
+	splits, errs := ParseSplits(source, ".github/package-suites.split")
 	if len(errs) > 0 {
 		return nil, refuse(errs...)
 	}
@@ -185,7 +193,11 @@ func narrow(discovered []Package, only map[string]bool) []*Package {
 }
 
 func readWeights(root string, discovered []Package, out io.Writer) (Weights, error) {
-	weights, errs := ParseWeights(readOptional(filepath.Join(root, ".github", "package-suites.weights")), ".github/package-suites.weights")
+	source, err := readOptional(root, "package-suites.weights")
+	if err != nil {
+		return Weights{}, err
+	}
+	weights, errs := ParseWeights(source, ".github/package-suites.weights")
 	if len(errs) > 0 {
 		return Weights{}, refuse(errs...)
 	}

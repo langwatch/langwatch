@@ -727,3 +727,58 @@ func TestCompareNamesFollowsLocaleCompare(t *testing.T) {
 	assert.Negative(t, compareNames("@langwatch/a_b", "@langwatch/a-b"))
 	assert.Negative(t, compareNames("a", "B"))
 }
+
+func emptyPlan() *Plan {
+	return &Plan{
+		Excluded: map[string]string{}, Shard: Shard{Index: 1, Total: 1}, Concurrency: 1,
+		WeightOf: func(*Unit) float64 { return 0 }, Groups: [][]*Unit{{}}, Walls: []float64{0},
+	}
+}
+
+func TestExecuteFailsWhenTheStepSummaryCannotBeWritten(t *testing.T) {
+	dir := t.TempDir()
+	run := func(summary string) (int, string) {
+		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+		code := Execute(emptyPlan(), Execution{Env: Env{StepSummary: summary}, Out: out, ErrOut: errOut, Cores: 1})
+		return code, errOut.String()
+	}
+	code, errText := run(filepath.Join(dir, "summary.md"))
+	assert.Equal(t, 0, code, errText)
+	written, err := os.ReadFile(filepath.Join(dir, "summary.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(written), "### Package suites")
+
+	code, errText = run(dir)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, errText, "::error::could not write the step summary")
+}
+
+// registerRoot is a workspace with one package and the excluded register.
+func registerRoot(t *testing.T) (string, Inputs) {
+	t.Helper()
+	root := t.TempDir()
+	writeManifest(t, root, filepath.Join("packages", "a"), `{"scripts":{"test":"vitest run"}}`)
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".github"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".github", "package-suites.excluded"), []byte("# none\n"), 0o600))
+	in := Inputs{Root: root, Out: io.Discard, ListProjects: func() ([]PnpmProject, error) {
+		return []PnpmProject{{Name: "@fix/a", Path: filepath.Join(root, "packages", "a")}}, nil
+	}}
+	return root, in
+}
+
+func TestPrepareTreatsAMissingRegisterAsEmpty(t *testing.T) {
+	_, in := registerRoot(t)
+	plan, err := Prepare(in)
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"@fix/a"}}, groupNames(plan.Groups))
+}
+
+func TestPrepareRefusesARegisterItCannotRead(t *testing.T) {
+	for _, name := range []string{"package-suites.split", "package-suites.weights"} {
+		root, in := registerRoot(t)
+		require.NoError(t, os.MkdirAll(filepath.Join(root, ".github", name), 0o750))
+		_, err := Prepare(in)
+		require.Error(t, err, name)
+		assert.Contains(t, strings.Join(FailureLines(err), "\n"), "::error file=.github/"+name+"::cannot read it", name)
+	}
+}

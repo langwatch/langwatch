@@ -1,6 +1,7 @@
 package packagesuites
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -125,15 +126,17 @@ func report(plan *Plan, statuses map[*Job]int, ex Execution) int {
 	}
 	summary := Summarize(outcomes)
 	fmt.Fprintln(ex.Out, strings.Join(summary, "\n"))
-	if ex.Env.StepSummary != "" {
-		appendSummary(ex.Env.StepSummary, summary)
+	status := 0
+	if err := appendSummary(ex.Env.StepSummary, summary); err != nil {
+		fmt.Fprintf(ex.ErrOut, "::error::could not write the step summary: %v\n", err)
+		status = 1
 	}
 	if failed := count(outcomes, "failed"); failed > 0 {
 		fmt.Fprintf(ex.ErrOut, "::error::%d package suite(s) failed and are not registered.\n", failed)
 		return 1
 	}
 	fmt.Fprintf(ex.Out, "All %d package suites passed.\n", count(outcomes, "passed"))
-	return 0
+	return status
 }
 
 func unitOutcome(plan *Plan, unit *Unit, statuses map[*Job]int) Outcome {
@@ -152,14 +155,18 @@ func unitOutcome(plan *Plan, unit *Unit, statuses map[*Job]int) Outcome {
 	return outcome
 }
 
-func appendSummary(path string, summary []string) {
+// appendSummary adds the summary to GITHUB_STEP_SUMMARY when the job sets one.
+func appendSummary(path string, summary []string) error {
+	if path == "" {
+		return nil
+	}
 	lines := append(append([]string{}, summary...), "", "Refresh the shard weights with `go run ./cmd/suiteweights`.")
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644) //nolint:gosec // G302,G304: the runner's step summary
 	if err != nil {
-		return
+		return err
 	}
-	defer file.Close()
-	_, _ = file.WriteString(strings.Join(lines, "\n") + "\n")
+	_, err = file.WriteString(strings.Join(lines, "\n") + "\n")
+	return errors.Join(err, file.Close())
 }
 
 // PrintPlan prints every shard's line and its units heaviest first, running nothing.
