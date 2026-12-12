@@ -32,7 +32,9 @@ function sealedParts(sealed: string): SealedParts {
   const parts = sealed.split(hex ? ":" : ".");
   const [iv, body, tag] = hex ? parts : [parts[0], parts[2], parts[1]];
   if (parts.length !== 3 || !iv || !tag || body === void 0) {
-    throw new Error("An encrypted value reads as <iv>:<ciphertext>:<tag> in hex.");
+    throw new MalformedSealedValueError(
+      "An encrypted value reads as <iv>:<ciphertext>:<tag> in hex.",
+    );
   }
   const encoding = hex ? "hex" : "base64url";
   return {
@@ -56,6 +58,18 @@ export class SealedUnderAnotherKeyError extends Error {
 /** Matches by name, so a second copy of this module still recognises the refusal. */
 export function isSealedUnderAnotherKey(error: unknown): boolean {
   return error instanceof Error && error.name === SEALED_UNDER_ANOTHER_KEY_NAME;
+}
+
+const MALFORMED_SEALED_VALUE_NAME = "MalformedSealedValueError";
+
+/** The refusal for a value in no sealed shape, before any key is tried. */
+export class MalformedSealedValueError extends Error {
+  override readonly name = MALFORMED_SEALED_VALUE_NAME;
+}
+
+/** Matches by name, so a second copy of this module still recognises the refusal. */
+export function isMalformedSealedValue(error: unknown): boolean {
+  return error instanceof Error && error.name === MALFORMED_SEALED_VALUE_NAME;
 }
 
 /**
@@ -83,7 +97,9 @@ export function aesEncryption(key: Uint8Array): ProcessEncryption {
         iv.byteLength !== INITIALISATION_VECTOR_BYTES ||
         tag.byteLength !== AUTHENTICATION_TAG_BYTES
       ) {
-        throw new Error("An encrypted value carries a malformed iv or authentication tag.");
+        throw new MalformedSealedValueError(
+          "An encrypted value carries a malformed iv or authentication tag.",
+        );
       }
       try {
         const decipher = createDecipheriv(ENCRYPTION_ALGORITHM, key, iv, {

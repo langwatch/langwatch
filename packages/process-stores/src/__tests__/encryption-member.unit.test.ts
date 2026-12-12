@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { describe, expect, it } from "vitest";
 
-import { aesEncryption, isSealedUnderAnotherKey } from "../config-members.ts";
+import { aesEncryption, isSealedUnderAnotherKey, rotatingEncryption } from "../config-members.ts";
 import { storesOwner, type StoresConfig } from "../config-owner.ts";
 import { openStores } from "../open-stores.ts";
 import { PipelineParticipation } from "../pipeline-selection.ts";
@@ -379,5 +379,63 @@ describe("given a process opening its stores", () => {
         await close();
       }
     });
+  });
+});
+
+describe("when it derives a cipher for a purpose", () => {
+  const PURPOSE = "page-cursor";
+  const keyOf = (hex: string) => Buffer.from(hex, "hex");
+
+  it("opens values across members built from the same key and deriving the same purpose", () => {
+    const key = hexKey();
+    const one = aesEncryption(keyOf(key)).derive({ purpose: PURPOSE });
+    const other = aesEncryption(keyOf(key)).derive({ purpose: PURPOSE });
+
+    expect(other.decrypt(one.encrypt(CREDENTIAL))).toBe(CREDENTIAL);
+    expect(one.decrypt(other.encrypt(CREDENTIAL))).toBe(CREDENTIAL);
+  });
+
+  it("seals values its parent does not open", () => {
+    const parent = aesEncryption(keyOf(hexKey()));
+    const derived = parent.derive({ purpose: PURPOSE });
+
+    expect(() => parent.decrypt(derived.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
+  });
+
+  it("does not open values its parent sealed", () => {
+    const parent = aesEncryption(keyOf(hexKey()));
+    const derived = parent.derive({ purpose: PURPOSE });
+
+    expect(() => derived.decrypt(parent.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
+  });
+
+  it("keeps two purposes from opening each other's values", () => {
+    const parent = aesEncryption(keyOf(hexKey()));
+    const first = parent.derive({ purpose: "first-purpose" });
+    const second = parent.derive({ purpose: "second-purpose" });
+
+    expect(() => second.decrypt(first.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
+    expect(() => first.decrypt(second.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
+  });
+
+  it("opens, mid-rotation, a value the previous key's derived cipher sealed for the same purpose", () => {
+    const previous = aesEncryption(keyOf(hexKey()));
+    const rotating = rotatingEncryption({ current: aesEncryption(keyOf(hexKey())), previous });
+    const sealed = previous.derive({ purpose: PURPOSE }).encrypt(CREDENTIAL);
+
+    expect(rotating.derive({ purpose: PURPOSE }).decrypt(sealed)).toBe(CREDENTIAL);
+  });
+
+  it("still refuses each use when the member has no key", async () => {
+    const { encryption, close } = await encryptionFrom({});
+    const derived = encryption.derive({ purpose: PURPOSE });
+    const refusal = { name: "MemberNotConfiguredError", member: "encryption" };
+
+    try {
+      expect(() => derived.encrypt(CREDENTIAL)).toThrow(expect.objectContaining(refusal));
+      expect(() => derived.decrypt("iv:body:tag")).toThrow(expect.objectContaining(refusal));
+    } finally {
+      await close();
+    }
   });
 });

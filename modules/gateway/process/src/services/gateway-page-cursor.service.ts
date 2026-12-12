@@ -4,6 +4,7 @@
  * altered, or one never sealed is refused as an invalid cursor.
  */
 import { GatewayInvalidCursorError } from "@langwatch/gateway-contract";
+import { isMalformedSealedValue, isSealedUnderAnotherKey } from "@langwatch/process-stores";
 
 import type { GatewayCipher } from "../repositories/gateway.repositories.ts";
 import { decodeSealedCursor, encodeSealedCursor } from "../rules/gateway-wire-pagination.rules.ts";
@@ -27,6 +28,7 @@ export class GatewayPageCursorService {
   /**
    * The keyset a wire cursor resumes `list`'s walk from.
    * @throws {GatewayInvalidCursorError} when `list` did not seal it, or it was altered.
+   * Any other cipher failure, such as a missing key, propagates as the server fault it is.
    */
   open({ list, cursor }: { list: string; cursor: string }): string {
     const plaintext = this.unsealed({ sealed: decodeSealedCursor(cursor) });
@@ -38,8 +40,11 @@ export class GatewayPageCursorService {
   private unsealed({ sealed }: { sealed: string }): string {
     try {
       return this.dependencies.cipher.decrypt(sealed);
-    } catch {
-      throw new GatewayInvalidCursorError();
+    } catch (error) {
+      if (isSealedUnderAnotherKey(error) || isMalformedSealedValue(error)) {
+        throw new GatewayInvalidCursorError();
+      }
+      throw error;
     }
   }
 }

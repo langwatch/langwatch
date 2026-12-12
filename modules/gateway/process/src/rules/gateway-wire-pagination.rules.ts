@@ -22,7 +22,7 @@ interface KeysetColumn {
   direction: "asc" | "desc";
 }
 
-/** Opaque page cursor: base64url of the sort key's values. */
+/** Keyset cursor: base64url of the sort key's values, sealed before it reaches the wire. */
 function encodePageCursor(values: (string | number)[]): string {
   return Buffer.from(values.join(CURSOR_SEPARATOR), "utf8").toString("base64url");
 }

@@ -24,7 +24,9 @@ export {
 export type { ProcessConfig } from "./config.ts";
 export {
   aesEncryption,
+  isMalformedSealedValue,
   isSealedUnderAnotherKey,
+  MalformedSealedValueError,
   resolvedSecrets,
   SealedUnderAnotherKeyError,
   systemClock,

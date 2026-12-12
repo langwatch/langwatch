@@ -347,7 +347,6 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
     ]);
     return {
       data: await app.toVirtualKeySnakeDtos({ virtualKeys: visible }),
-      // Sealed, so the cursor is opaque to the caller it is handed to.
       next_cursor: next ? app.sealPageCursor({ list: VIRTUAL_KEY_LIST, cursor: next }) : null,
     };
   })

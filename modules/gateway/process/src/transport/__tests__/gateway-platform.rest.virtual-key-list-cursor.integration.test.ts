@@ -47,13 +47,14 @@ import {
 const ORGANIZATION_ID = "org_1";
 const PROJECT_ID = "project_1";
 const OTHER_PROJECT_ID = "project_2";
-/** Newest first: the other project's key sits last on a two-row first page. */
+/** Seeded oldest first; the list serves them newest first. */
 const KEYS = [
   { id: "vk_a_older", projectId: PROJECT_ID, createdAtMs: 1_760_000_111_111 },
   { id: "vk_b_other", projectId: OTHER_PROJECT_ID, createdAtMs: 1_760_000_222_222 },
   { id: "vk_c_newer", projectId: PROJECT_ID, createdAtMs: 1_760_000_333_333 },
 ] as const;
-const OTHER_PROJECT_KEY = KEYS[1];
+/** The row a two-row first page ends on, so the first cursor resumes from it. */
+const PAGE_BOUNDARY_KEY = KEYS[1];
 
 const secrets = new ScopedSecrets(async (handle, build) =>
   build(handle.id === "LW_VIRTUAL_KEY_PEPPER" ? "test-virtual-key-pepper" : undefined),
@@ -78,6 +79,13 @@ function readingsOf(cursor: string): string[] {
   ]);
   const hexRuns = texts.flatMap((text) => text.split(/[^0-9a-f]+/i));
   return [...texts, ...hexRuns.map((run) => Buffer.from(run, "hex").toString("latin1"))];
+}
+
+/** The page's next cursor; a page without one fails the test here. */
+function nextCursorOf(page: { body: z.infer<typeof wire> }): string {
+  const cursor = page.body.next_cursor;
+  if (!cursor) throw new Error("the page carries no next cursor");
+  return cursor;
 }
 
 /** A keyset cursor this list did not seal. */
@@ -197,7 +205,7 @@ async function mountedKeyList({ cursorCipher }: { cursorCipher?: GatewayCipher }
       })),
     ],
   });
-  return async ({ cursor }: { cursor?: string } = {}) => {
+  const list = async ({ cursor }: { cursor?: string } = {}) => {
     const query = new URLSearchParams({ limit: "2", ...(cursor === undefined ? {} : { cursor }) });
     const response = await hono.request(`/api/gateway/v1/virtual-keys?${query.toString()}`, {
       method: "GET",
@@ -205,39 +213,39 @@ async function mountedKeyList({ cursorCipher }: { cursorCipher?: GatewayCipher }
     });
     return { status: response.status, body: wire.parse(await response.json()) };
   };
+  return { list, gateway: real };
 }
 
 describe("the virtual-key list's page cursor", () => {
   describe("given a caller with keys in two projects", () => {
     /** @scenario A virtual key list's cursor is sealed and tied to its list */
     it("hands out an opaque cursor", async () => {
-      const list = await mountedKeyList();
+      const { list } = await mountedKeyList();
 
       const first = await list();
 
       expect(first.status).toBe(200);
       expect(first.body.data?.map((row) => row.id)).toEqual(["vk_c_newer"]);
-      const cursor = first.body.next_cursor ?? "";
-      expect(cursor).not.toBe("");
-      const otherProjectCreatedAt = Temporal.Instant.fromEpochMilliseconds(
-        OTHER_PROJECT_KEY.createdAtMs,
+      const cursor = nextCursorOf(first);
+      const boundaryCreatedAt = Temporal.Instant.fromEpochMilliseconds(
+        PAGE_BOUNDARY_KEY.createdAtMs,
       );
-      const unseen = [
-        OTHER_PROJECT_KEY.id,
-        String(OTHER_PROJECT_KEY.createdAtMs),
-        otherProjectCreatedAt.toString(),
+      const keysetValues = [
+        PAGE_BOUNDARY_KEY.id,
+        String(PAGE_BOUNDARY_KEY.createdAtMs),
+        boundaryCreatedAt.toString(),
       ];
       for (const reading of readingsOf(cursor)) {
-        for (const value of unseen) expect(reading).not.toContain(value);
+        for (const value of keysetValues) expect(reading).not.toContain(value);
       }
     });
 
     /** @scenario A virtual key list's cursor is sealed and tied to its list */
     it("returns the next page when that cursor is followed", async () => {
-      const list = await mountedKeyList();
+      const { list } = await mountedKeyList();
       const first = await list();
 
-      const second = await list({ cursor: first.body.next_cursor ?? "" });
+      const second = await list({ cursor: nextCursorOf(first) });
 
       expect(second.status).toBe(200);
       expect(second.body.data?.map((row) => row.id)).toEqual(["vk_a_older"]);
@@ -246,8 +254,8 @@ describe("the virtual-key list's page cursor", () => {
 
     /** @scenario A virtual key list's cursor is sealed and tied to its list */
     it("refuses that cursor altered by one character as an invalid cursor", async () => {
-      const list = await mountedKeyList();
-      const cursor = (await list()).body.next_cursor ?? "";
+      const { list } = await mountedKeyList();
+      const cursor = nextCursorOf(await list());
       const at = Math.floor(cursor.length / 2);
       const altered = cursor.slice(0, at) + (cursor[at] === "A" ? "B" : "A") + cursor.slice(at + 1);
 
@@ -262,8 +270,8 @@ describe("the virtual-key list's page cursor", () => {
     it("refuses it as an invalid cursor", async () => {
       const credentials = aesEncryption(randomBytes(32));
       const cursorCipher = liveCursorCipher({ encryption: credentials });
-      const list = await mountedKeyList({ cursorCipher });
-      const issued = (await list()).body.next_cursor ?? "";
+      const { list } = await mountedKeyList({ cursorCipher });
+      const issued = nextCursorOf(await list());
       const plaintext = cursorCipher.decrypt(decodeSealedCursor(issued));
 
       const answer = await list({ cursor: encodeSealedCursor(credentials.encrypt(plaintext)) });
@@ -272,10 +280,23 @@ describe("the virtual-key list's page cursor", () => {
     });
   });
 
+  describe("given a cursor another list sealed", () => {
+    /** @scenario A virtual key list's cursor is sealed and tied to its list */
+    it("refuses it as an invalid cursor", async () => {
+      const { list, gateway } = await mountedKeyList();
+      const issued = nextCursorOf(await list());
+      const cursor = gateway.openPageCursor({ list: "virtual-keys", cursor: issued });
+
+      const answer = await list({ cursor: gateway.sealPageCursor({ list: "budgets", cursor }) });
+
+      expect([answer.status, answer.body.code]).toEqual([400, "invalid_cursor"]);
+    });
+  });
+
   describe("given a keyset cursor this list did not seal", () => {
     /** @scenario A virtual key list's cursor is sealed and tied to its list */
     it("refuses it as an invalid cursor", async () => {
-      const list = await mountedKeyList();
+      const { list } = await mountedKeyList();
 
       const answer = await list({ cursor: unsealedCursor(KEYS[2]) });
 
