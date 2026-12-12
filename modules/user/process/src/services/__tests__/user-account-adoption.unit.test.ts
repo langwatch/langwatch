@@ -11,6 +11,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { fromDate } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { userFactsIn } from "../../app/__tests__/user.fixture.ts";
 import { MemoryUserCredentialRepository } from "../../repositories/memory/memory.user-signin-credential.repository.ts";
 import { MemoryUserDatabase } from "../../repositories/memory/memory.user.database.ts";
 import { MemoryUserRepository } from "../../repositories/memory/memory.user.repository.ts";
@@ -21,9 +22,8 @@ import { UserService } from "../user.service.ts";
 const EMAIL = "sam@acme.com";
 
 async function unfinishedAccount({ signedIn = false }: { signedIn?: boolean } = {}) {
-  const database = MemoryUserDatabase.create({
-    processStore: InMemoryProcessStore.createForTesting(),
-  });
+  const processStore = InMemoryProcessStore.createForTesting();
+  const database = MemoryUserDatabase.create({ processStore });
   const users = MemoryUserRepository.create({ database });
   const credentials = MemoryUserCredentialRepository.create({ database });
   const service = UserService.create({
@@ -45,7 +45,20 @@ async function unfinishedAccount({ signedIn = false }: { signedIn?: boolean } = 
   database.writePasskey({ id: "passkey-1", userId: id });
   if (signedIn) await users.setLastLoginAt({ id, lastLoginAt: fromDate(new Date(1)) });
 
-  return { id, users, credentials, service };
+  return { id, users, credentials, service, processStore };
+}
+
+/** The email verified intents user's fact outbox holds for this account. */
+async function emailVerifiedFactsOf({
+  processStore,
+  id,
+}: {
+  processStore: InMemoryProcessStore;
+  id: string;
+}) {
+  return (await userFactsIn({ processStore, userIds: [id] })).filter(
+    ({ type }) => type === "recordEmailVerified",
+  );
 }
 
 describe("given an account awaiting confirmation", () => {
@@ -58,6 +71,20 @@ describe("given an account awaiting confirmation", () => {
       expect((await users.findById(id))?.emailVerified).toBe(true);
       await expect(credentials.findLinkedAccounts({ userId: id })).resolves.toEqual([]);
       await expect(users.findPasskeyNudgeStatus(id)).resolves.toMatchObject({ hasPasskey: false });
+    });
+
+    /** @scenario "Confirming an unfinished account's address records user's email verified fact" */
+    it("commits one email verified fact to user's fact outbox with the confirmation", async () => {
+      const { id, service, processStore } = await unfinishedAccount();
+
+      await service.adoptUnconfirmedAccount({ email: EMAIL });
+
+      expect(await emailVerifiedFactsOf({ processStore, id })).toEqual([
+        {
+          type: "recordEmailVerified",
+          data: { tenantId: id, userId: id, occurredAt: expect.any(Number) },
+        },
+      ]);
     });
   });
 
@@ -73,6 +100,15 @@ describe("given an account awaiting confirmation", () => {
       await expect(credentials.findLinkedAccounts({ userId: id })).resolves.toHaveLength(1);
       await expect(users.findPasskeyNudgeStatus(id)).resolves.toMatchObject({ hasPasskey: true });
     });
+
+    /** @scenario "A refused sign-up-link adoption records no email verified fact" */
+    it("records no email verified fact", async () => {
+      const { id, service, processStore } = await unfinishedAccount({ signedIn: true });
+
+      await service.adoptUnconfirmedAccount({ email: EMAIL });
+
+      expect(await emailVerifiedFactsOf({ processStore, id })).toEqual([]);
+    });
   });
 
   describe("when it was adopted once already", () => {
@@ -83,6 +119,16 @@ describe("given an account awaiting confirmation", () => {
       await expect(service.adoptUnconfirmedAccount({ email: EMAIL })).resolves.toBe(
         "already_confirmed",
       );
+    });
+
+    /** @scenario "A refused sign-up-link adoption records no email verified fact" */
+    it("records the email verified fact only for the first adoption", async () => {
+      const { id, service, processStore } = await unfinishedAccount();
+      await service.adoptUnconfirmedAccount({ email: EMAIL });
+
+      await service.adoptUnconfirmedAccount({ email: EMAIL });
+
+      expect(await emailVerifiedFactsOf({ processStore, id })).toHaveLength(1);
     });
   });
 });

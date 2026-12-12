@@ -28,6 +28,7 @@ function lifecyclePeers() {
     recordUserReactivated: { send: async () => undefined, sendBatch: async () => undefined },
     recordUserRegistered: { send: async () => undefined },
     recordUserCreated: { send: async () => undefined, sendBatch: async () => undefined },
+    recordUserEmailVerified: { send: async () => undefined },
     recordUserErased: { send: async () => undefined },
   });
 
@@ -90,6 +91,7 @@ class StubRepository implements UserRepository {
   setFirstPassword = vi.fn(async () => "set" as const);
   adoptUnconfirmed = vi.fn(async () => "adopted" as const);
   markEmailConfirmed = vi.fn(async () => "confirmed" as const);
+  appendEmailVerifiedFact = vi.fn(async () => undefined);
   adoptByPasswordReset = vi.fn(async () => ({
     outcome: "adopted" as const,
     droppedWaysIn: 0,
@@ -717,6 +719,7 @@ describe("the lifecycle facts' clock", () => {
       },
       recordUserRegistered: { send: async () => undefined },
       recordUserCreated: { send: async () => undefined, sendBatch: async () => undefined },
+      recordUserEmailVerified: { send: async () => undefined },
       recordUserErased: { send: async () => undefined },
     });
     const service = UserService.create({

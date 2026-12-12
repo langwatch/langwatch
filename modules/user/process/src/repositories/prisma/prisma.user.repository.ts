@@ -43,6 +43,7 @@ import {
 } from "@langwatch/user-contract";
 
 import { createdByOf } from "../../rules/user-created-by.rules.ts";
+import { emailVerifiedIntent } from "../../rules/user-lifecycle-outbox.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -627,12 +628,20 @@ export class PrismaUserRepository
           passkeySignupClaimHash: null,
         },
       });
+      await this.#appendEmailVerified({
+        transaction,
+        id: input.id,
+        occurredAt: await this.readClock(),
+      });
 
       return "adopted";
     });
   }
 
-  /** Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7). */
+  /**
+   * Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7).
+   * The flip and its email verified fact commit together; any other answer appends nothing.
+   */
   async markEmailConfirmed({
     id,
     email,
@@ -641,14 +650,42 @@ export class PrismaUserRepository
     email: string;
   }): Promise<EmailConfirmationOutcome> {
     const held = { id, email: { equals: email, mode: "insensitive" as const } };
-    const { count } = await this.prisma.user.updateMany({
-      where: { ...held, emailVerified: false },
-      data: { emailVerified: true, signupConfirmationPending: false },
-    });
-    if (count === 1) return "confirmed";
+    return this.transaction<EmailConfirmationOutcome>(async (transaction) => {
+      const { count } = await transaction.user.updateMany({
+        where: { ...held, emailVerified: false },
+        data: { emailVerified: true, signupConfirmationPending: false },
+      });
+      if (count === 1) {
+        await this.#appendEmailVerified({ transaction, id, occurredAt: await this.readClock() });
+        return "confirmed";
+      }
+      const row = await transaction.user.findFirst({
+        where: held,
+        select: { emailVerified: true },
+      });
 
-    const row = await this.prisma.user.findFirst({ where: held, select: { emailVerified: true } });
-    return row?.emailVerified ? "already_confirmed" : "not_held";
+      return row?.emailVerified ? "already_confirmed" : "not_held";
+    });
+  }
+
+  async appendEmailVerifiedFact({ id }: { id: string }): Promise<void> {
+    await this.transaction(async (transaction) => {
+      await this.#appendEmailVerified({ transaction, id, occurredAt: await this.readClock() });
+    });
+  }
+
+  async #appendEmailVerified({
+    transaction,
+    id,
+    occurredAt,
+  }: {
+    transaction: object;
+    id: string;
+    occurredAt: Instant;
+  }): Promise<void> {
+    const now = occurredAt.epochMilliseconds;
+    const intents = [emailVerifiedIntent({ userId: id, occurredAt: now })];
+    await this.#facts.append({ userId: id, transaction, now, intents });
   }
 
   /** Serializable, as adoption is: a method added while this runs is seen here or retried. */

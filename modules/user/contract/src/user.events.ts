@@ -11,6 +11,12 @@ export const USER_REACTIVATED_EVENT_TYPE = "lw.user.reactivated" as const;
 export const USER_REGISTERED_EVENT_TYPE = "lw.user.registered" as const;
 /** Every account, however it was minted: a sign-up, a directory or SCIM mint, a seed. */
 export const USER_CREATED_EVENT_TYPE = "lw.user.created" as const;
+/**
+ * Recorded when user confirms the address, and restated best-effort when a later reset or SSO
+ * proof finds it already confirmed. Keyed per user, so peers see it at most once per retention
+ * window and may see it again later.
+ */
+export const USER_EMAIL_VERIFIED_EVENT_TYPE = "lw.user.email_verified" as const;
 /** An account erased on request; the row and its sign-in methods are gone. */
 export const USER_ERASED_EVENT_TYPE = "lw.user.erased" as const;
 export const USER_LIFECYCLE_EVENT_VERSION = "2026-10-01" as const;

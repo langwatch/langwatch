@@ -111,12 +111,18 @@ export interface UserRepository {
   markPasswordResetRequired(input: { ids: readonly string[]; at: Instant }): Promise<number>;
   setFirstPassword(input: SetFirstUserPasswordRow): Promise<SetFirstUserPasswordResult>;
   /**
-   * Confirms an unfinished account and drops every account row and passkey it holds, as ONE
-   * serializable transaction; refuses, changing nothing, once it is confirmed or signed into.
+   * Confirms an unfinished account, drops its account rows and passkeys and commits its email
+   * verified fact in ONE serializable transaction; refuses, changing nothing, once confirmed or
+   * signed into. Confirmed records nothing: whatever confirmed it recorded or restated the fact.
    */
   adoptUnconfirmed(input: { id: string }): Promise<AdoptUnconfirmedAccountOutcome>;
-  /** Confirms the address only while the row holds `email`, case aside; touches no other row. */
+  /**
+   * Confirms the address only while the row holds `email`, case aside; touches no other row.
+   * The flip commits with its email verified fact; any other answer appends nothing.
+   */
   markEmailConfirmed(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
+  /** Appends one email verified fact in its own transaction; throws when it cannot. */
+  appendEmailVerifiedFact(input: { id: string }): Promise<void>;
   /** Drops every link, passkey and two-step enrolment but the credential, only while
    *  unconfirmed; confirms nothing. */
   adoptByPasswordReset(input: { id: string; email: string }): Promise<ProofAdoption>;

@@ -35,6 +35,7 @@ import {
 } from "@langwatch/user-contract";
 
 import { createdByOf } from "../../rules/user-created-by.rules.ts";
+import { emailVerifiedIntent } from "../../rules/user-lifecycle-outbox.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -384,6 +385,8 @@ export class MemoryUserRepository implements UserRepository {
     if (row.emailVerified) return "already_confirmed";
     if (row.lastLoginAt) return "signed_in";
 
+    // The fact goes first: a refused append leaves the account as a rolled-back transaction would.
+    await this.appendEmailVerifiedFact({ id: input.id });
     for (const account of this.#database.accountsOf(input.id)) {
       this.#database.deleteAccount(account.id);
     }
@@ -403,6 +406,8 @@ export class MemoryUserRepository implements UserRepository {
     const [row] = this.#database.usersById([id]);
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
     if (row.emailVerified) return "already_confirmed";
+    // The fact goes first, so a refused append leaves the row as a rolled-back transaction would.
+    await this.appendEmailVerifiedFact({ id });
     this.#database.writeUser({
       ...row,
       emailVerified: true,
@@ -411,6 +416,13 @@ export class MemoryUserRepository implements UserRepository {
     });
 
     return "confirmed";
+  }
+
+  async appendEmailVerifiedFact({ id }: { id: string }): Promise<void> {
+    await this.#database.appendFacts({
+      userId: id,
+      intents: [emailVerifiedIntent({ userId: id, occurredAt: nowInstant().epochMilliseconds })],
+    });
   }
 
   async adoptByPasswordReset({ id, email }: { id: string; email: string }): Promise<ProofAdoption> {

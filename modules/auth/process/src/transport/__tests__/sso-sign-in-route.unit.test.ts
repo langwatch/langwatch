@@ -108,7 +108,16 @@ async function preRegisteredAccount({
       verified.push(await standing());
     },
   });
-  return { userId, users: userModule.users, sessions, identity, retirements, verified, standing };
+  return {
+    userId,
+    users: userModule.users,
+    signInMethods: userModule.signInMethods,
+    sessions,
+    identity,
+    retirements,
+    verified,
+    standing,
+  };
 }
 
 const linkConfirming = (userId: string) =>
@@ -179,6 +188,26 @@ describe("given identity decides whether an assertion may become a session", () 
       passkeys: 0,
       sessions: 0,
     });
+  });
+
+  /** @scenario "An SSO link to an account already confirmed records the email verified fact" */
+  it("links an account confirmed before the adoption and records exactly one email verified fact", async () => {
+    const account = await preRegisteredAccount({ email: "person@acme.test" });
+    account.signInMethods.confirmAddressAsIdentity({ userId: account.userId });
+
+    await expect(
+      resolveSsoUser({
+        assertions: linkConfirming(account.userId),
+        input: assertionOf("person@acme.test"),
+        users: account.users,
+        sessions: account.sessions,
+        identity: account.identity,
+      }),
+    ).resolves.toEqual({ action: "link", userId: account.userId, profile: "preserve" });
+
+    expect(await account.signInMethods.emailVerifiedFactKeys({ userId: account.userId })).toEqual([
+      `${account.userId}:email_verified`,
+    ]);
   });
 
   it("refuses the sign-in and confirms nothing when ending the sessions fails", async () => {

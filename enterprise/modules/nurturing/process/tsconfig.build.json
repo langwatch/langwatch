@@ -121,6 +121,7 @@
         "@langwatch/module",
         "@langwatch/process-stores",
         "@langwatch/test-harness",
+        "@langwatch/user-process",
         "@langwatch/vitest-config"
       ]
     }

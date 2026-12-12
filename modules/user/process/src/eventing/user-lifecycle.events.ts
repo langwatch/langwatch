@@ -2,6 +2,7 @@ import { EventSchema } from "@langwatch/eventing";
 import {
   USER_CREATED_EVENT_TYPE,
   USER_DEACTIVATED_EVENT_TYPE,
+  USER_EMAIL_VERIFIED_EVENT_TYPE,
   USER_ERASED_EVENT_TYPE,
   USER_LIFECYCLE_EVENT_VERSION,
   USER_REACTIVATED_EVENT_TYPE,
@@ -18,6 +19,7 @@ export const RECORD_USER_REACTIVATED_COMMAND_TYPE = "lw.user.record_reactivated"
 export const RECORD_USER_REGISTERED_COMMAND_TYPE = "lw.user.record_registered" as const;
 export const RECORD_USER_CREATED_COMMAND_TYPE = "lw.user.record_created" as const;
 export const RECORD_USER_ERASED_COMMAND_TYPE = "lw.user.record_erased" as const;
+export const RECORD_USER_EMAIL_VERIFIED_COMMAND_TYPE = "lw.user.record_email_verified" as const;
 
 export const recordUserLifecycleCommandDataSchema = userLifecycleEventDataSchema;
 export type RecordUserLifecycleCommandData = z.infer<typeof recordUserLifecycleCommandDataSchema>;
@@ -59,6 +61,14 @@ export const userCreatedEventSchema = z.object({
   data: userCreatedEventDataSchema,
 });
 export type UserCreatedEvent = z.infer<typeof userCreatedEventSchema>;
+
+export const userEmailVerifiedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(USER_EMAIL_VERIFIED_EVENT_TYPE),
+  version: z.literal(USER_LIFECYCLE_EVENT_VERSION),
+  data: userLifecycleEventDataSchema,
+});
+export type UserEmailVerifiedEvent = z.infer<typeof userEmailVerifiedEventSchema>;
 
 export const userErasedEventSchema = z.object({
   ...EventSchema.shape,

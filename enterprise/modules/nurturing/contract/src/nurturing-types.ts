@@ -71,6 +71,11 @@ export interface CioPersonTraits extends CioOrganizationUsageTraits {
   utm_campaign: string;
   how_heard: string;
   createdAt: number;
+  /**
+   * True once user records the address confirmed (an email change does not reset it; it may be
+   * restated, at most once a week); false if unconfirmed at sign-up; missing when unknown.
+   */
+  email_verified?: boolean;
   integration_method: string;
   /**
    * ADR-038 org intent ("agent_governance" | "llm_ops") for

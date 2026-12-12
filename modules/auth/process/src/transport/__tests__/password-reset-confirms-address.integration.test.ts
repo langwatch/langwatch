@@ -41,8 +41,14 @@ async function holder({
   retired = 0,
   identityFailures = 0,
   complete = true,
+  identityConfirmsFirst = false,
+  factAppendsRefused = false,
 }: {
   addressConfirmed?: boolean;
+  /** User's fact outbox refuses every append made once the account is seeded. */
+  factAppendsRefused?: boolean;
+  /** Identity's projection marks the address confirmed on the row as it verifies the proof. */
+  identityConfirmsFirst?: boolean;
   fault?: Fault;
   /** How many ways in identity answers it retired. */
   retired?: number;
@@ -63,6 +69,7 @@ async function holder({
   });
   userModule.signInMethods.addPasskey({ userId });
   const github = userModule.signInMethods.linkProvider({ userId, provider: "github" });
+  if (factAppendsRefused) userModule.refuseFactAppends();
 
   const memory = MemoryAuthDatabase.create();
   memory.db.User.push({
@@ -127,6 +134,7 @@ async function holder({
     },
     verifyProvedAddressAfterAdoption: async () => {
       asked.push("verifyProvedAddressAfterAdoption");
+      if (identityConfirmsFirst) userModule.signInMethods.confirmAddressAsIdentity({ userId });
     },
   };
 
@@ -193,6 +201,7 @@ async function holder({
     retirements,
     completeReset,
     standing,
+    emailVerifiedFactKeys: () => userModule.signInMethods.emailVerifiedFactKeys({ userId }),
   };
 }
 
@@ -251,6 +260,25 @@ describe("an account whose address is unconfirmed", () => {
           removedAccountIds: [account.githubAccountId],
         },
       ]);
+    });
+  });
+
+  describe("when identity's projection confirms the address before user is asked to", () => {
+    /** @scenario "A password reset whose address identity confirmed first still records the email verified fact" */
+    it("confirms the address and records exactly one email verified fact", async () => {
+      const account = await holder({ identityConfirmsFirst: true });
+
+      const reset = await account.completeReset();
+
+      expect({
+        status: (reset as Response).status,
+        confirmed: (await account.standing()).confirmed,
+        facts: await account.emailVerifiedFactKeys(),
+      }).toEqual({
+        status: 200,
+        confirmed: true,
+        facts: [`${account.userId}:email_verified`],
+      });
     });
   });
 
@@ -407,6 +435,33 @@ describe("an account whose address is already confirmed", () => {
         strangersSession: false,
       });
       expect(account.asked).toEqual(["revokeAllBrowserSessions", "adoptByPasswordReset"]);
+    });
+
+    /** @scenario "A password reset of an account already confirmed records the email verified fact" */
+    it("succeeds and records exactly one email verified fact", async () => {
+      const account = await holder({ addressConfirmed: true });
+
+      const reset = await account.completeReset();
+
+      expect({
+        status: (reset as Response).status,
+        facts: await account.emailVerifiedFactKeys(),
+      }).toEqual({ status: 200, facts: [`${account.userId}:email_verified`] });
+    });
+  });
+
+  describe("when the person completes a reset and user cannot append the email verified fact", () => {
+    /** @scenario "A password reset of a confirmed account succeeds when its email verified restate fails" */
+    it("succeeds with the address still confirmed and no fact recorded", async () => {
+      const account = await holder({ addressConfirmed: true, factAppendsRefused: true });
+
+      const reset = await account.completeReset();
+
+      expect({
+        status: (reset as Response).status,
+        confirmed: (await account.standing()).confirmed,
+        facts: await account.emailVerifiedFactKeys(),
+      }).toEqual({ status: 200, confirmed: true, facts: [] });
     });
   });
 });
