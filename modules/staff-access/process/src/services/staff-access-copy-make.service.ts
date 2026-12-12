@@ -36,7 +36,7 @@ type MakeDeps = Readonly<{
   organizations: Pick<OrganizationApi, "listTeams">;
   projects: Pick<ProjectApi, "createInOrganization">;
   evaluators: Pick<EvaluatorApi, "create" | "getById">;
-  monitors: Pick<MonitorApi, "create">;
+  monitors: Pick<MonitorApi, "create" | "findUnreadableQuerySettings">;
   prompts: Pick<PromptApi, "getAllVersions" | "createPrompt" | "updatePrompt">;
   datasets: Pick<DatasetApi, "copyDataset">;
 }>;
@@ -186,6 +186,11 @@ export class StaffAccessCopyMakeService {
     if (monitor.evaluatorId && !evaluatorId) return { skipped: "evaluator_not_copied" };
     const checkType = await this.copiedCheck({ monitor, evaluatorId, projectId, placed });
     if (checkType === null) return { skipped: "evaluator_not_copied" };
+    const unreadable = await this.deps.monitors.findUnreadableQuerySettings({
+      id: monitor.id,
+      projectId: monitor.projectId,
+    });
+    if (unreadable.length > 0) return { skipped: "monitor_query_not_copied" };
     const created = await this.createMonitor(
       monitorCreateInputSchema.parse({
         projectId,

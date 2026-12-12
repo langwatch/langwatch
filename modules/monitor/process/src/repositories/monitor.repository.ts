@@ -12,10 +12,9 @@ import type {
   MonitorUpdateInput,
   MonitorWithEvaluator,
   MonitorUsageCount,
+  MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
-
-import type { MonitorStoredQuerySetting } from "../rules/monitor-query.rules.ts";
 
 /** The rows a monitor is stored in, as the feature reads and writes them. */
 export interface MonitorRepository {

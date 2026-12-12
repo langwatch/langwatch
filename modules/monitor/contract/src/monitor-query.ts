@@ -250,3 +250,6 @@ export function monitorQueryLevelOf(stored: string): MonitorQueryLevel {
   if (stored === "thread" || stored === "conversation") return "conversation";
   return stored === "batch" ? "batch" : "trace";
 }
+
+/** A stored JSON query setting a later release may have written in a shape this one cannot read. */
+export type MonitorStoredQuerySetting = "endRule" | "schedule";

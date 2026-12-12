@@ -40,6 +40,7 @@ import {
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorSummary,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { FeatureSetup } from "@langwatch/process";
@@ -167,6 +168,10 @@ export class MonitorModule implements MonitorApi {
       projectId: input.projectId,
       monitors: await this.#monitors.getAllForProject(input),
     });
+  }
+
+  findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]> {
+    return this.#monitors.findUnreadableQuerySettings(input);
   }
 
   async getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator> {

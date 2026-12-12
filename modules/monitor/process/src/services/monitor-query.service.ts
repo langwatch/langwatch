@@ -18,6 +18,7 @@ import {
   type MonitorQueryDescription,
   type MonitorQueryIssue,
   type MonitorQueryWrite,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -31,7 +32,6 @@ import {
   monitorStatementIssues,
   unreadableQuerySettingIssue,
   type MonitorQueryState,
-  type MonitorStoredQuerySetting,
 } from "../rules/monitor-query.rules.ts";
 
 export const ONLINE_EVALUATIONS_FOUNDATIONS_FLAG = "release_online_evaluations_foundations";

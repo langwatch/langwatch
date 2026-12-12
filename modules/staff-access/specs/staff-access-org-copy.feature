@@ -129,6 +129,12 @@ Feature: Copying an organization's setup into another organization
     Then the monitor is skipped with "monitor_query_not_copied", never copied without its query
 
   @unit
+  Scenario: A monitor with a stored query setting this release cannot read is skipped
+    Given ACME has a monitor whose stored end rule a later release wrote in a shape this one cannot read
+    When the copy runs
+    Then the monitor is skipped with "monitor_query_not_copied", never copied without that end rule
+
+  @unit
   Scenario: A project whose copy in the target was archived is not copied into again
     Given ACME's project was copied into Globex and that copy was archived since
     When a copy plans ACME again

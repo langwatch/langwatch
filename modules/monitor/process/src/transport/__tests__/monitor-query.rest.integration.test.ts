@@ -57,6 +57,18 @@ const UNPARSEABLE = createApiFixture<AnalyticsApi>({
   }),
 });
 
+/** Analytics accepting every statement as a plain read of traces with no conditions. */
+const ACCEPTING = createApiFixture<AnalyticsApi>({
+  describeLangWatchQLStatement: async () => ({
+    valid: true,
+    view: "traces",
+    conditions: [],
+    selections: [{ text: "TraceId", alias: null, appFunction: null }],
+    parameters: [],
+    hasLimit: false,
+  }),
+});
+
 describe("the online evaluation query over REST", () => {
   describe("when a create sends a query that does not parse", () => {
     /** @scenario "A statement that does not parse is refused with every issue" */
@@ -95,8 +107,8 @@ describe("the online evaluation query over REST", () => {
 
   describe("when a batch create sends a schedule with every field out of range", () => {
     /** @scenario "A schedule must be a five-field cron with every field in range" */
-    it("answers 422 validation_error before the application is touched", async () => {
-      const api = mountMonitorRest({ onlineEvaluationsFoundations: true, analytics: UNPARSEABLE });
+    it("answers 422 validation_error on the schedule, with a query analytics accepts", async () => {
+      const api = mountMonitorRest({ onlineEvaluationsFoundations: true, analytics: ACCEPTING });
 
       const response = await api.post("/api/monitors", {
         ...create,
@@ -106,8 +118,9 @@ describe("the online evaluation query over REST", () => {
       });
 
       expect(response.status).toBe(422);
-      const body: { code?: string } = await response.json();
+      const body: { code?: string; meta?: { fields?: string[] } } = await response.json();
       expect(body.code).toBe("validation_error");
+      expect(body.meta?.fields).toEqual(["schedule.cron"]);
       await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toEqual([]);
     });
   });

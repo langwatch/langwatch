@@ -7,7 +7,12 @@ import { randomUUID } from "node:crypto";
 
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
-import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  MonitorQueryInvalidError,
+  type MonitorApi,
+  type MonitorStoredQuerySetting,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi, VersionedPrompt } from "@langwatch/prompt-contract";
@@ -279,6 +284,15 @@ export function copyCatalog() {
     beforeProjectCreate: async () => {},
   };
 
+  /**
+   * How the monitor module answers: whether the target holds query fields (refused as without
+   * release_online_evaluations_foundations otherwise), and stored settings it cannot read.
+   */
+  const monitorRules = {
+    queryFields: true,
+    unreadable: new Map<string, MonitorStoredQuerySetting[]>(),
+  };
+
   const evaluators = createApiFixture<EvaluatorApi>({
     getAll: async ({ projectId }) =>
       data.evaluators.filter((evaluator) => evaluator.projectId === projectId),
@@ -312,7 +326,20 @@ export function copyCatalog() {
   const monitors = createApiFixture<MonitorApi>({
     list: async ({ projectId }) =>
       data.monitors.filter((monitor) => monitor.projectId === projectId),
+    findUnreadableQuerySettings: async ({ id }) => monitorRules.unreadable.get(id) ?? [],
     create: async (input) => {
+      const sendsQuery = [input.query, input.endRule, input.schedule, input.dailyCapUsd].some(
+        (field) => field !== undefined,
+      );
+      if (sendsQuery && !monitorRules.queryFields) {
+        throw new MonitorQueryInvalidError([
+          {
+            field: "query",
+            code: "query_fields_unavailable",
+            message: "Online evaluation queries are not available on this project yet.",
+          },
+        ]);
+      }
       const made = addMonitor({
         projectId: input.projectId,
         name: input.name,
@@ -396,6 +423,7 @@ export function copyCatalog() {
   return {
     data,
     hooks,
+    monitorRules,
     projects,
     organizations,
     evaluators,

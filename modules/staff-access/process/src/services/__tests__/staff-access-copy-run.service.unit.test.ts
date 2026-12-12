@@ -1,5 +1,4 @@
 import { DatasetNotReadyError } from "@langwatch/dataset-contract";
-import { MonitorQueryInvalidError } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -229,7 +228,7 @@ describe("StaffAccessCopyRunService.execute", () => {
     });
 
     /** @scenario "A monitor whose query the target cannot hold is skipped" */
-    it("skips it when the target refuses the query", async () => {
+    it("skips it when the target does not have the query fields", async () => {
       catalog.addMonitor({
         projectId: sourceProjectId,
         name: "Weekly batch",
@@ -237,11 +236,7 @@ describe("StaffAccessCopyRunService.execute", () => {
         level: "batch",
         query,
       });
-      vi.spyOn(catalog.monitors, "create").mockRejectedValueOnce(
-        new MonitorQueryInvalidError([
-          { field: "query", code: "query_fields_unavailable", message: "Not on this project." },
-        ]),
-      );
+      catalog.monitorRules.queryFields = false;
 
       const { items } = await executeAll(await replanOfCopy());
 
@@ -249,6 +244,27 @@ describe("StaffAccessCopyRunService.execute", () => {
         outcome: "skipped",
         reason: "monitor_query_not_copied",
       });
+      expect(catalog.data.monitors.filter((row) => row.projectId !== sourceProjectId)).toEqual([]);
+    });
+
+    /** @scenario "A monitor with a stored query setting this release cannot read is skipped" */
+    it("skips it rather than copying it without that setting", async () => {
+      const monitor = catalog.addMonitor({
+        projectId: sourceProjectId,
+        name: "Future end rule",
+        evaluatorId: null,
+        level: "thread",
+        query: { query: query.query },
+      });
+      catalog.monitorRules.unreadable.set(monitor.id, ["endRule"]);
+
+      const { items } = await executeAll(await replanOfCopy());
+
+      expect(items.find((item) => item.kind === "monitor")).toMatchObject({
+        outcome: "skipped",
+        reason: "monitor_query_not_copied",
+      });
+      expect(catalog.data.monitors.filter((row) => row.projectId !== sourceProjectId)).toEqual([]);
     });
   });
 

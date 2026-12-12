@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:32`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:36`; nothing else in this package is public.
 
 #### `list`
 
@@ -32,7 +32,7 @@ getById(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
 
 #### `listForReaders`
 
-Every monitor as a reader of the project sees it: the query fields, with the level named `conversation`, only where the project has release_online_evaluations_foundations.
+Every monitor as a reader of the project sees it: the query fields only where the project has release_online_evaluations_foundations, and always the stored level (ADR-235 decision 5).
 
 ```typescript
 listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
@@ -44,6 +44,14 @@ listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
 
 ```typescript
 getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
+```
+
+#### `findUnreadableQuerySettings`
+
+Stored query settings this release cannot read, which {@link list} shows as unset.
+
+```typescript
+findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]>;
 ```
 
 #### `describeQuery`

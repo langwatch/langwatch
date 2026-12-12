@@ -13,6 +13,7 @@ import {
   type MonitorQueryIssue,
   type MonitorQueryLevel,
   type MonitorSchedule,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 
 /** The fields an online evaluation's query is made of, as they stand after a write. */
@@ -137,9 +138,6 @@ export function monitorStatementIssues(input: {
   }
   return issues;
 }
-
-/** A stored JSON query setting a later release may have written in a shape this one cannot read. */
-export type MonitorStoredQuerySetting = "endRule" | "schedule";
 
 /** The query settings that are stored JSON, each with the schema this release reads it with. */
 export const MONITOR_STORED_QUERY_SETTINGS = [

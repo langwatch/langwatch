@@ -590,6 +590,7 @@ export function staffAccessWorld({
         list: async (input) =>
           (state.platform.typeMonitors[input.projectId] as never) ?? copy.monitors.list(input),
         create: (input) => copy.monitors.create(input),
+        findUnreadableQuerySettings: (input) => copy.monitors.findUnreadableQuerySettings(input),
       }),
       prompts: copy.prompts,
       datasets: copy.datasets,

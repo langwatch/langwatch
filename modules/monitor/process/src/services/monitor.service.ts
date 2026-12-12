@@ -37,15 +37,13 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
-import {
-  unreadableQuerySettingIssue,
-  type MonitorStoredQuerySetting,
-} from "../rules/monitor-query.rules.ts";
+import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;

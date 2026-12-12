@@ -24,13 +24,11 @@ import {
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   type MonitorUsageCount,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
-import {
-  type MonitorStoredQuerySetting,
-  unreadableQuerySettings,
-} from "../../rules/monitor-query.rules.ts";
+import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on clears a pause it recorded itself. */

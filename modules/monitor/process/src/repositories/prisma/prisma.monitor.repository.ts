@@ -20,16 +20,14 @@ import {
   monitorEndRuleSchema,
   monitorMatchPlanSchema,
   monitorScheduleSchema,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
 import { Prisma } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
-import {
-  type MonitorStoredQuerySetting,
-  unreadableQuerySettings,
-} from "../../rules/monitor-query.rules.ts";
+import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
 /** A write that named a row this project does not hold, said by name. */
