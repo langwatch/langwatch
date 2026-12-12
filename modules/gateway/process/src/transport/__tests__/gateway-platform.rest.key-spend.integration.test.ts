@@ -59,6 +59,26 @@ function apiKeyCaller({
   return { kind: "apiKey", apiKeyId, userId, organizationId: ORGANIZATION_ID };
 }
 
+/** A project-bound access token: its person, inside the one project it is bound to. */
+function accessTokenCaller({ userId }: { userId: string }): GatewayVirtualKeyCaller {
+  return {
+    kind: "cliAccessToken",
+    userId,
+    organizationId: ORGANIZATION_ID,
+    projectId: PROJECT_ID,
+    teamId: "team_1",
+  };
+}
+
+/** An error body without the per-request trace ids, so two answers compare on what they say. */
+function withoutTraceIds(body: unknown): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(z.record(z.string(), z.unknown()).parse(body)).filter(
+      ([key]) => key !== "traceId" && key !== "spanId",
+    ),
+  );
+}
+
 const secrets = new ScopedSecrets(async (handle, build) =>
   build(handle.id === "LW_VIRTUAL_KEY_PEPPER" ? "test-virtual-key-pepper" : undefined),
 );
@@ -211,8 +231,8 @@ async function mountedSpendRead({
       bindMiddlewareContext(gatewayVirtualKeyCaller, () => caller),
     ],
   });
-  const readSpendAnswer = async () => {
-    const response = await hono.request(`/api/gateway/v1/virtual-keys/${KEY_ID}/spend`, {
+  const readSpendAnswer = async ({ id = KEY_ID }: { id?: string } = {}) => {
+    const response = await hono.request(`/api/gateway/v1/virtual-keys/${id}/spend`, {
       headers: { Authorization: "Bearer sk-lw-test" },
     });
     return { status: response.status, body: (await response.json()) as unknown };
@@ -313,5 +333,51 @@ describe("given another member's personal key with spend this month", () => {
       expect(answer.status).toBe(200);
       expect(answer.body).toMatchObject({ virtual_key_id: KEY_ID, spent_usd: "1.25", requests: 2 });
     }
+  });
+
+  /** @scenario "A key's spend over REST answers another member's personal key exactly as a key that does not exist" */
+  it("answers a project-bound access token of another member exactly as a key id that does not exist", async () => {
+    const { readSpendAnswer, findSpendByProjectAndValue } = await mountedSpendRead({
+      costsByProject,
+      caller: accessTokenCaller({ userId: "usr_viewer" }),
+      principalUserId: OWNER,
+    });
+
+    const answer = await readSpendAnswer();
+    const unknown = await readSpendAnswer({ id: "vk_does_not_exist" });
+
+    expect(answer).toMatchObject({ status: 404, body: { code: "virtual_key_not_found" } });
+    expect(answer.status).toBe(unknown.status);
+    expect(withoutTraceIds(answer.body)).toEqual(withoutTraceIds(unknown.body));
+    expect(findSpendByProjectAndValue).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A key's spend over REST answers another member's personal key exactly as a key that does not exist" */
+  it("answers its spend to a project-bound access token of its owner", async () => {
+    const { readSpend } = await mountedSpendRead({
+      costsByProject,
+      caller: accessTokenCaller({ userId: OWNER }),
+      principalUserId: OWNER,
+    });
+
+    const answer = await readSpend();
+
+    expect(answer.status).toBe(200);
+    expect(answer.body).toMatchObject({ virtual_key_id: KEY_ID, spent_usd: "1.25", requests: 2 });
+  });
+});
+
+describe("given a shared key with two traces costing 0.75 and 0.50", () => {
+  /** @scenario "Key spend over REST reads the same trace_summaries the UI reads" */
+  it("answers their sum and count to a project-bound access token", async () => {
+    const { readSpend } = await mountedSpendRead({
+      costsByProject: { [PROJECT_ID]: ["0.75", "0.50"] },
+      caller: accessTokenCaller({ userId: "usr_viewer" }),
+    });
+
+    const answer = await readSpend();
+
+    expect(answer.status).toBe(200);
+    expect(answer.body).toMatchObject({ virtual_key_id: KEY_ID, spent_usd: "1.25", requests: 2 });
   });
 });
