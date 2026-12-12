@@ -177,8 +177,8 @@ options:
   turn's span. The judge reads the return
   value, which is synchronous and needs no tracing. Traces get the same facts for free.
 
-Unverified: that hook spans are exported to the customer's own project. This is checked before
-the span events are promised in the docs.
+The `scenario.change` span events exist on the hook span. Unverified: that those spans are
+exported to the customer's own LangWatch project. This is checked before the docs promise it.
 
 ### Run page
 
