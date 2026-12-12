@@ -22,7 +22,7 @@ interface KeysetColumn {
   direction: "asc" | "desc";
 }
 
-/** Keyset cursor: base64url of the sort key's values, sealed before it reaches the wire. */
+/** Keyset cursor: base64url of the sort key's values; a list that seals its cursors seals this. */
 function encodePageCursor(values: (string | number)[]): string {
   return Buffer.from(values.join(CURSOR_SEPARATOR), "utf8").toString("base64url");
 }
@@ -91,7 +91,7 @@ export function decodeCreatedAtIdCursor(encoded: string): { createdAt: Instant; 
   return { createdAt: cursorInstant(createdAt), id };
 }
 
-/** Marks a sealed cursor on the wire, so a cursor another list minted is refused unread. */
+/** Marks a cursor as sealed, so an unsealed keyset cursor is refused before decryption. */
 const SEALED_CURSOR_MARK = "sealed.";
 
 /** The wire cursor for a sealed one. */
@@ -99,7 +99,7 @@ export function encodeSealedCursor(sealed: string): string {
   return SEALED_CURSOR_MARK + Buffer.from(sealed, "utf8").toString("base64url");
 }
 
-/** The sealed cursor a wire cursor carries, refused when this surface never issued it. */
+/** The sealed value a wire cursor carries; refused unless it is exactly the sealed form. */
 export function decodeSealedCursor(encoded: string): string {
   if (!encoded.startsWith(SEALED_CURSOR_MARK)) throw new GatewayInvalidCursorError();
   const body = encoded.slice(SEALED_CURSOR_MARK.length);

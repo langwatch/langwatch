@@ -263,6 +263,26 @@ describe("the virtual-key list's page cursor", () => {
 
       expect([answer.status, answer.body.code]).toEqual([400, "invalid_cursor"]);
     });
+
+    /** @scenario A virtual key list's cursor is sealed and tied to its list */
+    it.each([
+      ["at its end", (cursor: string) => `${cursor}!`],
+      [
+        "in its middle",
+        (cursor: string) => {
+          const at = Math.floor(cursor.length / 2);
+          return `${cursor.slice(0, at)}!${cursor.slice(at)}`;
+        },
+      ],
+    ])("refuses a cursor carrying a character outside base64url %s", async (_where, alter) => {
+      const { list } = await mountedKeyList();
+      const cursor = nextCursorOf(await list());
+
+      const answer = await list({ cursor: alter(cursor) });
+
+      expect([answer.status, answer.body.code]).toEqual([400, "invalid_cursor"]);
+      expect(answer.body.data).toBeUndefined();
+    });
   });
 
   describe("given a cursor sealed under the credentials cipher", () => {

@@ -1,6 +1,6 @@
 /**
- * Seals the page cursors the gateway's REST lists hand out (public-rest-api.feature), so a cursor
- * carries nothing a caller can read. Each seal names its list: a cursor one list sealed, one
+ * Seals the virtual key list's page cursors (public-rest-api.feature), so a cursor carries
+ * nothing a caller can read. Each seal names its list: a cursor one list sealed, one
  * altered, or one never sealed is refused as an invalid cursor.
  */
 import { GatewayInvalidCursorError } from "@langwatch/gateway-contract";

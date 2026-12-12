@@ -491,6 +491,7 @@ Feature: Public REST API — /api/gateway/v1/*
     And following it returns the next page
     And the cursor altered by one character answers 400 with code "invalid_cursor"
     And a cursor this list did not seal answers 400 with code "invalid_cursor"
+    And a cursor with a character outside base64url answers 400 with code "invalid_cursor"
 
   @integration @rest
   Scenario: The page size is capped
