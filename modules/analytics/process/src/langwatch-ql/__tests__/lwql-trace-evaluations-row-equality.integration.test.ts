@@ -883,35 +883,34 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
 
   const EACH_MOVED_QUERY = LISTS.flatMap(({ list }) => MOVED.map((label) => ({ label, list })));
   // These only read the seeded data, so they run side by side; the tests that move traces are
-  // sequential and run after them.
-  /** @scenario "Each moved stock query returns the rows main's form returned" */
-  it.concurrent.each(EACH_MOVED_QUERY)(
-    "returns main's rows and the pre-move rows for $label under $list",
-    async ({ label, list }) => {
-      const before = BEFORE.find((query) => query.label === label)?.sql ?? "";
-      const now = await run({ sql: sent(label), list });
-      const main = await run({
-        sql: readingFinalTwins({ sql: MAIN.get(label) ?? "", database: finalTwins }),
-        list,
-      });
-      const moved = await run({ sql: before, list });
-      expect(now.error, "now").toBeUndefined();
-      expect(main.error, "main").toBeUndefined();
-      expect(moved.error, "before the move").toBeUndefined();
-      expect(now.rows, "against main").toBe(main.rows);
-      expect(now.rows, "against the pre-move form").toBe(moved.rows);
-    },
-  );
+  // sequential and run after this block.
+  describe.concurrent("when each moved query is read before any trace moves", () => {
+    /** @scenario "Each moved stock query returns the rows main's form returned" */
+    it.each(EACH_MOVED_QUERY)(
+      "returns main's rows and the pre-move rows for $label under $list",
+      async ({ label, list }) => {
+        const before = BEFORE.find((query) => query.label === label)?.sql ?? "";
+        const now = await run({ sql: sent(label), list });
+        const main = await run({
+          sql: readingFinalTwins({ sql: MAIN.get(label) ?? "", database: finalTwins }),
+          list,
+        });
+        const moved = await run({ sql: before, list });
+        expect(now.error, "now").toBeUndefined();
+        expect(main.error, "main").toBeUndefined();
+        expect(moved.error, "before the move").toBeUndefined();
+        expect(now.rows, "against main").toBe(main.rows);
+        expect(now.rows, "against the pre-move form").toBe(moved.rows);
+      },
+    );
 
-  /** @scenario "Each moved stock query returns the rows main's form returned" */
-  it.concurrent.each(EACH_MOVED_QUERY)(
-    "seeds rows for $label under $list",
-    async ({ label, list }) => {
+    /** @scenario "Each moved stock query returns the rows main's form returned" */
+    it.each(EACH_MOVED_QUERY)("seeds rows for $label under $list", async ({ label, list }) => {
       const { count, error } = await run({ sql: sent(label), list });
       expect(error).toBeUndefined();
       expect(count, `${label} under ${list.join(", ")}`).toBeGreaterThan(0);
-    },
-  );
+    });
+  });
 
   /** @scenario "An unmerged retraction pair counts the evaluation once, at its latest outcome" */
   it("reads each evaluation once, at its latest outcome, over the unmerged pairs", async () => {

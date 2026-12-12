@@ -2314,6 +2314,27 @@ export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHar
 }
 
 /**
+ * Where the ClickHouse container dials PostgreSQL: the host's published port, as CI does, or the
+ * PostgreSQL container on the default bridge when a host firewall drops container-to-host traffic.
+ */
+async function postgresAddressFromClickHouse({
+  harness,
+  postgres,
+}: {
+  harness: LangWatchQLClickHouseHarness;
+  postgres: LangWatchQLPostgresHarness;
+}): Promise<{ host: string; port: number }> {
+  const published = { host: "host.docker.internal", port: postgres.container.getPort() };
+  const probe = await harness.container.exec([
+    "bash",
+    "-c",
+    `timeout 3 bash -c '</dev/tcp/${published.host}/${published.port}'`,
+  ]);
+  if (probe.exitCode === 0) return published;
+  return { host: postgres.container.getIpAddress("bridge"), port: 5432 };
+}
+
+/**
  * Maps every PostgreSQL-resident catalog entry into the LangWatchQL ClickHouse database as an
  * engine table, and policies each exactly like a native table. Stops at the engine tables.
  */
@@ -2340,10 +2361,7 @@ export async function mapPostgresIntoClickHouse({
     passwordSha256Hex: RESTRICTED_PASSWORD_SHA256_HEX(),
     namedCollection: {
       collection,
-      // The PostgreSQL container on the default bridge both containers sit on, not the
-      // host's published port: a host firewall may drop container-to-host traffic.
-      host: postgres.container.getIpAddress("bridge"),
-      port: 5432,
+      ...(await postgresAddressFromClickHouse({ harness, postgres })),
       database: PG_DATABASE,
       user: PG_READER_ROLE,
       password: PG_READER_PASSWORD,
