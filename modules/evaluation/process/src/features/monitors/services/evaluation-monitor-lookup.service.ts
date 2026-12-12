@@ -56,7 +56,11 @@ export class EvaluationMonitorLookupService {
       recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
     });
     return {
-      checkType: resolveEvaluatorEngine({ config, checkType: monitor.checkType }),
+      checkType: resolveEvaluatorEngine({
+        config,
+        checkType: monitor.checkType,
+        evaluator: monitor.evaluator,
+      }),
       parameters: settings ?? monitor.parameters,
     };
   }

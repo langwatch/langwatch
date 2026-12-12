@@ -254,7 +254,8 @@ export const evaluatorLabelRestBodySchema: EvaluatorLabelRestBodySchema =
   evaluatorLabelRestBodySchemaDefinition;
 
 const evaluatorVersionListResponseSchemaDefinition = z.object({
-  data: z.array(evaluatorVersionSchema),
+  /** The engine stays off the public wire until it is published (ADR-234). */
+  data: z.array(evaluatorVersionSchema.omit({ engine: true })),
   labels: z.array(evaluatorLabelSchema.pick({ label: true, version: true })),
 });
 export interface EvaluatorVersionListResponseSchema extends Named<

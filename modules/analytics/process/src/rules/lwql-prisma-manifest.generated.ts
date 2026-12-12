@@ -1837,6 +1837,7 @@ export interface LwqlPrismaRows {
     readonly slug: "String?";
     readonly type: "String";
     readonly config: "Json";
+    readonly engine: "Json?";
     readonly workflowId: "String?";
     readonly copiedFromEvaluatorId: "String?";
     readonly archivedAt: "DateTime?";
@@ -1853,6 +1854,7 @@ export interface LwqlPrismaRows {
     readonly name: "String";
     readonly type: "String";
     readonly config: "Json";
+    readonly engine: "Json?";
     readonly workflowId: "String?";
     readonly commitMessage: "String?";
     readonly authorId: "String?";
