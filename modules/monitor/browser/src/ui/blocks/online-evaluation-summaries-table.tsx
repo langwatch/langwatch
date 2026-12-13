@@ -30,12 +30,13 @@ import {
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { CostWords, EngineChip, ResultBar } from "../elements/result-words.tsx";
 
-/** Where the seven-day read is: no answer yet, failed, or answered. */
+/** Where the seven-day read is: no answer yet, failed with nothing held, or answered. */
 export type SummariesState = "loading" | "failed" | "ready";
 
+/** A failed refresh keeps the results already held; only a read with nothing held is failed. */
 export function summariesStateOf(query: { isError: boolean; data: unknown }): SummariesState {
-  if (query.isError) return "failed";
-  return query.data === undefined ? "loading" : "ready";
+  if (query.data !== undefined) return "ready";
+  return query.isError ? "failed" : "loading";
 }
 
 export type OnlineEvaluationSummariesTableProps = {

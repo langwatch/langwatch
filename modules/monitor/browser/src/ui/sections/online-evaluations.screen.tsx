@@ -4,6 +4,7 @@
  * platform/app drawers; analytics uses real links, not overlays.
  */
 
+import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
@@ -202,6 +203,21 @@ export default function OnlineEvaluationsScreen() {
                 and can stop unsafe requests or responses.
               </Text>
             </VStack>
+            {editorOn && summaries.isError && (
+              <Banner
+                status="error"
+                placement="inline"
+                title={
+                  summaries.data === undefined
+                    ? "Couldn't load the last 7 days"
+                    : "Couldn't refresh the last 7 days"
+                }
+                action={
+                  <BannerAction onClick={() => void summaries.refetch()}>Try again</BannerAction>
+                }
+                data-testid="summaries-error"
+              />
+            )}
             <MonitorTable
               editorOn={editorOn}
               summaries={{

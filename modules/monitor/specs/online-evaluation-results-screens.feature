@@ -101,6 +101,26 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then every evaluation still shows as a row
       And its last seven days read "Results unavailable"
 
+    @integration
+    Scenario: The list offers a retry when the seven-day results cannot be read
+      Given the seven-day summaries cannot be read
+      When the viewer opens the online evaluations list
+      Then the list says it couldn't load the last 7 days and offers Try again
+      And Try again reads the summaries again
+
+    @integration
+    Scenario: A failed refresh keeps the results already shown
+      Given the list already shows the seven-day results
+      When a refresh of them fails
+      Then each row keeps its results
+      And the list says it couldn't refresh the last 7 days and offers Try again
+
+    @integration
+    Scenario: A status change on the list shows on the details page
+      Given an active evaluation
+      When the viewer pauses it from the list
+      Then that evaluation's details read is refreshed along with the list
+
   Rule: The Results tab shows one evaluation over the window the viewer picks
 
     @integration

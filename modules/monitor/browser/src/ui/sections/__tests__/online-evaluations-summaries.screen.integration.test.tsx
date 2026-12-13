@@ -19,11 +19,14 @@ const { state, calls } = vi.hoisted(() => ({
     summaries: [] as Record<string, unknown>[],
     summariesError: false,
     summariesLoading: false,
+    summariesHeld: false,
   },
   calls: {
     summariesQuery: vi.fn(),
+    summariesRefetch: vi.fn(),
     performanceQuery: vi.fn(),
     toggle: vi.fn(),
+    invalidated: vi.fn(),
   },
 }));
 
@@ -41,10 +44,17 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
   return {
     monitorApi: {
       useUtils: () => {
-        const invalidate = { invalidate: () => Promise.resolve() };
+        const invalidator = (name: string) => ({
+          invalidate: (input?: unknown) => calls.invalidated(name, input),
+        });
         return {
-          monitors: { getAllForProject: invalidate, getById: invalidate },
-          evaluations: { listOnlineEvaluationSummaries: invalidate },
+          monitors: {
+            getAllForProject: invalidator("getAllForProject"),
+            getById: invalidator("getById"),
+          },
+          evaluations: {
+            listOnlineEvaluationSummaries: invalidator("listOnlineEvaluationSummaries"),
+          },
         };
       },
       monitors: {
@@ -73,11 +83,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             if (options.enabled) calls.summariesQuery(input);
             return {
               data:
-                options.enabled && !state.summariesLoading
+                options.enabled &&
+                !state.summariesLoading &&
+                (!state.summariesError || state.summariesHeld)
                   ? { window: { start: 0, end: 0, timeZone: "UTC" }, evaluations: state.summaries }
                   : undefined,
               isError: options.enabled && state.summariesError,
-              refetch: () => {},
+              refetch: calls.summariesRefetch,
             };
           },
         },
@@ -138,9 +150,8 @@ beforeEach(() => {
   state.summaries = [summary()];
   state.summariesError = false;
   state.summariesLoading = false;
-  calls.summariesQuery.mockReset();
-  calls.performanceQuery.mockReset();
-  calls.toggle.mockReset();
+  state.summariesHeld = false;
+  for (const call of Object.values(calls)) call.mockReset();
 });
 
 afterEach(cleanup);
@@ -284,21 +295,57 @@ describe("given the online evaluations editor is on", () => {
       expect(within(rowOf("mon_judge")).getByText("Results unavailable")).toBeInTheDocument();
       expect(within(rowOf("mon_judge")).getByText("Refund within policy")).toBeInTheDocument();
     });
+
+    /** @scenario The list offers a retry when the seven-day results cannot be read */
+    it("reads the summaries again on Try again", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.summariesError = true;
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const banner = screen.getByTestId("summaries-error");
+      expect(banner).toHaveTextContent("Couldn't load the last 7 days");
+      await user.click(within(banner).getByRole("button", { name: "Try again" }));
+      expect(calls.summariesRefetch).toHaveBeenCalled();
+    });
+
+    /** @scenario A failed refresh keeps the results already shown */
+    it("keeps the held results and offers a retry", () => {
+      state.summariesError = true;
+      state.summariesHeld = true;
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByText("85% pass, 18 of 120 failed")).toBeInTheDocument();
+      expect(within(row).queryByText("Results unavailable")).toBeNull();
+      expect(screen.getByTestId("summaries-error")).toHaveTextContent(
+        "Couldn't refresh the last 7 days",
+      );
+    });
   });
 
   describe("when the viewer turns a status switch off", () => {
-    /** @scenario The status switch pauses and resumes an evaluation */
-    it("asks to pause that evaluation", async () => {
+    beforeEach(async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
-
       await user.click(screen.getByRole("checkbox", { name: "Pause Refund within policy" }));
+    });
 
+    /** @scenario The status switch pauses and resumes an evaluation */
+    it("asks to pause that evaluation", () => {
       expect(calls.toggle).toHaveBeenCalledWith({
         id: "mon_judge",
         projectId: "proj-1",
         enabled: false,
       });
+    });
+
+    /** @scenario A status change on the list shows on the details page */
+    it("refreshes that evaluation's details read as well as the list", () => {
+      expect(calls.invalidated).toHaveBeenCalledWith("getById", {
+        projectId: "proj-1",
+        id: "mon_judge",
+      });
+      expect(calls.invalidated).toHaveBeenCalledWith("getAllForProject", { projectId: "proj-1" });
     });
   });
 
