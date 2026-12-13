@@ -29,6 +29,7 @@ import type { EvaluationEditorFlagService } from "../../execution/services/evalu
 import {
   engineReadsContent,
   priceEstimateCall,
+  UNPRICED_CALL,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
 import {
   isRateLimited,
@@ -95,8 +96,6 @@ type Counted = z.infer<typeof countedSchema>;
 const trafficSchema = z.object({ count: z.number().min(0) });
 const turnsSchema = z.object({ perConversation: z.number().min(1).nullable() });
 
-/** A conversation call whose turns could not be averaged: its size and price are unknown. */
-const UNSIZED_CALL = { costPerCallUsd: null, basis: "unpriced", tokensPerCall: null } as const;
 const sizedSchema = z.object({
   bytes: z.number().min(0),
   sizedFrom: z.enum(["sample", "default"]),
@@ -181,7 +180,7 @@ export class OnlineEvaluationEstimateService {
         : [];
     const price =
       turns === null
-        ? UNSIZED_CALL
+        ? UNPRICED_CALL
         : priceEstimateCall({
             engine: input.engine,
             textBytes: Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns),
@@ -222,12 +221,8 @@ export class OnlineEvaluationEstimateService {
     rates: readonly ModelCostRate[];
   }): number | null {
     const attrs = customRateAttributesOf({ model, rates });
-    const cost = this.deps.modelProviders.estimateCost({
-      attrs,
-      model,
-      promptTokens,
-      completionTokens,
-    });
+    const providers = this.deps.modelProviders;
+    const cost = providers.estimateCost({ attrs, model, promptTokens, completionTokens });
     return Object.keys(attrs).length > 0 || cost > 0 ? cost : null;
   }
 

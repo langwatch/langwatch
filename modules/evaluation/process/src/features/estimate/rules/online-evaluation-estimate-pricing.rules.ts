@@ -37,6 +37,13 @@ export type EstimateCallPrice = Readonly<{
 }>;
 
 /** A model's price for one call; null when neither a project rule nor the catalogue names it. */
+/** A call whose price is not known: its engine has no rate, or its size could not be read. */
+export const UNPRICED_CALL: EstimateCallPrice = {
+  costPerCallUsd: null,
+  basis: "unpriced",
+  tokensPerCall: null,
+};
+
 export type PriceModelCall = (input: {
   model: string;
   promptTokens: number;
@@ -64,7 +71,7 @@ export function priceEstimateCall({
       return priceJudgeCall({ engine, textBytes: textBytes + promptBytes, priceModelCall });
     case "agent":
     case "specialised":
-      return { costPerCallUsd: null, basis: "unpriced", tokensPerCall: null };
+      return UNPRICED_CALL;
   }
 }
 
