@@ -9,7 +9,7 @@ Feature: An online evaluation stops judging for the day once it reaches its dail
   and monitor revision records one online_evaluation_capped fact; the monitor module marks the
   monitor capped until the next UTC midnight, so the monitor read can say "Capped until tomorrow". The day is the UTC day, so the
   cap resets at 00:00 UTC with no job. The Cost rows stay the source of truth: a counter that is
-  missing is seeded from the day's cost rows of the monitor before the next hold. Runs by hand
+  missing is seeded from the cost rows of the monitor's runs held that day before the next hold. Runs by hand
   (re-score, run evaluator, test runs) never pass through here, guardrail checks are not capped,
   and a backfill will carry its own confirmed amount. ADR-241
   (dev/docs/adr/241-online-evaluation-daily-cap.md).
@@ -88,10 +88,18 @@ Feature: An online evaluation stops judging for the day once it reaches its dail
   @integration
   Scenario: A missing counter is seeded from the day's cost rows
     Given the monitor's counter for today is missing
-    And today's cost rows of the monitor add up to 0.95 USD over 5 calls
+    And the cost rows of the monitor's runs held today add up to 0.95 USD over 5 calls
     When a trace is evaluated
     Then the counter starts from 0.95 USD
     And the run is skipped as daily_cap_reached
+
+  @integration
+  Scenario: A run held before midnight counts toward the day it was held
+    Given a run held its budget at 23:59:59 UTC on 2026-12-13
+    When its judge call settles at 00:00:05 UTC on 2026-12-14 for 0.60 USD
+    Then the 2026-12-13 counter counts the 0.60 USD
+    And the 2026-12-14 counter seeded after it starts from 0.00 USD
+    And a 2026-12-13 counter seeded again starts from 0.60 USD
 
   @unit
   Scenario: A judge that spends nothing never reaches the cap

@@ -76,13 +76,13 @@ redis.call('HINCRBY', KEYS[1], 'calls', 1)
 return 1
 `;
 
-/** Starts the counter only where none exists, so two seeds never add up. */
 /** Gives back the caller's own pending claim only: a confirmed or another owner's one stays. */
 const RELEASE_CLAIM_SCRIPT = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0
 `;
 
+/** Starts the counter only where none exists, so two seeds never add up. */
 const SEED_SCRIPT = `
 if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
 redis.call('HSET', KEYS[1], 'spent', ARGV[1], 'calls', ARGV[2])

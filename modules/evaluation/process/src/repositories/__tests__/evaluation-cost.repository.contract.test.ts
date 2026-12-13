@@ -114,14 +114,25 @@ function contractCases(backend: Backend): void {
 
   describe("when a monitor's spend for a day is summed", () => {
     /** @scenario "A missing counter is seeded from the day's cost rows" */
-    it("adds the monitor's online runs written in the window, leaving out guardrails and others", async () => {
+    it("adds the monitor's online runs held that day and written in the window, leaving out the rest and the REST door's rows", async () => {
       const repository = backend.repository();
       const monitorId = `monitor-${randomUUID()}`;
+      const capDay = "2026-12-13";
       await repository.create(
-        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: monitorId, amount: 0.5 }),
+        seed({
+          id: `evaluation-cost:${randomUUID()}`,
+          evaluatorId: monitorId,
+          amount: 0.5,
+          capDay,
+        }),
       );
       await repository.create(
-        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: monitorId, amount: 0.45 }),
+        seed({
+          id: `evaluation-cost:${randomUUID()}`,
+          evaluatorId: monitorId,
+          amount: 0.45,
+          capDay,
+        }),
       );
       await repository.create(
         seed({
@@ -129,10 +140,16 @@ function contractCases(backend: Backend): void {
           evaluatorId: monitorId,
           amount: 3,
           isGuardrail: true,
+          capDay,
         }),
       );
       await repository.create(
-        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: "monitor-other", amount: 7 }),
+        seed({
+          id: `evaluation-cost:${randomUUID()}`,
+          evaluatorId: "monitor-other",
+          amount: 7,
+          capDay,
+        }),
       );
       await repository.create(
         row({
@@ -140,22 +157,47 @@ function contractCases(backend: Backend): void {
           projectId: backend.otherProjectId(),
           evaluatorId: monitorId,
           amount: 11,
+          capDay,
         }),
       );
       await repository.create(
-        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: monitorId, amount: 0 }),
+        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: monitorId, amount: 0, capDay }),
+      );
+      await repository.create(
+        seed({
+          id: `evaluation-cost:${randomUUID()}`,
+          evaluatorId: monitorId,
+          amount: 2,
+          capDay: "2026-12-12",
+        }),
+      );
+      await repository.createEntry({
+        id: randomUUID(),
+        projectId: backend.projectId(),
+        costType: "TRACE_CHECK",
+        costName: "Faithfulness",
+        referenceType: "CHECK",
+        referenceId: monitorId,
+        amount: 5,
+        currency: "USD",
+        extraInfo: { trace_id: "trace-rest" },
+      });
+      await repository.create(
+        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: monitorId, amount: 4 }),
       );
       const now = nowEpochMs();
 
       const today = await repository.sumMonitorSpend({
         projectId: backend.projectId(),
         monitorId,
+        capDay,
         from: now - 60_000,
         to: now + 60_000,
       });
       const tomorrow = await repository.sumMonitorSpend({
         projectId: backend.projectId(),
         monitorId,
+        capDay,
         from: now + 60_000,
         to: now + 120_000,
       });

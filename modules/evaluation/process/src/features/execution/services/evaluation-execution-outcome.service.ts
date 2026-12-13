@@ -14,7 +14,7 @@ import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import { DAILY_CAP_SKIP } from "../../../rules/evaluation-daily-cap.rules.ts";
+import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   evaluationRetryDelayMs,
@@ -134,10 +134,12 @@ export class EvaluationExecutionOutcomeService {
       data,
       monitor: prepared.monitor,
       spendId: `evaluation-cost:${operationKey}`,
-    })) ?? { kind: "uncapped" };
+    })) ?? { kind: "uncapped", day: dailyCapDayOf(nowInstant().epochMilliseconds).day };
     if (hold.kind === "capped") return this.reportCapped(data, prepared);
     const execution = await this.withinHold(hold, () =>
-      this.deps.executionReceipt.execute(this.receiptRequest({ data, prepared, operationKey })),
+      this.deps.executionReceipt.execute(
+        this.receiptRequest({ data, prepared, operationKey, hold }),
+      ),
     );
     const { costId } = execution;
     // Every engine's answer reads the judge's failing answers the same way (ADR-238).
@@ -190,10 +192,12 @@ export class EvaluationExecutionOutcomeService {
     data,
     prepared,
     operationKey,
+    hold,
   }: {
     data: ExecuteEvaluationCommandData;
     prepared: PreparedEvaluation;
     operationKey: string;
+    hold: Exclude<DailyCapHold, { kind: "capped" }>;
   }): Parameters<EvaluationExecutionReceiptService["execute"]>[0] {
     return {
       tenantId: data.tenantId,
@@ -224,6 +228,7 @@ export class EvaluationExecutionOutcomeService {
         evaluatorName: data.evaluatorName ?? prepared.evaluatorType,
         evaluatorId: data.evaluatorId,
         traceId: data.traceId,
+        capDay: hold.kind === "held" ? hold.key.day : hold.day,
       },
     };
   }

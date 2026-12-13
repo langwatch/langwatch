@@ -37,9 +37,9 @@ day, not a switch someone has to turn back on.
    counted twice. A call that throws drops its hold and adds nothing. A hold lapses after 15
    minutes, so a worker that died mid-call blocks the budget for at most that long.
 4. **Source of truth.** The `Cost` rows. When `totals` is missing (lost or never written today),
-   the hold reads the day's `TRACE_CHECK` cost rows of the monitor with a positive amount (as a
-   settle counts calls) from Postgres and seeds the
-   counter in one script that writes only when no counter exists, so two seeders cannot both
+   the hold reads from Postgres the monitor's `TRACE_CHECK` cost rows with a positive amount (as a
+   settle counts calls) whose `extraInfo.daily_cap_day` names that day, written from the day's
+   start to one hour past its end, and seeds the counter in one script that writes only when no counter exists, so two seeders cannot both
    write; then it holds. A settle against a missing counter adds nothing: the next hold seeds it
    from the row the settle just followed. A counter that cannot be reached lets the run through,
    logged; the cap is a spend guard, not a billing ledger.
@@ -61,7 +61,11 @@ day, not a switch someone has to turn back on.
 7. **What counts.** Every run of the `executeEvaluation` command whose monitor has a cap and is
    not a guardrail. Runs by hand (`runEvaluator`, re-score, Test it) do not take this path. A
    backfill (plan 7.2) will carry its own confirmed amount and not count here. The UTC day is the
-   day the hold was taken: a call that crosses midnight counts toward the day it started.
+   day the hold was taken: a call that crosses midnight counts toward the day it started. Every
+   online run writes that day into its cost row as `extraInfo.daily_cap_day` (no new column), so
+   a seed counts each call toward the same day its settle did. A run with no cap carries the day
+   it started, so a cap set at noon seeds from the morning's runs. Cost rows written before this
+   release carry no day and are not seeded.
 8. **Flag.** Only with `release_online_evaluations_editor` on, read once per capped run through
    the same reader the trace matching uses. Off or unreadable, a cap is not enforced.
 
@@ -78,9 +82,8 @@ and day, and lets the list read it with the monitor instead of reaching into eva
 - A capped monitor writes one skipped run per matched trace until midnight, like other reported
   skips, so the trace says why it was not judged.
 - Losing Redis mid-day can count a call in flight twice (once in the seed, once in its settle).
-  That overcounts by at most the calls in flight. A seed reads cost rows by when they were
-  written, so a call that crossed midnight counts toward the new day when that day's counter is
-  seeded after it settled; the error is at most the calls in flight at midnight.
+  That overcounts by at most the calls in flight. A call that settles more than an hour after its
+  day ended is left out of that day's seed.
 - `Monitor.cappedUntil` is a new nullable column; the previous release ignores it.
 
 ## References

@@ -42,7 +42,10 @@ export class PrismaEvaluationCostRepository
           referenceId: input.evaluatorId,
           amount: input.amount,
           currency: input.currency,
-          extraInfo: { trace_id: input.traceId },
+          extraInfo: {
+            trace_id: input.traceId,
+            ...(input.capDay === undefined ? {} : { daily_cap_day: input.capDay }),
+          },
         },
       });
     } catch (error) {
@@ -83,6 +86,7 @@ export class PrismaEvaluationCostRepository
   async sumMonitorSpend(input: {
     projectId: string;
     monitorId: string;
+    capDay: string;
     from: number;
     to: number;
   }): Promise<EvaluationMonitorSpend> {
@@ -93,6 +97,7 @@ export class PrismaEvaluationCostRepository
         referenceType: "CHECK",
         referenceId: input.monitorId,
         amount: { gt: 0 },
+        extraInfo: { path: ["daily_cap_day"], equals: input.capDay },
         createdAt: {
           gte: toDate(Temporal.Instant.fromEpochMilliseconds(input.from)),
           lt: toDate(Temporal.Instant.fromEpochMilliseconds(input.to)),

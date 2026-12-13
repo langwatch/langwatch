@@ -48,6 +48,7 @@ export class MemoryEvaluationCostRepository implements EvaluationCostRepository 
   async sumMonitorSpend(input: {
     projectId: string;
     monitorId: string;
+    capDay: string;
     from: number;
     to: number;
   }): Promise<EvaluationMonitorSpend> {
@@ -57,6 +58,7 @@ export class MemoryEvaluationCostRepository implements EvaluationCostRepository 
       const inWindow = row.createdAt >= input.from && row.createdAt < input.to;
       if (row.projectId !== input.projectId || row.evaluatorId !== input.monitorId) continue;
       if (row.isGuardrail || !inWindow || row.amount <= 0) continue;
+      if (row.capDay !== input.capDay) continue;
       amount += row.amount;
       calls += 1;
     }

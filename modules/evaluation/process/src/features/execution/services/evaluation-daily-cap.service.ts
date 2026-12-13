@@ -13,6 +13,7 @@ import type {
 import {
   DAILY_CAP_FACT_CLAIM_TTL_MS,
   DAILY_CAP_HOLD_TTL_MS,
+  DAILY_CAP_LATE_SETTLE_MS,
   DAILY_CAP_SKIP,
   type DailyCapDay,
   dailyCapDayOf,
@@ -24,11 +25,9 @@ import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.servi
 
 /** Whether a run may call its judge: no cap applies, it holds part of the budget, or capped. */
 export type DailyCapHold =
-  | Readonly<{ kind: "uncapped" }>
+  | Readonly<{ kind: "uncapped"; day: string }>
   | Readonly<{ kind: "held"; key: DailySpendKey; holdId: string; spendId: string }>
   | Readonly<{ kind: "capped" }>;
-
-const UNCAPPED: DailyCapHold = { kind: "uncapped" };
 
 type EvaluationDailyCapDeps = Readonly<{
   spend: EvaluationDailySpendRepository;
@@ -82,12 +81,13 @@ export class EvaluationDailyCapService {
     monitor: Pick<MonitorWithEvaluator, "id" | "dailyCapUsd" | "updatedAt">;
     spendId: string;
   }): Promise<DailyCapHold> {
-    const capUsd = monitor.dailyCapUsd;
-    if (capUsd === null || capUsd === undefined || data.isGuardrail) return UNCAPPED;
-    if (!(await this.deps.editorFlag.isOn(data.tenantId))) return UNCAPPED;
-
     const now = nowEpochMs();
     const day = dailyCapDayOf(now);
+    const uncapped: DailyCapHold = { kind: "uncapped", day: day.day };
+    const capUsd = monitor.dailyCapUsd;
+    if (capUsd === null || capUsd === undefined || data.isGuardrail) return uncapped;
+    if (!(await this.deps.editorFlag.isOn(data.tenantId))) return uncapped;
+
     const key = { projectId: data.tenantId, monitorId: monitor.id, day: day.day };
     const holdId = data.evaluationId;
     let answer: DailySpendHold;
@@ -98,10 +98,10 @@ export class EvaluationDailyCapService {
         { ...key, error: errorText(error) },
         "The daily spend counter could not be read; the run goes ahead uncounted",
       );
-      return UNCAPPED;
+      return uncapped;
     }
     if (answer.kind === "held") return { kind: "held", key, holdId, spendId };
-    if (answer.kind === "unseeded") return UNCAPPED;
+    if (answer.kind === "unseeded") return uncapped;
     await this.recordCapped({
       key,
       day,
@@ -149,7 +149,7 @@ export class EvaluationDailyCapService {
     }
   }
 
-  /** One hold; a missing counter is seeded from the day's cost rows first. */
+  /** One hold; a missing counter is seeded first from the cost rows of runs held that day. */
   private async holdOnce({
     key,
     day,
@@ -172,8 +172,9 @@ export class EvaluationDailyCapService {
     const spent = await this.deps.costs.sumMonitorSpend({
       projectId: key.projectId,
       monitorId: key.monitorId,
+      capDay: day.day,
       from: day.startsAt,
-      to: day.endsAt,
+      to: day.endsAt + DAILY_CAP_LATE_SETTLE_MS,
     });
     await this.deps.spend.seed({
       ...key,

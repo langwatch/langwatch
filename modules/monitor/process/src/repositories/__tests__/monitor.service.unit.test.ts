@@ -235,7 +235,6 @@ describe("MonitorService", () => {
     });
   });
 
-  /** @scenario "Replicating a monitor creates a disabled target monitor" */
   /** @scenario "A copied monitor is not capped" */
   it("copies a capped monitor without its capped mark", async () => {
     const { service } = harness({
@@ -253,6 +252,7 @@ describe("MonitorService", () => {
     expect(replica).toMatchObject({ dailyCapUsd: 1, cappedUntil: null });
   });
 
+  /** @scenario "Replicating a monitor creates a disabled target monitor" */
   it("replicates a monitor disabled into the target project", async () => {
     const { service, repository } = harness({
       seed: [stored, { ...stored, id: "monitor_taken", projectId: "project_2" }],
