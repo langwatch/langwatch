@@ -68,6 +68,9 @@ export abstract class MonitorHostApi {
 
   abstract navigate(to: string): void;
 
+  /** Whether the project has the online evaluation editor; undefined while not yet answered. */
+  abstract isEditorEnabled(): boolean | undefined;
+
   abstract openOverlay(request: MonitorOverlayRequest): void;
 
   abstract succeeded(notice: MonitorSuccessNotice): void;

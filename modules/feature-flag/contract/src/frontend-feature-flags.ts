@@ -82,6 +82,9 @@ export const FRONTEND_FEATURE_FLAGS = [
   // The guided onboarding variant, read on the welcome flow with the user's
   // id, which the percentage rollout buckets on (guided-onboarding-variant.feature).
   "experiment_onboarding_langy_guided",
+  // The online evaluation editor's page and its entry on the online evaluations page
+  // (modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature).
+  "release_online_evaluations_editor",
   // The ops console offers Agent access only while this system flag is on (ADR-202).
   "ops_agent_access_enabled",
 ] as const;

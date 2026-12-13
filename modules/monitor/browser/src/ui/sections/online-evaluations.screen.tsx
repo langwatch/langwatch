@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
-import { Activity, Plus, Shield } from "lucide-react";
+import { Activity, PencilRuler, Plus, Shield } from "lucide-react";
 import { useState } from "react";
 
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
@@ -24,13 +24,23 @@ const DOCS_URL = "https://docs.langwatch.ai/evaluations/online-evaluation/overvi
 
 type MonitorRef = { id: string; name: string };
 
-/** The two actions the page header offers, both of them application overlays. */
+/** The page header's actions: the two application overlays, and the editor where it is on. */
 function HeaderActions({ canManage }: { canManage: boolean }) {
   const host = useMonitorHost();
   if (!canManage) return null;
+  const { projectSlug } = host.scope();
 
   return (
     <>
+      {host.isEditorEnabled() === true && projectSlug && (
+        <PageLayout.HeaderButton
+          data-testid="monitor-editor-open"
+          onClick={() => host.navigate(`/${projectSlug}/online-evaluations/new`)}
+        >
+          <PencilRuler size={16} />
+          New editor (preview)
+        </PageLayout.HeaderButton>
+      )}
       <PageLayout.HeaderButton
         data-testid="monitor-guardrail-open"
         onClick={() => host.openOverlay({ drawer: "guardrails" })}

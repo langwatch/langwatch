@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 
 const { state } = vi.hoisted(() => ({
@@ -385,6 +386,42 @@ describe("given a reader who may not manage evaluations", () => {
 
       expect(screen.queryByRole("button", { name: /New online evaluation/ })).toBeNull();
       expect(screen.queryByRole("button", { name: /Set up guardrail/ })).toBeNull();
+    });
+  });
+});
+
+describe("given a project with the online evaluation editor on", () => {
+  describe("when a reader who may manage evaluations opens the page", () => {
+    /** @scenario "The online evaluations page opens the new editor" */
+    it("offers the editor beside New online evaluation and opens its address", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const { host } = renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({ editorEnabled: true }),
+      );
+
+      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: /New editor \(preview\)/ }));
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/new"]);
+    });
+  });
+});
+
+describe("given a project with the online evaluation editor off", () => {
+  describe("when the page is opened", () => {
+    /** @scenario "Without the flag the page offers only the drawer" */
+    it("offers no editor on the page, and the editor address says it is not on", () => {
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
+
+      cleanup();
+      renderWithMonitorHost(<NewOnlineEvaluationScreen />);
+      expect(
+        screen.getByText("The online evaluation editor is not on for this project"),
+      ).toBeInTheDocument();
     });
   });
 });
