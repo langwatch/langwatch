@@ -18,10 +18,13 @@ import type { ReactNode } from "react";
 import {
   conditionLabel,
   conditionWords,
+  readSpanOutput,
+  SPAN_OUTPUT_SOURCE,
   variableSource,
   withCondition,
   withoutCondition,
   withoutVariable,
+  withSpanOutputVariable,
   withVariable,
   type QueryParts,
   type QueryVariable,
@@ -103,7 +106,13 @@ function VariableRow({
   disabled: boolean;
   onRemove: () => void;
 }) {
-  const source = variableSource(variable);
+  const spanOutput = readSpanOutput(variable.expression);
+  const source = spanOutput
+    ? {
+        label: SPAN_OUTPUT_SOURCE.label,
+        detail: `${spanOutput.spanName} › ${spanOutput.path}`,
+      }
+    : variableSource(variable);
   return (
     <Box display="contents" data-testid={`variables-row-${variable.name}`}>
       <Code fontSize="xs" justifySelf="start">{`{{${variable.name}}}`}</Code>
@@ -243,6 +252,7 @@ export function QueryVariablesRows({
             <VariableMenu
               disabled={disabled}
               onPick={(source) => onChange(withVariable({ parts, source }))}
+              onPickSpanOutput={(words) => onChange(withSpanOutputVariable({ parts, words }))}
               trigger={addButton({
                 label: "Add variable",
                 disabled,
