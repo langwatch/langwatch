@@ -56,7 +56,10 @@ function run(overrides: Partial<EvaluationRunData> & { evaluatorId: string }): E
   };
 }
 
-function monitor(id: string, overrides: Record<string, unknown> = {}): MonitorWithEvaluator {
+function monitor({
+  id,
+  ...overrides
+}: { id: string } & Record<string, unknown>): MonitorWithEvaluator {
   return buildMonitor({
     id,
     projectId: PROJECT,
@@ -72,7 +75,8 @@ async function serviceOver({
 }: {
   runs: EvaluationRunData[];
   monitors: MonitorWithEvaluator[];
-  editorOn?: boolean;
+  /** "unreadable": the flag lookup itself fails. */
+  editorOn?: boolean | "unreadable";
 }) {
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
@@ -88,7 +92,12 @@ async function serviceOver({
         return found;
       },
     },
-    editorFlag: { isOn: async () => editorOn },
+    editorFlag: {
+      isOnStrictly: async () => {
+        if (editorOn === "unreadable") throw new Error("flag store is down");
+        return editorOn;
+      },
+    },
     now: () => NOW,
   });
   return { service, findBuckets };
@@ -99,7 +108,7 @@ describe("OnlineEvaluationResultsService", () => {
     /** @scenario "A day without runs counts zero runs and no result" */
     it("counts zero runs and no pass rate on the days without runs", async () => {
       const { service } = await serviceOver({
-        monitors: [monitor("judge")],
+        monitors: [monitor({ id: "judge" })],
         runs: [run({ evaluatorId: "judge", passed: true, scheduledAt: WEEK_START + 2 * DAY_MS })],
       });
 
@@ -118,7 +127,7 @@ describe("OnlineEvaluationResultsService", () => {
     /** @scenario "Cost and runs per day are spread over the days the evaluation could run" */
     it("spreads a new evaluation's cost over the days since it was created", async () => {
       const { service } = await serviceOver({
-        monitors: [monitor("judge", { createdAt: new Date(NOW_MS - 2 * DAY_MS) })],
+        monitors: [monitor({ id: "judge", createdAt: new Date(NOW_MS - 2 * DAY_MS) })],
         runs: [
           run({ evaluatorId: "judge", passed: true, costUsd: 0.4 }),
           run({ evaluatorId: "judge", passed: false, costUsd: 0.6 }),
@@ -135,7 +144,7 @@ describe("OnlineEvaluationResultsService", () => {
     /** @scenario "Runs that recorded no cost leave the cost unknown, not zero" */
     it("leaves the cost unknown when no run recorded one", async () => {
       const { service } = await serviceOver({
-        monitors: [monitor("judge")],
+        monitors: [monitor({ id: "judge" })],
         runs: [run({ evaluatorId: "judge", passed: true })],
       });
 
@@ -149,7 +158,7 @@ describe("OnlineEvaluationResultsService", () => {
     it("reads a cap that ends in the future", async () => {
       const tomorrow = Date.parse("2026-12-14T00:00:00Z");
       const { service } = await serviceOver({
-        monitors: [monitor("judge", { cappedUntil: new Date(tomorrow) })],
+        monitors: [monitor({ id: "judge", cappedUntil: new Date(tomorrow) })],
         runs: [],
       });
 
@@ -161,7 +170,7 @@ describe("OnlineEvaluationResultsService", () => {
     /** @scenario "A cap that has passed is not shown" */
     it("drops a cap that already ended", async () => {
       const { service } = await serviceOver({
-        monitors: [monitor("judge", { cappedUntil: new Date(NOW_MS - HOUR_MS) })],
+        monitors: [monitor({ id: "judge", cappedUntil: new Date(NOW_MS - HOUR_MS) })],
         runs: [],
       });
 
@@ -173,7 +182,12 @@ describe("OnlineEvaluationResultsService", () => {
     /** @scenario "The result leads with the pass rate, then the mean score, then the label share" */
     it("picks the pass rate, then the mean score, then the label share", async () => {
       const { service } = await serviceOver({
-        monitors: [monitor("verdict"), monitor("scored"), monitor("labelled"), monitor("idle")],
+        monitors: [
+          monitor({ id: "verdict" }),
+          monitor({ id: "scored" }),
+          monitor({ id: "labelled" }),
+          monitor({ id: "idle" }),
+        ],
         runs: [
           run({ evaluatorId: "verdict", passed: true, score: 0.9 }),
           run({ evaluatorId: "verdict", passed: false, score: 0.1 }),
@@ -213,7 +227,7 @@ describe("OnlineEvaluationResultsService", () => {
     /** @scenario "The list and the Results tab are refused while the editor flag is off" */
     it("refuses both reads before any statement", async () => {
       const { service, findBuckets } = await serviceOver({
-        monitors: [monitor("judge")],
+        monitors: [monitor({ id: "judge" })],
         runs: [],
         editorOn: false,
       });
@@ -229,6 +243,22 @@ describe("OnlineEvaluationResultsService", () => {
           end: NOW_MS,
         }),
       ).rejects.toBeInstanceOf(OnlineEvaluationsEditorNotEnabledError);
+      expect(findBuckets).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the editor flag cannot be read", () => {
+    /** @scenario "A flag that cannot be read fails the read instead of calling it off" */
+    it("fails with the lookup's error, not the flag-off refusal", async () => {
+      const { service, findBuckets } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [],
+        editorOn: "unreadable",
+      });
+
+      const failure = service.listSummaries({ projectId: PROJECT });
+      await expect(failure).rejects.toThrow("flag store is down");
+      await expect(failure).rejects.not.toBeInstanceOf(OnlineEvaluationsEditorNotEnabledError);
       expect(findBuckets).not.toHaveBeenCalled();
     });
   });
@@ -251,7 +281,7 @@ describe("OnlineEvaluationResultsService", () => {
 
     it("charts a week by the day, each version apart and all together", async () => {
       const { service } = await serviceOver({
-        monitors: [monitor("judge")],
+        monitors: [monitor({ id: "judge" })],
         runs: [
           run({
             evaluatorId: "judge",

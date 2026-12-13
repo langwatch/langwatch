@@ -37,7 +37,8 @@
 1. **The evaluation module answers both.** Two tRPC queries on `evaluations`, both behind
    `evaluations:view`: they return counts, rates and cost, never a trace's content. The same two
    operations are on `EvaluationApi` for the transport. Off the editor flag, both refuse with
-   `online_evaluations_editor_not_enabled` (403) before any read.
+   `online_evaluations_editor_not_enabled` (403) before any read. A flag lookup that fails
+   fails the read with its own error: the state is unknown, so it is not reported as off.
 2. **One statement for the whole list.** The list asks `MonitorApi.list` for the project's
    monitors and runs one statement over `evaluation_runs` for all of them, grouped by monitor and
    day. A project without monitors runs none. `cappedUntil` comes from the monitor row and is
@@ -64,10 +65,12 @@
    Monday). One statement groups by bucket and `EvaluatorVersion`; the service adds the versions
    up for the whole chart and lists each version with its own totals, chart and first run. Two
    more statements give the score spread: the lowest and highest score, then counts in 10 equal
-   bins.
+   bins of the scores within those bounds, so a score written between the two statements is left
+   out instead of landing in the wrong bin.
 9. **Time zones.** Buckets start at midnight (or the hour, or Monday) in the reader's zone; an
-   unknown zone reads as UTC. The service fills every bucket of the window with the same rules the
-   memory twin buckets with, so a day without runs counts zero.
+   unknown zone, or an offset such as `+03:00` (a Temporal zone ClickHouse does not take), reads
+   as UTC. The service walks the window from bucket to bucket with the rule that buckets a run,
+   so a half-hour clock change leaves no run off the chart, and a bucket without runs counts zero.
 10. **Late columns.** `Origin`, `EvaluatorVersion` and `CostUsd` are read through the tenant
     target's column list (NO-HOLDS): a target an upgrade has not reached yet reads them as NULL,
     so its runs count as online, unversioned and uncosted.

@@ -139,6 +139,7 @@ const scoreBinsSql = (late: string): string => `
     count() AS Count
   FROM (${latestRunsSql(late)})
   WHERE ${ONLINE_ORIGINS} AND Status = 'processed' AND Score IS NOT NULL
+    AND Score >= {low:Float64} AND Score <= {high:Float64}
   GROUP BY Bin
   ORDER BY Bin
 `;

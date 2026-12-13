@@ -17,7 +17,8 @@ import type {
 } from "../repositories/online-evaluation-results.repository.ts";
 import { toLabelShares } from "./monitor-label-distribution.rules.ts";
 
-export const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+export const DAY_MS = 24 * HOUR_MS;
 /** Calendar days the list reports, today included. */
 export const SUMMARY_DAYS = 7;
 /** Labels the list names before grouping the rest, as the performance strip does. */
@@ -31,9 +32,12 @@ const DAY_GRANULARITY_MAX_DAYS = 92;
 
 type BucketCounts = Omit<OnlineEvaluationResultBucket, "monitorId" | "start" | "version">;
 
-/** The reader's time zone, or UTC when it names none ClickHouse and Temporal both know. */
+/**
+ * The reader's time zone, or UTC when it names none ClickHouse and Temporal both know. An
+ * offset such as `+03:00` is a valid Temporal zone but no ClickHouse one, so it reads as UTC.
+ */
 export function resultTimeZone(timeZone: string | undefined): string {
-  if (!timeZone) return "UTC";
+  if (!timeZone || !/^[A-Za-z]/.test(timeZone)) return "UTC";
   try {
     Temporal.Now.instant().toZonedDateTimeISO(timeZone);
     return timeZone;
@@ -96,15 +100,40 @@ export function bucketStartsIn({
   timeZone: string;
 }): number[] {
   const starts: number[] = [];
-  let at = zoned(bucketStartOf({ ms: startMs, granularity, timeZone }), timeZone);
-  while (at.epochMilliseconds < endMs) {
-    starts.push(at.epochMilliseconds);
-    at =
-      granularity === "hour"
-        ? at.add({ hours: 1 })
-        : at.add(granularity === "day" ? { days: 1 } : { weeks: 1 }).startOfDay();
+  let at = bucketStartOf({ ms: startMs, granularity, timeZone });
+  while (at < endMs) {
+    starts.push(at);
+    at = nextBucketStart({ start: at, granularity, timeZone });
   }
   return starts;
+}
+
+const BUCKET_LENGTH_MS: Record<OnlineEvaluationResultGranularity, number> = {
+  hour: HOUR_MS,
+  day: DAY_MS,
+  week: 7 * DAY_MS,
+};
+
+/**
+ * The bucket after `start`, found with the rule that buckets a run, so a half-hour offset change
+ * (Australia/Lord_Howe) never leaves a run's bucket off the grid.
+ */
+function nextBucketStart({
+  start,
+  granularity,
+  timeZone,
+}: {
+  start: number;
+  granularity: OnlineEvaluationResultGranularity;
+  timeZone: string;
+}): number {
+  const halfStep = BUCKET_LENGTH_MS[granularity] / 2;
+  // A bucket is never shorter than half its usual length, so four half steps always reach the next.
+  for (let probe = start + halfStep; probe <= start + 4 * halfStep; probe += halfStep) {
+    const next = bucketStartOf({ ms: probe, granularity, timeZone });
+    if (next > start) return next;
+  }
+  return start + 2 * halfStep;
 }
 
 /** The list's window: from the start of the day six days back to now, in the reader's zone. */
@@ -137,7 +166,8 @@ const EMPTY_COUNTS: BucketCounts = {
 /** The counts of several buckets added together. */
 export function sumCounts(buckets: readonly BucketCounts[]): BucketCounts {
   return buckets.reduce<BucketCounts>((sum, bucket) => {
-    const labelCounts = { ...sum.labelCounts };
+    // No prototype: a label named `constructor` or `__proto__` counts like any other.
+    const labelCounts: Record<string, number> = Object.assign(Object.create(null), sum.labelCounts);
     for (const [label, count] of Object.entries(bucket.labelCounts)) {
       labelCounts[label] = (labelCounts[label] ?? 0) + count;
     }
@@ -175,7 +205,10 @@ export function totalsOf({
     passRate: counts.passCount > 0 ? counts.passed / counts.passCount : null,
     scoreCount: counts.scoreCount,
     meanScore: counts.scoreCount > 0 ? counts.scoreSum / counts.scoreCount : null,
-    labels: toLabelShares(new Map(Object.entries(counts.labelCounts)), labelsShown),
+    labels: toLabelShares({
+      counts: new Map(Object.entries(counts.labelCounts)),
+      shown: labelsShown,
+    }),
     costUsd: counts.costCount > 0 ? counts.costUsd : null,
   };
 }

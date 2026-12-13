@@ -169,7 +169,7 @@ function serviceOver(client: ClickHouseQueryClient) {
         return found;
       },
     },
-    editorFlag: { isOn: async () => true },
+    editorFlag: { isOnStrictly: async () => true },
   });
 }
 

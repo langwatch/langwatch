@@ -12,7 +12,9 @@ import {
   granularityFor,
   resultTimeZone,
   scoreHistogramOf,
+  sumCounts,
   summaryWindow,
+  totalsOf,
 } from "../online-evaluation-results.rules.ts";
 
 const at = (iso: string): number => Date.parse(iso);
@@ -58,9 +60,26 @@ describe("online evaluation results rules", () => {
       expect(resultTimeZone(undefined)).toBe("UTC");
       expect(resultTimeZone("Europe/Amsterdam")).toBe("Europe/Amsterdam");
     });
+
+    /** @scenario "An offset instead of a time zone reads as UTC" */
+    it("reads an offset, which ClickHouse does not take as a zone, as UTC", () => {
+      expect(resultTimeZone("+03:00")).toBe("UTC");
+      expect(resultTimeZone("-05:30")).toBe("UTC");
+    });
   });
 
   describe("bucketStartsIn()", () => {
+    /** @scenario "Every run lands on the chart across a half-hour clock change" */
+    it("lists the hour bucket of every run across Lord Howe's half-hour change", () => {
+      const timeZone = "Australia/Lord_Howe";
+      const startMs = at("2026-04-04T12:00:00Z");
+      const endMs = at("2026-04-05T00:00:00Z");
+      const starts = new Set(bucketStartsIn({ startMs, endMs, granularity: "hour", timeZone }));
+      for (let ms = startMs; ms < endMs; ms += 5 * 60 * 1000) {
+        expect(starts.has(bucketStartOf({ ms, granularity: "hour", timeZone }))).toBe(true);
+      }
+    });
+
     it("lists every day the window overlaps, the partial first one included", () => {
       const starts = bucketStartsIn({
         startMs: at("2026-12-10T12:00:00Z"),
@@ -140,3 +159,21 @@ describe("online evaluation results rules", () => {
 function toRange(window: { start: number; end: number }) {
   return { startMs: window.start, endMs: window.end };
 }
+
+describe("given buckets with labels named like object properties", () => {
+  describe("when their counts are added", () => {
+    /** @scenario "A label named like an object property counts like any other" */
+    it("counts the labels constructor and __proto__", () => {
+      const empty = sumCounts([]);
+      const counts = sumCounts([
+        { ...empty, labelCounts: { constructor: 2, ["__proto__"]: 1 } },
+        { ...empty, labelCounts: { constructor: 1, ["__proto__"]: 3 } },
+      ]);
+      const labels = totalsOf({ counts, labelsShown: 10 }).labels;
+      expect(labels.map(({ label, count }) => [label, count])).toEqual([
+        ["__proto__", 4],
+        ["constructor", 3],
+      ]);
+    });
+  });
+});

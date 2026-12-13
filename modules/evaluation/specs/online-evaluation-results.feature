@@ -145,6 +145,23 @@ Feature: Online evaluation results in the list and the Results tab
       When the Results tab reads a week
       Then each day starts at midnight UTC
 
+    @unit
+    Scenario: An offset instead of a time zone reads as UTC
+      When the list is read with the time zone "+03:00"
+      Then its days are cut in UTC
+
+    @unit
+    Scenario: Every run lands on the chart across a half-hour clock change
+      Given the reader is in Australia/Lord_Howe, whose clock moves by half an hour
+      When the Results tab charts the day of the change by the hour
+      Then every run's hour is one of the chart's buckets
+
+    @unit
+    Scenario: A label named like an object property counts like any other
+      Given a category evaluation answered the labels "constructor" and "__proto__"
+      When their counts are added
+      Then both labels are counted in full
+
     @integration
     Scenario: The chart is split by evaluator version
       Given an evaluation that ran on version 7 and then on version 8
@@ -184,6 +201,13 @@ Feature: Online evaluation results in the list and the Results tab
       When the viewer opens the list or the Results tab
       Then both are refused as online_evaluations_editor_not_enabled
       And no statement runs
+
+    @unit
+    Scenario: A flag that cannot be read fails the read instead of calling it off
+      Given the editor flag lookup fails
+      When the list is read
+      Then the read fails with the lookup's error
+      And it is not refused as switched off
 
     @unit
     Scenario: The Results tab is refused for an evaluation the project does not have

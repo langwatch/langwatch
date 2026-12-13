@@ -27,10 +27,13 @@ const totalOf = (counts: Map<string, number>): number =>
   [...counts.values()].reduce((total, count) => total + count, 0);
 
 /** Most common first; the tail past `shown` is grouped so shares still add up to one. */
-export const toLabelShares = (
-  counts: Map<string, number>,
-  shown: number = MAX_LABELS_SHOWN,
-): LabelShare[] => {
+export const toLabelShares = ({
+  counts,
+  shown = MAX_LABELS_SHOWN,
+}: {
+  counts: Map<string, number>;
+  shown?: number;
+}): LabelShare[] => {
   const total = totalOf(counts);
   if (total === 0) return [];
 
@@ -76,9 +79,9 @@ export function labelDistribution({
 }: {
   buckets: MonitorPerformanceBucket[];
 }): LabelDistribution {
-  const labels = toLabelShares(
-    countLabels(buckets.filter((bucket) => bucket.period === "current")),
-  );
+  const labels = toLabelShares({
+    counts: countLabels(buckets.filter((bucket) => bucket.period === "current")),
+  });
   const leading = labels[0];
   const previousCounts = countLabels(buckets.filter((bucket) => bucket.period === "previous"));
   const previousTotal = totalOf(previousCounts);

@@ -5,8 +5,6 @@
  */
 import {
   OnlineEvaluationsEditorNotEnabledError,
-  onlineEvaluationResultsInputSchema,
-  onlineEvaluationSummariesInputSchema,
   type OnlineEvaluationResults,
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummaries,
@@ -39,7 +37,7 @@ import type { EvaluationEditorFlagService } from "../../execution/services/evalu
 type OnlineEvaluationResultsDeps = Readonly<{
   repository: OnlineEvaluationResultsRepository;
   monitors: Pick<MonitorApi, "list" | "getById">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
+  editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
 }>;
 
@@ -52,7 +50,7 @@ export class OnlineEvaluationResultsService {
 
   /** Every monitor's last seven days from one read, in the project's monitor order. */
   async listSummaries(input: OnlineEvaluationSummariesInput): Promise<OnlineEvaluationSummaries> {
-    const { projectId, timeZone: askedZone } = onlineEvaluationSummariesInputSchema.parse(input);
+    const { projectId, timeZone: askedZone } = input;
     await this.assertEditorOn(projectId);
     const timeZone = resultTimeZone(askedZone);
     const nowMs = this.nowMs();
@@ -76,7 +74,7 @@ export class OnlineEvaluationResultsService {
       granularity: "day",
       timeZone,
     });
-    const byMonitor = groupBy(buckets, (bucket) => bucket.monitorId);
+    const byMonitor = groupBy({ buckets, keyOf: (bucket) => bucket.monitorId });
 
     return {
       window: { ...window, timeZone },
@@ -111,16 +109,15 @@ export class OnlineEvaluationResultsService {
 
   /** One monitor over the window, its chart split by version and its score spread. */
   async getResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults> {
-    const parsed = onlineEvaluationResultsInputSchema.parse(input);
-    await this.assertEditorOn(parsed.projectId);
+    await this.assertEditorOn(input.projectId);
     const monitor = await this.deps.monitors.getById({
-      projectId: parsed.projectId,
-      id: parsed.monitorId,
+      projectId: input.projectId,
+      id: input.monitorId,
     });
-    const timeZone = resultTimeZone(parsed.timeZone);
-    const window = { startMs: parsed.start, endMs: parsed.end };
+    const timeZone = resultTimeZone(input.timeZone);
+    const window = { startMs: input.start, endMs: input.end };
     const granularity = granularityFor(window);
-    const query = { tenantId: parsed.projectId, ...window };
+    const query = { tenantId: input.projectId, ...window };
     const [buckets, spread] = await Promise.all([
       this.deps.repository.findBuckets({
         ...query,
@@ -137,7 +134,7 @@ export class OnlineEvaluationResultsService {
     ]);
     const starts = bucketStartsIn({ ...window, granularity, timeZone });
     const totals = totalsOf({ counts: sumCounts(buckets), labelsShown: RESULTS_LABELS_SHOWN });
-    const versions = [...groupBy(buckets, (bucket) => bucket.version).entries()]
+    const versions = [...groupBy({ buckets, keyOf: (bucket) => bucket.version }).entries()]
       .map(([version, versionBuckets]) => {
         const counts = sumCounts(versionBuckets);
         return {
@@ -158,7 +155,7 @@ export class OnlineEvaluationResultsService {
 
     return {
       monitorId: monitor.id,
-      window: { start: parsed.start, end: parsed.end, timeZone, granularity },
+      window: { start: input.start, end: input.end, timeZone, granularity },
       metric: metricOf(totals),
       totals,
       series: pointsOver({ starts, buckets, labelsShown: RESULTS_LABELS_SHOWN }),
@@ -168,7 +165,7 @@ export class OnlineEvaluationResultsService {
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {
-    if (!(await this.deps.editorFlag.isOn(projectId))) {
+    if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
       throw new OnlineEvaluationsEditorNotEnabledError();
     }
   }
@@ -178,10 +175,13 @@ export class OnlineEvaluationResultsService {
   }
 }
 
-function groupBy<Key>(
-  buckets: readonly OnlineEvaluationResultBucket[],
-  keyOf: (bucket: OnlineEvaluationResultBucket) => Key,
-): Map<Key, OnlineEvaluationResultBucket[]> {
+function groupBy<Key>({
+  buckets,
+  keyOf,
+}: {
+  buckets: readonly OnlineEvaluationResultBucket[];
+  keyOf: (bucket: OnlineEvaluationResultBucket) => Key;
+}): Map<Key, OnlineEvaluationResultBucket[]> {
   const groups = new Map<Key, OnlineEvaluationResultBucket[]>();
   for (const bucket of buckets) {
     const key = keyOf(bucket);
