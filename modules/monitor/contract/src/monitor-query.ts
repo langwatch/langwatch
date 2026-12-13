@@ -103,7 +103,7 @@ export type MonitorSchedule = z.infer<typeof monitorScheduleSchema>;
 export const monitorDailyCapUsdSchema = z
   .number()
   .positive("A daily cap is above zero; send null for no cap.")
-  .max(100_000);
+  .max(100_000, "A daily cap is at most 100,000 USD.");
 
 /** What a condition needs read to be decided. */
 export const MONITOR_MATCH_READS = [

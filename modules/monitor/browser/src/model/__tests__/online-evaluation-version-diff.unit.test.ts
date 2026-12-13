@@ -59,3 +59,30 @@ describe("given two versions of an LLM judge", () => {
     });
   });
 });
+
+describe("given two versions of a judge the editor cannot read", () => {
+  /** @scenario "Compare shows the stored settings of a judge the editor cannot read" */
+  it("compares their stored settings instead of finding nothing", () => {
+    const described = (prompt: string) => ({
+      id: "version",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "langwatch/instant-evals", prompt },
+      },
+      engine: {
+        kind: "decision",
+        resultType: "pass_fail",
+        reasons: { options: [{ name: "rude", description: "Talks down" }], askWhen: "fail" },
+      },
+    });
+    const changes = evaluatorVersionChanges({
+      before: described("Is {{output}} polite?"),
+      after: described("Is {{output}} polite and short?"),
+    });
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ key: "settings", label: "Settings", kind: "text" });
+    expect(changes[0]?.before).toContain("Is {{output}} polite?");
+    expect(changes[0]?.after).toContain("Is {{output}} polite and short?");
+  });
+});

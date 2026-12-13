@@ -90,9 +90,11 @@ function harness({
   costWriteMs = 0,
   queriesPerMinute = Number.POSITIVE_INFINITY,
   quotaCheckMs = 0,
+  canSeeCosts = true,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
+  canSeeCosts?: boolean;
   description?: MonitorQueryDescription;
   selections?: typeof SELECTIONS;
   run?: (input: DraftRun) => Promise<SingleEvaluationResult>;
@@ -167,6 +169,7 @@ function harness({
         return { id: entry.id };
       },
     },
+    traces: { resolveViewerProtections: async () => ({ canSeeCosts }) as never },
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
@@ -455,6 +458,21 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       ]);
       expect(result.totalCostUsd).toBeCloseTo(0.004);
       expect(result.traces.map((trace) => trace.costUsd)).toEqual([0.002, 0.002]);
+    });
+
+    /** @scenario "A member without cost:view gets the verdicts with every cost hidden" */
+    it("nulls each trace's cost and the total, and still writes the cost rows", async () => {
+      const { service, costs } = harness({
+        traces: { "trace-a": { input: "a" }, "trace-b": { input: "b" } },
+        canSeeCosts: false,
+      });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(result.traces.map((trace) => trace.costUsd)).toEqual([null, null]);
+      expect(result.traces.map((trace) => trace.passed)).toEqual([true, true]);
+      expect(result.totalCostUsd).toBeNull();
+      expect(costs).toHaveLength(2);
     });
 
     /** @scenario "A test reports nothing and never counts toward the daily cap" */

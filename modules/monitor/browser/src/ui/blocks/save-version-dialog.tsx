@@ -14,6 +14,7 @@ export function SaveVersionDialog({
   onClose,
   nextVersion,
   label,
+  canMoveLabel,
   isSaving,
   onSave,
 }: {
@@ -23,11 +24,13 @@ export function SaveVersionDialog({
   nextVersion: number | null;
   /** The label the evaluation follows, if any. */
   label: string | undefined;
+  /** Whether the member may move a label (`evaluators:deploy`); without it the label stays. */
+  canMoveLabel: boolean;
   isSaving: boolean;
   onSave: (input: SaveVersionInput) => void;
 }) {
   const [message, setMessage] = useState("");
-  const [moveLabel, setMoveLabel] = useState(true);
+  const [moveLabel, setMoveLabel] = useState(canMoveLabel);
   const versionName = nextVersion === null ? "a new version" : `v${nextVersion}`;
 
   return (
@@ -38,7 +41,7 @@ export function SaveVersionDialog({
       busy={isSaving}
       onSubmit={(event) => {
         event.preventDefault();
-        onSave({ message, moveLabel: !!label && moveLabel });
+        onSave({ message, moveLabel: !!label && canMoveLabel && moveLabel });
       }}
       primaryAction={{
         type: "submit",
@@ -64,7 +67,7 @@ export function SaveVersionDialog({
             data-testid="version-message"
           />
         </Field.Root>
-        {label && (
+        {label && canMoveLabel && (
           <Checkbox
             checked={moveLabel}
             onCheckedChange={({ checked }) => setMoveLabel(checked === true)}
@@ -73,9 +76,10 @@ export function SaveVersionDialog({
             Move {label} to {versionName}, so the evaluation runs it
           </Checkbox>
         )}
-        {label && !moveLabel && (
-          <Text textStyle="xs" color="fg.muted">
+        {label && (!canMoveLabel || !moveLabel) && (
+          <Text textStyle="xs" color="fg.muted" data-testid="label-stays">
             The evaluation keeps running the version {label} points at.
+            {!canMoveLabel && " Moving it needs permission to deploy evaluators."}
           </Text>
         )}
       </VStack>

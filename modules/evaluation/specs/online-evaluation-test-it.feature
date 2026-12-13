@@ -93,6 +93,13 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the answer sums the cost of the test
 
   @unit
+  Scenario: A member without cost:view gets the verdicts with every cost hidden
+    Given a member who may test drafts but does not hold cost:view
+    When the member tests a draft whose judge prices each call
+    Then each trace's verdict is answered with its cost null
+    And the total cost is null, while the Cost rows are still written
+
+  @unit
   Scenario: A test reports nothing and never counts toward the daily cap
     When the member tests a draft
     Then no evaluation result is reported for any trace

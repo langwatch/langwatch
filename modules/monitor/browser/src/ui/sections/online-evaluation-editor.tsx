@@ -22,18 +22,16 @@ import { useState } from "react";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import {
-  hasIssues,
   useOnlineEvaluationForm,
-  type EditOrigin,
   type OnlineEvaluationForm,
 } from "../../behavior/use-online-evaluation-form.ts";
-import {
-  testBlockedReason,
-  useOnlineEvaluationTest,
-} from "../../behavior/use-online-evaluation-test.ts";
+import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
+import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf } from "../../model/online-evaluation-judge.ts";
+import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
@@ -42,12 +40,6 @@ import { TestItPanel } from "./test-it-panel.tsx";
 import { VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 import { WhenItRunsSection } from "./when-it-runs.tsx";
-
-/** What an edit needs beyond its origin: why How to judge is read-only, if it is. */
-export type EditContext = Readonly<{
-  origin: EditOrigin;
-  judgeReadOnlyReason?: string | undefined;
-}>;
 
 function useVersions({
   projectId,
@@ -201,6 +193,7 @@ function VersionDialogs({
   isHistoryOpen: boolean;
   onHistoryClose: () => void;
 }) {
+  const canMoveLabel = useMonitorHost().hasPermission("evaluators:deploy");
   return (
     <>
       <SaveVersionDialog
@@ -208,6 +201,7 @@ function VersionDialogs({
         onClose={onVersionClose}
         nextVersion={nextVersion}
         label={form.label}
+        canMoveLabel={canMoveLabel}
         isSaving={form.saveState.status === "saving"}
         onSave={(input) => {
           void form.save(input).then((ok) => {
@@ -235,6 +229,7 @@ export function OnlineEvaluationEditor({
   edit?: EditContext | undefined;
 }) {
   const host = useMonitorHost();
+  const canViewCost = host.hasPermission("cost:view");
   const origin = edit?.origin;
   const listHref = `/${projectSlug}/online-evaluations`;
   const what = useWhatToEvaluate({
@@ -349,6 +344,7 @@ export function OnlineEvaluationEditor({
             >
               <TestItPanel
                 run={test.run}
+                canViewCost={canViewCost}
                 blockedReason={test.blockedReason}
                 reading={{
                   failOn: form.judge.resultType === "score" ? [] : form.judge.failOn,

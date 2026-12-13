@@ -10,7 +10,7 @@ import {
 /**
  * A judge's answers and which of them count as a fail (failOn, ADR-238). Pass or fail always
  * offers true and false; a category judge lists its own answers, proposed from the prompt as an
- * aid; a score judge has a range and no failing answers.
+ * aid. A score judge has no failing answers; its range is score-range.tsx.
  */
 import { proposeJudgeAnswers } from "@langwatch/evaluator-contract";
 import { Plus, Sparkles, X } from "lucide-react";
@@ -149,51 +149,6 @@ export function JudgeAnswers({
           Click an answer to mark it. Red counts as a fail in alerts and the pass rate.
         </Text>
       </VStack>
-    </FieldGroup>
-  );
-}
-
-export function ScoreRange({
-  judge,
-  onChange,
-  error,
-}: {
-  judge: JudgeDraft;
-  onChange: (judge: JudgeDraft) => void;
-  error?: string | undefined;
-}) {
-  if (judge.resultType !== "score") return null;
-  const setBound = (key: "scoreMin" | "scoreMax", text: string) => {
-    const value = Number(text);
-    if (text.trim() !== "" && Number.isFinite(value)) onChange({ ...judge, [key]: value });
-  };
-  return (
-    <FieldGroup
-      label="Score range"
-      error={error}
-      helper="A score judge records its score and never fails a run."
-    >
-      <HStack gap={2}>
-        <Input
-          size="sm"
-          width="90px"
-          type="number"
-          aria-label="Lowest score"
-          defaultValue={judge.scoreMin}
-          onChange={(event) => setBound("scoreMin", event.target.value)}
-        />
-        <Text textStyle="sm" color="fg.muted">
-          to
-        </Text>
-        <Input
-          size="sm"
-          width="90px"
-          type="number"
-          aria-label="Highest score"
-          defaultValue={judge.scoreMax}
-          onChange={(event) => setBound("scoreMax", event.target.value)}
-        />
-      </HStack>
     </FieldGroup>
   );
 }

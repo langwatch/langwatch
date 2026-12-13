@@ -88,7 +88,10 @@ export interface EvaluatorRepository {
   countActiveByProjects(input: { projectIds: string[] }): Promise<number>;
   findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]>;
   create(input: PersistEvaluatorInput): Promise<Evaluator>;
-  /** Appends a version when the name, type, config, engine or workflow changed; else none. */
+  /**
+   * Appends a version when the name, type, config, engine or workflow changed; else none. The
+   * answer's `version` is the number it appended, null when it appended none.
+   */
   update(input: UpdatePersistedEvaluatorInput): Promise<Evaluator>;
   archive(input: { id: string; projectId: string }): Promise<Evaluator>;
   /** A copy written from its source; `engine` absent keeps the stored one, null clears it. */

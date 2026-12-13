@@ -93,6 +93,21 @@ function fieldsOf(
   return fields;
 }
 
+type Field = { label: string; kind: "text" | "value"; text: string };
+
+/** A version's stored settings as text, for a judge the editor cannot read. */
+function rawFieldsOf(version: EvaluatorVersionSnapshot): Map<string, Field> {
+  const settings = {
+    type: version.type,
+    config: version.config ?? null,
+    engine: version.engine ?? null,
+    workflowId: version.workflowId ?? null,
+  };
+  return new Map([
+    ["settings", { label: "Settings", kind: "text", text: JSON.stringify(settings, null, 2) }],
+  ]);
+}
+
 function judgeOf(version: EvaluatorVersionSnapshot): JudgeDraft | undefined {
   const reading = judgeOfEvaluator(version);
   return reading.kind === "editable" ? reading.judge : undefined;
@@ -109,6 +124,18 @@ function statusOf({
   return hasField ? "changed" : "removed";
 }
 
+function fieldsOfVersion({
+  version,
+  judge,
+  isRaw,
+}: {
+  version: EvaluatorVersionSnapshot;
+  judge: JudgeDraft | undefined;
+  isRaw: boolean;
+}): Map<string, Field> {
+  return isRaw || !judge ? rawFieldsOf(version) : fieldsOf(judge);
+}
+
 /** Every change from `before` to `after`, in the order the editor shows its parts. */
 export function evaluatorVersionChanges({
   before,
@@ -119,8 +146,12 @@ export function evaluatorVersionChanges({
 }): VersionChange[] {
   const afterJudge = judgeOf(after);
   const beforeJudge = before ? judgeOf(before) : undefined;
-  const afterFields = afterJudge ? fieldsOf(afterJudge) : new Map();
-  const beforeFields = beforeJudge ? fieldsOf(beforeJudge) : new Map();
+  // A judge the editor cannot read is compared by its stored settings, so a change still shows.
+  const isRaw = !afterJudge || (before !== undefined && !beforeJudge);
+  const afterFields = isRaw ? rawFieldsOf(after) : fieldsOf(afterJudge);
+  const beforeFields = before
+    ? fieldsOfVersion({ version: before, judge: beforeJudge, isRaw })
+    : new Map<string, Field>();
   const keys = [...new Set([...afterFields.keys(), ...beforeFields.keys()])];
   return keys.flatMap((key) => {
     const was = beforeFields.get(key);

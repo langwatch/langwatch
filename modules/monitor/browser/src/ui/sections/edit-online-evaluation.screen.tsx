@@ -14,72 +14,14 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { structuredMonitorPreconditionsSchema } from "@langwatch/monitor-contract";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { monitorApi } from "../../behavior/monitor-api.ts";
-import type { EditOrigin, SavedMonitor } from "../../behavior/use-online-evaluation-form.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { DEFAULT_JUDGE, judgeOfEvaluator } from "../../model/online-evaluation-judge.ts";
+import { editReadingOf } from "../../model/online-evaluation-edit.ts";
 import { MonitorLink } from "../elements/monitor-link.tsx";
-import { OnlineEvaluationEditor, type EditContext } from "./online-evaluation-editor.tsx";
-
-/** What the editor can do with a saved evaluation: edit it, or why it cannot. */
-export type EditReading =
-  | Readonly<{ kind: "editable"; edit: EditContext }>
-  | Readonly<{ kind: "not_here"; reason: string }>;
-
-export function editReadingOf(monitor: SavedMonitor): EditReading {
-  if (!monitor.query) {
-    return {
-      kind: "not_here",
-      reason: "It was set up before online evaluations had a query. Edit it in the drawer.",
-    };
-  }
-  if (monitor.level !== "trace") {
-    return { kind: "not_here", reason: "It judges threads; the editor writes trace evaluations." };
-  }
-  if (monitor.executionMode !== "ON_MESSAGE") {
-    return { kind: "not_here", reason: "It is a guardrail. Edit it in the drawer." };
-  }
-  if (!monitor.evaluatorId || !monitor.evaluator) {
-    return { kind: "not_here", reason: "It runs no saved evaluator. Edit it in the drawer." };
-  }
-  const preconditions = structuredMonitorPreconditionsSchema.safeParse(monitor.preconditions);
-  if (!preconditions.success) {
-    return {
-      kind: "not_here",
-      reason: "Its saved conditions could not be read, so saving here could change them.",
-    };
-  }
-  const reading = judgeOfEvaluator(monitor.evaluator);
-  const base =
-    reading.kind === "editable"
-      ? reading.base
-      : { type: monitor.evaluator.type, config: recordOf(monitor.evaluator.config) };
-  const origin: EditOrigin = {
-    monitor,
-    evaluatorId: monitor.evaluatorId,
-    judge: reading.kind === "editable" ? reading.judge : DEFAULT_JUDGE,
-    base,
-    preconditions: preconditions.data,
-    isJudgeReadOnly: reading.kind === "read_only",
-  };
-  return {
-    kind: "editable",
-    edit: {
-      origin,
-      judgeReadOnlyReason: reading.kind === "read_only" ? reading.reason : undefined,
-    },
-  };
-}
-
-function recordOf(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
+import { OnlineEvaluationEditor } from "./online-evaluation-editor.tsx";
 
 function Frame({
   listHref,

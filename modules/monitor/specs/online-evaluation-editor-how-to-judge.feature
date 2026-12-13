@@ -94,9 +94,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: Code takes the query's variables by name
-    Given the query selects input and output
+    Given the query selects question and answer
     When the member picks Code
-    Then the code's __call__ takes input and output
+    Then the code's __call__ takes question and answer
     And saving writes them as the code evaluator's inputs
 
   @integration
@@ -150,6 +150,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given Test it returned a trace
     When the member opens it
     Then the panel shows each variable the trace gave the judge, its reason and its cost
+
+  @integration
+  Scenario: Test it hides cost from a member without cost:view
+    Given a member who may test drafts but does not hold cost:view
+    When Test it runs
+    Then the verdicts show and the total reads "cost hidden"
+    And an opened trace shows no cost
 
   @integration
   Scenario: Test it waits for a query that parses and a finished judge
@@ -268,6 +275,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member opens its edit address
     Then How to judge says it cannot be edited here, so a save cannot drop the descriptions
 
+  @unit
+  Scenario: Compare shows the stored settings of a judge the editor cannot read
+    Given two versions of a judge this editor shows read only
+    When the member compares the newer one
+    Then the change shows as the stored settings before and after, not as nothing changed
+
   @integration
   Scenario: Changing How to judge saves a new version with a message
     Given a saved evaluation at evaluator version 2
@@ -276,6 +289,26 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member writes "Fail on partial answers" and saves the version
     Then the evaluator is updated with that commit message
     And the online evaluation keeps its query, conditions and mappings
+
+  @integration
+  Scenario: A member who cannot deploy evaluators saves a version without moving the label
+    Given a saved evaluation that follows production
+    And a member without evaluators:deploy
+    When the member changes How to judge and saves
+    Then the save dialog offers no label move and says why
+    And the version is saved with production left where it was
+
+  @integration
+  Scenario: Without analytics:view the decision models are the project's own
+    Given a member without analytics:view
+    When the member picks Decision model
+    Then the project's own decision models are listed and the hosted one is not asked for
+
+  @integration
+  Scenario: Saving a How to judge change keeps the evaluator's own name
+    Given a saved evaluation named "Checkout politeness" whose evaluator is named "Politeness"
+    When the member changes How to judge and saves
+    Then the evaluator update carries no name, so "Politeness" keeps its name
 
   @integration
   Scenario: A version saved from a judge without extra questions clears the ones the latest version has

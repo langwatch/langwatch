@@ -2,20 +2,11 @@
  * The decision models How to judge offers: LangWatch's hosted one when it is released, then the
  * project's own. Asked only once the Decision model engine is picked.
  */
-import {
-  isLangWatchDecisionModelId,
-  LANGWATCH_WRITTEN_MODEL_ID,
-} from "@langwatch/model-provider-contract";
+import { isLangWatchDecisionModelId } from "@langwatch/model-provider-contract";
 
+import { HOSTED_DECISION_MODEL, type DecisionModelOption } from "../model/decision-models.ts";
+import { useMonitorHost } from "../model/monitor-host.ts";
 import { monitorApi } from "./monitor-api.ts";
-
-/** LangWatch's hosted decision model, as a saved judge names it. */
-export const HOSTED_DECISION_MODEL = {
-  value: LANGWATCH_WRITTEN_MODEL_ID,
-  label: "LangWatch Instant (preview)",
-} as const;
-
-export type DecisionModelOption = Readonly<{ value: string; label: string }>;
 
 export type DecisionModels =
   | Readonly<{ status: "loading" }>
@@ -29,13 +20,19 @@ export function useDecisionModels({
   projectId: string;
   enabled: boolean;
 }): DecisionModels {
-  const access = monitorApi.instantEval.access.useQuery({ projectId }, { enabled });
+  // The hosted model's release is read with `analytics:view`; without it only the project's own.
+  const canReadHosted = useMonitorHost().hasPermission("analytics:view");
+  const access = monitorApi.instantEval.access.useQuery(
+    { projectId },
+    { enabled: enabled && canReadHosted },
+  );
   const own = monitorApi.modelProvider.listDecisionModelsForProject.useQuery(
     { projectId },
     { enabled },
   );
   // A failed refetch keeps the options already loaded; only a first load that failed asks to retry.
-  if ((access.isError && !access.data) || (own.isError && !own.data)) {
+  const accessFailed = canReadHosted && access.isError && !access.data;
+  if (accessFailed || (own.isError && !own.data)) {
     return {
       status: "failed",
       retry: () => {
@@ -44,8 +41,8 @@ export function useDecisionModels({
       },
     };
   }
-  if (!access.data || !own.data) return { status: "loading" };
-  const hosted = access.data.hostedReleased ? [HOSTED_DECISION_MODEL] : [];
+  if ((canReadHosted && !access.data) || !own.data) return { status: "loading" };
+  const hosted = canReadHosted && access.data?.hostedReleased ? [HOSTED_DECISION_MODEL] : [];
   const others = own.data.filter((model) => !isLangWatchDecisionModelId(model.value));
   return { status: "ready", models: [...hosted, ...others] };
 }

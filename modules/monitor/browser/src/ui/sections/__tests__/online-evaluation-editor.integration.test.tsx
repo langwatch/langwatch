@@ -283,14 +283,22 @@ beforeEach(() => {
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
 
-function renderNew() {
-  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost());
+const EDITOR_GRANTS = new Set([
+  "evaluations:view",
+  "evaluations:manage",
+  "analytics:view",
+  "cost:view",
+  "evaluators:deploy",
+]);
+
+function renderNew({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> } = {}) {
+  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost({ grants }));
 }
 
 function renderEdit() {
   return renderWithMonitorHost(
     <EditOnlineEvaluationScreen />,
-    new FakeMonitorHost({ params: { monitorId: "monitor_1" } }),
+    new FakeMonitorHost({ params: { monitorId: "monitor_1" }, grants: EDITOR_GRANTS }),
   );
 }
 
@@ -476,12 +484,21 @@ describe("given a new online evaluation", () => {
   });
 
   /** @scenario "Code takes the query's variables by name" */
-  it("starts code on input and output and saves them as its inputs", async () => {
+  it("starts code on the query's own variables and saves them as its inputs", async () => {
     renderNew();
     await name("Not empty");
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    fireEvent.change(screen.getByTestId("query-statement"), {
+      target: {
+        value: "SELECT TraceId, CapturedInput AS question, CapturedOutput AS answer FROM traces",
+      },
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
     await pickEngine("code");
     expect((screen.getByTestId("judge-code") as HTMLTextAreaElement).value).toContain(
-      "def __call__(self, input: str = None, output: str = None)",
+      "def __call__(self, question: str = None, answer: str = None)",
     );
     await save();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
@@ -489,8 +506,8 @@ describe("given a new online evaluation", () => {
       type: "code",
       config: {
         inputs: [
-          { identifier: "input", type: "str" },
-          { identifier: "output", type: "str" },
+          { identifier: "question", type: "str" },
+          { identifier: "answer", type: "str" },
         ],
       },
     });
@@ -589,6 +606,24 @@ describe("given Test it", () => {
     expect(detail).toHaveTextContent("Cancel my plan");
     expect(detail).toHaveTextContent("It does not cancel anything.");
     expect(detail).toHaveTextContent("$0.0004");
+  });
+
+  /** @scenario "Test it hides cost from a member without cost:view" */
+  it("shows the verdicts with every cost hidden", async () => {
+    store.test = {
+      kind: "answer",
+      result: {
+        ...TEST_RESULT,
+        totalCostUsd: null,
+        traces: TEST_RESULT.traces.map((trace) => ({ ...trace, costUsd: null })),
+      },
+    };
+    renderNew({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("run-test"));
+    expect(await screen.findByTestId("test-summary")).toHaveTextContent("1 failed · cost hidden");
+    await user().click(screen.getByTestId("test-row-trace_2"));
+    expect(screen.getByTestId("test-detail-trace_2")).not.toHaveTextContent("$");
   });
 
   /** @scenario "Test it waits for a query that parses and a finished judge" */
@@ -737,7 +772,18 @@ describe("given Save on a new evaluation", () => {
     fireEvent.change(screen.getByLabelText("Daily cap"), { target: { value: "abc" } });
     await save();
     expect(store.writes).toEqual([]);
-    expect(screen.getByText("A daily cap is a dollar amount above zero.")).toBeInTheDocument();
+    expect(screen.getByText("A daily cap is a dollar amount.")).toBeInTheDocument();
+  });
+
+  /** @scenario "A daily cap that is not an amount is refused" */
+  it("refuses a cap above the monitor contract's limit with its message", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    fireEvent.change(screen.getByLabelText("Daily cap"), { target: { value: "200000" } });
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(screen.getByText("A daily cap is at most 100,000 USD.")).toBeInTheDocument();
   });
 
   /** @scenario "Retrying a save whose online evaluation failed reuses the saved evaluator" */
@@ -925,6 +971,59 @@ describe("given a saved online evaluation", () => {
       query: START,
     });
     expect(host.successes).toEqual([{ title: "Saved as v3" }]);
+  });
+
+  /** @scenario "A member who cannot deploy evaluators saves a version without moving the label" */
+  it("offers no label move and moves nothing without evaluators:deploy", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+    renderWithMonitorHost(
+      <EditOnlineEvaluationScreen />,
+      new FakeMonitorHost({
+        params: { monitorId: "monitor_1" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "cost:view"]),
+      }),
+    );
+    setPrompt("Is {{output}} polite and short?");
+    await save();
+    await screen.findByTestId("save-version-dialog");
+    expect(screen.queryByTestId("move-label")).not.toBeInTheDocument();
+    expect(screen.getByTestId("label-stays")).toHaveTextContent("permission to deploy evaluators");
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("evaluators.assignLabel")).toEqual([]);
+  });
+
+  /** @scenario "Without analytics:view the decision models are the project's own" */
+  it("lists the project's own decision models without asking for the hosted one", async () => {
+    store.decision = {
+      kind: "ready",
+      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
+      hosted: true,
+    };
+    renderNew({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
+    await pickEngine("decision");
+    const picker = await screen.findByLabelText("Decision model");
+    expect(picker).toHaveTextContent("GPT-6 Luna decisions");
+    expect(picker).not.toHaveTextContent("LangWatch Instant");
+  });
+
+  /** @scenario "Saving a How to judge change keeps the evaluator's own name" */
+  it("leaves the name of a shared evaluator out of the update", async () => {
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({
+        name: "Checkout politeness",
+        evaluator: { ...SAVED_JUDGE, name: "Politeness" },
+      }),
+    };
+    renderEdit();
+    setPrompt("Is {{output}} polite and short?");
+    await save();
+    await screen.findByTestId("save-version-dialog");
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")[0]).not.toHaveProperty("name");
+    expect(wrote("monitors.update")[0]).toMatchObject({ name: "Checkout politeness" });
   });
 
   /** @scenario "A version saved from a judge without extra questions clears the ones the latest version has" */

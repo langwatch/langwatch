@@ -19,7 +19,8 @@ import type { OnlineEvaluationTestTrace } from "@langwatch/evaluation-contract";
 import { Play } from "lucide-react";
 import { useState } from "react";
 
-import { TEST_TRACE_LIMIT, type TestRun } from "../../behavior/use-online-evaluation-test.ts";
+import type { TestRun } from "../../behavior/use-online-evaluation-test.ts";
+import { TEST_TRACE_LIMIT } from "../../model/online-evaluation-test-gate.ts";
 
 const USD = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -81,6 +82,16 @@ function verdictOf({
   return { text: "no result", tone: "neutral" };
 }
 
+function costText({
+  costUsd,
+  canViewCost,
+}: {
+  costUsd: number | null;
+  canViewCost: boolean;
+}): string {
+  return canViewCost && costUsd !== null ? USD.format(costUsd) : "cost hidden";
+}
+
 function isBooleanLabel(label: string | null): boolean {
   return label === "true" || label === "false";
 }
@@ -92,7 +103,13 @@ function preview(value: unknown): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function TraceDetail({ trace }: { trace: OnlineEvaluationTestTrace }) {
+function TraceDetail({
+  trace,
+  canViewCost,
+}: {
+  trace: OnlineEvaluationTestTrace;
+  canViewCost: boolean;
+}) {
   return (
     <VStack
       align="stretch"
@@ -131,7 +148,7 @@ function TraceDetail({ trace }: { trace: OnlineEvaluationTestTrace }) {
       )}
       <Text textStyle="xs" color="fg.muted">
         Trace {trace.traceId}
-        {trace.costUsd !== null ? ` · ${USD.format(trace.costUsd)}` : ""}
+        {canViewCost && trace.costUsd !== null ? ` · ${USD.format(trace.costUsd)}` : ""}
       </Text>
     </VStack>
   );
@@ -140,9 +157,11 @@ function TraceDetail({ trace }: { trace: OnlineEvaluationTestTrace }) {
 function TraceRows({
   traces,
   reading,
+  canViewCost,
 }: {
   traces: readonly OnlineEvaluationTestTrace[];
   reading: VerdictReading;
+  canViewCost: boolean;
 }) {
   const [openId, setOpenId] = useState<string | undefined>(undefined);
   return (
@@ -178,7 +197,7 @@ function TraceRows({
                 {verdict.text}
               </Badge>
             </Button>
-            {isOpen && <TraceDetail trace={trace} />}
+            {isOpen && <TraceDetail trace={trace} canViewCost={canViewCost} />}
           </Box>
         );
       })}
@@ -191,8 +210,10 @@ function YourTraces({
   blockedReason,
   onRun,
   reading,
+  canViewCost,
 }: {
   run: TestRun;
+  canViewCost: boolean;
   blockedReason: string | undefined;
   onRun: () => void;
   reading: VerdictReading;
@@ -208,7 +229,7 @@ function YourTraces({
         <HStack gap={2}>
           {result && result.traces.length > 0 && (
             <Text textStyle="xs" color="fg.muted" data-testid="test-summary">
-              {summary} · {USD.format(result.totalCostUsd)}
+              {summary} · {costText({ costUsd: result.totalCostUsd, canViewCost })}
             </Text>
           )}
           <Button
@@ -261,7 +282,7 @@ function YourTraces({
       )}
       {result && result.traces.length > 0 && (
         <>
-          <TraceRows traces={result.traces} reading={reading} />
+          <TraceRows traces={result.traces} reading={reading} canViewCost={canViewCost} />
           {result.hasMore && (
             <Text textStyle="xs" color="fg.muted" data-testid="test-has-more">
               More traces matched; the test ran on {result.traces.length}.
@@ -280,6 +301,8 @@ function YourTraces({
 
 export function TestItPanel(props: {
   run: TestRun;
+  /** Whether the member holds `cost:view`; without it every cost reads as hidden. */
+  canViewCost: boolean;
   blockedReason: string | undefined;
   onRun: () => void;
   reading: VerdictReading;

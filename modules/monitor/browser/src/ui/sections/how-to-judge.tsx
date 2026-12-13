@@ -25,14 +25,17 @@ import { useId } from "react";
 
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
 import {
+  DEFAULT_CODE,
   withCodeInputs,
   withResultType,
   type JudgeDraft,
   type JudgeIssue,
 } from "../../model/online-evaluation-judge.ts";
-import { DecisionQuestions, DecisionReasons } from "../blocks/decision-asks.tsx";
+import { DecisionQuestions } from "../blocks/decision-asks.tsx";
+import { DecisionReasons } from "../blocks/decision-reasons.tsx";
 import { EnginePicker } from "../blocks/engine-picker.tsx";
-import { JudgeAnswers, ScoreRange } from "../blocks/judge-answers.tsx";
+import { JudgeAnswers } from "../blocks/judge-answers.tsx";
+import { ScoreRange } from "../blocks/score-range.tsx";
 
 const RESULT_TYPES = [
   { value: "pass_fail", label: "Pass or fail" },
@@ -334,7 +337,13 @@ export function HowToJudgeSection({
         <>
           <EnginePicker
             value={judge.engine}
-            onChange={(engine) => onChange({ ...judge, engine })}
+            onChange={(engine) =>
+              onChange(
+                engine === "code" && judge.code === DEFAULT_CODE
+                  ? { ...judge, engine, code: withCodeInputs(DEFAULT_CODE, variables) }
+                  : { ...judge, engine },
+              )
+            }
           />
           {!judge.engine && (
             <Text

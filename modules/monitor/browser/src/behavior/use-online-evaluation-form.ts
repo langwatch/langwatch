@@ -4,12 +4,14 @@
  * evaluator version only when How to judge changed, as the query is not versioned with it.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
-import type {
-  MonitorWithEvaluator,
-  StructuredMonitorPreconditionsSchema,
-} from "@langwatch/monitor-contract";
 import { useState } from "react";
 
+import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
+import {
+  hasIssues,
+  readDailyCap,
+  type FormIssues,
+} from "../model/online-evaluation-form-issues.ts";
 import {
   DEFAULT_JUDGE,
   isSameJudge,
@@ -17,85 +19,16 @@ import {
   judgeWriteOf,
   type JudgeBase,
   type JudgeDraft,
-  type JudgeIssue,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
 import { monitorApi } from "./monitor-api.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
-
-/** The largest daily cap a monitor takes, in US dollars (ADR-241). */
-const DAILY_CAP_MAX_USD = 100_000;
-
-/** The parts of a saved online evaluation the editor reads and writes back, as sent. */
-export type SavedMonitor = Pick<
-  MonitorWithEvaluator,
-  | "id"
-  | "name"
-  | "checkType"
-  | "query"
-  | "level"
-  | "executionMode"
-  | "evaluatorId"
-  | "preconditions"
-  | "mappings"
-  | "sample"
-  | "dailyCapUsd"
-  | "evaluatorLabel"
-  | "parameters"
-> & {
-  evaluator: Readonly<{
-    id: string;
-    type: string;
-    config: unknown;
-    engine?: unknown;
-    workflowId?: string | null;
-    /** The version the evaluation runs: the one its label points at, else the latest. */
-    version?: number | null | undefined;
-  }> | null;
-};
-
-/** What an edit starts from: the saved online evaluation and its evaluator read into the form. */
-export type EditOrigin = Readonly<{
-  monitor: SavedMonitor;
-  evaluatorId: string;
-  judge: JudgeDraft;
-  base: JudgeBase;
-  /** The saved conditions, written back as they are; the query decides what is judged. */
-  preconditions: StructuredMonitorPreconditionsSchema["_output"];
-  /** The evaluator is one the form cannot write back, so a save leaves it alone. */
-  isJudgeReadOnly: boolean;
-}>;
 
 /** Where Save stands. */
 export type SaveState =
   | Readonly<{ status: "idle" }>
   | Readonly<{ status: "saving" }>
   | Readonly<{ status: "failed" }>;
-
-/** A daily cap as typed: none, a valid amount, or why it cannot be saved. */
-export type DailyCapReading =
-  | Readonly<{ kind: "none" }>
-  | Readonly<{ kind: "amount"; usd: number }>
-  | Readonly<{ kind: "invalid"; message: string }>;
-
-export function readDailyCap(text: string): DailyCapReading {
-  const trimmed = text.trim().replace(/^\$/, "");
-  if (trimmed.length === 0) return { kind: "none" };
-  const usd = Number(trimmed);
-  if (!Number.isFinite(usd) || usd <= 0 || usd > DAILY_CAP_MAX_USD) {
-    return { kind: "invalid", message: "A daily cap is a dollar amount above zero." };
-  }
-  return { kind: "amount", usd };
-}
-
-/** Everything that stops a save, each on the part of the form it is about. */
-export type FormIssues = Readonly<{
-  name?: string | undefined;
-  query?: string | undefined;
-  judge: readonly JudgeIssue[];
-  dailyCap?: string | undefined;
-  sample?: string | undefined;
-}>;
 
 export type SaveVersionInput = Readonly<{
   /** Kept on the evaluator version this save appends. */
@@ -153,12 +86,6 @@ function issuesOf({
     dailyCap: cap.kind === "invalid" ? cap.message : undefined,
     sample: sample > 0 && sample <= 1 ? undefined : "Sample between 1% and 100% of matches.",
   };
-}
-
-export function hasIssues(issues: FormIssues): boolean {
-  return Boolean(
-    issues.name || issues.query || issues.dailyCap || issues.sample || issues.judge.length > 0,
-  );
 }
 
 export function useOnlineEvaluationForm({
@@ -434,12 +361,12 @@ async function writeVersion({
 }): Promise<number | null | "failed"> {
   const { write } = writer;
   try {
+    // The evaluator keeps its own name: it may be a library evaluator other runs share.
     // failOn and the asks go with every version: the write lands on the latest evaluator,
     // which can differ from the version a label shows here.
     const updated = await writer.api.updateEvaluator.mutateAsync({
       id: saved.evaluatorId,
       projectId: writer.projectId,
-      name: writer.fields.name,
       type: write.type,
       config: write.config,
       ...(message ? { commitMessage: message } : {}),

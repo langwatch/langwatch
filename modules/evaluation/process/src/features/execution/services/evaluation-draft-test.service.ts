@@ -21,6 +21,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
   DRAFT_TEST_CONCURRENCY,
@@ -61,6 +62,8 @@ type EvaluationDraftTestDeps = Readonly<{
   >;
   runner: Pick<EvaluationVerdictRunService, "runDraft">;
   costs: Pick<EvaluationCostService, "recordEntry">;
+  /** Whether the member holds `cost:view`, through the same protections trace reads use. */
+  traces: Pick<TraceApi, "resolveViewerProtections">;
   now?: () => number;
   deadlineMs?: number;
 }>;
@@ -126,6 +129,15 @@ type DraftRead = Readonly<{
   window: LangWatchQLPassWindow;
 }>;
 
+/** The answer for a member without `cost:view`: every cost reads null, as on a trace (ADR-245). */
+function withoutCost(result: OnlineEvaluationTestResult): OnlineEvaluationTestResult {
+  return {
+    ...result,
+    totalCostUsd: null,
+    traces: result.traces.map((trace) => ({ ...trace, costUsd: null })),
+  };
+}
+
 /**
  * Runs an unsaved online evaluation on a few traces of the last 7 days its query matches, as the
  * member: a keys pass, a page pass for the variables, then the draft evaluator on each. Nothing
@@ -140,6 +152,21 @@ export class EvaluationDraftTestService {
   private constructor(private readonly deps: EvaluationDraftTestDeps) {}
 
   async test({
+    input,
+    by,
+  }: {
+    input: OnlineEvaluationTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestResult> {
+    const result = await this.run({ input, by });
+    const protections = await this.deps.traces.resolveViewerProtections({
+      projectId: input.projectId,
+      userId: by.id,
+    });
+    return protections.canSeeCosts === true ? result : withoutCost(result);
+  }
+
+  private async run({
     input,
     by,
   }: {

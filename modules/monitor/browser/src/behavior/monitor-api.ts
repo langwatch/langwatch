@@ -6,6 +6,7 @@
 import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
 import type { evaluationTrpc } from "@langwatch/evaluation-contract";
 import type { evaluatorTrpc } from "@langwatch/evaluator-contract";
+import type { modelProviderTrpc } from "@langwatch/model-provider-contract";
 import type { monitorTrpc } from "@langwatch/monitor-contract";
 
 /** One experiment, as the legacy-wizard check reads it. */
@@ -47,13 +48,6 @@ type BorrowedProcedures = {
     };
   };
 
-  modelProvider: {
-    /** The decision models the project may judge with, beside LangWatch's hosted one. */
-    listDecisionModelsForProject: {
-      query: { input: { projectId: string }; output: { value: string; label: string }[] };
-    };
-  };
-
   instantEval: {
     /** Read for one answer: whether LangWatch's hosted decision model is released. */
     access: {
@@ -73,10 +67,11 @@ type BorrowedProcedures = {
   };
 };
 
-/** Everything this family calls: its namespace, evaluations, evaluators and the borrowed ones. */
+/** Everything this family calls: its namespace, the contracts it reads and the borrowed ones. */
 export type MonitorApiMap = ContractApiMap<typeof monitorTrpc> &
   ContractApiMap<typeof evaluationTrpc> &
   ContractApiMap<typeof evaluatorTrpc> &
+  ContractApiMap<typeof modelProviderTrpc> &
   BorrowedProcedures;
 
 /**
