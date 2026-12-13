@@ -1,6 +1,8 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluationOriginSchema } from "./evaluation.ts";
+
 /**
  * Command data for executing a single evaluation.
  * Sent by the evaluationTrigger subscriber — one per monitor.
@@ -121,6 +123,8 @@ const reportEvaluationCommandDataSchemaDefinition = z.object({
   costUsd: z.number().nonnegative().nullish(),
   /** The evaluator version that judged the run, when the caller resolved one. */
   evaluatorVersion: z.number().int().positive().nullish(),
+  /** Why the run happened, when the sender names it; an unknown origin is refused. */
+  origin: evaluationOriginSchema.nullish(),
   occurredAt: z.number(),
 });
 export interface ReportEvaluationCommandDataSchema extends Named<

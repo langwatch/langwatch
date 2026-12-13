@@ -688,7 +688,7 @@ const EVALUATIONS: UngatedViewDefinition = {
       name: "Origin",
       type: "LowCardinality(Nullable(String))",
       description:
-        "Why the run happened: online (as traces arrive), backfill (over past traces) or audit (a stronger model re-judging a sample). Null when the run did not record it.",
+        "Why the run happened: online (as traces arrive), backfill (over past traces), audit (a stronger model re-judging a sample) or evaluate (a direct call to the evaluate API). Null when the run did not record it.",
       sourceColumns: ["Origin"],
       nullIsValue: true,
     },

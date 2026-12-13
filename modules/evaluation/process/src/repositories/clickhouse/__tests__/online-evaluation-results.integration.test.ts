@@ -47,6 +47,8 @@ const otherTenantId = `test-online-results-other-${suffix}`;
 const VERDICT = `verdict-${suffix}`;
 const SCORED = `scored-${suffix}`;
 const LABELLED = `labelled-${suffix}`;
+/** A second online evaluation, whose id an evaluate call on the first one's slug names. */
+const SECOND = `second-${suffix}`;
 const nowMs = Date.now();
 const LATE_COLUMNS = new Set(["Origin", "EvaluatorVersion", "CostUsd"]);
 
@@ -170,6 +172,10 @@ const SEEDS: Seed[] = [
   { evaluatorId: LABELLED, hoursAgo: 6, label: "refund" },
   { evaluatorId: LABELLED, hoursAgo: 6, label: "refund" },
   { evaluatorId: LABELLED, hoursAgo: 6, label: "billing" },
+  { evaluatorId: SECOND, hoursAgo: 1, passed: 1 },
+  // Evaluate calls filed under the second evaluation's id: never its online runs.
+  { evaluatorId: SECOND, hoursAgo: 1, passed: 0, origin: "evaluate", costUsd: 0.4 },
+  { evaluatorId: SECOND, hoursAgo: 1, passed: 0, origin: "evaluate", isGuardrail: true },
   // Another project's run under the same evaluator id is never read.
   { tenant: otherTenantId, evaluatorId: VERDICT, hoursAgo: 1, passed: 0, costUsd: 9 },
 ];
@@ -320,6 +326,27 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
       expect(results.totals.runs).toBe(5);
       const unversioned = results.versions.find((version) => version.version === null);
       expect(unversioned?.totals).toMatchObject({ runs: 1, passed: 1 });
+    });
+
+    /** @scenario "An evaluate call's run never counts, whichever evaluation id it is filed under" */
+    it("never counts the evaluate runs under either evaluation's id", async () => {
+      const buckets = await repositoryOver(queryClient()).findBuckets({
+        tenantId,
+        monitorIds: [VERDICT, SECOND],
+        startMs: window.start,
+        endMs: window.end,
+        granularity: "day",
+        timeZone: "UTC",
+        byVersion: false,
+      });
+
+      const totalOf = (monitorId: string, key: "runs" | "passed" | "costCount") =>
+        buckets
+          .filter((bucket) => bucket.monitorId === monitorId)
+          .reduce((sum, bucket) => sum + bucket[key], 0);
+      expect(totalOf(VERDICT, "runs")).toBe(5);
+      expect([totalOf(SECOND, "runs"), totalOf(SECOND, "passed")]).toEqual([1, 1]);
+      expect(totalOf(SECOND, "costCount")).toBe(0);
     });
 
     /** @scenario "Only a run's latest revision counts" */

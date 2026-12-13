@@ -280,6 +280,36 @@ describe("OnlineEvaluationResultsService", () => {
     });
   });
 
+  describe("when evaluate calls are filed under an online evaluation's id", () => {
+    /** @scenario "An evaluate call's run never counts, whichever evaluation id it is filed under" */
+    it("leaves the evaluate runs out of the memory twin, guardrail or not", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "first" }), monitor({ id: "second" })],
+        runs: [
+          run({ evaluatorId: "first", passed: true }),
+          run({ evaluatorId: "second", passed: true }),
+          run({ evaluatorId: "second", passed: false, origin: "evaluate", costUsd: 0.4 }),
+          run({ evaluatorId: "second", passed: false, origin: "evaluate", isGuardrail: true }),
+        ],
+      });
+
+      const summaries = await service.listSummaries({ projectId: PROJECT });
+      const second = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "second",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      const runsOf = (id: string) =>
+        summaries.evaluations
+          .find((summary) => summary.monitorId === id)
+          ?.days.reduce((sum, day) => sum + day.runs, 0);
+      expect([runsOf("first"), runsOf("second")]).toEqual([1, 1]);
+      expect(second.totals).toMatchObject({ runs: 1, passRate: 1, costUsd: null });
+    });
+  });
+
   describe("when the editor flag is off", () => {
     /** @scenario "The list and the Results tab are refused while the editor flag is off" */
     it("refuses both reads before any statement", async () => {

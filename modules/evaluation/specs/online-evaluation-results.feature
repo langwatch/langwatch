@@ -116,6 +116,15 @@ Feature: Online evaluation results in the list and the Results tab
       But a guardrail call on the same slug is still filed under the evaluation's id
 
     @integration
+    Scenario: An evaluate call's run never counts, whichever evaluation id it is filed under
+      Given a project with two online evaluations
+      And an evaluate call reported with origin "evaluate" under the second evaluation's id
+      And a guardrail call reported with origin "evaluate" under the same id
+      When the results of both evaluations are read
+      Then neither evaluation counts either run
+      And the memory twin leaves them out the same way
+
+    @integration
     Scenario: Only a run's latest revision counts
       Given a run that failed and was then corrected to a pass
       When its results are read
