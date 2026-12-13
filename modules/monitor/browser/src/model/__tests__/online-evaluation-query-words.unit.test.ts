@@ -260,6 +260,22 @@ describe("given a statement describe accepted", () => {
     });
   });
 
+  describe("when an OR follows a quoted identifier holding an apostrophe", () => {
+    it("still wraps the condition, so ANDing keeps its meaning", () => {
+      const parts: QueryParts = {
+        conditions: [
+          { kind: "custom", text: "`it's` = 1 OR TraceName = 'x'" },
+          { kind: "trace_field", text: "TotalCost > 1" },
+        ],
+        variables: [],
+      };
+
+      expect(printStatement(parts)).toBe(
+        "SELECT TraceId\nFROM traces\nWHERE (`it's` = 1 OR TraceName = 'x')\n  AND TotalCost > 1",
+      );
+    });
+  });
+
   describe("when it holds a clause, comment or selection the parts leave out", () => {
     it("does not print back, so an edit in words would not drop it", () => {
       const base = "SELECT TraceId, CapturedInput AS input FROM traces WHERE TotalCost > 1";

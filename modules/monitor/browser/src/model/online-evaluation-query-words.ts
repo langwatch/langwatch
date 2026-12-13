@@ -300,11 +300,29 @@ function isWrapped(text: string): boolean {
   return false;
 }
 
+/** The text with every quoted part (string, backtick or double-quoted identifier) emptied. */
+function outsideQuotes(text: string): string {
+  let out = "";
+  let quote: string | undefined;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] ?? "";
+    if (quote === undefined) {
+      if (char === "'" || char === "`" || char === '"') quote = char;
+      out += char;
+    } else if (char === "\\") index += 1;
+    else if (char === quote) {
+      quote = undefined;
+      out += char;
+    }
+  }
+  return out;
+}
+
 /** A condition holding an OR is wrapped, so ANDing it with the others keeps its meaning. */
 function andSafe(text: string): string {
   const trimmed = text.trim();
-  const unquoted = trimmed.replace(new RegExp(STRING, "g"), "''");
-  return /\bOR\b/i.test(unquoted) && !isWrapped(trimmed) ? `(${trimmed})` : trimmed;
+  const holdsOr = /\bOR\b/i.test(outsideQuotes(trimmed));
+  return holdsOr && !isWrapped(trimmed) ? `(${trimmed})` : trimmed;
 }
 
 /** The statement the parts print to: TraceId first, each variable aliased, conditions ANDed. */
