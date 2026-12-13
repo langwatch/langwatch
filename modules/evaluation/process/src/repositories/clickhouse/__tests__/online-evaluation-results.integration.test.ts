@@ -53,6 +53,7 @@ type Seed = {
   costUsd?: number | null;
   evaluationId?: string;
   updatedLaterMs?: number;
+  isGuardrail?: boolean;
 };
 
 function row(seed: Seed) {
@@ -69,6 +70,7 @@ function row(seed: Seed) {
     Score: seed.score ?? null,
     Passed: seed.passed ?? null,
     Label: seed.label ?? null,
+    IsGuardrail: seed.isGuardrail ? 1 : 0,
     ScheduledAt: scheduledAt,
     UpdatedAt: new Date(scheduledAt.getTime() + (seed.updatedLaterMs ?? 0)),
     LastProcessedEventId: `event-${generate("test").toString()}`,
@@ -86,6 +88,8 @@ const SEEDS: Seed[] = [
   { evaluatorId: VERDICT, hoursAgo: 2, passed: 1, version: 8, costUsd: 0.03, origin: "backfill" },
   { evaluatorId: VERDICT, hoursAgo: 2, passed: 0, version: 8, costUsd: 0.5, origin: "audit" },
   { evaluatorId: VERDICT, hoursAgo: 1, passed: 1, origin: null },
+  // The legacy evaluate route files a guardrail under the monitor's id, with no origin.
+  { evaluatorId: VERDICT, hoursAgo: 1, passed: 0, origin: null, isGuardrail: true },
   { evaluatorId: VERDICT, hoursAgo: 1, status: "error", version: 8 },
   // A run first stored as a fail, then corrected to a pass: only the latest revision counts.
   { evaluatorId: VERDICT, hoursAgo: 4, passed: 0, version: 8, evaluationId: CORRECTED },
@@ -229,6 +233,19 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
         ...window,
       });
 
+      const unversioned = results.versions.find((version) => version.version === null);
+      expect(unversioned?.totals).toMatchObject({ runs: 1, passed: 1 });
+    });
+
+    /** @scenario "A guardrail filed under the evaluation's id without an origin is left out" */
+    it("never counts the guardrail run the legacy evaluate route filed under the monitor", async () => {
+      const results = await serviceOver(queryClient()).getResults({
+        projectId: tenantId,
+        monitorId: VERDICT,
+        ...window,
+      });
+
+      expect(results.totals.runs).toBe(5);
       const unversioned = results.versions.find((version) => version.version === null);
       expect(unversioned?.totals).toMatchObject({ runs: 1, passed: 1 });
     });

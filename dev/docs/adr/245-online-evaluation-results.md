@@ -19,7 +19,14 @@
   window, shows the label share and the score spread, and splits the chart by evaluator version
   so a new version's effect is visible.
 - Since plan row 1.1, each run in `evaluation_runs` records `Origin` (online, backfill, audit),
-  `EvaluatorVersion` and `CostUsd`. `EvaluatorId` is the monitor id for a monitor's runs.
+  `EvaluatorVersion` and `CostUsd`, but only on runs of the online runtime and only while
+  `release_online_evaluations_foundations` is on.
+- The online runtime files every run under the monitor's id: the trace trigger sends
+  `executeEvaluation` with `evaluatorId: monitor.id` for trace-level and thread-level monitors
+  alike, and the runtime loads the monitor by that id (a run under any other id finds no
+  monitor and never runs). The trace-level match plan (ADR-239) is decided inside that run.
+- The legacy evaluate route (`/api/evaluations/{slug}/evaluate`) also files a run under the
+  monitor's id when the monitor has no saved evaluator, guardrails included, with no `Origin`.
 - The existing seven-day trend (`getMonitorPerformanceForProject`) joins `trace_summaries` to
   bucket each run by its trace's time. That join reads every trace of the project in the window.
 - Before `CostUsd`, a monitor's spend lived in Postgres `Cost` rows indexed without time, so a
@@ -37,8 +44,8 @@
    shown only while it is in the future.
 3. **Which runs count.** Each run at its latest revision (`argMax` by `UpdatedAt` per
    `EvaluationId`), `Origin` online or backfill. A run with no `Origin` predates the column (or
-   the foundations flag); under a monitor id only the monitor's runtime wrote it, so it reads as
-   online. Audit runs never count. Runs of removed traces are left out. The statement is bound by
+   the foundations flag) and reads as online unless it is a guardrail, which the legacy evaluate
+   route filed. Audit runs never count. Runs of removed traces are left out. The statement is bound by
    `TenantId = {tenantId:String}`.
 4. **Bucketed by `ScheduledAt`, not the trace's time.** The statement filters and groups on the
    run's own `ScheduledAt` (the table's partition key), so it prunes to the window's weeks and
@@ -82,6 +89,10 @@
   function over every score would hold them all in memory; the two aggregations stay small.
 
 ## Consequences
+
+- A non-guardrail call to the legacy evaluate route on a monitor without a saved evaluator still
+  reads as online when it has no `Origin`. Nothing in the row tells it apart from an online run
+  written before the column; such calls are rare and stop once the monitor gets an evaluator.
 
 - The old seven-day trend keeps its trace-time buckets; the new list and the old one can differ
   by a run on a day boundary. The old trend leaves with the old list.

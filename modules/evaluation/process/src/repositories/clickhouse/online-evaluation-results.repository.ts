@@ -34,8 +34,11 @@ const LATE_COLUMNS = {
   CostUsd: "CAST(NULL AS Nullable(Float64))",
 } as const;
 
-/** A run without an origin predates the column; under a monitor id only its runtime wrote it. */
-const ONLINE_ORIGINS = "ifNull(Origin, 'online') IN ('online', 'backfill')";
+/**
+ * A run without an origin predates the column. Under a monitor id it is the online runtime's,
+ * unless it is a guardrail: the legacy evaluate route also files a guardrail under the monitor id.
+ */
+const ONLINE_ORIGINS = "(Origin IN ('online', 'backfill') OR (Origin IS NULL AND IsGuardrail = 0))";
 
 const BUCKET_START: Record<OnlineEvaluationResultGranularity, string> = {
   hour: "toStartOfHour(toDateTime(ScheduledAt), {timeZone:String})",
@@ -60,12 +63,16 @@ const latestRunsSql = (late: string): string => `
     tupleElement(Latest, 6) AS ScheduledAt,
     tupleElement(Latest, 7) AS EvaluatorVersion,
     tupleElement(Latest, 8) AS Origin,
-    tupleElement(Latest, 9) AS CostUsd
+    tupleElement(Latest, 9) AS CostUsd,
+    tupleElement(Latest, 10) AS IsGuardrail
   FROM (
     SELECT
       EvaluationId,
       argMax(
-        tuple(EvaluatorId, Status, Score, Passed, Label, ScheduledAt, EvaluatorVersion, Origin, CostUsd),
+        tuple(
+          EvaluatorId, Status, Score, Passed, Label, ScheduledAt,
+          EvaluatorVersion, Origin, CostUsd, IsGuardrail
+        ),
         UpdatedAt
       ) AS Latest
     FROM (
@@ -73,7 +80,7 @@ const latestRunsSql = (late: string): string => `
         ${RUNS}.EvaluationId AS EvaluationId, ${RUNS}.UpdatedAt AS UpdatedAt,
         ${RUNS}.EvaluatorId AS EvaluatorId, ${RUNS}.Status AS Status,
         ${RUNS}.Score AS Score, ${RUNS}.Passed AS Passed, ${RUNS}.Label AS Label,
-        ${RUNS}.ScheduledAt AS ScheduledAt, ${late}
+        ${RUNS}.ScheduledAt AS ScheduledAt, ${RUNS}.IsGuardrail AS IsGuardrail, ${late}
       FROM ${TABLE_NAME} AS ${RUNS}
       WHERE TenantId = {tenantId:String}
         AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}

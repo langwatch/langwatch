@@ -10,9 +10,9 @@ import {
 } from "../online-evaluation-results.repository.ts";
 import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 
-/** A run without an origin predates the column, and reads as online like the ClickHouse read. */
+/** A run without an origin predates the column: online unless a guardrail, as in ClickHouse. */
 const isOnline = (run: EvaluationRunData): boolean =>
-  run.origin === "online" || run.origin === "backfill" || run.origin == null;
+  run.origin === "online" || run.origin === "backfill" || (run.origin == null && !run.isGuardrail);
 
 /** The ClickHouse read's twin over the memory runs, each stored at its latest revision. */
 export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationResultsRepository {

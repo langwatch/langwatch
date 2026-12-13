@@ -94,6 +94,19 @@ Feature: Online evaluation results in the list and the Results tab
       When its results are read
       Then the run counts as an online run
 
+    @unit
+    Scenario: An online run is filed under its evaluation's id
+      Given a project with two online evaluations
+      When a trace is dispatched to them
+      Then each run is filed under its evaluation's id, which the results read by
+
+    @integration
+    Scenario: A guardrail filed under the evaluation's id without an origin is left out
+      Given the legacy evaluate route filed a guardrail run under the evaluation's id
+      And the run recorded no origin
+      When its results are read
+      Then the guardrail run is not counted
+
     @integration
     Scenario: Only a run's latest revision counts
       Given a run that failed and was then corrected to a pass
