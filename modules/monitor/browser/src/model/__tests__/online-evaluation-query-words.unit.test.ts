@@ -226,6 +226,33 @@ describe("given a statement describe accepted", () => {
     });
   });
 
+  describe("when a condition holds OR, quoted or not, written without the parentheses the printer adds", () => {
+    it("prints back, since the parentheses keep the same meaning", () => {
+      const quoted: QueryParts = {
+        conditions: [{ kind: "trace_field", text: "TraceName = 'OR'" }],
+        variables: [],
+      };
+      const either: QueryParts = {
+        conditions: [{ kind: "custom", text: "TotalCost > 1 OR SpanCount > 3" }],
+        variables: [],
+      };
+
+      expect(printStatement(quoted)).toBe("SELECT TraceId\nFROM traces\nWHERE TraceName = 'OR'");
+      expect(
+        printsBack({
+          statement: "SELECT TraceId FROM traces WHERE TraceName = 'OR'",
+          parts: quoted,
+        }),
+      ).toBe(true);
+      expect(
+        printsBack({
+          statement: "SELECT TraceId FROM traces WHERE TotalCost > 1 OR SpanCount > 3",
+          parts: either,
+        }),
+      ).toBe(true);
+    });
+  });
+
   describe("when it holds a clause, comment or selection the parts leave out", () => {
     it("does not print back, so an edit in words would not drop it", () => {
       const base = "SELECT TraceId, CapturedInput AS input FROM traces WHERE TotalCost > 1";

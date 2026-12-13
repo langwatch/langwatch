@@ -273,7 +273,9 @@ function comparable(statement: string): string {
  * GROUP BY, ORDER BY, comment or unaliased selection is not in the parts and would be dropped.
  */
 export function printsBack({ statement, parts }: { statement: string; parts: QueryParts }) {
-  return comparable(statement) === comparable(printStatement(parts));
+  const typed = comparable(statement);
+  const printed = [printStatement(parts), printLines({ parts, wrap: (text) => text.trim() })];
+  return printed.some((candidate) => comparable(candidate) === typed);
 }
 
 /** Whether the first parenthesis opened closes at the very end, quotes skipped. */
@@ -299,18 +301,23 @@ function isWrapped(text: string): boolean {
 /** A condition holding an OR is wrapped, so ANDing it with the others keeps its meaning. */
 function andSafe(text: string): string {
   const trimmed = text.trim();
-  return /\bOR\b/i.test(trimmed) && !isWrapped(trimmed) ? `(${trimmed})` : trimmed;
+  const unquoted = trimmed.replace(new RegExp(STRING, "g"), "''");
+  return /\bOR\b/i.test(unquoted) && !isWrapped(trimmed) ? `(${trimmed})` : trimmed;
 }
 
 /** The statement the parts print to: TraceId first, each variable aliased, conditions ANDed. */
 export function printStatement(parts: QueryParts): string {
+  return printLines({ parts, wrap: andSafe });
+}
+
+function printLines({ parts, wrap }: { parts: QueryParts; wrap: (text: string) => string }) {
   const selections = [
     "TraceId",
     ...parts.variables.map((variable) => `${variable.expression} AS ${variable.name}`),
   ];
   const lines = [`SELECT ${selections.join(",\n  ")}`, "FROM traces"];
   parts.conditions.forEach((condition, index) => {
-    lines.push(`${index === 0 ? "WHERE" : "  AND"} ${andSafe(condition.text)}`);
+    lines.push(`${index === 0 ? "WHERE" : "  AND"} ${wrap(condition.text)}`);
   });
   return lines.join("\n");
 }
