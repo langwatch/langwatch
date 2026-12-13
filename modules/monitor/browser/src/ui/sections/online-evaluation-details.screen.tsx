@@ -86,6 +86,41 @@ function editMonitor({
   }
 }
 
+/** Edit, off while its target is unknown; a note instead when the viewer cannot reach it. */
+function EditAction({ target, onEdit }: { target: EditTarget; onEdit: () => void }) {
+  if (target.kind === "no_access") {
+    return (
+      <Text textStyle="sm" color="fg.muted" data-testid="monitor-details-edit-no-access">
+        Editing this evaluation needs access to its experiment
+      </Text>
+    );
+  }
+  return (
+    <PageLayout.HeaderButton
+      data-testid="monitor-details-edit"
+      disabled={target.kind === "pending" || target.kind === "failed"}
+      onClick={onEdit}
+    >
+      <LuPencil size={14} />
+      Edit
+    </PageLayout.HeaderButton>
+  );
+}
+
+/** Why Edit is off when the experiment lookup failed, with a way to ask again. */
+function EditLookupError({ target }: { target: EditTarget }) {
+  if (target.kind !== "failed") return null;
+  return (
+    <Box data-testid="monitor-edit-lookup-error">
+      <HandledErrorAlert
+        error={target.error}
+        fallbackTitle="Couldn't check where this evaluation is edited"
+        onRetry={target.retry}
+      />
+    </Box>
+  );
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -146,16 +181,12 @@ export default function OnlineEvaluationDetailsScreen() {
       <PageLayout.Header
         actions={
           canManage && data ? (
-            <PageLayout.HeaderButton
-              data-testid="monitor-details-edit"
-              disabled={editTarget.kind === "pending" || editTarget.kind === "failed"}
-              onClick={() =>
+            <EditAction
+              target={editTarget}
+              onEdit={() =>
                 editMonitor({ host, projectSlug, target: editTarget, monitorId: data.id })
               }
-            >
-              <LuPencil size={14} />
-              Edit
-            </PageLayout.HeaderButton>
+            />
           ) : undefined
         }
       >
@@ -168,6 +199,7 @@ export default function OnlineEvaluationDetailsScreen() {
 
       <FullWidthListPageContent>
         <VStack align="stretch" gap={5} paddingBottom={8}>
+          <EditLookupError target={editTarget} />
           {!data && monitor.isError && (
             <Box data-testid="monitor-details-error">
               <HandledErrorAlert

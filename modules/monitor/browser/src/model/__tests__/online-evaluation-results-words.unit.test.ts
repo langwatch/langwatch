@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   bucketLabelOf,
+  bucketLabelsOf,
   cappedWordsOf,
   costWordsOf,
   engineBadgeOf,
@@ -207,5 +208,23 @@ describe("engineBadgeOf and levelNameOf", () => {
     ).toBe("Decision model");
     expect(levelNameOf("thread")).toBe("Conversation");
     expect(levelNameOf("trace")).toBe("Trace");
+  });
+});
+
+describe("bucketLabelsOf on the night the clocks go back", () => {
+  /** @scenario The repeated hour when clocks go back reads as two points */
+  it("names the offset of each repeated hour and leaves the others alone", () => {
+    const first = Date.UTC(2027, 9, 31, 0);
+    const second = Date.UTC(2027, 9, 31, 1);
+    const later = Date.UTC(2027, 9, 31, 2);
+    const labels = bucketLabelsOf({
+      starts: [first, second, later],
+      granularity: "hour",
+      timeZone: AMSTERDAM,
+    });
+
+    expect(labels.get(first)).toBe("Sun 02:00 GMT+2");
+    expect(labels.get(second)).toBe("Sun 02:00 GMT+1");
+    expect(labels.get(later)).toBe("Sun 03:00");
   });
 });

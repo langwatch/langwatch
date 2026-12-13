@@ -291,6 +291,36 @@ export function windowBoundsOf({ window, now }: { window: ResultWindowValue; now
 }
 
 /** A bucket's name on the chart: the hour, the day or the week it starts. */
+/**
+ * Each bucket's label; buckets that read the same local time (the repeated hour when clocks go
+ * back) also name their offset, so no two buckets share a point on the chart.
+ */
+export function bucketLabelsOf({
+  starts,
+  granularity,
+  timeZone,
+}: {
+  starts: readonly number[];
+  granularity: "hour" | "day" | "week";
+  timeZone: string;
+}): ReadonlyMap<number, string> {
+  const unique = [...new Set(starts)];
+  const plain = new Map(
+    unique.map((start) => [start, bucketLabelOf({ start, granularity, timeZone })]),
+  );
+  const counts = new Map<string, number>();
+  for (const label of plain.values()) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const offset = new Intl.DateTimeFormat("en-GB", { timeZone, timeZoneName: "shortOffset" });
+  return new Map(
+    unique.map((start) => {
+      const label = plain.get(start) ?? "";
+      if ((counts.get(label) ?? 0) < 2) return [start, label];
+      const zone = offset.formatToParts(start).find((part) => part.type === "timeZoneName");
+      return [start, `${label} ${zone?.value ?? ""}`.trim()];
+    }),
+  );
+}
+
 export function bucketLabelOf({
   start,
   granularity,

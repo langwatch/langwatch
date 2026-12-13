@@ -25,6 +25,7 @@ const { state, calls } = vi.hoisted(() => ({
     resultsError: null as unknown,
     experiments: [] as { id: string; slug: string; workbenchState: unknown }[],
     experimentsPending: false,
+    experimentsError: null as unknown,
   },
   calls: {
     resultsQuery: vi.fn(),
@@ -32,6 +33,7 @@ const { state, calls } = vi.hoisted(() => ({
     written: vi.fn(),
     monitorRefetch: vi.fn(),
     resultsRefetch: vi.fn(),
+    experimentsRefetch: vi.fn(),
   },
 }));
 
@@ -51,7 +53,7 @@ type DetailsClient = {
 };
 
 /** Records what a cache write leaves behind, applied to a list or a monitor that was active. */
-const writtenTo = (name: string, held: unknown): Written => ({
+const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => ({
   setData: (input, update) => calls.written(name, input, update(held)),
 });
 
@@ -60,11 +62,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
     {
       useUtils: () => ({
         monitors: {
-          getAllForProject: writtenTo("getAllForProject", [
-            { id: "mon_judge", enabled: true },
-            { id: "mon_other", enabled: true },
-          ]),
-          getById: writtenTo("getById", { id: "mon_judge", enabled: true }),
+          getAllForProject: writtenTo({
+            name: "getAllForProject",
+            held: [
+              { id: "mon_judge", enabled: true },
+              { id: "mon_other", enabled: true },
+            ],
+          }),
+          getById: writtenTo({ name: "getById", held: { id: "mon_judge", enabled: true } }),
         },
       }),
       monitors: createApiFixture<DetailsClient["monitors"]>(
@@ -92,8 +97,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         {
           getAllByProjectId: {
             useQuery: (_input, options) => ({
-              data: options.enabled && !state.experimentsPending ? state.experiments : undefined,
-              isError: false,
+              data:
+                options.enabled && !state.experimentsPending && !state.experimentsError
+                  ? state.experiments
+                  : undefined,
+              isError: options.enabled && !!state.experimentsError,
+              error: state.experimentsError,
+              refetch: calls.experimentsRefetch,
             }),
           },
         },
@@ -221,6 +231,7 @@ beforeEach(() => {
   state.resultsError = null;
   state.experiments = [];
   state.experimentsPending = false;
+  state.experimentsError = null;
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -511,5 +522,38 @@ describe("given an experiment-backed evaluation whose experiment is still being 
     await user.click(edit);
     expect(fake.overlays).toEqual([]);
     expect(fake.navigations).toEqual([]);
+  });
+});
+
+describe("given a legacy evaluation and a viewer without experiment access", () => {
+  /** @scenario A viewer without experiment access is told why an experiment-backed evaluation cannot be edited */
+  it("says editing needs the experiment instead of offering Edit", () => {
+    state.monitor = monitor({ experimentId: "exp_1" });
+    const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    expect(screen.getByTestId("monitor-details-edit-no-access")).toHaveTextContent(
+      "Editing this evaluation needs access to its experiment",
+    );
+    expect(screen.queryByTestId("monitor-details-edit")).toBeNull();
+  });
+});
+
+describe("given an experiment-backed evaluation whose experiment lookup failed", () => {
+  /** @scenario A failed experiment lookup keeps Edit off and offers a retry */
+  it("keeps Edit off, says why and looks again on Try again", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = monitor({ experimentId: "exp_1" });
+    state.experimentsError = new Error("internal_error");
+    const fake = host({
+      grants: new Set(["evaluations:view", "evaluations:manage", "experiments:view"]),
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    expect(screen.getByTestId("monitor-details-edit")).toBeDisabled();
+    const alert = screen.getByTestId("monitor-edit-lookup-error");
+    expect(alert).toHaveTextContent("Couldn't check where this evaluation is edited");
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(calls.experimentsRefetch).toHaveBeenCalled();
   });
 });

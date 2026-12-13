@@ -209,6 +209,34 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then Edit is off and opens neither the drawer nor the workbench
 
     @integration
+    Scenario: A viewer without experiment access is told why an experiment-backed evaluation cannot be edited
+      Given an evaluation published from an experiment's legacy workbench
+      And a viewer who may manage evaluations but not view experiments
+      When the viewer opens its details page
+      Then the page says editing it needs access to its experiment
+      And no Edit is offered
+
+    @integration
+    Scenario: A failed experiment lookup keeps Edit off and offers a retry
+      Given an evaluation published from an experiment whose lookup failed
+      When the viewer opens its details page
+      Then Edit is off
+      And the page says it couldn't check where the evaluation is edited and offers Try again
+
+    @integration
+    Scenario: Resuming an automatically paused evaluation clears the automatic pause
+      Given an evaluation that was paused automatically
+      When the viewer resumes it from the list
+      Then it reads as active with no automatic pause left
+
+    @unit
+    Scenario: The repeated hour when clocks go back reads as two points
+      Given hourly results on the night the clocks go back in Amsterdam
+      When the hours are labelled
+      Then each repeated hour names its offset
+      And every other hour reads as before
+
+    @integration
     Scenario: A legacy experiment-backed evaluation is edited in its workbench
       Given an evaluation published from an experiment's legacy workbench
       When the viewer clicks Edit on its details page

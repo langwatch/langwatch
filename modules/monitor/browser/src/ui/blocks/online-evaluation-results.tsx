@@ -16,6 +16,7 @@ import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 
 import {
   bucketLabelOf,
+  bucketLabelsOf,
   costHintOf,
   costWordsOf,
   formatCount,
@@ -32,10 +33,27 @@ type Granularity = OnlineEvaluationResults["window"]["granularity"];
 
 const PER: Record<Granularity, string> = { hour: "per hour", day: "per day", week: "per week" };
 
-/** The chart's series: the pass rate, the mean score, or the runs when the result is labels. */
-function chartOf({ results, timeZone }: { results: OnlineEvaluationResults; timeZone: string }) {
+type LabelOf = (start: number) => string;
+
+/** One label per bucket the window and its versions name, told apart on a repeated hour. */
+function labelOfResults({
+  results,
+  timeZone,
+}: {
+  results: OnlineEvaluationResults;
+  timeZone: string;
+}): LabelOf {
   const { granularity } = results.window;
-  const label = (start: number) => bucketLabelOf({ start, granularity, timeZone });
+  const starts = [
+    ...results.series.map((point) => point.start),
+    ...results.versions.flatMap((version) => version.series.map((point) => point.start)),
+  ];
+  const labels = bucketLabelsOf({ starts, granularity, timeZone });
+  return (start) => labels.get(start) ?? bucketLabelOf({ start, granularity, timeZone });
+}
+
+/** The chart's series: the pass rate, the mean score, or the runs when the result is labels. */
+function chartOf({ results, label }: { results: OnlineEvaluationResults; label: LabelOf }) {
   if (results.metric === "pass_rate") {
     return {
       title: "Pass rate",
@@ -82,14 +100,12 @@ function hasResult({
 function markersOf({
   results,
   drawn,
-  timeZone,
+  label: labelOf,
 }: {
   results: OnlineEvaluationResults;
   drawn: ReadonlySet<string>;
-  timeZone: string;
+  label: LabelOf;
 }): TimeSeriesMarker[] {
-  const { granularity } = results.window;
-  const labelOf = (start: number) => bucketLabelOf({ start, granularity, timeZone });
   return results.versions.slice(1).flatMap((version) => {
     // An errors-only first day has no value of its own, so the mark moves to its first result.
     const first = version.series.find(
@@ -249,7 +265,8 @@ export function OnlineEvaluationResultsBody({
 
   const headline = headlineOf({ metric: results.metric, totals });
   const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
-  const chart = chartOf({ results, timeZone });
+  const label = labelOfResults({ results, timeZone });
+  const chart = chartOf({ results, label });
   const drawn = new Set(chart.points.map((point) => point.label));
   const per = PER[results.window.granularity];
 
@@ -289,7 +306,7 @@ export function OnlineEvaluationResultsBody({
           series={[{ name: chart.name, points: chart.points }]}
           formatValue={chart.formatValue}
           formatTick={"formatTick" in chart ? chart.formatTick : undefined}
-          markers={markersOf({ results, drawn, timeZone })}
+          markers={markersOf({ results, drawn, label })}
           emptyDescription="Nothing was judged in this window."
           data-testid="results-chart"
         />

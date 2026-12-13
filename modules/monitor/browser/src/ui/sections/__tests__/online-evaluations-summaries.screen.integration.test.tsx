@@ -36,7 +36,7 @@ type Written = { setData: (input: unknown, update: (held: unknown) => unknown) =
 type ListUtils = { monitors: { getAllForProject: Written; getById: Written } };
 
 /** Records what a cache write leaves behind, applied to what the cache held. */
-const writtenTo = (name: string, held: unknown): Written => ({
+const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => ({
   setData: (input, update) => calls.written(name, input, update(held)),
 });
 
@@ -58,10 +58,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           {
             monitors: createApiFixture<ListUtils["monitors"]>(
               {
-                getAllForProject: writtenTo("getAllForProject", [
-                  { id: "mon_judge", enabled: true },
-                ]),
-                getById: writtenTo("getById", { id: "mon_judge", enabled: true }),
+                getAllForProject: writtenTo({
+                  name: "getAllForProject",
+                  held: [{ id: "mon_judge", enabled: true }],
+                }),
+                getById: writtenTo({ name: "getById", held: { id: "mon_judge", enabled: true } }),
               },
               "utils.monitors",
             ),
@@ -388,5 +389,24 @@ describe("given the online evaluations editor is off", () => {
       expect(calls.performanceQuery).toHaveBeenCalled();
       expect(calls.summariesQuery).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("given an evaluation that was paused automatically", () => {
+  /** @scenario Resuming an automatically paused evaluation clears the automatic pause */
+  it("writes it as resumed with no automatic pause left", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitors = [
+      monitor({ enabled: false, autoPausedAt: 1, autoPausedReason: "Too many errors" }),
+    ];
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    await user.click(screen.getByRole("checkbox", { name: "Resume Refund within policy" }));
+
+    expect(calls.written).toHaveBeenCalledWith(
+      "getById",
+      { projectId: "proj-1", id: "mon_judge" },
+      { id: "mon_judge", enabled: true, autoPausedAt: null, autoPausedReason: null },
+    );
   });
 });

@@ -124,11 +124,12 @@ export type EditTarget =
   | { kind: "drawer" }
   | { kind: "workbench"; slug: string }
   | { kind: "pending" }
-  | { kind: "failed" };
+  | { kind: "failed"; error: unknown; retry: () => void }
+  | { kind: "no_access" };
 
 /**
- * A legacy experiment-backed evaluation is edited in its workbench. Edit waits for the lookup
- * and stays off when it failed; without experiment access the drawer is the only way in.
+ * A legacy experiment-backed evaluation is edited in its workbench. Edit waits for the lookup and
+ * stays off when it failed; without experiment access it cannot be edited here at all.
  */
 export function useEditTarget({
   projectId,
@@ -144,9 +145,12 @@ export function useEditTarget({
     { projectId: projectId ?? "" },
     { enabled: lookup },
   );
+  if (projectId && experimentId && !canViewExperiments) return { kind: "no_access" };
   if (!lookup) return { kind: "drawer" };
   if (experiments.data === undefined) {
-    return experiments.isError ? { kind: "failed" } : { kind: "pending" };
+    return experiments.isError
+      ? { kind: "failed", error: experiments.error, retry: () => void experiments.refetch() }
+      : { kind: "pending" };
   }
   const experiment = experiments.data.find((one) => one.id === experimentId);
   return experiment && isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState)
