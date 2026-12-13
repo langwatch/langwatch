@@ -112,6 +112,7 @@ function readCondition(condition: QueryCondition): ConditionWords | undefined {
   ).exec(text);
   if (metadata) {
     const [, key = "", op = "=", value = ""] = metadata;
+    if (!/^[\w.-]+$/.test(key)) return undefined;
     return { field: "metadata", key, op: normaliseOp(op), value: unquote(value) };
   }
   const model = new RegExp(String.raw`^has\(\s*Models\s*,\s*${STRING}\s*\)$`).exec(text);
@@ -238,7 +239,8 @@ export function freeVariableName(base: string, variables: readonly QueryVariable
 
 /** A selection's expression without its trailing alias, written with AS or without it. */
 export function expressionOf({ text, name }: { text: string; name: string }): string {
-  const alias = new RegExp(String.raw`\s+(?:AS\s+)?[\x60"]?${name}[\x60"]?\s*$`, "i");
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const alias = new RegExp(String.raw`\s+(?:AS\s+)?[\x60"]?${escaped}[\x60"]?\s*$`, "i");
   return text.replace(alias, "").trim();
 }
 

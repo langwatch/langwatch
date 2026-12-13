@@ -400,6 +400,30 @@ describe("given a project with the editor on", () => {
     });
   });
 
+  describe("when a refused words edit is undone by typing back the statement that parsed", () => {
+    /** @scenario "A statement written in words that does not parse names the issue where it was written" */
+    it("makes the words editable again with no issue shown", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.refuses = "llm_readable_trace";
+      renderEditor();
+      await openTab("Query");
+      const parsed = statementBox().value;
+      await openTab("Plain words");
+      await user.click(screen.getByTestId("plain-add-variable"));
+      await user.click(await screen.findByTestId("variable-source-trace"));
+      await screen.findByTestId("what-words-issue");
+
+      await openTab("Query");
+      typeStatement(parsed);
+      await waitFor(() => expect(state.described.at(-1)).toBe(parsed));
+      await openTab("Plain words");
+
+      await waitFor(() => expect(screen.getByTestId("plain-add-condition")).toBeEnabled());
+      expect(screen.queryByTestId("what-words-stale")).toBeNull();
+      expect(screen.queryByTestId("what-words-issue")).toBeNull();
+    });
+  });
+
   describe("when the Query tab is cleared", () => {
     /** @scenario "An empty statement is not sent" */
     it("sends nothing and asks for a statement", async () => {

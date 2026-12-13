@@ -86,10 +86,10 @@ export function useWhatToEvaluate({ projectId }: { projectId: string }): WhatToE
   const isAnswerForStatement =
     debounced === statement && !describe.isFetching && describe.data !== undefined;
   const answer = isAnswerForStatement ? describe.data : undefined;
-  if (answer?.valid && accepted.statement !== statement) {
+  if (answer?.valid && (accepted.statement !== statement || drawn.statement !== statement)) {
     const parts = partsFromPlan(answer.matchPlan);
     const parsed = { statement, parts, printsBack: printsBack({ statement, parts }) };
-    setAccepted(parsed);
+    if (accepted.statement !== statement) setAccepted(parsed);
     if (drawn.statement !== statement) setDrawn(parsed);
   }
 

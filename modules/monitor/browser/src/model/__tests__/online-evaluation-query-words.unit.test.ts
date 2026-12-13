@@ -125,6 +125,13 @@ describe("given the conditions the editor writes", () => {
     });
   });
 
+  describe("when a metadata key holds characters the form does not write", () => {
+    it("is not read as words, so Done cannot change the key", () => {
+      const text = "Attributes['metadata. channel '] = 'web'";
+      expect(conditionWords({ kind: "attribute", text })).toBeUndefined();
+    });
+  });
+
   describe("when the field no longer takes a metadata key", () => {
     it("does not check the key it left behind", () => {
       expect(
@@ -288,6 +295,7 @@ describe("given a selection aliased without AS", () => {
       expect(expressionOf({ text: "llm_readable_trace(TraceId, 8000) trace", name: "trace" })).toBe(
         "llm_readable_trace(TraceId, 8000)",
       );
+      expect(expressionOf({ text: "CapturedInput AS `a(b`", name: "a(b" })).toBe("CapturedInput");
     });
   });
 });
