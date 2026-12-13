@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { Field } from "@chakra-ui/react";
 import { cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -30,6 +31,20 @@ const tokenTexts = (container: HTMLElement, kind: string) =>
   Array.from(container.querySelectorAll(`[data-token="${kind}"]`)).map((el) => el.textContent);
 
 describe("Feature: Code typed into a form reads like code", () => {
+  /** @scenario "A field label names and focuses the code box" */
+  it("Scenario: A field label names and focuses the code box", async () => {
+    renderWithDesignSystem(
+      <Field.Root>
+        <Field.Label>Prompt</Field.Label>
+        <CodeTextarea value="" onChange={() => undefined} language="template" />
+      </Field.Root>,
+    );
+
+    await userEvent.setup().click(screen.getByText("Prompt"));
+
+    expect(screen.getByRole("textbox", { name: "Prompt" })).toHaveFocus();
+  });
+
   /** @scenario "Template variables show as chips while the text stays plain" */
   it("Scenario: Template variables show as chips while the text stays plain", () => {
     const prompt = "Grade {{output}} against {{expected}}";

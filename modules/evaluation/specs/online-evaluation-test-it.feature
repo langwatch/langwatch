@@ -111,10 +111,10 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then that trace is not judged and does not appear in the answer
 
   @unit
-  Scenario: A named trace a cut page left out is still judged
+  Scenario: A named trace a cut page left out is read again and judged with its texts
     Given the page of texts was cut at the hydrated-bytes ceiling
     When the member tests the draft on traces the page has no row for
-    Then those traces are still judged, since the cut, not the query, left them out
+    Then those traces are read again until their rows come back, and judged with their texts
 
   # --- Running the draft ---
 

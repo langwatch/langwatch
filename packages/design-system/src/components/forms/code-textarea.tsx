@@ -1,4 +1,4 @@
-import { Box, chakra } from "@chakra-ui/react";
+import { Box, chakra, useFieldContext } from "@chakra-ui/react";
 import React from "react";
 
 export type CodeLanguage = "template" | "sql" | "python" | "plain";
@@ -217,7 +217,9 @@ export const CodeTextarea = React.forwardRef<HTMLTextAreaElement, CodeTextareaPr
     const lines = splitCodeLines({ tokens: tokeniseCode({ code: value, language }) });
     const rawLines = value.split("\n");
     const padding = Math.max(0, minLines - lines.length);
-    const disabled = Boolean(textareaProps.disabled);
+    const field = useFieldContext();
+    const fieldProps = field?.getTextareaProps() ?? {};
+    const disabled = Boolean(textareaProps.disabled ?? fieldProps.disabled);
 
     return (
       <Box
@@ -257,6 +259,7 @@ export const CodeTextarea = React.forwardRef<HTMLTextAreaElement, CodeTextareaPr
         </Box>
         <Textarea
           ref={ref}
+          {...fieldProps}
           {...textareaProps}
           value={value}
           onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value)}

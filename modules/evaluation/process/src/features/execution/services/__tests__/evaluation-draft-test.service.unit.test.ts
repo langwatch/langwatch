@@ -92,7 +92,7 @@ function harness({
   queriesPerMinute = Number.POSITIVE_INFINITY,
   quotaCheckMs = 0,
   canSeeCosts = true,
-  isComplete = true,
+  pageRowCap = Number.POSITIVE_INFINITY,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
@@ -108,8 +108,8 @@ function harness({
   /** The project's LangWatchQL queries a minute; past it a pass is refused. */
   queriesPerMinute?: number;
   quotaCheckMs?: number;
-  /** Whether the hydrated page fit under the bytes ceiling; a cut page leaves rows out. */
-  isComplete?: boolean;
+  /** Rows a hydrated page holds before the bytes ceiling cuts it; a cut page leaves rows out. */
+  pageRowCap?: number;
 } = {}) {
   const counted: string[] = [];
   const keyPasses: LangWatchQLPassInput[] = [];
@@ -154,7 +154,7 @@ function harness({
       const rows = input.traceIds
         .filter((TraceId) => TraceId in traces)
         .map((TraceId) => ({ TraceId, ...traces[TraceId] }));
-      return { rows, isComplete };
+      return { rows: rows.slice(0, pageRowCap), isComplete: rows.length <= pageRowCap };
     },
   });
   const monitors = createApiFixture<MonitorApi>({ describeQuery: async () => description });
@@ -616,14 +616,18 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.traces.map((trace) => trace.traceId)).toEqual(["trace-a"]);
     });
 
-    /** @scenario "A named trace a cut page left out is still judged" */
-    it("keeps a named trace without a row when the page was cut at the bytes ceiling", async () => {
-      const { service, runs } = harness({ traces, isComplete: false });
+    /** @scenario "A named trace a cut page left out is read again and judged with its texts" */
+    it("reads the ids a cut page left out again and judges them with their variables", async () => {
+      const { service, runs, pages } = harness({ traces, pageRowCap: 1 });
 
-      const result = await service.test({ input: naming(["trace-a", "trace-gone"]), by: USER });
+      const result = await service.test({ input: naming(["trace-a", "trace-b"]), by: USER });
 
+      expect(pages.map((page) => page.traceIds)).toEqual([["trace-a", "trace-b"], ["trace-b"]]);
       expect(runs).toHaveLength(2);
-      expect(result.traces.map((trace) => trace.traceId)).toEqual(["trace-a", "trace-gone"]);
+      expect(result.traces.map((trace) => trace.traceId)).toEqual(["trace-a", "trace-b"]);
+      for (const trace of result.traces) {
+        expect(Object.values(trace.variables).some((value) => value !== undefined)).toBe(true);
+      }
     });
 
     it("refuses an empty list or more than 10 named traces", () => {

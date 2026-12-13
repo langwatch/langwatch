@@ -259,20 +259,27 @@ export class EvaluationDraftTestService {
     const hasMore = matched.ids.length > traceIds.length || matched.more;
     if (traceIds.length === 0) return { window, traces: [], hasMore };
 
-    await bounded(this.deps.analytics.assertLangWatchQLWithinBounds({ projectId }));
-    const page = await bounded(
-      this.deps.analytics.hydrateLangWatchQLTextPage({
-        ...this.passCaller(read),
-        sql,
-        calls: this.callsOf({ projectId, sql, read }),
-        traceIds,
-        window: read.window,
-      }),
-    );
-    const byTrace = new Map(page.rows.map((row) => [String(row.TraceId), row]));
-    // A page cut at the hydrated-bytes ceiling leaves rows out that still match; keep those ids.
-    const kept =
-      wanted !== undefined && page.isComplete ? traceIds.filter((id) => byTrace.has(id)) : traceIds;
+    const byTrace = new Map<string, Record<string, unknown>>();
+    // A page cut at the hydrated-bytes ceiling leaves out rows that still match: read those ids
+    // again, until a page is complete or a read brings no new row.
+    let pending = traceIds;
+    while (pending.length > 0) {
+      await bounded(this.deps.analytics.assertLangWatchQLWithinBounds({ projectId }));
+      const page = await bounded(
+        this.deps.analytics.hydrateLangWatchQLTextPage({
+          ...this.passCaller(read),
+          sql,
+          calls: this.callsOf({ projectId, sql, read }),
+          traceIds: pending,
+          window: read.window,
+        }),
+      );
+      for (const row of page.rows) byTrace.set(String(row.TraceId), row);
+      const missing = pending.filter((id) => !byTrace.has(id));
+      if (page.isComplete || missing.length === pending.length) break;
+      pending = missing;
+    }
+    const kept = traceIds.filter((id) => byTrace.has(id));
     const traces = kept.map((traceId) => ({
       traceId,
       variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),

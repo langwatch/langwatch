@@ -34,6 +34,12 @@ Feature: Code typed into a form reads like code
     Then the change handler receives the text typed so far
 
   @integration
+  Scenario: A field label names and focuses the code box
+    Given a code field inside a form field labelled "Prompt"
+    When I click the label
+    Then the code box has focus and is named "Prompt"
+
+  @integration
   Scenario: An invalid field is marked
     Given a code field marked invalid
     Then the field is announced as invalid

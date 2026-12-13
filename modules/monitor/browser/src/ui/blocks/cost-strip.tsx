@@ -139,6 +139,7 @@ export function CostStrip({
       as="output"
       aria-live="polite"
       gap={4}
+      flexWrap={{ base: "wrap", md: "nowrap" }}
       minHeight="56px"
       paddingLeft={6}
       // Clears the Langy orb the shell pins to the bottom right corner.
