@@ -365,6 +365,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(Date.now() - started).toBeLessThan(1_000);
       expect(error).toBeInstanceOf(QueryTimeoutError);
+      expect(error).toMatchObject({ code: "query_timeout" });
       expect(runs).toEqual([]);
     });
   });

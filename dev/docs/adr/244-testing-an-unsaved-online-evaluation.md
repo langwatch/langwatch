@@ -54,7 +54,9 @@
    `query_timeout`. A trace not started by then is skipped as out of time; a
    call still running answers as out of time at once and is handed the aborted signal. The LLM
    judge passes it to the provider call, and a workflow evaluator passes it through
-   `WorkflowApi.run` to the engine call, which it aborts. A call's cost is known only from its
+   `WorkflowApi.run` to the engine call, which it aborts. On a per-project Lambda engine that
+   aborts only the wait: an accepted invocation runs on to the function's own timeout and may
+   keep calling providers until then. A call's cost is known only from its
    answer, so a stopped call writes no cost row; a call that answers before it is stopped still
    writes its row. A provider failure or a handled refusal on
    one trace is that trace's error with its reason; any other throw, shaping its data included,

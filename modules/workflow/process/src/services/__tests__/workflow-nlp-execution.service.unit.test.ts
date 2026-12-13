@@ -1,4 +1,8 @@
-import { modelProviderSummarySchema } from "@langwatch/model-provider-contract";
+import {
+  modelProviderSummarySchema,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   llmConfigSchema,
   studioClientEventSchema,
@@ -71,7 +75,7 @@ describe("WorkflowNlpExecutionService", () => {
     const dispatchNlp = vi.fn(
       (dispatched: WorkflowNlpDispatchInput) =>
         new Promise<WorkflowNlpDispatchResponse>((_resolve, reject) => {
-          dispatched.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+          dispatched.signal?.addEventListener("abort", () => reject(dispatched.signal?.reason));
         }),
     );
     const studioEvents = {
@@ -80,14 +84,14 @@ describe("WorkflowNlpExecutionService", () => {
     };
     const execution = WorkflowNlpExecutionService.create({
       ids: new FixedWorkflowId(),
-      modelProviders: new TestModelProviderService(),
+      modelProviders: createApiFixture<ModelProviderApi>({ getForProject: async () => ({}) }),
       nlpRuntime: new TestWorkflowNlpRuntime(dispatchNlp),
       studioEvents,
     }).execute({ ...input, signal: caller.signal });
     await vi.waitFor(() => expect(dispatchNlp).toHaveBeenCalled());
     caller.abort();
 
-    await expect(execution).rejects.toThrow("aborted");
+    await expect(execution).rejects.toMatchObject({ name: "AbortError" });
     expect(dispatchNlp.mock.calls[0]?.[0].signal).toBe(caller.signal);
   });
 

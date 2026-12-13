@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -113,7 +114,7 @@ describe("WorkflowEvaluationService.run", () => {
           }),
       );
 
-      const outcome = WorkflowEvaluationService.create(stubWorkflows(run)).run({
+      const outcome = WorkflowEvaluationService.create(createApiFixture<WorkflowApi>({ run })).run({
         workflowId: "workflow-1",
         projectId: "project-1",
         inputs: {},

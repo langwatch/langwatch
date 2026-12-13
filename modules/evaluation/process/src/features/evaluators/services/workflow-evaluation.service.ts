@@ -25,7 +25,7 @@ export class WorkflowEvaluationService {
     versionId?: string;
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
-    /** Aborted before the run starts, the engine is never called; a started run is stopped. */
+    /** Aborted before the run starts, the engine is never called; later, the engine call is. */
     signal?: AbortSignal | undefined;
   }): Promise<{ result: SingleEvaluationResult; status: ExecutionStatus }> {
     try {
