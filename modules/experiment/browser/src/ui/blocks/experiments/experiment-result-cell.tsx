@@ -54,11 +54,9 @@ export function ExperimentResultCell({
     );
   }
   const { metric, value, note } = headline;
-  const sub = [
-    ...(change ? [`vs run #${change.against}`] : []),
-    ...(note ? [note] : []),
-    ...(targets ? [`avg of ${targets} targets`] : []),
-  ];
+  const against = change ? `vs run #${change.against}` : undefined;
+  const sub = [...(note ? [note] : []), ...(targets ? [`avg of ${targets} targets`] : [])];
+  const whole = [...(against ? [against] : []), ...sub].join(" · ");
   return (
     <VStack align="start" gap={1} minWidth={0}>
       <HStack gap={3} width="full" minWidth={0}>
@@ -87,17 +85,27 @@ export function ExperimentResultCell({
       </HStack>
       {control}
       {(change || sub.length > 0) && (
-        <HStack gap={1} textStyle="caption" color="fg.muted" minWidth={0} maxWidth="full">
+        <HStack
+          gap={1}
+          textStyle="caption"
+          color="fg.muted"
+          minWidth={0}
+          maxWidth="full"
+          title={targets ? `${whole} (all targets of the run together)` : whole}
+        >
           {change && <ChangeChip change={change} />}
-          <Text
-            as="span"
-            lineClamp={1}
-            title={
-              targets ? `${sub.join(" · ")} (all targets of the run together)` : sub.join(" · ")
-            }
-          >
-            {sub.join(" · ")}
-          </Text>
+          {/* a narrow column keeps the run compared with; the rest is in the title */}
+          {against && (
+            <Text as="span" flexShrink={0} whiteSpace="nowrap">
+              {against}
+            </Text>
+          )}
+          {sub.length > 0 && (
+            <Text as="span" lineClamp={1} hideBelow={against ? "xl" : undefined}>
+              {against && "· "}
+              {sub.join(" · ")}
+            </Text>
+          )}
         </HStack>
       )}
       {changePending && !change && sub.length === 0 && (
