@@ -133,6 +133,7 @@ Reusable framework decisions live with their packages:
 | [234](./234-evaluator-engine-union.md)                                                | An evaluator version names its engine; evaluatorType is the derived alias                                                  | Accepted                  |
 | [235](./235-online-evaluation-query.md)                                               | An online evaluation is defined by a LangWatchQL query                                                                     | Proposed                  |
 | [236](./236-judge-structured-is-a-forced-tool-call-priced-at-the-call.md)             | A judge call is a forced tool call, answered with its usage and cost                                                       | Accepted                  |
+| [239](./239-online-evaluation-trace-matching.md)                                      | A trace-level match plan is checked in the trace filter language at preparation                                            | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

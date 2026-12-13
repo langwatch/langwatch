@@ -21,6 +21,7 @@ import {
 } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationInputsOffload } from "./evaluation-inputs-offload.service.ts";
+import type { EvaluationQueryMatchService } from "./evaluation-query-match.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-settings-recovery-switch.service.ts";
 
@@ -145,4 +146,6 @@ export interface ExecuteEvaluationCommandDeps {
   monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
   /** The result columns an online run records; absent, runs record none. */
   resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
+  /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */
+  queryMatch?: Pick<EvaluationQueryMatchService, "decide">;
 }
