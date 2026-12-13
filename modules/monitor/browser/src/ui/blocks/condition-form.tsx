@@ -88,9 +88,10 @@ function ConditionInputs({
   return (
     <>
       <HStack gap={2} align="stretch">
-        <NativeSelect.Root size="sm" width="140px" flexShrink={0}>
+        <NativeSelect.Root size="sm" width="auto" flexShrink={0}>
           <NativeSelect.Field
             aria-label="Field"
+            width="auto"
             value={draft.field}
             onChange={(event) =>
               onDraft(onField({ draft, key: event.target.value as ConditionFieldKey }))
