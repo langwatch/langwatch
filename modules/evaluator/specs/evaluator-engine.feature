@@ -243,3 +243,11 @@ Feature: The engine an evaluator judges with
     Given a Postgres-backed evaluator repository
     When a copy's name and config are written unchanged with a new engine, then with none
     Then each write appends a version that reads back the engine it wrote
+
+  @integration
+  Scenario: Concurrent writes leave the evaluator and its latest version with the same engine
+    Given a Postgres-backed evaluator repository and a copy recording no failing answers
+    When two pushes write the same new engine at the same time
+    Then exactly one version is appended for it
+    And when two pushes write different engines at the same time
+    Then the evaluator row holds the engine its latest version holds

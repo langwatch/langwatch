@@ -184,6 +184,38 @@ describe.skipIf(!databaseUrl)("Feature: The engine an evaluator judges with", ()
     ]);
   });
 
+  /** @scenario Concurrent writes leave the evaluator and its latest version with the same engine */
+  it("appends one version for two concurrent writes of the same engine, and keeps row and version equal", async () => {
+    const id = `${namespace}-concurrent`;
+    const config = judgeConfig("openai/gpt-6-luna");
+    const plain = { kind: "llm_judge", resultType: "pass_fail" } as const;
+    const failsOnTrue = { ...plain, failOn: ["true"] };
+    const failsOnFalse = { ...plain, failOn: ["false"] };
+    await repository.create({
+      id,
+      projectId,
+      name: "Concurrent",
+      type: "evaluator",
+      config,
+      engine: plain,
+      author,
+    });
+    const push = (engine: typeof failsOnTrue) =>
+      repository.updateNameAndConfig({ id, projectId, name: "Concurrent", config, engine });
+
+    await Promise.all([push(failsOnTrue), push(failsOnTrue)]);
+    const sameEngine = await repository.findVersions({ projectId, evaluatorId: id });
+    await Promise.all([push(failsOnFalse), push(failsOnTrue)]);
+
+    expect(sameEngine.map((row) => [row.version, row.engine])).toEqual([
+      [2, failsOnTrue],
+      [1, plain],
+    ]);
+    const [latest] = await repository.findVersions({ projectId, evaluatorId: id });
+    const row = await repository.findById({ id, projectId });
+    expect(row?.engine).toEqual(latest?.engine);
+  });
+
   /** @scenario A stored engine this release cannot read is ignored */
   it("reads a stored engine of an unknown kind as none", async () => {
     const id = `${namespace}-unknown-kind`;
