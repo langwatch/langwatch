@@ -89,6 +89,7 @@ export const expectedUiRouteTranscript: readonly string[] = [
   "redirect /me/datasets/:id -> /coding-agents (from /me) [map configure=configure pull-requests=pull-requests sessions=sessions]",
   "redirect /me/online-evaluations/:monitorId -> /coding-agents (from /me) [map configure=configure pull-requests=pull-requests sessions=sessions]",
   "redirect /me/online-evaluations/new -> /coding-agents (from /me) [map configure=configure pull-requests=pull-requests sessions=sessions]",
+  "redirect /me/online-evaluations/:monitorId/edit -> /coding-agents (from /me) [map configure=configure pull-requests=pull-requests sessions=sessions]",
   "redirect /me/* -> /coding-agents (from /me) [map configure=configure pull-requests=pull-requests sessions=sessions]",
   "redirect /me -> /coding-agents (from /me) [map configure=configure pull-requests=pull-requests sessions=sessions]",
   "layout -> auth",

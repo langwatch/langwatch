@@ -1,0 +1,174 @@
+/**
+ * What changed between two saved versions of an online evaluation's evaluator, in the shape the
+ * prompt module's version diff draws (copied from modules/prompt/browser prompt-version-diff.ts):
+ * prose compared word by word, single settings as before and after. Pure.
+ */
+import { judgeOfEvaluator, type JudgeDraft } from "./online-evaluation-judge.ts";
+
+export type VersionChangeStatus = "added" | "removed" | "changed";
+
+export type VersionChange = Readonly<{
+  /** Stable key for rendering, unique within one comparison. */
+  key: string;
+  label: string;
+  status: VersionChangeStatus;
+  /** "text" is prose read word by word; "value" is one setting read as before to after. */
+  kind: "text" | "value";
+  before: string;
+  after: string;
+}>;
+
+/** The part of a saved version a comparison reads. */
+export type EvaluatorVersionSnapshot = Readonly<{
+  id: string;
+  type: string;
+  config: unknown;
+  engine?: unknown;
+  workflowId?: string | null;
+}>;
+
+const RESULT_LABELS = { pass_fail: "Pass or fail", score: "Score", category: "Category" } as const;
+const ENGINE_LABELS = { llm_judge: "LLM judge", decision: "Decision model", code: "Code" } as const;
+
+/** Each part of a judge a reader compares, as words; absent when the version does not have it. */
+function fieldsOf(
+  judge: JudgeDraft,
+): Map<string, { label: string; kind: "text" | "value"; text: string }> {
+  const fields = new Map<string, { label: string; kind: "text" | "value"; text: string }>();
+  if (judge.engine)
+    fields.set("engine", {
+      label: "How to judge",
+      kind: "value",
+      text: ENGINE_LABELS[judge.engine],
+    });
+  if (judge.engine === "code") {
+    fields.set("code", { label: "Code", kind: "text", text: judge.code });
+    return fields;
+  }
+  fields.set("model", {
+    label: "Model",
+    kind: "value",
+    text: judge.engine === "decision" ? judge.decisionModel : judge.llmModel,
+  });
+  fields.set("result", { label: "Result", kind: "value", text: RESULT_LABELS[judge.resultType] });
+  fields.set("prompt", { label: "Prompt", kind: "text", text: judge.prompt });
+  if (judge.resultType === "category") {
+    fields.set("answers", {
+      label: "Answers",
+      kind: "value",
+      text: judge.categories
+        .map((category) =>
+          category.description ? `${category.name} (${category.description})` : category.name,
+        )
+        .join(", "),
+    });
+  }
+  if (judge.resultType === "score") {
+    fields.set("range", {
+      label: "Score range",
+      kind: "value",
+      text: `${judge.scoreMin} to ${judge.scoreMax}`,
+    });
+  } else if (judge.failOn.length > 0) {
+    fields.set("failOn", {
+      label: "Counts as a fail",
+      kind: "value",
+      text: judge.failOn.join(", "),
+    });
+  }
+  judge.questions.forEach((question) => {
+    fields.set(`question:${question.id}`, {
+      label: `Question ${question.id.replace(/_/g, " ")}`,
+      kind: "text",
+      text: question.instructions,
+    });
+  });
+  if (judge.reasons.length > 0) {
+    fields.set("reasons", {
+      label: "Reasons on fail",
+      kind: "value",
+      text: judge.reasons.join(", "),
+    });
+  }
+  return fields;
+}
+
+type Field = { label: string; kind: "text" | "value"; text: string };
+
+/** A version's stored settings as text, for a judge the editor cannot read. */
+function rawFieldsOf(version: EvaluatorVersionSnapshot): Map<string, Field> {
+  const settings = {
+    type: version.type,
+    config: version.config ?? null,
+    engine: version.engine ?? null,
+    workflowId: version.workflowId ?? null,
+  };
+  return new Map([
+    ["settings", { label: "Settings", kind: "text", text: JSON.stringify(settings, null, 2) }],
+  ]);
+}
+
+function judgeOf(version: EvaluatorVersionSnapshot): JudgeDraft | undefined {
+  const reading = judgeOfEvaluator(version);
+  return reading.kind === "editable" ? reading.judge : undefined;
+}
+
+function statusOf({
+  hadField,
+  hasField,
+}: {
+  hadField: boolean;
+  hasField: boolean;
+}): VersionChangeStatus {
+  if (!hadField) return "added";
+  return hasField ? "changed" : "removed";
+}
+
+function fieldsOfVersion({
+  version,
+  judge,
+  isRaw,
+}: {
+  version: EvaluatorVersionSnapshot;
+  judge: JudgeDraft | undefined;
+  isRaw: boolean;
+}): Map<string, Field> {
+  return isRaw || !judge ? rawFieldsOf(version) : fieldsOf(judge);
+}
+
+/** Every change from `before` to `after`, in the order the editor shows its parts. */
+export function evaluatorVersionChanges({
+  before,
+  after,
+}: {
+  before: EvaluatorVersionSnapshot | undefined;
+  after: EvaluatorVersionSnapshot;
+}): VersionChange[] {
+  const afterJudge = judgeOf(after);
+  const beforeJudge = before ? judgeOf(before) : undefined;
+  // A judge the editor cannot read is compared by its stored settings, so a change still shows.
+  const isRaw = !afterJudge || (before !== undefined && !beforeJudge);
+  const afterFields = isRaw ? rawFieldsOf(after) : fieldsOf(afterJudge);
+  const beforeFields = before
+    ? fieldsOfVersion({ version: before, judge: beforeJudge, isRaw })
+    : new Map<string, Field>();
+  const keys = [...new Set([...afterFields.keys(), ...beforeFields.keys()])];
+  return keys.flatMap((key) => {
+    const was = beforeFields.get(key);
+    const now = afterFields.get(key);
+    if (was?.text === now?.text) return [];
+    const field = now ?? was;
+    if (!field) return [];
+    const status = statusOf({ hadField: !!was, hasField: !!now });
+    return [
+      {
+        key,
+        label: field.label,
+        status,
+        kind: field.kind,
+        before: was?.text ?? "",
+        after: now?.text ?? "",
+      },
+    ];
+  });
+}

@@ -156,8 +156,8 @@ const onlineEvaluationTestResultSchemaDefinition = z.object({
   traces: z.array(onlineEvaluationTestTraceSchema),
   /** Whether the query matched more traces than the test ran on. */
   hasMore: z.boolean(),
-  /** The cost of the calls that answered in time. */
-  totalCostUsd: z.number(),
+  /** The cost of the calls that answered in time; null for a member without `cost:view`. */
+  totalCostUsd: z.number().nullable(),
   /** Whether a call still running at the deadline may write its cost row after this answer. */
   hasLateCosts: z.boolean(),
 });

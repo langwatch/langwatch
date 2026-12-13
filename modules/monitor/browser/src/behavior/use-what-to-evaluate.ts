@@ -71,10 +71,25 @@ function checkOf({
   return isDrawn ? { status: "valid" } : { status: "checking" };
 }
 
-export function useWhatToEvaluate({ projectId }: { projectId: string }): WhatToEvaluate {
-  const [statement, setStatement] = useState(INITIAL.statement);
-  const [drawn, setDrawn] = useState<DrawnParts>(INITIAL);
-  const [accepted, setAccepted] = useState<DrawnParts>(INITIAL);
+/** A saved statement before describe draws it: no parts yet, so the words wait for the parse. */
+const UNDRAWN: DrawnParts = {
+  statement: "",
+  parts: { conditions: [], variables: [] },
+  printsBack: false,
+};
+
+export function useWhatToEvaluate({
+  projectId,
+  initialStatement,
+}: {
+  projectId: string;
+  /** The saved statement an edit starts from; absent, a new evaluation's default. */
+  initialStatement?: string | undefined;
+}): WhatToEvaluate {
+  const isNew = initialStatement === undefined;
+  const [statement, setStatement] = useState(initialStatement ?? INITIAL.statement);
+  const [drawn, setDrawn] = useState<DrawnParts>(isNew ? INITIAL : UNDRAWN);
+  const [accepted, setAccepted] = useState<DrawnParts>(isNew ? INITIAL : UNDRAWN);
   const debounced = useDebouncedValue({ value: statement, delayMs: DESCRIBE_DEBOUNCE_MS });
   const query = debounced.trim();
 

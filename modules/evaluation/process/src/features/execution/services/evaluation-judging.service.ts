@@ -129,7 +129,12 @@ export class EvaluationJudgingService {
       result,
     });
     if (!judgement) return augmented;
-    return withDecisionAnswers({ result: augmented, extraQuestions, judgement });
+    return withDecisionAnswers({
+      result: augmented,
+      verdictQuestion: judge.settings.prompt,
+      extraQuestions,
+      judgement,
+    });
   }
 
   /**

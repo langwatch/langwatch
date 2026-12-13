@@ -12129,6 +12129,9 @@ importers:
       '@langwatch/feature-flag-contract':
         specifier: workspace:*
         version: link:../../feature-flag/contract
+      '@langwatch/model-provider-client':
+        specifier: workspace:*
+        version: link:../../model-provider/client
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
@@ -12144,6 +12147,9 @@ importers:
       '@langwatch/trace-contract':
         specifier: workspace:*
         version: link:../../trace/contract
+      diff:
+        specifier: 'catalog:'
+        version: 9.0.0
       lucide-react:
         specifier: 'catalog:'
         version: 1.22.0(react@19.2.8)

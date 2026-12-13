@@ -136,7 +136,17 @@ function describeStatement(query: string) {
 
 vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: {
+    // How to judge and Save sit on the same screen; nothing here picks an engine or saves.
+    useUtils: () => ({}),
+    evaluators: {
+      create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      update: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      assignLabel: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      listVersions: { useQuery: () => ({ data: undefined, isLoading: false, isError: false }) },
+    },
     monitors: {
+      create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      update: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       describeQuery: {
         useQuery: (input: { query: string }, options: { enabled: boolean }) => {
           if (!options.enabled)
@@ -158,6 +168,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       },
     },
     evaluations: {
+      testOnlineEvaluation: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       estimateOnlineEvaluationCost: {
         useQuery: (input: { query: string }, options: { enabled: boolean }) => {
           if (!options.enabled) return { data: undefined, isFetching: false, isError: false };

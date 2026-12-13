@@ -35,4 +35,12 @@ export const monitorWeb = defineBrowserModule("monitor")
       flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/new-online-evaluation.screen.tsx"),
     },
+    "pages/[project]/online-evaluations/[monitorId]/edit": {
+      path: "/:project/online-evaluations/:monitorId/edit",
+      within: "project",
+      label: "Edit online evaluation",
+      requires: "evaluations:manage",
+      flags: [FrontendFlags.release_online_evaluations_editor],
+      load: () => import("./ui/sections/edit-online-evaluation.screen.tsx"),
+    },
   });

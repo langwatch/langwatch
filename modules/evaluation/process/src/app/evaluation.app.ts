@@ -589,6 +589,7 @@ export class EvaluationModule implements EvaluationApiContract {
           analytics: dependencies.analytics,
           runner,
           costs,
+          traces: dependencies.traces,
         }),
         warmup: {
           probe: ({ projectId }) =>
