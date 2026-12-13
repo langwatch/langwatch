@@ -11,12 +11,25 @@ import { monitorApi } from "./monitor-api.ts";
 import { useDebouncedValue } from "./use-debounced-value.ts";
 
 /** The engine the strip prices until How to judge picks one: the hosted decision model. */
-const ESTIMATED_ENGINE = { kind: "decision" } as const;
+const UNPICKED_ENGINE = { kind: "decision" } as const;
+
+/** The engine a draft is priced as: its kind, and for a judge its model, prompt and questions. */
+export type EstimatedEngine = Readonly<{
+  kind: "llm_judge" | "decision" | "code";
+  model?: string;
+  prompt?: string;
+  questions?: number;
+}>;
 
 export type CostEstimate =
   | Readonly<{ status: "waiting" }>
   | Readonly<{ status: "counting" }>
-  | Readonly<{ status: "estimated"; estimate: Extract<OnlineEvaluationEstimate, { valid: true }> }>
+  | Readonly<{
+      status: "estimated";
+      estimate: Extract<OnlineEvaluationEstimate, { valid: true }>;
+      /** The engine it was priced as; absent, the hosted decision model before one is picked. */
+      engine: EstimatedEngine["kind"] | undefined;
+    }>
   | Readonly<{ status: "refused"; message: string }>
   | Readonly<{ status: "failed" }>;
 
@@ -24,20 +37,38 @@ export function useOnlineEvaluationEstimate({
   projectId,
   statement,
   parses,
+  engine,
+  sample,
 }: {
   projectId: string;
   statement: string;
   /** Whether describe accepted this statement; a refused one is never counted. */
   parses: boolean;
+  /** The engine How to judge picked; absent, priced as the hosted decision model. */
+  engine?: EstimatedEngine | undefined;
+  /** The share of matches judged, 0 to 1. */
+  sample?: number | undefined;
 }): CostEstimate {
+  const draft = JSON.stringify({ statement, engine: engine ?? null, sample: sample ?? 1 });
   const debounced = useDebouncedValue({
-    value: statement,
+    value: draft,
     delayMs: ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS,
   });
-  const isSettled = parses && debounced === statement && statement.trim().length > 0;
+  const settled = JSON.parse(debounced) as {
+    statement: string;
+    engine: EstimatedEngine | null;
+    sample: number;
+  };
+  const isSettled = parses && debounced === draft && statement.trim().length > 0;
 
   const estimate = monitorApi.evaluations.estimateOnlineEvaluationCost.useQuery(
-    { projectId, level: "trace", query: debounced.trim(), engine: ESTIMATED_ENGINE },
+    {
+      projectId,
+      level: "trace",
+      query: settled.statement.trim(),
+      engine: settled.engine ?? UNPICKED_ENGINE,
+      ...(settled.sample < 1 ? { sample: settled.sample } : {}),
+    },
     { enabled: isSettled },
   );
 
@@ -47,5 +78,5 @@ export function useOnlineEvaluationEstimate({
   const data = estimate.data;
   if (!data) return { status: "counting" };
   if (!data.valid) return { status: "refused", message: data.issues[0]?.message ?? "" };
-  return { status: "estimated", estimate: data };
+  return { status: "estimated", estimate: data, engine: settled.engine?.kind };
 }
