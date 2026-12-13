@@ -43,23 +43,27 @@ conditions> AND <window>`, capped by the pass's LIMIT. A refusal (`lwql_not_perm
    day, capped at 100,001. At or below 100,000 it counts the draft over the last 7 days and
    divides by 7; above, it counts the last 24 hours. A count past its cap (1,000,000 matches)
    reads as a floor (`isAtLeast`).
-5. **The cache key is the normalised WHERE.** Each condition has its whitespace collapsed outside
-   quotes, the list is sorted, and the key hashes it with the project, level, window length and a
+5. **The cache key is the normalised WHERE.** Each condition has its whitespace collapsed and
+   its `--` comments dropped outside quotes, the list is sorted, and the key hashes it with the project, level, window length and a
    fingerprint of the viewer's protections. Counts live 5 minutes in Redis, shared by every API
    replica. A cache that cannot be read or written is a miss, never a failure.
 6. **The call size is sampled once and kept apart from the count.** For an LLM judge or Instant
    Evals the estimate reads up to 20 matches' variables (the plan's own selections, or the
-   captured input and output when it has none) and prices one call from their average size. The
+   captured input and output when it has none) as a `page` pass with eval functions off, so
+   sizing never judges or pays for anything, and prices one call from their average size. The
    size is cached 15 minutes under the variables, not the conditions, so changing a filter recounts
-   but does not resample. Without a readable match the call is priced at 4,800 bytes (about 1.2k
-   tokens).
+   but does not resample. With no match, empty text, a variable that calls an app function (a page
+   hydrates none) or a failed read, the call is priced at 4,800 bytes (about 1.2k tokens); that
+   default is cached too, except after a failed read.
 7. **The price comes from the engine.** An LLM judge is priced at its model's catalogue rate
    (`ModelProviderApi.estimateCost`) for the sampled text, its prompt and the judge's framing, with
    the judge's own token budget as the ceiling; a model the catalogue does not know reads as
    unpriced. Instant Evals is priced at the hosted rate with its markup for the text and the
    question count. Code and query engines cost nothing. Agent and specialised evaluators read as
    unpriced.
-8. **The debounce is the editor's.** The contract exports `ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS
+8. **A batch draft is described with a nominal schedule.** The monitor module asks a batch for
+   its schedule; the estimate supplies a daily one, since its own window replaces the period.
+9. **The debounce is the editor's.** The contract exports `ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS
 = 800`; the editor asks that long after the last change and drops an answer to an older draft.
 
 ## Rationale / Trade-offs
@@ -78,8 +82,12 @@ quiet one is averaged over a week, where a single day would swing with weekends.
 
 The conversation count groups by the same conversation id expression the trace module uses, so a
 trace with no conversation id is not counted at conversation level. A conversation evaluation runs
-once per conversation end, so the estimate matches what it will run, not how often a conversation
-is extended.
+once per conversation end, so the call count matches what it will run, not how often a
+conversation is extended. The call size is still measured per trace, while a conversation judge
+reads the whole thread, so a conversation estimate's cost is a lower bound.
+
+A cache read or write that takes more than 250 ms counts as a miss, because the shared Redis client
+retries without a limit and a stalled cache must not hold the strip.
 
 Pricing uses the catalogue rates, not a project's custom cost rules, and does not apply the daily
 cap: both would make the strip depend on settings outside the draft. The cap's per-call mean

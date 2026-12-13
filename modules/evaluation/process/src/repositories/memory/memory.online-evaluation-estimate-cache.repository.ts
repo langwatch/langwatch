@@ -1,3 +1,5 @@
+import { nowInstant } from "@langwatch/time";
+
 import type { OnlineEvaluationEstimateCacheRepository } from "../online-evaluation-estimate-cache.repository.ts";
 
 /** The Redis cache in one process, with a clock a test moves; a refusing twin is unreachable. */
@@ -10,7 +12,7 @@ export class MemoryOnlineEvaluationEstimateCacheRepository implements OnlineEval
   ) {}
 
   static create({
-    nowMs = () => 0,
+    nowMs = () => nowInstant().epochMilliseconds,
     refuse = false,
   }: {
     nowMs?: () => number;

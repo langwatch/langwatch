@@ -104,6 +104,12 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
         `OccurredAt DateTime64(3), Attributes Map(String, String), ` +
         `CapturedInput String, CapturedOutput String) ENGINE = MergeTree ORDER BY TraceId`,
     });
+    // The trace-ids twin a page pass reads, as provisioned beside a latest-in-order view.
+    await client.command({
+      query:
+        `CREATE VIEW ${DATABASE}.traces__ids AS SELECT * FROM ${DATABASE}.traces ` +
+        `WHERE TraceId IN {lwql_trace_ids:Array(String)}`,
+    });
     const support = { team: "support", "gen_ai.conversation.id": "c1" };
     await client.insert({
       table: `${DATABASE}.traces`,
@@ -141,7 +147,6 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
           protections: PROTECTIONS,
         }),
         executeLangWatchQLPass: (input) => langWatchQL.executePass(input),
-        executeLangWatchQL: (input) => langWatchQL.execute(input),
       },
       monitors: { describeQuery: async () => ({ valid: true, matchPlan: plan }) },
       modelProviders: { estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6 },

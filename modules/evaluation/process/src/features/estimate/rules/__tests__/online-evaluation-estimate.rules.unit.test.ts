@@ -51,6 +51,14 @@ describe("online evaluation estimate rules", () => {
       );
     });
 
+    /** @scenario "A line comment in a condition does not swallow the window" */
+    it("drops a line comment outside quotes and keeps one inside", () => {
+      expect(normaliseCondition("(TraceId -- note\n  != '--x')")).toBe("(TraceId != '--x')");
+      expect(
+        matchStatement({ conditions: [normaliseCondition("a = 1 -- trailing")], level: "trace" }),
+      ).toContain("(a = 1) AND OccurredAt >=");
+    });
+
     it("keeps an escaped quote inside a quoted value", () => {
       expect(normaliseCondition("a = 'it\\'s   ok'   AND b")).toBe("a = 'it\\'s   ok' AND b");
     });
@@ -82,11 +90,10 @@ describe("online evaluation estimate rules", () => {
     );
   });
 
-  it("sizes a draft with no variables from the captured input and output, capped at 20 rows", () => {
+  it("sizes a draft with no variables from the captured input and output", () => {
     const sql = sizingStatement({ conditions: [], variables: [] });
-    expect(sql).toContain("SELECT TraceId, CapturedInput AS input, CapturedOutput AS output");
-    expect(sql).toContain("TraceId IN {online_estimate_trace_ids:Array(String)}");
-    expect(sql).toMatch(/LIMIT 20$/);
+    expect(sql).toMatch(/^SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM/);
+    expect(sql).toContain("OccurredAt < {online_estimate_to:DateTime64(3)}");
   });
 
   /** @scenario "Viewers with different protections never share a count" */

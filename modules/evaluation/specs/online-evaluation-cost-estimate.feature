@@ -63,6 +63,19 @@ Feature: Cost strip for a draft online evaluation
       And traces with no conversation id are not counted
 
     @unit
+    Scenario: A line comment in a condition does not swallow the window
+      Given a draft condition ends a line with a -- comment
+      When its count statement is built
+      Then the comment is dropped and the window bound still applies
+
+    @unit
+    Scenario: A batch draft is described with a nominal schedule
+      Given the draft runs at batch level
+      When the viewer asks for the estimate
+      Then the query is described with a schedule the estimate supplies
+      And the estimate is answered
+
+    @unit
     Scenario: A batch evaluation's period condition is left out of the count
       Given the draft runs at batch level with a period condition
       When the viewer asks for the estimate
@@ -167,6 +180,37 @@ Feature: Cost strip for a draft online evaluation
       When the viewer asks for the estimate
       Then the estimate is not valid
       And it carries the refusal's violations as query issues
+
+    @unit
+    Scenario: A variable that calls an app function is priced at the default size
+      Given a draft variable calls an app function such as eval
+      When the viewer asks for an LLM judge estimate
+      Then the call is sized from the default text size
+      And no sampled text is read
+
+    @unit
+    Scenario: The sampled text is read as a page that judges nothing
+      When the viewer asks for an LLM judge estimate
+      Then the sampled variables are read as a page pass of the sampled trace ids
+      And eval functions are off for that read
+
+    @unit
+    Scenario: Empty sampled text is priced at the default size
+      Given the sampled matches carry no text
+      When the viewer asks for an LLM judge estimate
+      Then the call is sized from the default text size
+
+    @unit
+    Scenario: A default size is cached like a sampled one
+      Given the viewer asked for an estimate of a draft with no matches
+      When the viewer changes one condition
+      Then no new sample is read
+
+    @unit
+    Scenario: A cache that does not answer in time is a miss
+      Given the cache never answers
+      When the viewer asks for the estimate
+      Then the estimate is answered after a short wait
 
     @unit
     Scenario: A failed sample read prices at the default size

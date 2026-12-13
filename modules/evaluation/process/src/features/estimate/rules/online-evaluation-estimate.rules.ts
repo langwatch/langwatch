@@ -26,7 +26,6 @@ const ESTIMATE_ROW_BYTES_CAP = 1_000_000;
 
 const FROM_PARAMETER = "online_estimate_from";
 const TO_PARAMETER = "online_estimate_to";
-const TRACE_IDS_PARAMETER = "online_estimate_trace_ids";
 const HOUR_MS = 60 * 60 * 1000;
 
 /** The window one estimate counts: `[start, end)`. */
@@ -62,44 +61,33 @@ export function windowParameters(window: {
   return { [FROM_PARAMETER]: dateTime64Of(window.start), [TO_PARAMETER]: dateTime64Of(window.end) };
 }
 
-/** The trace ids a sizing read is restricted to. */
-export function traceIdsParameters(
-  traceIds: readonly string[],
-): Readonly<Record<string, string[]>> {
-  return { [TRACE_IDS_PARAMETER]: [...traceIds] };
-}
-
 const WINDOW_BOUND =
   `OccurredAt >= {${FROM_PARAMETER}:DateTime64(3)} ` +
   `AND OccurredAt < {${TO_PARAMETER}:DateTime64(3)}`;
 
 /**
- * A condition with its whitespace collapsed outside quotes, so the same WHERE typed with other
- * line breaks or spacing shares a cache entry; a quoted value keeps its spaces as written.
+ * A condition with its whitespace collapsed and its `--` comments dropped outside quotes, so the
+ * same WHERE typed with other line breaks or spacing shares a cache entry and no comment can
+ * swallow the rest of the statement once it is on one line; a quoted value keeps its spaces.
  */
 export function normaliseCondition(text: string): string {
   let out = "";
-  let quote: string | null = null;
-  let pendingSpace = false;
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index] ?? "";
-    if (quote !== null) {
-      out += char;
-      if (char === "\\") out += text[++index] ?? "";
-      else if (char === quote) quote = null;
-      continue;
+  let loose = "";
+  for (const part of text.split(QUOTED_OR_COMMENT)) {
+    if (part.startsWith("--")) {
+      loose += " ";
+    } else if (/^['"`]/.test(part)) {
+      out += loose.replace(/\s+/g, " ") + part;
+      loose = "";
+    } else {
+      loose += part;
     }
-    if (/\s/.test(char)) {
-      pendingSpace = out.length > 0;
-      continue;
-    }
-    if (pendingSpace) out += " ";
-    pendingSpace = false;
-    if (char === "'" || char === '"' || char === "`") quote = char;
-    out += char;
   }
-  return out;
+  return (out + loose.replace(/\s+/g, " ")).trim();
 }
+
+/** A quoted value (escapes kept) or a `--` comment to the end of its line, in reading order. */
+const QUOTED_OR_COMMENT = /('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|--[^\n]*)/;
 
 /** The plan conditions a count reads: every one but a batch's period bound, normalised, sorted. */
 export function countedConditions(
@@ -141,8 +129,8 @@ export function matchStatement({
 }
 
 /**
- * The draft's variables over sampled matches: what one call would send. A draft with no
- * variables sends the trace's captured input and output, as a monitor's own mappings do.
+ * The draft's variables over its matches, for a page pass that keeps only the sampled ids: what
+ * one call would send. A draft with no variables sends the trace's captured input and output.
  */
 export function sizingStatement({
   conditions,
@@ -155,11 +143,7 @@ export function sizingStatement({
     variables.length > 0
       ? variables.join(", ")
       : "CapturedInput AS input, CapturedOutput AS output";
-  return (
-    `SELECT TraceId, ${selected} FROM traces ` +
-    `WHERE ${whereOf(conditions)} AND TraceId IN {${TRACE_IDS_PARAMETER}:Array(String)} ` +
-    `LIMIT ${ESTIMATE_SAMPLE_ROWS}`
-  );
+  return `SELECT TraceId, ${selected} FROM traces WHERE ${whereOf(conditions)}`;
 }
 
 /** What a viewer may see, as one stable string: a count never crosses to a viewer who sees less. */

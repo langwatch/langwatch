@@ -30,7 +30,11 @@ function condition(text: string, kind: Condition["kind"] = "attribute"): Conditi
   return { text, kind, reads: [], runsOn: "arriving_trace", dependsOn: null, filter: null };
 }
 
-function planOf(conditions: Condition[], variables: string[] = []): MonitorMatchPlan {
+function planOf(
+  conditions: Condition[],
+  variables: string[] = [],
+  appFunction: string | null = null,
+): MonitorMatchPlan {
   return {
     version: 2,
     mode: "streaming",
@@ -40,7 +44,7 @@ function planOf(conditions: Condition[], variables: string[] = []): MonitorMatch
     dependsOn: [],
     variables: variables.map((text, index) => ({
       name: `v${index}`,
-      appFunction: null,
+      appFunction,
       text,
       source: null,
     })),
@@ -76,10 +80,7 @@ function analyticsOf({
 } = {}) {
   const passes: LangWatchQLPassInput[] = [];
   const sizings: string[] = [];
-  const analytics: Pick<
-    AnalyticsApi,
-    "resolveRunCaller" | "executeLangWatchQLPass" | "executeLangWatchQL"
-  > = {
+  const analytics: Pick<AnalyticsApi, "resolveRunCaller" | "executeLangWatchQLPass"> = {
     resolveRunCaller: async ({ projectId }) => ({
       project: { id: projectId, lwqlKey: "key" },
       protections,
@@ -90,13 +91,13 @@ function analyticsOf({
       if (input.pass.kind === "keys") {
         return resultOf(sampleRows.map((row) => ({ TraceId: row.TraceId })));
       }
+      if (input.pass.kind === "page") {
+        sizings.push(input.sql);
+        if (failSizing) throw new Error("ClickHouse went away");
+        return resultOf(sampleRows);
+      }
       const isTraffic = input.sql.includes("WHERE OccurredAt");
       return resultOf([{ total: String(isTraffic ? traffic : matched) }]);
-    },
-    executeLangWatchQL: async (input) => {
-      sizings.push(input.sql);
-      if (failSizing) throw new Error("ClickHouse went away");
-      return resultOf(sampleRows);
     },
   };
   return {
@@ -124,10 +125,10 @@ function serviceOf({
   price?: (input: { model: string; promptTokens: number; completionTokens: number }) => number;
   nowMs?: { value: number };
 } = {}) {
-  const described: string[] = [];
+  const described: Parameters<MonitorApi["describeQuery"]>[0][] = [];
   const monitors: Pick<MonitorApi, "describeQuery"> = {
-    describeQuery: async ({ query }) => {
-      described.push(query);
+    describeQuery: async (input) => {
+      described.push(input);
       return issues ? { valid: false, issues } : { valid: true, matchPlan: plan };
     },
   };
@@ -482,5 +483,80 @@ describe("OnlineEvaluationEstimateService", () => {
     });
     await service.estimate(inputOf({ level: "batch" }), BY);
     expect(analytics.counts()[1]).not.toContain("dashboard_context_period_start");
+  });
+
+  /** @scenario "A batch draft is described with a nominal schedule" */
+  it("describes a batch draft with a schedule so the query alone is judged", async () => {
+    const { service, described } = serviceOf();
+    const estimate = await service.estimate(inputOf({ level: "batch" }), BY);
+    expect(estimate.valid).toBe(true);
+    expect(described[0]?.schedule).toEqual({ cron: "0 0 * * *", timezone: "UTC", windowDays: 1 });
+  });
+
+  describe("when the call is sized", () => {
+    const judge = { engine: { kind: "llm_judge", model: "openai/gpt-5" } } as const;
+
+    /** @scenario "A variable that calls an app function is priced at the default size" */
+    it("prices the default size without reading a variable that calls an app function", async () => {
+      const analytics = analyticsOf();
+      const { service } = serviceOf({
+        analytics,
+        plan: planOf(
+          [condition("a = 1")],
+          ["eval(CapturedInput, 'Is it polite?') AS polite"],
+          "eval",
+        ),
+      });
+      const estimate = validOf(await service.estimate(inputOf(judge), BY));
+      expect(estimate.pricing.sizedFrom).toBe("default");
+      expect(analytics.passes.some((pass) => pass.pass.kind === "keys")).toBe(false);
+      expect(analytics.sizings).toEqual([]);
+    });
+
+    /** @scenario "The sampled text is read as a page that judges nothing" */
+    it("reads the sampled variables as a page pass with eval functions off", async () => {
+      const analytics = analyticsOf();
+      const { service } = serviceOf({ analytics });
+      await service.estimate(inputOf(judge), BY);
+      const page = analytics.passes.find((pass) => pass.pass.kind === "page");
+      expect(page?.pass).toEqual({ kind: "page", traceIds: ["t1"] });
+      expect(page?.isInstantEvalsEnabled).toBe(false);
+    });
+
+    /** @scenario "Empty sampled text is priced at the default size" */
+    it("prices the default size when the sampled text is empty", async () => {
+      const analytics = analyticsOf({ sampleRows: [{ TraceId: "t1", input: "", output: "" }] });
+      const { service } = serviceOf({ analytics });
+      const estimate = validOf(await service.estimate(inputOf(judge), BY));
+      expect(estimate.pricing.sizedFrom).toBe("default");
+    });
+
+    /** @scenario "A default size is cached like a sampled one" */
+    it("does not sample again for a default size within its cache time", async () => {
+      const analytics = analyticsOf({ traffic: 0, matched: 0, sampleRows: [] });
+      const first = serviceOf({ analytics, plan: planOf([condition("a = 1")]) });
+      await first.service.estimate(inputOf(judge), BY);
+      const again = serviceOf({
+        analytics,
+        cache: first.cache,
+        plan: planOf([condition("a = 2")]),
+      });
+      const estimate = validOf(await again.service.estimate(inputOf(judge), BY));
+      expect(estimate.pricing.sizedFrom).toBe("default");
+      expect(analytics.passes.filter((pass) => pass.pass.kind === "keys")).toHaveLength(1);
+    });
+  });
+
+  /** @scenario "A cache that does not answer in time is a miss" */
+  it("counts and answers when the cache never answers", async () => {
+    const analytics = analyticsOf();
+    const silent = MemoryOnlineEvaluationEstimateCacheRepository.create();
+    const hanging = Object.assign(silent, {
+      find: () => new Promise<unknown>(() => undefined),
+      save: () => new Promise<void>(() => undefined),
+    });
+    const { service } = serviceOf({ analytics, cache: hanging });
+    const estimate = validOf(await service.estimate(inputOf(), BY));
+    expect(estimate.matched.perDay).toBe(200);
   });
 });

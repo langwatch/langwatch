@@ -42,7 +42,6 @@ import {
   protectionsFingerprint,
   sizingStatement,
   trafficStatement,
-  traceIdsParameters,
   windowParameters,
 } from "../rules/online-evaluation-estimate.rules.ts";
 
@@ -52,10 +51,7 @@ type Level = OnlineEvaluationEstimateInput["level"];
 type Issue = Extract<OnlineEvaluationEstimate, { valid: false }>["issues"][number];
 
 type OnlineEvaluationEstimateDeps = Readonly<{
-  analytics: Pick<
-    AnalyticsApi,
-    "resolveRunCaller" | "executeLangWatchQLPass" | "executeLangWatchQL"
-  >;
+  analytics: Pick<AnalyticsApi, "resolveRunCaller" | "executeLangWatchQLPass">;
   monitors: Pick<MonitorApi, "describeQuery">;
   modelProviders: Pick<ModelProviderApi, "estimateCost">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
@@ -82,7 +78,14 @@ const countedSchema = z.object({
 });
 type Counted = z.infer<typeof countedSchema>;
 const trafficSchema = z.object({ count: z.number().min(0) });
-const sizedSchema = z.object({ bytes: z.number().min(0) });
+const sizedSchema = z.object({
+  bytes: z.number().min(0),
+  sizedFrom: z.enum(["sample", "default"]),
+});
+type Sized = z.infer<typeof sizedSchema>;
+const DEFAULT_SIZE: Sized = { bytes: ESTIMATE_DEFAULT_TEXT_BYTES, sizedFrom: "default" };
+/** How long a cache read or write may take before it counts as a miss. */
+const CACHE_DEADLINE_MS = 250;
 
 export class OnlineEvaluationEstimateService {
   static create(deps: OnlineEvaluationEstimateDeps): OnlineEvaluationEstimateService {
@@ -100,7 +103,12 @@ export class OnlineEvaluationEstimateService {
     if (!(await this.deps.editorFlag.isOn(projectId))) {
       return { valid: false, issues: [EDITOR_UNAVAILABLE] };
     }
-    const described = await this.deps.monitors.describeQuery({ projectId, level, query });
+    const described = await this.deps.monitors.describeQuery({
+      projectId,
+      level,
+      query,
+      ...(level === "batch" ? { schedule: BATCH_DESCRIBE_SCHEDULE } : {}),
+    });
     if (!described.valid) return { valid: false, issues: described.issues };
     const caller = await this.deps.analytics.resolveRunCaller({ userId: by.id, projectId });
     try {
@@ -142,7 +150,7 @@ export class OnlineEvaluationEstimateService {
     const sized = engineReadsContent(input.engine)
       ? await this.#sizeOf({
           run,
-          variables: plan.variables.map((variable) => variable.text),
+          variables: plan.variables,
           window: {
             start: Temporal.Instant.from(counted.value.start),
             end: Temporal.Instant.from(counted.value.end),
@@ -226,7 +234,7 @@ export class OnlineEvaluationEstimateService {
 
   /**
    * The bytes one call's variables carry, averaged over sampled matches. Best effort: a viewer
-   * who may not read the content, no match, or a failed read prices at the default size.
+   * who may not read the content, no match, an app function or a failed read prices the default.
    */
   async #sizeOf({
     run,
@@ -234,35 +242,49 @@ export class OnlineEvaluationEstimateService {
     window,
   }: {
     run: EstimateRun;
-    variables: readonly string[];
+    variables: MonitorMatchPlan["variables"];
     window: { start: Instant; end: Instant };
-  }): Promise<{ bytes: number; sizedFrom: "sample" | "default" }> {
-    const key = estimateCacheKey(["size", run.projectId, run.viewer, run.level, variables]);
+  }): Promise<Sized> {
+    const texts = variables.map((variable) => variable.text);
+    const key = estimateCacheKey(["size", run.projectId, run.viewer, run.level, texts]);
     const cached = sizedSchema.safeParse(await this.#find(key));
-    if (cached.success) return { bytes: cached.data.bytes, sizedFrom: "sample" };
+    if (cached.success) return cached.data;
     try {
-      const traceIds = await this.#sampleTraceIds({ run, window });
-      if (traceIds.length === 0)
-        return { bytes: ESTIMATE_DEFAULT_TEXT_BYTES, sizedFrom: "default" };
-      const result = await this.deps.analytics.executeLangWatchQL({
-        project: run.caller.project,
-        protections: run.caller.protections,
-        sql: sizingStatement({ conditions: run.conditions, variables }),
-        parameters: { ...windowParameters(window), ...traceIdsParameters(traceIds) },
-      });
-      if (result.rows.length === 0) {
-        return { bytes: ESTIMATE_DEFAULT_TEXT_BYTES, sizedFrom: "default" };
-      }
-      const bytes = averageRowBytes(result.rows);
-      await this.#save({ key, value: { bytes }, ttlSeconds: ESTIMATE_SIZE_TTL_SECONDS });
-      return { bytes, sizedFrom: "sample" };
+      // A page pass hydrates no app function, so a variable that calls one is not measured.
+      const sized = variables.some((variable) => variable.appFunction !== null)
+        ? DEFAULT_SIZE
+        : await this.#measure({ run, variables: texts, window });
+      await this.#save({ key, value: sized, ttlSeconds: ESTIMATE_SIZE_TTL_SECONDS });
+      return sized;
     } catch (error) {
       logger.info(
         { projectId: run.projectId, error: error instanceof Error ? error.message : String(error) },
         "Could not read sampled matches for the online evaluation estimate; pricing the default size",
       );
-      return { bytes: ESTIMATE_DEFAULT_TEXT_BYTES, sizedFrom: "default" };
+      return DEFAULT_SIZE;
     }
+  }
+
+  /** The sampled matches' variables, read as a page so no eval function is judged or paid. */
+  async #measure({
+    run,
+    variables,
+    window,
+  }: {
+    run: EstimateRun;
+    variables: readonly string[];
+    window: { start: Instant; end: Instant };
+  }): Promise<Sized> {
+    const traceIds = await this.#sampleTraceIds({ run, window });
+    if (traceIds.length === 0) return DEFAULT_SIZE;
+    const result = await this.#pass({
+      run,
+      sql: sizingStatement({ conditions: run.conditions, variables }),
+      window,
+      pass: { kind: "page", traceIds },
+    });
+    const bytes = averageRowBytes(result.rows);
+    return bytes > 0 ? { bytes, sizedFrom: "sample" } : DEFAULT_SIZE;
   }
 
   /** The first trace ids of the draft's matches; ids are random, so the first are a fair sample. */
@@ -316,10 +338,10 @@ export class OnlineEvaluationEstimateService {
     });
   }
 
-  /** A cache that cannot be read is a miss: the estimate counts again rather than failing. */
+  /** A cache that cannot be read in time is a miss: the estimate counts again, not fails. */
   async #find(key: string): Promise<unknown> {
     try {
-      return await this.deps.cache.find({ key });
+      return await withinDeadline(this.deps.cache.find({ key }));
     } catch (error) {
       logger.warn({ error }, "Could not read the online evaluation estimate cache; counting again");
       return null;
@@ -328,11 +350,29 @@ export class OnlineEvaluationEstimateService {
 
   async #save(input: { key: string; value: unknown; ttlSeconds: number }): Promise<void> {
     try {
-      await this.deps.cache.save(input);
+      await withinDeadline(this.deps.cache.save(input));
     } catch (error) {
       logger.warn({ error }, "Could not write the online evaluation estimate cache");
     }
   }
+}
+
+/**
+ * A batch draft is judged with a nominal schedule: the estimate counts over its own window, so
+ * the schedule the editor will ask for does not change the count.
+ */
+const BATCH_DESCRIBE_SCHEDULE = { cron: "0 0 * * *", timezone: "UTC", windowDays: 1 };
+
+/** The operation's answer, or a rejection once the deadline passes. */
+function withinDeadline<T>(operation: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("estimate cache did not answer in time")),
+      CACHE_DEADLINE_MS,
+    );
+  });
+  return Promise.race([operation, deadline]).finally(() => clearTimeout(timer));
 }
 
 const EDITOR_UNAVAILABLE: Issue = {
