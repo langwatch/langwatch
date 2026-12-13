@@ -1,7 +1,7 @@
 /**
- * The cost strip of a draft online evaluation: matched traces, judge calls and cost a day. The
- * monitor module judges the draft and derives its plan; every count runs through Analytics as
- * the viewer, bounded by its window and its LIMIT; answers are cached by the normalised WHERE.
+ * The cost strip of a draft online evaluation: matched traces, judge calls and cost a day. Every
+ * read runs through Analytics as the viewer under the project's LangWatchQL rate limit, bounded
+ * by its window and LIMIT; answers are cached by the normalised WHERE.
  * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
 import type {
@@ -13,6 +13,7 @@ import type {
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
 } from "@langwatch/evaluation-contract";
+import { HandledError } from "@langwatch/handled-error";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -51,7 +52,10 @@ type Level = OnlineEvaluationEstimateInput["level"];
 type Issue = Extract<OnlineEvaluationEstimate, { valid: false }>["issues"][number];
 
 type OnlineEvaluationEstimateDeps = Readonly<{
-  analytics: Pick<AnalyticsApi, "resolveRunCaller" | "executeLangWatchQLPass">;
+  analytics: Pick<
+    AnalyticsApi,
+    "resolveRunCaller" | "executeLangWatchQLPass" | "assertLangWatchQLWithinBounds"
+  >;
   monitors: Pick<MonitorApi, "describeQuery">;
   modelProviders: Pick<ModelProviderApi, "estimateCost">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
@@ -114,9 +118,8 @@ export class OnlineEvaluationEstimateService {
     try {
       return await this.#estimatePlan({ input, plan: described.matchPlan, caller });
     } catch (error) {
-      const issues = refusalIssuesOf(error);
-      if (issues.length > 0) return { valid: false, issues };
-      throw error;
+      if (!isStatementRefusal(error)) throw error;
+      return { valid: false, issues: refusalIssuesOf(error) };
     }
   }
 
@@ -257,6 +260,7 @@ export class OnlineEvaluationEstimateService {
       await this.#save({ key, value: sized, ttlSeconds: ESTIMATE_SIZE_TTL_SECONDS });
       return sized;
     } catch (error) {
+      if (isRateLimited(error)) throw error;
       logger.info(
         { projectId: run.projectId, error: error instanceof Error ? error.message : String(error) },
         "Could not read sampled matches for the online evaluation estimate; pricing the default size",
@@ -317,7 +321,8 @@ export class OnlineEvaluationEstimateService {
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
-  #pass({
+  /** One execution, counted against the project's LangWatchQL rate limit like a member's run. */
+  async #pass({
     run,
     sql,
     window,
@@ -328,6 +333,7 @@ export class OnlineEvaluationEstimateService {
     window: { start: Instant; end: Instant };
     pass: LangWatchQLPass;
   }) {
+    await this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: run.projectId });
     return this.deps.analytics.executeLangWatchQLPass({
       project: run.caller.project,
       protections: run.caller.protections,
@@ -381,12 +387,29 @@ const EDITOR_UNAVAILABLE: Issue = {
   message: "Cost estimates for online evaluations are not available on this project yet.",
 };
 
-/** A count LangWatchQL refused for this viewer, as issues on the query; empty for anything else. */
-function refusalIssuesOf(error: unknown): Issue[] {
-  if (typeof error !== "object" || error === null) return [];
-  const { code, meta } = error as { code?: unknown; meta?: { violations?: unknown } };
-  if (code !== "lwql_not_permitted" || !Array.isArray(meta?.violations)) return [];
-  return meta.violations.flatMap((violation: unknown) => {
+/**
+ * A refusal the statement or the caller's limit caused, not the platform: a LangWatchQL code or
+ * a query limit (scan, memory) below 500.
+ */
+function isStatementRefusal(error: unknown): error is HandledError {
+  return (
+    HandledError.isHandled(error) &&
+    (error.code.startsWith("lwql_") || error.code.startsWith("query_")) &&
+    error.httpStatus < 500
+  );
+}
+
+function isRateLimited(error: unknown): boolean {
+  return HandledError.isHandled(error) && error.code === "lwql_rate_limited";
+}
+
+/** A LangWatchQL refusal as issues on the query: each violation, or the refusal itself. */
+function refusalIssuesOf(error: HandledError): Issue[] {
+  const { violations } = error.meta;
+  if (!Array.isArray(violations) || violations.length === 0) {
+    return [{ field: "query", code: error.code, message: error.message }];
+  }
+  return violations.flatMap((violation: unknown) => {
     const { code: violationCode, message } = (violation ?? {}) as {
       code?: unknown;
       message?: unknown;

@@ -35,8 +35,12 @@
    runs no count.
 3. **Every count runs through LangWatchQL as the viewer.** `resolveRunCaller` gives the viewer's
    protections, and each count is a `count` pass over `SELECT TraceId FROM traces WHERE <plan
-conditions> AND <window>`, capped by the pass's LIMIT. A refusal (`lwql_not_permitted`, for a
-   condition on content the viewer may not read) is answered as issues on the query. A batch
+conditions> AND <window>`, capped by the pass's LIMIT. Before each read the estimate calls
+   `assertLangWatchQLWithinBounds`, so every read counts against the project's per-minute
+   LangWatchQL limit like a member's run; a cached answer reads nothing and counts nothing. A
+   refusal caused by the statement or the caller (`lwql_not_permitted` for content the viewer
+   may not read, `lwql_rate_limited`, `query_scan_limit_exceeded`) is answered as issues on the
+   query; a platform failure (5xx) is thrown. A batch
    plan's period conditions are left out; the window replaces them. At conversation level the
    statement groups the matches by the conversation id, so conversations are counted.
 4. **The window follows the traffic.** The estimate first counts the project's traces in the last
@@ -100,7 +104,12 @@ monitor's cap beside the estimate without changing this read.
 - The editor can show the strip without another round trip to describe the query.
 - A draft over content the viewer may not read shows the refusal instead of a count.
 - Each first ask for a draft costs up to four LangWatchQL reads (traffic, count, sample keys,
-  sample rows); a repeated ask within 5 minutes costs none.
+  sample rows), each counted against the project's rate limit; a repeated ask within 5 minutes
+  costs none.
+- The ClickHouse suite runs the estimate's statements inside the pass wrappers the contract
+  describes, not through the LangWatchQL policy, since evaluation does not install analytics in
+  its tests. The policy judges each statement when it runs, and a refusal reaches the editor as
+  an issue.
 
 ## References
 

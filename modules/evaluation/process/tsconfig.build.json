@@ -141,13 +141,13 @@
   "nx": {
     "sync": {
       "ignoredDependencies": [
-        "@langwatch/analytics-process",
         "@langwatch/clickhouse-migrations",
         "@langwatch/data-privacy-process",
         "@langwatch/evaluator-process",
         "@langwatch/module",
         "@langwatch/monitor-process",
-        "@langwatch/project-contract"
+        "@langwatch/project-contract",
+        "@langwatch/user-contract"
       ]
     }
   }

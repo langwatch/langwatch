@@ -1,13 +1,8 @@
-import type {
-  LangWatchQLCatalogueAccess,
-  LangWatchQLProtections,
-  LangWatchQLStatementDescription,
-} from "@langwatch/analytics-contract";
+import type { LangWatchQLCatalogueAccess } from "@langwatch/analytics-contract";
 
 import { cataloguePermissions } from "../../rules/lwql-catalogue.rules.ts";
 import { LWQL_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLRunTelemetryService } from "../../services/langwatch-ql-run-telemetry.service.ts";
-import { LangWatchQLStatementDescriptionService } from "../../services/langwatch-ql-statement-description.service.ts";
 import {
   LangWatchQLService,
   type LangWatchQLServiceDependencies,
@@ -41,29 +36,6 @@ export function createLangWatchQLService(
     placement: ADMIT_EVERY_PLACEMENT,
     ...dependencies,
   });
-}
-
-/** `describeLangWatchQLStatement` as analytics answers it, judged by the given service. */
-export function describeLangWatchQLStatementWith({
-  langWatchQL,
-  protections,
-}: {
-  langWatchQL: LangWatchQLService;
-  protections: LangWatchQLProtections;
-}): (input: { projectId: string; sql: string }) => Promise<LangWatchQLStatementDescription> {
-  const descriptions = LangWatchQLStatementDescriptionService.create();
-  return async ({ projectId, sql }) =>
-    descriptions.describe({
-      sql,
-      validate: ({ timeWindow }) =>
-        langWatchQL.validate({
-          projectId,
-          protections,
-          sql,
-          timeWindow,
-          isInstantEvalsEnabled: false,
-        }),
-    });
 }
 
 /**

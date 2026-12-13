@@ -1,21 +1,41 @@
-import type {
+import {
   AnalyticsApi,
-  LangWatchQLPassInput,
-  LangWatchQLProtections,
-  LangWatchQLQueryResult,
+  LangWatchQLNotPermittedError,
+  LangWatchQLRateLimitedError,
+  type LangWatchQLPassInput,
+  type LangWatchQLProtections,
+  type LangWatchQLQueryResult,
+  type LangWatchQLStatementDescription,
+  QueryScanLimitExceededError,
 } from "@langwatch/analytics-contract";
+import { AuthzApi } from "@langwatch/authz-contract";
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
+import { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   estimateInstantEvalRequestTokens,
   instantEvalCostUsd,
   instantEvalPriceUsd,
 } from "@langwatch/instant-eval-judge-contract";
-import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { MonitorApi, type MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { monitorProcessModule } from "@langwatch/monitor-process";
+import { NotificationService } from "@langwatch/notification-contract";
+import { bootInstalledProcess } from "@langwatch/process";
+import { memoryStores } from "@langwatch/process-stores";
+import { testPeer } from "@langwatch/process/testing";
+import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import { UserApi } from "@langwatch/user-contract";
+import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import {
+  EvaluationEditorFlagService,
+  ONLINE_EVALUATIONS_EDITOR_FLAG,
+} from "../../../execution/services/evaluation-editor-flag.service.ts";
 import {
   LLM_JUDGE_ANSWER_TOKENS,
   LLM_JUDGE_FRAMING_TOKENS,
@@ -71,6 +91,7 @@ function analyticsOf({
   protections = VIEWER,
   refuse,
   failSizing = false,
+  rateLimitAfter = Number.POSITIVE_INFINITY,
 }: {
   traffic?: number;
   matched?: number;
@@ -78,10 +99,19 @@ function analyticsOf({
   protections?: LangWatchQLProtections;
   refuse?: Error;
   failSizing?: boolean;
+  /** Executions the project's LangWatchQL rate limit admits before it refuses. */
+  rateLimitAfter?: number;
 } = {}) {
   const passes: LangWatchQLPassInput[] = [];
   const sizings: string[] = [];
+  const bounded: string[] = [];
   const analytics = createApiFixture<AnalyticsApi>({
+    assertLangWatchQLWithinBounds: async ({ projectId }) => {
+      if (bounded.length >= rateLimitAfter) {
+        throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+      }
+      bounded.push(projectId);
+    },
     resolveRunCaller: async ({ projectId }) => ({
       project: { id: projectId, lwqlKey: "key" },
       protections,
@@ -106,6 +136,7 @@ function analyticsOf({
     counts: () => passes.filter((pass) => pass.pass.kind === "count").map((pass) => pass.sql),
     passes,
     sizings,
+    bounded,
   };
 }
 
@@ -117,6 +148,7 @@ function serviceOf({
   cache = MemoryOnlineEvaluationEstimateCacheRepository.create(),
   price = () => 0,
   nowMs,
+  monitors: monitorsOverride,
 }: {
   analytics?: ReturnType<typeof analyticsOf>;
   plan?: MonitorMatchPlan;
@@ -125,6 +157,8 @@ function serviceOf({
   cache?: MemoryOnlineEvaluationEstimateCacheRepository;
   price?: (input: { model: string; promptTokens: number; completionTokens: number }) => number;
   nowMs?: { value: number };
+  /** The monitor module itself, in place of the scripted description. */
+  monitors?: Pick<MonitorApi, "describeQuery">;
 } = {}) {
   const described: Parameters<MonitorApi["describeQuery"]>[0][] = [];
   const monitors = createApiFixture<MonitorApi>({
@@ -135,16 +169,21 @@ function serviceOf({
   });
   const service = OnlineEvaluationEstimateService.create({
     analytics: analytics.analytics,
-    monitors,
-    modelProviders: {
+    monitors: monitorsOverride ?? monitors,
+    modelProviders: createApiFixture<ModelProviderApi>({
       estimateCost: ({ model, promptTokens, completionTokens }) =>
         price({
           model: model ?? "",
           promptTokens: promptTokens ?? 0,
           completionTokens: completionTokens ?? 0,
         }),
-    },
-    editorFlag: { isOn: async () => editorOn },
+    }),
+    editorFlag: EvaluationEditorFlagService.create({
+      flags: createApiFixture<FeatureFlagApi>({
+        isEnabled: async (flagKey) => editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG,
+      }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
+    }),
     cache,
     now: () => (nowMs ? Temporal.Instant.fromEpochMilliseconds(nowMs.value) : NOW),
   });
@@ -168,6 +207,78 @@ const BY = { id: "user_1" };
 function validOf<T extends { valid: boolean }>(estimate: T): Extract<T, { valid: true }> {
   if (!estimate.valid) throw new Error(`expected a valid estimate: ${JSON.stringify(estimate)}`);
   return estimate as Extract<T, { valid: true }>;
+}
+
+const BATCH_QUERY =
+  "SELECT TraceId FROM traces WHERE Attributes['team'] = 'support' " +
+  "AND OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
+
+/** What analytics answers for the batch draft: the team condition and the period parameter. */
+const BATCH_DESCRIPTION: LangWatchQLStatementDescription = {
+  valid: true,
+  view: "traces",
+  conditions: [
+    {
+      text: "Attributes['team'] = 'support'",
+      expression: {
+        kind: "call",
+        name: "equals",
+        arguments: [
+          {
+            kind: "call",
+            name: "arrayElement",
+            arguments: [
+              { kind: "column", name: "Attributes" },
+              { kind: "literal", value: "team" },
+            ],
+          },
+          { kind: "literal", value: "support" },
+        ],
+      },
+    },
+  ],
+  selections: [{ text: "TraceId", alias: null, appFunction: null }],
+  parameters: [{ name: "dashboard_context_period_start", type: "DateTime64(3)" }],
+  hasLimit: false,
+};
+
+/** The installed monitor module over memory, query fields on, describing scripted statements. */
+function bootMonitors(descriptions: Record<string, LangWatchQLStatementDescription>) {
+  return bootInstalledProcess({
+    role: "api",
+    modules: [monitorProcessModule],
+    config: { monitor: { publicBaseUrl: "https://app.langwatch.test" } },
+    stores: memoryStores(),
+    peers: [
+      testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
+      testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>() }),
+      testPeer({
+        token: FeatureFlagApi,
+        instance: createApiFixture<FeatureFlagApi>({
+          isEnabled: async (flagKey) => flagKey === "release_online_evaluations_foundations",
+        }),
+      }),
+      testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
+      testPeer({
+        token: ProjectApi,
+        instance: createApiFixture<ProjectApi>({
+          findOrganizationId: async () => "organization_1",
+        }),
+      }),
+      testPeer({
+        token: AnalyticsApi,
+        instance: createApiFixture<AnalyticsApi>({
+          describeLangWatchQLStatement: async ({ sql }) => {
+            const description = descriptions[sql];
+            if (!description) throw new Error(`No description for ${sql}`);
+            return description;
+          },
+        }),
+      }),
+      testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
+      testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
+    ],
+  });
 }
 
 describe("OnlineEvaluationEstimateService", () => {
@@ -207,6 +318,16 @@ describe("OnlineEvaluationEstimateService", () => {
     const estimate = validOf(await service.estimate(inputOf({ sample: 0.25 }), BY));
     expect(estimate.matched.perDay).toBe(200);
     expect(estimate.calls.perDay).toBe(50);
+  });
+
+  /** @scenario "A count that reaches its cap reads as a floor" */
+  it("reads a count past the match cap as a floor of the cap over the window", async () => {
+    const analytics = analyticsOf({ matched: 1_000_001 });
+    const { service } = serviceOf({ analytics });
+    const estimate = validOf(await service.estimate(inputOf(), BY));
+    expect(estimate.matched).toEqual({ perDay: 1_000_000 / 7, isAtLeast: true });
+    expect(estimate.calls.isAtLeast).toBe(true);
+    expect(analytics.passes[1]?.pass).toEqual({ kind: "count", limit: 1_000_001 });
   });
 
   /** @scenario "A project with no traffic estimates zero at the default size" */
@@ -339,6 +460,17 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(analytics.counts().length).toBe(countsBefore);
     });
 
+    /** @scenario "A cached estimate runs nothing against the rate limit" */
+    it("counts nothing against the rate limit when the estimate is cached", async () => {
+      const analytics = analyticsOf();
+      const { service } = serviceOf({ analytics });
+      await service.estimate(inputOf(), BY);
+      const spent = analytics.bounded.length;
+      const again = validOf(await service.estimate(inputOf(), BY));
+      expect(again.isCached).toBe(true);
+      expect(analytics.bounded).toHaveLength(spent);
+    });
+
     /** @scenario "A changed condition is counted again and reuses the sampled size" */
     it("counts a changed condition again and reuses the call size", async () => {
       const analytics = analyticsOf();
@@ -412,14 +544,14 @@ describe("OnlineEvaluationEstimateService", () => {
 
     /** @scenario "A query the viewer may not run answers the refusal as issues" */
     it("answers a LangWatchQL refusal as query issues", async () => {
-      const refusal = Object.assign(new Error("not permitted"), {
-        code: "lwql_not_permitted",
-        meta: {
-          violations: [
-            { code: "GATED_COLUMN", clause: "where", message: "You may not read CapturedInput." },
-          ],
+      const refusal = new LangWatchQLNotPermittedError([
+        {
+          code: "GATED_COLUMN",
+          clause: "filter",
+          message: "You may not read CapturedInput.",
+          hint: "Ask for content access.",
         },
-      });
+      ]);
       const { service } = serviceOf({ analytics: analyticsOf({ refuse: refusal }) });
       expect(await service.estimate(inputOf(), BY)).toEqual({
         valid: false,
@@ -427,6 +559,28 @@ describe("OnlineEvaluationEstimateService", () => {
           { field: "query", code: "GATED_COLUMN", message: "You may not read CapturedInput." },
         ],
       });
+    });
+
+    /** @scenario "A count past the scan limit answers the refusal as an issue" */
+    it("answers a scan-limit refusal as a query issue", async () => {
+      const refusal = new QueryScanLimitExceededError();
+      const { service } = serviceOf({ analytics: analyticsOf({ refuse: refusal }) });
+      expect(await service.estimate(inputOf(), BY)).toEqual({
+        valid: false,
+        issues: [{ field: "query", code: "query_scan_limit_exceeded", message: refusal.message }],
+      });
+    });
+
+    /** @scenario "A member over the LangWatchQL rate limit gets a refusal" */
+    it("counts every pass against the rate limit and answers a limit hit as an issue", async () => {
+      const analytics = analyticsOf({ rateLimitAfter: 1 });
+      const { service } = serviceOf({ analytics });
+      expect(await service.estimate(inputOf(), BY)).toEqual({
+        valid: false,
+        issues: [expect.objectContaining({ field: "query", code: "lwql_rate_limited" })],
+      });
+      expect(analytics.bounded).toEqual(["project_1"]);
+      expect(analytics.passes).toHaveLength(1);
     });
 
     it("lets any other failure through", async () => {
@@ -492,6 +646,18 @@ describe("OnlineEvaluationEstimateService", () => {
     const estimate = await service.estimate(inputOf({ level: "batch" }), BY);
     expect(estimate.valid).toBe(true);
     expect(described[0]?.schedule).toEqual({ cron: "0 0 * * *", timezone: "UTC", windowDays: 1 });
+  });
+
+  /** @scenario "A batch draft is described with a nominal schedule" */
+  it("passes the monitor module's own batch checks with the nominal schedule", async () => {
+    const runtime = await bootMonitors({ [BATCH_QUERY]: BATCH_DESCRIPTION });
+    try {
+      const { service } = serviceOf({ monitors: runtime.service(MonitorApi) });
+      const estimate = await service.estimate(inputOf({ level: "batch", query: BATCH_QUERY }), BY);
+      expect(estimate.valid).toBe(true);
+    } finally {
+      await runtime.stop();
+    }
   });
 
   describe("when the call is sized", () => {

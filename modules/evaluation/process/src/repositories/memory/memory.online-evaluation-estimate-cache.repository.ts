@@ -40,9 +40,4 @@ export class MemoryOnlineEvaluationEstimateCacheRepository implements OnlineEval
     });
     return Promise.resolve();
   }
-
-  /** How many entries are held, expired ones included. */
-  get size(): number {
-    return this.#entries.size;
-  }
 }

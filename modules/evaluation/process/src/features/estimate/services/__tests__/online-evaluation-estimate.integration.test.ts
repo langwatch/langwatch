@@ -1,26 +1,27 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-cost-estimate.feature
- * The estimate's statements through the real LangWatchQL policy and pass wrappers, run on
- * ClickHouse against a scratch `traces` table with the view's columns.
+ * The estimate's statements on ClickHouse against a scratch `traces` table with the view's
+ * columns, each read inside the wrapper its pass names.
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
-import {
-  createLangWatchQLService,
-  describeLangWatchQLStatementWith,
-  EVERY_CATALOGUE_PERMISSION,
-  RecordingLangWatchQLExecutor,
-} from "@langwatch/analytics-process/testing";
-import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type {
+  AnalyticsApi,
+  LangWatchQLPassInput,
+  LangWatchQLProtections,
+  LangWatchQLQueryResult,
+} from "@langwatch/analytics-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
-import { monitorsOverMemory } from "@langwatch/monitor-process/testing";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
 
 const clickHouseUrl =
@@ -31,41 +32,67 @@ const clickHouseUrl =
 const DATABASE = `online_estimate_${generate("test").toString().toLowerCase()}`;
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
 const PROTECTIONS: LangWatchQLProtections = {
-  catalogue: EVERY_CATALOGUE_PERMISSION,
+  catalogue: { permissions: [] },
   canSeeCosts: true,
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
 };
 
-/** Hands each statement the LangWatchQL service composed to ClickHouse, as the executor does. */
-class ClickHouseForwardingExecutor extends RecordingLangWatchQLExecutor {
-  constructor(private readonly client: ClickHouseClient) {
-    super();
+/** The wrapper each pass the estimate asks for runs inside, as the pass contract describes it. */
+function passSql({ sql, pass }: LangWatchQLPassInput): {
+  query: string;
+  params: Record<string, unknown>;
+} {
+  switch (pass.kind) {
+    case "count":
+      return {
+        query: `SELECT count() AS total FROM (SELECT q.TraceId FROM (${sql}) AS q LIMIT ${pass.limit})`,
+        params: {},
+      };
+    case "keys":
+      return {
+        query: `SELECT q.TraceId AS TraceId FROM (${sql}) AS q ORDER BY TraceId LIMIT ${pass.limit}`,
+        params: {},
+      };
+    case "page":
+      return {
+        query: `SELECT * FROM (${sql}) AS q WHERE q.TraceId IN {trace_ids:Array(String)}`,
+        params: { trace_ids: [...pass.traceIds] },
+      };
+    default:
+      throw new Error(`The estimate asks for no ${pass.kind} pass`);
   }
+}
 
-  override async execute(request: Parameters<RecordingLangWatchQLExecutor["execute"]>[0]) {
-    this.calls.push(request);
-    const result = await this.client.query({
-      query: request.sql,
-      format: "JSON",
-      ...(request.parameters ? { query_params: { ...request.parameters } } : {}),
-    });
-    const body = (await result.json()) as {
-      meta: { name: string; type: string }[];
-      data: Record<string, unknown>[];
-      statistics?: { elapsed: number; rows_read: number; bytes_read: number };
-    };
-    return {
-      columns: body.meta,
-      rows: body.data,
-      statistics: {
-        elapsedMs: (body.statistics?.elapsed ?? 0) * 1000,
-        rowsRead: body.statistics?.rows_read ?? 0,
-        bytesRead: body.statistics?.bytes_read ?? 0,
-        rowsReturned: body.data.length,
-      },
-    };
-  }
+/** Analytics answering the estimate's passes from ClickHouse, the rate limit admitting all. */
+function analyticsOver(client: ClickHouseClient) {
+  return createApiFixture<AnalyticsApi>({
+    resolveRunCaller: async ({ projectId }) => ({
+      project: { id: projectId, lwqlKey: "estimate-test-key" },
+      protections: PROTECTIONS,
+    }),
+    assertLangWatchQLWithinBounds: async () => undefined,
+    executeLangWatchQLPass: async (input): Promise<LangWatchQLQueryResult> => {
+      const { query, params } = passSql(input);
+      const result = await client.query({
+        query,
+        format: "JSON",
+        query_params: { ...input.parameters, ...params },
+      });
+      const body = (await result.json()) as {
+        meta: { name: string; type: string }[];
+        data: Record<string, unknown>[];
+      };
+      return {
+        columns: body.meta,
+        rows: body.data,
+        statistics: { elapsedMs: 0, rowsRead: 0, bytesRead: 0, rowsReturned: body.data.length },
+        diagnostics: [],
+        followsTimeWindow: false,
+        followsGranularity: false,
+      };
+    },
+  });
 }
 
 function at(hoursAgo: number): string {
@@ -97,7 +124,6 @@ function planOf(conditions: string[]): MonitorMatchPlan {
 describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse", () => {
   let client: ClickHouseClient;
   let inDatabase: ClickHouseClient;
-  let executor: ClickHouseForwardingExecutor;
 
   beforeAll(async () => {
     client = createClient({ url: clickHouseUrl });
@@ -107,12 +133,6 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
         `CREATE TABLE ${DATABASE}.traces (TenantId String, TraceId String, ` +
         `OccurredAt DateTime64(3), Attributes Map(String, String), ` +
         `CapturedInput String, CapturedOutput String) ENGINE = MergeTree ORDER BY TraceId`,
-    });
-    // The trace-ids twin a page pass reads, as provisioned beside a latest-in-order view.
-    await client.command({
-      query:
-        `CREATE VIEW ${DATABASE}.traces__ids AS SELECT * FROM ${DATABASE}.traces ` +
-        `WHERE TraceId IN {lwql_trace_ids:Array(String)}`,
     });
     const support = { team: "support", "gen_ai.conversation.id": "c1" };
     await client.insert({
@@ -127,9 +147,8 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
         { TraceId: "t4", OccurredAt: at(1), Attributes: { team: "sales" }, CapturedInput: "d" },
       ].map((row) => ({ TenantId: "project_1", CapturedOutput: "", ...row })),
     });
-    // The restricted identity resolves unqualified names in the LangWatchQL database.
+    // The statements name `traces` unqualified, as LangWatchQL's database resolves it.
     inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
-    executor = new ClickHouseForwardingExecutor(inDatabase);
   });
 
   afterAll(async () => {
@@ -138,51 +157,28 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
     await client?.close();
   });
 
-  function langWatchQLService() {
-    return createLangWatchQLService({
-      executor,
-      database: DATABASE,
-      releaseFlags: ({ flag }) => Promise.resolve(flag === "release_lwql_require_time_bound"),
-    });
-  }
-
   function serviceOver(plan: MonitorMatchPlan) {
-    return serviceWith({ describeQuery: async () => ({ valid: true, matchPlan: plan }) });
-  }
-
-  /** The monitor module itself, describing drafts through the real LangWatchQL policy. */
-  function describedByMonitors(): Pick<MonitorApi, "describeQuery"> {
-    const describe = describeLangWatchQLStatementWith({
-      langWatchQL: langWatchQLService(),
-      protections: PROTECTIONS,
+    const monitors = createApiFixture<MonitorApi>({
+      describeQuery: async () => ({ valid: true, matchPlan: plan }),
     });
-    return monitorsOverMemory({
-      evaluators: createApiFixture<EvaluatorApi>(),
-      seed: [],
-      analytics: createApiFixture<AnalyticsApi>({ describeLangWatchQLStatement: describe }),
-      enabledFlags: ["release_online_evaluations_foundations"],
-    });
-  }
-
-  function serviceWith(monitors: Pick<MonitorApi, "describeQuery">) {
-    const langWatchQL = langWatchQLService();
     return OnlineEvaluationEstimateService.create({
-      analytics: {
-        resolveRunCaller: async ({ projectId }) => ({
-          project: { id: projectId, lwqlKey: "estimate-test-key" },
-          protections: PROTECTIONS,
-        }),
-        executeLangWatchQLPass: (input) => langWatchQL.executePass(input),
-      },
+      analytics: analyticsOver(inDatabase),
       monitors,
-      modelProviders: { estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6 },
-      editorFlag: { isOn: async () => true },
+      modelProviders: createApiFixture<ModelProviderApi>({
+        estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6,
+      }),
+      editorFlag: EvaluationEditorFlagService.create({
+        flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
+        projects: createApiFixture<ProjectApi>({
+          findOrganizationId: async () => "organization_1",
+        }),
+      }),
       cache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       now: () => NOW,
     });
   }
 
-  /** @scenario "The counts run through LangWatchQL against ClickHouse" */
+  /** @scenario "The estimate's statements count and size the right traces on ClickHouse" */
   it("counts only the matching traces inside the window and sizes from their text", async () => {
     const service = serviceOver(planOf(["Attributes['team'] = 'support'"]));
 
@@ -220,25 +216,5 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
 
     if (!estimate.valid) throw new Error(JSON.stringify(estimate.issues));
     expect(estimate.matched.perDay).toBeCloseTo(1 / 7);
-  });
-  /** @scenario "A batch draft is described with a nominal schedule" */
-  it("describes a batch draft through the monitor module and counts over its own window", async () => {
-    const service = serviceWith(describedByMonitors());
-
-    const estimate = await service.estimate(
-      {
-        projectId: "project_1",
-        level: "batch",
-        query:
-          "SELECT TraceId FROM traces WHERE Attributes['team'] = 'support' " +
-          "AND OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
-        engine: { kind: "code" },
-      },
-      { id: "user_1" },
-    );
-
-    if (!estimate.valid) throw new Error(JSON.stringify(estimate.issues));
-    expect(estimate.window.days).toBe(7);
-    expect(estimate.matched.perDay).toBeCloseTo(2 / 7);
   });
 });

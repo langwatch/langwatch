@@ -8,7 +8,8 @@ Feature: Cost strip for a draft online evaluation
   the evaluation contract) before it asks. The server counts the draft's
   matches through LangWatchQL as the viewer, over the last 7 days, or the
   last 24 hours when the project sends more than 100,000 traces a day. Each
-  count is capped and cached for 5 minutes under the normalised WHERE.
+  count is capped and cached for 5 minutes under the normalised WHERE, and
+  every read it runs counts against the project's LangWatchQL rate limit.
   See dev/docs/adr/243-online-evaluation-cost-estimate.md.
 
   Background:
@@ -82,7 +83,7 @@ Feature: Cost strip for a draft online evaluation
       Then the count runs without the period condition
 
     @integration
-    Scenario: The counts run through LangWatchQL against ClickHouse
+    Scenario: The estimate's statements count and size the right traces on ClickHouse
       Given traces stored in ClickHouse inside and outside the window
       When the viewer asks for the estimate of a draft with an attribute condition
       Then only the matching traces inside the window are counted
@@ -133,6 +134,13 @@ Feature: Cost strip for a draft online evaluation
       And no count runs
 
     @unit
+    Scenario: A cached estimate runs nothing against the rate limit
+      Given the viewer asked for the estimate of a draft
+      When the viewer asks again for the same draft
+      Then the answer comes from the cache
+      And no read counts against the project's LangWatchQL rate limit
+
+    @unit
     Scenario: A changed condition is counted again and reuses the sampled size
       Given the viewer asked for the estimate of a draft
       When the viewer changes one condition
@@ -180,6 +188,21 @@ Feature: Cost strip for a draft online evaluation
       When the viewer asks for the estimate
       Then the estimate is not valid
       And it carries the refusal's violations as query issues
+
+    @unit
+    Scenario: A count past the scan limit answers the refusal as an issue
+      Given the draft's count would read more than the scan limit allows
+      When the viewer asks for the estimate
+      Then the estimate is not valid
+      And it carries the scan-limit refusal as a query issue
+
+    @unit
+    Scenario: A member over the LangWatchQL rate limit gets a refusal
+      Given the project has used up its LangWatchQL rate limit
+      When the viewer asks for the estimate
+      Then the estimate is not valid
+      And it carries the rate-limit refusal as a query issue
+      And no read runs past the limit
 
     @unit
     Scenario: A variable that calls an app function is priced at the default size

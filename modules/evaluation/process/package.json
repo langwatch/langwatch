@@ -73,12 +73,12 @@
     "zod-validation-error": "catalog:"
   },
   "devDependencies": {
-    "@langwatch/analytics-process": "workspace:*",
     "@langwatch/clickhouse-migrations": "workspace:*",
     "@langwatch/data-privacy-process": "workspace:*",
     "@langwatch/evaluator-process": "workspace:*",
     "@langwatch/monitor-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/user-contract": "workspace:*",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/sdk-trace": "catalog:",
     "typescript": "catalog:",
