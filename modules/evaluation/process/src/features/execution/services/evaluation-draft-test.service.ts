@@ -7,6 +7,8 @@ import {
 import {
   OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
+  type OnlineEvaluationTestPreview,
+  type OnlineEvaluationTestPreviewInput,
   type OnlineEvaluationTestResult,
   type OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
@@ -129,6 +131,9 @@ type DraftRead = Readonly<{
   window: LangWatchQLPassWindow;
 }>;
 
+/** The traces a test would judge, each with its variables, and the window they were read in. */
+type MatchedTraces = OnlineEvaluationTestPreview;
+
 /** The answer for a member without `cost:view`: every cost reads null, as on a trace (ADR-245). */
 function withoutCost(result: OnlineEvaluationTestResult): OnlineEvaluationTestResult {
   return {
@@ -141,7 +146,7 @@ function withoutCost(result: OnlineEvaluationTestResult): OnlineEvaluationTestRe
 /**
  * Runs an unsaved online evaluation on a few traces of the last 7 days its query matches, as the
  * member: a keys pass, a page pass for the variables, then the draft evaluator on each. Nothing
- * is reported and no cap counts it; each priced call is an EVALUATION_TEST cost row. ADR-244.
+ * is reported, no cap counts it, each priced call is an EVALUATION_TEST cost row. ADR-244.
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
  */
 export class EvaluationDraftTestService {
@@ -166,6 +171,22 @@ export class EvaluationDraftTestService {
     return protections.canSeeCosts === true ? result : withoutCost(result);
   }
 
+  /**
+   * The traces a test of the query would run on, with their variables: the test's reads alone,
+   * under the same flag, refusals and deadline. No judge runs and no cost is written.
+   */
+  async preview({
+    input,
+    by,
+  }: {
+    input: OnlineEvaluationTestPreviewInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestPreview> {
+    const { projectId, query, limit } = input;
+    const signal = AbortSignal.timeout(this.deadlineMs());
+    return this.matched({ projectId, level: "trace", query, limit, userId: by.id, signal });
+  }
+
   private async run({
     input,
     by,
@@ -173,20 +194,68 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, draft, limit } = input;
-    const deadlineMs = this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS;
-    const signal = AbortSignal.timeout(deadlineMs);
-    const bounded = <T>(read: Promise<T>) => beforeDeadline({ read, signal, deadlineMs });
-    if (!(await this.deps.flag.isOn(projectId))) throw new OnlineEvaluationTestUnavailableError();
-    const read = await bounded(this.readOf({ projectId, draft, userId: by.id }));
-    const sql = draft.query;
-    const matched = await bounded(this.matchedTraceIds({ read, sql, want: limit + 1, signal }));
-    const traceIds = matched.ids.slice(0, limit);
-    const window = { from: isoOf(read.window.fromMs), to: isoOf(this.now()) };
-    const hasMore = matched.ids.length > limit || matched.more;
-    if (traceIds.length === 0) {
+    const { projectId, draft, limit, traceIds } = input;
+    const signal = AbortSignal.timeout(this.deadlineMs());
+    const matched = await this.matched({
+      projectId,
+      level: draft.level,
+      query: draft.query,
+      limit,
+      ...(traceIds === undefined ? {} : { traceIds }),
+      userId: by.id,
+      signal,
+    });
+    const { window, hasMore } = matched;
+    if (matched.traces.length === 0) {
       return { window, traces: [], hasMore, totalCostUsd: 0, hasLateCosts: false };
     }
+    const traces = await this.judgeAll({
+      projectId,
+      draft,
+      userId: by.id,
+      signal,
+      inputs: matched.traces,
+    });
+    const totalCostUsd = traces.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
+    const hasLateCosts = traces.some((trace) => trace.details === TIMED_OUT.details);
+    return { window, traces, hasMore, totalCostUsd, hasLateCosts };
+  }
+
+  /**
+   * The read a test and a preview share: flag, refusals, a keys pass, a page pass, all before the
+   * deadline. Given `traceIds`, the page pass alone reads them through the statement, so an id the
+   * query does not match in the window comes back with no row and is left out (ADR-244).
+   */
+  private async matched({
+    projectId,
+    level,
+    query,
+    limit,
+    traceIds: wanted,
+    userId,
+    signal,
+  }: {
+    projectId: string;
+    level: Draft["level"];
+    query: string;
+    limit: number;
+    traceIds?: readonly string[];
+    userId: string;
+    signal: AbortSignal;
+  }): Promise<MatchedTraces> {
+    const deadlineMs = this.deadlineMs();
+    const bounded = <T>(read: Promise<T>) => beforeDeadline({ read, signal, deadlineMs });
+    if (!(await this.deps.flag.isOn(projectId))) throw new OnlineEvaluationTestUnavailableError();
+    const read = await bounded(this.readOf({ projectId, level, query, userId }));
+    const sql = query;
+    const matched =
+      wanted === undefined
+        ? await bounded(this.matchedTraceIds({ read, sql, want: limit + 1, signal }))
+        : { ids: [...new Set(wanted)], more: false };
+    const traceIds = wanted === undefined ? matched.ids.slice(0, limit) : matched.ids;
+    const window = { from: isoOf(read.window.fromMs), to: isoOf(this.now()) };
+    const hasMore = matched.ids.length > traceIds.length || matched.more;
+    if (traceIds.length === 0) return { window, traces: [], hasMore };
 
     await bounded(this.deps.analytics.assertLangWatchQLWithinBounds({ projectId }));
     const rows = await bounded(
@@ -199,19 +268,12 @@ export class EvaluationDraftTestService {
       }),
     );
     const byTrace = new Map(rows.map((row) => [String(row.TraceId), row]));
-    const traces = await this.judgeAll({
-      projectId,
-      draft,
-      userId: by.id,
-      signal,
-      inputs: traceIds.map((traceId) => ({
-        traceId,
-        variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
-      })),
-    });
-    const totalCostUsd = traces.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
-    const hasLateCosts = traces.some((trace) => trace.details === TIMED_OUT.details);
-    return { window, traces, hasMore, totalCostUsd, hasLateCosts };
+    const kept = wanted === undefined ? traceIds : traceIds.filter((id) => byTrace.has(id));
+    const traces = kept.map((traceId) => ({
+      traceId,
+      variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
+    }));
+    return { window, traces, hasMore };
   }
 
   /**
@@ -260,23 +322,21 @@ export class EvaluationDraftTestService {
   /** Describes the draft and refuses one that cannot be tested, before any trace is read. */
   private async readOf({
     projectId,
-    draft,
+    level,
+    query,
     userId,
   }: {
     projectId: string;
-    draft: Draft;
+    level: Draft["level"];
+    query: string;
     userId: string;
   }): Promise<DraftRead> {
-    if (draft.level !== "trace") throw new MonitorQueryInvalidError([TRACE_LEVEL_ONLY]);
-    const described = await this.deps.monitors.describeQuery({
-      projectId,
-      level: draft.level,
-      query: draft.query,
-    });
+    if (level !== "trace") throw new MonitorQueryInvalidError([TRACE_LEVEL_ONLY]);
+    const described = await this.deps.monitors.describeQuery({ projectId, level, query });
     if (!described.valid) throw new MonitorQueryInvalidError(described.issues);
     const statement = await this.deps.analytics.describeLangWatchQLStatement({
       projectId,
-      sql: draft.query,
+      sql: query,
     });
     const issues = statement.valid
       ? draftTestIssues({ selections: statement.selections, plan: described.matchPlan })
@@ -414,6 +474,10 @@ export class EvaluationDraftTestService {
         "An online evaluation test's cost row could not be written",
       );
     }
+  }
+
+  private deadlineMs(): number {
+    return this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS;
   }
 
   private now(): number {
