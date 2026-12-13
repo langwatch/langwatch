@@ -40,6 +40,10 @@ describe("given the evaluations tRPC transport", () => {
           permission: "evaluations:view",
         },
         "evaluations.runEvaluation": { kind: "permission", permission: "evaluations:manage" },
+        "evaluations.testOnlineEvaluation": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view"],
+        },
         "evaluations.warmupLambda": { kind: "permission", permission: "evaluations:view" },
         "evaluations.getMonitorPerformanceForProject": {
           kind: "permission-all",
@@ -50,6 +54,14 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission-all",
           permissions: ["evaluations:view", "traces:view"],
         },
+        "evaluations.listOnlineEvaluationSummaries": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.getOnlineEvaluationResults": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
       });
     });
 
@@ -58,6 +70,25 @@ describe("given the evaluations tRPC transport", () => {
       expect(declaredAccess()["evaluations.estimateOnlineEvaluationCost"]).toEqual({
         kind: "permission-all",
         permissions: ["evaluations:view", "traces:view"],
+      });
+    });
+
+    /** @scenario "Both reads ask only for evaluations:view" */
+    it("asks the online evaluations list and Results tab for evaluations:view alone", () => {
+      const declared = declaredAccess();
+      for (const procedure of [
+        "evaluations.listOnlineEvaluationSummaries",
+        "evaluations.getOnlineEvaluationResults",
+      ]) {
+        expect(declared[procedure]).toEqual({ kind: "permission", permission: "evaluations:view" });
+      }
+    });
+
+    /** @scenario "Testing needs both managing evaluations and viewing traces" */
+    it("asks both evaluations:manage and traces:view before a draft test runs", () => {
+      expect(declaredAccess()["evaluations.testOnlineEvaluation"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:manage", "traces:view"],
       });
     });
 

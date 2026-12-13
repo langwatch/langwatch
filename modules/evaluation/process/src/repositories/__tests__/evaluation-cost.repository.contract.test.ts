@@ -97,6 +97,59 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when a test of an unsaved online evaluation writes its cost", () => {
+    /** @scenario "Each call's cost is a Cost row of type EVALUATION_TEST" */
+    it("reads the EVALUATION_TEST entry on the project back by its id", async () => {
+      const repository = backend.repository();
+      const id = `evaluationtest_${randomUUID()}`;
+
+      await repository.createEntry({
+        id,
+        projectId: backend.projectId(),
+        costType: "EVALUATION_TEST",
+        costName: "langevals/llm_boolean",
+        referenceType: "PROJECT",
+        referenceId: backend.projectId(),
+        amount: 0.002,
+        currency: "USD",
+        extraInfo: { trace_id: "trace-1", user_id: "user-1" },
+      });
+
+      await expect(repository.findById({ id, projectId: backend.projectId() })).resolves.toEqual({
+        id,
+      });
+    });
+
+    /** @scenario "A test reports nothing and never counts toward the daily cap" */
+    it("leaves test rows out of a monitor's daily cap seed, even one naming the monitor and day", async () => {
+      const repository = backend.repository();
+      const monitorId = `monitor-${randomUUID()}`;
+      const capDay = "2026-12-13";
+      await repository.createEntry({
+        id: `evaluationtest_${randomUUID()}`,
+        projectId: backend.projectId(),
+        costType: "EVALUATION_TEST",
+        costName: "langevals/llm_boolean",
+        referenceType: "CHECK",
+        referenceId: monitorId,
+        amount: 0.002,
+        currency: "USD",
+        extraInfo: { trace_id: "trace-1", user_id: "user-1", daily_cap_day: capDay },
+      });
+      const now = nowEpochMs();
+
+      await expect(
+        repository.findMonitorSpend({
+          projectId: backend.projectId(),
+          monitorId,
+          capDay,
+          from: now - 60_000,
+          to: now + 60_000,
+        }),
+      ).resolves.toEqual({ amount: 0, calls: 0, spendIds: [] });
+    });
+  });
+
   describe("when the same run is recorded twice", () => {
     it("refuses the second write rather than billing the project again", async () => {
       const repository = backend.repository();

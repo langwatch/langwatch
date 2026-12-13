@@ -7,6 +7,7 @@ import { ClickHouseEvaluationSession } from "../clickhouse/clickhouse.evaluation
 import type { EvaluationClickHouseResolver } from "../clickhouse/clickhouse.evaluation-session.store.ts";
 import { ClickHouseEvaluationRepository } from "../clickhouse/evaluation.repository.ts";
 import { ClickHouseMonitorPerformanceRepository } from "../clickhouse/monitor-performance.repository.ts";
+import { ClickHouseOnlineEvaluationResultsRepository } from "../clickhouse/online-evaluation-results.repository.ts";
 import type { EvaluationRepositories } from "../evaluation.repositories.ts";
 import { ObjectStorageEvaluationInputRepository } from "../object-storage/object-storage.evaluation-input.repository.ts";
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
@@ -58,6 +59,10 @@ export class LiveEvaluationRepositories {
       monitorErrorRates: RedisMonitorErrorRateRepository.create({ redis }),
       dailySpend: RedisEvaluationDailySpendRepository.create({ redis }),
       estimateCache: RedisOnlineEvaluationEstimateCacheRepository.create({ redis }),
+      onlineResults: ClickHouseOnlineEvaluationResultsRepository.create({
+        resolveClient,
+        resolveQueryClient: async () => clickhouse,
+      }),
       inputs: ObjectStorageEvaluationInputRepository.create({ objectStorage }),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({ objectStorage }),
     };

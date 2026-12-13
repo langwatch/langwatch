@@ -139,6 +139,8 @@ Reusable framework decisions live with their packages:
 | [241](./241-online-evaluation-daily-cap.md)                                           | An online evaluation holds part of its daily cap before each judge call                                                    | Proposed                  |
 | [242](./242-online-code-engine-runs-inline-code-with-named-variables.md)              | An online code engine runs inline code with named variables, and a template's code is inline                               | Accepted                  |
 | [243](./243-online-evaluation-cost-estimate.md)                                       | The cost strip estimates a draft online evaluation through LangWatchQL, cached by the normalised WHERE                     | Accepted                  |
+| [244](./244-testing-an-unsaved-online-evaluation.md)                                  | Testing an unsaved online evaluation runs it on a few matched traces and reports nothing                                   | Accepted                  |
+| [245](./245-online-evaluation-results.md)                                             | The online evaluations list and Results tab read evaluation_runs by when each run was scheduled                            | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

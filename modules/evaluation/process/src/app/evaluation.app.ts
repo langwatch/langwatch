@@ -29,6 +29,8 @@ import {
   type SavedEvaluatorResolution,
   type EvaluationWarmup,
   type EvaluatorCatalogue,
+  type OnlineEvaluationTestInput,
+  type OnlineEvaluationTestResult,
   type RunTraceEvaluationInput,
   type WarmupEvaluatorsInput,
 } from "@langwatch/evaluation-contract";
@@ -80,6 +82,7 @@ import { WorkflowEvaluationService } from "../features/evaluators/services/workf
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
+import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
 import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionMetricsService } from "../features/execution/services/evaluation-execution-metrics.service.ts";
@@ -105,6 +108,7 @@ import { EvaluationVerdictRunService } from "../features/execution/services/eval
 import { EvaluationMonitorLookupService } from "../features/monitors/services/evaluation-monitor-lookup.service.ts";
 import { MonitorErrorRateService } from "../features/monitors/services/monitor-error-rate.service.ts";
 import { MonitorTrendService } from "../features/monitors/services/monitor-trend.service.ts";
+import { OnlineEvaluationResultsService } from "../features/results/services/online-evaluation-results.service.ts";
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
 import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
@@ -136,6 +140,7 @@ export type EvaluationInfrastructure = Readonly<{
   models: EvaluationModelCascade;
   ledger: EvaluationLedger;
   runner: EvaluationRunner;
+  draftTests: EvaluationDraftTests;
 }>;
 
 /** Closed evaluation capabilities for a process that installs reads but no evaluator runtime. */
@@ -170,6 +175,7 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       recordDatasetRow: async () => unavailable("evaluation cost ledger"),
     },
     runner: { runEvaluation: async () => unavailable("evaluator runtime") },
+    draftTests: { test: async () => unavailable("online evaluation test runtime") },
   };
 }
 
@@ -228,6 +234,14 @@ interface EvaluationLedger {
 /** The one evaluator runtime this process composed. */
 interface EvaluationRunner {
   runEvaluation(input: RunEvaluatorInput): Promise<SingleEvaluationResult>;
+}
+
+/** Runs an unsaved online evaluation on a few recent traces, reporting nothing (ADR-244). */
+interface EvaluationDraftTests {
+  test(input: {
+    input: OnlineEvaluationTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestResult>;
 }
 
 type EvaluationSetup = FeatureSetup<
@@ -321,12 +335,14 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #models: EvaluationModelCascade;
   readonly #ledger: EvaluationLedger;
   readonly #runner: EvaluationRunner;
+  readonly #draftTests: EvaluationDraftTests;
   readonly #guardrails: EvaluationGuardrailCheckService;
   readonly #commands: EvaluationCommandDispatcherService | undefined;
   readonly #clustering: LangevalsClusteringService;
   readonly #piiDetection: LangevalsPiiDetectionService;
   readonly #monitorTrend: MonitorTrendService;
   readonly #estimates: OnlineEvaluationEstimateService;
+  readonly #onlineResults: OnlineEvaluationResultsService;
   readonly #executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
   readonly #eventing: EvaluationProcessingStoresAdapter;
   readonly #erasedTraces: EvaluationErasedTraceService;
@@ -337,6 +353,7 @@ export class EvaluationModule implements EvaluationApiContract {
     service,
     dependencies,
     estimateCache,
+    onlineResults,
     members,
     commands,
     clustering,
@@ -348,6 +365,7 @@ export class EvaluationModule implements EvaluationApiContract {
     service: EvaluationService;
     dependencies: EvaluationSetup["dependencies"];
     estimateCache: EvaluationRepositories["estimateCache"];
+    onlineResults: EvaluationRepositories["onlineResults"];
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
     clustering: LangevalsClusteringService;
@@ -371,6 +389,15 @@ export class EvaluationModule implements EvaluationApiContract {
       }),
       cache: estimateCache,
     });
+    this.#onlineResults = OnlineEvaluationResultsService.create({
+      repository: onlineResults,
+      monitors: dependencies.monitors,
+      traces: dependencies.traces,
+      editorFlag: EvaluationEditorFlagService.create({
+        flags: dependencies.featureFlags,
+        projects: dependencies.projects,
+      }),
+    });
     this.#lifecycle = lifecycle;
     this.#clustering = clustering;
     this.#piiDetection = piiDetection;
@@ -390,6 +417,7 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#models = members.models;
     this.#ledger = members.ledger;
     this.#runner = members.runner;
+    this.#draftTests = members.draftTests;
     this.#guardrails = EvaluationGuardrailCheckService.create({
       runner: members.runner,
       ledger: members.ledger,
@@ -474,6 +502,10 @@ export class EvaluationModule implements EvaluationApiContract {
         previewBytes: EVAL_INPUTS_PREVIEW_BYTES,
       },
     });
+    const editorFlag = EvaluationEditorFlagService.create({
+      flags: dependencies.featureFlags,
+      projects: dependencies.projects,
+    });
     const execution = EvaluationExecutionService.create({
       traces: dependencies.traces,
       runs: repositories.runs,
@@ -514,11 +546,9 @@ export class EvaluationModule implements EvaluationApiContract {
         projects: dependencies.projects,
         evaluators: dependencies.evaluators,
       }),
-      editorFlag: EvaluationEditorFlagService.create({
-        flags: dependencies.featureFlags,
-        projects: dependencies.projects,
-      }),
+      editorFlag,
     });
+    const runner = EvaluationVerdictRunService.create({ execution });
 
     return EvaluationModule.fromInfrastructure({
       infrastructure: {
@@ -552,7 +582,14 @@ export class EvaluationModule implements EvaluationApiContract {
               }),
             }),
         },
-        runner: EvaluationVerdictRunService.create({ execution }),
+        runner,
+        draftTests: EvaluationDraftTestService.create({
+          flag: editorFlag,
+          monitors: dependencies.monitors,
+          analytics: dependencies.analytics,
+          runner,
+          costs,
+        }),
         warmup: {
           probe: ({ projectId }) =>
             dependencies.workflows.postStudioEvent({
@@ -648,7 +685,10 @@ export class EvaluationModule implements EvaluationApiContract {
   static fromInfrastructure(setup: {
     infrastructure: EvaluationInfrastructure;
     dependencies: EvaluationSetup["dependencies"];
-    repositories: Pick<EvaluationRepositories, "runs" | "monitorPerformance" | "estimateCache">;
+    repositories: Pick<
+      EvaluationRepositories,
+      "runs" | "monitorPerformance" | "estimateCache" | "onlineResults"
+    >;
     commands?: EvaluationCommandDispatcherService;
     /** Absent where a suite composes none; the app then holds no lifecycle pipeline. */
     lifecycle?: EvaluationLifecycleService;
@@ -682,6 +722,7 @@ export class EvaluationModule implements EvaluationApiContract {
       }),
       dependencies,
       estimateCache: repositories.estimateCache,
+      onlineResults: repositories.onlineResults,
       members,
       commands,
       lifecycle,
@@ -747,6 +788,12 @@ export class EvaluationModule implements EvaluationApiContract {
     input,
     by,
   ) => this.#estimates.estimate(input, by);
+  listOnlineEvaluationSummaries: EvaluationApiContract["listOnlineEvaluationSummaries"] = (
+    input,
+    by,
+  ) => this.#onlineResults.listSummaries(input, by);
+  getOnlineEvaluationResults: EvaluationApiContract["getOnlineEvaluationResults"] = (input, by) =>
+    this.#onlineResults.getResults(input, by);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
     this.#service.countEvaluatorOutcomes(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>
@@ -830,6 +877,13 @@ export class EvaluationModule implements EvaluationApiContract {
     await this.#reportRescore({ input, result });
 
     return result;
+  }
+
+  testOnlineEvaluation(
+    input: OnlineEvaluationTestInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationTestResult> {
+    return this.#draftTests.test({ input, by });
   }
 
   async warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup> {

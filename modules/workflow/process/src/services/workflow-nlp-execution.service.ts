@@ -138,6 +138,7 @@ export class WorkflowNlpExecutionService {
       origin,
       causalityDepth: input.causalityDepth,
       parentTrace: input.parentTrace,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     if (!response.ok) {
       const failure = await WorkflowNlpExecutionService.engineFailureOf(response);

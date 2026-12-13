@@ -3350,10 +3350,19 @@ const presentations = {
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
   },
+  online_evaluation_test_unavailable: {
+    title: "Testing is not available yet",
+    describe: () =>
+      "Testing an online evaluation before saving it is not available for this project yet.",
+  },
   one_password_unavailable: {
     title: "Secrets are unavailable",
     describe: () =>
       "The development secrets source could not be read. Sign in to it and try again.",
+  },
+  online_evaluations_editor_not_enabled: {
+    title: "Online evaluation results aren't switched on here",
+    describe: () => "This project doesn't have the new online evaluations yet.",
   },
   staff_copy_source_invalid: {
     title: "The copy's source session is not valid",

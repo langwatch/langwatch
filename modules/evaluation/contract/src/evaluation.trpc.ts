@@ -10,6 +10,8 @@ import {
   evaluationInputsInputSchema,
   evaluationInputsSchema,
   evaluationProjectScopeSchema,
+  onlineEvaluationTestInputSchema,
+  onlineEvaluationTestResultSchema,
   onlineEvaluationEstimateInputSchema,
   onlineEvaluationEstimateSchema,
   runTraceEvaluationInputSchema,
@@ -18,6 +20,10 @@ import {
 import {
   monitorPerformanceForProjectInputSchema,
   onlineEvaluationPerformanceSchema,
+  onlineEvaluationResultsInputSchema,
+  onlineEvaluationResultsSchema,
+  onlineEvaluationSummariesInputSchema,
+  onlineEvaluationSummariesSchema,
 } from "./evaluation.performance.ts";
 import {
   evaluationRunOutcomeSchema,
@@ -48,6 +54,14 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .withInput(runTraceEvaluationInputSchema)
   .withOutput(evaluationRunOutcomeSchema)
 
+  /**
+   * Runs an unsaved online evaluation on up to 10 traces of the last 7 days its query matches.
+   * Reports nothing; each call's cost is an EVALUATION_TEST cost row (ADR-244).
+   */
+  .mutation("testOnlineEvaluation")
+  .withInput(onlineEvaluationTestInputSchema)
+  .withOutput(onlineEvaluationTestResultSchema)
+
   /** Keeps the evaluator runtime warm ahead of a run. */
   .mutation("warmupLambda")
   .withInput(warmupEvaluatorsInputSchema)
@@ -77,4 +91,14 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("estimateOnlineEvaluationCost")
   .withInput(onlineEvaluationEstimateInputSchema)
   .withOutput(onlineEvaluationEstimateSchema)
+
+  /** The online evaluations list: each one's runs, result and cost a day over 7 days (ADR-245). */
+  .query("listOnlineEvaluationSummaries")
+  .withInput(onlineEvaluationSummariesInputSchema)
+  .withOutput(onlineEvaluationSummariesSchema)
+
+  /** One online evaluation's Results tab over any window, split by version (ADR-245). */
+  .query("getOnlineEvaluationResults")
+  .withInput(onlineEvaluationResultsInputSchema)
+  .withOutput(onlineEvaluationResultsSchema)
   .build();
