@@ -38,17 +38,19 @@ function AnswerToggle({
   return (
     <HStack
       gap={0}
-      height="22px"
+      height="28px"
       borderRadius="full"
       bg={isFail ? "red.subtle" : "green.subtle"}
       color={isFail ? "red.fg" : "green.fg"}
       data-testid={`answer-${answer}`}
     >
       <Button
-        size="2xs"
+        size="sm"
         variant="plain"
-        height="22px"
-        paddingX={2}
+        height="28px"
+        paddingX={3}
+        paddingY={1}
+        textStyle="sm"
         color="inherit"
         fontWeight="medium"
         aria-pressed={isFail}
@@ -62,7 +64,7 @@ function AnswerToggle({
           size="2xs"
           variant="plain"
           color="inherit"
-          marginLeft={-1.5}
+          marginLeft={-2}
           aria-label={`Remove ${answer}`}
           onClick={onRemove}
         >
@@ -80,13 +82,13 @@ function SkipChip() {
       as="span"
       display="inline-flex"
       alignItems="center"
-      height="22px"
-      paddingX={2}
+      height="28px"
+      paddingX={3}
       borderRadius="full"
       borderWidth="1px"
       borderStyle="dashed"
       borderColor="border.emphasized"
-      textStyle="xs"
+      textStyle="sm"
       fontWeight="medium"
       color="fg.subtle"
       title="A skipped trace counts as neither a pass nor a fail"

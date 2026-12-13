@@ -9,19 +9,19 @@ import { ENGINE_CHOICES, type JudgeEngineKind } from "../../model/online-evaluat
 
 type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
 
-/** Each engine's icon and the palette its icon chip is drawn in. */
-const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; palette: string }>> = {
-  llm_judge: { icon: Brain, palette: "blue" },
-  decision: { icon: Zap, palette: "teal" },
-  agent: { icon: Bot, palette: "purple" },
-  code: { icon: Code, palette: "gray" },
-  query: { icon: Sigma, palette: "orange" },
-  specialised: { icon: Shield, palette: "yellow" },
+/** Each engine's icon, its chip fill and its icon colour. */
+const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: string }>> = {
+  llm_judge: { icon: Brain, fill: "blue.solid/25", ink: "blue.fg" },
+  decision: { icon: Zap, fill: "teal.solid/25", ink: "teal.fg" },
+  agent: { icon: Bot, fill: "purple.solid/25", ink: "purple.fg" },
+  code: { icon: Code, fill: "gray.solid", ink: "gray.fg" },
+  query: { icon: Sigma, fill: "orange.solid/25", ink: "orange.fg" },
+  specialised: { icon: Shield, fill: "yellow.solid/40", ink: "yellow.fg" },
 };
 
 /** The rounded square an engine's icon sits in, in that engine's colour. */
-export function EngineIcon({ kind, size = 24 }: { kind: EngineKind; size?: number }) {
-  const { icon: Icon, palette } = LOOKS[kind];
+export function EngineIcon({ kind, size = 28 }: { kind: EngineKind; size?: number }) {
+  const { icon: Icon, fill, ink } = LOOKS[kind];
   return (
     <Box
       as="span"
@@ -31,11 +31,11 @@ export function EngineIcon({ kind, size = 24 }: { kind: EngineKind; size?: numbe
       height={`${size}px`}
       borderRadius="md"
       flexShrink={0}
-      bg={`${palette}.subtle`}
-      color={`${palette}.fg`}
+      bg={fill}
+      color={ink}
       aria-hidden
     >
-      <Icon size={Math.round(size * 0.58)} />
+      <Icon size={Math.round(size * 0.55)} />
     </Box>
   );
 }
@@ -68,13 +68,13 @@ export function EnginePicker({
             key={choice.kind}
             variant="outline"
             height="auto"
-            minHeight="68px"
+            minHeight="78px"
             paddingX={1}
-            paddingTop={2}
-            paddingBottom={1.5}
+            paddingTop={2.5}
+            paddingBottom={2}
             flexDirection="column"
             justifyContent="flex-start"
-            gap={1}
+            gap={1.5}
             whiteSpace="normal"
             borderRadius="lg"
             bg="bg.panel"

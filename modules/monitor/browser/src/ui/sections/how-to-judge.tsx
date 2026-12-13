@@ -181,7 +181,7 @@ function JudgeBody({
       ) : (
         <RowField label="Model">
           <HStack gap={2} flexWrap="wrap">
-            <Box flex="1" minWidth="200px" maxWidth="320px">
+            <Box flex="none" width="264px" maxWidth="100%">
               <Lent
                 of={ModelSelectorToken}
                 props={{
