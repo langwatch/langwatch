@@ -1,0 +1,131 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-decision-questions.feature
+ */
+import type { EvaluatorEngine } from "@langwatch/evaluator-contract";
+import { describe, expect, it } from "vitest";
+
+import {
+  decisionExtraQuestionsOf,
+  decisionReasonFieldOf,
+  withDecisionAnswers,
+} from "../evaluation-decision-questions.rules.ts";
+import {
+  buildInstantEvalJudgeRequest,
+  instantEvalJudgeTextRoomBytes,
+} from "../instant-eval-judge-question.rules.ts";
+
+const ENGINE: EvaluatorEngine = {
+  kind: "decision",
+  resultType: "pass_fail",
+  questions: [
+    { id: "tone", kind: "boolean", instructions: "Is the reply polite?" },
+    { id: "effort", kind: "score", instructions: "How much effort?", range: { min: 1, max: 5 } },
+    {
+      id: "topic",
+      kind: "category",
+      instructions: "What is it about?",
+      options: [
+        { name: "billing", description: "" },
+        { name: "shipping", description: "" },
+      ],
+    },
+  ],
+  reasons: {
+    options: [{ name: "wrong_order", description: "Changed the wrong order" }],
+    askWhen: "fail",
+  },
+};
+
+const JUDGE = {
+  evaluatorType: "langevals/llm_boolean",
+  settings: { prompt: "Return false when the order was handled wrongly" },
+} as const;
+
+describe("Feature: A decision model judge asks several questions in one request", () => {
+  describe("given a judge asking extra questions over a long output", () => {
+    /** @scenario The text is fitted to the room every question leaves */
+    it("cuts the text to the room left after every question", () => {
+      const extraQuestions = decisionExtraQuestionsOf({
+        engine: ENGINE,
+        verdictInstructions: JUDGE.settings.prompt,
+      });
+      const request = buildInstantEvalJudgeRequest({
+        judge: JUDGE,
+        inputs: { output: "x".repeat(200_000) },
+        extraQuestions,
+      });
+      if (request.kind !== "ask") throw new Error("expected a request");
+
+      expect(request.questions.map(({ id }) => id)).toEqual([
+        "judge",
+        "tone",
+        "effort",
+        "topic",
+        "reason",
+      ]);
+      const room = instantEvalJudgeTextRoomBytes({ questions: request.questions });
+      expect(room).toBeLessThan(instantEvalJudgeTextRoomBytes({ questions: [request.question] }));
+      expect(new TextEncoder().encode(request.text).length).toBeLessThanOrEqual(room);
+    });
+  });
+
+  describe("given the judge answered every question", () => {
+    const extraQuestions = decisionExtraQuestionsOf({
+      engine: ENGINE,
+      verdictInstructions: JUDGE.settings.prompt,
+    });
+
+    /** @scenario The verdict question alone decides the verdict; the extra answers go to the details */
+    it("keeps the verdict and adds one line per extra question, never the reason", () => {
+      const result = withDecisionAnswers({
+        result: { status: "processed", passed: false, score: 0, details: "Instant Evals: false" },
+        extraQuestions,
+        judgement: {
+          verdicts: [
+            { questionId: "judge", probability: 0.1 },
+            { questionId: "tone", probability: 0.9 },
+            { questionId: "effort", score: 3.456 },
+            { questionId: "topic", label: "billing", probabilities: { billing: 0.6 } },
+            { questionId: "reason", label: "wrong_order" },
+          ],
+        },
+      });
+
+      expect(result).toMatchObject({ passed: false, score: 0 });
+      expect(result.details?.split("\n")).toEqual([
+        "Instant Evals: false",
+        "tone: true, 90% confident",
+        "effort: 3.46",
+        "topic: billing, 60% confident",
+      ]);
+      expect(decisionReasonFieldOf(result)).toEqual({ reason: "wrong_order" });
+    });
+
+    /** @scenario A run the judge did not answer records no reason and no extra lines */
+    it("leaves a skipped result as it was", () => {
+      const skipped = { status: "skipped" as const, details: "Instant Evals skipped this" };
+
+      const result = withDecisionAnswers({
+        result: skipped,
+        extraQuestions,
+        judgement: { verdicts: [{ questionId: "reason", label: "wrong_order" }] },
+      });
+
+      expect(result).toEqual(skipped);
+      expect(decisionReasonFieldOf(result)).toEqual({});
+    });
+  });
+
+  describe("given an engine with no questions and no reasons", () => {
+    /** @scenario Only a monitor's decision engine asks extra questions */
+    it("asks nothing beside the verdict question", () => {
+      const asked = (engine: EvaluatorEngine | null) =>
+        decisionExtraQuestionsOf({ engine, verdictInstructions: "x" });
+
+      expect(asked({ kind: "decision", resultType: "pass_fail" })).toEqual([]);
+      expect(asked({ kind: "llm_judge", resultType: "pass_fail" })).toEqual([]);
+      expect(asked(null)).toEqual([]);
+    });
+  });
+});

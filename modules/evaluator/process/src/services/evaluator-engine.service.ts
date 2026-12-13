@@ -1,10 +1,13 @@
 import {
+  decisionAsksCheckOf,
+  decisionAsksOf,
   deriveEvaluatorEngine,
   isJudgeEngine,
   judgeAnswersOf,
   judgeFailOnCheckOf,
   judgeSettingsOfConfig,
   keptFailOnOf,
+  type DecisionAsks,
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
 } from "@langwatch/evaluator-contract";
@@ -28,6 +31,15 @@ function failOnRefused(message: string): ValidationError {
   return new ValidationError(message, { meta: { fieldErrors: { failOn: [message] } } });
 }
 
+function decisionAsksRefused(message: string): ValidationError {
+  return new ValidationError(message, { meta: { fieldErrors: { decisionAsks: [message] } } });
+}
+
+/** Whether a save's decision asks name a question or a reason; an empty object names none. */
+function hasAsks(asks: DecisionAsks | null | undefined): asks is DecisionAsks {
+  return !!asks && ((asks.questions?.length ?? 0) > 0 || asks.reasons !== undefined);
+}
+
 /**
  * The engine a save records while the project has release_online_evaluations_foundations on. An
  * unknown legacy type clears it; a flag off or unreadable records none and readers derive it. A
@@ -46,7 +58,8 @@ export class EvaluatorEngineService {
 
   /**
    * The engine a save records: absent keeps the stored one, null clears it. `failOn` absent keeps
-   * the stored answers that are still the judge's own; null or empty clears them.
+   * the stored answers that are still the judge's own; null or empty clears them. `decisionAsks`
+   * follows the same rule for a decision model judge's questions and reasons (ADR-240).
    */
   async forSave(input: {
     projectId: string;
@@ -54,6 +67,7 @@ export class EvaluatorEngineService {
     config: unknown;
     stored?: EvaluatorEngine | null;
     failOn?: readonly string[] | null;
+    decisionAsks?: DecisionAsks | null;
   }): Promise<{ engine?: EvaluatorEngine | null }> {
     const derived = deriveEvaluatorEngine({
       type: input.type,
@@ -62,15 +76,11 @@ export class EvaluatorEngineService {
     });
     const failOn = input.failOn && input.failOn.length > 0 ? input.failOn : undefined;
     if (failOn) this.#assertFailOn({ engine: derived, config: input.config, failOn });
+    const asks = hasAsks(input.decisionAsks) ? input.decisionAsks : undefined;
+    if (asks) this.#assertDecisionAsks({ engine: derived, asks });
     if (derived.kind !== "derived") return { engine: null };
     const recording = await this.#isRecording(input.projectId);
-    const storedFailOn = input.stored && isJudgeEngine(input.stored) ? input.stored.failOn : void 0;
-    const clearing = input.failOn !== undefined && !failOn && (storedFailOn?.length ?? 0) > 0;
-    if ((failOn || clearing) && !recording) {
-      throw failOnRefused(
-        "Failing answers are saved once online evaluations are on for this project.",
-      );
-    }
+    this.#assertRecording({ input, recording, failOn, asks });
     if (!recording) return {};
     if (!isJudgeEngine(derived.engine)) return { engine: derived.engine };
 
@@ -78,7 +88,73 @@ export class EvaluatorEngineService {
       input.failOn === undefined
         ? this.#keptFailOn({ stored: input.stored, judge: derived.engine, config: input.config })
         : failOn;
-    return { engine: kept ? { ...derived.engine, failOn: [...kept] } : derived.engine };
+    const judge = kept ? { ...derived.engine, failOn: [...kept] } : derived.engine;
+    if (judge.kind !== "decision") return { engine: judge };
+    const keptAsks =
+      input.decisionAsks === undefined
+        ? this.#keptDecisionAsks({ stored: input.stored, judge })
+        : (asks ?? {});
+    return { engine: { ...judge, ...keptAsks } };
+  }
+
+  /** A save that sets or clears what only the engine holds is refused while none is recorded. */
+  #assertRecording({
+    input,
+    recording,
+    failOn,
+    asks,
+  }: {
+    input: {
+      stored?: EvaluatorEngine | null;
+      failOn?: readonly string[] | null;
+      decisionAsks?: DecisionAsks | null;
+    };
+    recording: boolean;
+    failOn: readonly string[] | undefined;
+    asks: DecisionAsks | undefined;
+  }): void {
+    if (recording) return;
+    const storedFailOn = input.stored && isJudgeEngine(input.stored) ? input.stored.failOn : void 0;
+    const clearing = input.failOn !== undefined && !failOn && (storedFailOn?.length ?? 0) > 0;
+    if (failOn || clearing) {
+      throw failOnRefused(
+        "Failing answers are saved once online evaluations are on for this project.",
+      );
+    }
+    const clearingAsks =
+      input.decisionAsks !== undefined && !asks && hasAsks(decisionAsksOf(input.stored));
+    if (asks || clearingAsks) {
+      throw decisionAsksRefused(
+        "Questions and reasons are saved once online evaluations are on for this project.",
+      );
+    }
+  }
+
+  #assertDecisionAsks({
+    engine,
+    asks,
+  }: {
+    engine: ReturnType<typeof deriveEvaluatorEngine>;
+    asks: DecisionAsks;
+  }): void {
+    if (engine.kind !== "derived" || engine.engine.kind !== "decision") {
+      throw decisionAsksRefused("Only a judge on a decision model asks questions and reasons.");
+    }
+    const check = decisionAsksCheckOf({ resultType: engine.engine.resultType, ...asks });
+    if (check.kind === "refused") throw decisionAsksRefused(check.message);
+  }
+
+  /** The stored questions and reasons, kept while the judge stays on a decision model. */
+  #keptDecisionAsks({
+    stored,
+    judge,
+  }: {
+    stored: EvaluatorEngine | null | undefined;
+    judge: EvaluatorJudgeEngine;
+  }): DecisionAsks {
+    const storedAsks = decisionAsksOf(stored);
+    if (judge.resultType !== "score" || !storedAsks.reasons) return storedAsks;
+    return storedAsks.questions ? { questions: storedAsks.questions } : {};
   }
 
   #assertFailOn({
