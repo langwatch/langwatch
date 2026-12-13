@@ -95,9 +95,11 @@ describe("Feature: A decision model judge asks several questions in one request"
     });
 
     /** @scenario The verdict question alone decides the verdict; the extra answers go to the details */
-    it("keeps the verdict and adds one line per extra question, never the reason", () => {
+    /** @scenario Each answer in the details sits under its question's text */
+    it("keeps the verdict and writes each answer under its question, never the reason", () => {
       const result = withDecisionAnswers({
         result: { status: "processed", passed: false, score: 0, details: "Instant Evals: false" },
+        verdictQuestion: "Did the agent answer the question?",
         extraQuestions,
         judgement: {
           verdicts: [
@@ -111,12 +113,13 @@ describe("Feature: A decision model judge asks several questions in one request"
       });
 
       expect(result).toMatchObject({ passed: false, score: 0 });
-      expect(result.details?.split("\n")).toEqual([
-        "Instant Evals: false",
-        "tone: true, 90% confident",
-        "effort: 3.46",
-        "topic: billing, 60% confident",
+      expect(result.details?.split("\n\n")).toEqual([
+        "Did the agent answer the question?\nAnswer: false",
+        "Is the reply polite?\nAnswer: true, 90% confident",
+        "How much effort?\nAnswer: 3.46",
+        "What is it about?\nAnswer: billing, 60% confident",
       ]);
+      expect(result.details).not.toContain("tone");
       expect(decisionReasonFieldOf(result)).toEqual({ reason: "wrong_order" });
     });
 
@@ -126,6 +129,7 @@ describe("Feature: A decision model judge asks several questions in one request"
 
       const result = withDecisionAnswers({
         result: skipped,
+        verdictQuestion: "Did the agent answer the question?",
         extraQuestions,
         judgement: { verdicts: [{ questionId: "reason", label: "wrong_order" }] },
       });
