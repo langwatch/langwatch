@@ -927,6 +927,22 @@ describe("given a saved online evaluation", () => {
     expect(host.successes).toEqual([{ title: "Saved as v3" }]);
   });
 
+  /** @scenario "A version saved from a judge without extra questions clears the ones the latest version has" */
+  it("writes null decision asks so the new version does not inherit the latest ones", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+    renderEdit();
+    setPrompt("Is {{output}} polite and short?");
+    await save();
+    await screen.findByTestId("save-version-dialog");
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")[0]).toMatchObject({
+      id: "evaluator_saved",
+      failOn: ["false"],
+      decisionAsks: null,
+    });
+  });
+
   /** @scenario "Saving a version can move the label the evaluation uses" */
   it("assigns production to the new version", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };

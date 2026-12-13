@@ -278,6 +278,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the online evaluation keeps its query, conditions and mappings
 
   @integration
+  Scenario: A version saved from a judge without extra questions clears the ones the latest version has
+    Given a saved evaluation whose label shows a version with no extra questions
+    And a later version of its evaluator asks extra questions
+    When the member changes How to judge and saves
+    Then the new version is written with no decision asks and with the judge's own failing answers
+
+  @integration
   Scenario: Saving a version can move the label the evaluation uses
     Given a saved evaluation that uses the production label
     When the member changes How to judge and saves with "Move production to v3" ticked
