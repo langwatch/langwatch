@@ -53,8 +53,10 @@
    so the reads use the same budget: a read still running at the deadline refuses the test as
    `query_timeout`. A trace not started by then is skipped as out of time; a
    call still running answers as out of time at once and is handed the aborted signal. The LLM
-   judge passes it to the provider call; a workflow evaluator does not stop yet, so it finishes
-   in the background and its cost is still written. A provider failure or a handled refusal on
+   judge passes it to the provider call, and a workflow evaluator passes it through
+   `WorkflowApi.run` to the engine call, which it aborts. A call's cost is known only from its
+   answer, so a stopped call writes no cost row; a call that answers before it is stopped still
+   writes its row. A provider failure or a handled refusal on
    one trace is that trace's error with its reason; any other throw, shaping its data included,
    answers a logged reference.
 7. **Cost, never reported.** Each priced call is one `Cost` row: type `EVALUATION_TEST`, reference

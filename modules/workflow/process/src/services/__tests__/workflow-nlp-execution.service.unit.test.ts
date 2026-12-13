@@ -66,6 +66,31 @@ const input = {
 };
 
 describe("WorkflowNlpExecutionService", () => {
+  it("passes the caller's signal to the engine call, which an abort stops", async () => {
+    const caller = new AbortController();
+    const dispatchNlp = vi.fn(
+      (dispatched: WorkflowNlpDispatchInput) =>
+        new Promise<WorkflowNlpDispatchResponse>((_resolve, reject) => {
+          dispatched.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    );
+    const studioEvents = {
+      enrich: async (event: { event: StudioClientEvent }) => event.event,
+      prepare: async (event: { event: StudioClientEvent }) => event.event,
+    };
+    const execution = WorkflowNlpExecutionService.create({
+      ids: new FixedWorkflowId(),
+      modelProviders: new TestModelProviderService(),
+      nlpRuntime: new TestWorkflowNlpRuntime(dispatchNlp),
+      studioEvents,
+    }).execute({ ...input, signal: caller.signal });
+    await vi.waitFor(() => expect(dispatchNlp).toHaveBeenCalled());
+    caller.abort();
+
+    await expect(execution).rejects.toThrow("aborted");
+    expect(dispatchNlp.mock.calls[0]?.[0].signal).toBe(caller.signal);
+  });
+
   it("dispatches the already-resolved version without a persistence dependency", async () => {
     const dispatchNlp = vi.fn().mockResolvedValue({
       ok: true,
