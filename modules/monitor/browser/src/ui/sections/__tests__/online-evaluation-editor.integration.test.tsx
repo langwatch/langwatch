@@ -117,12 +117,20 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
   return {
     monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
       {
-        useUtils: (() => ({
-          monitors: { getAllForProject: invalidate, getById: invalidate },
-          evaluators: {
-            listVersions: { ...invalidate, fetch: () => Promise.resolve(store.versions) },
-          },
-        })) as never,
+        useUtils: (() => {
+          const cached = store.versions;
+          return {
+            monitors: { getAllForProject: invalidate, getById: invalidate },
+            evaluators: {
+              listVersions: {
+                ...invalidate,
+                // Like the query cache: the rendered answer unless the caller asks past it.
+                fetch: (_input: unknown, options?: { staleTime?: number }) =>
+                  Promise.resolve(options?.staleTime === 0 ? store.versions : cached),
+              },
+            },
+          };
+        }) as never,
         monitors: createApiFixture(
           {
             describeQuery: {

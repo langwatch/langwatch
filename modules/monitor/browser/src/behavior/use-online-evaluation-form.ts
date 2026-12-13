@@ -415,10 +415,10 @@ async function latestVersionOf({
   writer: SaveWriter;
   evaluatorId: string;
 }): Promise<number | null> {
-  const listed = await writer.api.utils.evaluators.listVersions.fetch({
-    projectId: writer.projectId,
-    evaluatorId,
-  });
+  const listed = await writer.api.utils.evaluators.listVersions.fetch(
+    { projectId: writer.projectId, evaluatorId },
+    { staleTime: 0 },
+  );
   return listed.versions.reduce<number | null>(
     (max, row) => (max === null || row.version > max ? row.version : max),
     null,
