@@ -49,6 +49,12 @@ Feature: A decision model judge asks several questions in one request, with a re
     Then the text is cut to the room left after all its questions, not after the verdict question alone
 
   @unit
+  Scenario: Questions that leave no room for text skip the run instead of judging nothing
+    Given a judge whose questions fill the whole request
+    When its request is built
+    Then no request is sent and the run is skipped as input too large
+
+  @unit
   Scenario: A run with extra questions is judged afresh, never recalled from a kept verdict
     Given a monitor keeping its Instant Evals verdicts
     When a decision judge with extra questions evaluates a trace

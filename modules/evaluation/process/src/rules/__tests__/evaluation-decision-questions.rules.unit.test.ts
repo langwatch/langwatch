@@ -68,6 +68,24 @@ describe("Feature: A decision model judge asks several questions in one request"
       expect(room).toBeLessThan(instantEvalJudgeTextRoomBytes({ questions: [request.question] }));
       expect(new TextEncoder().encode(request.text).length).toBeLessThanOrEqual(room);
     });
+
+    /** @scenario Questions that leave no room for text skip the run instead of judging nothing */
+    it("asks nothing when the questions leave no room for text", () => {
+      const description = "界".repeat(500);
+      const huge = (id: string) => ({
+        id,
+        kind: "category" as const,
+        instructions: "界".repeat(2_000),
+        options: Array.from({ length: 20 }, (_, i) => ({ name: `o${i}`, description })),
+      });
+      const request = buildInstantEvalJudgeRequest({
+        judge: JUDGE,
+        inputs: { output: "hello" },
+        extraQuestions: [huge("a"), huge("b")],
+      });
+
+      expect(request).toEqual({ kind: "no_room_for_text" });
+    });
   });
 
   describe("given the judge answered every question", () => {

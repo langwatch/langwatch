@@ -181,6 +181,9 @@ export class EvaluationJudgingService {
     if (request.kind === "nothing_to_judge") {
       return { result: instantEvalSkipResultOf("nothing_to_judge") };
     }
+    if (request.kind === "no_room_for_text") {
+      return { result: instantEvalSkipResultOf("classifier_input_too_large") };
+    }
 
     // One lookup per call, made only when a flag read needs it, never cached across calls.
     let organization: Promise<string | undefined> | undefined;

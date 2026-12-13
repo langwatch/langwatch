@@ -60,7 +60,9 @@ type InstantEvalJudgeRequest =
       readonly questions: readonly InstantEvalQuestion[];
       readonly text: string;
     }
-  | { readonly kind: "nothing_to_judge" };
+  | { readonly kind: "nothing_to_judge" }
+  /** The questions leave no room for any text: judging would read nothing. */
+  | { readonly kind: "no_room_for_text" };
 
 /** The score range a judge's settings name, with unset bounds read as 0 to 1. */
 type InstantEvalJudgeScoreRange = Pick<SettingsOf<"langevals/llm_score">, "min" | "max">;
@@ -82,6 +84,7 @@ export function buildInstantEvalJudgeRequest({
   const question = questionOf(judge);
   const questions = [question, ...extraQuestions];
   const roomBytes = instantEvalJudgeTextRoomBytes({ questions, limits });
+  if (roomBytes === 0) return { kind: "no_room_for_text" };
   return { kind: "ask", question, questions, text: fitSections({ sections, roomBytes }) };
 }
 
