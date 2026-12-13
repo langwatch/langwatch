@@ -54,6 +54,9 @@ const INTERNAL_PROTECTIONS: ReadProtections = {
   canSeeCapturedOutput: true,
 };
 
+/** Text fields the shared conversion reads as absent when empty; a statement's `""` is a value. */
+const EMPTY_STRING_FIELDS = ["input", "output", "expected_output"] as const;
+
 export class EvaluationDataService {
   static create(deps: EvaluationExecutionDeps): EvaluationDataService {
     return new EvaluationDataService(deps);
@@ -110,7 +113,7 @@ export class EvaluationDataService {
       protections = INTERNAL_PROTECTIONS,
       renderBudgetTokens,
     } = params;
-    if (params.variables) return getEvaluatorDataForParams(evaluatorType, params.variables);
+    if (params.variables) return this.selectedData({ evaluatorType, variables: params.variables });
     const mappings = effectiveMappings({
       evaluatorType,
       mappings: params.mappings,
@@ -134,9 +137,37 @@ export class EvaluationDataService {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
 
-    // An evaluator this install skipped is not a broken one. Say which it is,
-    // and how to get it, rather than letting the request reach an evaluator
-    // service with no route for it and come back as a bare 404.
+    this.assertInstalled(evaluatorType);
+
+    const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
+    const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
+
+    return { type: "default", data: filtered };
+  }
+
+  /** The statement's variables as the evaluator reads them; a selected empty string stays one. */
+  private selectedData({
+    evaluatorType,
+    variables,
+  }: {
+    evaluatorType: string;
+    variables: Record<string, unknown>;
+  }): DataForEvaluation {
+    if (!passesEvaluatorDataThrough(evaluatorType)) this.assertInstalled(evaluatorType);
+    const built = getEvaluatorDataForParams(evaluatorType, variables);
+    if (built.type !== "default") return built;
+    const empty = EMPTY_STRING_FIELDS.filter((field) => variables[field] === "");
+    return {
+      ...built,
+      data: { ...built.data, ...Object.fromEntries(empty.map((field) => [field, ""])) },
+    };
+  }
+
+  /**
+   * An evaluator this install skipped is not a broken one: say which it is and how to get it,
+   * rather than letting the request reach an evaluator service with no route and a bare 404.
+   */
+  private assertInstalled(evaluatorType: string): void {
     const unavailable = findUnavailability({
       evaluatorType,
       environment: this.deps.installEnvironment,
@@ -146,11 +177,6 @@ export class EvaluationDataService {
         meta: { evaluatorType },
       });
     }
-
-    const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
-    const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
-
-    return { type: "default", data: filtered };
   }
 
   private async buildTraceData({

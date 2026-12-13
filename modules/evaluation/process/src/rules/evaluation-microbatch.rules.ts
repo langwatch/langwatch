@@ -3,6 +3,10 @@
  * keeps or lets go, and what a matched trace carries. ADR-246.
  */
 import {
+  LangWatchQLAppFunctionKeyCapError,
+  LangWatchQLAppFunctionReadBudgetError,
+} from "@langwatch/analytics-contract";
+import {
   executeEvaluationCommandDataSchema,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
@@ -133,6 +137,36 @@ export function unmatchedFate({
 }): UnmatchedFate {
   if (isProjected && !readsOtherEvaluation) return "leave";
   return ticks + 1 >= MICROBATCH_MAX_TICKS ? "expire" : "retry";
+}
+
+/** How a refused or cut page is read again: in smaller passes, or not at all. */
+export type MicrobatchPassSplit =
+  | Readonly<{ kind: "split"; size: number }>
+  | Readonly<{ kind: "none" }>;
+
+/**
+ * The smaller passes a refused or cut page is read again in: sized to the key cap it passed, half
+ * otherwise. None for a single trace, or for a refusal a smaller page does not cure.
+ */
+export function microbatchPassSplit({
+  traces,
+  error,
+}: {
+  traces: number;
+  /** Why the page fell short; absent when its rows were cut at the byte ceiling. */
+  error?: unknown;
+}): MicrobatchPassSplit {
+  const halves = { kind: "split", size: Math.ceil(traces / 2) } as const;
+  if (traces <= 1) return { kind: "none" };
+  if (error instanceof LangWatchQLAppFunctionKeyCapError) {
+    const cap = Number(error.meta.cap);
+    const distinct = Number(error.meta.distinct);
+    if (!(cap > 0 && distinct > cap)) return halves;
+    const size = Math.floor((traces * cap) / distinct);
+    return { kind: "split", size: Math.max(1, Math.min(traces - 1, size)) };
+  }
+  if (error === undefined || error instanceof LangWatchQLAppFunctionReadBudgetError) return halves;
+  return { kind: "none" };
 }
 
 /** The window a pass reads: a day before the earliest queued trace. */

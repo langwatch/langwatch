@@ -39,15 +39,17 @@ export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicr
   ): Promise<MicrobatchEnqueueOutcome> {
     const monitors = this.monitorsOf(input.projectId);
     const queue = monitors.get(input.monitorId) ?? new Map<string, Queued>();
-    if (queue.has(input.traceId)) return "present";
-    if (queue.size >= input.maxQueued) return "full";
-    queue.set(input.traceId, { dueAt: input.now, entry: structuredClone(input.entry) });
-    monitors.set(input.monitorId, queue);
+    const isPresent = queue.has(input.traceId);
+    if (!isPresent && queue.size >= input.maxQueued) return "full";
+    if (!isPresent) {
+      queue.set(input.traceId, { dueAt: input.now, entry: structuredClone(input.entry) });
+      monitors.set(input.monitorId, queue);
+    }
     this.projects.set(
       input.projectId,
       Math.max(this.projects.get(input.projectId) ?? 0, input.now),
     );
-    return "queued";
+    return isPresent ? "present" : "queued";
   }
 
   async findProjects({ limit }: { limit: number }): Promise<string[]> {
@@ -99,15 +101,8 @@ export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicr
     if (monitors?.get(input.monitorId)?.size === 0) monitors.delete(input.monitorId);
   }
 
-  async settleProject({
-    projectId,
-    runStartedAt,
-  }: {
-    projectId: string;
-    runStartedAt: number;
-  }): Promise<void> {
+  async settleProject({ projectId }: { projectId: string; now: number }): Promise<void> {
     if ((this.queues.get(projectId)?.size ?? 0) > 0) return;
-    const latest = this.projects.get(projectId);
-    if (latest !== undefined && latest <= runStartedAt) this.projects.delete(projectId);
+    this.projects.delete(projectId);
   }
 }

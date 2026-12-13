@@ -56,6 +56,7 @@ const ON_WEB_WITH_LUNA = `${ON_WEB} AND has(Models, 'gpt-6-luna')`;
 const READS_TRACE =
   "SELECT TraceId, llm_readable_trace(TraceId, 8000) AS trace FROM traces " +
   "WHERE Attributes['metadata.channel'] = 'web'";
+const CUSTOM_AS_ID = "SELECT TraceId AS id FROM traces WHERE 1 = 1";
 const IN_WINDOW =
   "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
 
@@ -99,6 +100,10 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
   },
   "SELECT TraceId FROM traces WHERE has(Models, 'gpt-6-luna')": described({
     conditions: [USES_LUNA],
+  }),
+  [CUSTOM_AS_ID]: described({
+    conditions: [{ text: "1 = 1", expression: { kind: "other", text: "1 = 1" } }],
+    selections: [{ text: "TraceId AS id", alias: "id", appFunction: null }],
   }),
   "SELECT TraceId FROM traces WHERE 1 = 1 GROUP BY TraceId": described({
     conditions: [{ text: "1 = 1", expression: { kind: "other", text: "1 = 1" } }],
@@ -203,6 +208,24 @@ describe("the online evaluation query on a monitor", () => {
       await expect(refusalOf(app.create({ ...created, query: IN_WINDOW }))).resolves.toMatchObject({
         issues: ["query_parameter_unbound"],
       });
+    });
+  });
+
+  describe("when a micro-batch statement outputs TraceId under another name", () => {
+    /** @scenario "A micro-batch statement that does not output TraceId is refused" */
+    it("refuses it and saves the one selecting TraceId", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...created, level: "trace", query: CUSTOM_AS_ID })),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+      await expect(
+        app.create({
+          ...created,
+          level: "trace",
+          query: "SELECT TraceId FROM traces WHERE 1 = 1 GROUP BY TraceId",
+        }),
+      ).resolves.toMatchObject({ matchPlan: { mode: "microbatch" } });
     });
   });
 

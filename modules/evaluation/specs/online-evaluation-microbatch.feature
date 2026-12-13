@@ -115,6 +115,45 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then two page passes run, of 1,000 and 500 traces
     And every trace is judged
 
+  @integration
+  Scenario: A pass refused for too many conversations is read again in smaller passes
+    Given the statement selects a conversation, and the pass names more conversations than one run may hydrate
+    When the project's micro-batch runs
+    Then the pass is read again in passes sized to the cap
+    And every trace is judged
+
+  @integration
+  Scenario: A pass cut at the hydrated byte ceiling is read again in halves
+    Given the hydrated rows of a pass weigh more than one run may hold
+    When the project's micro-batch runs
+    Then the pass is read again in halves until each fits
+    And every trace is judged, none let go as a non-match
+
+  @integration
+  Scenario: A matched trace that could not be sent is sent on the next tick without a tick counted
+    Given a matched trace whose executeEvaluation send fails
+    When the project's micro-batch runs
+    Then the trace stays queued with the ticks it had
+    And it is sent on the next tick
+
+  @integration
+  Scenario: An unreadable flag keeps the project's queues
+    Given the project's flags cannot be read
+    When the project's micro-batch runs
+    Then nothing is judged and every queued trace stays queued, with its project still listed
+
+  @integration
+  Scenario: A trace queued again lists its project again
+    Given a queued trace whose project is no longer listed
+    When the same trace is queued again
+    Then the trace keeps its first entry and its project is listed
+
+  @integration
+  Scenario: A retried trace that left the queue is not written back
+    Given a trace taken for a pass that has since left the queue
+    When the pass writes it back for the next tick
+    Then the queue holds no entry for it
+
   @unit
   Scenario: A matched run skips the in-memory match and reads the carried variables
     When executeEvaluation arrives from the micro-batch carrying the variables

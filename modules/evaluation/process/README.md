@@ -500,7 +500,7 @@ Declared at `src/eventing/evaluation-microbatch.pipeline.ts:49`.
 | Kind            | Name                         | Handles                                                                                          | Declared at                                         |
 | --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
 | command         | –                            | –                                                                                                | `src/eventing/evaluation-microbatch.pipeline.ts:55` |
-| process manager | `onlineEvaluationMicrobatch` | every 1 min (`MICROBATCH_CLOCK_EVERY_MS = MICROBATCH_TICK_MS`); intents `prune`, `tick` (outbox) | `src/eventing/evaluation-microbatch.pipeline.ts:69` |
+| process manager | `onlineEvaluationMicrobatch` | every 1 min (`MICROBATCH_CLOCK_EVERY_MS = MICROBATCH_TICK_MS`); intents `prune`, `tick` (outbox) | `src/eventing/evaluation-microbatch.pipeline.ts:71` |
 
 ### Pipeline `evaluation_processing` (aggregate `evaluation`)
 

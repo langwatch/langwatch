@@ -40,15 +40,23 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
 3. **One global tick, one run per project.** A scheduled process manager on the global
    `evaluation_microbatch` pipeline wakes every 60 seconds and records one intent per wake. Its
    handler reads the queued projects and sends `runOnlineEvaluationMicrobatch` per project, with a
-   dedup id of the project and the wake, serialised per project, so one slow project does not hold
-   up another and two ticks never run one project at once. The command records no event.
+   dedup id of the project and the wake that holds after the run is taken, serialised per
+   project, so one slow project does not hold up another and two ticks never run one project at
+   once. The command records no event.
 4. **The run.** For each monitor of the project: a monitor that is gone, off, not at trace level,
    without a query, or whose plan no longer runs on the micro-batch has its queue cleared and runs
    nothing. Otherwise the run takes the oldest 1,000 traces, runs the stored statement as a `page`
    pass over them as the project (`resolveApiKeyRunCaller`, `resolveProjectProtections`), hydrated
    with its app-function calls, inside a window that opens a day before the earliest queued trace,
    and sends `executeEvaluation` for every trace a row came back for. Up to 10 passes per monitor
-   and run, so a monitor drains up to 10,000 traces a minute.
+   and run, so a monitor drains up to 10,000 traces a minute. A pass refused for naming more
+   conversations, traces or spans than one hydration may read is read again in passes sized to
+   that cap; a pass refused for its read budget, or whose rows were cut at the hydrated-bytes
+   ceiling, is read again in halves. A cut page is never settled, since a trace past the cut is
+   not a non-match. The statement must output `TraceId` as its own column, since the page pass
+   finds its rows by it; a micro-batch plan without one is refused when saved
+   (`query_trace_id_missing`). A matched trace whose send fails stays queued with the ticks it
+   had and is sent on the next tick. A project whose flag cannot be read keeps its queues.
 5. **Not projected yet.** A trace no row came back for is checked against `trace_summaries`
    (`TraceApi.findExistingTraceIds`). A trace that exists did not match and leaves the queue,
    unless the plan reads another monitor's result, whose run may not have landed yet. A trace that

@@ -176,7 +176,7 @@ export function ConditionForm({
 }) {
   const allowsCustom = useMonitorHost().isMicrobatchEnabled() === true;
   const [draft, setDraft] = useState<ConditionWords>(
-    words ?? (condition && allowsCustom ? customConditionWords(condition) : EMPTY_WORDS),
+    words ?? (condition ? customConditionWords(condition) : EMPTY_WORDS),
   );
   const [isTried, setIsTried] = useState(false);
   const errorId = useId();

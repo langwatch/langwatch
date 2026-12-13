@@ -727,6 +727,9 @@ describe("given a project with the editor on", () => {
         "Results come about a minute after a trace settles.",
       );
       expect(screen.queryByTestId("what-microbatch-off")).toBeNull();
+
+      fireEvent.change(statementBox(), { target: { value: "" } });
+      await waitFor(() => expect(screen.queryByTestId("what-microbatch")).toBeNull());
     });
 
     /** @scenario "Without the micro-batch flag a query that needs it says it judges nothing yet" */

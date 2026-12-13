@@ -18,7 +18,10 @@ export type MicrobatchEnqueueOutcome = "queued" | "present" | "full";
  * Spec: modules/evaluation/specs/online-evaluation-microbatch.feature
  */
 export interface EvaluationMicrobatchQueueRepository {
-  /** Queues a trace for the monitor and lists the project; a queued trace keeps its first entry. */
+  /**
+   * Queues a trace for the monitor and lists the project; a queued trace keeps its first entry
+   * and lists its project again.
+   */
   enqueue(
     input: MicrobatchMonitorKey & {
       traceId: string;
@@ -37,7 +40,7 @@ export interface EvaluationMicrobatchQueueRepository {
   ): Promise<MicrobatchQueuedRead[]>;
   /** Drops traces from a monitor's queue. */
   remove(input: MicrobatchMonitorKey & { traceIds: readonly string[] }): Promise<void>;
-  /** Writes back traces checked again on a later tick, due from `dueAt`. */
+  /** Writes back traces checked again on a later tick, due from `dueAt`; one gone stays gone. */
   retry(
     input: MicrobatchMonitorKey & {
       traces: readonly Readonly<{ traceId: string; entry: MicrobatchQueuedTrace }>[];
@@ -48,9 +51,6 @@ export interface EvaluationMicrobatchQueueRepository {
   clearMonitor(input: MicrobatchMonitorKey): Promise<void>;
   /** Drops the monitor from its project once its queue is empty. */
   settleMonitor(input: MicrobatchMonitorKey): Promise<void>;
-  /**
-   * Drops the project from the listed projects when none of its monitors holds a trace and
-   * nothing was queued for it since `runStartedAt`.
-   */
-  settleProject(input: { projectId: string; runStartedAt: number }): Promise<void>;
+  /** Drops the project from the listed projects when none of its monitors holds a trace. */
+  settleProject(input: { projectId: string; now: number }): Promise<void>;
 }

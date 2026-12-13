@@ -30,6 +30,7 @@ import {
   monitorExecutionModeIssues,
   monitorQuerySettingIssues,
   monitorStatementIssues,
+  microbatchStatementIssues,
   unreadableQuerySettingIssue,
   type MonitorQueryState,
 } from "../rules/monitor-query.rules.ts";
@@ -238,15 +239,18 @@ export class MonitorQueryService {
     }
     if (issues.length > 0) return { issues };
     if (!statement?.valid) return { matchPlan: null };
-    return {
-      matchPlan: deriveMonitorMatchPlan({
-        level: state.level,
-        conditions: statement.conditions,
-        selections: statement.selections,
-        endRule: state.endRule,
-        endConditions: ending?.valid ? ending.conditions : ([] as LangWatchQLCondition[]),
-      }),
-    };
+    const matchPlan = deriveMonitorMatchPlan({
+      level: state.level,
+      conditions: statement.conditions,
+      selections: statement.selections,
+      endRule: state.endRule,
+      endConditions: ending?.valid ? ending.conditions : ([] as LangWatchQLCondition[]),
+    });
+    const refused = microbatchStatementIssues({
+      mode: matchPlan.mode,
+      selections: statement.selections,
+    });
+    return refused.length > 0 ? { issues: refused } : { matchPlan };
   }
 
   private describeStatement(input: { projectId: string; sql: string }) {

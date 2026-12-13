@@ -63,6 +63,8 @@ export function buildEvaluationMicrobatchPipeline(
             RunOnlineEvaluationMicrobatchCommand,
           ),
           ttlMs: 2 * MICROBATCH_TICK_MS,
+          // A resent tick after its run finished stays one run: a second would count ticks twice.
+          shouldSurviveDispatch: true,
         },
       },
     })

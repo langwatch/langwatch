@@ -77,6 +77,22 @@ describe("the micro-batch pipeline", () => {
     expect(process?.config.schedule).toMatchObject({ everyMs: 60_000 });
   });
 
+  it("keeps a resent tick's run deduplicated after the first run was taken", async () => {
+    const { definition } = clockWith(await queueFor([]));
+    const run = definition.commands.find(
+      (command) => command.definition.name === "runOnlineEvaluationMicrobatch",
+    );
+    const deduplication = run?.definition.options?.deduplication;
+    const makeId = typeof deduplication === "object" ? deduplication.makeId : undefined;
+    const wake = { tenantId: "project-a", occurredAt: 60_000 };
+
+    expect(deduplication).toMatchObject({ shouldSurviveDispatch: true, ttlMs: 120_000 });
+    expect(makeId?.(wake as never)).toBe(microbatchRunDedupId(wake));
+    expect(makeId?.({ ...wake, occurredAt: 120_000 } as never)).not.toBe(
+      microbatchRunDedupId(wake),
+    );
+  });
+
   it("ticks once per wake and prunes at most once an hour", () => {
     const intent = (intentType: string, messageKey: string, payload: JsonValue) => ({
       intentType,

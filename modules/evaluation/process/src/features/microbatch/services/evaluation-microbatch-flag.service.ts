@@ -24,14 +24,7 @@ export class EvaluationMicrobatchFlagService {
   /** An unreadable flag reads as off, which leaves a micro-batch plan judging nothing. */
   async isOn(projectId: string): Promise<boolean> {
     try {
-      const organizationId = await this.deps.projects.findOrganizationId(projectId);
-      if (!organizationId) return false;
-      const target = { kind: "project" as const, projectId, organizationId };
-      const [editor, microbatch] = await Promise.all([
-        this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target),
-        this.deps.flags.isEnabled(ONLINE_EVALUATIONS_MICROBATCH_FLAG, target),
-      ]);
-      return editor && microbatch;
+      return await this.isOnStrictly(projectId);
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },
@@ -39,5 +32,17 @@ export class EvaluationMicrobatchFlagService {
       );
       return false;
     }
+  }
+
+  /** The flag as stored; a failed read throws, so a caller can tell it apart from off. */
+  async isOnStrictly(projectId: string): Promise<boolean> {
+    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+    if (!organizationId) return false;
+    const target = { kind: "project" as const, projectId, organizationId };
+    const [editor, microbatch] = await Promise.all([
+      this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target),
+      this.deps.flags.isEnabled(ONLINE_EVALUATIONS_MICROBATCH_FLAG, target),
+    ]);
+    return editor && microbatch;
   }
 }

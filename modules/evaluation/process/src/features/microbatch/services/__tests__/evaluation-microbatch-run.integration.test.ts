@@ -5,7 +5,11 @@
  * scratch `traces` table holding the view's columns, read inside the page wrapper. ADR-246.
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
+import {
+  type AnalyticsApi,
+  LangWatchQLAppFunctionKeyCapError,
+  type LangWatchQLProtections,
+} from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import type {
@@ -89,6 +93,11 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
   let project: string;
   let pageSizes: number[];
   let failPages: number;
+  /** Most distinct conversations one pass may hydrate; past it the pass is refused. */
+  let keyCap: number | undefined;
+  /** Most rows that fit under the hydrated byte ceiling; past it the page is cut. */
+  let rowCeiling: number | undefined;
+  let failSends: number;
 
   async function insertTraces(rows: { traceId: string; input: string }[]) {
     await client.insert({
@@ -129,11 +138,19 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     resolveProjectProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => undefined,
     validateLangWatchQL: () => ({ appFunctions: [] }) as never,
-    hydrateLangWatchQLTexts: async ({ project: caller, sql, traceIds }) => {
+    hydrateLangWatchQLTextPage: async ({ project: caller, sql, traceIds }) => {
       pageSizes.push(traceIds.length);
       if (failPages > 0) {
         failPages -= 1;
         throw new Error("ClickHouse is down");
+      }
+      if (keyCap !== undefined && traceIds.length > keyCap) {
+        throw new LangWatchQLAppFunctionKeyCapError({
+          keyKind: "thread",
+          cap: keyCap,
+          distinct: traceIds.length,
+          functions: ["conversation"],
+        });
       }
       const result = await inDatabase.query({
         query:
@@ -142,7 +159,10 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
         format: "JSONEachRow",
         query_params: { trace_ids: [...traceIds], tenant: caller.id },
       });
-      return (await result.json()) as Record<string, unknown>[];
+      const rows = (await result.json()) as Record<string, unknown>[];
+      return rowCeiling !== undefined && rows.length > rowCeiling
+        ? { rows: rows.slice(0, rowCeiling), isComplete: false }
+        : { rows, isComplete: true };
     },
   });
 
@@ -161,18 +181,28 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
 
   function runnerOver(input: {
     monitors: MonitorWithEvaluator[];
-    flagOn?: boolean;
+    /** `unreadable` makes the flag read throw. */
+    flagOn?: boolean | "unreadable";
     now?: () => number;
   }) {
     const sent: ExecuteEvaluationCommandData[] = [];
     const byId = new Map(input.monitors.map((monitor) => [monitor.id, monitor]));
     const runner = EvaluationMicrobatchRunService.create({
       queue,
-      flag: { isOn: async () => input.flagOn ?? true },
+      flag: {
+        isOnStrictly: async () => {
+          if (input.flagOn === "unreadable") throw new Error("The flag store is down");
+          return input.flagOn ?? true;
+        },
+      },
       monitors: createApiFixture<MonitorApi>({ findById: async ({ id }) => byId.get(id) }),
       analytics,
       traces,
       dispatch: async (data) => {
+        if (failSends > 0) {
+          failSends -= 1;
+          throw new Error("The queue refused the send");
+        }
         sent.push(data);
       },
       now: input.now ?? (() => 1_000),
@@ -204,6 +234,9 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     project = `project_microbatch_${generate("test").toString().toLowerCase()}`;
     pageSizes = [];
     failPages = 0;
+    keyCap = undefined;
+    rowCeiling = undefined;
+    failSends = 0;
   });
 
   afterAll(async () => {
@@ -255,6 +288,42 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
 
       expect(await queue.enqueue({ ...key, traceId: "t3", entry: entry("t3") })).toBe("full");
       expect((await queued("m1")).map((one) => one.traceId)).toEqual(["t1", "t2"]);
+    });
+
+    /** @scenario "A trace queued again lists its project again" */
+    it("lists the project again when a queued trace is queued again", async () => {
+      await enqueue("m1", ["t1"]);
+      await redis.zrem("evaluation:microbatch:projects", project);
+
+      await enqueue("m1", ["t1"]);
+
+      expect(await queue.findProjects({ limit: 100_000 })).toContain(project);
+      expect((await queued("m1")).map((one) => one.traceId)).toEqual(["t1"]);
+    });
+
+    /** @scenario "A retried trace that left the queue is not written back" */
+    it("writes back no entry for a trace that left the queue", async () => {
+      await enqueue("m1", ["t1"]);
+      const [taken] = await queued("m1");
+      await queue.remove({ projectId: project, monitorId: "m1", traceIds: ["t1"] });
+
+      await queue.retry({
+        projectId: project,
+        monitorId: "m1",
+        traces: [{ traceId: "t1", entry: taken!.entry! }],
+        dueAt: 5,
+      });
+
+      expect(await queued("m1")).toEqual([]);
+      expect(await redis.hlen(`evaluation:microbatch:{${project}}:entries:m1`)).toBe(0);
+    });
+
+    it("keeps a project listed while one of its monitors holds a trace", async () => {
+      await enqueue("m1", ["t1"]);
+
+      await queue.settleProject({ projectId: project, now: 10 });
+
+      expect(await queue.findProjects({ limit: 100_000 })).toContain(project);
     });
   });
 
@@ -394,6 +463,72 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(sent).toEqual([]);
     expect(await queue.findMonitors({ projectId: project })).toEqual([]);
     expect(await queue.findProjects({ limit: 100_000 })).not.toContain(project);
+  });
+
+  /** @scenario "A pass refused for too many conversations is read again in smaller passes" */
+  it("reads a pass past the conversation cap again in passes sized to the cap", async () => {
+    const ids = Array.from({ length: 300 }, (_, index) => `t-cap-${index}`);
+    await insertTraces(ids.map((traceId) => ({ traceId, input: `refund ${traceId}` })));
+    await enqueue("m1", ids);
+    keyCap = 200;
+    const { runner, sent } = runnerOver({ monitors: [monitorOf({ id: "m1" })] });
+
+    await runner.runProject({ projectId: project });
+
+    expect(pageSizes).toEqual([300, 200, 100]);
+    expect(new Set(sent.map((one) => one.traceId)).size).toBe(300);
+    expect(await queued("m1")).toEqual([]);
+  });
+
+  /** @scenario "A pass cut at the hydrated byte ceiling is read again in halves" */
+  it("reads a cut pass again in halves and judges every trace", async () => {
+    const ids = Array.from({ length: 10 }, (_, index) => `t-cut-${index}`);
+    await insertTraces(ids.map((traceId) => ({ traceId, input: `refund ${traceId}` })));
+    await enqueue("m1", ids);
+    rowCeiling = 4;
+    const { runner, sent } = runnerOver({ monitors: [monitorOf({ id: "m1" })] });
+
+    await runner.runProject({ projectId: project });
+
+    expect(pageSizes).toEqual([10, 5, 3, 2, 5, 3, 2]);
+    expect(sent.map((one) => one.traceId).toSorted()).toEqual(ids.toSorted());
+    expect(await queued("m1")).toEqual([]);
+  });
+
+  /** @scenario "A matched trace that could not be sent is sent on the next tick without a tick counted" */
+  it("keeps a matched trace whose send failed with its ticks, and sends it next tick", async () => {
+    await insertTraces([{ traceId: "t-send", input: "refund" }]);
+    await enqueue("m1", ["t-send"]);
+    failSends = 1;
+    let now = 1_000;
+    const { runner, sent } = runnerOver({ monitors: [monitorOf({ id: "m1" })], now: () => now });
+
+    await runner.runProject({ projectId: project });
+
+    expect(sent).toEqual([]);
+    expect((await queued("m1")).map((one) => one.entry?.ticks)).toEqual([0]);
+
+    now += MICROBATCH_TICK_MS;
+    await runner.runProject({ projectId: project });
+
+    expect(sent.map((one) => one.traceId)).toEqual(["t-send"]);
+    expect(await queued("m1")).toEqual([]);
+  });
+
+  /** @scenario "An unreadable flag keeps the project's queues" */
+  it("keeps every queue and the project listed when the flag cannot be read", async () => {
+    await insertTraces([{ traceId: "t-1", input: "refund" }]);
+    await enqueue("m1", ["t-1"]);
+    const { runner, sent } = runnerOver({
+      monitors: [monitorOf({ id: "m1" })],
+      flagOn: "unreadable",
+    });
+
+    await runner.runProject({ projectId: project });
+
+    expect(sent).toEqual([]);
+    expect((await queued("m1")).map((one) => one.traceId)).toEqual(["t-1"]);
+    expect(await queue.findProjects({ limit: 100_000 })).toContain(project);
   });
 
   /** @scenario "A pass reads at most 1,000 traces and a run drains up to 10 passes" */

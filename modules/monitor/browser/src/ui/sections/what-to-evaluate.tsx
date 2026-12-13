@@ -168,7 +168,7 @@ export function WhatToEvaluateSection({ what }: { what: WhatToEvaluate }) {
         </Alert.Root>
       )}
 
-      {what.isMicrobatch && <MicrobatchNotice isOn={isMicrobatchOn} />}
+      {what.isMicrobatch && what.isConfirmed && <MicrobatchNotice isOn={isMicrobatchOn} />}
 
       {tab === "plain" && (
         <VStack align="stretch" gap={3}>

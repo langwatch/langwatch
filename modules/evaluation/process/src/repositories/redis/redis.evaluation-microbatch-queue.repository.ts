@@ -45,10 +45,14 @@ if redis.call('ZCARD', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[1]) e
 return 1
 `;
 
-/** KEYS: projects. ARGV: project id, run start. Kept when queued for since the run started. */
-const SETTLE_PROJECT_SCRIPT = `
-local score = redis.call('ZSCORE', KEYS[1], ARGV[1])
-if score and tonumber(score) <= tonumber(ARGV[2]) then redis.call('ZREM', KEYS[1], ARGV[1]) end
+/** KEYS: queue, entries. ARGV: due at, then trace id and entry pairs. Only still queued traces. */
+const RETRY_SCRIPT = `
+for i = 2, #ARGV, 2 do
+  if redis.call('ZSCORE', KEYS[1], ARGV[i]) then
+    redis.call('ZADD', KEYS[1], 'XX', ARGV[1], ARGV[i])
+    redis.call('HSET', KEYS[2], ARGV[i], ARGV[i + 1])
+  end
+end
 return 1
 `;
 
@@ -84,14 +88,15 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
       String(MICROBATCH_QUEUE_TTL_MS),
       input.monitorId,
     );
-    if (outcome !== "queued") return outcome === "full" ? "full" : "present";
+    if (outcome === "full") return "full";
+    // Also on `present`: a resent trace lists its project again if a crash lost the first listing.
     // GT adds a new project and moves a listed one to its latest queueing, never back.
     await this.redis
       .pipeline()
       .zadd(PROJECTS_KEY, "GT", String(input.now), input.projectId)
       .pexpire(PROJECTS_KEY, MICROBATCH_QUEUE_TTL_MS)
       .exec();
-    return "queued";
+    return outcome === "queued" ? "queued" : "present";
   }
 
   async findProjects({ limit }: { limit: number }): Promise<string[]> {
@@ -141,12 +146,14 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
   ): Promise<void> {
     if (input.traces.length === 0) return;
     const keys = keysOf(input);
-    const transaction = this.redis.multi();
-    for (const { traceId, entry } of input.traces) {
-      transaction.zadd(keys.queue, "XX", String(input.dueAt), traceId);
-      transaction.hset(keys.entries, traceId, JSON.stringify(entry));
-    }
-    await transaction.exec();
+    await this.redis.eval(
+      RETRY_SCRIPT,
+      2,
+      keys.queue,
+      keys.entries,
+      String(input.dueAt),
+      ...input.traces.flatMap(({ traceId, entry }) => [traceId, JSON.stringify(entry)]),
+    );
   }
 
   async clearMonitor(input: MicrobatchMonitorKey): Promise<void> {
@@ -163,14 +170,13 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
     await this.redis.eval(SETTLE_MONITOR_SCRIPT, 2, keys.queue, keys.monitors, input.monitorId);
   }
 
-  async settleProject({
-    projectId,
-    runStartedAt,
-  }: {
-    projectId: string;
-    runStartedAt: number;
-  }): Promise<void> {
-    if ((await this.redis.scard(keysOf({ projectId }).monitors)) > 0) return;
-    await this.redis.eval(SETTLE_PROJECT_SCRIPT, 1, PROJECTS_KEY, projectId, String(runStartedAt));
+  async settleProject({ projectId, now }: { projectId: string; now: number }): Promise<void> {
+    const monitors = keysOf({ projectId }).monitors;
+    if ((await this.redis.scard(monitors)) > 0) return;
+    await this.redis.zrem(PROJECTS_KEY, projectId);
+    // Enqueue adds the monitor before listing the project: one added since the first check is
+    // seen here, or its listing lands after this removal.
+    if ((await this.redis.scard(monitors)) === 0) return;
+    await this.redis.zadd(PROJECTS_KEY, "GT", String(now), projectId);
   }
 }

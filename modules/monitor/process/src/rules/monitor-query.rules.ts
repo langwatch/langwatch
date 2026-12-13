@@ -3,13 +3,17 @@
  * before a match plan is derived from them. Pure; the service asks analytics for the statement's
  * description. ADR-235.
  */
-import type { LangWatchQLStatementDescription } from "@langwatch/analytics-contract";
+import type {
+  LangWatchQLSelection,
+  LangWatchQLStatementDescription,
+} from "@langwatch/analytics-contract";
 import {
   MONITOR_PERIOD_PARAMETERS,
   monitorEndRuleSchema,
   monitorScheduleSchema,
   type Monitor,
   type MonitorEndRule,
+  type MonitorMatchPlan,
   type MonitorQueryIssue,
   type MonitorQueryLevel,
   type MonitorSchedule,
@@ -137,6 +141,31 @@ export function monitorStatementIssues(input: {
     });
   }
   return issues;
+}
+
+const TRACE_ID_COLUMN = "TraceId";
+
+/**
+ * A micro-batch run reads its matches back by the `TraceId` the statement outputs, so a plan in
+ * that mode must output it as its own column. ADR-246.
+ */
+export function microbatchStatementIssues(input: {
+  mode: MonitorMatchPlan["mode"];
+  selections: readonly LangWatchQLSelection[];
+}): MonitorQueryIssue[] {
+  if (input.mode !== "microbatch") return [];
+  const outputsTraceId = input.selections.some(
+    ({ text, alias }) =>
+      alias === TRACE_ID_COLUMN || (alias === null && (text === TRACE_ID_COLUMN || text === "*")),
+  );
+  if (outputsTraceId) return [];
+  return [
+    {
+      field: "query",
+      code: "query_trace_id_missing",
+      message: `Select ${TRACE_ID_COLUMN} as its own column: each run finds its matches by it.`,
+    },
+  ];
 }
 
 /** The query settings that are stored JSON, each with the schema this release reads it with. */

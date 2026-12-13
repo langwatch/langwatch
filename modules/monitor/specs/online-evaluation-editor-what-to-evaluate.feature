@@ -160,6 +160,7 @@ Feature: What to evaluate in the online evaluation editor
     Given release_online_evaluations_microbatch is on for the project
     When describe plans the statement on the micro-batch
     Then the section says the traces are checked once a minute, so results come about a minute after a trace settles
+    And once the query is cleared the section no longer says so
 
   @integration
   Scenario: Without the micro-batch flag a query that needs it says it judges nothing yet
