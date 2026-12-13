@@ -500,6 +500,10 @@ export class EvaluationModule implements EvaluationApiContract {
         projects: dependencies.projects,
         evaluators: dependencies.evaluators,
       }),
+      editorFlag: EvaluationEditorFlagService.create({
+        flags: dependencies.featureFlags,
+        projects: dependencies.projects,
+      }),
     });
 
     return EvaluationModule.fromInfrastructure({
