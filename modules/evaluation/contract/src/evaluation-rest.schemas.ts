@@ -102,9 +102,10 @@ export type SavedEvaluatorLookup = Readonly<{ projectId: string; idOrSlug: strin
 export type EvaluationCostRecord = Readonly<{
   id: string;
   projectId: string;
-  costType: "GUARDRAIL" | "TRACE_CHECK" | "BATCH_EVALUATION";
+  /** `EVALUATION_TEST`: a test of an unsaved online evaluation, never reported (ADR-244). */
+  costType: "GUARDRAIL" | "TRACE_CHECK" | "BATCH_EVALUATION" | "EVALUATION_TEST";
   costName: string;
-  referenceType: "CHECK" | "BATCH";
+  referenceType: "CHECK" | "BATCH" | "PROJECT";
   referenceId: string;
   amount: number;
   currency: string;

@@ -22,6 +22,8 @@ import type {
 import type {
   CustomEvaluator,
   EvaluationProjectScope,
+  OnlineEvaluationTestInput,
+  OnlineEvaluationTestResult,
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
   RunTraceEvaluationInput,
@@ -72,6 +74,14 @@ export interface EvaluationApi {
     input: RunTraceEvaluationInput,
     by: Readonly<{ id: string }>,
   ): Promise<EvaluationRunOutcome>;
+  /**
+   * Runs an unsaved online evaluation on a few recent traces its query matches, as the member;
+   * reports nothing and writes each priced call as an EVALUATION_TEST cost row (ADR-244).
+   */
+  testOnlineEvaluation(
+    input: OnlineEvaluationTestInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationTestResult>;
   /** Nudges the evaluator runtime ahead of a run. */
   warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup>;
   executeForTrace(input: ExecuteEvaluationCommand): Promise<EvaluationExecutionResult>;

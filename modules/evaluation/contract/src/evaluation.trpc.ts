@@ -10,6 +10,8 @@ import {
   evaluationInputsInputSchema,
   evaluationInputsSchema,
   evaluationProjectScopeSchema,
+  onlineEvaluationTestInputSchema,
+  onlineEvaluationTestResultSchema,
   onlineEvaluationEstimateInputSchema,
   onlineEvaluationEstimateSchema,
   runTraceEvaluationInputSchema,
@@ -47,6 +49,14 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .mutation("runEvaluation")
   .withInput(runTraceEvaluationInputSchema)
   .withOutput(evaluationRunOutcomeSchema)
+
+  /**
+   * Runs an unsaved online evaluation on up to 10 traces of the last 7 days its query matches.
+   * Reports nothing; each call's cost is an EVALUATION_TEST cost row (ADR-244).
+   */
+  .mutation("testOnlineEvaluation")
+  .withInput(onlineEvaluationTestInputSchema)
+  .withOutput(onlineEvaluationTestResultSchema)
 
   /** Keeps the evaluator runtime warm ahead of a run. */
   .mutation("warmupLambda")

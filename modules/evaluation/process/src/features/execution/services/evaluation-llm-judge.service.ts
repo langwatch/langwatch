@@ -136,6 +136,7 @@ export class EvaluationLlmJudgeService {
         messages: request.messages,
         schema: request.schema,
         timeoutMs: LLM_JUDGE_TIMEOUT_MS,
+        ...(signal ? { signal } : {}),
       });
     } catch (error) {
       if (!AiCallFailedError.is(error)) throw error;

@@ -29,6 +29,8 @@ import {
   type SavedEvaluatorResolution,
   type EvaluationWarmup,
   type EvaluatorCatalogue,
+  type OnlineEvaluationTestInput,
+  type OnlineEvaluationTestResult,
   type RunTraceEvaluationInput,
   type WarmupEvaluatorsInput,
 } from "@langwatch/evaluation-contract";
@@ -80,6 +82,7 @@ import { WorkflowEvaluationService } from "../features/evaluators/services/workf
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
+import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
 import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionMetricsService } from "../features/execution/services/evaluation-execution-metrics.service.ts";
@@ -136,6 +139,7 @@ export type EvaluationInfrastructure = Readonly<{
   models: EvaluationModelCascade;
   ledger: EvaluationLedger;
   runner: EvaluationRunner;
+  draftTests: EvaluationDraftTests;
 }>;
 
 /** Closed evaluation capabilities for a process that installs reads but no evaluator runtime. */
@@ -170,6 +174,7 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       recordDatasetRow: async () => unavailable("evaluation cost ledger"),
     },
     runner: { runEvaluation: async () => unavailable("evaluator runtime") },
+    draftTests: { test: async () => unavailable("online evaluation test runtime") },
   };
 }
 
@@ -228,6 +233,14 @@ interface EvaluationLedger {
 /** The one evaluator runtime this process composed. */
 interface EvaluationRunner {
   runEvaluation(input: RunEvaluatorInput): Promise<SingleEvaluationResult>;
+}
+
+/** Runs an unsaved online evaluation on a few recent traces, reporting nothing (ADR-244). */
+interface EvaluationDraftTests {
+  test(input: {
+    input: OnlineEvaluationTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestResult>;
 }
 
 type EvaluationSetup = FeatureSetup<
@@ -321,6 +334,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #models: EvaluationModelCascade;
   readonly #ledger: EvaluationLedger;
   readonly #runner: EvaluationRunner;
+  readonly #draftTests: EvaluationDraftTests;
   readonly #guardrails: EvaluationGuardrailCheckService;
   readonly #commands: EvaluationCommandDispatcherService | undefined;
   readonly #clustering: LangevalsClusteringService;
@@ -390,6 +404,7 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#models = members.models;
     this.#ledger = members.ledger;
     this.#runner = members.runner;
+    this.#draftTests = members.draftTests;
     this.#guardrails = EvaluationGuardrailCheckService.create({
       runner: members.runner,
       ledger: members.ledger,
@@ -474,6 +489,10 @@ export class EvaluationModule implements EvaluationApiContract {
         previewBytes: EVAL_INPUTS_PREVIEW_BYTES,
       },
     });
+    const editorFlag = EvaluationEditorFlagService.create({
+      flags: dependencies.featureFlags,
+      projects: dependencies.projects,
+    });
     const execution = EvaluationExecutionService.create({
       traces: dependencies.traces,
       runs: repositories.runs,
@@ -514,11 +533,9 @@ export class EvaluationModule implements EvaluationApiContract {
         projects: dependencies.projects,
         evaluators: dependencies.evaluators,
       }),
-      editorFlag: EvaluationEditorFlagService.create({
-        flags: dependencies.featureFlags,
-        projects: dependencies.projects,
-      }),
+      editorFlag,
     });
+    const runner = EvaluationVerdictRunService.create({ execution });
 
     return EvaluationModule.fromInfrastructure({
       infrastructure: {
@@ -552,7 +569,14 @@ export class EvaluationModule implements EvaluationApiContract {
               }),
             }),
         },
-        runner: EvaluationVerdictRunService.create({ execution }),
+        runner,
+        draftTests: EvaluationDraftTestService.create({
+          flag: editorFlag,
+          monitors: dependencies.monitors,
+          analytics: dependencies.analytics,
+          runner,
+          costs,
+        }),
         warmup: {
           probe: ({ projectId }) =>
             dependencies.workflows.postStudioEvent({
@@ -830,6 +854,13 @@ export class EvaluationModule implements EvaluationApiContract {
     await this.#reportRescore({ input, result });
 
     return result;
+  }
+
+  testOnlineEvaluation(
+    input: OnlineEvaluationTestInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationTestResult> {
+    return this.#draftTests.test({ input, by });
   }
 
   async warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup> {

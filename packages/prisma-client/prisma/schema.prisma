@@ -2351,6 +2351,8 @@ enum CostType {
   GUARDRAIL
   CLUSTERING
   BATCH_EVALUATION
+  /// A test of an unsaved online evaluation: spent, never reported (ADR-244).
+  EVALUATION_TEST
 }
 
 enum CostReferenceType {
