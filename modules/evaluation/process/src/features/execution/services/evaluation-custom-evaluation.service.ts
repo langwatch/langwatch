@@ -5,7 +5,7 @@ import type { Trace } from "@langwatch/trace-contract";
 
 import { extractParentTraceForNlpgo } from "../../../rules/evaluation-causality.rules.ts";
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
-import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
+import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationMonitorReference } from "./evaluation-monitor-judgments.service.ts";
 
 /** How long an online evaluation's code may run before the sandbox stops it (ADR-242). */
@@ -15,7 +15,7 @@ type EvaluationCustomEvaluationDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "executeCode">;
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Reads release_online_evaluations_editor, which turns on the code engine's checks. */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "isOn"> | undefined;
+  editorFlag?: Pick<EvaluationEditorFlagService, "isOn"> | undefined;
 }>;
 
 type CustomEvaluationParams = {
@@ -83,8 +83,8 @@ export class EvaluationCustomEvaluationService {
   }): Promise<{ timeoutMs: number } | undefined> {
     const engine = monitor?.engine;
     if (!monitor || monitor.isGuardrail || engine?.kind !== "code") return undefined;
-    if (engine.source !== "inline" || !this.deps.llmJudge) return undefined;
-    if (!(await this.deps.llmJudge.isOn({ projectId }))) return undefined;
+    if (engine.source !== "inline" || !this.deps.editorFlag) return undefined;
+    if (!(await this.deps.editorFlag.isOn(projectId))) return undefined;
     return { timeoutMs: CODE_ENGINE_TIMEOUT_MS };
   }
 

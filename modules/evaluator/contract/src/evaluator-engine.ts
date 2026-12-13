@@ -178,15 +178,20 @@ export type JudgeFailOnCheck = { kind: "allowed" } | { kind: "refused"; message:
 
 const refused = (message: string): JudgeFailOnCheck => ({ kind: "refused", message });
 
+/** Whether an engine can be a template's, and why not. */
+export type TemplateEngineCheck = { kind: "allowed" } | { kind: "refused"; message: string };
+
 /**
  * Whether an engine can be a template's. A workflow evaluator's version pins only the workflow
  * id and runs the workflow's latest version, so a template's code is inline (ADR-242).
  */
-export function templateEngineCheckOf(engine: EvaluatorEngine): JudgeFailOnCheck {
+export function templateEngineCheckOf(engine: EvaluatorEngine): TemplateEngineCheck {
   if (engine.kind === "code" && engine.source === "workflow") {
-    return refused(
-      "A template's code runs inline. A workflow evaluator runs its workflow's latest version, which a template cannot pin.",
-    );
+    return {
+      kind: "refused",
+      message:
+        "A template's code runs inline. A workflow evaluator runs its workflow's latest version, which a template cannot pin.",
+    };
   }
   return { kind: "allowed" };
 }

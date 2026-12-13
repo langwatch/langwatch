@@ -9,16 +9,16 @@ import type {
   EvaluatorEngine,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { Trace } from "@langwatch/trace-contract";
-import { describe, expect, it, vi } from "vitest";
+import type { Trace, TraceApi } from "@langwatch/trace-contract";
+import { describe, expect, it } from "vitest";
 
 import { MemoryEvaluationInstantEvalResultsChannel } from "../../../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
+import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import { CODE_ENGINE_TIMEOUT_MS } from "../evaluation-custom-evaluation.service.ts";
+import { EvaluationEditorFlagService } from "../evaluation-editor-flag.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
-import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../evaluation-monitor-judgments.service.ts";
 
 const PROJECT_ID = "proj-1";
@@ -51,18 +51,18 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
     },
   });
   const service = EvaluationExecutionService.create({
-    traces: {
-      readTracesWithSpans: vi.fn().mockResolvedValue([buildTrace()]),
-      readThreadsTraces: vi.fn().mockResolvedValue([]),
-    },
-    runs: { findTraceEvaluations: async () => [] },
+    traces: createApiFixture<TraceApi>({
+      readTracesWithSpans: async () => [buildTrace()],
+      readThreadsTraces: async () => [],
+    }),
+    runs: MemoryEvaluationRunRepository.create(),
     authz: {
       authorizeInternal: async () => {
         throw new Error("these cases read no earlier evaluations");
       },
     },
-    spanDigest: { format: vi.fn().mockResolvedValue(""), formatThread: vi.fn() },
-    modelEnvResolver: { resolveForEvaluator: vi.fn().mockResolvedValue({ env: {}, headers: {} }) },
+    spanDigest: { format: async () => "", formatThread: async () => "" },
+    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
     langevalsClient: {
       evaluate: () => {
         throw new Error("a code evaluator never reaches langevals");
@@ -88,12 +88,7 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
     projects,
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
-    llmJudge: EvaluationLlmJudgeService.create({
-      models: createApiFixture<ModelProviderApi>(),
-      flags,
-      projects,
-      evaluators,
-    }),
+    editorFlag: EvaluationEditorFlagService.create({ flags, projects }),
   });
   return { service, asked };
 }
@@ -132,13 +127,6 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
           engineRun: { timeoutMs: 30_000 },
         });
         expect(CODE_ENGINE_TIMEOUT_MS).toBe(30_000);
-      });
-
-      it("hands the code each variable under its own name, mapped from the trace", async () => {
-        const { service, asked } = buildService();
-
-        await service.executeForTrace(run());
-
         expect(asked[0]?.data).toEqual({
           question: "What is the capital of France?",
           answer: "Paris",

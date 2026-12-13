@@ -117,6 +117,33 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
         expect(result.details).not.toContain('"answer"');
       });
     });
+
+    describe("when the evaluation maps expected but the trace has no value at its source", () => {
+      /** @scenario A variable mapped to a source the trace lacks fails the run before the code starts */
+      it("starts no code and records CodeVariableMissing naming expected", async () => {
+        const { result, started } = await runEngine({
+          data: { answer: "Paris", expected: undefined },
+        });
+
+        expect(started).toHaveLength(0);
+        expect(errorTypeOf(result)).toBe("CodeVariableMissing");
+        expect(result.details).toContain('"expected"');
+      });
+    });
+
+    describe("when the evaluation supplies expected as empty text, 0 or None", () => {
+      /** @scenario Empty text, 0 and None are values the code receives */
+      it.each([
+        ["", ""],
+        [0, "0"],
+        [null, ""],
+      ])("runs the code with expected %j as the text %j", async (expected, text) => {
+        const { result, started } = await runEngine({ data: { answer: "Paris", expected } });
+
+        expect(result.status).toBe("processed");
+        expect(payloadOf(started[0]).inputs).toEqual([{ answer: "Paris", expected: text }]);
+      });
+    });
   });
 
   describe("given a code evaluator run without the code engine's checks", () => {
@@ -174,7 +201,7 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
 
     /** @scenario Code that does not compile records a syntax error */
     it("records CodeSyntaxError with Python's message and line", async () => {
-      const message = "SyntaxError: invalid syntax (<string>, line 3)";
+      const message = "SyntaxError: invalid syntax (<code-block>, line 3)";
       const { result } = await runEngine({
         answer: { status: "error", error: { type: "code_runner_error", message } },
       });
@@ -202,6 +229,30 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
         details: "ValueError: no answer",
         traceback: ["Traceback (most recent call last): ..."],
       });
+    });
+
+    /** @scenario A SyntaxError raised while the code runs records the exception */
+    it("records CodeRaised for a SyntaxError that names another file", async () => {
+      const message = "SyntaxError: invalid syntax (<unknown>, line 1)";
+      const { result } = await runEngine({
+        answer: { status: "error", error: { type: "code_runner_error", message } },
+      });
+
+      expect(errorTypeOf(result)).toBe("CodeRaised");
+      expect(result.details).toBe(message);
+    });
+
+    /** @scenario A failure of the engine itself is not blamed on the code */
+    it.each([
+      ["code_runner_error", "the code block returned no result"],
+      ["code_runner_unavailable", "ValueError: the code runner is not configured"],
+    ])("records CodeEngineFailed for a %s reporting %j", async (type, message) => {
+      const { result } = await runEngine({
+        answer: { status: "error", error: { type, message } },
+      });
+
+      expect(errorTypeOf(result)).toBe("CodeEngineFailed");
+      expect(result.details).toBe(message);
     });
   });
 

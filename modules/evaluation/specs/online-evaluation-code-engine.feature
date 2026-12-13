@@ -8,8 +8,8 @@ Feature: An online evaluation runs inline code as its code engine, with named va
   A code evaluator's program is stored inline on its evaluator version, with the variables it
   reads named as its inputs. While a project has release_online_evaluations_editor on, an online
   evaluation whose resolved evaluator version is inline code (the code engine, ADR-234) runs it
-  with the code engine's checks (ADR-242): every variable the code names must be supplied by the
-  evaluation, the code runs in the code sandbox of the NLP engine and is stopped after 30
+  with the code engine's checks (ADR-242): every variable the code names must have a value on the
+  run (empty text, 0 and None are values), the code runs in the code sandbox of the NLP engine and is stopped after 30
   seconds, and each field it returns must have its type. Off, unreadable, a guardrail, the
   evaluate API or a workflow evaluator run as before: a missing variable reads as empty text and
   the returned fields are coerced. A template's code is always inline: a workflow evaluator runs
@@ -59,6 +59,19 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     And the run records an error of type CodeVariableMissing naming "expected"
 
   @unit
+  Scenario: A variable mapped to a source the trace lacks fails the run before the code starts
+    Given a code engine run whose code reads "answer" and "expected"
+    When the evaluation maps "expected" but the trace has no value at its source
+    Then the code does not run
+    And the run records an error of type CodeVariableMissing naming "expected"
+
+  @unit
+  Scenario: Empty text, 0 and None are values the code receives
+    Given a code engine run whose code reads "answer" and "expected"
+    When the evaluation supplies "expected" as empty text, 0 or None
+    Then the code runs, with "expected" as text the way every supplied value reaches it: "", "0" and ""
+
+  @unit
   Scenario: Outside the code engine a missing variable still reads as empty text
     Given a code evaluator run without the code engine's checks
     When the evaluation supplies only "answer"
@@ -89,6 +102,18 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     Given a code engine run whose code raises a ValueError
     When the sandbox reports it
     Then the run records an error of type CodeRaised with the exception's message and traceback
+
+  @unit
+  Scenario: A SyntaxError raised while the code runs records the exception
+    Given a code engine run whose code compiles but parses other text that is not valid Python
+    When the sandbox reports a SyntaxError that does not name the code's own file
+    Then the run records an error of type CodeRaised, not CodeSyntaxError
+
+  @unit
+  Scenario: A failure of the engine itself is not blamed on the code
+    Given a code engine run
+    When the sandbox reports a failure with no Python exception, or the code runner is unavailable
+    Then the run records an error of type CodeEngineFailed with the sandbox's message
 
   # --- Results ---
 

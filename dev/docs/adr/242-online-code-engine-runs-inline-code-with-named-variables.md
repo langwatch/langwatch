@@ -39,13 +39,16 @@
    customer code, and no sandbox is weakened or added.
 3. **Variables.** The variables are the inputs the code declares. The evaluation supplies them by
    name from its mappings, which a query's variables become (ADR-239). A declared variable the
-   run's data does not hold fails the run as `CodeVariableMissing`, naming each one, before the
-   code starts. Supplied values reach the code as today: text, with objects as JSON.
+   run's data has no value for (absent or undefined) fails the run as `CodeVariableMissing`,
+   naming each one, before the code starts. Empty text, 0 and null are values: the code runs and
+   receives them as text, the way every supplied value reaches it today (null as empty text).
 4. **Time limit.** The code node carries `timeout_ms` of 30,000. The engine clamps a request to
    its own ceiling, so the limit can only shorten a run. A stop records `CodeTimeout`.
 5. **Failures.** The code block's message leads with the Python class. `SyntaxError`,
-   `IndentationError` and `TabError` record `CodeSyntaxError`; any other raise records
-   `CodeRaised` with its message and traceback.
+   `IndentationError` and `TabError` naming the code's own file (`<code-block>`) record
+   `CodeSyntaxError`; any other raise, a `SyntaxError` from text the code parses included, records
+   `CodeRaised` with its message and traceback. A failure with no Python class, or of another
+   error type such as an unavailable runner, records `CodeEngineFailed`.
 6. **Results.** `passed` must be a boolean, `score` a finite number, `label` and `details`
    strings; a null field counts as not returned. A field of another type, or a result with none of
    `passed`, `score` and `label`, records `CodeResultInvalid` naming the field, and no verdict.

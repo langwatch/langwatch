@@ -12,12 +12,18 @@ export const CODE_ENGINE_ERROR_TYPES = {
   timeout: "CodeTimeout",
   raised: "CodeRaised",
   resultInvalid: "CodeResultInvalid",
+  engineFailed: "CodeEngineFailed",
 } as const;
 
 /** The node error type the code block reports for a run it stopped at its time limit. */
 const CODE_BLOCK_TIMEOUT = "code_block_timeout";
+/** The node error type for a failure inside the run; a raise leads its message with the class. */
+const CODE_RUNNER_ERROR = "code_runner_error";
+const PYTHON_CLASS = /^[A-Za-z_][A-Za-z0-9_.]*: /;
 /** Python's classes for code it could not compile; the code block leads its message with one. */
 const SYNTAX_ERROR = /^(SyntaxError|IndentationError|TabError):/;
+/** The file name the runner compiles the code under; a runtime parse names another. */
+const USER_CODE_FILE = "(<code-block>, line ";
 
 type CodeEngineError = Extract<SingleEvaluationResult, { status: "error" }>;
 
@@ -36,7 +42,10 @@ const errorOf = ({
   traceback: traceback ? [traceback] : [],
 });
 
-/** The variables the code declares that the run's data does not supply, in declared order. */
+/**
+ * The variables the code declares that the run's data holds no value for, in declared order: not
+ * mapped, or mapped to a source the trace lacks. Empty text, 0 and null are values.
+ */
 export function missingCodeVariablesOf({
   inputs,
   data,
@@ -49,12 +58,12 @@ export function missingCodeVariablesOf({
     .filter((name) => !Object.hasOwn(data, name) || data[name] === undefined);
 }
 
-/** The run refused before the code starts, naming each variable no mapping supplies. */
+/** The run refused before the code starts, naming each variable that has no value. */
 export function codeVariablesMissingResultOf(missing: readonly string[]): CodeEngineError {
   const named = missing.map((name) => `"${name}"`).join(", ");
   return errorOf({
     type: CODE_ENGINE_ERROR_TYPES.variableMissing,
-    details: `The code reads ${named}, which this online evaluation does not supply. Add a variable with that name, or remove it from the code's inputs.`,
+    details: `The code reads ${named}, which has no value on this run: the online evaluation does not map it, or the trace has nothing at the source it maps. Map it to a source this trace has, or remove it from the code's inputs.`,
   });
 }
 
@@ -75,10 +84,13 @@ export function codeEngineFailureOf({
   }
   const message = error?.message ?? "The code evaluator run failed.";
   const traceback = error?.traceback;
-  if (SYNTAX_ERROR.test(message)) {
+  if (SYNTAX_ERROR.test(message) && message.includes(USER_CODE_FILE)) {
     return errorOf({ type: CODE_ENGINE_ERROR_TYPES.syntax, details: message, traceback });
   }
-  return errorOf({ type: CODE_ENGINE_ERROR_TYPES.raised, details: message, traceback });
+  if (error?.type === CODE_RUNNER_ERROR && PYTHON_CLASS.test(message)) {
+    return errorOf({ type: CODE_ENGINE_ERROR_TYPES.raised, details: message, traceback });
+  }
+  return errorOf({ type: CODE_ENGINE_ERROR_TYPES.engineFailed, details: message, traceback });
 }
 
 const RESULT_FIELDS = ["passed", "score", "label", "details"] as const;
