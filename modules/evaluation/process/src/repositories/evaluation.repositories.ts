@@ -6,6 +6,7 @@ import type { EvaluationInputRepository } from "./evaluation-input.repository.ts
 import type { EvaluationRunRepository } from "./evaluation.repository.ts";
 import type { MonitorErrorRateRepository } from "./monitor-error-rate.repository.ts";
 import type { MonitorPerformanceRepository } from "./monitor-performance.repository.ts";
+import type { OnlineEvaluationEstimateCacheRepository } from "./online-evaluation-estimate-cache.repository.ts";
 
 /**
  * The rows Evaluation owns: the cost ledger in Prisma, run history and the monitor trend in
@@ -21,6 +22,8 @@ export interface EvaluationRepositories {
   readonly monitorErrorRates: MonitorErrorRateRepository;
   /** Each capped online evaluation's spend per UTC day (ADR-241). */
   readonly dailySpend: EvaluationDailySpendRepository;
+  /** The cost strip's traffic, counts and call sizes, for a few minutes (ADR-243). */
+  readonly estimateCache: OnlineEvaluationEstimateCacheRepository;
   readonly inputs: EvaluationInputRepository;
   /** Parks an oversized langevals body in object storage while its call is in flight. */
   readonly langevalsStaging: LangevalsPayloadStaging;

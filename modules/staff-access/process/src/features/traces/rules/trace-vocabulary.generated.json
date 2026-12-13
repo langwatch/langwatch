@@ -5516,6 +5516,7 @@
     "emailSuppression.resolveUnsubscribeToken",
     "evaluations.availableCustomEvaluators",
     "evaluations.availableEvaluators",
+    "evaluations.estimateOnlineEvaluationCost",
     "evaluations.getEvaluationInputs",
     "evaluations.getMonitorPerformanceForProject",
     "evaluations.runEvaluation",
