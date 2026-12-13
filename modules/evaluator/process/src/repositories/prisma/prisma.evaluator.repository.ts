@@ -524,8 +524,8 @@ export class PrismaEvaluatorRepository
   }
 
   /**
-   * Writes the row and appends the next version in one transaction, when the write changed
-   * what a version holds; again on a number race.
+   * Writes the row and appends the next version in one serializable transaction, when the write
+   * changed what a version holds; again on a number race or a lost serialization race.
    */
   async #writeWithVersion(input: {
     projectId: string;
@@ -536,7 +536,9 @@ export class PrismaEvaluatorRepository
   }) {
     for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
       try {
-        return await this.transaction((transaction) => this.#writeOnce({ transaction, ...input }));
+        return await this.serializableTransaction((transaction) =>
+          this.#writeOnce({ transaction, ...input }),
+        );
       } catch (error) {
         if (isVersionRace(error)) continue;
         if (isRecordNotFoundError(error)) throw new EvaluatorNotFoundError(input.id);
