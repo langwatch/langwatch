@@ -946,10 +946,13 @@ export class EvaluationModule implements EvaluationApiContract {
     return this.#draftTests.test({ input, by });
   }
 
-  previewOnlineEvaluationTest(
-    input: OnlineEvaluationTestPreviewInput,
-    by: Readonly<{ id: string }>,
-  ): Promise<OnlineEvaluationTestPreview> {
+  previewOnlineEvaluationTest({
+    input,
+    by,
+  }: {
+    input: OnlineEvaluationTestPreviewInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestPreview> {
     return this.#draftTests.preview({ input, by });
   }
 

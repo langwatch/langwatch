@@ -53,7 +53,7 @@ testOnlineEvaluation(input: OnlineEvaluationTestInput, by: Readonly<{ id: string
 The traces a test of the draft's query would run on, as the member; no judge runs.
 
 ```typescript
-previewOnlineEvaluationTest(input: OnlineEvaluationTestPreviewInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationTestPreview>;
+previewOnlineEvaluationTest(options: { input: OnlineEvaluationTestPreviewInput; by: Readonly<{ id: string }>; }): Promise<OnlineEvaluationTestPreview>;
 ```
 
 #### `warmupEvaluators`

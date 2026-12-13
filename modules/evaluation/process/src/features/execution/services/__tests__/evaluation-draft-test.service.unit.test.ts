@@ -92,6 +92,7 @@ function harness({
   queriesPerMinute = Number.POSITIVE_INFINITY,
   quotaCheckMs = 0,
   canSeeCosts = true,
+  isComplete = true,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
@@ -107,6 +108,8 @@ function harness({
   /** The project's LangWatchQL queries a minute; past it a pass is refused. */
   queriesPerMinute?: number;
   quotaCheckMs?: number;
+  /** Whether the hydrated page fit under the bytes ceiling; a cut page leaves rows out. */
+  isComplete?: boolean;
 } = {}) {
   const counted: string[] = [];
   const keyPasses: LangWatchQLPassInput[] = [];
@@ -146,11 +149,12 @@ function harness({
         rows: ids.map((TraceId) => ({ TraceId })),
       } as never;
     },
-    hydrateLangWatchQLTexts: async (input) => {
+    hydrateLangWatchQLTextPage: async (input) => {
       pages.push(input);
-      return input.traceIds
+      const rows = input.traceIds
         .filter((TraceId) => TraceId in traces)
         .map((TraceId) => ({ TraceId, ...traces[TraceId] }));
+      return { rows, isComplete };
     },
   });
   const monitors = createApiFixture<MonitorApi>({ describeQuery: async () => description });
@@ -610,6 +614,16 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(runs).toHaveLength(1);
       expect(result.traces.map((trace) => trace.traceId)).toEqual(["trace-a"]);
+    });
+
+    /** @scenario "A named trace a cut page left out is still judged" */
+    it("keeps a named trace without a row when the page was cut at the bytes ceiling", async () => {
+      const { service, runs } = harness({ traces, isComplete: false });
+
+      const result = await service.test({ input: naming(["trace-a", "trace-gone"]), by: USER });
+
+      expect(runs).toHaveLength(2);
+      expect(result.traces.map((trace) => trace.traceId)).toEqual(["trace-a", "trace-gone"]);
     });
 
     it("refuses an empty list or more than 10 named traces", () => {

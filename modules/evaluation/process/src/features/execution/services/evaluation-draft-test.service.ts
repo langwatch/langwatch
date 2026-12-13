@@ -59,7 +59,7 @@ type EvaluationDraftTestDeps = Readonly<{
     | "describeLangWatchQLStatement"
     | "validateLangWatchQL"
     | "executeLangWatchQLPass"
-    | "hydrateLangWatchQLTexts"
+    | "hydrateLangWatchQLTextPage"
     | "assertLangWatchQLWithinBounds"
   >;
   runner: Pick<EvaluationVerdictRunService, "runDraft">;
@@ -245,7 +245,9 @@ export class EvaluationDraftTestService {
   }): Promise<MatchedTraces> {
     const deadlineMs = this.deadlineMs();
     const bounded = <T>(read: Promise<T>) => beforeDeadline({ read, signal, deadlineMs });
-    if (!(await this.deps.flag.isOn(projectId))) throw new OnlineEvaluationTestUnavailableError();
+    if (!(await bounded(this.deps.flag.isOn(projectId)))) {
+      throw new OnlineEvaluationTestUnavailableError();
+    }
     const read = await bounded(this.readOf({ projectId, level, query, userId }));
     const sql = query;
     const matched =
@@ -258,8 +260,8 @@ export class EvaluationDraftTestService {
     if (traceIds.length === 0) return { window, traces: [], hasMore };
 
     await bounded(this.deps.analytics.assertLangWatchQLWithinBounds({ projectId }));
-    const rows = await bounded(
-      this.deps.analytics.hydrateLangWatchQLTexts({
+    const page = await bounded(
+      this.deps.analytics.hydrateLangWatchQLTextPage({
         ...this.passCaller(read),
         sql,
         calls: this.callsOf({ projectId, sql, read }),
@@ -267,8 +269,10 @@ export class EvaluationDraftTestService {
         window: read.window,
       }),
     );
-    const byTrace = new Map(rows.map((row) => [String(row.TraceId), row]));
-    const kept = wanted === undefined ? traceIds : traceIds.filter((id) => byTrace.has(id));
+    const byTrace = new Map(page.rows.map((row) => [String(row.TraceId), row]));
+    // A page cut at the hydrated-bytes ceiling leaves rows out that still match; keep those ids.
+    const kept =
+      wanted !== undefined && page.isComplete ? traceIds.filter((id) => byTrace.has(id)) : traceIds;
     const traces = kept.map((traceId) => ({
       traceId,
       variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
