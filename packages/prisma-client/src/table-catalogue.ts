@@ -1166,6 +1166,7 @@ export const prismaModelFieldCatalogue = {
     "endRule",
     "schedule",
     "dailyCapUsd",
+    "cappedUntil",
     "matchPlan"
   ],
   "Cost": [

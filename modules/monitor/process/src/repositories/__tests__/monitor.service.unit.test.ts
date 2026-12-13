@@ -235,6 +235,23 @@ describe("MonitorService", () => {
     });
   });
 
+  /** @scenario "A copied monitor is not capped" */
+  it("copies a capped monitor without its capped mark", async () => {
+    const { service } = harness({
+      seed: [{ ...stored, dailyCapUsd: 1, cappedUntil: new Date("2026-12-14T00:00:00.000Z") }],
+      id: "monitor_replica",
+    });
+
+    const replica = await service.replicate({
+      sourceMonitorId: "monitor_1",
+      sourceProjectId: "project_1",
+      targetProjectId: "project_2",
+      evaluatorId: null,
+    });
+
+    expect(replica).toMatchObject({ dailyCapUsd: 1, cappedUntil: null });
+  });
+
   /** @scenario "Replicating a monitor creates a disabled target monitor" */
   it("replicates a monitor disabled into the target project", async () => {
     const { service, repository } = harness({

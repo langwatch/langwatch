@@ -14,6 +14,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
+import { nowEpochMs } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -118,6 +119,35 @@ function contractCases(backend: Backend): void {
         id,
       });
     });
+
+    /** @scenario "A test reports nothing and never counts toward the daily cap" */
+    it("leaves test rows out of a monitor's daily cap seed, even one naming the monitor and day", async () => {
+      const repository = backend.repository();
+      const monitorId = `monitor-${randomUUID()}`;
+      const capDay = "2026-12-13";
+      await repository.createEntry({
+        id: `evaluationtest_${randomUUID()}`,
+        projectId: backend.projectId(),
+        costType: "EVALUATION_TEST",
+        costName: "langevals/llm_boolean",
+        referenceType: "CHECK",
+        referenceId: monitorId,
+        amount: 0.002,
+        currency: "USD",
+        extraInfo: { trace_id: "trace-1", user_id: "user-1", daily_cap_day: capDay },
+      });
+      const now = nowEpochMs();
+
+      await expect(
+        repository.findMonitorSpend({
+          projectId: backend.projectId(),
+          monitorId,
+          capDay,
+          from: now - 60_000,
+          to: now + 60_000,
+        }),
+      ).resolves.toEqual({ amount: 0, calls: 0, spendIds: [] });
+    });
   });
 
   describe("when the same run is recorded twice", () => {
@@ -132,6 +162,106 @@ function contractCases(backend: Backend): void {
       await expect(repository.findById({ id, projectId: backend.projectId() })).resolves.toEqual({
         id,
       });
+    });
+  });
+
+  describe("when a monitor's spend for a day is summed", () => {
+    /** @scenario "A missing counter is seeded from the day's cost rows" */
+    it("adds the monitor's online runs held that day and written in the window, leaving out the rest and the REST door's rows", async () => {
+      const repository = backend.repository();
+      const monitorId = `monitor-${randomUUID()}`;
+      const capDay = "2026-12-13";
+      const firstId = `evaluation-cost:${randomUUID()}`;
+      const secondId = `evaluation-cost:${randomUUID()}`;
+      const counted = [firstId, secondId];
+      await repository.create(
+        seed({
+          id: firstId,
+          evaluatorId: monitorId,
+          amount: 0.5,
+          capDay,
+        }),
+      );
+      await repository.create(
+        seed({
+          id: secondId,
+          evaluatorId: monitorId,
+          amount: 0.45,
+          capDay,
+        }),
+      );
+      await repository.create(
+        seed({
+          id: `evaluation-cost:${randomUUID()}`,
+          evaluatorId: monitorId,
+          amount: 3,
+          isGuardrail: true,
+          capDay,
+        }),
+      );
+      await repository.create(
+        seed({
+          id: `evaluation-cost:${randomUUID()}`,
+          evaluatorId: "monitor-other",
+          amount: 7,
+          capDay,
+        }),
+      );
+      await repository.create(
+        row({
+          id: `evaluation-cost:${randomUUID()}`,
+          projectId: backend.otherProjectId(),
+          evaluatorId: monitorId,
+          amount: 11,
+          capDay,
+        }),
+      );
+      await repository.create(
+        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: monitorId, amount: 0, capDay }),
+      );
+      await repository.create(
+        seed({
+          id: `evaluation-cost:${randomUUID()}`,
+          evaluatorId: monitorId,
+          amount: 2,
+          capDay: "2026-12-12",
+        }),
+      );
+      await repository.createEntry({
+        id: randomUUID(),
+        projectId: backend.projectId(),
+        costType: "TRACE_CHECK",
+        costName: "Faithfulness",
+        referenceType: "CHECK",
+        referenceId: monitorId,
+        amount: 5,
+        currency: "USD",
+        extraInfo: { trace_id: "trace-rest" },
+      });
+      await repository.create(
+        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: monitorId, amount: 4 }),
+      );
+      const now = nowEpochMs();
+
+      const today = await repository.findMonitorSpend({
+        projectId: backend.projectId(),
+        monitorId,
+        capDay,
+        from: now - 60_000,
+        to: now + 60_000,
+      });
+      const tomorrow = await repository.findMonitorSpend({
+        projectId: backend.projectId(),
+        monitorId,
+        capDay,
+        from: now + 60_000,
+        to: now + 120_000,
+      });
+
+      expect(today.calls).toBe(2);
+      expect(today.spendIds.toSorted()).toEqual(counted.toSorted());
+      expect(today.amount).toBeCloseTo(0.95, 9);
+      expect(tomorrow).toEqual({ amount: 0, calls: 0, spendIds: [] });
     });
   });
 

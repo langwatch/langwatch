@@ -418,17 +418,18 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `evaluation_lifecycle` (aggregate `evaluation_lifecycle`)
 
-Declared at `src/eventing/evaluation-lifecycle.pipeline.ts:71`. Events: `evaluationRanEventSchema`, `evaluationLifecycleCompletedEventSchema`, `evaluationMonitorErrorRateExceededEventSchema`, `evaluationTraceRowsErasedEventSchema`, `evaluationTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/evaluation-lifecycle.pipeline.ts:75`. Events: `evaluationRanEventSchema`, `evaluationLifecycleCompletedEventSchema`, `evaluationMonitorErrorRateExceededEventSchema`, `evaluationOnlineEvaluationCappedEventSchema`, `evaluationTraceRowsErasedEventSchema`, `evaluationTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                                 | Handles                                                              | Declared at                                         |
 | --------------- | ------------------------------------ | -------------------------------------------------------------------- | --------------------------------------------------- |
-| command         | `recordEvaluationRan`                | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:82`  |
-| command         | `recordEvaluationLifecycleCompleted` | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:83`  |
-| command         | `recordMonitorErrorRateExceeded`     | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:84`  |
-| command         | `recordTraceRowsErased`              | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:85`  |
-| command         | `recordTraceRowsEraseFailed`         | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:86`  |
-| peer subscriber | `eraseTraceRows`                     | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/evaluation-lifecycle.pipeline.ts:89`  |
-| retention       | `≈ retention`                        | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:101` |
+| command         | `recordEvaluationRan`                | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:87`  |
+| command         | `recordEvaluationLifecycleCompleted` | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:88`  |
+| command         | `recordMonitorErrorRateExceeded`     | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:89`  |
+| command         | `recordOnlineEvaluationCapped`       | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:90`  |
+| command         | `recordTraceRowsErased`              | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:91`  |
+| command         | `recordTraceRowsEraseFailed`         | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:92`  |
+| peer subscriber | `eraseTraceRows`                     | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/evaluation-lifecycle.pipeline.ts:95`  |
+| retention       | `≈ retention`                        | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:107` |
 
 ### Pipeline `evaluation_processing` (aggregate `evaluation`)
 
@@ -455,8 +456,8 @@ Declared at `src/eventing/evaluation-processing-definition.pipeline.ts:163`. Eve
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:315`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:316`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:316`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:317`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:43` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:44` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:45` |

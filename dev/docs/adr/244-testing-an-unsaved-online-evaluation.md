@@ -53,7 +53,9 @@
 7. **Cost, never reported.** Each priced call is one `Cost` row: type `EVALUATION_TEST`, reference
    `PROJECT` and the project id, the evaluator type as its name, the trace and member in
    `extraInfo`. A row that cannot be written is logged and the verdict still answers. The test
-   reports no result, fires no action and writes nothing the daily cap reads.
+   reports no result, fires no action and writes nothing the daily cap reads: its counter is
+   held only on the online run path, and its seed sums only a monitor's `TRACE_CHECK` rows
+   carrying `daily_cap_day`.
 8. **Expand only.** `ALTER TYPE "CostType" ADD VALUE IF NOT EXISTS 'EVALUATION_TEST'`. The
    previous release cannot read such a row; none exists until the flag is on for a project.
 
