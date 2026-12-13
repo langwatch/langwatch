@@ -52,7 +52,8 @@
 4. **Writes.** `evaluators.create` and `evaluators.update` take `failOn` (absent keeps, null or
    empty clears). It is stored on the engine column, so only while the project records engines
    (`release_online_evaluations_foundations`); otherwise the save is refused rather than dropping
-   it, and clearing answers a judge already holds is refused the same way. A category judge with
+   it, and clearing answers a judge already holds is refused the same way. A copy, push or sync
+   is not a save of new answers: it keeps the source's `failOn` in any project (ADR-240 decision 7). A category judge with
    no categories saved is checked against the catalogue default ones it answers with. An answer
    the judge cannot give, a score judge, a non-judge engine, or every answer marked is
    refused as a validation error on `failOn`. A save that does not send `failOn` keeps the stored
