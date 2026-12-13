@@ -14,6 +14,7 @@ import {
   withCondition,
   withoutCondition,
   withoutVariable,
+  withSpanOutputVariable,
   withVariable,
   type QueryParts,
   type QueryVariable,
@@ -177,6 +178,7 @@ export function PlainWordsSentence({
       <VariableMenu
         disabled={disabled}
         onPick={(source) => onChange(withVariable({ parts, source }))}
+        onPickSpanOutput={(words) => onChange(withSpanOutputVariable({ parts, words }))}
         trigger={
           <SentenceAddLink type="button" disabled={disabled} data-testid="plain-add-variable">
             + variable

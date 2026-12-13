@@ -88,7 +88,7 @@ function selectionsOf(select: string): PlanInput["selections"] {
   items.push(current.trim());
   return items.map((text) => {
     const alias = /\s+AS\s+(\w+)$/i.exec(text)?.[1] ?? null;
-    const appFunction = /^(llm_readable_trace)\(/.exec(text)?.[1] ?? null;
+    const appFunction = /^(llm_readable_trace|span_output)\(/.exec(text)?.[1] ?? null;
     return { text, alias, appFunction };
   });
 }
@@ -391,6 +391,66 @@ describe("given a project with the editor on", () => {
 
       await user.click(screen.getByTestId("variables-show-query"));
       expect(statementBox().value).toContain("CapturedInput");
+    });
+  });
+
+  describe("when a span output is added as a variable", () => {
+    /** @scenario "With the micro-batch flag a member adds a span output variable" */
+    it("selects span_output in the query and reads it in Variables and Plain words", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ microbatchEnabled: true });
+      await openTab("Variables");
+
+      await user.click(screen.getByTestId("variables-add-variable"));
+      await user.click(await screen.findByTestId("variable-source-span_output"));
+      const form = await screen.findByTestId("span-output-form");
+      await user.type(within(form).getByLabelText("Span name"), "get_order");
+      await user.clear(within(form).getByLabelText("Path"));
+      await user.type(within(form).getByLabelText("Path"), "$.status");
+      await user.click(within(form).getByRole("button", { name: "Add" }));
+
+      expect(await screen.findByTestId("variables-row-status")).toHaveTextContent(
+        "Span outputget_order \u203a $.status",
+      );
+      await openTab("Query");
+      expect(statementBox().value).toContain(
+        "span_output(TraceId, 'get_order', '$.status') AS status",
+      );
+      await openTab("Plain words");
+      expect(sentence()).toHaveTextContent("the get_order output at $.status as status");
+    });
+
+    /** @scenario "A span output form with no span name names the input it is about" */
+    it("names the missing span name beside its input and adds nothing", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ microbatchEnabled: true });
+      await openTab("Variables");
+
+      await user.click(screen.getByTestId("variables-add-variable"));
+      await user.click(await screen.findByTestId("variable-source-span_output"));
+      const form = await screen.findByTestId("span-output-form");
+      await user.click(within(form).getByRole("button", { name: "Add" }));
+
+      const message = within(form).getByRole("alert");
+      expect(message).toHaveTextContent("Name the span.");
+      expect(within(form).getByLabelText("Span name")).toHaveAttribute(
+        "aria-describedby",
+        message.id,
+      );
+      await openTab("Query");
+      expect(statementBox().value).not.toContain("span_output");
+    });
+
+    /** @scenario "Without the micro-batch flag the variable menu offers no span output" */
+    it("offers no span output where the micro-batch is off", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await openTab("Variables");
+
+      await user.click(screen.getByTestId("variables-add-variable"));
+
+      expect(await screen.findByTestId("variable-source-trace")).toBeInTheDocument();
+      expect(screen.queryByTestId("variable-source-span_output")).toBeNull();
     });
   });
 

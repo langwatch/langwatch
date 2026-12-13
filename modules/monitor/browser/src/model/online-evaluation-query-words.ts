@@ -84,6 +84,52 @@ export function quoteLiteral(value: string): string {
   return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 }
 
+/**
+ * The span output source: one field of a named span's output, read with `span_output`. It never
+ * runs on the arriving trace, so the menu offers it only where the micro-batch runs (ADR-248).
+ */
+export const SPAN_OUTPUT_SOURCE = {
+  key: "span_output",
+  label: "Span output",
+  detail: "a field of one span's output",
+} as const;
+
+/** A span output variable as the form edits it: the span's name and where in its output. */
+export type SpanOutputWords = Readonly<{ spanName: string; path: string }>;
+
+/** `span_output(TraceId, 'name', '$.path')`. */
+export function printSpanOutput(words: SpanOutputWords): string {
+  return `span_output(TraceId, ${quoteLiteral(words.spanName)}, ${quoteLiteral(words.path.trim())})`;
+}
+
+/** The span name and path of a `span_output` over TraceId; undefined for anything else. */
+export function readSpanOutput(expression: string): SpanOutputWords | undefined {
+  const match = new RegExp(
+    String.raw`^span_output\(\s*TraceId\s*,\s*${STRING}\s*,\s*${STRING}\s*\)$`,
+  ).exec(expression.trim());
+  if (!match) return undefined;
+  return { spanName: unquote(match[1] ?? ""), path: unquote(match[2] ?? "") };
+}
+
+/** What stops a span output from being written; the server checks the path's grammar. */
+export function spanOutputProblem(words: SpanOutputWords): string | undefined {
+  if (!words.spanName.trim()) return "Name the span.";
+  if (!words.path.trim().startsWith("$")) return "Start the path with $, such as $.status.";
+  return undefined;
+}
+
+/** The name a span output variable starts from: the path's last key, else the span's name. */
+function spanOutputBaseName(words: SpanOutputWords): string {
+  const lastKey = /(?:\.([A-Za-z_][\w-]*)|\['([^']+)'\])$/.exec(words.path.trim());
+  const raw = lastKey?.[1] ?? lastKey?.[2] ?? words.spanName;
+  const name = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^[^a-z]+/, "")
+    .replace(/_+$/, "");
+  return name === "" ? "span_output" : name;
+}
+
 const normaliseOp = (op: string) => (op === "<>" ? "!=" : op);
 
 const TRACE_COLUMNS: Readonly<Record<string, ConditionFieldKey>> = {
@@ -239,6 +285,11 @@ export function variableSource(variable: QueryVariable) {
 
 /** How the sentence reads a variable: "the input", "the trace as readable text as digest". */
 export function variableLabel(variable: QueryVariable): string {
+  const spanOutput = readSpanOutput(variable.expression);
+  if (spanOutput) {
+    const at = spanOutput.path === "$" ? "" : ` at ${spanOutput.path}`;
+    return `the ${spanOutput.spanName} output${at} as ${variable.name}`;
+  }
   const source = variableSource(variable);
   if (!source) return `${variable.expression} as ${variable.name}`;
   const words =
@@ -428,6 +479,21 @@ export function withVariable({
   const picked = VARIABLE_SOURCES.find((option) => option.key === source) ?? VARIABLE_SOURCES[0];
   const name = freeVariableName(picked.key, parts.variables);
   return { ...parts, variables: [...parts.variables, { name, expression: picked.expression }] };
+}
+
+/** The parts reading one more span output, under the path's last key or the span's name. */
+export function withSpanOutputVariable({
+  parts,
+  words,
+}: {
+  parts: QueryParts;
+  words: SpanOutputWords;
+}): QueryParts {
+  const name = freeVariableName(spanOutputBaseName(words), parts.variables);
+  return {
+    ...parts,
+    variables: [...parts.variables, { name, expression: printSpanOutput(words) }],
+  };
 }
 
 /** The parts without the variable at `index`; another variable under the same name stays. */
