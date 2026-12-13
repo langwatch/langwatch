@@ -28,7 +28,13 @@ export type QueryCheck =
   | Readonly<{ status: "failed" }>;
 
 /** The parts last drawn, the statement they were drawn for, and whether they print it back. */
-type DrawnParts = Readonly<{ statement: string; parts: QueryParts; printsBack: boolean }>;
+type DrawnParts = Readonly<{
+  statement: string;
+  parts: QueryParts;
+  printsBack: boolean;
+  /** Whether the parse planned it on the one-minute micro-batch (ADR-246). */
+  isMicrobatch?: boolean;
+}>;
 
 const INITIAL: DrawnParts = {
   statement: printStatement(DEFAULT_QUERY_PARTS),
@@ -47,6 +53,8 @@ export type WhatToEvaluate = Readonly<{
   check: QueryCheck;
   /** Whether describe has accepted this very statement; nothing is counted before that. */
   isConfirmed: boolean;
+  /** Whether the last statement that parsed runs on the one-minute micro-batch (ADR-246). */
+  isMicrobatch: boolean;
   writeStatement: (statement: string) => void;
   editParts: (parts: QueryParts) => void;
   retry: () => void;
@@ -103,7 +111,12 @@ export function useWhatToEvaluate({
   const answer = isAnswerForStatement ? describe.data : undefined;
   if (answer?.valid && (accepted.statement !== statement || drawn.statement !== statement)) {
     const parts = partsFromPlan(answer.matchPlan);
-    const parsed = { statement, parts, printsBack: printsBack({ statement, parts }) };
+    const parsed = {
+      statement,
+      parts,
+      printsBack: printsBack({ statement, parts }),
+      isMicrobatch: answer.matchPlan.mode === "microbatch",
+    };
     if (accepted.statement !== statement) setAccepted(parsed);
     if (drawn.statement !== statement) setDrawn(parsed);
   }
@@ -123,6 +136,7 @@ export function useWhatToEvaluate({
     isBeyondWords: isDrawn && !drawn.printsBack,
     check,
     isConfirmed: answer?.valid === true,
+    isMicrobatch: accepted.isMicrobatch === true,
     writeStatement: setStatement,
     editParts: (parts) => {
       const printed = printStatement(parts);

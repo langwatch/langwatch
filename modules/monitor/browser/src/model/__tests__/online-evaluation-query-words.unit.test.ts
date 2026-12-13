@@ -411,3 +411,24 @@ describe("given two variables under the same name", () => {
     });
   });
 });
+
+describe("given a custom condition written as SQL", () => {
+  const sql = "TotalCost > 0.01 OR TraceName = 'checkout'";
+
+  /** @scenario "A custom condition prints as written and reads back as custom" */
+  it("prints the SQL as a custom condition, and a statement wraps it in parentheses", () => {
+    const condition = printCondition({ field: "custom", op: "sql", value: `  ${sql} ` });
+
+    expect(condition).toEqual({ kind: "custom", text: sql });
+    expect(conditionLabel(condition)).toBe("Custom condition");
+    expect(printStatement({ conditions: [condition], variables: [] })).toBe(
+      `SELECT TraceId\nFROM traces\nWHERE (${sql})`,
+    );
+  });
+
+  it("asks for the SQL when there is none", () => {
+    expect(conditionWordsProblem({ field: "custom", op: "sql", value: " " })).toBe(
+      "Write the condition in SQL.",
+    );
+  });
+});

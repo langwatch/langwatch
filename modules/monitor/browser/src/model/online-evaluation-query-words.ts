@@ -33,7 +33,11 @@ export const CONDITION_FIELDS = [
   { key: "input", label: "Input", ops: ["mentions"], numeric: false, needsKey: false },
   { key: "output", label: "Output", ops: ["mentions"], numeric: false, needsKey: false },
   { key: "span", label: "Span name", ops: ["="], numeric: false, needsKey: false },
+  { key: "custom", label: "Custom condition", ops: ["sql"], numeric: false, needsKey: false },
 ] as const;
+
+/** The field written as SQL, offered only where the project runs the micro-batch (ADR-246). */
+export const CUSTOM_FIELD_KEY = "custom" as const;
 
 export type ConditionFieldKey = (typeof CONDITION_FIELDS)[number]["key"];
 
@@ -173,12 +177,20 @@ export function printCondition(words: ConditionWords): QueryCondition {
         kind: "span",
         text: `TraceId IN (SELECT TraceId FROM spans WHERE SpanName = ${quoteLiteral(value)})`,
       };
+    case "custom":
+      return { kind: "custom", text: value.trim() };
   }
+}
+
+/** A condition the words cannot say, as the custom field edits it: its SQL as written. */
+export function customConditionWords(condition: QueryCondition): ConditionWords {
+  return { field: CUSTOM_FIELD_KEY, op: "sql", value: condition.text };
 }
 
 /** Why the words cannot be printed yet; undefined when they can. */
 export function conditionWordsProblem(words: ConditionWords): string | undefined {
   const field = conditionField(words.field);
+  if (field.key === CUSTOM_FIELD_KEY && !words.value.trim()) return "Write the condition in SQL.";
   if (field.needsKey && !(words.key ?? "").trim()) return "Name the metadata key.";
   if (field.needsKey && !/^[\w.-]*$/.test((words.key ?? "").trim())) {
     return "A metadata key holds letters, digits, dots, dashes and underscores.";

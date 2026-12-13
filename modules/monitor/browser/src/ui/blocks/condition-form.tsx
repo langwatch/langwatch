@@ -9,13 +9,17 @@ import {
   Input,
   NativeSelect,
   Text,
+  Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
 import { useId, useState } from "react";
 
+import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   CONDITION_FIELDS,
+  CUSTOM_FIELD_KEY,
   conditionField,
+  customConditionWords,
   conditionWordsProblem,
   conditionWordsProblemInput,
   type ConditionFieldKey,
@@ -69,25 +73,31 @@ function ConditionInputs({
   draft,
   onDraft,
   invalid,
+  allowsCustom,
 }: {
   draft: ConditionWords;
   onDraft: (draft: ConditionWords) => void;
   /** The input a shown problem is about, and the id of the problem text. */
   invalid?: { input: "key" | "value"; errorId: string };
+  allowsCustom: boolean;
 }) {
   const field = conditionField(draft.field);
+  const fields = CONDITION_FIELDS.filter(
+    (option) => allowsCustom || option.key !== CUSTOM_FIELD_KEY,
+  );
   return (
     <>
       <HStack gap={2} align="stretch">
-        <NativeSelect.Root size="sm" width="140px" flexShrink={0}>
+        <NativeSelect.Root size="sm" width="auto" flexShrink={0}>
           <NativeSelect.Field
             aria-label="Field"
+            width="auto"
             value={draft.field}
             onChange={(event) =>
               onDraft(onField({ draft, key: event.target.value as ConditionFieldKey }))
             }
           >
-            {CONDITION_FIELDS.map((option) => (
+            {fields.map((option) => (
               <option key={option.key} value={option.key}>
                 {option.label}
               </option>
@@ -107,32 +117,46 @@ function ConditionInputs({
           />
         )}
       </HStack>
-      <HStack gap={2}>
-        <NativeSelect.Root size="sm" width="110px" flexShrink={0}>
-          <NativeSelect.Field
-            aria-label="Operator"
-            value={draft.op}
-            onChange={(event) => onDraft({ ...draft, op: event.target.value })}
-          >
-            {field.ops.map((op) => (
-              <option key={op} value={op}>
-                {op}
-              </option>
-            ))}
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
-        <Input
+      {field.key === CUSTOM_FIELD_KEY ? (
+        <Textarea
           size="sm"
-          aria-label="Value"
+          aria-label="SQL condition"
           aria-invalid={invalid?.input === "value" ? true : undefined}
           aria-describedby={invalid?.input === "value" ? invalid.errorId : undefined}
-          placeholder={field.numeric ? "0" : "value"}
-          inputMode={field.numeric ? "decimal" : undefined}
+          placeholder="TotalCost > 0.01 OR TraceName = 'checkout'"
+          fontFamily="mono"
+          rows={3}
           value={draft.value}
           onChange={(event) => onDraft({ ...draft, value: event.target.value })}
         />
-      </HStack>
+      ) : (
+        <HStack gap={2}>
+          <NativeSelect.Root size="sm" width="110px" flexShrink={0}>
+            <NativeSelect.Field
+              aria-label="Operator"
+              value={draft.op}
+              onChange={(event) => onDraft({ ...draft, op: event.target.value })}
+            >
+              {field.ops.map((op) => (
+                <option key={op} value={op}>
+                  {op}
+                </option>
+              ))}
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+          <Input
+            size="sm"
+            aria-label="Value"
+            aria-invalid={invalid?.input === "value" ? true : undefined}
+            aria-describedby={invalid?.input === "value" ? invalid.errorId : undefined}
+            placeholder={field.numeric ? "0" : "value"}
+            inputMode={field.numeric ? "decimal" : undefined}
+            value={draft.value}
+            onChange={(event) => onDraft({ ...draft, value: event.target.value })}
+          />
+        </HStack>
+      )}
     </>
   );
 }
@@ -150,11 +174,16 @@ export function ConditionForm({
   onDone: (words: ConditionWords) => void;
   onRemove?: () => void;
 }) {
-  const [draft, setDraft] = useState<ConditionWords>(words ?? EMPTY_WORDS);
+  const allowsCustom = useMonitorHost().isMicrobatchEnabled() === true;
+  const [draft, setDraft] = useState<ConditionWords>(
+    words ?? (condition ? customConditionWords(condition) : EMPTY_WORDS),
+  );
   const [isTried, setIsTried] = useState(false);
   const errorId = useId();
 
-  if (condition && !words) return <ConditionSql condition={condition} onRemove={onRemove} />;
+  if (condition && !words && !allowsCustom) {
+    return <ConditionSql condition={condition} onRemove={onRemove} />;
+  }
   const problem = conditionWordsProblem(draft);
   const problemInput = isTried ? conditionWordsProblemInput(draft) : undefined;
 
@@ -177,6 +206,7 @@ export function ConditionForm({
         draft={draft}
         onDraft={setDraft}
         invalid={problemInput && { input: problemInput, errorId }}
+        allowsCustom={allowsCustom}
       />
       {isTried && problem && (
         <Text id={errorId} textStyle="xs" color="fg.error" role="alert">

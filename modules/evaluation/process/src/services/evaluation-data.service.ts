@@ -30,7 +30,10 @@ import type {
   DataForEvaluation,
   EvaluationExecutionDeps,
 } from "../features/execution/services/evaluation-execution.service.ts";
-import { canonicalMappingsOf } from "../rules/evaluation-dispatch.rules.ts";
+import {
+  canonicalMappingsOf,
+  evaluatorDataOfVariables,
+} from "../rules/evaluation-dispatch.rules.ts";
 import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
@@ -92,6 +95,8 @@ export class EvaluationDataService {
     evaluatorType: string;
     trace: Trace;
     mappings: MappingState | null;
+    /** The variables an online evaluation's statement selected; they replace the mappings. */
+    variables?: Record<string, unknown>;
     isThreadLevel: boolean;
     projectId: string;
     /** The reader's redactions over the thread's other traces; full access when none is named. */
@@ -107,6 +112,7 @@ export class EvaluationDataService {
       protections = INTERNAL_PROTECTIONS,
       renderBudgetTokens,
     } = params;
+    if (params.variables) return this.selectedData({ evaluatorType, variables: params.variables });
     const mappings = effectiveMappings({
       evaluatorType,
       mappings: params.mappings,
@@ -130,9 +136,31 @@ export class EvaluationDataService {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
 
-    // An evaluator this install skipped is not a broken one. Say which it is,
-    // and how to get it, rather than letting the request reach an evaluator
-    // service with no route for it and come back as a bare 404.
+    this.assertInstalled(evaluatorType);
+
+    const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
+    const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
+
+    return { type: "default", data: filtered };
+  }
+
+  /** The statement's variables as the evaluator reads them; a selected empty string stays one. */
+  private selectedData({
+    evaluatorType,
+    variables,
+  }: {
+    evaluatorType: string;
+    variables: Record<string, unknown>;
+  }): DataForEvaluation {
+    if (!passesEvaluatorDataThrough(evaluatorType)) this.assertInstalled(evaluatorType);
+    return evaluatorDataOfVariables({ evaluatorType, variables });
+  }
+
+  /**
+   * An evaluator this install skipped is not a broken one: say which it is and how to get it,
+   * rather than letting the request reach an evaluator service with no route and a bare 404.
+   */
+  private assertInstalled(evaluatorType: string): void {
     const unavailable = findUnavailability({
       evaluatorType,
       environment: this.deps.installEnvironment,
@@ -142,11 +170,6 @@ export class EvaluationDataService {
         meta: { evaluatorType },
       });
     }
-
-    const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
-    const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
-
-    return { type: "default", data: filtered };
   }
 
   private async buildTraceData({

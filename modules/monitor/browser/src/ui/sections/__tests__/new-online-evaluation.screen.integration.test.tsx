@@ -59,6 +59,16 @@ const DESCRIBED_CONDITIONS: Readonly<Record<string, Expression>> = {
     literal(9),
   ),
   "TotalCost = 0": call("equals", column("TotalCost"), literal(0)),
+  "(TotalCost > 0.01 OR TraceName = 'checkout')": call(
+    "or",
+    call("greater", column("TotalCost"), literal(0.01)),
+    call("equals", column("TraceName"), literal("checkout")),
+  ),
+  "(TotalCost > 0.02 OR TraceName = 'checkout')": call(
+    "or",
+    call("greater", column("TotalCost"), literal(0.02)),
+    call("equals", column("TraceName"), literal("checkout")),
+  ),
   "TotalCost > 1": call("greater", column("TotalCost"), literal(1)),
 };
 
@@ -204,8 +214,11 @@ beforeEach(() => {
   state.estimated = [];
 });
 
-function renderEditor() {
-  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost());
+function renderEditor({ microbatchEnabled = false }: { microbatchEnabled?: boolean } = {}) {
+  return renderWithMonitorHost(
+    <NewOnlineEvaluationScreen />,
+    new FakeMonitorHost({ microbatchEnabled }),
+  );
 }
 
 const sentence = () => screen.getByTestId("plain-words-sentence");
@@ -628,6 +641,105 @@ describe("given a project with the editor on", () => {
         {
           timeout: 3000,
         },
+      );
+    });
+  });
+
+  describe("given the micro-batch flag", () => {
+    const CUSTOM = "TotalCost > 0.01 OR TraceName = 'checkout'";
+
+    /** @scenario "With the micro-batch flag a member writes a custom condition" */
+    it("writes a custom condition into the WHERE, wrapped, as one Custom condition token", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ microbatchEnabled: true });
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "custom");
+      fireEvent.change(within(form).getByLabelText("SQL condition"), {
+        target: { value: CUSTOM },
+      });
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+        "Custom condition",
+      );
+      await openTab("Query");
+      expect(statementBox().value).toContain(`WHERE (${CUSTOM})`);
+    });
+
+    /** @scenario "With the micro-batch flag a custom condition opens as editable SQL" */
+    it("opens a custom condition's SQL in an editable box and writes the edit back", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ microbatchEnabled: true });
+      await openTab("Query");
+      typeStatement(`SELECT TraceId, CapturedInput AS input FROM traces WHERE (${CUSTOM})`);
+      await waitFor(() => expect(state.described.at(-1)).toContain(CUSTOM));
+      await openTab("Plain words");
+
+      await user.click(await within(sentence()).findByTestId("plain-condition-0"));
+      const form = await screen.findByTestId("condition-form");
+      const box = within(form).getByLabelText("SQL condition") as HTMLTextAreaElement;
+      expect(box.value).toBe(`(${CUSTOM})`);
+      fireEvent.change(box, { target: { value: "(TotalCost > 0.02 OR TraceName = 'checkout')" } });
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      await openTab("Query");
+      expect(statementBox().value).toContain("WHERE (TotalCost > 0.02 OR TraceName = 'checkout')");
+    });
+
+    /** @scenario "A custom condition with no SQL names the box" */
+    it("asks for the SQL when Done is pressed on an empty custom condition", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ microbatchEnabled: true });
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "custom");
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      const message = within(form).getByRole("alert");
+      expect(message).toHaveTextContent("Write the condition in SQL.");
+      expect(within(form).getByLabelText("SQL condition")).toHaveAttribute(
+        "aria-describedby",
+        message.id,
+      );
+    });
+
+    /** @scenario "Without the micro-batch flag the form offers no custom condition" */
+    it("offers no custom condition without the flag", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      const fields = within(within(form).getByLabelText("Field")).getAllByRole("option");
+      expect(fields.map((option) => option.textContent)).not.toContain("Custom condition");
+    });
+
+    /** @scenario "A query that runs on the micro-batch says when it is judged" */
+    it("says a micro-batch query is checked once a minute", async () => {
+      renderEditor({ microbatchEnabled: true });
+      await openTab("Query");
+      typeStatement(`SELECT TraceId, CapturedInput AS input FROM traces WHERE (${CUSTOM})`);
+
+      expect(await screen.findByTestId("what-microbatch")).toHaveTextContent(
+        "Results come about a minute after a trace settles.",
+      );
+      expect(screen.queryByTestId("what-microbatch-off")).toBeNull();
+
+      fireEvent.change(statementBox(), { target: { value: "" } });
+      await waitFor(() => expect(screen.queryByTestId("what-microbatch")).toBeNull());
+    });
+
+    /** @scenario "Without the micro-batch flag a query that needs it says it judges nothing yet" */
+    it("says a micro-batch query is not judged yet without the flag", async () => {
+      renderEditor();
+      await openTab("Query");
+      typeStatement(`SELECT TraceId, CapturedInput AS input FROM traces WHERE (${CUSTOM})`);
+
+      expect(await screen.findByTestId("what-microbatch-off")).toHaveTextContent(
+        "This query is not judged yet",
       );
     });
   });

@@ -67,6 +67,12 @@ Feature: An online evaluation is defined by a LangWatchQL query
     And the plan's mode is microbatch
 
   @unit
+  Scenario: A micro-batch statement that does not output TraceId is refused
+    When a trace-level monitor whose plan runs in the micro-batch is saved with a query selecting TraceId under another name
+    Then the save is refused with query_trace_id_missing, since each run finds its matches by TraceId
+    And the same statement selecting TraceId as its own column is saved
+
+  @unit
   Scenario: A condition on another evaluation's result waits for the micro-batch
     When a trace-level monitor is saved with a condition on the label evaluator "monitor-a" gave
     Then the condition keeps its trace filter but runs on a one-minute trace micro-batch

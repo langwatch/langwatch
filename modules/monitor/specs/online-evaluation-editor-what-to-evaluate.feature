@@ -128,6 +128,46 @@ Feature: What to evaluate in the online evaluation editor
     When the estimate answers an issue, or fails
     Then the strip shows no figures and says why
 
+  @integration
+  Scenario: With the micro-batch flag a member writes a custom condition
+    Given release_online_evaluations_microbatch is on for the project
+    When the member picks "Custom condition" in the condition form and writes "TotalCost > 0.01 OR TraceName = 'checkout'"
+    Then the Query tab holds "(TotalCost > 0.01 OR TraceName = 'checkout')" in its WHERE
+    And Plain words shows it as one "Custom condition" token
+
+  @integration
+  Scenario: With the micro-batch flag a custom condition opens as editable SQL
+    Given release_online_evaluations_microbatch is on for the project
+    And the statement holds a condition that describe marks as custom
+    When the member opens its token
+    Then the form shows its SQL in an editable box
+    And Done writes the edited SQL back into the query
+
+  @integration
+  Scenario: A custom condition with no SQL names the box
+    Given release_online_evaluations_microbatch is on for the project
+    When the member presses Done on a custom condition with no SQL
+    Then the form says "Write the condition in SQL."
+
+  @integration
+  Scenario: Without the micro-batch flag the form offers no custom condition
+    Given release_online_evaluations_microbatch is off for the project
+    When the member opens the condition form
+    Then "Custom condition" is not among its fields
+
+  @integration
+  Scenario: A query that runs on the micro-batch says when it is judged
+    Given release_online_evaluations_microbatch is on for the project
+    When describe plans the statement on the micro-batch
+    Then the section says the traces are checked once a minute, so results come about a minute after a trace settles
+    And once the query is cleared the section no longer says so
+
+  @integration
+  Scenario: Without the micro-batch flag a query that needs it says it judges nothing yet
+    Given release_online_evaluations_microbatch is off for the project
+    When describe plans the statement on the micro-batch
+    Then the section says this query is not judged yet
+
   @unit
   Scenario: Each vocabulary condition reads as plain words and prints back to the same condition
     When a condition on metadata, a model, the trace name, the cost, the duration, a text search or a span name is read as words
@@ -144,3 +184,9 @@ Feature: What to evaluate in the online evaluation editor
     When a variable is added whose name is already taken
     Then it gets the next free name
     And the statement selects TraceId first, then each variable as "<expression> AS <name>"
+
+  @unit
+  Scenario: A custom condition prints as written and reads back as custom
+    When a custom condition is printed from the words "TotalCost > 0.01 OR TraceName = 'checkout'"
+    Then it is the condition of kind custom with that text
+    And a statement holding it wraps it in parentheses

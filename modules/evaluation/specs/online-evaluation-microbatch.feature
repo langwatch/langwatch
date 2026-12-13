@@ -1,0 +1,210 @@
+Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-batch
+  Behind release_online_evaluations_microbatch, a settled trace whose online evaluation has a
+  micro-batch plan (a custom condition, a text search, a condition on another evaluation, or a
+  variable only ClickHouse can fill) is queued per monitor instead of dropped. A global tick every
+  60 seconds sends one run per project with queued traces. The run checks up to 1,000 traces per
+  pass with one page pass of the monitor's stored statement, judges each trace a row came back
+  for with the variables the statement selected, and checks a trace that is not projected yet
+  again on the next tick, up to 3 ticks. Judge spend counts in the monitor's daily cap. ADR-246
+  (dev/docs/adr/246-online-evaluation-microbatch.md).
+
+  Background:
+    Given a project with release_online_evaluations_editor and release_online_evaluations_microbatch on
+    And a trace-level online evaluation whose query has a custom condition
+
+  @unit
+  Scenario: A settled trace is queued for the micro-batch instead of judged on arrival
+    When a trace settles and its evaluation is prepared
+    Then the trace is queued for the monitor with its trace fields
+    And no run and no result are recorded for it yet
+
+  @unit
+  Scenario: The captured input and output are not queued
+    When a trace settles with a captured input and output
+    Then the queued entry holds neither
+
+  @unit
+  Scenario: Without the micro-batch flag the plan is dropped on arrival as before
+    Given release_online_evaluations_microbatch is off for the project
+    When a trace settles and its evaluation is prepared
+    Then nothing is queued
+    And the run is dropped because the query runs in the micro-batch
+
+  @unit
+  Scenario: A trace excluded by sampling is not queued
+    Given the evaluation samples 10% of traces
+    When a trace outside the sample settles
+    Then nothing is queued
+
+  @integration
+  Scenario: A trace queued twice keeps its first entry
+    When the same trace is queued twice for the monitor
+    Then the monitor holds it once, with the first entry
+
+  @integration
+  Scenario: A monitor's queue is bounded
+    Given the monitor already holds the most traces a queue keeps
+    When another trace is queued
+    Then it is not queued
+
+  @unit
+  Scenario: The tick sends one run per project with queued traces
+    Given two projects with queued traces and one with none
+    When the 60 second tick fires
+    Then one micro-batch run is sent for each of the two projects, keyed by the project and the tick
+    And nothing is sent for the project with no queued traces
+
+  @integration
+  Scenario: A matched trace is judged with the variables the statement selected
+    Given a queued trace that the statement matches, selecting the trace's input as "question"
+    When the project's micro-batch runs
+    Then one page pass runs over the queued traces as the project
+    And executeEvaluation is sent for the trace, carrying "question" with the trace's input
+    And the trace leaves the queue
+
+  @integration
+  Scenario: A trace that exists but does not match leaves the queue without a run
+    Given a queued trace that is projected but the statement does not match
+    When the project's micro-batch runs
+    Then no executeEvaluation is sent for it
+    And it leaves the queue
+
+  @integration
+  Scenario: A trace not projected yet is checked again on the next ticks
+    Given a queued trace that is not in trace_summaries yet
+    When the project's micro-batch runs
+    Then it stays queued with one tick counted
+    And once projected and matched on a later tick it is judged
+
+  @integration
+  Scenario: A trace not projected after 3 ticks leaves the queue
+    Given a queued trace that is never projected
+    When the project's micro-batch runs three times
+    Then it leaves the queue without a run
+
+  @integration
+  Scenario: A plan that reads another evaluation's result waits for it
+    Given the query's condition reads another online evaluation's verdict
+    And a queued trace that is projected, but whose other verdict has not landed
+    When the project's micro-batch runs
+    Then the trace stays queued for the next tick, up to 3 ticks
+
+  @integration
+  Scenario: A pass that fails counts a tick against its traces
+    Given the page pass fails
+    When the project's micro-batch runs
+    Then each trace of the pass stays queued with one tick counted
+    And the other monitors of the project still run
+
+  @integration
+  Scenario: A monitor that no longer runs on the micro-batch has its queue cleared
+    Given a monitor with queued traces is turned off, deleted, or saved with a streaming plan
+    When the project's micro-batch runs
+    Then its queue is cleared and nothing is judged
+
+  @integration
+  Scenario: Turning the flag off stops the project's micro-batch
+    Given release_online_evaluations_microbatch is turned off for a project with queued traces
+    When the project's micro-batch runs
+    Then nothing is judged and the queued traces are kept until the queue expires
+    And once they have expired the project leaves the list
+
+  @integration
+  Scenario: A pass reads at most 1,000 traces and a run drains up to 10 passes
+    Given 1,500 queued traces the statement matches
+    When the project's micro-batch runs
+    Then two page passes run, of 1,000 and 500 traces
+    And every trace is judged
+
+  @integration
+  Scenario: A pass refused for too many conversations is read again in smaller passes
+    Given the statement selects a conversation, and the pass names more conversations than one run may hydrate
+    When the project's micro-batch runs
+    Then the pass is read again in passes sized to the cap
+    And every trace is judged
+
+  @integration
+  Scenario: A pass refused for too large a result is read again in halves
+    Given the raw rows of a pass weigh more than one result may hold
+    When the project's micro-batch runs
+    Then the pass is read again in halves
+    And every trace is judged
+
+  @integration
+  Scenario: A pass cut at the hydrated byte ceiling is read again in halves
+    Given the hydrated rows of a pass weigh more than one run may hold
+    When the project's micro-batch runs
+    Then the pass is read again in halves until each fits
+    And every trace is judged, none let go as a non-match
+
+  @integration
+  Scenario: A matched trace that could not be sent is sent on the next tick without a tick counted
+    Given a matched trace whose executeEvaluation send fails
+    When the project's micro-batch runs
+    Then the trace stays queued with the ticks it had and the command it was sent with
+    And it is sent on the next tick without running the query again
+
+  @integration
+  Scenario: A project past its LangWatchQL limit stops its run without counting a tick
+    Given the project is past its per-minute LangWatchQL limit
+    When the project's micro-batch runs
+    Then no pass reads, the run stops, and every queued trace stays due with no tick counted
+    And the next run judges them
+
+  @integration
+  Scenario: The memory and Redis micro-batch queues answer alike
+    When the same queue operations run on the memory queue and on Redis
+    Then both queue a trace once, take the oldest due first, write back only queued traces, and settle monitors and projects alike
+
+  @integration
+  Scenario: An unreadable flag keeps the project's queues
+    Given the project's flags cannot be read
+    When the project's micro-batch runs
+    Then nothing is judged and every queued trace stays queued, with its project still listed
+
+  @integration
+  Scenario: A trace queued again lists its project again
+    Given a queued trace whose project is no longer listed
+    When the same trace is queued again
+    Then the trace keeps its first entry and its project is listed
+
+  @integration
+  Scenario: A retried trace that left the queue is not written back
+    Given a trace taken for a pass that has since left the queue
+    When the pass writes it back for the next tick
+    Then the queue holds no entry for it
+
+  @unit
+  Scenario: A matched run skips the in-memory match and reads the carried variables
+    When executeEvaluation arrives from the micro-batch carrying the variables
+    Then it is ready to judge without reading the trace summary for the plan
+    And the evaluator reads the carried variables
+
+  @unit
+  Scenario: A matched run of a plan without variables keeps the monitor's mappings
+    When executeEvaluation arrives from the micro-batch for a plan that selects no variable
+    Then the evaluator reads the monitor's own mappings
+
+  @unit
+  Scenario: A matched run whose monitor no longer runs on the micro-batch is dropped
+    Given the monitor was saved with a streaming plan after the trace was matched
+    When executeEvaluation arrives from the micro-batch
+    Then it is dropped without a run
+
+  @unit
+  Scenario: Variables too large to carry end as a reported skip
+    Given a matched trace whose selected variables pass 256 KB
+    When the project's micro-batch runs
+    Then the run is sent without them
+    And it ends as a skipped run that says the variables are too large
+
+  @unit
+  Scenario: A matched run counts toward the daily cap
+    Given the monitor's daily cap is already spent today
+    When executeEvaluation arrives from the micro-batch
+    Then the run is skipped as daily_cap_reached
+
+  @unit
+  Scenario: A resent matched trace runs the judge once
+    When the micro-batch sends the same matched trace twice
+    Then both sends keep the arriving run's evaluation id and the micro-batch job id
