@@ -302,19 +302,24 @@ const EvaluatorChip = ({
   );
 };
 
+const NO_RESULTS: BatchEvaluatorResult[] = [];
+
 const EvaluatorChips = ({
   results,
   suppressedEvaluatorIds,
   renderEvaluatorResult,
+  feedback,
 }: {
+  /** People's thumbs and comments, beside the evaluators' verdicts. */
+  feedback?: ReactNode;
   results: BatchEvaluatorResult[];
   suppressedEvaluatorIds?: Set<string>;
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
 }) => {
   const visibleResults = results.filter((r) => !suppressedEvaluatorIds?.has(r.evaluatorId));
-  if (visibleResults.length === 0) return null;
+  if (visibleResults.length === 0 && !feedback) return null;
   return (
-    <HStack flexWrap="wrap" gap={1.5}>
+    <HStack flexWrap="wrap" gap={1.5} _empty={{ display: "none" }}>
       {visibleResults.map((result) => (
         <EvaluatorChip
           key={result.evaluatorId}
@@ -322,6 +327,7 @@ const EvaluatorChips = ({
           renderEvaluatorResult={renderEvaluatorResult}
         />
       ))}
+      {feedback}
     </HStack>
   );
 };
@@ -418,23 +424,14 @@ type CellBodyProps = Omit<BatchTargetCellProps, "rowHeight" | "describeFailure">
   onCopy: () => void;
   onExpand: () => void;
   onViewTrace: () => void;
-  /** A feedback popover is open: the action bar stays so the popover keeps its anchor. */
-  isFeedbackOpen: boolean;
   onFeedbackOpenChange: (isOpen: boolean) => void;
 };
 
-/** A feedback part for a cell that holds a person-readable output of its own. */
-const feedbackOf = ({
-  props,
-  part,
-}: {
-  props: CellBodyProps;
-  part: "controls" | "marker";
-}): ReactNode => {
+/** The thumbs and comments of a cell that holds a person-readable output of its own. */
+const feedbackOf = ({ props }: { props: CellBodyProps }): ReactNode => {
   const { renderFeedback, rowIndex, targetOutput } = props;
   if (!renderFeedback || rowIndex === undefined || props.isEvaluator) return null;
   return renderFeedback({
-    part,
     rowIndex,
     targetOutput,
     isRatable: isRatableCell({
@@ -452,41 +449,39 @@ const CellBody = (props: CellBodyProps) => {
   const traceId = showOutput ? targetOutput.traceId : null;
   return (
     <>
-      {(expanded || props.showActions || props.isFeedbackOpen) &&
-        (showOutput || showCostAndLatency) && (
-          <HStack
-            position="absolute"
-            top={-1}
-            right={-1}
-            gap={0.5}
-            zIndex={1}
-            className={expanded ? undefined : "cell-action-btn"}
-            opacity={expanded || props.isFeedbackOpen ? 1 : 0}
-            transition="opacity 0.15s"
-            bg="bg.subtle/90"
-            borderRadius="md"
-            px={0.5}
-          >
-            {showCostAndLatency && <CostAndLatency targetOutput={targetOutput} />}
-            {traceId && (
-              <TraceActions
-                traceId={traceId}
-                targetId={targetOutput.targetId}
-                onViewTrace={props.onViewTrace}
-                onOpenTrace={props.onOpenTrace}
-                renderTracePeek={props.renderTracePeek}
-              />
-            )}
-            {showOutput && props.output && (
-              <CopyButton
-                targetId={targetOutput.targetId}
-                hasCopied={props.hasCopied}
-                onCopy={props.onCopy}
-              />
-            )}
-            {showOutput && feedbackOf({ props, part: "controls" })}
-          </HStack>
-        )}
+      {(expanded || props.showActions) && (showOutput || showCostAndLatency) && (
+        <HStack
+          position="absolute"
+          top={-1}
+          right={-1}
+          gap={0.5}
+          zIndex={1}
+          className={expanded ? undefined : "cell-action-btn"}
+          opacity={expanded ? 1 : 0}
+          transition="opacity 0.15s"
+          bg="bg.subtle/90"
+          borderRadius="md"
+          px={0.5}
+        >
+          {showCostAndLatency && <CostAndLatency targetOutput={targetOutput} />}
+          {traceId && (
+            <TraceActions
+              traceId={traceId}
+              targetId={targetOutput.targetId}
+              onViewTrace={props.onViewTrace}
+              onOpenTrace={props.onOpenTrace}
+              renderTracePeek={props.renderTracePeek}
+            />
+          )}
+          {showOutput && props.output && (
+            <CopyButton
+              targetId={targetOutput.targetId}
+              hasCopied={props.hasCopied}
+              onCopy={props.onCopy}
+            />
+          )}
+        </HStack>
+      )}
       {showOutput && props.isEvaluator && !props.failure && targetOutput.output != null ? (
         <EvaluatorResultCell result={targetOutput.output} />
       ) : (
@@ -501,14 +496,12 @@ const CellBody = (props: CellBodyProps) => {
           />
         )
       )}
-      {showEvaluations && (
-        <EvaluatorChips
-          results={targetOutput.evaluatorResults}
-          suppressedEvaluatorIds={props.suppressedEvaluatorIds}
-          renderEvaluatorResult={props.renderEvaluatorResult}
-        />
-      )}
-      {showOutput && feedbackOf({ props, part: "marker" })}
+      <EvaluatorChips
+        results={showEvaluations ? targetOutput.evaluatorResults : NO_RESULTS}
+        suppressedEvaluatorIds={props.suppressedEvaluatorIds}
+        renderEvaluatorResult={props.renderEvaluatorResult}
+        feedback={showOutput ? feedbackOf({ props }) : null}
+      />
     </>
   );
 };
@@ -553,7 +546,6 @@ export function BatchTargetCell({
     onCopy: copy,
     onExpand: expand,
     onViewTrace: handleViewTrace,
-    isFeedbackOpen,
     onFeedbackOpenChange: setIsFeedbackOpen,
   };
 

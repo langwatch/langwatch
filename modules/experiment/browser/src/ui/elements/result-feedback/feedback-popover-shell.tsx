@@ -24,6 +24,15 @@ export function useReportedOpen({
   return { isOpen, setOpen };
 }
 
+/**
+ * Beside the verdict and downwards, so the output being judged, above it, and the next row's
+ * thumbs, below it, both stay in reach.
+ */
+export const FEEDBACK_POSITIONING = {
+  placement: "right-start" as const,
+  flip: ["left-start" as const, "bottom-end" as const, "top-end" as const],
+};
+
 /** The popover frame both feedback controls share: 360 px wide, scrolling when tall. */
 export function FeedbackPopoverContent({ children }: { children: ReactNode }) {
   return (

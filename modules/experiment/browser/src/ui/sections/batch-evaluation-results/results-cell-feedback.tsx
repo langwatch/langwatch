@@ -1,12 +1,13 @@
+import { HStack } from "@langwatch/design-system/primitives";
+
 import { useResultFeedbackHandle } from "../../../behavior/result-feedback-context.ts";
 import { feedbackOfCell } from "../../../model/result-feedback.ts";
 import { FeedbackMarker } from "../../elements/result-feedback/feedback-marker.tsx";
 import { FeedbackThumbs } from "../../elements/result-feedback/feedback-thumbs.tsx";
 import type { RenderResultFeedback } from "../batch-results/presentation.tsx";
 
-/** A results cell's thumbs or marker, read from the enclosing run's verdicts. */
+/** A results cell's thumbs and marker, read from the enclosing run's verdicts. */
 const ResultsCellFeedback: RenderResultFeedback = ({
-  part,
   rowIndex,
   targetOutput,
   isRatable,
@@ -20,27 +21,13 @@ const ResultsCellFeedback: RenderResultFeedback = ({
     handle.rate({ cell, verdict, comment });
   const onRemove = (entry: Parameters<typeof handle.remove>[0]) => void handle.remove(entry);
 
-  if (part === "marker") {
-    return (
-      <FeedbackMarker
-        targetId={targetOutput.targetId}
-        entries={entries}
-        mayRate={handle.mayRate}
-        onRate={onRate}
-        onRemove={onRemove}
-        onOpenChange={onOpenChange}
-      />
-    );
-  }
-  if (!handle.mayRate || !isRatable) return null;
+  const parts = { targetId: targetOutput.targetId, entries, onRate, onRemove, onOpenChange };
+  const hasThumbs = handle.mayRate && isRatable;
   return (
-    <FeedbackThumbs
-      targetId={targetOutput.targetId}
-      entries={entries}
-      onRate={onRate}
-      onRemove={onRemove}
-      onOpenChange={onOpenChange}
-    />
+    <HStack gap={0} _empty={{ display: "none" }}>
+      {hasThumbs && <FeedbackThumbs {...parts} />}
+      <FeedbackMarker {...parts} mayRate={handle.mayRate} isBesideThumbs={hasThumbs} />
+    </HStack>
   );
 };
 

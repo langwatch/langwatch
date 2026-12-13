@@ -207,6 +207,24 @@ Feature: People rate a stored output with a thumb and a comment
     Then the verdict is saved without a comment and the comment box opens
 
   @integration
+  Scenario: The thumbs are in sight without pointing at the cell
+    Given a cell with an output and a reader who may rate
+    When the cell is shown
+    Then both thumbs show beside the evaluator chips
+
+  @integration
+  Scenario: The reader's own thumb is said once
+    Given a cell only the reader has rated
+    When the cell is shown
+    Then their thumb is lit, and the marker shows only when they left a comment
+
+  @integration
+  Scenario: A colleague's verdict is counted on the thumbs
+    Given a cell the reader and a colleague rated differently
+    When the cell is shown
+    Then each thumb shows its count and the marker opens the list of people
+
+  @integration
   Scenario: Pressing the active thumb opens the comment box and keeps the verdict
     Given a workbench cell the person already rated
     When the person presses the active thumb

@@ -244,9 +244,10 @@ function CellEvaluatorChips({
   onRerunEvaluator,
   onRunEvaluatorOnAllRows,
   onAddEvaluator,
-  feedbackMarker,
+  feedback,
 }: {
-  feedbackMarker?: ReactNode;
+  /** The thumbs and what people said: a person's verdict beside the evaluators'. */
+  feedback?: ReactNode;
   inExpandedView: boolean;
   chipEvaluators: EvaluatorConfig[];
   evaluatorResults: TargetCellContentProps["evaluatorResults"];
@@ -281,7 +282,7 @@ function CellEvaluatorChips({
         };
         return <EvaluatorChip key={evaluator.id} {...chipProps} />;
       })}
-      {feedbackMarker}
+      {feedback}
       <Button
         size="xs"
         variant="outline"
@@ -319,12 +320,7 @@ function CellActionButtons({
   onRunCell,
   onStopCell,
   onCloseExpanded,
-  feedbackControl,
-  isFeedbackOpen,
 }: {
-  feedbackControl?: ReactNode;
-  /** A feedback popover is open: the bar stays so the popover keeps its anchor. */
-  isFeedbackOpen?: boolean;
   inExpandedView: boolean;
   targetId: string;
   duration: number | null | undefined;
@@ -355,7 +351,7 @@ function CellActionButtons({
       gap={0.5}
       zIndex={1}
       className={inExpandedView ? undefined : "cell-action-btn"}
-      opacity={inExpandedView || isFeedbackOpen ? 1 : 0}
+      opacity={inExpandedView ? 1 : 0}
       transition="opacity 0.15s"
       bg={inExpandedView ? "transparent" : "bg.subtle"}
       borderRadius="md"
@@ -416,7 +412,6 @@ function CellActionButtons({
           </Button>
         </Tooltip>
       )}
-      {feedbackControl}
       {/* Run/Stop cell button */}
       {onRunCell && (
         <Tooltip
@@ -451,8 +446,8 @@ const closesOnEscape = ({
   isFeedbackOpen: boolean;
 }): boolean => isOutputExpanded && !isFeedbackOpen;
 
-/** The cell's feedback marker, and thumbs when this output may be rated. */
-const feedbackPartsOf = ({
+/** The thumbs when this output may be rated, and what people said about it. */
+const renderFeedback = ({
   feedback,
   targetId,
   state,
@@ -462,31 +457,17 @@ const feedbackPartsOf = ({
   targetId: string;
   state: { isEvaluator: boolean; hasOutput: boolean; hasError: boolean; isRunning: boolean };
   onOpenChange: (isOpen: boolean) => void;
-}): { marker: ReactNode; control: ReactNode } => {
-  if (!feedback) return { marker: undefined, control: undefined };
-  const { entries, mayRate, onRate, onRemove } = feedback;
-  return {
-    marker: (
-      <FeedbackMarker
-        targetId={targetId}
-        entries={entries}
-        mayRate={mayRate}
-        onRate={onRate}
-        onRemove={onRemove}
-        onOpenChange={onOpenChange}
-      />
-    ),
-    control:
-      mayRate && !state.isEvaluator && isRatableCell(state) ? (
-        <FeedbackThumbs
-          targetId={targetId}
-          entries={entries}
-          onRate={onRate}
-          onRemove={onRemove}
-          onOpenChange={onOpenChange}
-        />
-      ) : undefined,
-  };
+}): ReactNode => {
+  if (!feedback) return undefined;
+  const { mayRate, ...rest } = feedback;
+  const parts = { ...rest, targetId, onOpenChange };
+  const hasThumbs = mayRate && !state.isEvaluator && isRatableCell(state);
+  return (
+    <HStack gap={0} _empty={{ display: "none" }}>
+      {hasThumbs && <FeedbackThumbs {...parts} />}
+      <FeedbackMarker {...parts} mayRate={mayRate} isBesideThumbs={hasThumbs} />
+    </HStack>
+  );
 };
 
 export function TargetCellContent({
@@ -664,7 +645,7 @@ export function TargetCellContent({
     (evaluator: EvaluatorConfig) => !isComparisonEvaluator(evaluator),
   );
 
-  const feedbackParts = feedbackPartsOf({
+  const feedbackContent = renderFeedback({
     feedback,
     targetId: target.id,
     state: {
@@ -678,7 +659,7 @@ export function TargetCellContent({
 
   const renderEvaluatorChips = (inExpandedView: boolean) => (
     <CellEvaluatorChips
-      feedbackMarker={feedbackParts.marker}
+      feedback={feedbackContent}
       inExpandedView={inExpandedView}
       chipEvaluators={chipEvaluators}
       evaluatorResults={evaluatorResults}
@@ -725,8 +706,6 @@ export function TargetCellContent({
       onRunCell={onRunCell}
       onStopCell={onStopCell}
       onCloseExpanded={handleCloseExpanded}
-      isFeedbackOpen={isFeedbackOpen}
-      feedbackControl={feedbackParts.control}
     />
   );
 

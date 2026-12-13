@@ -1,6 +1,6 @@
 /**
- * The results page's cell with people's verdicts: the thumbs sit in its hover bar, the marker
- * beside the chips, and neither appears on a cell the run did not store for that target.
+ * The results page's cell with people's verdicts: the thumbs and the marker sit beside the chips,
+ * always in sight, and neither appears on a cell the run did not store for that target.
  * Spec: modules/experiment/specs/experiment-result-feedback.feature
  * @vitest-environment jsdom
  */
@@ -84,12 +84,11 @@ describe("results cell feedback", () => {
   afterEach(cleanup);
 
   /** @scenario A thumb saves at once and opens the comment box */
-  it("rates through the thumb in the hover bar, naming the row and trace", async () => {
+  it("rates through the thumb beside the chips, naming the row and trace", async () => {
     const handle = handleOf([]);
     const user = userEvent.setup();
     renderCell({ output: targetOutput(), handle });
 
-    pointAtCell();
     await user.click(screen.getByTestId("feedback-down-target-1"));
 
     expect(handle.rate).toHaveBeenCalledWith({
@@ -99,10 +98,44 @@ describe("results cell feedback", () => {
     });
   });
 
-  it("shows the marker with the verdict counts without pointing at the cell", () => {
-    renderCell({ output: targetOutput(), handle: handleOf([entry()]) });
+  /** @scenario The thumbs are in sight without pointing at the cell */
+  it("shows both thumbs, outside the bar that only a hover reveals", () => {
+    renderCell({ output: targetOutput(), handle: handleOf([]) });
+
+    const up = screen.getByTestId("feedback-up-target-1");
+    expect(screen.getByTestId("feedback-down-target-1")).toBeInTheDocument();
+    expect(up.closest(".cell-action-btn")).toBeNull();
+  });
+
+  /** @scenario A reader without the annotation permission reads the verdicts but cannot rate */
+  it("shows the counts in the marker to a reader who may not rate", () => {
+    renderCell({ output: targetOutput(), handle: { ...handleOf([entry()]), mayRate: false } });
 
     expect(screen.getByRole("button", { name: "Feedback: 1 up" })).toBeInTheDocument();
+    expect(screen.queryByTestId("feedback-up-target-1")).not.toBeInTheDocument();
+  });
+
+  /** @scenario The reader's own thumb is said once */
+  it("lights the reader's own thumb and adds no marker until there is something to read", () => {
+    renderCell({ output: targetOutput(), handle: handleOf([entry()]) });
+    expect(screen.getByTestId("feedback-up-target-1")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("feedback-marker-target-1")).not.toBeInTheDocument();
+
+    cleanup();
+    renderCell({ output: targetOutput(), handle: handleOf([entry({ comment: "Why" })]) });
+    expect(
+      screen.getByRole("button", { name: "Feedback: 1 up, with comments" }),
+    ).toBeInTheDocument();
+  });
+
+  /** @scenario A colleague's verdict is counted on the thumbs */
+  it("counts everyone on the thumbs once a colleague has rated", () => {
+    const colleague = entry({ id: "fb-2", verdict: "down", isOwn: false });
+    renderCell({ output: targetOutput(), handle: handleOf([entry(), colleague]) });
+
+    expect(screen.getByTestId("feedback-up-target-1")).toHaveTextContent("1");
+    expect(screen.getByTestId("feedback-down-target-1")).toHaveTextContent("1");
+    expect(screen.getByRole("button", { name: "Feedback: 1 up, 1 down" })).toBeInTheDocument();
   });
 
   /** @scenario The results page offers thumbs only on a cell the run stored for that target */

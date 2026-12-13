@@ -21,14 +21,13 @@ export type RenderBatchEvaluatorResult = (input: { result: BatchEvaluatorResult 
 
 export type RenderTracePeek = (input: { traceId: string }) => ReactNode;
 
-/** The thumbs (`controls`, in the action bar) or the marker beside the evaluator chips. */
+/** The thumbs and what people said, beside the evaluator chips. */
 export type RenderResultFeedback = (input: {
-  part: "controls" | "marker";
   rowIndex: number;
   targetOutput: BatchTargetOutput;
   /** The cell holds an output, no error, and is not running. */
   isRatable: boolean;
-  /** Tells the cell a popover is open, so it keeps its bar and Escape closes only the popover. */
+  /** Tells the cell a popover is open, so Escape closes only the popover. */
   onOpenChange: (isOpen: boolean) => void;
 }) => ReactNode;
 

@@ -1,6 +1,6 @@
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, HStack, Text } from "@langwatch/design-system/primitives";
-import { LuMessageSquare, LuThumbsDown, LuThumbsUp } from "react-icons/lu";
+import { LuMessageSquare, LuThumbsDown, LuThumbsUp, LuUsers } from "react-icons/lu";
 
 import {
   type FeedbackActions,
@@ -9,7 +9,11 @@ import {
   summariseFeedback,
 } from "../../../model/result-feedback.ts";
 import { FeedbackPanel } from "./feedback-panel.tsx";
-import { FeedbackPopoverContent, useReportedOpen } from "./feedback-popover-shell.tsx";
+import {
+  FEEDBACK_POSITIONING,
+  FeedbackPopoverContent,
+  useReportedOpen,
+} from "./feedback-popover-shell.tsx";
 import { useFeedbackDraft } from "./use-feedback-draft.ts";
 
 /** How the marker reads aloud: "Feedback: 1 up, 2 down, with comments". */
@@ -19,14 +23,45 @@ const markerLabelOf = (entries: readonly FeedbackEntry[]): string => {
   return `Feedback: ${counts.join(", ")}${hasComment ? ", with comments" : ""}`;
 };
 
+/** Thumb counts and a comment icon; beside the thumbs, which carry the counts, one icon. */
+const MarkerFace = ({
+  entries,
+  isBesideThumbs,
+}: {
+  entries: readonly FeedbackEntry[];
+  isBesideThumbs: boolean;
+}) => {
+  const { up, down, hasComment } = summariseFeedback(entries);
+  if (isBesideThumbs) return hasComment ? <LuMessageSquare /> : <LuUsers />;
+  return (
+    <HStack gap={1}>
+      {up > 0 && (
+        <HStack gap={0.5}>
+          <LuThumbsUp />
+          <Text textStyle="micro">{up}</Text>
+        </HStack>
+      )}
+      {down > 0 && (
+        <HStack gap={0.5}>
+          <LuThumbsDown />
+          <Text textStyle="micro">{down}</Text>
+        </HStack>
+      )}
+      {hasComment && <LuMessageSquare />}
+    </HStack>
+  );
+};
+
 /**
- * What people said, beside the evaluator chips: thumb counts and a comment icon. It shows only
- * when the cell has feedback, and opens read-only when the reader may not rate.
+ * What people said, beside the evaluator chips. It shows only when there is something to read,
+ * and opens read-only when the reader may not rate. Beside the thumbs, the reader's own verdict
+ * without a comment is already said by the lit thumb, so the marker stays away.
  */
 export function FeedbackMarker({
   targetId,
   entries,
   mayRate,
+  isBesideThumbs = false,
   onRate,
   onRemove,
   onOpenChange,
@@ -34,6 +69,8 @@ export function FeedbackMarker({
   targetId: string;
   entries: readonly FeedbackEntry[];
   mayRate: boolean;
+  /** The thumbs are drawn next to it. */
+  isBesideThumbs?: boolean;
 }) {
   const own = ownFeedbackOf(entries);
   const {
@@ -46,11 +83,12 @@ export function FeedbackMarker({
     canSave: mayRate,
     onRate,
   });
-  const isGone = entries.length === 0;
+  const isGone = isBesideThumbs
+    ? entries.every((entry) => entry.isOwn && !entry.comment)
+    : entries.length === 0;
   // A marker that empties while open closes with its last entry.
   const { isOpen: isShown, setOpen } = useReportedOpen({ onOpenChange, isHidden: isGone });
   if (isGone) return null;
-  const { up, down, hasComment } = summariseFeedback(entries);
   const close = () => {
     discard();
     setOpen(false);
@@ -68,7 +106,7 @@ export function FeedbackMarker({
         discard();
         setOpen(true);
       }}
-      positioning={{ placement: "bottom-start" }}
+      positioning={FEEDBACK_POSITIONING}
       lazyMount
       unmountOnExit
     >
@@ -76,28 +114,14 @@ export function FeedbackMarker({
         <Button
           size="2xs"
           variant="ghost"
-          alignSelf="flex-start"
           color="fg.muted"
           aria-label={markerLabelOf(entries)}
+          title="See who rated and what they wrote"
           onClick={(event) => event.stopPropagation()}
           data-feedback-control
           data-testid={`feedback-marker-${targetId}`}
         >
-          <HStack gap={1}>
-            {up > 0 && (
-              <HStack gap={0.5}>
-                <LuThumbsUp />
-                <Text textStyle="micro">{up}</Text>
-              </HStack>
-            )}
-            {down > 0 && (
-              <HStack gap={0.5}>
-                <LuThumbsDown />
-                <Text textStyle="micro">{down}</Text>
-              </HStack>
-            )}
-            {hasComment && <LuMessageSquare />}
-          </HStack>
+          <MarkerFace entries={entries} isBesideThumbs={isBesideThumbs} />
         </Button>
       </Popover.Trigger>
       <FeedbackPopoverContent>

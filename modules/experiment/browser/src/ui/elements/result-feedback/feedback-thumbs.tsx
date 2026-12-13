@@ -1,5 +1,5 @@
 import { Popover } from "@langwatch/design-system/popover";
-import { Button, HStack } from "@langwatch/design-system/primitives";
+import { Button, HStack, Text } from "@langwatch/design-system/primitives";
 import { useRef } from "react";
 import { LuThumbsDown, LuThumbsUp } from "react-icons/lu";
 
@@ -7,9 +7,14 @@ import {
   type FeedbackActions,
   type FeedbackEntry,
   ownFeedbackOf,
+  summariseFeedback,
 } from "../../../model/result-feedback.ts";
 import { FeedbackPanel } from "./feedback-panel.tsx";
-import { FeedbackPopoverContent, useReportedOpen } from "./feedback-popover-shell.tsx";
+import {
+  FEEDBACK_POSITIONING,
+  FeedbackPopoverContent,
+  useReportedOpen,
+} from "./feedback-popover-shell.tsx";
 import { useFeedbackDraft } from "./use-feedback-draft.ts";
 
 type Verdict = FeedbackEntry["verdict"];
@@ -22,8 +27,9 @@ export type FeedbackThumbsProps = FeedbackActions & {
 };
 
 /**
- * The two thumbs in a cell's action bar. A thumb saves at once and opens the comment popover;
- * pressing the active thumb opens it again and never deletes anything.
+ * The two thumbs beside a cell's evaluator chips, always in sight: a person's verdict next to the
+ * evaluators'. A thumb saves at once and opens the comment popover; pressing the active thumb
+ * opens it again and never deletes anything. Counts show once a colleague has rated too.
  */
 export function FeedbackThumbs({
   targetId,
@@ -41,6 +47,7 @@ export function FeedbackThumbs({
   // Counts presses, so only the newest write may clear `requested`.
   const writes = useRef(0);
   const own = ownFeedbackOf(entries);
+  const counts = entries.some((entry) => !entry.isOwn) ? summariseFeedback(entries) : undefined;
   /** What the person last chose, also while that choice is still being saved. */
   const chosenVerdict = () => requested.current ?? own?.verdict ?? pressed.current;
   const {
@@ -91,12 +98,13 @@ export function FeedbackThumbs({
         ref={(node) => {
           thumbs.current[verdict] = node;
         }}
-        size="xs"
+        size="2xs"
         variant="ghost"
         aria-pressed={isActive}
         aria-label={`${label}: rate this output`}
         title={isActive ? `${label}, your feedback` : `Rate this output: ${label.toLowerCase()}`}
-        color={isActive ? "blue.fg" : undefined}
+        color={isActive ? "blue.fg" : "fg.muted"}
+        bg={isActive ? "blue.subtle" : undefined}
         _hover={{ bg: "bg.emphasized" }}
         onClick={(event) => {
           event.stopPropagation();
@@ -105,6 +113,7 @@ export function FeedbackThumbs({
         data-testid={`feedback-${verdict}-${targetId}`}
       >
         {verdict === "up" ? <LuThumbsUp /> : <LuThumbsDown />}
+        {counts && counts[verdict] > 0 && <Text textStyle="micro">{counts[verdict]}</Text>}
       </Button>
     );
   };
@@ -113,8 +122,7 @@ export function FeedbackThumbs({
     <Popover.Root
       open={isOpen}
       onOpenChange={({ open }) => (open ? setOpen(true) : dismiss())}
-      // With no room above (top row), go beside the thumbs so the next row stays reachable.
-      positioning={{ placement: "top-end", flip: ["left-start", "bottom-end"] }}
+      positioning={FEEDBACK_POSITIONING}
       lazyMount
       unmountOnExit
       initialFocusEl={() => commentRef.current}
