@@ -167,7 +167,9 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
       });
 
       expect(errorTypeOf(result)).toBe("CodeTimeout");
-      expect(result.details).toBe("The code timed out after 30 s and was stopped.");
+      expect(result.details).toBe(
+        "The code timed out and was stopped. The limit is 30 s, or the engine's own limit where that is shorter.",
+      );
     });
 
     /** @scenario Code that does not compile records a syntax error */

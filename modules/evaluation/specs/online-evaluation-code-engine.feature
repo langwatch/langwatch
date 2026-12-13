@@ -76,7 +76,7 @@ Feature: An online evaluation runs inline code as its code engine, with named va
   Scenario: Code stopped at its time limit records a timeout
     Given a code engine run whose code runs past 30 seconds
     When the sandbox stops it
-    Then the run records an error of type CodeTimeout saying the code timed out after 30 s
+    Then the run records an error of type CodeTimeout saying the code timed out at a limit of 30 s, or the engine's own shorter limit
 
   @unit
   Scenario: Code that does not compile records a syntax error

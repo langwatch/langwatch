@@ -70,7 +70,7 @@ export function codeEngineFailureOf({
     const seconds = Math.round(timeoutMs / 100) / 10;
     return errorOf({
       type: CODE_ENGINE_ERROR_TYPES.timeout,
-      details: `The code timed out after ${seconds} s and was stopped.`,
+      details: `The code timed out and was stopped. The limit is ${seconds} s, or the engine's own limit where that is shorter.`,
     });
   }
   const message = error?.message ?? "The code evaluator run failed.";
