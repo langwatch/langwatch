@@ -20,6 +20,7 @@ import { LWQL_MAX_RESULT_ROWS } from "@langwatch/analytics-contract/langwatch-ql
 import { readAppFunctionArguments } from "../features/app-functions/rules/langwatch-ql-app-function-arguments.rules.ts";
 import {
   findLangWatchQLAppFunctions,
+  isTextValuedAppFunction,
   lwqlAppFunctionSignature,
 } from "../features/app-functions/rules/langwatch-ql-app-function-catalog.rules.ts";
 import type { LangWatchQLAppFunctionDefinition } from "../features/app-functions/rules/langwatch-ql-app-function-shapes.rules.ts";
@@ -648,7 +649,7 @@ function walkAppFunctionArguments({
 
 /**
  * Whether a nested call has the shape a source may take at all: one argument
- * list, and an extraction rather than another eval.
+ * list, and an extraction with a text value rather than another eval or a count.
  */
 function isNestedCallAdmitted({
   nested,
@@ -665,7 +666,7 @@ function isNestedCallAdmitted({
     reportParametricAppFunctionCall({ name: nested.name, node: key, frame, ctx });
     return false;
   }
-  if (nested.kind !== "extraction") {
+  if (nested.kind !== "extraction" || !isTextValuedAppFunction(nested)) {
     reportAppFunctionPosition({ name: nested.name, node: key, frame, ctx });
     return false;
   }

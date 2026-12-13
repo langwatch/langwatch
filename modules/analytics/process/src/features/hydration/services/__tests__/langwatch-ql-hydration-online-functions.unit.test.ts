@@ -1,0 +1,405 @@
+/**
+ * span_output, first_user_message and max_tool_repeats through the whole hydration stage:
+ * read, compute, assemble, with the unresolved and truncated counts the diagnostics report.
+ * @see specs/lwql/online-evaluation-functions.feature
+ */
+
+import type { LangWatchQLAppFunctionCall } from "@langwatch/analytics-contract";
+import type { Span, Trace } from "@langwatch/trace-contract";
+import { describe, expect, it, vi } from "vitest";
+
+import { EVERY_CATALOGUE_PERMISSION } from "../../../../services/__tests__/lwql-catalogue-access.fixture.ts";
+import {
+  LangWatchQLHydrationComputeService,
+  type LangWatchQLTraceRenderer,
+} from "../langwatch-ql-hydration-compute.service.ts";
+import {
+  LangWatchQLHydrationReadService,
+  type LangWatchQLTraceSource,
+} from "../langwatch-ql-hydration-read.service.ts";
+import { LangWatchQLHydrationService } from "../langwatch-ql-hydration.service.ts";
+
+type SpanSeed = {
+  name: string;
+  type?: "tool" | "llm" | "span";
+  startedAt?: number;
+  input?: Span["input"];
+  output?: Span["output"];
+};
+
+function span(seed: SpanSeed, index: number): Span {
+  return {
+    span_id: `span-${index}`,
+    trace_id: "trace-a",
+    type: seed.type ?? "span",
+    name: seed.name,
+    input: seed.input ?? null,
+    output: seed.output ?? null,
+    timestamps: { started_at: seed.startedAt ?? index, finished_at: (seed.startedAt ?? index) + 1 },
+  } as Span;
+}
+
+function trace({
+  id = "trace-a",
+  threadId = "thread-a",
+  startedAt = 1,
+  input,
+  spans = [],
+}: {
+  id?: string;
+  threadId?: string;
+  startedAt?: number;
+  input?: string;
+  spans?: readonly SpanSeed[];
+}): Trace {
+  return {
+    trace_id: id,
+    project_id: "project-1",
+    metadata: { thread_id: threadId },
+    timestamps: { started_at: startedAt, inserted_at: startedAt, updated_at: startedAt },
+    ...(input === undefined ? {} : { input: { value: input } }),
+    spans: spans.map(span),
+  };
+}
+
+const json = (value: unknown): Span["output"] => ({ type: "json", value }) as Span["output"];
+const text = (value: string): Span["output"] => ({ type: "text", value });
+
+function renderer(overrides: Partial<LangWatchQLTraceRenderer> = {}): LangWatchQLTraceRenderer {
+  return {
+    renderThreadTranscript: async () => "",
+    renderReadableTrace: async () => "",
+    renderTraceMessages: async () => null,
+    renderSpanMessages: async () => ({ isSpanPresent: false, json: null }),
+    renderTraceJson: async () => "{}",
+    ...overrides,
+  };
+}
+
+function hydration({
+  traces = [],
+  threadTraces = [],
+  render = renderer(),
+  maxHydratedValueBytes = 4_000_000,
+}: {
+  traces?: readonly Trace[];
+  threadTraces?: readonly Trace[];
+  render?: LangWatchQLTraceRenderer;
+  maxHydratedValueBytes?: number;
+}) {
+  const readTraces = vi.fn<LangWatchQLTraceSource["readTraces"]>(async ({ projectId, traceIds }) =>
+    traces.filter((entry) => entry.project_id === projectId && traceIds.includes(entry.trace_id)),
+  );
+  const source: LangWatchQLTraceSource = {
+    readTraces,
+    readThreadTraces: async ({ threadKeys }) =>
+      threadTraces.filter((entry) => threadKeys.includes(String(entry.metadata.thread_id))),
+    readThreadTraceIds: async () => [],
+  };
+  const service = LangWatchQLHydrationService.create({
+    reads: LangWatchQLHydrationReadService.create({ traces: source }),
+    compute: LangWatchQLHydrationComputeService.create({ renderer: render }),
+    runner: { executeLangWatchQLPass: vi.fn() },
+    limits: { maxHydratedBytes: 32_000_000, maxHydratedValueBytes, maxReadBytes: 128_000_000 },
+  });
+
+  const run = (call: LangWatchQLAppFunctionCall, key = "trace-a") =>
+    service.hydrate({
+      projectIds: ["project-1"],
+      protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+      calls: [call],
+      columns: [{ name: call.column, type: "String" }],
+      rows: [{ [call.column]: key }],
+    });
+
+  return { run, readTraces };
+}
+
+const spanOutput = (spanName: string, path: string): LangWatchQLAppFunctionCall => ({
+  column: "value",
+  function: "span_output",
+  options: [spanName, path],
+});
+
+const ORDER = { status: "shipped", items: [{ sku: "A1" }] };
+
+describe("given span_output over a trace", () => {
+  describe("when the named span returned JSON", () => {
+    /** @scenario "span_output reads the output of the named span at a JSON path" */
+    it("reads a field, and a list as its JSON text", async () => {
+      const { run } = hydration({
+        traces: [trace({ spans: [{ name: "get_order", output: json(ORDER) }] })],
+      });
+
+      expect((await run(spanOutput("get_order", "$.items[0].sku"))).rows).toEqual([
+        { value: "A1" },
+      ]);
+      expect((await run(spanOutput("get_order", "$.items"))).rows).toEqual([
+        { value: '[{"sku":"A1"}]' },
+      ]);
+    });
+
+    /** @scenario "A path that names nothing in the output is null but resolved" */
+    it("is null for a path naming nothing, and counts no unresolved key", async () => {
+      const { run } = hydration({
+        traces: [trace({ spans: [{ name: "get_order", output: json({ status: "shipped" }) }] })],
+      });
+
+      const result = await run(spanOutput("get_order", "$.date"));
+
+      expect(result.rows).toEqual([{ value: null }]);
+      expect(result.unresolvedKeys).toEqual([]);
+    });
+  });
+
+  describe("when the named span returned text", () => {
+    /** @scenario "The root path reads the whole output, and a text output comes back as it is" */
+    it("reads the whole text at the root", async () => {
+      const { run } = hydration({
+        traces: [trace({ spans: [{ name: "summarise", output: text("All good") }] })],
+      });
+
+      expect((await run(spanOutput("summarise", "$"))).rows).toEqual([{ value: "All good" }]);
+    });
+
+    /** @scenario "A text output is read as JSON only below the root" */
+    it("parses the text as JSON below the root, and keeps it as written at the root", async () => {
+      const raw = '{"date": "2026-12-01"}';
+      const { run } = hydration({
+        traces: [trace({ spans: [{ name: "lookup", output: text(raw) }] })],
+      });
+
+      expect((await run(spanOutput("lookup", "$.date"))).rows).toEqual([{ value: "2026-12-01" }]);
+      expect((await run(spanOutput("lookup", "$"))).rows).toEqual([{ value: raw }]);
+    });
+
+    /** @scenario "An output that is not JSON reads as null below the root" */
+    it("is null below the root of a text that is not JSON", async () => {
+      const { run } = hydration({
+        traces: [trace({ spans: [{ name: "get_order", output: text("not json at all") }] })],
+      });
+
+      const result = await run(spanOutput("get_order", "$.status"));
+
+      expect(result.rows).toEqual([{ value: null }]);
+      expect(result.unresolvedKeys).toEqual([]);
+    });
+  });
+
+  describe("when the trace ran the span twice", () => {
+    /** @scenario "A trace that ran the span twice reads the call that started last" */
+    it("reads the call that started last, whatever the order the spans were stored in", async () => {
+      const { run } = hydration({
+        traces: [
+          trace({
+            spans: [
+              { name: "get_order", startedAt: 20, output: json({ status: "refunded" }) },
+              { name: "get_order", startedAt: 10, output: json({ status: "shipped" }) },
+            ],
+          }),
+        ],
+      });
+
+      expect((await run(spanOutput("get_order", "$.status"))).rows).toEqual([
+        { value: "refunded" },
+      ]);
+    });
+  });
+
+  describe("when the trace has no span of that name", () => {
+    /** @scenario "A trace with no span of that name is an unresolved key" */
+    it("is null and counted as an unresolved key of span_output", async () => {
+      const { run } = hydration({
+        traces: [trace({ spans: [{ name: "other", output: json(ORDER) }] })],
+      });
+
+      const result = await run(spanOutput("get_order", "$"));
+
+      expect(result.rows).toEqual([{ value: null }]);
+      expect(result.unresolvedKeys).toEqual([
+        { column: "value", function: "span_output", keys: 1 },
+      ]);
+    });
+  });
+
+  describe("when the output is larger than the per-value ceiling", () => {
+    /** @scenario "A span output larger than the per-value ceiling is cut and reported" */
+    it("cuts the value to the ceiling and reports the cut", async () => {
+      const { run } = hydration({
+        traces: [trace({ spans: [{ name: "get_order", output: text("x".repeat(5_000)) }] })],
+        maxHydratedValueBytes: 1_000,
+      });
+
+      const result = await run(spanOutput("get_order", "$"));
+
+      const value = result.rows[0]?.value;
+      expect(
+        typeof value === "string" && new TextEncoder().encode(value).length,
+      ).toBeLessThanOrEqual(1_000);
+      expect(result.valueTruncations).toEqual([
+        { column: "value", function: "span_output", values: 1 },
+      ]);
+    });
+  });
+
+  describe("when the key names a trace of another project", () => {
+    /** @scenario "A key naming another tenant's trace hydrates to nothing" */
+    it("asks only this project with the caller's protections, and finds nothing", async () => {
+      const { run, readTraces } = hydration({
+        traces: [
+          trace({
+            id: "trace-other",
+            spans: [{ name: "get_order", output: json(ORDER) }],
+          }),
+        ].map((entry) => ({ ...entry, project_id: "project-2" })),
+      });
+
+      const result = await run(spanOutput("get_order", "$"), "trace-other");
+
+      expect(readTraces).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: "project-1",
+          protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+        }),
+      );
+      expect(readTraces.mock.calls.every(([input]) => input.projectId === "project-1")).toBe(true);
+      expect(result.rows).toEqual([{ value: null }]);
+      expect(result.unresolvedKeys).toEqual([
+        { column: "value", function: "span_output", keys: 1 },
+      ]);
+    });
+  });
+});
+
+const FIRST_USER_MESSAGE: LangWatchQLAppFunctionCall = {
+  column: "question",
+  function: "first_user_message",
+  options: [],
+};
+
+const chat = (...messages: readonly { role: string; content: string }[]) =>
+  JSON.stringify(messages);
+
+describe("given first_user_message over a conversation", () => {
+  describe("when several traces carry user messages", () => {
+    /** @scenario "first_user_message reads the message that opened the conversation" */
+    it("reads the oldest trace's user message, whatever order the read answered in", async () => {
+      const { run } = hydration({
+        threadTraces: [
+          trace({ id: "trace-b", startedAt: 20, input: "Thanks" }),
+          trace({ id: "trace-a", startedAt: 10, input: "Where is my order?" }),
+        ],
+      });
+
+      expect((await run(FIRST_USER_MESSAGE, "thread-a")).rows).toEqual([
+        { question: "Where is my order?" },
+      ]);
+    });
+
+    /** @scenario "The earliest user message of the first trace wins over later ones in its history" */
+    it("reads the earliest user message of the first trace's chat history", async () => {
+      const { run } = hydration({
+        threadTraces: [
+          trace({
+            input: chat(
+              { role: "system", content: "Be brief" },
+              { role: "user", content: "Hi" },
+              { role: "assistant", content: "Hello" },
+              { role: "user", content: "Cancel my plan" },
+            ),
+          }),
+        ],
+      });
+
+      expect((await run(FIRST_USER_MESSAGE, "thread-a")).rows).toEqual([{ question: "Hi" }]);
+    });
+  });
+
+  describe("when the first trace has no captured input", () => {
+    /** @scenario "A trace with no captured input falls back to its LLM span's input messages" */
+    it("reads its chosen LLM call's input messages", async () => {
+      const renderTraceMessages = vi.fn(async () =>
+        chat({ role: "user", content: "Where is my order?" }),
+      );
+      const { run } = hydration({
+        threadTraces: [trace({})],
+        render: renderer({ renderTraceMessages }),
+      });
+
+      expect((await run(FIRST_USER_MESSAGE, "thread-a")).rows).toEqual([
+        { question: "Where is my order?" },
+      ]);
+      expect(renderTraceMessages).toHaveBeenCalledWith(expect.objectContaining({ side: "input" }));
+    });
+  });
+
+  describe("when no trace carries a user message", () => {
+    /** @scenario "A conversation with no user text anywhere is null" */
+    it("is null, and resolved, since the conversation exists", async () => {
+      const { run } = hydration({
+        threadTraces: [trace({ input: chat({ role: "assistant", content: "Hello?" }) })],
+      });
+
+      const result = await run(FIRST_USER_MESSAGE, "thread-a");
+
+      expect(result.rows).toEqual([{ question: null }]);
+      expect(result.unresolvedKeys).toEqual([]);
+    });
+  });
+});
+
+const MAX_TOOL_REPEATS: LangWatchQLAppFunctionCall = {
+  column: "repeats",
+  function: "max_tool_repeats",
+  options: [],
+};
+
+const tool = (name: string, input: unknown): SpanSeed => ({
+  name,
+  type: "tool",
+  input: json(input),
+});
+
+describe("given max_tool_repeats over a trace", () => {
+  /** @scenario "max_tool_repeats counts the biggest group of tool calls with the same name and input" */
+  it("counts the most repeated call of one tool with one input", async () => {
+    const { run } = hydration({
+      traces: [
+        trace({
+          spans: [
+            tool("search", { q: "refund" }),
+            tool("search", { q: "refund" }),
+            tool("search", { q: "order" }),
+            tool("search", { q: "refund" }),
+            tool("get_order", { q: "refund" }),
+            { name: "search", type: "llm", input: json({ q: "refund" }) },
+          ],
+        }),
+      ],
+    });
+
+    expect((await run(MAX_TOOL_REPEATS)).rows).toEqual([{ repeats: 3 }]);
+  });
+
+  /** @scenario "Inputs that differ only in key order are the same input" */
+  it("compares inputs with their keys sorted", async () => {
+    const { run } = hydration({
+      traces: [
+        trace({
+          spans: [tool("search", { q: "a", page: 1 }), tool("search", { page: 1, q: "a" })],
+        }),
+      ],
+    });
+
+    expect((await run(MAX_TOOL_REPEATS)).rows).toEqual([{ repeats: 2 }]);
+  });
+
+  /** @scenario "A trace that called no tool counts zero" */
+  it("counts zero when the trace called no tool", async () => {
+    const { run } = hydration({
+      traces: [trace({ spans: [{ name: "chat", type: "llm" }] })],
+    });
+
+    expect((await run(MAX_TOOL_REPEATS)).rows).toEqual([{ repeats: 0 }]);
+  });
+});

@@ -21,6 +21,11 @@ import {
   LWQL_NOT_RESOLVED,
 } from "../rules/langwatch-ql-hydration-plan.rules.ts";
 import {
+  computeMaxToolRepeats,
+  computeSpanOutput,
+  firstUserText,
+} from "../rules/langwatch-ql-hydration-spans.rules.ts";
+import {
   orderThreadTraces,
   threadTraceIds,
   threadTracesUntil,
@@ -228,6 +233,9 @@ export class LangWatchQLHydrationComputeService {
   }): Promise<LangWatchQLComputedValue> {
     if (threadTraces.length === 0) return LWQL_NOT_RESOLVED;
     const { name } = definition;
+    if (name === "first_user_message") {
+      return this.#computeFirstUserMessage({ traces: orderThreadTraces(threadTraces) });
+    }
     const isSteps = name === "llm_readable_thread";
     const isBounded = name === "conversation_bounded" || isSteps;
     const ordered = threadTracesUntil({
@@ -247,6 +255,26 @@ export class LangWatchQLHydrationComputeService {
     }
 
     return { value: transcript, isTruncated: false, isResolved: true };
+  }
+
+  /**
+   * The first user text of the thread, oldest trace first. A trace with no captured input reads
+   * its chosen LLM call's input messages, the fallback the transcript takes (ADR-136 section 7).
+   */
+  async #computeFirstUserMessage({
+    traces,
+  }: {
+    traces: readonly Trace[];
+  }): Promise<LangWatchQLComputedValue> {
+    for (const trace of traces) {
+      const captured = firstUserText(trace.input?.value);
+      const text =
+        captured !== ""
+          ? captured
+          : firstUserText(await this.renderer.renderTraceMessages({ trace, side: "input" }));
+      if (text !== "") return { value: text, isTruncated: false, isResolved: true };
+    }
+    return { value: null, isTruncated: false, isResolved: true };
   }
 
   /**
@@ -303,6 +331,18 @@ export class LangWatchQLHydrationComputeService {
       if (spanId === undefined) return LWQL_NOT_RESOLVED;
       const rendered = await this.renderer.renderSpanMessages({ trace, spanId });
       return { value: rendered.json, isTruncated: false, isResolved: rendered.isSpanPresent };
+    }
+
+    if (name === "span_output") {
+      return computeSpanOutput({
+        trace,
+        spanName: stringOption({ definition, options, at: 0 }),
+        path: stringOption({ definition, options, at: 1 }),
+      });
+    }
+
+    if (name === "max_tool_repeats") {
+      return { value: computeMaxToolRepeats({ trace }), isTruncated: false, isResolved: true };
     }
 
     if (name === "trace_json") {
