@@ -57,7 +57,7 @@ export const VARIABLE_SOURCES = [
     key: "trace",
     label: "Trace",
     detail: "as readable text",
-    expression: "llm_readable_trace(TraceId)",
+    expression: "llm_readable_trace(TraceId, 8000)",
   },
   {
     key: "conversation",

@@ -58,7 +58,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: Adding a variable in Variables selects it in the query
     When the member adds "The trace as readable text" as a variable
-    Then the Query tab selects "llm_readable_trace(TraceId) AS trace"
+    Then the Query tab selects "llm_readable_trace(TraceId, 8000) AS trace"
     And Plain words reads it among what the judge reads
 
   @integration
@@ -66,6 +66,15 @@ Feature: What to evaluate in the online evaluation editor
     When the member types a statement that describe refuses with an issue at a line and column
     Then the Query tab shows the issue's message and its line and column
     And Plain words and Variables keep the last statement that parsed and ask to fix the query first
+
+  @integration
+  Scenario: A statement written in words that does not parse names the issue where it was written
+    Given the editor is open in Plain words
+    When a variable is added that the parse refuses
+    Then Plain words says the query cannot be saved and names the issue
+    And the sentence stays editable so the variable can be removed
+    And the cost strip waits for a statement that parses
+    And Open Query shows the same issue in the Query tab
 
   @integration
   Scenario: An empty statement is not sent

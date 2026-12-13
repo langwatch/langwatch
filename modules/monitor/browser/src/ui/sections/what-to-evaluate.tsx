@@ -12,6 +12,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
+import type { MonitorQueryIssue } from "@langwatch/monitor-contract";
 import { useState } from "react";
 
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
@@ -27,9 +28,35 @@ const TABS = [
   { value: "query", label: "Query" },
 ];
 
-/** Why the words cannot be edited right now, with the way out. */
+/** A statement written in words that the parse refused: still editable here, the issue named. */
+function WordsIssue({
+  issues,
+  onOpenQuery,
+}: {
+  issues: readonly MonitorQueryIssue[];
+  onOpenQuery: () => void;
+}) {
+  return (
+    <Alert.Root status="error" size="sm" data-testid="what-words-issue">
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Title>This query cannot be saved.</Alert.Title>
+        <Alert.Description>{issues[0]?.message}</Alert.Description>
+      </Alert.Content>
+      <Button size="xs" variant="outline" onClick={onOpenQuery}>
+        Open Query
+      </Button>
+    </Alert.Root>
+  );
+}
+
+/** Why the words cannot be edited right now, or why what they say is refused, with the way out. */
 function WordsNotice({ what, onOpenQuery }: { what: WhatToEvaluate; onOpenQuery: () => void }) {
-  if (what.isEditableInWords) return null;
+  if (what.isEditableInWords) {
+    return what.check.status === "invalid" ? (
+      <WordsIssue issues={what.check.issues} onOpenQuery={onOpenQuery} />
+    ) : null;
+  }
   if (what.check.status === "checking") {
     return (
       <HStack gap={2} color="fg.muted" data-testid="what-checking">

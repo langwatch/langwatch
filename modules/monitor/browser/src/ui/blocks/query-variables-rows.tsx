@@ -121,48 +121,58 @@ export function QueryVariablesRows({
 
       <Row label="Variables">
         <VStack align="stretch" gap={2} data-testid="variables-list">
-          {parts.variables.map((variable) => {
-            const source = variableSource(variable);
-            return (
-              <HStack key={variable.name} gap={3} data-testid={`variables-row-${variable.name}`}>
-                <Code fontSize="xs" flexShrink={0}>{`{{${variable.name}}}`}</Code>
-                <ArrowRight size={14} />
-                <HStack
-                  flex={1}
-                  minWidth={0}
-                  gap={2}
-                  borderWidth="1px"
-                  borderColor="border"
-                  borderRadius="md"
-                  bg="bg.panel"
-                  paddingX={3}
-                  paddingY={1.5}
+          <Grid
+            templateColumns="max-content auto minmax(0, 1fr) auto"
+            columnGap={3}
+            rowGap={2}
+            alignItems="center"
+          >
+            {parts.variables.map((variable) => {
+              const source = variableSource(variable);
+              return (
+                <Box
+                  key={variable.name}
+                  display="contents"
+                  data-testid={`variables-row-${variable.name}`}
                 >
-                  {source ? (
-                    <>
-                      <Text textStyle="sm">{source.label}</Text>
-                      <Text textStyle="xs" color="fg.muted" truncate>
-                        {source.detail}
+                  <Code fontSize="xs" justifySelf="start">{`{{${variable.name}}}`}</Code>
+                  <ArrowRight size={14} />
+                  <HStack
+                    minWidth={0}
+                    gap={2}
+                    borderWidth="1px"
+                    borderColor="border"
+                    borderRadius="md"
+                    bg="bg.panel"
+                    paddingX={3}
+                    paddingY={1.5}
+                  >
+                    {source ? (
+                      <>
+                        <Text textStyle="sm">{source.label}</Text>
+                        <Text textStyle="xs" color="fg.muted" truncate>
+                          {source.detail}
+                        </Text>
+                      </>
+                    ) : (
+                      <Text textStyle="xs" fontFamily="mono" truncate title={variable.expression}>
+                        {variable.expression}
                       </Text>
-                    </>
-                  ) : (
-                    <Text textStyle="xs" fontFamily="mono" truncate title={variable.expression}>
-                      {variable.expression}
-                    </Text>
-                  )}
-                </HStack>
-                <IconButton
-                  size="xs"
-                  variant="ghost"
-                  aria-label={`Remove ${variable.name}`}
-                  disabled={disabled}
-                  onClick={() => onChange(withoutVariable({ parts, name: variable.name }))}
-                >
-                  <X size={12} />
-                </IconButton>
-              </HStack>
-            );
-          })}
+                    )}
+                  </HStack>
+                  <IconButton
+                    size="xs"
+                    variant="ghost"
+                    aria-label={`Remove ${variable.name}`}
+                    disabled={disabled}
+                    onClick={() => onChange(withoutVariable({ parts, name: variable.name }))}
+                  >
+                    <X size={12} />
+                  </IconButton>
+                </Box>
+              );
+            })}
+          </Grid>
           <Box>
             <VariableMenu
               disabled={disabled}

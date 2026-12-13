@@ -21,6 +21,7 @@ type Issue = {
 
 const state = vi.hoisted(() => ({
   describeFails: false,
+  refuses: undefined as string | undefined,
   estimate: undefined as unknown,
   estimateFails: false,
   described: [] as string[],
@@ -35,6 +36,14 @@ function kindOf(text: string): string {
 
 /** What describe answers for the statements these tests write: AND conjuncts and aliases. */
 function describeStatement(query: string) {
+  if (state.refuses !== undefined && query.includes(state.refuses)) {
+    return {
+      valid: false as const,
+      issues: [
+        { field: "query", code: "UNSUPPORTED", message: `${state.refuses} is not allowed here.` },
+      ] satisfies Issue[],
+    };
+  }
   if (/^SELEC\s/.test(query)) {
     return {
       valid: false as const,
@@ -132,6 +141,7 @@ const ESTIMATE = {
 
 beforeEach(() => {
   state.describeFails = false;
+  state.refuses = undefined;
   state.estimate = ESTIMATE;
   state.estimateFails = false;
   state.described = [];
@@ -270,7 +280,7 @@ describe("given a project with the editor on", () => {
       await user.click(screen.getByTestId("variables-add-variable"));
       await user.click(await screen.findByTestId("variable-source-trace"));
       await openTab("Query");
-      expect(statementBox().value).toContain("llm_readable_trace(TraceId) AS trace");
+      expect(statementBox().value).toContain("llm_readable_trace(TraceId, 8000) AS trace");
 
       await openTab("Plain words");
       expect(sentence()).toHaveTextContent(
@@ -296,6 +306,31 @@ describe("given a project with the editor on", () => {
       );
       expect(sentence()).toHaveTextContent("the judge reads the input and the output.");
       expect(screen.getByTestId("plain-add-condition")).toBeDisabled();
+    });
+  });
+
+  describe("when a statement written in words is refused", () => {
+    /** @scenario "A statement written in words that does not parse names the issue where it was written" */
+    it("names the issue in Plain words, keeps the words editable and opens Query on request", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.refuses = "conversation_bounded";
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-add-variable"));
+      await user.click(await screen.findByTestId("variable-source-conversation"));
+
+      const issue = await screen.findByTestId("what-words-issue");
+      expect(issue).toHaveTextContent("This query cannot be saved.");
+      expect(issue).toHaveTextContent("conversation_bounded is not allowed here.");
+      expect(screen.getByTestId("plain-add-condition")).toBeEnabled();
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "Estimated once the query parses",
+      );
+
+      await user.click(within(issue).getByRole("button", { name: "Open Query" }));
+      expect(await screen.findByTestId("query-issue")).toHaveTextContent(
+        "conversation_bounded is not allowed here.",
+      );
     });
   });
 
