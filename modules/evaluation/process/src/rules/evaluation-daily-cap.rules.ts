@@ -10,6 +10,9 @@ const NANO_PER_USD = 1_000_000_000;
 /** How long a hold counts against the cap when its worker never settles it. */
 export const DAILY_CAP_HOLD_TTL_MS = 15 * 60_000;
 
+/** How long a capped-fact claim waits for its fact before another refusal may claim it. */
+export const DAILY_CAP_FACT_CLAIM_TTL_MS = 5 * 60_000;
+
 /** Why a run past the cap was not judged, as the skipped run records it. */
 export const DAILY_CAP_SKIP = {
   reason: "daily_cap_reached",

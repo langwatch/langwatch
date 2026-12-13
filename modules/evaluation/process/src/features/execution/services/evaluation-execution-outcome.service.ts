@@ -133,9 +133,10 @@ export class EvaluationExecutionOutcomeService {
     const hold: DailyCapHold = (await this.deps.dailyCap?.hold({
       data,
       monitor: prepared.monitor,
+      spendId: `evaluation-cost:${operationKey}`,
     })) ?? { kind: "uncapped" };
     if (hold.kind === "capped") return this.reportCapped(data, prepared);
-    const execution = await this.withinHold(hold, operationKey, () =>
+    const execution = await this.withinHold(hold, () =>
       this.deps.executionReceipt.execute(this.receiptRequest({ data, prepared, operationKey })),
     );
     const { costId } = execution;
@@ -228,7 +229,7 @@ export class EvaluationExecutionOutcomeService {
   /** Runs the judge inside its hold: a failed call drops the hold, a settled one counts it. */
   private async withinHold<
     T extends { result: { cost?: { amount: number } | undefined }; costId: string | null },
-  >(hold: DailyCapHold, operationKey: string, run: () => Promise<T>): Promise<T> {
+  >(hold: DailyCapHold, run: () => Promise<T>): Promise<T> {
     let execution: T;
     try {
       execution = await run();
@@ -236,11 +237,7 @@ export class EvaluationExecutionOutcomeService {
       await this.deps.dailyCap?.release(hold);
       throw error;
     }
-    await this.deps.dailyCap?.settle({
-      hold,
-      spendId: execution.costId ?? `evaluation-cost:${operationKey}`,
-      costUsd: execution.result.cost?.amount,
-    });
+    await this.deps.dailyCap?.settle({ hold, costUsd: execution.result.cost?.amount });
     return execution;
   }
 
@@ -262,7 +259,7 @@ export class EvaluationExecutionOutcomeService {
         status: "skipped",
         details: DAILY_CAP_SKIP.details,
         evaluatorVersion: prepared.evaluatorVersion,
-        ...(columns ? { columns } : {}),
+        columns: { ...columns, reason: DAILY_CAP_SKIP.reason },
       },
     );
   }

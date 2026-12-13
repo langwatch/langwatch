@@ -348,10 +348,16 @@ export class PrismaMonitorRepository
     until: Instant;
   }): Promise<boolean> {
     const revision = toDate(input.revision);
+    const until = toDate(input.until);
     // Writing updatedAt as it stands keeps the mark from reading as an edit of the monitor.
     const { count } = await this.prisma.monitor.updateMany({
-      where: { id: input.id, projectId: input.projectId, updatedAt: revision },
-      data: { cappedUntil: toDate(input.until), updatedAt: revision },
+      where: {
+        id: input.id,
+        projectId: input.projectId,
+        updatedAt: revision,
+        OR: [{ cappedUntil: null }, { cappedUntil: { lt: until } }],
+      },
+      data: { cappedUntil: until, updatedAt: revision },
     });
     return count === 1;
   }

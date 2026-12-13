@@ -92,6 +92,7 @@ export class PrismaEvaluationCostRepository
         costType: "TRACE_CHECK",
         referenceType: "CHECK",
         referenceId: input.monitorId,
+        amount: { gt: 0 },
         createdAt: {
           gte: toDate(Temporal.Instant.fromEpochMilliseconds(input.from)),
           lt: toDate(Temporal.Instant.fromEpochMilliseconds(input.to)),

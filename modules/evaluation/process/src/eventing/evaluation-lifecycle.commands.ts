@@ -181,7 +181,7 @@ export class RecordOnlineEvaluationCappedCommand implements CommandHandler<
         data,
         metadata: {},
         occurredAt: data.occurredAt,
-        idempotencyKey: `${data.tenantId}:${aggregateId}:${data.capUsd}:capped`,
+        idempotencyKey: `${data.tenantId}:${aggregateId}:${data.capUsd}:${data.monitorRevision}:capped`,
       }),
     ];
   }

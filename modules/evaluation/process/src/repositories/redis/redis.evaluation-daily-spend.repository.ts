@@ -1,7 +1,9 @@
 import type { RedisConnection } from "@langwatch/redis-client";
 
 import type {
+  DailySpendFactClaim,
   DailySpendHold,
+  DailySpendHoldInput,
   DailySpendKey,
   EvaluationDailySpendRepository,
 } from "../evaluation-daily-spend.repository.ts";
@@ -17,17 +19,21 @@ function keysOf({ projectId, monitorId, day }: DailySpendKey) {
     totals: `${base}:totals`,
     holds: `${base}:holds`,
     counted: `${base}:counted`,
-    capped: (capNanoUsd: number) => `${base}:capped:${capNanoUsd}`,
+    capped: (claim: string) => `${base}:capped:${claim}`,
   };
 }
 
 /**
- * Answers `{-1}` with no counter, else drops lapsed holds (`amount:lapsesAt`) and answers
- * `{1, spent, held}` with the new hold or `{0, spent, held}` when the cap refuses it.
+ * Answers `{-1}` with no counter, `{2}` for a spend id already counted, else drops lapsed holds
+ * (`amount:lapsesAt`) and answers `{1, spent, held}` with the new hold, or `{0, ...}` (cap
+ * reached by spend alone) or `{3, ...}` (refused by holds in flight).
  */
 const HOLD_SCRIPT = `
 if redis.call('EXISTS', KEYS[1]) == 0 then return {-1, '0', '0'} end
 local spent = tonumber(redis.call('HGET', KEYS[1], 'spent') or '0')
+if redis.call('SISMEMBER', KEYS[3], ARGV[6]) == 1 then
+  return {2, string.format('%.0f', spent), '0'}
+end
 local calls = tonumber(redis.call('HGET', KEYS[1], 'calls') or '0')
 local now = tonumber(ARGV[3])
 local held = 0
@@ -46,8 +52,11 @@ end
 local hold = 0
 if calls > 0 then hold = math.floor(spent / calls) end
 local cap = tonumber(ARGV[2])
-if spent + held >= cap or spent + held + hold > cap then
+if spent >= cap or spent + hold > cap then
   return {0, string.format('%.0f', spent), string.format('%.0f', held)}
+end
+if spent + held + hold > cap then
+  return {3, string.format('%.0f', spent), string.format('%.0f', held)}
 end
 local lapsesAt = now + tonumber(ARGV[4])
 redis.call('HSET', KEYS[2], ARGV[1], string.format('%.0f', hold) .. ':' .. string.format('%.0f', lapsesAt))
@@ -79,11 +88,9 @@ function readHold(reply: unknown): DailySpendHold {
   if (!Array.isArray(reply) || reply.length < 3) return { kind: "unseeded" };
   const [granted, spent, held] = reply.map((value) => Number(value));
   if (granted === -1) return { kind: "unseeded" };
-  return {
-    kind: granted === 1 ? "held" : "refused",
-    spentNanoUsd: spent ?? 0,
-    heldNanoUsd: held ?? 0,
-  };
+  const amounts = { spentNanoUsd: spent ?? 0, heldNanoUsd: held ?? 0 };
+  if (granted === 1 || granted === 2) return { kind: "held", ...amounts };
+  return { kind: "refused", ...amounts, exhausted: granted === 0 };
 }
 
 /** Per monitor and UTC day: a totals hash, a holds hash, the counted cost ids and fact claims. */
@@ -96,20 +103,20 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
     return new RedisEvaluationDailySpendRepository(redis);
   }
 
-  async hold(
-    input: DailySpendKey & { holdId: string; capNanoUsd: number; now: number; holdTtlMs: number },
-  ): Promise<DailySpendHold> {
+  async hold(input: DailySpendHoldInput): Promise<DailySpendHold> {
     const keys = keysOf(input);
     const reply = await this.redis.eval(
       HOLD_SCRIPT,
-      2,
+      3,
       keys.totals,
       keys.holds,
+      keys.counted,
       input.holdId,
       String(Math.round(input.capNanoUsd)),
       String(Math.round(input.now)),
       String(Math.round(input.holdTtlMs)),
       String(TTL_SECONDS),
+      input.spendId,
     );
     return readHold(reply);
   }
@@ -146,12 +153,19 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
     await this.redis.hdel(keysOf(input).holds, input.holdId);
   }
 
-  async claimCappedFact(input: DailySpendKey & { capNanoUsd: number }): Promise<boolean> {
-    const key = keysOf(input).capped(Math.round(input.capNanoUsd));
-    return (await this.redis.set(key, "1", "EX", TTL_SECONDS, "NX")) === "OK";
+  async claimCappedFact(
+    input: DailySpendFactClaim & { now: number; pendingTtlMs: number },
+  ): Promise<boolean> {
+    const key = keysOf(input).capped(input.claim);
+    const ttlMs = Math.max(1, Math.round(input.pendingTtlMs));
+    return (await this.redis.set(key, "1", "PX", ttlMs, "NX")) === "OK";
   }
 
-  async releaseCappedFact(input: DailySpendKey & { capNanoUsd: number }): Promise<void> {
-    await this.redis.del(keysOf(input).capped(Math.round(input.capNanoUsd)));
+  async confirmCappedFact(input: DailySpendFactClaim): Promise<void> {
+    await this.redis.expire(keysOf(input).capped(input.claim), TTL_SECONDS);
+  }
+
+  async releaseCappedFact(input: DailySpendFactClaim): Promise<void> {
+    await this.redis.del(keysOf(input).capped(input.claim));
   }
 }

@@ -30,13 +30,14 @@ export class MonitorDailyCapService {
   ) {}
 
   /**
-   * Idempotent. A fact about a deleted monitor, or about a cap the monitor no longer has, is
-   * ignored; a monitor changed mid-mark throws so the delivery is retried.
+   * Idempotent. A fact about a deleted monitor, or about an older revision of it, is ignored; a
+   * monitor changed mid-mark throws so the delivery is retried.
    */
   async markCapped(fact: EvaluationOnlineEvaluationCappedEventData): Promise<void> {
     const key = { id: fact.monitorId, projectId: fact.projectId };
     const monitor = await this.repository.findById(key);
     if (!monitor || monitor.dailyCapUsd !== fact.capUsd) return;
+    if (monitor.updatedAt.getTime() !== fact.monitorRevision) return;
     if ((monitor.cappedUntil?.getTime() ?? 0) >= fact.resumesAt) return;
 
     const marked = await this.repository.markCapped({

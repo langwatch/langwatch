@@ -142,6 +142,9 @@ function contractCases(backend: Backend): void {
           amount: 11,
         }),
       );
+      await repository.create(
+        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: monitorId, amount: 0 }),
+      );
       const now = nowEpochMs();
 
       const today = await repository.sumMonitorSpend({

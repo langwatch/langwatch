@@ -22,6 +22,7 @@ import type {
 import { EvaluationDailyCapService } from "../../../features/execution/services/evaluation-daily-cap.service.ts";
 import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import {
+  DAILY_CAP_FACT_CLAIM_TTL_MS,
   DAILY_CAP_HOLD_TTL_MS,
   dailyCapDayOf,
   toNanoUsd,
@@ -80,8 +81,20 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
       const workerB = RedisEvaluationDailySpendRepository.create({ redis });
 
       const answers = await Promise.all([
-        spend.hold({ ...key, ...HOLD, holdId: "evaluation-a", now: NOW }),
-        workerB.hold({ ...key, ...HOLD, holdId: "evaluation-b", now: NOW }),
+        spend.hold({
+          ...key,
+          ...HOLD,
+          holdId: "evaluation-a",
+          spendId: "evaluation-cost:a",
+          now: NOW,
+        }),
+        workerB.hold({
+          ...key,
+          ...HOLD,
+          holdId: "evaluation-b",
+          spendId: "evaluation-cost:b",
+          now: NOW,
+        }),
       ]);
 
       expect(answers.map((answer) => answer.kind).toSorted()).toEqual(["held", "refused"]);
@@ -93,7 +106,13 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
     it("counts it once", async () => {
       const key = keyOf("monitor-retry");
       await spend.seed({ ...key, spentNanoUsd: 0, calls: 0 });
-      await spend.hold({ ...key, ...HOLD, holdId: "evaluation-a", now: NOW });
+      await spend.hold({
+        ...key,
+        ...HOLD,
+        holdId: "evaluation-a",
+        spendId: "evaluation-cost:a",
+        now: NOW,
+      });
 
       for (const holdId of ["evaluation-a", "evaluation-a"]) {
         await spend.settle({
@@ -118,15 +137,28 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
     it("stops counting it once its lifetime passed", async () => {
       const key = keyOf("monitor-stale");
       await spend.seed({ ...key, spentNanoUsd: toNanoUsd(0.6), calls: 2 });
-      const stale = await spend.hold({ ...key, ...HOLD, holdId: "evaluation-dead", now: NOW });
+      const stale = await spend.hold({
+        ...key,
+        ...HOLD,
+        holdId: "evaluation-dead",
+        spendId: "evaluation-cost:dead",
+        now: NOW,
+      });
       expect(stale).toMatchObject({ kind: "held", heldNanoUsd: toNanoUsd(0.3) });
-      const blocked = await spend.hold({ ...key, ...HOLD, holdId: "evaluation-b", now: NOW });
+      const blocked = await spend.hold({
+        ...key,
+        ...HOLD,
+        holdId: "evaluation-b",
+        spendId: "evaluation-cost:b",
+        now: NOW,
+      });
       expect(blocked.kind).toBe("refused");
 
       const later = await spend.hold({
         ...key,
         ...HOLD,
         holdId: "evaluation-b",
+        spendId: "evaluation-cost:b",
         now: NOW + 16 * 60_000,
       });
 
@@ -139,20 +171,44 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
     it("holds against a fresh day the morning after the cap was reached", async () => {
       const capped = keyOf("monitor-rollover");
       await spend.seed({ ...capped, spentNanoUsd: CAP, calls: 10 });
-      expect((await spend.hold({ ...capped, ...HOLD, holdId: "evening", now: NOW })).kind).toBe(
-        "refused",
-      );
+      expect(
+        (
+          await spend.hold({
+            ...capped,
+            ...HOLD,
+            holdId: "evening",
+            spendId: "evaluation-cost:evening",
+            now: NOW,
+          })
+        ).kind,
+      ).toBe("refused");
       const midnight = Date.UTC(2026, 11, 14, 0, 0, 0);
       const next = keyOf("monitor-rollover", dailyCapDayOf(midnight).day);
 
       expect(next.day).toBe("2026-12-14");
-      expect(await spend.hold({ ...next, ...HOLD, holdId: "morning", now: midnight })).toEqual({
+      expect(
+        await spend.hold({
+          ...next,
+          ...HOLD,
+          holdId: "morning",
+          spendId: "evaluation-cost:morning",
+          now: midnight,
+        }),
+      ).toEqual({
         kind: "unseeded",
       });
       await spend.seed({ ...next, spentNanoUsd: 0, calls: 0 });
-      expect((await spend.hold({ ...next, ...HOLD, holdId: "morning", now: midnight })).kind).toBe(
-        "held",
-      );
+      expect(
+        (
+          await spend.hold({
+            ...next,
+            ...HOLD,
+            holdId: "morning",
+            spendId: "evaluation-cost:morning",
+            now: midnight,
+          })
+        ).kind,
+      ).toBe("held");
     });
   });
 
@@ -161,9 +217,57 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
     it("claims one fact per cap", async () => {
       const key = keyOf("monitor-raised");
 
-      expect(await spend.claimCappedFact({ ...key, capNanoUsd: toNanoUsd(1) })).toBe(true);
-      expect(await spend.claimCappedFact({ ...key, capNanoUsd: toNanoUsd(1) })).toBe(false);
-      expect(await spend.claimCappedFact({ ...key, capNanoUsd: toNanoUsd(2) })).toBe(true);
+      const claim = (cap: number) => ({
+        ...key,
+        claim: `${toNanoUsd(cap)}:1`,
+        now: NOW,
+        pendingTtlMs: DAILY_CAP_FACT_CLAIM_TTL_MS,
+      });
+
+      expect(await spend.claimCappedFact(claim(1))).toBe(true);
+      expect(await spend.claimCappedFact(claim(1))).toBe(false);
+      expect(await spend.claimCappedFact(claim(2))).toBe(true);
+    });
+  });
+
+  describe("when a run whose cost was counted is retried", () => {
+    /** @scenario "A retried run whose cost was already counted is not refused" */
+    it("grants the hold without holding anything and counts the cost once", async () => {
+      const key = keyOf("monitor-retried");
+      await spend.seed({ ...key, spentNanoUsd: toNanoUsd(0.8), calls: 4 });
+      const first = { ...key, ...HOLD, holdId: "evaluation-r", spendId: "evaluation-cost:r" };
+      await spend.hold({ ...first, now: NOW });
+      await spend.settle({ ...first, nanoUsd: toNanoUsd(0.2) });
+
+      const retried = await spend.hold({ ...first, now: NOW + 1_000 });
+      await spend.settle({ ...first, nanoUsd: toNanoUsd(0.2) });
+
+      expect(retried).toEqual({ kind: "held", spentNanoUsd: CAP, heldNanoUsd: 0 });
+      expect(
+        await redis.hgetall(
+          `evaluation:daily_spend:{${PROJECT}:monitor-retried:2026-12-13}:totals`,
+        ),
+      ).toEqual({
+        spent: String(CAP),
+        calls: "5",
+      });
+    });
+  });
+
+  describe("when the worker that claimed the capped fact died", () => {
+    /** @scenario "A capped fact claim whose worker died is claimed again" */
+    it("lets the next refusal claim it once the pending claim lapsed", async () => {
+      const key = keyOf("monitor-dead-claim");
+      const claim = { ...key, claim: `${CAP}:1`, now: NOW, pendingTtlMs: 300 };
+
+      expect(await spend.claimCappedFact(claim)).toBe(true);
+      expect(await spend.claimCappedFact(claim)).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(await spend.claimCappedFact(claim)).toBe(true);
+      await spend.confirmCappedFact(claim);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+
+      expect(await spend.claimCappedFact(claim)).toBe(false);
     });
   });
 
@@ -208,6 +312,7 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
       const hold = await dailyCap.hold({
         data: buildExecuteCommand({ tenantId: PROJECT, evaluatorId: "monitor-seeded" }).data,
         monitor: buildMonitor({ id: "monitor-seeded", dailyCapUsd: 1 }),
+        spendId: "evaluation-cost:seeded",
       });
 
       const today = dailyCapDayOf(nowEpochMs()).day;

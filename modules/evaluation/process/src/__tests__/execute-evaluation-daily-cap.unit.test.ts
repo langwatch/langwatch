@@ -23,7 +23,12 @@ import { EvaluationEditorFlagService } from "../features/execution/services/eval
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { MemoryEvaluationCostRepository } from "../repositories/memory/memory.evaluation-cost.repository.ts";
 import { MemoryEvaluationDailySpendRepository } from "../repositories/memory/memory.evaluation-daily-spend.repository.ts";
-import { DAILY_CAP_SKIP, dailyCapDayOf, toNanoUsd } from "../rules/evaluation-daily-cap.rules.ts";
+import {
+  DAILY_CAP_HOLD_TTL_MS,
+  DAILY_CAP_SKIP,
+  dailyCapDayOf,
+  toNanoUsd,
+} from "../rules/evaluation-daily-cap.rules.ts";
 import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import {
   buildExecuteCommand,
@@ -139,7 +144,11 @@ function harness(
 const skippedAtCap = [
   expect.objectContaining({
     type: "lw.evaluation.reported",
-    data: expect.objectContaining({ status: "skipped", details: DAILY_CAP_SKIP.details }),
+    data: expect.objectContaining({
+      status: "skipped",
+      details: DAILY_CAP_SKIP.details,
+      reason: "daily_cap_reached",
+    }),
   }),
 ];
 
@@ -187,6 +196,7 @@ describe("an online evaluation with a daily cap of 1.00 USD", () => {
           monitorId: MONITOR,
           day: cap.day.day,
           capUsd: 1,
+          monitorRevision: 0,
           spentUsd: 1,
           resumesAt: cap.day.endsAt,
         }),
@@ -204,6 +214,47 @@ describe("an online evaluation with a daily cap of 1.00 USD", () => {
 
       expect([...first, ...second]).toEqual([...skippedAtCap, ...skippedAtCap]);
       expect(cap.capped).toHaveLength(1);
+    });
+  });
+
+  describe("when only calls in flight leave no room", () => {
+    /** @scenario "A run refused only by calls in flight records no capped fact" */
+    it("skips the run and records no capped fact", async () => {
+      const cap = harness({ result: judged(0.2) });
+      await cap.spent(0.8, 4);
+      await cap.spend.hold({
+        ...cap.key,
+        holdId: "evaluation-in-flight",
+        spendId: "evaluation-cost:in-flight",
+        capNanoUsd: toNanoUsd(1),
+        now: nowEpochMs(),
+        holdTtlMs: DAILY_CAP_HOLD_TTL_MS,
+      });
+
+      const events = await cap.evaluate();
+
+      expect(cap.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(events).toEqual(skippedAtCap);
+      expect(cap.capped).toEqual([]);
+    });
+  });
+
+  describe("when an earlier cap is set again the same day", () => {
+    /** @scenario "Restoring an earlier cap records the capped fact again" */
+    it("records the fact again for the new monitor revision", async () => {
+      const cap = harness();
+      await cap.spent(1, 10);
+      await cap.evaluate();
+      const edited = buildMonitor({
+        executionMode: "ON_MESSAGE",
+        dailyCapUsd: 1,
+        updatedAt: new Date(60_000),
+      });
+      cap.deps.monitors.getById.mockResolvedValue(edited);
+
+      await cap.evaluate();
+
+      expect(cap.capped.map((fact) => fact.monitorRevision)).toEqual([0, 60_000]);
     });
   });
 

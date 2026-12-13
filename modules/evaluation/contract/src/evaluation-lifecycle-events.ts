@@ -79,7 +79,7 @@ export const EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE =
 
 /**
  * An online evaluation refused a run because it reached its daily cap; recorded once per monitor,
- * UTC day and cap (ADR-241). It runs again at `resumesAt`, the next 00:00 UTC.
+ * UTC day, cap and monitor revision (ADR-241). It runs again at `resumesAt`, the next 00:00 UTC.
  */
 const evaluationOnlineEvaluationCappedEventDataSchemaDefinition = z.object({
   tenantId: z.string().min(1),
@@ -89,6 +89,8 @@ const evaluationOnlineEvaluationCappedEventDataSchemaDefinition = z.object({
   /** The UTC day the cap was reached, as YYYY-MM-DD. */
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   capUsd: z.number().positive(),
+  /** The monitor's updatedAt, in epoch milliseconds, when the cap refused the run. */
+  monitorRevision: z.number().int().nonnegative(),
   spentUsd: z.number().nonnegative(),
   resumesAt: z.number().int().nonnegative(),
 });

@@ -371,6 +371,30 @@ function contractCases(backend: Backend): void {
         updatedAt: written.updatedAt,
       });
     });
+
+    /** @scenario "A mark never moves an earlier capped-until over a later one" */
+    it("keeps a later capped-until when an earlier one arrives", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const later = new Date("2026-12-15T00:00:00.000Z");
+      await backend.repository().markCapped({
+        ...key,
+        revision,
+        until: Temporal.Instant.fromEpochMilliseconds(later.getTime()),
+      });
+
+      const earlier = await backend.repository().markCapped({
+        ...key,
+        revision,
+        until: Temporal.Instant.from("2026-12-14T00:00:00Z"),
+      });
+
+      expect(earlier).toBe(false);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: later,
+      });
+    });
   });
 
   describe("when an experiment is published as a monitor twice", () => {

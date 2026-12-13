@@ -1,5 +1,7 @@
 import type {
+  DailySpendFactClaim,
   DailySpendHold,
+  DailySpendHoldInput,
   DailySpendKey,
   EvaluationDailySpendRepository,
 } from "../evaluation-daily-spend.repository.ts";
@@ -8,7 +10,8 @@ type DayState = {
   totals: { spent: number; calls: number } | null;
   holds: Map<string, { amount: number; lapsesAt: number }>;
   counted: Set<string>;
-  capped: Set<number>;
+  /** Claim to the time it lapses; a confirmed claim never lapses. */
+  capped: Map<string, number>;
 };
 
 function keyOf({ projectId, monitorId, day }: DailySpendKey): string {
@@ -27,20 +30,22 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
     return new MemoryEvaluationDailySpendRepository(refuse);
   }
 
-  async hold(
-    input: DailySpendKey & { holdId: string; capNanoUsd: number; now: number; holdTtlMs: number },
-  ): Promise<DailySpendHold> {
+  async hold(input: DailySpendHoldInput): Promise<DailySpendHold> {
     const state = this.#state(input);
     if (!state.totals) return { kind: "unseeded" };
     const { spent, calls } = state.totals;
+    if (state.counted.has(input.spendId)) {
+      return { kind: "held", spentNanoUsd: spent, heldNanoUsd: 0 };
+    }
     let held = 0;
     for (const [holdId, entry] of state.holds) {
       if (entry.lapsesAt <= input.now) state.holds.delete(holdId);
       else if (holdId !== input.holdId) held += entry.amount;
     }
     const amount = calls > 0 ? Math.floor(spent / calls) : 0;
-    if (spent + held >= input.capNanoUsd || spent + held + amount > input.capNanoUsd) {
-      return { kind: "refused", spentNanoUsd: spent, heldNanoUsd: held };
+    const exhausted = spent >= input.capNanoUsd || spent + amount > input.capNanoUsd;
+    if (exhausted || spent + held + amount > input.capNanoUsd) {
+      return { kind: "refused", spentNanoUsd: spent, heldNanoUsd: held, exhausted };
     }
     state.holds.set(input.holdId, { amount, lapsesAt: input.now + input.holdTtlMs });
     return { kind: "held", spentNanoUsd: spent, heldNanoUsd: held + amount };
@@ -66,15 +71,21 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
     this.#state(input).holds.delete(input.holdId);
   }
 
-  async claimCappedFact(input: DailySpendKey & { capNanoUsd: number }): Promise<boolean> {
+  async claimCappedFact(
+    input: DailySpendFactClaim & { now: number; pendingTtlMs: number },
+  ): Promise<boolean> {
     const { capped } = this.#state(input);
-    if (capped.has(input.capNanoUsd)) return false;
-    capped.add(input.capNanoUsd);
+    if ((capped.get(input.claim) ?? 0) > input.now) return false;
+    capped.set(input.claim, input.now + input.pendingTtlMs);
     return true;
   }
 
-  async releaseCappedFact(input: DailySpendKey & { capNanoUsd: number }): Promise<void> {
-    this.#state(input).capped.delete(input.capNanoUsd);
+  async confirmCappedFact(input: DailySpendFactClaim): Promise<void> {
+    this.#state(input).capped.set(input.claim, Number.POSITIVE_INFINITY);
+  }
+
+  async releaseCappedFact(input: DailySpendFactClaim): Promise<void> {
+    this.#state(input).capped.delete(input.claim);
   }
 
   /** What a day holds, for a test to read back. */
@@ -93,7 +104,7 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
     const id = keyOf(key);
     let state = this.#days.get(id);
     if (!state) {
-      state = { totals: null, holds: new Map(), counted: new Set(), capped: new Set() };
+      state = { totals: null, holds: new Map(), counted: new Set(), capped: new Map() };
       this.#days.set(id, state);
     }
     return state;

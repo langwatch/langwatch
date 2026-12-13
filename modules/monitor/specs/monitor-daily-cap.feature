@@ -41,3 +41,15 @@ Feature: A monitor that reached its daily cap reads as capped until the next UTC
     Given an online evaluation whose daily cap was raised after it reached the old one
     When evaluation's fact about the old cap is delivered
     Then the monitor does not read as capped
+
+  @integration
+  Scenario: A mark never moves an earlier capped-until over a later one
+    Given a monitor marked capped until 2026-12-15T00:00:00Z
+    When a fact from the day before marks it capped until 2026-12-14T00:00:00Z
+    Then the monitor still reads as capped until 2026-12-15T00:00:00Z
+
+  @unit
+  Scenario: A copied monitor is not capped
+    Given a monitor marked capped until the next UTC midnight
+    When it is copied to another project
+    Then the copy does not read as capped

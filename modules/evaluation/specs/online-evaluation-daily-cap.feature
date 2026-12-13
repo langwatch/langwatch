@@ -5,9 +5,9 @@ Feature: An online evaluation stops judging for the day once it reaches its dail
   that spent, and the holds of calls in flight. A hold is the mean cost of the day's calls so far
   (zero before the first one). A settled call adds its cost once, keyed by its cost id, and drops
   its hold; a call that fails drops its hold and adds nothing. A run past the cap is a reported
-  skip with reason daily_cap_reached. The first refusal of the day at a given cap records one
-  online_evaluation_capped fact; the monitor module marks the monitor capped until the next UTC
-  midnight, so the monitor read can say "Capped until tomorrow". The day is the UTC day, so the
+  skip with reason daily_cap_reached. The first refusal of the day by spend alone at a given cap
+  and monitor revision records one online_evaluation_capped fact; the monitor module marks the
+  monitor capped until the next UTC midnight, so the monitor read can say "Capped until tomorrow". The day is the UTC day, so the
   cap resets at 00:00 UTC with no job. The Cost rows stay the source of truth: a counter that is
   missing is seeded from the day's cost rows of the monitor before the next hold. Runs by hand
   (re-score, run evaluator, test runs) never pass through here, guardrail checks are not capped,
@@ -126,3 +126,32 @@ Feature: An online evaluation stops judging for the day once it reaches its dail
     When a trace is evaluated
     Then the call is judged
     And the failure is logged
+
+  @unit
+  Scenario: A run refused only by calls in flight records no capped fact
+    Given the monitor spent 0.80 USD today over 4 calls
+    And another call holds 0.20 USD of the budget
+    When a trace is evaluated
+    Then the run is a reported skip with reason daily_cap_reached
+    And no online_evaluation_capped fact is recorded
+
+  @unit
+  Scenario: Restoring an earlier cap records the capped fact again
+    Given the monitor recorded a capped fact at a cap of 1.00 USD
+    And its cap was raised to 2.00 USD and set back to 1.00 USD
+    When the next run is refused
+    Then a second online_evaluation_capped fact is recorded for the new monitor revision
+
+  @integration
+  Scenario: A retried run whose cost was already counted is not refused
+    Given a run's judge call settled and brought the spend to the cap
+    And storing its result failed, so the run is retried
+    When the retried run holds
+    Then the hold is granted and holds nothing
+    And its cost is still counted once
+
+  @integration
+  Scenario: A capped fact claim whose worker died is claimed again
+    Given a worker claimed the capped fact and died before recording it
+    When the claim's 5 minutes pass and the next run is refused
+    Then that run claims the fact and records it

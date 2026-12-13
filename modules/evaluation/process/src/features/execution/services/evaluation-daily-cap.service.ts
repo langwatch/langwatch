@@ -10,6 +10,7 @@ import type {
   EvaluationDailySpendRepository,
 } from "../../../repositories/evaluation-daily-spend.repository.ts";
 import {
+  DAILY_CAP_FACT_CLAIM_TTL_MS,
   DAILY_CAP_HOLD_TTL_MS,
   DAILY_CAP_SKIP,
   type DailyCapDay,
@@ -23,7 +24,7 @@ import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.servi
 /** Whether a run may call its judge: no cap applies, it holds part of the budget, or capped. */
 export type DailyCapHold =
   | Readonly<{ kind: "uncapped" }>
-  | Readonly<{ kind: "held"; key: DailySpendKey; holdId: string }>
+  | Readonly<{ kind: "held"; key: DailySpendKey; holdId: string; spendId: string }>
   | Readonly<{ kind: "capped" }>;
 
 const UNCAPPED: DailyCapHold = { kind: "uncapped" };
@@ -40,7 +41,9 @@ type CapRefusal = Readonly<{
   key: DailySpendKey;
   day: DailyCapDay;
   capUsd: number;
+  monitorRevision: number;
   spentNanoUsd: number;
+  exhausted: boolean;
   now: number;
 }>;
 
@@ -66,12 +69,15 @@ export class EvaluationDailyCapService {
     private readonly logger: Logger,
   ) {}
 
+  /** `spendId` names the cost the call settles under, so a retried call is not refused. */
   async hold({
     data,
     monitor,
+    spendId,
   }: {
     data: ExecuteEvaluationCommandData;
-    monitor: Pick<MonitorWithEvaluator, "id" | "dailyCapUsd">;
+    monitor: Pick<MonitorWithEvaluator, "id" | "dailyCapUsd" | "updatedAt">;
+    spendId: string;
   }): Promise<DailyCapHold> {
     const capUsd = monitor.dailyCapUsd;
     if (capUsd === null || capUsd === undefined || data.isGuardrail) return UNCAPPED;
@@ -83,7 +89,7 @@ export class EvaluationDailyCapService {
     const holdId = data.evaluationId;
     let answer: DailySpendHold;
     try {
-      answer = await this.holdOnce({ key, day, holdId, capUsd, now });
+      answer = await this.holdOnce({ key, day, holdId, spendId, capUsd, now });
     } catch (error) {
       this.logger.warn(
         { ...key, error: errorText(error) },
@@ -91,26 +97,33 @@ export class EvaluationDailyCapService {
       );
       return UNCAPPED;
     }
-    if (answer.kind === "held") return { kind: "held", key, holdId };
+    if (answer.kind === "held") return { kind: "held", key, holdId, spendId };
     if (answer.kind === "unseeded") return UNCAPPED;
-    await this.recordCapped({ key, day, capUsd, spentNanoUsd: answer.spentNanoUsd, now });
+    await this.recordCapped({
+      key,
+      day,
+      capUsd,
+      monitorRevision: monitor.updatedAt.getTime(),
+      spentNanoUsd: answer.spentNanoUsd,
+      exhausted: answer.exhausted,
+      now,
+    });
     return { kind: "capped" };
   }
 
   /** Drops the hold and counts the cost once per spend id. Never throws. */
   async settle({
     hold,
-    spendId,
     costUsd,
   }: {
     hold: DailyCapHold;
-    spendId: string;
     costUsd: number | undefined;
   }): Promise<void> {
     if (hold.kind !== "held") return;
     try {
       const nanoUsd = toNanoUsd(costUsd ?? 0);
-      await this.deps.spend.settle({ ...hold.key, holdId: hold.holdId, spendId, nanoUsd });
+      const { key, holdId, spendId } = hold;
+      await this.deps.spend.settle({ ...key, holdId, spendId, nanoUsd });
     } catch (error) {
       this.logger.warn(
         { ...hold.key, error: errorText(error) },
@@ -137,16 +150,18 @@ export class EvaluationDailyCapService {
     key,
     day,
     holdId,
+    spendId,
     capUsd,
     now,
   }: {
     key: DailySpendKey;
     day: DailyCapDay;
     holdId: string;
+    spendId: string;
     capUsd: number;
     now: number;
   }): Promise<DailySpendHold> {
-    const hold = { ...key, holdId, capNanoUsd: toNanoUsd(capUsd), now };
+    const hold = { ...key, holdId, spendId, capNanoUsd: toNanoUsd(capUsd), now };
     const answer = await this.deps.spend.hold({ ...hold, holdTtlMs: DAILY_CAP_HOLD_TTL_MS });
     if (answer.kind !== "unseeded") return answer;
 
@@ -164,16 +179,21 @@ export class EvaluationDailyCapService {
     return this.deps.spend.hold({ ...hold, holdTtlMs: DAILY_CAP_HOLD_TTL_MS });
   }
 
-  /** The day's first refusal at this cap records the fact; never throws, the run stays skipped. */
+  /**
+   * The first refusal by spend alone at this cap and monitor revision records the fact; a claim
+   * whose worker died lapses. Never throws: the run stays skipped either way.
+   */
   private async recordCapped(refusal: CapRefusal): Promise<void> {
-    const { key, capUsd } = refusal;
+    const { key, capUsd, monitorRevision, now } = refusal;
     this.logger.info(
       { ...key, capUsd, reason: DAILY_CAP_SKIP.reason },
       "Skipping evaluation: the online evaluation reached its daily cap",
     );
-    const claim = { ...key, capNanoUsd: toNanoUsd(capUsd) };
+    if (!refusal.exhausted) return;
+    const claim = { ...key, claim: `${toNanoUsd(capUsd)}:${monitorRevision}` };
     try {
-      if (!(await this.deps.spend.claimCappedFact(claim))) return;
+      const pending = { ...claim, now, pendingTtlMs: DAILY_CAP_FACT_CLAIM_TTL_MS };
+      if (!(await this.deps.spend.claimCappedFact(pending))) return;
     } catch (error) {
       this.logger.warn(
         { ...key, error: errorText(error) },
@@ -183,6 +203,7 @@ export class EvaluationDailyCapService {
     }
     try {
       await this.recordFact(refusal);
+      await this.deps.spend.confirmCappedFact(claim);
     } catch (error) {
       this.logger.warn(
         { ...key, error: errorText(error) },
@@ -192,13 +213,15 @@ export class EvaluationDailyCapService {
     }
   }
 
-  private recordFact({ key, day, capUsd, spentNanoUsd, now }: CapRefusal): Promise<void> {
+  private recordFact(refusal: CapRefusal): Promise<void> {
+    const { key, day, capUsd, monitorRevision, spentNanoUsd, now } = refusal;
     return this.deps.lifecycle.onlineEvaluationCapped({
       occurredAt: now,
       projectId: key.projectId,
       monitorId: key.monitorId,
       day: day.day,
       capUsd,
+      monitorRevision,
       spentUsd: fromNanoUsd(spentNanoUsd),
       resumesAt: day.endsAt,
     });

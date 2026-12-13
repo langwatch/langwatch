@@ -439,6 +439,7 @@ export class MonitorService {
       slug: `${slugify(name)}-${id.slice(-5)}`,
       enabled: false,
       mappings: source.mappings ?? { mapping: {}, expansions: [] },
+      cappedUntil: null,
     });
   }
 

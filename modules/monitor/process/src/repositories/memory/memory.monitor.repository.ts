@@ -252,7 +252,9 @@ export class MemoryMonitorRepository implements MonitorRepository {
   }): Promise<boolean> {
     const row = this.#find(input);
     if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
-    row.cappedUntil = toDate(input.until);
+    const until = toDate(input.until);
+    if (row.cappedUntil && row.cappedUntil >= until) return false;
+    row.cappedUntil = until;
     return true;
   }
 

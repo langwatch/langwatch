@@ -24,32 +24,40 @@ day, not a switch someone has to turn back on.
 1. **Counter.** Keys `evaluation:daily_spend:{<projectId>:<monitorId>:<UTC day>}:*`, one hash
    slot per monitor and day, 48 hour lifetime: `totals` (`spent` in nano-USD and `calls` that
    spent), `holds` (one field per run: amount and when it lapses), `counted` (settled cost ids)
-   and `capped:<cap in nano-USD>` (the fact's claim).
+   and `capped:<cap in nano-USD>:<monitor revision>` (the fact's claim).
 2. **Hold before the call.** In the execution outcome, before the receipt runs the evaluator, one
    Lua script drops lapsed holds and grants a hold of the mean cost of the day's calls (zero before
    the first) unless spent plus held reaches the cap or spent plus held plus the hold passes it.
    A refusal ends the run as a reported skip with reason `daily_cap_reached`, so the trace shows
-   why. Two workers holding at once are serialised by Redis.
+   why. Two workers holding at once are serialised by Redis. A hold whose cost id is already
+   counted is granted with nothing held: a retry of a run whose judge call settled (its result
+   failed to store) is not turned into a cap skip.
 3. **Settle and release.** A settled call drops its hold and adds its cost once, keyed by its cost
    id (the receipt's, or the id the receipt would have written), so a retry or a redelivery is not
    counted twice. A call that throws drops its hold and adds nothing. A hold lapses after 15
    minutes, so a worker that died mid-call blocks the budget for at most that long.
 4. **Source of truth.** The `Cost` rows. When `totals` is missing (lost or never written today),
-   the hold reads the day's `TRACE_CHECK` cost rows of the monitor from Postgres and seeds the
+   the hold reads the day's `TRACE_CHECK` cost rows of the monitor with a positive amount (as a
+   settle counts calls) from Postgres and seeds the
    counter in one script that writes only when no counter exists, so two seeders cannot both
    write; then it holds. A settle against a missing counter adds nothing: the next hold seeds it
    from the row the settle just followed. A counter that cannot be reached lets the run through,
    logged; the cap is a spend guard, not a billing ledger.
-5. **Fact.** The first refusal of a day at a given cap claims `capped:<cap>` with `SET NX` and
-   records `lw.evaluation.online_evaluation_capped` on the evaluation lifecycle pipeline: project,
-   monitor, day, cap, spent and `resumesAt` (the next 00:00 UTC). A claim whose fact could not be
-   recorded is given back, so the next refusal records it. Raising the cap the same day makes a
-   new claim key, so reaching the new cap records again. Nurturing and notification may subscribe
+5. **Fact.** The first refusal of a day by spend alone (not by holds of calls in flight, which may
+   still fail and free the budget) claims `capped:<cap>:<monitor revision>` with `SET NX` for 5
+   minutes and records `lw.evaluation.online_evaluation_capped` on the evaluation lifecycle
+   pipeline: project, monitor, day, cap, monitor revision, spent and `resumesAt` (the next 00:00
+   UTC). A recorded fact keeps its claim for the day; one that could not be recorded gives it
+   back, and one whose worker died lapses after the 5 minutes, so a later refusal records it (the
+   event's idempotency key keeps a repeat to one fact). Any edit of the monitor, a cap change
+   included, makes a new revision and so a new claim. Nurturing and notification may subscribe
    later; this ADR does not send anything.
 6. **Monitor's side.** Monitor peer-subscribes to the fact and writes `cappedUntil = resumesAt`
    on the monitor row with a conditional update that keeps `updatedAt`, so marking is not an edit
-   and the error-rate revision is untouched. Every monitor read returns `cappedUntil`; a monitor
-   reads as capped while it is in the future. A write that changes `dailyCapUsd` clears it.
+   and the error-rate revision is untouched. A fact about another revision is ignored, and a mark
+   never moves `cappedUntil` back. Every monitor read returns `cappedUntil`; a monitor reads as
+   capped while it is in the future. A write that changes `dailyCapUsd` clears it, and a copy of
+   the monitor starts without it.
 7. **What counts.** Every run of the `executeEvaluation` command whose monitor has a cap and is
    not a guardrail. Runs by hand (`runEvaluator`, re-score, Test it) do not take this path. A
    backfill (plan 7.2) will carry its own confirmed amount and not count here. The UTC day is the
@@ -70,7 +78,9 @@ and day, and lets the list read it with the monitor instead of reaching into eva
 - A capped monitor writes one skipped run per matched trace until midnight, like other reported
   skips, so the trace says why it was not judged.
 - Losing Redis mid-day can count a call in flight twice (once in the seed, once in its settle).
-  That overcounts by at most the calls in flight.
+  That overcounts by at most the calls in flight. A seed reads cost rows by when they were
+  written, so a call that crossed midnight counts toward the new day when that day's counter is
+  seeded after it settled; the error is at most the calls in flight at midnight.
 - `Monitor.cappedUntil` is a new nullable column; the previous release ignores it.
 
 ## References

@@ -56,7 +56,7 @@ export class MemoryEvaluationCostRepository implements EvaluationCostRepository 
     for (const row of this.#rows.values()) {
       const inWindow = row.createdAt >= input.from && row.createdAt < input.to;
       if (row.projectId !== input.projectId || row.evaluatorId !== input.monitorId) continue;
-      if (row.isGuardrail || !inWindow) continue;
+      if (row.isGuardrail || !inWindow || row.amount <= 0) continue;
       amount += row.amount;
       calls += 1;
     }

@@ -42,6 +42,7 @@ const fact: EvaluationOnlineEvaluationCappedEventData = {
   monitorId: "monitor_1",
   day: "2026-12-13",
   capUsd: 1,
+  monitorRevision: UPDATED.getTime(),
   spentUsd: 0.97,
   resumesAt: MIDNIGHT.getTime(),
 };
@@ -94,6 +95,16 @@ describe("monitor's daily cap mark", () => {
 
       expect(markCapped).not.toHaveBeenCalled();
       expect((await read())?.cappedUntil ?? null).toBeNull();
+    });
+
+    it("ignores a fact about an older revision of the monitor", async () => {
+      const { service, markCapped } = harness([
+        { ...stored, updatedAt: new Date("2026-12-13T16:00:00.000Z") },
+      ]);
+
+      await service.markCapped(fact);
+
+      expect(markCapped).not.toHaveBeenCalled();
     });
   });
 });
