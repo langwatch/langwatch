@@ -1,0 +1,454 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-results.feature
+ * The list and Results tab read on the migrated `evaluation_runs`, through the routed member
+ * and its tenant guard, counting the statements each read runs.
+ */
+import type { ClickHouseClient } from "@clickhouse/client";
+import {
+  CLICKHOUSE_COLUMNS_QUERY,
+  ClickHouseQueryClient,
+  type QueryDriver,
+  TenantGuard,
+} from "@langwatch/clickhouse-client";
+import type {
+  OnlineEvaluationResultsInput,
+  OnlineEvaluationSummariesInput,
+} from "@langwatch/evaluation-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { generate } from "@langwatch/ksuid";
+import { MonitorNotFoundError, type MonitorApi } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { buildMonitor } from "../../../__tests__/support/evaluation-execution.fixtures.ts";
+import {
+  deleteSeededTenantRows,
+  startMigratedClickHouse,
+} from "../../../__tests__/support/monitor-performance.fixtures.ts";
+import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
+import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
+import { bucketStartOf, bucketStartsIn } from "../../../rules/online-evaluation-results.rules.ts";
+import { ClickHouseEvaluationSession } from "../clickhouse.evaluation-session.store.ts";
+import { ClickHouseOnlineEvaluationResultsRepository } from "../online-evaluation-results.repository.ts";
+
+const clickHouseUrl =
+  process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
+  process.env.TEST_CLICKHOUSE_URL ??
+  process.env.CI_CLICKHOUSE_URL;
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const suffix = generate("test").toString();
+const tenantId = `test-online-results-${suffix}`;
+const otherTenantId = `test-online-results-other-${suffix}`;
+const VERDICT = `verdict-${suffix}`;
+const SCORED = `scored-${suffix}`;
+const LABELLED = `labelled-${suffix}`;
+const nowMs = Date.now();
+const LATE_COLUMNS = new Set(["Origin", "EvaluatorVersion", "CostUsd"]);
+
+type Seed = {
+  tenant?: string;
+  evaluatorId: string;
+  hoursAgo: number;
+  /** An absolute run time, in place of `hoursAgo`. */
+  atMs?: number;
+  status?: "processed" | "error" | "skipped";
+  passed?: number | null;
+  score?: number | null;
+  label?: string | null;
+  origin?: string | null;
+  version?: number | null;
+  costUsd?: number | null;
+  evaluationId?: string;
+  updatedLaterMs?: number;
+  isGuardrail?: boolean;
+};
+
+function row(seed: Seed) {
+  const scheduledAt = new Date(seed.atMs ?? nowMs - seed.hoursAgo * HOUR_MS);
+  return {
+    ProjectionId: `projection-${generate("test").toString()}`,
+    TenantId: seed.tenant ?? tenantId,
+    EvaluationId: seed.evaluationId ?? `eval-${generate("test").toString()}`,
+    Version: "1",
+    EvaluatorId: seed.evaluatorId,
+    EvaluatorType: "langevals/test",
+    TraceId: `trace-${generate("test").toString()}`,
+    Status: seed.status ?? "processed",
+    Score: seed.score ?? null,
+    Passed: seed.passed ?? null,
+    Label: seed.label ?? null,
+    IsGuardrail: seed.isGuardrail ? 1 : 0,
+    ScheduledAt: scheduledAt,
+    UpdatedAt: new Date(scheduledAt.getTime() + (seed.updatedLaterMs ?? 0)),
+    LastProcessedEventId: `event-${generate("test").toString()}`,
+    EvaluatorVersion: seed.version ?? null,
+    Origin: seed.origin === undefined ? "online" : seed.origin,
+    CostUsd: seed.costUsd ?? null,
+  };
+}
+
+const CORRECTED = `corrected-${suffix}`;
+
+const ZONED = `zoned-${suffix}`;
+const MINUTE_MS = 60 * 1000;
+
+/** Run times every `stepMinutes` over `[from, to)`, all under the zoned evaluator. */
+function runsEvery({ from, to, stepMinutes }: { from: string; to: string; stepMinutes: number }) {
+  const times: number[] = [];
+  for (let ms = Date.parse(from); ms < Date.parse(to); ms += stepMinutes * MINUTE_MS) {
+    times.push(ms);
+  }
+  return times;
+}
+
+/** Runs across a clock change or a local midnight, in the future so no TTL drops them. */
+const ZONED_CASES = [
+  {
+    name: "hours across Lord Howe's half-hour change",
+    timeZone: "Australia/Lord_Howe",
+    granularity: "hour",
+    times: runsEvery({ from: "2027-04-03T12:00:00Z", to: "2027-04-03T18:00:00Z", stepMinutes: 20 }),
+  },
+  {
+    name: "hours across Amsterdam's summer-time change",
+    timeZone: "Europe/Amsterdam",
+    granularity: "hour",
+    times: runsEvery({ from: "2027-03-27T22:00:00Z", to: "2027-03-28T04:00:00Z", stepMinutes: 25 }),
+  },
+  {
+    name: "days across Amsterdam's summer-time change",
+    timeZone: "Europe/Amsterdam",
+    granularity: "day",
+    times: runsEvery({ from: "2027-03-27T20:00:00Z", to: "2027-03-29T02:00:00Z", stepMinutes: 90 }),
+  },
+  {
+    name: "days and weeks across São Paulo's Sunday midnight",
+    timeZone: "America/Sao_Paulo",
+    granularity: "week",
+    times: runsEvery({ from: "2027-01-03T20:00:00Z", to: "2027-01-04T08:00:00Z", stepMinutes: 40 }),
+  },
+  {
+    name: "days across São Paulo's midnight",
+    timeZone: "America/Sao_Paulo",
+    granularity: "day",
+    times: runsEvery({ from: "2027-01-03T20:00:00Z", to: "2027-01-04T08:00:00Z", stepMinutes: 40 }),
+  },
+] as const;
+
+const ZONED_TIMES = [...new Set(ZONED_CASES.flatMap((zonedCase) => zonedCase.times))];
+
+const SEEDS: Seed[] = [
+  ...ZONED_TIMES.map((atMs) => ({ evaluatorId: ZONED, hoursAgo: 0, atMs, passed: 1 })),
+  { evaluatorId: VERDICT, hoursAgo: 30, passed: 1, version: 7, costUsd: 0.01 },
+  { evaluatorId: VERDICT, hoursAgo: 3, passed: 0, version: 8, costUsd: 0.02 },
+  { evaluatorId: VERDICT, hoursAgo: 2, passed: 1, version: 8, costUsd: 0.03, origin: "backfill" },
+  { evaluatorId: VERDICT, hoursAgo: 2, passed: 0, version: 8, costUsd: 0.5, origin: "audit" },
+  { evaluatorId: VERDICT, hoursAgo: 1, passed: 1, origin: null },
+  // The legacy evaluate route files a guardrail under the monitor's id, with no origin.
+  { evaluatorId: VERDICT, hoursAgo: 1, passed: 0, origin: null, isGuardrail: true },
+  { evaluatorId: VERDICT, hoursAgo: 1, status: "error", version: 8 },
+  // A run first stored as a fail, then corrected to a pass: only the latest revision counts.
+  { evaluatorId: VERDICT, hoursAgo: 4, passed: 0, version: 8, evaluationId: CORRECTED },
+  {
+    evaluatorId: VERDICT,
+    hoursAgo: 4,
+    passed: 1,
+    version: 8,
+    costUsd: 0.04,
+    evaluationId: CORRECTED,
+    updatedLaterMs: 1_000,
+  },
+  { evaluatorId: SCORED, hoursAgo: 5, score: 0 },
+  { evaluatorId: SCORED, hoursAgo: 5, score: 0.5 },
+  { evaluatorId: SCORED, hoursAgo: 5, score: 1 },
+  { evaluatorId: SCORED, hoursAgo: 5, score: 1 },
+  { evaluatorId: LABELLED, hoursAgo: 6, label: "refund" },
+  { evaluatorId: LABELLED, hoursAgo: 6, label: "refund" },
+  { evaluatorId: LABELLED, hoursAgo: 6, label: "billing" },
+  // Another project's run under the same evaluator id is never read.
+  { tenant: otherTenantId, evaluatorId: VERDICT, hoursAgo: 1, passed: 0, costUsd: 9 },
+];
+
+let clickHouse: ClickHouseClient;
+let statements = 0;
+
+/** A column-list row naming one of the result columns on `evaluation_runs`. */
+function isLateColumn(row: unknown): boolean {
+  if (typeof row !== "object" || row === null) return false;
+  const { table, name } = row as { table?: unknown; name?: unknown };
+  return table === "evaluation_runs" && typeof name === "string" && LATE_COLUMNS.has(name);
+}
+
+/** The routed member over the migrated server; `hideLate` answers a column list without them. */
+function queryClient({ hideLate = false }: { hideLate?: boolean } = {}): ClickHouseQueryClient {
+  const driver: QueryDriver = {
+    async execute<Row>(request: Parameters<QueryDriver["execute"]>[0]) {
+      const isColumnList = request.sql === CLICKHOUSE_COLUMNS_QUERY;
+      if (!isColumnList) statements++;
+      const result = await clickHouse.query({
+        query: request.sql,
+        format: "JSONEachRow",
+        ...(request.params === undefined ? {} : { query_params: request.params }),
+        ...(request.settings === undefined ? {} : { clickhouse_settings: request.settings }),
+      });
+      const rows = await result.json<Row>();
+      return { rows: isColumnList && hideLate ? rows.filter((row) => !isLateColumn(row)) : rows };
+    },
+    async insert() {
+      throw new Error("the results read never writes");
+    },
+    async command() {
+      throw new Error("the results read never runs a command");
+    },
+  };
+  return new ClickHouseQueryClient({ tenantGuard: new TenantGuard(), driver });
+}
+
+function repositoryOver(client: ClickHouseQueryClient) {
+  return ClickHouseOnlineEvaluationResultsRepository.create({
+    resolveClient: async (tenant) => new ClickHouseEvaluationSession(client, tenant),
+    resolveQueryClient: async () => client,
+  });
+}
+
+function serviceOver(client: ClickHouseQueryClient) {
+  const monitors = [VERDICT, SCORED, LABELLED].map((id) =>
+    buildMonitor({ id, projectId: tenantId, createdAt: new Date(nowMs - 30 * DAY_MS) }),
+  );
+  const service = OnlineEvaluationResultsService.create({
+    repository: repositoryOver(client),
+    monitors: createApiFixture<MonitorApi>({
+      list: async () => monitors,
+      getById: async ({ id }) => {
+        const found = monitors.find((candidate) => candidate.id === id);
+        if (!found) throw new MonitorNotFoundError(id);
+        return found;
+      },
+    }),
+    traces: createApiFixture<TraceApi>({
+      resolveViewerProtections: async () => ({ canSeeCosts: true }),
+    }),
+    editorFlag: EvaluationEditorFlagService.create({
+      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
+    }),
+  });
+  const by = { id: "user-viewer" };
+  return {
+    listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, by),
+    getResults: (input: OnlineEvaluationResultsInput) => service.getResults(input, by),
+  };
+}
+
+const window = { start: nowMs - 2 * DAY_MS, end: nowMs + 60_000 };
+
+describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () => {
+  beforeAll(async () => {
+    clickHouse = await startMigratedClickHouse();
+    await clickHouse.insert({
+      table: "evaluation_runs",
+      values: SEEDS.map(row),
+      format: "JSONEachRow",
+    });
+  }, 180_000);
+
+  afterAll(async () => {
+    if (!clickHouse) return;
+    await deleteSeededTenantRows({ client: clickHouse, tenantId });
+    await deleteSeededTenantRows({ client: clickHouse, tenantId: otherTenantId });
+  });
+
+  describe("when the list reads every evaluation", () => {
+    /** @scenario "The list reads runs, result and cost per day for every evaluation at once" */
+    it("reads all three evaluations' week in one statement", async () => {
+      const service = serviceOver(queryClient());
+      statements = 0;
+
+      const { evaluations } = await service.listSummaries({ projectId: tenantId });
+
+      expect(statements).toBe(1);
+      const byId = new Map(evaluations.map((summary) => [summary.monitorId, summary]));
+      expect(byId.get(VERDICT)?.metric).toBe("pass_rate");
+      expect(byId.get(SCORED)?.metric).toBe("score");
+      expect(byId.get(LABELLED)?.metric).toBe("label");
+      for (const summary of evaluations) expect(summary.days.length).toBeGreaterThanOrEqual(7);
+      const verdictDays = byId.get(VERDICT)?.days ?? [];
+      expect(verdictDays.reduce((sum, day) => sum + day.runs, 0)).toBe(5);
+      expect(verdictDays.reduce((sum, day) => sum + (day.costUsd ?? 0), 0)).toBeCloseTo(0.1);
+    });
+  });
+
+  describe("when runs of every origin and revision are stored", () => {
+    /** @scenario "Audit runs are left out, online and backfill runs count" */
+    it("counts the online and backfill runs, never the audit run", async () => {
+      const results = await serviceOver(queryClient()).getResults({
+        projectId: tenantId,
+        monitorId: VERDICT,
+        ...window,
+      });
+
+      expect(results.totals.runs).toBe(5);
+      expect(results.totals.errors).toBe(1);
+      expect(results.totals.costUsd).toBeCloseTo(0.1);
+    });
+
+    /** @scenario "A run that recorded no origin counts as online" */
+    it("counts the run without an origin", async () => {
+      const results = await serviceOver(queryClient()).getResults({
+        projectId: tenantId,
+        monitorId: VERDICT,
+        ...window,
+      });
+
+      const unversioned = results.versions.find((version) => version.version === null);
+      expect(unversioned?.totals).toMatchObject({ runs: 1, passed: 1 });
+    });
+
+    /** @scenario "A guardrail filed under the evaluation's id without an origin is left out" */
+    it("never counts the guardrail run the legacy evaluate route filed under the monitor", async () => {
+      const results = await serviceOver(queryClient()).getResults({
+        projectId: tenantId,
+        monitorId: VERDICT,
+        ...window,
+      });
+
+      expect(results.totals.runs).toBe(5);
+      const unversioned = results.versions.find((version) => version.version === null);
+      expect(unversioned?.totals).toMatchObject({ runs: 1, passed: 1 });
+    });
+
+    /** @scenario "Only a run's latest revision counts" */
+    it("counts the corrected run once, as a pass", async () => {
+      const results = await serviceOver(queryClient()).getResults({
+        projectId: tenantId,
+        monitorId: VERDICT,
+        ...window,
+      });
+
+      expect(results.totals.passed).toBe(4);
+      expect(results.totals.passRate).toBeCloseTo(0.8);
+    });
+
+    /** @scenario "Another project's runs are never read" */
+    it("never reads the other project's run under the same evaluator id", async () => {
+      const buckets = await repositoryOver(queryClient()).findBuckets({
+        tenantId,
+        monitorIds: [VERDICT],
+        startMs: window.start,
+        endMs: window.end,
+        granularity: "day",
+        timeZone: "UTC",
+        byVersion: false,
+      });
+
+      const costUsd = buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0);
+      expect(costUsd).toBeCloseTo(0.1);
+      expect(buckets.reduce((sum, bucket) => sum + bucket.runs, 0)).toBe(5);
+    });
+
+    /** @scenario "A ClickHouse without the result columns yet reads its runs as online, unversioned and uncosted" */
+    it("reads every run as online, under no version, with its cost unknown", async () => {
+      const buckets = await repositoryOver(queryClient({ hideLate: true })).findBuckets({
+        tenantId,
+        monitorIds: [VERDICT],
+        startMs: window.start,
+        endMs: window.end,
+        granularity: "day",
+        timeZone: "UTC",
+        byVersion: true,
+      });
+
+      expect(buckets.reduce((sum, bucket) => sum + bucket.runs, 0)).toBe(6);
+      expect(buckets.every((bucket) => bucket.version === null)).toBe(true);
+      expect(buckets.reduce((sum, bucket) => sum + bucket.costCount, 0)).toBe(0);
+    });
+  });
+
+  describe("when ClickHouse buckets runs in the reader's time zone", () => {
+    for (const zonedCase of ZONED_CASES) {
+      /**
+       * @scenario "Days are cut in the reader's time zone"
+       * @scenario "Every run lands on the chart across a half-hour clock change"
+       */
+      it(`agrees with the chart's own buckets for ${zonedCase.name}`, async () => {
+        const { timeZone, granularity, times } = zonedCase;
+        const startMs = Math.min(...times);
+        const endMs = Math.max(...times) + MINUTE_MS;
+        const buckets = await repositoryOver(queryClient()).findBuckets({
+          tenantId,
+          monitorIds: [ZONED],
+          startMs,
+          endMs,
+          granularity,
+          timeZone,
+          byVersion: false,
+        });
+
+        const expected = new Map<number, number>();
+        for (const ms of ZONED_TIMES.filter((time) => time >= startMs && time < endMs)) {
+          const start = bucketStartOf({ ms, granularity, timeZone });
+          expected.set(start, (expected.get(start) ?? 0) + 1);
+        }
+        const read = new Map(buckets.map((bucket) => [bucket.start, bucket.runs]));
+        expect(read).toEqual(expected);
+        const grid = new Set(bucketStartsIn({ startMs, endMs, granularity, timeZone }));
+        for (const start of read.keys()) expect(grid.has(start)).toBe(true);
+      });
+    }
+  });
+
+  describe("when the Results tab reads one evaluation", () => {
+    /** @scenario "The chart is split by evaluator version" */
+    it("gives each version its own result and chart, and counts both in the whole chart", async () => {
+      const results = await serviceOver(queryClient()).getResults({
+        projectId: tenantId,
+        monitorId: VERDICT,
+        ...window,
+      });
+
+      const byVersion = new Map(results.versions.map((version) => [version.version, version]));
+      expect(byVersion.get(7)?.totals).toMatchObject({ runs: 1, passed: 1 });
+      expect(byVersion.get(8)?.totals).toMatchObject({ runs: 3, passed: 2 });
+      expect(byVersion.get(7)?.firstRunAt).toBeLessThan(byVersion.get(8)?.firstRunAt ?? 0);
+      expect(byVersion.get(8)?.series.length).toBeGreaterThan(0);
+      expect(results.series.reduce((sum, point) => sum + point.runs, 0)).toBe(5);
+    });
+
+    /** @scenario "A category evaluation reads as label shares" */
+    it("reads each label's share, most common first", async () => {
+      const results = await serviceOver(queryClient()).getResults({
+        projectId: tenantId,
+        monitorId: LABELLED,
+        ...window,
+      });
+
+      expect(results.metric).toBe("label");
+      expect(results.totals.labels.map(({ label, count }) => [label, count])).toEqual([
+        ["refund", 2],
+        ["billing", 1],
+      ]);
+      expect(results.totals.labels[0]?.share).toBeCloseTo(2 / 3);
+    });
+
+    /** @scenario "Scores are spread over ten equal bins" */
+    it("counts the scores in ten equal bins from the lowest to the highest", async () => {
+      const results = await serviceOver(queryClient()).getResults({
+        projectId: tenantId,
+        monitorId: SCORED,
+        ...window,
+      });
+
+      expect(results.scoreHistogram?.min).toBe(0);
+      expect(results.scoreHistogram?.max).toBe(1);
+      expect(results.scoreHistogram?.bins.map((bin) => bin.count)).toEqual([
+        1, 0, 0, 0, 0, 1, 0, 0, 0, 2,
+      ]);
+      expect(results.totals.meanScore).toBeCloseTo(0.625);
+    });
+  });
+});

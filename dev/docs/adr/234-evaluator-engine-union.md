@@ -65,6 +65,9 @@
 7. **Writes** record the engine while the project has `release_online_evaluations_foundations` on. Off, or
    when the flag cannot be read, a save records none and readers derive it. A save whose legacy type is
    unknown clears a stored engine, so a stale one is never read back for a type it no longer names.
+   A copy, push or sync is the one exception: it writes the source's engine whenever that engine
+   holds failing answers, questions or reasons, flag on or off, so a copy is never less than its
+   source (ADR-240 decision 7).
 8. **The public wire is unchanged.** The REST evaluator response and version list leave `engine` out;
    `checkType` stays a denormalised copy on the monitor.
 

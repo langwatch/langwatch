@@ -1,0 +1,320 @@
+/**
+ * How the online evaluations list and Results tab cut a window into buckets and fold a bucket's
+ * counts into a result. The memory twin buckets with the same functions the service fills with.
+ * @see dev/docs/adr/245-online-evaluation-results.md
+ */
+import type {
+  OnlineEvaluationResultPoint,
+  OnlineEvaluationResults,
+  OnlineEvaluationResultTotals,
+  OnlineEvaluationSummaries,
+} from "@langwatch/evaluation-contract";
+import { Temporal } from "@langwatch/time";
+
+import type {
+  OnlineEvaluationResultBucket,
+  OnlineEvaluationResultGranularity,
+  OnlineEvaluationScoreSpread,
+} from "../repositories/online-evaluation-results.repository.ts";
+import { toLabelShares } from "./monitor-label-distribution.rules.ts";
+
+const HOUR_MS = 60 * 60 * 1000;
+export const DAY_MS = 24 * HOUR_MS;
+/** Calendar days the list reports, today included. */
+export const SUMMARY_DAYS = 7;
+/** Labels the list names before grouping the rest, as the performance strip does. */
+export const SUMMARY_LABELS_SHOWN = 5;
+/** Labels the Results tab's share chart names before grouping the rest. */
+export const RESULTS_LABELS_SHOWN = 10;
+export const SCORE_HISTOGRAM_BINS = 10;
+/** Up to this long a window reads by the hour; up to {@link DAY_GRANULARITY_MAX_DAYS} by day. */
+const HOUR_GRANULARITY_MAX_MS = 2 * DAY_MS;
+const DAY_GRANULARITY_MAX_DAYS = 92;
+
+type BucketCounts = Omit<OnlineEvaluationResultBucket, "monitorId" | "start" | "version">;
+
+/**
+ * The reader's time zone, or UTC when it names none ClickHouse and Temporal both know. An
+ * offset such as `+03:00` is a valid Temporal zone but no ClickHouse one, so it reads as UTC.
+ */
+export function resultTimeZone(timeZone: string | undefined): string {
+  if (!timeZone || !/^[A-Za-z]/.test(timeZone)) return "UTC";
+  try {
+    Temporal.Now.instant().toZonedDateTimeISO(timeZone);
+    return timeZone;
+  } catch {
+    return "UTC";
+  }
+}
+
+/** Hours for up to two days, days for up to 92, weeks beyond. */
+export function granularityFor({
+  startMs,
+  endMs,
+}: {
+  startMs: number;
+  endMs: number;
+}): OnlineEvaluationResultGranularity {
+  const length = endMs - startMs;
+  if (length <= HOUR_GRANULARITY_MAX_MS) return "hour";
+  if (length <= DAY_GRANULARITY_MAX_DAYS * DAY_MS) return "day";
+  return "week";
+}
+
+const zoned = (ms: number, timeZone: string) =>
+  Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone);
+
+/** The start of the bucket holding `ms`: the hour, the day, or the week from Monday. */
+export function bucketStartOf({
+  ms,
+  granularity,
+  timeZone,
+}: {
+  ms: number;
+  granularity: OnlineEvaluationResultGranularity;
+  timeZone: string;
+}): number {
+  const at = zoned(ms, timeZone);
+  switch (granularity) {
+    case "hour": {
+      // The hour of the run's own wall clock, so the start never lies after the run.
+      const offsetMs = at.offsetNanoseconds / 1_000_000;
+      return ms - ((((ms + offsetMs) % HOUR_MS) + HOUR_MS) % HOUR_MS);
+    }
+    case "day":
+      return at.startOfDay().epochMilliseconds;
+    case "week":
+      return at
+        .startOfDay()
+        .subtract({ days: at.dayOfWeek - 1 })
+        .startOfDay().epochMilliseconds;
+  }
+}
+
+/** Every bucket start that overlaps `[startMs, endMs)`, oldest first. */
+export function bucketStartsIn({
+  startMs,
+  endMs,
+  granularity,
+  timeZone,
+}: {
+  startMs: number;
+  endMs: number;
+  granularity: OnlineEvaluationResultGranularity;
+  timeZone: string;
+}): number[] {
+  const starts: number[] = [];
+  let at = bucketStartOf({ ms: startMs, granularity, timeZone });
+  while (at < endMs) {
+    starts.push(at);
+    at = nextBucketStart({ start: at, granularity, timeZone });
+  }
+  return starts;
+}
+
+const BUCKET_LENGTH_MS: Record<OnlineEvaluationResultGranularity, number> = {
+  hour: HOUR_MS,
+  day: DAY_MS,
+  week: 7 * DAY_MS,
+};
+
+/**
+ * The bucket after `start`, found with the rule that buckets a run, so a half-hour offset change
+ * (Australia/Lord_Howe) never leaves a run's bucket off the grid.
+ */
+function nextBucketStart({
+  start,
+  granularity,
+  timeZone,
+}: {
+  start: number;
+  granularity: OnlineEvaluationResultGranularity;
+  timeZone: string;
+}): number {
+  const halfStep = BUCKET_LENGTH_MS[granularity] / 2;
+  // A bucket is never shorter than half its usual length, so four half steps always reach the next.
+  for (let probe = start + halfStep; probe <= start + 4 * halfStep; probe += halfStep) {
+    const next = bucketStartOf({ ms: probe, granularity, timeZone });
+    if (next > start && next <= probe) return next;
+  }
+  return start + 2 * halfStep;
+}
+
+/** The list's window: from the start of the day six days back to now, in the reader's zone. */
+export function summaryWindow({ nowMs, timeZone }: { nowMs: number; timeZone: string }): {
+  start: number;
+  end: number;
+} {
+  const start = zoned(nowMs, timeZone)
+    .startOfDay()
+    .subtract({ days: SUMMARY_DAYS - 1 })
+    .startOfDay().epochMilliseconds;
+  return { start, end: nowMs };
+}
+
+const EMPTY_COUNTS: BucketCounts = {
+  runs: 0,
+  errors: 0,
+  skipped: 0,
+  passed: 0,
+  passCount: 0,
+  scoreSum: 0,
+  scoreCount: 0,
+  labelCounts: {},
+  costUsd: 0,
+  costCount: 0,
+  firstRunAt: Number.POSITIVE_INFINITY,
+  lastRunAt: Number.NEGATIVE_INFINITY,
+};
+
+/** The counts of several buckets added together. */
+export function sumCounts(buckets: readonly BucketCounts[]): BucketCounts {
+  return buckets.reduce<BucketCounts>((sum, bucket) => {
+    // No prototype: a label named `constructor` or `__proto__` counts like any other.
+    const labelCounts: Record<string, number> = Object.assign(Object.create(null), sum.labelCounts);
+    for (const [label, count] of Object.entries(bucket.labelCounts)) {
+      labelCounts[label] = (labelCounts[label] ?? 0) + count;
+    }
+    return {
+      runs: sum.runs + bucket.runs,
+      errors: sum.errors + bucket.errors,
+      skipped: sum.skipped + bucket.skipped,
+      passed: sum.passed + bucket.passed,
+      passCount: sum.passCount + bucket.passCount,
+      scoreSum: sum.scoreSum + bucket.scoreSum,
+      scoreCount: sum.scoreCount + bucket.scoreCount,
+      labelCounts,
+      costUsd: sum.costUsd + bucket.costUsd,
+      costCount: sum.costCount + bucket.costCount,
+      firstRunAt: Math.min(sum.firstRunAt, bucket.firstRunAt),
+      lastRunAt: Math.max(sum.lastRunAt, bucket.lastRunAt),
+    };
+  }, EMPTY_COUNTS);
+}
+
+/** Run-weighted rates over the counts; a rate nothing was counted for is null, never 0. */
+export function totalsOf({
+  counts,
+  labelsShown,
+}: {
+  counts: BucketCounts;
+  labelsShown: number;
+}): OnlineEvaluationResultTotals {
+  return {
+    runs: counts.runs,
+    errors: counts.errors,
+    skipped: counts.skipped,
+    passed: counts.passed,
+    passCount: counts.passCount,
+    passRate: counts.passCount > 0 ? counts.passed / counts.passCount : null,
+    scoreCount: counts.scoreCount,
+    meanScore: counts.scoreCount > 0 ? counts.scoreSum / counts.scoreCount : null,
+    labels: toLabelShares({
+      counts: new Map(Object.entries(counts.labelCounts)),
+      shown: labelsShown,
+    }),
+    costUsd: counts.costCount > 0 ? counts.costUsd : null,
+  };
+}
+
+/** A pass or fail answer leads, then a score, then the labels; null before any result. */
+export function metricOf(totals: OnlineEvaluationResultTotals): OnlineEvaluationResults["metric"] {
+  if (totals.passCount > 0) return "pass_rate";
+  if (totals.scoreCount > 0) return "score";
+  if (totals.labels.length > 0) return "label";
+  return null;
+}
+
+/** One point per bucket start, the buckets that start there added; a start without any is zero. */
+export function pointsOver({
+  starts,
+  buckets,
+  labelsShown,
+}: {
+  starts: readonly number[];
+  buckets: readonly OnlineEvaluationResultBucket[];
+  labelsShown: number;
+}): OnlineEvaluationResultPoint[] {
+  const byStart = new Map<number, OnlineEvaluationResultBucket[]>();
+  for (const bucket of buckets) {
+    byStart.set(bucket.start, [...(byStart.get(bucket.start) ?? []), bucket]);
+  }
+  // A bucket a zone's clock change put off the grid still gets its point.
+  const everyStart = [...new Set([...starts, ...byStart.keys()])].toSorted((a, b) => a - b);
+  return everyStart.map((start) => ({
+    start,
+    ...totalsOf({ counts: sumCounts(byStart.get(start) ?? []), labelsShown }),
+  }));
+}
+
+/**
+ * Days the evaluation could run in the window: from the later of the window start and its
+ * creation to the end, never under one day so a new evaluation's first hour is not multiplied.
+ */
+export function activeDays({
+  startMs,
+  endMs,
+  createdAtMs,
+}: {
+  startMs: number;
+  endMs: number;
+  createdAtMs: number;
+}): number {
+  return Math.max(1, (endMs - Math.max(startMs, createdAtMs)) / DAY_MS);
+}
+
+/** Ten equal bins from the lowest to the highest score; one bin when every score is the same. */
+export function scoreHistogramOf(
+  spread: OnlineEvaluationScoreSpread | null,
+): OnlineEvaluationResults["scoreHistogram"] {
+  if (!spread) return null;
+  const { min, max, counts } = spread;
+  if (max === min) {
+    const count = counts.reduce((sum, value) => sum + value, 0);
+    return { min, max, bins: [{ from: min, to: max, count }] };
+  }
+  const width = (max - min) / counts.length;
+  return {
+    min,
+    max,
+    bins: counts.map((count, index) => ({
+      from: min + index * width,
+      to: index === counts.length - 1 ? max : min + (index + 1) * width,
+      count,
+    })),
+  };
+}
+
+const withoutCost = <Totals extends OnlineEvaluationResultTotals>(totals: Totals): Totals => ({
+  ...totals,
+  costUsd: null,
+});
+
+/** The list for a caller without `cost:view`: every cost reads null, as on a trace (ADR-245). */
+export function withoutCostSummaries(
+  summaries: OnlineEvaluationSummaries,
+): OnlineEvaluationSummaries {
+  return {
+    ...summaries,
+    evaluations: summaries.evaluations.map((summary) => ({
+      ...summary,
+      totals: withoutCost(summary.totals),
+      days: summary.days.map(withoutCost),
+      costPerDayUsd: null,
+    })),
+  };
+}
+
+/** The Results tab for a caller without `cost:view`: every cost reads null. */
+export function withoutCostResults(results: OnlineEvaluationResults): OnlineEvaluationResults {
+  return {
+    ...results,
+    totals: withoutCost(results.totals),
+    series: results.series.map(withoutCost),
+    versions: results.versions.map((version) => ({
+      ...version,
+      totals: withoutCost(version.totals),
+      series: version.series.map(withoutCost),
+    })),
+  };
+}

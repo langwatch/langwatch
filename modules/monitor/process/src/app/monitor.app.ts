@@ -60,6 +60,7 @@ import type { MonitorRepositories } from "../repositories/monitor.repositories.t
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
+import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
@@ -101,6 +102,7 @@ export class MonitorModule implements MonitorApi {
   #permissions: AuthzApi;
   #replication: MonitorReplicationService;
   #autoPause: MonitorAutoPauseService;
+  #dailyCap: MonitorDailyCapService;
   #queries: MonitorQueryService;
   readonly #publicBaseUrl: string | undefined;
 
@@ -129,6 +131,7 @@ export class MonitorModule implements MonitorApi {
       workflows: dependencies.workflows,
     });
     this.#publicBaseUrl = publicBaseUrl;
+    this.#dailyCap = MonitorDailyCapService.create({ repository: repositories.monitors });
     this.#autoPause = MonitorAutoPauseService.create({
       repository: repositories.monitors,
       projects: dependencies.projects,
@@ -154,9 +157,9 @@ export class MonitorModule implements MonitorApi {
     return buildMonitorEvaluatorCleanupPipeline({ monitors: this.#monitors });
   }
 
-  /** Pauses a monitor whose evaluations mostly errored, from evaluation's fact. */
+  /** Pauses a monitor whose evaluations mostly errored, and marks a capped one, from its facts. */
   autoPausePipeline(): MonitorAutoPausePipeline {
-    return buildMonitorAutoPausePipeline({ autoPause: this.#autoPause });
+    return buildMonitorAutoPausePipeline({ autoPause: this.#autoPause, dailyCap: this.#dailyCap });
   }
 
   list(input: Readonly<{ projectId: string }>): Promise<MonitorWithEvaluator[]> {

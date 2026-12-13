@@ -1,0 +1,118 @@
+# ADR-243: The cost strip estimates a draft online evaluation through LangWatchQL, cached by the normalised WHERE
+
+**Date:** 2026-12-13
+
+**Status:** Accepted
+
+> One line: `evaluations.estimateOnlineEvaluationCost` answers matched traces, judge calls and
+> cost a day for a draft online evaluation. It counts as the viewer through LangWatchQL over the
+> last 7 days, or the last 24 hours above 100,000 traces a day, caches each count for 5 minutes
+> under the normalised WHERE, and the editor asks 800 ms after the last keystroke.
+
+## Context
+
+- The online evaluations editor (plan row 2.6) shows a strip under the query: how many traces it
+  matches, how many judge calls that makes and what it costs a day. A broad query on a busy
+  project can judge every trace, and the strip is where the writer sees that before saving.
+- The monitor module already parses a draft and derives its match plan (`MonitorApi.describeQuery`,
+  ADR-235 and ADR-239): the conditions of the WHERE, each with its text and kind, and the
+  variables a call sends. The plan's statement always reads `FROM traces`.
+- The analytics module owns LangWatchQL and the `traces` view. Any other module counts traces only
+  through `AnalyticsApi`, which checks the statement against the caller's permissions and runs it
+  inside a fixed wrapper (`executeLangWatchQLPass`).
+- The strip is asked for while someone types. Counting a week of a busy project on every keystroke
+  would put a full scan behind each character.
+
+## Decision
+
+1. **The evaluation module answers it.** `evaluations.estimateOnlineEvaluationCost` takes the
+   draft's project, level, query, sample and engine (kind, model, prompt, question count). It
+   needs `evaluations:view` and `traces:view`, and answers only while
+   `release_online_evaluations_editor` is on for the project; off, it answers an issue and counts
+   nothing.
+2. **The monitor module judges the draft.** The estimate asks `describeQuery` for the plan. A draft
+   that does not parse or is not valid answers the same issues the editor already shows, and
+   runs no count.
+3. **Every count runs through LangWatchQL as the viewer.** `resolveRunCaller` gives the viewer's
+   protections, and each count is a `count` pass over `SELECT TraceId FROM traces WHERE <plan
+conditions> AND <window>`, capped by the pass's LIMIT. Before each read the estimate calls
+   `assertLangWatchQLWithinBounds`, so every read counts against the project's per-minute
+   LangWatchQL limit like a member's run; a cached answer reads nothing and counts nothing. A
+   refusal caused by the statement or the caller (`lwql_not_permitted` for content the viewer
+   may not read, `lwql_rate_limited`, `query_scan_limit_exceeded`) is answered as issues on the
+   query; a platform failure (5xx) is thrown. A batch
+   plan's period conditions are left out; the window replaces them. At conversation level the
+   statement groups the matches by the conversation id, so conversations are counted.
+4. **The window follows the traffic.** The estimate first counts the project's traces in the last
+   day, capped at 100,001. At or below 100,000 it counts the draft over the last 7 days and
+   divides by 7; above, it counts the last 24 hours. A count past its cap (1,000,000 matches)
+   reads as a floor (`isAtLeast`).
+5. **The cache key is the normalised WHERE.** Each condition has its whitespace collapsed and
+   its `--` comments dropped outside quotes, the list is sorted, and the key hashes it with the project, level, window length and a
+   fingerprint of the viewer's protections. Counts live 5 minutes in Redis, shared by every API
+   replica. A cache that cannot be read or written is a miss, never a failure.
+6. **The call size is sampled once and kept apart from the count.** For an LLM judge or Instant
+   Evals the estimate reads up to 20 matches' variables (the plan's own selections, or the
+   captured input and output when it has none) as a `page` pass with eval functions off, so
+   sizing never judges or pays for anything, and prices one call from their average size. The
+   size is cached 15 minutes under the variables, not the conditions, so changing a filter recounts
+   but does not resample. With no match, empty text, a variable that calls an app function (a page
+   hydrates none) or a failed read, the call is priced at 4,800 bytes (about 1.2k tokens); that
+   default is cached too, except after a failed read.
+7. **The price comes from the engine.** An LLM judge is priced at its model's catalogue rate
+   (`ModelProviderApi.estimateCost`) for the sampled text, its prompt and the judge's framing, with
+   the judge's own token budget as the ceiling; a model the catalogue does not know reads as
+   unpriced. Instant Evals is priced at the hosted rate with its markup for the text and the
+   question count. Code and query engines cost nothing. Agent and specialised evaluators read as
+   unpriced.
+8. **A batch draft is described with a nominal schedule.** The monitor module asks a batch for
+   its schedule; the estimate supplies a daily one, since its own window replaces the period.
+9. **The debounce is the editor's.** The contract exports `ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS
+= 800`; the editor asks that long after the last change and drops an answer to an older draft.
+
+## Rationale / Trade-offs
+
+Counting through LangWatchQL keeps the evaluation module out of the trace tables and makes the
+count obey what the viewer may read: a viewer who may not see captured input cannot learn how
+many traces contain a word by typing it into a draft. The price of that is the policy check on
+each count, which is small next to the scan.
+
+Caching by the normalised WHERE, not by the query text, means a draft that only changes its SELECT
+list or its line breaks reuses the count. Putting the protections in the key keeps a count from
+crossing to a viewer who sees less.
+
+The 24-hour window above 100,000 traces a day bounds the scan of a busy project to one day while a
+quiet one is averaged over a week, where a single day would swing with weekends.
+
+The conversation count groups by the same conversation id expression the trace module uses, so a
+trace with no conversation id is not counted at conversation level. A conversation evaluation runs
+once per conversation end, so the call count matches what it will run, not how often a
+conversation is extended. The call size is still measured per trace, so when a conversation
+evaluation maps a variable from the thread, its judge reads more text than was sized and the cost
+may be underestimated.
+
+A cache read or write that takes more than 250 ms counts as a miss, because the shared Redis client
+retries without a limit and a stalled cache must not hold the strip.
+
+Pricing uses the catalogue rates, not a project's custom cost rules, and does not apply the daily
+cap: both would make the strip depend on settings outside the draft. The cap's per-call mean
+(ADR-241) is kept per saved monitor and day, so a draft has none to read; the editor can show a
+monitor's cap beside the estimate without changing this read.
+
+## Consequences
+
+- The editor can show the strip without another round trip to describe the query.
+- A draft over content the viewer may not read shows the refusal instead of a count.
+- Each first ask for a draft costs up to four LangWatchQL reads (traffic, count, sample keys,
+  sample rows), each counted against the project's rate limit; a repeated ask within 5 minutes
+  costs none.
+- The ClickHouse suite runs the estimate's statements inside the pass wrappers the contract
+  describes, not through the LangWatchQL policy, since evaluation does not install analytics in
+  its tests. The policy judges each statement when it runs, and a refusal reaches the editor as
+  an issue.
+
+## References
+
+- Spec: `modules/evaluation/specs/online-evaluation-cost-estimate.feature`
+- ADR-235 and ADR-239 (match plan), ADR-238 (online LLM judge), ADR-240 (Instant Evals questions),
+  ADR-241 (daily cap)

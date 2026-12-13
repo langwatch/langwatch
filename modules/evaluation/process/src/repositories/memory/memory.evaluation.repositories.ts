@@ -21,9 +21,12 @@ import {
 } from "../monitor-performance.repository.ts";
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
 import { MemoryEvaluationCostRepository } from "./memory.evaluation-cost.repository.ts";
+import { MemoryEvaluationDailySpendRepository } from "./memory.evaluation-daily-spend.repository.ts";
 import { MemoryEvaluationInputRepository } from "./memory.evaluation-input.repository.ts";
 import { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 import { MemoryMonitorErrorRateRepository } from "./memory.monitor-error-rate.repository.ts";
+import { MemoryOnlineEvaluationEstimateCacheRepository } from "./memory.online-evaluation-estimate-cache.repository.ts";
+import { MemoryOnlineEvaluationResultsRepository } from "./memory.online-evaluation-results.repository.ts";
 
 /** The trend over no traces; outcome counts fold over the memory runs. */
 class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
@@ -231,6 +234,9 @@ export class MemoryEvaluationRepositories {
       monitorPerformance: MemoryMonitorPerformanceRepository.create({ runs }),
       analyticsFoldCache: MemoryEvaluationAnalyticsFoldCacheRepository.create(),
       monitorErrorRates: MemoryMonitorErrorRateRepository.create(),
+      dailySpend: MemoryEvaluationDailySpendRepository.create(),
+      estimateCache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
+      onlineResults: MemoryOnlineEvaluationResultsRepository.create({ runs }),
       inputs: MemoryEvaluationInputRepository.create(),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({
         objectStorage: memoryObjectStorage(),

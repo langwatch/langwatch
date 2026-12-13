@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
@@ -10,6 +10,9 @@ from ..models.get_api_monitors_response_200_item_match_plan_type_0_mode import (
 )
 from ..models.get_api_monitors_response_200_item_match_plan_type_0_reads_item import (
     GetApiMonitorsResponse200ItemMatchPlanType0ReadsItem,
+)
+from ..models.get_api_monitors_response_200_item_match_plan_type_0_version import (
+    GetApiMonitorsResponse200ItemMatchPlanType0Version,
 )
 
 if TYPE_CHECKING:
@@ -31,7 +34,7 @@ T = TypeVar("T", bound="GetApiMonitorsResponse200ItemMatchPlanType0")
 class GetApiMonitorsResponse200ItemMatchPlanType0:
     """
     Attributes:
-        version (Literal[1]):
+        version (GetApiMonitorsResponse200ItemMatchPlanType0Version):
         mode (GetApiMonitorsResponse200ItemMatchPlanType0Mode):
         conditions (list[GetApiMonitorsResponse200ItemMatchPlanType0ConditionsItem]):
         end (GetApiMonitorsResponse200ItemMatchPlanType0EndType0 | None):
@@ -40,7 +43,7 @@ class GetApiMonitorsResponse200ItemMatchPlanType0:
         variables (list[GetApiMonitorsResponse200ItemMatchPlanType0VariablesItem]):
     """
 
-    version: Literal[1]
+    version: GetApiMonitorsResponse200ItemMatchPlanType0Version
     mode: GetApiMonitorsResponse200ItemMatchPlanType0Mode
     conditions: list[GetApiMonitorsResponse200ItemMatchPlanType0ConditionsItem]
     end: GetApiMonitorsResponse200ItemMatchPlanType0EndType0 | None
@@ -53,7 +56,7 @@ class GetApiMonitorsResponse200ItemMatchPlanType0:
             GetApiMonitorsResponse200ItemMatchPlanType0EndType0,
         )
 
-        version = self.version
+        version = self.version.value
 
         mode = self.mode.value
 
@@ -109,9 +112,7 @@ class GetApiMonitorsResponse200ItemMatchPlanType0:
         )
 
         d = dict(src_dict)
-        version = cast(Literal[1], d.pop("version"))
-        if version != 1:
-            raise ValueError(f"version must match const 1, got '{version}'")
+        version = GetApiMonitorsResponse200ItemMatchPlanType0Version(d.pop("version"))
 
         mode = GetApiMonitorsResponse200ItemMatchPlanType0Mode(d.pop("mode"))
 

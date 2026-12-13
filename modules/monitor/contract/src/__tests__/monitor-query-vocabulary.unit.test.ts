@@ -67,7 +67,7 @@ describe("the online evaluation match plan", () => {
       const derived = plan({
         selections: [
           {
-            text: "llm_readable_trace(TraceId, 8000) AS transcript",
+            text: "llm_readable_trace(TraceId) AS transcript",
             alias: "transcript",
             appFunction: "llm_readable_trace",
           },
@@ -79,7 +79,8 @@ describe("the online evaluation match plan", () => {
         {
           name: "transcript",
           appFunction: "llm_readable_trace",
-          text: "llm_readable_trace(TraceId, 8000) AS transcript",
+          text: "llm_readable_trace(TraceId) AS transcript",
+          source: "trace_digest",
         },
       ]);
     });
