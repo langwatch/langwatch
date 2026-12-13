@@ -15,6 +15,7 @@ import {
 } from "@langwatch/dataset-contract";
 import {
   EvaluatorNotFoundError,
+  getEvaluatorDataForParams,
   passesEvaluatorDataThrough,
   TraceNotEvaluatableError,
 } from "@langwatch/evaluation-contract";
@@ -92,6 +93,8 @@ export class EvaluationDataService {
     evaluatorType: string;
     trace: Trace;
     mappings: MappingState | null;
+    /** The variables an online evaluation's statement selected; they replace the mappings. */
+    variables?: Record<string, unknown>;
     isThreadLevel: boolean;
     projectId: string;
     /** The reader's redactions over the thread's other traces; full access when none is named. */
@@ -107,6 +110,7 @@ export class EvaluationDataService {
       protections = INTERNAL_PROTECTIONS,
       renderBudgetTokens,
     } = params;
+    if (params.variables) return getEvaluatorDataForParams(evaluatorType, params.variables);
     const mappings = effectiveMappings({
       evaluatorType,
       mappings: params.mappings,
