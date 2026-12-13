@@ -190,3 +190,30 @@ Feature: What to evaluate in the online evaluation editor
     When a custom condition is printed from the words "TotalCost > 0.01 OR TraceName = 'checkout'"
     Then it is the condition of kind custom with that text
     And a statement holding it wraps it in parentheses
+
+  @integration
+  Scenario: With the micro-batch flag a member adds a span output variable
+    Given release_online_evaluations_microbatch is on for the project
+    When the member adds "Span output" as a variable with the span "get_order" and the path "$.status"
+    Then the Query tab selects "span_output(TraceId, 'get_order', '$.status') AS status"
+    And the Variables tab shows it as the span output of get_order at $.status
+    And Plain words reads "the get_order output at $.status as status"
+
+  @integration
+  Scenario: A span output form with no span name names the input it is about
+    Given release_online_evaluations_microbatch is on for the project
+    When the member adds a span output with no span name
+    Then the form says "Name the span." beside the span name and adds nothing
+
+  @integration
+  Scenario: Without the micro-batch flag the variable menu offers no span output
+    Given release_online_evaluations_microbatch is off for the project
+    When the member opens the variable menu
+    Then "Span output" is not among its sources
+
+  @unit
+  Scenario: A span output variable prints as span_output over the trace and reads back
+    When a span output is printed from the span "get_order" and the path "$.items[0].sku"
+    Then it is "span_output(TraceId, 'get_order', '$.items[0].sku')" named after the path's last key
+    And reading that expression gives back the span and the path
+    And a path that does not start with $ is a problem the form names
