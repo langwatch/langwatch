@@ -87,5 +87,21 @@ describe("LangWatchQLService.executePass with a window", () => {
       expect(HandledError.isHandled(error) ? error.code : undefined).toBe("lwql_not_permitted");
       expect(executor.sent).toEqual([]);
     });
+
+    /** @scenario "A windowed pass cuts every view at its time column" */
+    it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+      "treats a window starting at %s as no window and refuses the pass",
+      async (fromMs) => {
+        const { run, executor } = keysPass({ window: { fromMs } });
+
+        const error = await run.then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+
+        expect(HandledError.isHandled(error) ? error.code : undefined).toBe("lwql_not_permitted");
+        expect(executor.sent).toEqual([]);
+      },
+    );
   });
 });

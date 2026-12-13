@@ -105,6 +105,7 @@ describe("WorkflowEvaluationService.run", () => {
 
   describe("given a run that is still going when the caller stops waiting", () => {
     /** @scenario "A test stops starting calls once its time is up" */
+    /** @scenario "a workflow evaluator's engine call stops at the guardrail deadline" */
     it("hands the run the caller's signal, so aborting it stops the engine call", async () => {
       const caller = new AbortController();
       const run = vi.fn<WorkflowApi["run"]>(

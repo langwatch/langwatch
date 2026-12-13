@@ -30,6 +30,7 @@ import {
 import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
   assertNoUnsupportedTableModifiers,
+  isScopingWindow,
   readableMemberWindows,
   scopeLangWatchQL,
 } from "../rules/langwatch-ql-query-scope.rules.ts";
@@ -336,9 +337,10 @@ export class LangWatchQLService {
     sql,
     parameters,
     pass,
-    window,
+    window: requested,
     isInstantEvalsEnabled,
   }: LangWatchQLPassInput & LangWatchQLEvalGate): Promise<LangWatchQLQueryResult> {
+    const window = requested && isScopingWindow(requested) ? requested : undefined;
     const wrapper = langWatchQLPassSchema.parse(pass);
     const {
       executor: routed,

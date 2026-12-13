@@ -231,6 +231,12 @@ export interface AnalyticsApi {
    */
   executeLangWatchQLPass(input: LangWatchQLPassInput): Promise<LangWatchQLQueryResult>;
   /**
+   * Counts one LangWatchQL execution against the project's per-minute limit, as every member
+   * run is counted, for a caller that runs passes on a member's behalf.
+   * Throws LangWatchQLRateLimitedError past the limit.
+   */
+  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void>;
+  /**
    * The extraction half of a judged plan: the same page with every judged
    * column holding the text that would be judged rather than a verdict. No
    * judge is called, so reading what a run judges costs nothing to judge.

@@ -3,6 +3,7 @@
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
  */
 import {
+  LangWatchQLRateLimitedError,
   QueryTimeoutError,
   type AnalyticsApi,
   type LangWatchQLPassInput,
@@ -87,6 +88,7 @@ function harness({
   readDelayMs = 0,
   keyRows,
   costWriteMs = 0,
+  queriesPerMinute = Number.POSITIVE_INFINITY,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
@@ -98,7 +100,10 @@ function harness({
   /** The TraceId of each row the statement returns, in trace order; one per trace by default. */
   keyRows?: string[];
   costWriteMs?: number;
+  /** The project's LangWatchQL queries a minute; past it a pass is refused. */
+  queriesPerMinute?: number;
 } = {}) {
+  const counted: string[] = [];
   const keyPasses: LangWatchQLPassInput[] = [];
   const pages: LangWatchQLTextHydrationInput[] = [];
   const runs: DraftRun[] = [];
@@ -116,6 +121,12 @@ function harness({
       hasLimit: false,
     }),
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+    assertLangWatchQLWithinBounds: async ({ projectId }) => {
+      if (counted.length >= queriesPerMinute) {
+        throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+      }
+      counted.push(projectId);
+    },
     executeLangWatchQLPass: async (input) => {
       keyPasses.push(input);
       await new Promise((resolve) => setTimeout(resolve, readDelayMs));
@@ -156,7 +167,7 @@ function harness({
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
-  return { service, keyPasses, pages, runs, costs };
+  return { service, keyPasses, pages, runs, costs, counted };
 }
 
 async function refusalOf(promise: Promise<unknown>): Promise<unknown> {
@@ -250,6 +261,28 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     it("refuses a test asking for more than 10 traces before any read", () => {
       expect(onlineEvaluationTestInputSchema.validate(inputOf({}, 10))).toBe(true);
       expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), limit: 11 })).toBe(false);
+    });
+  });
+
+  describe("given a project with a per-minute LangWatchQL limit", () => {
+    /** @scenario "Each trace read counts against the project's LangWatchQL limit" */
+    it("counts the keys pass and the page pass for the project", async () => {
+      const { service, counted } = harness();
+
+      await service.test({ input: inputOf(), by: USER });
+
+      expect(counted).toEqual([PROJECT_ID, PROJECT_ID]);
+    });
+
+    /** @scenario "Each trace read counts against the project's LangWatchQL limit" */
+    it("refuses as rate limited before any evaluator call once the limit is reached", async () => {
+      const { service, pages, runs } = harness({ queriesPerMinute: 1 });
+
+      const error = await refusalOf(service.test({ input: inputOf(), by: USER }));
+
+      expect(error).toMatchObject({ code: "lwql_rate_limited" });
+      expect(pages).toEqual([]);
+      expect(runs).toEqual([]);
     });
   });
 

@@ -57,6 +57,7 @@ type EvaluationDraftTestDeps = Readonly<{
     | "validateLangWatchQL"
     | "executeLangWatchQLPass"
     | "hydrateLangWatchQLTexts"
+    | "assertLangWatchQLWithinBounds"
   >;
   runner: Pick<EvaluationVerdictRunService, "runDraft">;
   costs: Pick<EvaluationCostService, "recordEntry">;
@@ -158,6 +159,7 @@ export class EvaluationDraftTestService {
     const hasMore = matched.ids.length > limit || matched.more;
     if (traceIds.length === 0) return { window, traces: [], hasMore, totalCostUsd: 0 };
 
+    await bounded(this.deps.analytics.assertLangWatchQLWithinBounds({ projectId }));
     const rows = await bounded(
       this.deps.analytics.hydrateLangWatchQLTexts({
         ...this.passCaller(read),
@@ -198,6 +200,9 @@ export class EvaluationDraftTestService {
     const ids: string[] = [];
     let after: string | undefined;
     for (let page = 0; page < DRAFT_TEST_KEY_PAGES; page++) {
+      await this.deps.analytics.assertLangWatchQLWithinBounds({
+        projectId: read.caller.project.id,
+      });
       const keys = await this.deps.analytics.executeLangWatchQLPass({
         ...this.passCaller(read),
         sql,

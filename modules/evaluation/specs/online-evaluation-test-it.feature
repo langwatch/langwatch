@@ -32,6 +32,13 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And a test asking for more than 10 is refused before any read
 
   @unit
+  Scenario: Each trace read counts against the project's LangWatchQL limit
+    Given a project with a per-minute LangWatchQL limit
+    When the member tests a draft
+    Then the keys pass and the page pass each count as one LangWatchQL query for the project
+    And past the limit the test is refused as rate limited before any evaluator runs
+
+  @unit
   Scenario: No matching traces is an empty answer, not an error
     Given no trace of the last 7 days matches the draft's query
     When the member tests the draft
@@ -48,6 +55,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When a keys pass runs with a window from a given instant
     Then the statement sent reads traces from that instant on its time column
     And the read is not refused for lacking a time range
+    And a window that does not start after the epoch counts as no window
 
   # --- Running the draft ---
 
