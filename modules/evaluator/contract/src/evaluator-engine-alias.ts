@@ -12,6 +12,8 @@ import {
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
   type EvaluatorJudgeResultType,
+  QUERY_EVALUATOR_TYPE,
+  queryEngineOfSettings,
 } from "./evaluator-engine.ts";
 import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
 
@@ -84,6 +86,9 @@ export function deriveEvaluatorEngine({
   if (type === "workflow") return { kind: "derived", engine: { kind: "code", source: "workflow" } };
   const fields = recordOf(config);
   const evaluatorType = typeof fields.evaluatorType === "string" ? fields.evaluatorType : null;
+  if (type === "evaluator" && evaluatorType === QUERY_EVALUATOR_TYPE) {
+    return { kind: "derived", engine: queryEngineOfSettings(fields.settings) };
+  }
   if (
     type !== "evaluator" ||
     !evaluatorType ||
@@ -140,7 +145,7 @@ function judgeEngineAs({
 /** The legacy `evaluatorType` a caller reads: one alias, or none and why. */
 export type EvaluatorTypeAlias =
   | { kind: "alias"; evaluatorType: string }
-  /** The engine has no legacy type yet (agent, query), or its alias needs an id not given. */
+  /** The engine has no legacy type yet (agent), or its alias needs an id not given. */
   | { kind: "no_alias" };
 
 const NO_ALIAS: EvaluatorTypeAlias = { kind: "no_alias" };
@@ -166,8 +171,9 @@ export function evaluatorTypeAliasOfEngine({
       if (engine.source === "workflow")
         return workflowId ? aliasOf(`custom/${workflowId}`) : NO_ALIAS;
       return evaluatorId ? aliasOf(`${CODE_EVALUATOR_CHECK_PREFIX}${evaluatorId}`) : NO_ALIAS;
-    case "agent":
     case "query":
+      return aliasOf(QUERY_EVALUATOR_TYPE);
+    case "agent":
       return NO_ALIAS;
   }
 }

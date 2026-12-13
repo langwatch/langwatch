@@ -25,6 +25,7 @@ import {
   headlineOf,
   momentOf,
   resultOf,
+  type MatchReading,
   versionNameOf,
 } from "../../model/online-evaluation-results-words.ts";
 import { CostWords, ResultBar } from "../elements/result-words.tsx";
@@ -180,10 +181,12 @@ function Versions({
   results,
   canViewCost,
   timeZone,
+  matches,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
   timeZone: string;
+  matches: MatchReading | undefined;
 }) {
   return (
     <Card title="By version" padding="none">
@@ -222,7 +225,7 @@ function Versions({
                 </ListTable.Cell>
                 <ListTable.Cell>
                   <ResultBar
-                    result={resultOf({ metric: results.metric, totals: version.totals })}
+                    result={resultOf({ metric: results.metric, totals: version.totals, matches })}
                   />
                 </ListTable.Cell>
                 <ListTable.Cell>
@@ -245,10 +248,13 @@ export function OnlineEvaluationResultsBody({
   results,
   canViewCost,
   timeZone,
+  matches,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
   timeZone: string;
+  /** Set for a deterministic evaluation, whose verdicts read as matches. */
+  matches?: MatchReading | undefined;
 }) {
   const { totals } = results;
   if (totals.runs + totals.errors === 0) {
@@ -263,7 +269,7 @@ export function OnlineEvaluationResultsBody({
     );
   }
 
-  const headline = headlineOf({ metric: results.metric, totals });
+  const headline = headlineOf({ metric: results.metric, totals, matches });
   const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
   const label = labelOfResults({ results, timeZone });
   const chart = chartOf({ results, label });
@@ -315,7 +321,12 @@ export function OnlineEvaluationResultsBody({
       {totals.labels.length > 0 && <LabelShares results={results} />}
       {results.scoreHistogram && <ScoreSpread histogram={results.scoreHistogram} />}
       {results.versions.length > 0 && (
-        <Versions results={results} canViewCost={canViewCost} timeZone={timeZone} />
+        <Versions
+          results={results}
+          canViewCost={canViewCost}
+          timeZone={timeZone}
+          matches={matches}
+        />
       )}
     </VStack>
   );

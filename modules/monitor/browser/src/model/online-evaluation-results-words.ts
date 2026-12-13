@@ -74,6 +74,38 @@ export function engineBadgeOf({
   return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
 }
 
+/** How a deterministic evaluation's verdicts read as matches: a match fails, or a match passes. */
+export type MatchReading = Readonly<{ failOnMatch: boolean }>;
+
+/** The match reading of an evaluator whose result is its query's Matched or No match (ADR-247). */
+export function matchReadingOf(
+  evaluator: { type: string; config: unknown; engine?: unknown; workflowId?: string | null } | null,
+): MatchReading | undefined {
+  if (!evaluator) return undefined;
+  const read = readEvaluatorEngine({
+    type: evaluator.type,
+    config: evaluator.config,
+    engine: evaluator.engine,
+    workflowId: evaluator.workflowId ?? null,
+    isDecisionModel: isDecisionModelId,
+  });
+  if (read.kind !== "engine" || read.engine.kind !== "query") return undefined;
+  return read.engine.resultType === "matched"
+    ? { failOnMatch: read.engine.failOnMatch }
+    : undefined;
+}
+
+/** How many of the judged runs matched, from the pass counts and which way a match reads. */
+function matchedOf({
+  totals,
+  matches,
+}: {
+  totals: OnlineEvaluationResultTotals;
+  matches: MatchReading;
+}) {
+  return matches.failOnMatch ? totals.passCount - totals.passed : totals.passed;
+}
+
 /** The level an evaluation judges at, as the editor names it. */
 export function levelNameOf(level: string): string {
   if (level === "thread" || level === "conversation") return "Conversation";
@@ -100,14 +132,32 @@ export type WeekResult = {
 /** Labels have no verdict, so one neutral colour; red is kept for answers marked as failing. */
 const NEUTRAL = "fg.subtle";
 
-/** The window's result as the list shows it: a pass rate, a mean score or the leading label. */
+/**
+ * The window's result as the list shows it: a pass rate, a mean score or the leading label; a
+ * deterministic evaluation's matches as "42 matched of 2,140".
+ */
 export function resultOf({
   metric,
   totals,
+  matches,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
+  matches?: MatchReading | undefined;
 }): WeekResult {
+  if (metric === "pass_rate" && matches && totals.passCount > 0) {
+    const matched = matchedOf({ totals, matches });
+    return {
+      text: `${count(matched)} matched of ${count(totals.passCount)}`,
+      bar: [
+        {
+          ratio: matched / totals.passCount,
+          color: matches.failOnMatch ? "red.solid" : "green.solid",
+        },
+      ],
+      waiting: false,
+    };
+  }
   if (metric === "pass_rate" && totals.passRate !== null && totals.passCount > 0) {
     const failed = totals.passCount - totals.passed;
     return {
@@ -138,14 +188,24 @@ export function resultOf({
   return { text: "Waiting for traces", bar: [], waiting: true };
 }
 
-/** The result's headline figure on the Results tab. */
+/** The result's headline figure on the Results tab; a deterministic one leads with its matches. */
 export function headlineOf({
   metric,
   totals,
+  matches,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
+  matches?: MatchReading | undefined;
 }): { label: string; value: string; hint: string } | null {
+  if (metric === "pass_rate" && matches && totals.passCount > 0) {
+    const matched = matchedOf({ totals, matches });
+    return {
+      label: "Matched",
+      value: count(matched),
+      hint: `of ${count(totals.passCount)} runs, ${percent(matched / totals.passCount)}`,
+    };
+  }
   if (metric === "pass_rate" && totals.passRate !== null) {
     const failed = totals.passCount - totals.passed;
     return {

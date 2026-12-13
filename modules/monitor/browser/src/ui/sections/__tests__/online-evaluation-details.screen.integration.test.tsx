@@ -358,6 +358,26 @@ describe("given an evaluation that answered labels", () => {
 });
 
 describe("given an evaluation that did not run in the window", () => {
+  /** @scenario A deterministic evaluation leads with its matches */
+  it("leads a deterministic evaluation with its matches at no cost", () => {
+    state.monitor = monitor({
+      checkType: "langwatch/query",
+      evaluator: {
+        type: "evaluator",
+        config: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+        engine: { kind: "query", resultType: "matched", column: "matched", failOnMatch: true },
+      },
+    });
+    state.results = versionedResults({ totals: passFail(850, 833, 0) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const headline = screen.getByTestId("results-headline");
+    expect(headline).toHaveTextContent("Matched");
+    expect(headline).toHaveTextContent("17");
+    expect(headline).toHaveTextContent("of 850 runs, 2%");
+    expect(screen.getByTestId("results-cost")).toHaveTextContent("$0.00");
+  });
+
   /** @scenario A window without runs says so */
   it("says there were no runs", () => {
     state.results = versionedResults({ metric: null, totals: totals(), series: [], versions: [] });

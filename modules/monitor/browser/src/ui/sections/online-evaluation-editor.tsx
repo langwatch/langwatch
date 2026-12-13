@@ -75,6 +75,16 @@ function savedCodeOf(edit: EditContext | undefined): string | undefined {
 }
 
 /** Test it for the editor: the run, why it cannot start, and how to start it. */
+/** How Test it reads a verdict: the failing answers and whether answers are categories. */
+function readingOf(judge: OnlineEvaluationForm["judge"]) {
+  const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
+  return {
+    failOn: isJudge && judge.resultType !== "score" ? judge.failOn : [],
+    isCategory: isJudge && judge.resultType === "category",
+    isDeterministic: judge.engine === "query",
+  };
+}
+
 function useEditorTest({
   projectId,
   edit,
@@ -346,10 +356,7 @@ export function OnlineEvaluationEditor({
                 run={test.run}
                 canViewCost={canViewCost}
                 blockedReason={test.blockedReason}
-                reading={{
-                  failOn: form.judge.resultType === "score" ? [] : form.judge.failOn,
-                  isCategory: form.judge.engine !== "code" && form.judge.resultType === "category",
-                }}
+                reading={readingOf(form.judge)}
                 onRun={test.onRun}
               />
             </Box>
@@ -357,7 +364,12 @@ export function OnlineEvaluationEditor({
         </Box>
         <CostStrip
           estimate={estimate}
-          dailyCap={{ value: form.dailyCap, onChange: form.setDailyCap, error: issues.dailyCap }}
+          dailyCap={
+            // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
+            form.judge.engine === "query"
+              ? undefined
+              : { value: form.dailyCap, onChange: form.setDailyCap, error: issues.dailyCap }
+          }
         />
       </Flex>
 

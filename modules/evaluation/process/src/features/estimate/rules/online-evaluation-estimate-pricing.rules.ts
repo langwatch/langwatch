@@ -29,6 +29,23 @@ export function engineReadsContent(engine: Engine): boolean {
   return engine.kind === "llm_judge" || engine.kind === "decision";
 }
 
+/**
+ * The model calls a day the matches make: one per sampled match, none for the query engine,
+ * whose result is a column of the query itself (ADR-247).
+ */
+export function estimateCallsOf({
+  engine,
+  matched,
+  sample,
+}: {
+  engine: Engine;
+  matched: Readonly<{ perDay: number; isAtLeast: boolean }>;
+  sample: number | undefined;
+}): { perDay: number; isAtLeast: boolean } {
+  if (engine.kind === "query") return { perDay: 0, isAtLeast: false };
+  return { perDay: matched.perDay * (sample ?? 1), isAtLeast: matched.isAtLeast };
+}
+
 /** What one call costs, how it was priced, and the input tokens it was priced at. */
 export type EstimateCallPrice = Readonly<{
   costPerCallUsd: number | null;

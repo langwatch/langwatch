@@ -10,6 +10,7 @@ import {
   EvaluatorApi,
   evaluatorsSchema,
   type EvaluatorTypes,
+  QUERY_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
@@ -215,24 +216,24 @@ export class MonitorModule implements MonitorApi {
 
   /**
    * Refuses checks that cannot run. Built-in evaluators validated against their
-   * schema; others just check type.
+   * schema; others, the deterministic query engine (ADR-247) among them, just check type.
    */
   async assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void> {
     const { checkType, parameters } = input;
     const isWorkflowEvaluator = checkType === "workflow";
     const isCodeEvaluator = checkType.startsWith("code/");
     const isCustomEvaluator = checkType.startsWith("custom/");
+    const isTypeOnly =
+      isCustomEvaluator ||
+      isWorkflowEvaluator ||
+      isCodeEvaluator ||
+      checkType === QUERY_EVALUATOR_TYPE;
 
-    if (
-      AVAILABLE_EVALUATORS[checkType as EvaluatorTypes] === undefined &&
-      !isCustomEvaluator &&
-      !isWorkflowEvaluator &&
-      !isCodeEvaluator
-    ) {
+    if (AVAILABLE_EVALUATORS[checkType as EvaluatorTypes] === undefined && !isTypeOnly) {
       throw new MonitorCheckTypeUnknownError(checkType);
     }
 
-    if (isCustomEvaluator || isWorkflowEvaluator || isCodeEvaluator) return;
+    if (isTypeOnly) return;
 
     const settings =
       evaluatorsSchema.shape[checkType as EvaluatorTypes].shape.settings.safeParse(parameters);

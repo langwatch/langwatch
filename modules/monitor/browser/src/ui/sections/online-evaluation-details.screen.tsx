@@ -29,6 +29,7 @@ import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   engineBadgeOf,
+  matchReadingOf,
   isResultWindowValue,
   levelNameOf,
   RESULT_WINDOWS,
@@ -261,6 +262,7 @@ export default function OnlineEvaluationDetailsScreen() {
               results={results.data}
               canViewCost={canViewCost}
               timeZone={timeZone}
+              matches={matchReadingOf(data?.evaluator ?? null)}
             />
           )}
         </VStack>

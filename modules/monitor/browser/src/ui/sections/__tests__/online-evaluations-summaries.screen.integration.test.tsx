@@ -274,6 +274,32 @@ describe("given the online evaluations editor is on", () => {
       expect(within(rowOf("mon_judge")).queryByText("Specialised model")).toBeNull();
     });
 
+    /** @scenario A deterministic evaluation reads as matches, at no cost */
+    it("reads a deterministic evaluation's week as matches at no cost", () => {
+      state.monitors = [
+        monitor({
+          checkType: "langwatch/query",
+          evaluator: {
+            type: "evaluator",
+            config: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+            engine: { kind: "query", resultType: "matched", column: "matched", failOnMatch: true },
+          },
+        }),
+      ];
+      state.summaries = [
+        summary({
+          totals: totals({ runs: 2140, passCount: 2140, passed: 2098, passRate: 0.98, costUsd: 0 }),
+          costPerDayUsd: 0,
+        }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByText("Deterministic")).toBeInTheDocument();
+      expect(within(row).getByText("42 matched of 2,140")).toBeInTheDocument();
+      expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("$0.00");
+    });
+
     /** @scenario A viewer without cost access sees cost as hidden, not as zero */
     it("reads cost as hidden for a viewer without cost access", () => {
       state.summaries = [summary({ costPerDayUsd: null })];

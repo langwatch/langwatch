@@ -18,6 +18,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
+import { runsQueryEngine } from "./evaluation-deterministic.rules.ts";
 import { draftVariablesOf } from "./evaluation-draft-test.rules.ts";
 
 /** How often the global tick wakes. */
@@ -81,15 +82,19 @@ export function queuedTraceOf(data: ExecuteEvaluationCommandData): MicrobatchQue
   return { data: kept, ticks: 0 };
 }
 
-/** Whether a monitor's stored plan runs on the micro-batch at trace level. */
+/**
+ * Whether a monitor's stored plan runs on the micro-batch at trace level: a micro-batch plan, or
+ * any plan whose evaluator reads its result from the query (ADR-247).
+ */
 export function runsOnMicrobatch(
-  monitor: Pick<MonitorWithEvaluator, "query" | "matchPlan" | "level">,
+  monitor: Pick<MonitorWithEvaluator, "query" | "matchPlan" | "level"> &
+    Partial<Pick<MonitorWithEvaluator, "evaluator">>,
 ): monitor is Pick<MonitorWithEvaluator, "level"> & { query: string; matchPlan: MonitorMatchPlan } {
   return (
     !!monitor.query &&
     !!monitor.matchPlan &&
     monitor.level === "trace" &&
-    monitor.matchPlan.mode === "microbatch" &&
+    (monitor.matchPlan.mode === "microbatch" || runsQueryEngine(monitor)) &&
     monitor.matchPlan.version === MONITOR_MATCH_PLAN_VERSION
   );
 }

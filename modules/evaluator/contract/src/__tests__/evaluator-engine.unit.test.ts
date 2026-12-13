@@ -11,6 +11,7 @@ import {
   evaluatorTypeAliasOfVersion,
   judgeEngineOnSettings,
   parseStoredEvaluatorEngine,
+  queryEngineOfSettings,
   readEvaluatorEngine,
   RULE_BASED_EVALUATOR_TYPES,
   AVAILABLE_EVALUATORS,
@@ -119,13 +120,10 @@ describe("Feature: The engine an evaluator judges with", () => {
     });
 
     /** @scenario The legacy evaluator type is derived back from the engine */
-    it("has no legacy type for an agent or query engine", () => {
+    it("has no legacy type for an agent engine", () => {
       expect(
         evaluatorTypeAliasOfEngine({ engine: { kind: "agent", resultType: "pass_fail" } }),
       ).toEqual({ kind: "no_alias" });
-      expect(evaluatorTypeAliasOfEngine({ engine: { kind: "query" } })).toEqual({
-        kind: "no_alias",
-      });
     });
 
     /** @scenario The legacy evaluator type is derived back from the engine */
@@ -273,10 +271,10 @@ describe("Feature: The engine an evaluator judges with", () => {
         readEvaluatorEngine({
           type: "evaluator",
           config: {},
-          engine: { kind: "query" },
+          engine: { kind: "agent", resultType: "score" },
           isDecisionModel,
         }),
-      ).toEqual(read({ kind: "query" }));
+      ).toEqual(read({ kind: "agent", resultType: "score" }));
     });
   });
 
@@ -320,7 +318,11 @@ describe("Feature: The engine an evaluator judges with", () => {
         evaluatorTypeAliasOfVersion({ type: "workflow", config: {}, workflowId: "workflow_2" }),
       ).toEqual(alias("custom/workflow_2"));
       expect(
-        evaluatorTypeAliasOfVersion({ type: "evaluator", config: {}, engine: { kind: "query" } }),
+        evaluatorTypeAliasOfVersion({
+          type: "evaluator",
+          config: {},
+          engine: { kind: "agent", resultType: "pass_fail" },
+        }),
       ).toEqual({ kind: "no_alias" });
     });
   });
@@ -351,7 +353,7 @@ describe("Feature: The engine an evaluator judges with", () => {
       expect(engineRunsCode({ kind: "code", source: "workflow" })).toBe(true);
       expect(engineRunsCode({ kind: "llm_judge", resultType: "pass_fail" })).toBe(false);
       expect(engineRunsCode({ kind: "decision", resultType: "score" })).toBe(false);
-      expect(engineRunsCode({ kind: "query" })).toBe(false);
+      expect(engineRunsCode(queryEngineOfSettings({}))).toBe(false);
     });
 
     it("names only checks the catalogue ships", () => {

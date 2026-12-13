@@ -30,7 +30,8 @@ function costUsdColumn(cost: EvaluationCost | undefined): Pick<EvaluationResultC
 
 /**
  * The result columns an online run records. Every judge reads text today, so a run that was
- * judged is judged on text; a run that never reached its evaluator records no `judgedOn`.
+ * judged is judged on text; a run that never reached its evaluator, or whose result is a column
+ * of its query (ADR-247), records no `judgedOn`.
  */
 export function onlineEvaluationResultColumns({
   evaluatorType,
@@ -51,7 +52,7 @@ export function onlineEvaluationResultColumns({
   return {
     origin: "online",
     ...(engine ? engineColumnOf(engine) : engineColumn(evaluatorType)),
-    judgedOn: judged ? "text" : null,
+    judgedOn: judged && engine?.kind !== "query" ? "text" : null,
     reason: reason || null,
     conversationId: threadId || null,
     ...costUsdColumn(cost),

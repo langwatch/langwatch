@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-microbatch.feature
+ * @see modules/evaluation/specs/online-evaluation-deterministic.feature
  * One project's micro-batch over the Redis queue, with its page passes on ClickHouse against a
  * scratch `traces` table holding the view's columns, read inside the page wrapper. ADR-246.
  */
@@ -77,14 +78,38 @@ function monitorOf(input: {
   id: string;
   plan?: MonitorMatchPlan;
   enabled?: boolean;
+  query?: string;
+  evaluator?: Record<string, unknown>;
 }): MonitorWithEvaluator {
   return buildMonitor({
     id: input.id,
     enabled: input.enabled ?? true,
     executionMode: "ON_MESSAGE",
     level: "trace",
-    query: QUERY,
+    query: input.query ?? QUERY,
     matchPlan: input.plan ?? planOf(),
+    ...(input.evaluator === undefined ? {} : { evaluator: input.evaluator }),
+  });
+}
+
+/** A deterministic evaluation: every row is a result, `matched` read from the page pass. */
+const DETERMINISTIC_QUERY =
+  "SELECT TraceId, positionCaseInsensitive(CapturedInput, 'refund') > 0 AS matched FROM traces";
+
+function deterministicMonitorOf({ id }: { id: string }): MonitorWithEvaluator {
+  return monitorOf({
+    id,
+    query: DETERMINISTIC_QUERY,
+    plan: {
+      ...planOf(),
+      mode: "streaming",
+      conditions: [],
+      variables: [{ name: "matched", appFunction: null, text: "matched", source: null }],
+    },
+    evaluator: {
+      type: "evaluator",
+      config: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+    },
   });
 }
 
@@ -364,6 +389,26 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(await queued("m1")).toEqual([]);
     expect(await queue.findMonitors({ projectId: project })).toEqual([]);
     expect(await queue.findProjects({ limit: 100_000 })).not.toContain(project);
+  });
+
+  /** @scenario "A matched trace's deterministic result is reported from the page pass" */
+  it("sends every row of a deterministic evaluation with its column, even on a streaming plan", async () => {
+    await insertTraces([
+      { traceId: "t-det-yes", input: "refund please" },
+      { traceId: "t-det-no", input: "opening hours?" },
+    ]);
+    await enqueue("m-det", ["t-det-yes", "t-det-no"]);
+    const { runner, sent } = runnerOver({ monitors: [deterministicMonitorOf({ id: "m-det" })] });
+
+    await runner.runProject({ projectId: project });
+
+    expect(pageSizes).toEqual([2]);
+    const byTrace = Object.fromEntries(sent.map((one) => [one.traceId, one.microbatch]));
+    expect(byTrace).toEqual({
+      "t-det-yes": { variables: { matched: 1 } },
+      "t-det-no": { variables: { matched: 0 } },
+    });
+    expect(await queued("m-det")).toEqual([]);
   });
 
   /** @scenario "A trace that exists but does not match leaves the queue without a run" */

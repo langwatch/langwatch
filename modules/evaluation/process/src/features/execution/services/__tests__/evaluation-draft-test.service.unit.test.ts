@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
+ * @see modules/evaluation/specs/online-evaluation-deterministic.feature
  */
 import {
   LangWatchQLRateLimitedError,
@@ -228,6 +229,42 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         from: Temporal.Instant.fromEpochMilliseconds(NOW - DRAFT_TEST_WINDOW_MS).toString(),
         to: Temporal.Instant.fromEpochMilliseconds(NOW).toString(),
       });
+    });
+  });
+
+  describe("given a deterministic draft whose query selects matched", () => {
+    /** @scenario "Test it reads the result from the page pass without calling an evaluator" */
+    it("reads Matched and No match from each row at no cost, with no evaluator call", async () => {
+      const { service, runs, costs } = harness({
+        traces: { "trace-a": { matched: 1 }, "trace-b": { matched: 0 } },
+        description: {
+          valid: true,
+          matchPlan: {
+            ...PLAN,
+            mode: "microbatch",
+            variables: [
+              { name: "matched", appFunction: null, text: "TotalCost > 0.1", source: null },
+            ],
+          },
+        } as MonitorQueryDescription,
+      });
+
+      const result = await service.test({
+        input: inputOf({
+          evaluatorType: "langwatch/query",
+          settings: { resultType: "matched", column: "matched", failOnMatch: true },
+          engine: { kind: "query", resultType: "matched", column: "matched", failOnMatch: true },
+        }),
+        by: USER,
+      });
+
+      expect(runs).toEqual([]);
+      expect(costs).toEqual([]);
+      expect(result.traces.map(({ traceId, passed, label }) => [traceId, passed, label])).toEqual([
+        ["trace-a", false, "Matched"],
+        ["trace-b", true, "No match"],
+      ]);
+      expect(result.totalCostUsd).toBe(0);
     });
   });
 

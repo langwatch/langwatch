@@ -22,6 +22,7 @@ import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 import {
   cappedWordsOf,
   engineBadgeOf,
+  matchReadingOf,
   formatCount,
   levelNameOf,
   resultOf,
@@ -80,7 +81,11 @@ function WeekCell({
   }
   const summary = row.summary;
   const result = summary
-    ? resultOf({ metric: summary.metric, totals: summary.totals })
+    ? resultOf({
+        metric: summary.metric,
+        totals: summary.totals,
+        matches: matchReadingOf(row.evaluator),
+      })
     : { text: "Waiting for traces", bar: [], waiting: true };
   const capped = summary
     ? cappedWordsOf({
