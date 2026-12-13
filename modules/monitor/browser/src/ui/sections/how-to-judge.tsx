@@ -7,8 +7,8 @@
 import { Lent } from "@langwatch/browser-host/lent";
 import {
   Alert,
+  Box,
   Button,
-  Circle,
   Field,
   HStack,
   NativeSelect,
@@ -21,7 +21,7 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { EvaluatorJudgeResultType } from "@langwatch/evaluator-contract";
 import { ModelSelectorToken } from "@langwatch/model-provider-client";
 import { allModelOptions } from "@langwatch/model-provider-contract";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
 import {
@@ -36,6 +36,8 @@ import { DecisionReasons } from "../blocks/decision-reasons.tsx";
 import { EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
+import { RowField } from "../elements/editor-row.tsx";
+import { EditorSection } from "../elements/editor-section.tsx";
 
 const RESULT_TYPES = [
   { value: "pass_fail", label: "Pass or fail" },
@@ -71,17 +73,18 @@ function DecisionModelField({
   judge,
   onChange,
   error,
+  resultType,
 }: {
   projectId: string;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   error?: string | undefined;
+  resultType: ReactNode;
 }) {
   const models = useDecisionModels({ projectId, enabled: true });
   const errorId = useId();
   return (
-    <Field.Root invalid={!!error}>
-      <Field.Label>Model</Field.Label>
+    <RowField label="Model" invalid={!!error}>
       {models.status === "loading" && <Skeleton height="32px" width="260px" />}
       {models.status === "failed" && (
         <Alert.Root status="error" size="sm">
@@ -100,29 +103,32 @@ function DecisionModelField({
         </Text>
       )}
       {models.status === "ready" && models.models.length > 0 && (
-        <NativeSelect.Root size="sm" maxWidth="320px">
-          <NativeSelect.Field
-            aria-label="Decision model"
-            aria-describedby={error ? errorId : undefined}
-            value={judge.decisionModel}
-            onChange={(event) => onChange({ ...judge, decisionModel: event.target.value })}
-          >
-            <option value="">Pick a decision model</option>
-            {models.models.map((model) => (
-              <option key={model.value} value={model.value}>
-                {model.label}
-              </option>
-            ))}
-            {judge.decisionModel &&
-              !models.models.some((model) => model.value === judge.decisionModel) && (
-                <option value={judge.decisionModel}>{judge.decisionModel}</option>
-              )}
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
+        <HStack gap={2} flexWrap="wrap">
+          <NativeSelect.Root size="sm" maxWidth="260px">
+            <NativeSelect.Field
+              aria-label="Decision model"
+              aria-describedby={error ? errorId : undefined}
+              value={judge.decisionModel}
+              onChange={(event) => onChange({ ...judge, decisionModel: event.target.value })}
+            >
+              <option value="">Pick a decision model</option>
+              {models.models.map((model) => (
+                <option key={model.value} value={model.value}>
+                  {model.label}
+                </option>
+              ))}
+              {judge.decisionModel &&
+                !models.models.some((model) => model.value === judge.decisionModel) && (
+                  <option value={judge.decisionModel}>{judge.decisionModel}</option>
+                )}
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+          {resultType}
+        </HStack>
       )}
       {error && <Field.ErrorText id={errorId}>{error}</Field.ErrorText>}
-    </Field.Root>
+    </RowField>
   );
 }
 
@@ -141,57 +147,60 @@ function JudgeBody({
 }) {
   const promptError = issueOf(issues, "prompt");
   const promptErrorId = useId();
+  const resultType = (
+    <SegmentedControl
+      size="xs"
+      aria-label="Result type"
+      items={RESULT_TYPES}
+      value={judge.resultType}
+      onValueChange={({ value }) =>
+        onChange(withResultType(judge, (value ?? "pass_fail") as EvaluatorJudgeResultType))
+      }
+    />
+  );
   return (
-    <VStack align="stretch" gap={4} data-testid="judge-body">
+    <VStack align="stretch" gap={3} data-testid="judge-body">
       {judge.engine === "decision" ? (
         <DecisionModelField
           projectId={projectId}
           judge={judge}
           onChange={onChange}
           error={issueOf(issues, "model")}
+          resultType={resultType}
         />
       ) : (
-        <Field.Root>
-          <Field.Label>Model</Field.Label>
-          <Lent
-            of={ModelSelectorToken}
-            props={{
-              model: judge.llmModel,
-              options: allModelOptions,
-              onChange: (model: string) => onChange({ ...judge, llmModel: model }),
-              size: "md",
-              showConfigureAction: true,
-              forFeatureLabel: "the LLM judge",
-            }}
-            fallback={
-              <Text textStyle="sm" fontFamily="mono" data-testid="llm-model">
-                {judge.llmModel}
-              </Text>
-            }
-          />
-        </Field.Root>
+        <RowField label="Model">
+          <HStack gap={2} flexWrap="wrap">
+            <Box flex="1" minWidth="180px" maxWidth="260px">
+              <Lent
+                of={ModelSelectorToken}
+                props={{
+                  model: judge.llmModel,
+                  options: allModelOptions,
+                  onChange: (model: string) => onChange({ ...judge, llmModel: model }),
+                  size: "sm",
+                  showConfigureAction: true,
+                  forFeatureLabel: "the LLM judge",
+                }}
+                fallback={
+                  <Text textStyle="sm" fontFamily="mono" data-testid="llm-model">
+                    {judge.llmModel}
+                  </Text>
+                }
+              />
+            </Box>
+            {resultType}
+          </HStack>
+        </RowField>
       )}
 
-      <Field.Root>
-        <Field.Label>Result type</Field.Label>
-        <SegmentedControl
-          size="sm"
-          aria-label="Result type"
-          items={RESULT_TYPES}
-          value={judge.resultType}
-          onValueChange={({ value }) =>
-            onChange(withResultType(judge, (value ?? "pass_fail") as EvaluatorJudgeResultType))
-          }
-        />
-      </Field.Root>
-
-      <Field.Root invalid={!!promptError}>
-        <Field.Label>{judge.engine === "decision" ? "Question" : "Prompt"}</Field.Label>
+      <RowField label={judge.engine === "decision" ? "Question" : "Prompt"} invalid={!!promptError}>
         <Textarea
           rows={5}
           autoresize
           fontFamily="mono"
-          textStyle="sm"
+          textStyle="xs"
+          bg="bg.subtle"
           aria-label="Prompt"
           aria-describedby={promptError ? promptErrorId : undefined}
           value={judge.prompt}
@@ -205,7 +214,7 @@ function JudgeBody({
             <VariablesHint variables={variables} />
           </Field.HelperText>
         )}
-      </Field.Root>
+      </RowField>
 
       <JudgeAnswers judge={judge} onChange={onChange} error={issueOf(issues, "answers")} />
       <ScoreRange judge={judge} onChange={onChange} error={issueOf(issues, "score")} />
@@ -250,13 +259,13 @@ function CodeBody({
     parameters.length === variables.length && variables.every((name) => parameters.includes(name));
   return (
     <VStack align="stretch" gap={3} data-testid="code-body">
-      <Field.Root invalid={!!error}>
-        <Field.Label>Python code</Field.Label>
+      <RowField label="Code" invalid={!!error}>
         <Textarea
           rows={10}
           autoresize
           fontFamily="mono"
-          textStyle="sm"
+          textStyle="xs"
+          bg="bg.subtle"
           spellCheck={false}
           aria-label="Code"
           aria-describedby={error ? errorId : undefined}
@@ -272,7 +281,7 @@ function CodeBody({
             score, label and details. <VariablesHint variables={variables} />
           </Field.HelperText>
         )}
-      </Field.Root>
+      </RowField>
       {!isInStep && variables.length > 0 && (
         <Alert.Root status="info" size="sm" data-testid="code-inputs-differ">
           <Alert.Indicator />
@@ -303,6 +312,8 @@ export function HowToJudgeSection({
   variables,
   issues,
   readOnlyReason,
+  isActive,
+  onActivate,
 }: {
   projectId: string;
   judge: JudgeDraft;
@@ -312,72 +323,75 @@ export function HowToJudgeSection({
   issues: readonly JudgeIssue[];
   /** Why the saved evaluator cannot be edited here; the section then shows only that. */
   readOnlyReason?: string | undefined;
+  isActive: boolean;
+  onActivate: () => void;
 }) {
   const engineError = issueOf(issues, "engine");
   return (
-    <VStack align="stretch" gap={4} data-testid="how-to-judge">
-      <HStack gap={2}>
-        <Circle size="22px" bg="bg.muted" color="fg.muted" textStyle="xs" fontWeight="semibold">
-          2
-        </Circle>
-        <Text as="h2" textStyle="md" fontWeight="semibold">
-          How to judge
-        </Text>
-      </HStack>
-
-      {readOnlyReason ? (
-        <Alert.Root status="info" size="sm" data-testid="judge-read-only">
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Title>How to judge cannot be edited here.</Alert.Title>
-            <Alert.Description>{readOnlyReason}</Alert.Description>
-          </Alert.Content>
-        </Alert.Root>
-      ) : (
-        <>
-          <EnginePicker
-            value={judge.engine}
-            onChange={(engine) =>
-              onChange(
-                engine === "code" && judge.code === DEFAULT_CODE
-                  ? { ...judge, engine, code: withCodeInputs(DEFAULT_CODE, variables) }
-                  : { ...judge, engine },
-              )
-            }
-          />
-          {!judge.engine && (
-            <Text
-              textStyle="sm"
-              color={engineError ? "fg.error" : "fg.muted"}
-              textAlign="center"
-              borderWidth="1px"
-              borderStyle="dashed"
-              borderRadius="md"
-              padding={5}
-              data-testid="engine-empty"
-            >
-              {engineError ?? "Pick how to judge. The fields below follow the engine."}
-            </Text>
-          )}
-          {(judge.engine === "llm_judge" || judge.engine === "decision") && (
-            <JudgeBody
-              projectId={projectId}
-              judge={judge}
-              onChange={onChange}
-              variables={variables}
-              issues={issues}
+    <EditorSection
+      number={2}
+      title="How to judge"
+      isActive={isActive}
+      onActivate={onActivate}
+      testId="how-to-judge"
+    >
+      <VStack align="stretch" gap={3}>
+        {readOnlyReason ? (
+          <Alert.Root status="info" size="sm" data-testid="judge-read-only">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Title>How to judge cannot be edited here.</Alert.Title>
+              <Alert.Description>{readOnlyReason}</Alert.Description>
+            </Alert.Content>
+          </Alert.Root>
+        ) : (
+          <>
+            <EnginePicker
+              value={judge.engine}
+              onChange={(engine) =>
+                onChange(
+                  engine === "code" && judge.code === DEFAULT_CODE
+                    ? { ...judge, engine, code: withCodeInputs(DEFAULT_CODE, variables) }
+                    : { ...judge, engine },
+                )
+              }
             />
-          )}
-          {judge.engine === "code" && (
-            <CodeBody
-              judge={judge}
-              onChange={onChange}
-              variables={variables}
-              error={issueOf(issues, "code")}
-            />
-          )}
-        </>
-      )}
-    </VStack>
+            {!judge.engine && (
+              <Text
+                textStyle="xs"
+                color={engineError ? "fg.error" : "fg.muted"}
+                textAlign="center"
+                borderWidth="1px"
+                borderStyle="dashed"
+                borderColor={engineError ? "border.error" : "border.emphasized"}
+                borderRadius="lg"
+                paddingX={4}
+                paddingY={5}
+                data-testid="engine-empty"
+              >
+                {engineError ?? "Pick how to judge. The body below follows the engine."}
+              </Text>
+            )}
+            {(judge.engine === "llm_judge" || judge.engine === "decision") && (
+              <JudgeBody
+                projectId={projectId}
+                judge={judge}
+                onChange={onChange}
+                variables={variables}
+                issues={issues}
+              />
+            )}
+            {judge.engine === "code" && (
+              <CodeBody
+                judge={judge}
+                onChange={onChange}
+                variables={variables}
+                error={issueOf(issues, "code")}
+              />
+            )}
+          </>
+        )}
+      </VStack>
+    </EditorSection>
   );
 }

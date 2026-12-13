@@ -28,7 +28,7 @@ export const ENGINE_CHOICES = [
   { kind: "decision", label: "Decision model", soon: false },
   { kind: "agent", label: "Agent judge", soon: true },
   { kind: "code", label: "Code", soon: false },
-  { kind: "query", label: "Query only", soon: true },
+  { kind: "query", label: "Deterministic", soon: true },
   { kind: "specialised", label: "Specialised model", soon: true },
 ] as const;
 

@@ -22,7 +22,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
     Then How to judge offers LLM judge, Decision model and Code
-    And Agent, Query only and Specialised are shown as coming soon and cannot be picked
+    And Agent, Deterministic and Specialised are shown as coming soon and cannot be picked
     And until an engine is picked the section says "Pick how to judge"
 
   @integration
@@ -189,6 +189,20 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A failed test can be run again
     When Test it fails
     Then the panel says it couldn't run the test and offers Retry
+
+  @integration
+  Scenario: Test it lists the matching traces before anything runs
+    Given a new evaluation whose query parses
+    When the editor opens Test it
+    Then Test it lists the traces of the last 7 days the query matches, the first variable as the title and the second under it
+    And no judge runs until the member presses Run on a trace or Run all
+
+  @integration
+  Scenario: Test it runs one listed trace on its own
+    Given Test it lists the matching traces
+    When the member presses Run on one trace
+    Then only that trace is judged and its verdict shows on its row
+    And the other traces keep their Run
 
   @integration
   Scenario: Test it off for the project says so

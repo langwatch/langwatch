@@ -32,6 +32,8 @@ const store = vi.hoisted(() => ({
   test: { kind: "answer" } as
     | { kind: "answer"; result?: unknown }
     | { kind: "fail"; message: string },
+  preview: undefined as unknown,
+  previewed: [] as unknown[],
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
     | { kind: "ready"; own: { value: string; label: string }[]; hosted: boolean }
     | { kind: "fail" },
@@ -188,10 +190,23 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 return answered(undefined);
               },
             },
-            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => {
+            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", (input) => {
               if (store.test.kind === "fail") throw new Error(store.test.message);
-              return store.test.result;
+              const result = store.test.result as { traces: { traceId: string }[] };
+              const only = input.traceIds as string[] | undefined;
+              if (!only) return result;
+              return {
+                ...result,
+                traces: result.traces.filter((trace) => only.includes(trace.traceId)),
+              };
             }),
+            previewOnlineEvaluationTest: {
+              useQuery: (input: unknown, options: { enabled: boolean }) => {
+                if (!options.enabled) return answered(undefined);
+                store.previewed.push(input);
+                return answered(store.preview);
+              },
+            },
           } as never,
           "monitorApi.evaluations",
         ),
@@ -284,6 +299,8 @@ beforeEach(() => {
   store.monitorCreateFailures = 0;
   store.assignLabelFailures = 0;
   store.test = { kind: "answer", result: TEST_RESULT };
+  store.preview = undefined;
+  store.previewed = [];
   store.decision = { kind: "ready", own: [], hosted: true };
   store.saved = { kind: "none" };
   store.versions = { versions: [], labels: [], availableLabels: [] };
@@ -736,6 +753,47 @@ describe("given Test it", () => {
     expect(await screen.findByTestId("test-failed")).toHaveTextContent(
       "Test it is not on for this project.",
     );
+  });
+
+  /** @scenario "Test it lists the matching traces before anything runs" */
+  it("lists each matching trace with its input and reply before a run", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: true,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+
+    const rows = await screen.findByTestId("test-rows");
+    expect(within(rows).getByTestId("test-row-trace_1")).toHaveTextContent("Where is my order?");
+    expect(within(rows).getByTestId("test-row-trace_1")).toHaveTextContent("It ships tomorrow.");
+    expect(within(rows).queryAllByTestId("test-verdict")).toHaveLength(0);
+    expect(store.previewed.at(-1)).toMatchObject({ projectId: "proj-1", query: START, limit: 5 });
+    expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
+  });
+
+  /** @scenario "Test it runs one listed trace on its own" */
+  it("runs only the trace whose Run was pressed", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("test-run-trace_2"));
+
+    const rows = screen.getByTestId("test-rows");
+    await waitFor(() =>
+      expect(
+        within(rows)
+          .getAllByTestId("test-verdict")
+          .map((chip) => chip.textContent),
+      ).toEqual(["fail"]),
+    );
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({ traceIds: ["trace_2"] });
+    expect(within(rows).getByTestId("test-run-trace_1")).toBeEnabled();
   });
 });
 

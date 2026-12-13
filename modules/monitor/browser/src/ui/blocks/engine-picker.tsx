@@ -1,20 +1,44 @@
 /**
- * The engine row of How to judge: six engines, three of which the editor writes today. The rest
- * are shown with "Soon" so the row reads the same as the full set.
+ * The engine row of How to judge: six compact tiles, each with its engine's colour. Engines the
+ * editor does not write yet are dimmed and named "Soon" to assistive technology.
  */
-import { Box, Button, SimpleGrid, Text } from "@langwatch/design-system/primitives";
+import { Box, Button, SimpleGrid, VisuallyHidden } from "@langwatch/design-system/primitives";
 import { Bot, Brain, Code, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
 
 import { ENGINE_CHOICES, type JudgeEngineKind } from "../../model/online-evaluation-judge.ts";
 
-const ICONS: Readonly<Record<(typeof ENGINE_CHOICES)[number]["kind"], LucideIcon>> = {
-  llm_judge: Brain,
-  decision: Zap,
-  agent: Bot,
-  code: Code,
-  query: Sigma,
-  specialised: Shield,
+type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
+
+/** Each engine's icon and the palette its icon chip is drawn in. */
+const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; palette: string }>> = {
+  llm_judge: { icon: Brain, palette: "blue" },
+  decision: { icon: Zap, palette: "teal" },
+  agent: { icon: Bot, palette: "purple" },
+  code: { icon: Code, palette: "gray" },
+  query: { icon: Sigma, palette: "orange" },
+  specialised: { icon: Shield, palette: "yellow" },
 };
+
+/** The rounded square an engine's icon sits in, in that engine's colour. */
+export function EngineIcon({ kind, size = 24 }: { kind: EngineKind; size?: number }) {
+  const { icon: Icon, palette } = LOOKS[kind];
+  return (
+    <Box
+      as="span"
+      display="grid"
+      placeItems="center"
+      width={`${size}px`}
+      height={`${size}px`}
+      borderRadius="md"
+      flexShrink={0}
+      bg={`${palette}.subtle`}
+      color={`${palette}.fg`}
+      aria-hidden
+    >
+      <Icon size={Math.round(size * 0.58)} />
+    </Box>
+  );
+}
 
 export function EnginePicker({
   value,
@@ -28,7 +52,7 @@ export function EnginePicker({
   return (
     <SimpleGrid
       columns={{ base: 3, md: 6 }}
-      gap={2}
+      gap={1.5}
       as="fieldset"
       border="none"
       padding={0}
@@ -38,35 +62,44 @@ export function EnginePicker({
       data-testid="engine-picker"
     >
       {ENGINE_CHOICES.map((choice) => {
-        const Icon = ICONS[choice.kind];
         const isPicked = value === choice.kind;
         return (
           <Button
             key={choice.kind}
             variant="outline"
             height="auto"
-            paddingY={3}
+            minHeight="68px"
+            paddingX={1}
+            paddingTop={2}
+            paddingBottom={1.5}
             flexDirection="column"
-            gap={1.5}
+            justifyContent="flex-start"
+            gap={1}
             whiteSpace="normal"
+            borderRadius="lg"
+            bg="bg.panel"
+            borderColor={isPicked ? "orange.solid" : "border"}
+            borderStyle={value === null ? "dashed" : "solid"}
+            outline={isPicked ? "1px solid" : "none"}
+            outlineColor="orange.solid"
+            color={isPicked ? "fg" : "fg.muted"}
+            fontWeight={isPicked ? "medium" : "normal"}
+            textStyle="xs"
+            lineHeight="1.2"
+            textAlign="center"
+            _hover={{ bg: "bg.subtle", color: "fg" }}
+            _disabled={{ opacity: 0.6, cursor: "not-allowed", _hover: { bg: "bg.panel" } }}
             aria-pressed={isPicked}
-            borderColor={isPicked ? "accent.solid" : "border"}
-            borderWidth={isPicked ? "2px" : "1px"}
+            title={choice.soon ? `${choice.label} is coming soon` : undefined}
             disabled={disabled || choice.soon}
             onClick={() => {
               if (!choice.soon) onChange(choice.kind as JudgeEngineKind);
             }}
             data-testid={`engine-${choice.kind}`}
           >
-            <Icon size={16} aria-hidden />
-            <Text as="span" textStyle="xs" fontWeight="medium" textAlign="center">
-              {choice.label}
-            </Text>
-            {choice.soon && (
-              <Box as="span" textStyle="2xs" color="fg.muted">
-                Soon
-              </Box>
-            )}
+            <EngineIcon kind={choice.kind} />
+            {choice.label}
+            {choice.soon && <VisuallyHidden>Soon</VisuallyHidden>}
           </Button>
         );
       })}

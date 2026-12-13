@@ -36,14 +36,20 @@ function costPerDay(cost: number | null): string {
 
 function Cell({ label, value, isLoading }: { label: string; value: string; isLoading: boolean }) {
   return (
-    <VStack align="start" gap={0} minWidth="120px">
-      <Text textStyle="xs" color="fg.muted">
+    <VStack align="start" gap={0} flexShrink={0}>
+      <Text textStyle="2xs" color="fg.muted" lineHeight="1.4">
         {label}
       </Text>
       {isLoading ? (
-        <Skeleton height="20px" width="80px" marginTop={0.5} />
+        <Skeleton height="18px" width="72px" marginTop={0.5} />
       ) : (
-        <Text textStyle="md" fontWeight="semibold" fontVariantNumeric="tabular-nums">
+        <Text
+          textStyle="sm"
+          fontWeight="semibold"
+          fontVariantNumeric="tabular-nums"
+          lineHeight="1.4"
+          whiteSpace="nowrap"
+        >
           {value}
         </Text>
       )}
@@ -82,15 +88,17 @@ export type DailyCapField = Readonly<{
 
 function DailyCap({ cap }: { cap: DailyCapField }) {
   return (
-    <Field.Root invalid={!!cap.error} width="auto" marginLeft="auto">
-      <HStack gap={2}>
+    <Field.Root invalid={!!cap.error} width="auto" marginLeft="auto" flexShrink={0}>
+      <HStack gap={2} color="fg.muted">
         <Shield size={14} />
-        <Field.Label textStyle="sm" marginBottom={0} whiteSpace="nowrap">
+        <Field.Label textStyle="xs" fontWeight="normal" marginBottom={0} whiteSpace="nowrap">
           Daily cap
         </Field.Label>
-        <InputGroup startElement="$" width="110px">
+        <InputGroup startElement="$" width="96px">
           <Input
             size="sm"
+            fontWeight="semibold"
+            fontVariantNumeric="tabular-nums"
             inputMode="decimal"
             placeholder="No cap"
             value={cap.value}
@@ -120,34 +128,37 @@ export function CostStrip({
       data-testid="cost-strip"
       as="output"
       aria-live="polite"
-      gap={5}
-      paddingX={5}
-      paddingY={3}
+      gap={4}
+      minHeight="56px"
+      paddingLeft={6}
+      // Clears the Langy orb the shell pins to the bottom right corner.
+      paddingRight={16}
+      paddingY={2}
       borderTopWidth="1px"
       borderColor="border"
       bg="bg.panel"
-      flexWrap="wrap"
+      flexShrink={0}
     >
       <Cell
         label="Matched"
         value={figures ? perDay(figures.matched) : empty}
         isLoading={isLoading}
       />
-      <Separator orientation="vertical" height="32px" />
+      <Separator orientation="vertical" height="28px" />
       <Cell
         label="Model calls"
         value={figures ? perDay(figures.calls) : empty}
         isLoading={isLoading}
       />
-      <Separator orientation="vertical" height="32px" />
+      <Separator orientation="vertical" height="28px" />
       <Cell
         label="Estimated cost"
         value={figures ? costPerDay(figures.costPerDayUsd) : empty}
         isLoading={isLoading}
       />
-      <HStack gap={1.5} color="fg.muted" minWidth={0}>
-        <Clock size={14} />
-        <Text textStyle="xs" data-testid="cost-strip-note">
+      <HStack gap={1.5} color="fg.muted" minWidth={0} flex={1}>
+        <Clock size={12} aria-hidden />
+        <Text textStyle="xs" truncate data-testid="cost-strip-note">
           {noteOf(estimate)}
         </Text>
       </HStack>

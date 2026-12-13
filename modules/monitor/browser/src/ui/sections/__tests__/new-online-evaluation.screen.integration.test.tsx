@@ -179,6 +179,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
     },
     evaluations: {
       testOnlineEvaluation: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      previewOnlineEvaluationTest: {
+        useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
+      },
       estimateOnlineEvaluationCost: {
         useQuery: (input: { query: string }, options: { enabled: boolean }) => {
           if (!options.enabled) return { data: undefined, isFetching: false, isError: false };
