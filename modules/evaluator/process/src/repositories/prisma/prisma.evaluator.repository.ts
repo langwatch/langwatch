@@ -336,6 +336,7 @@ export class PrismaEvaluatorRepository
     projectId: string;
     name: string;
     config: EvaluatorConfig;
+    engine?: EvaluatorEngine | null;
     commitMessage?: string;
   }): Promise<void> {
     await this.#writeWithVersion({
@@ -343,7 +344,12 @@ export class PrismaEvaluatorRepository
       id: input.id,
       author: void 0,
       commitMessage: input.commitMessage,
-      data: { name: input.name, config: jsonInput(input.config) },
+      data: {
+        name: input.name,
+        config: jsonInput(input.config),
+        ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
+        ...(input.engine ? { engine: engineInput(input.engine) } : {}),
+      },
     });
   }
 

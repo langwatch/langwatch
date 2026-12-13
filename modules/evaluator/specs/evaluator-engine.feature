@@ -206,3 +206,40 @@ Feature: The engine an evaluator judges with
     Given a Postgres-backed evaluator repository
     When an evaluator is created with the LLM judge engine marking "unsolved" as failing
     Then the evaluator and version 1 read back the same failOn
+
+  # --- Copies (ADR-240) ---
+
+  @unit
+  Scenario: A copy carries the source's engine with its failing answers, questions and reasons
+    Given a decision model judge marking "false" as failing, with a question and reasons
+    When it is copied into another project with release_online_evaluations_foundations on
+    Then the copy and its version 1 record the same engine as the source
+
+  @unit
+  Scenario: A copy into a project that records no engine keeps what only the engine holds
+    Given a decision model judge marking "false" as failing, with a question and reasons
+    When it is copied into a project with release_online_evaluations_foundations off
+    Then the copy is not refused
+    And the copy and its version 1 record the source's failing answers, questions and reasons
+    And a copy of a judge whose engine holds nothing its config does not records no engine there
+
+  @unit
+  Scenario: Pushing to copies and syncing a copy carry the source's engine
+    Given a judge and a copy of it in another project
+    When the source's failing answers and questions change while its config stays the same
+    And the source is pushed to its copies
+    Then the copy records the new engine and appends a version snapshotting it
+    And syncing the copy from a source that cleared them clears them on the copy
+
+  @unit
+  Scenario: A save that changes only the engine appends a version
+    Given a project with release_online_evaluations_foundations on
+    And a pass/fail judge with no failing answers marked
+    When a user saves it with failOn "true" and nothing else
+    Then a version is appended that snapshots the new failOn, so runs on the latest version use it
+
+  @integration
+  Scenario: A copy written from its source stores the source's engine and a version of it
+    Given a Postgres-backed evaluator repository
+    When a copy's name and config are written unchanged with a new engine, then with none
+    Then each write appends a version that reads back the engine it wrote

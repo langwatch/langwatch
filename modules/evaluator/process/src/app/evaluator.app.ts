@@ -76,7 +76,10 @@ import { EvaluatorReplicationService } from "../services/evaluator-replication.s
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
 import { EvaluatorWorkflowPublicationService } from "../services/evaluator-workflow-publication.service.ts";
-import { EvaluatorService as EvaluatorRuntimeService } from "../services/evaluator.service.ts";
+import {
+  EvaluatorService as EvaluatorRuntimeService,
+  type EvaluatorServiceCreateInput,
+} from "../services/evaluator.service.ts";
 import type { EvaluatorBrowserApi } from "../transport/evaluator.trpc.ts";
 
 /** The workflow rows an evaluator is entangled with, read through their owner. */
@@ -483,7 +486,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   /** The create guards without the plan's cap, which a copy asks for itself. */
-  async #createGuarded(input: EvaluatorCreateInput): Promise<Evaluator> {
+  async #createGuarded(input: EvaluatorServiceCreateInput): Promise<Evaluator> {
     if (input.type === "code") assertCodeEvaluatorConfig(input.id, input.config);
 
     if (input.workflowId) {

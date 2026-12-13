@@ -7,6 +7,7 @@ import {
   judgeFailOnCheckOf,
   judgeSettingsOfConfig,
   keptFailOnOf,
+  readEvaluatorEngine,
   type DecisionAsks,
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
@@ -38,6 +39,12 @@ function decisionAsksRefused(message: string): ValidationError {
 /** Whether a save's decision asks name a question or a reason; an empty object names none. */
 function hasAsks(asks: DecisionAsks | null | undefined): asks is DecisionAsks {
   return !!asks && ((asks.questions?.length ?? 0) > 0 || asks.reasons !== undefined);
+}
+
+/** Whether an engine holds what no legacy field does: failing answers, questions or reasons. */
+function holdsEngineOnlyFields(engine: EvaluatorEngine): boolean {
+  if (!isJudgeEngine(engine)) return false;
+  return (engine.failOn?.length ?? 0) > 0 || hasAsks(decisionAsksOf(engine));
 }
 
 /**
@@ -95,6 +102,22 @@ export class EvaluatorEngineService {
         ? this.#keptDecisionAsks({ stored: input.stored, judge })
         : (asks ?? {});
     return { engine: { ...judge, ...keptAsks } };
+  }
+
+  /**
+   * The engine a copy of `source` records, on a copy, a push or a sync (ADR-240): the source's own,
+   * failing answers, questions and reasons included. A project that records no engine keeps it
+   * too, so nothing is lost, and none when the source's engine holds nothing the config does not.
+   */
+  async forCopy(input: {
+    projectId: string;
+    source: { type: string; config: unknown; engine?: EvaluatorEngine | null };
+  }): Promise<{ engine: EvaluatorEngine | null }> {
+    const { type, config, engine } = input.source;
+    const read = readEvaluatorEngine({ type, config, engine, isDecisionModel: isDecisionModelId });
+    if (read.kind !== "engine") return { engine: null };
+    if (holdsEngineOnlyFields(read.engine)) return { engine: read.engine };
+    return { engine: (await this.#isRecording(input.projectId)) ? read.engine : null };
   }
 
   /** A save that sets or clears what only the engine holds is refused while none is recorded. */

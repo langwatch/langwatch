@@ -56,6 +56,13 @@
    decision model. A save or a read whose legacy fields name another model gives the `llm_judge`
    engine without them, and a monitor whose settings override the model to a non-decision model
    runs without them.
+7. **Copies.** Copying an evaluator to another project, pushing it to its copies and syncing a
+   copy from its source write the source's engine as it reads, `failOn`, questions and reasons
+   included, and every write that changes the engine appends a version snapshotting it. A target
+   project that records no engine keeps an engine holding any of the three, so nothing is lost:
+   `failOn` applies there as on the source, and the questions are asked once the project has
+   `release_online_evaluations_editor` on. An engine holding none of them is written only where
+   the project records engines.
 
 ## Rationale / Trade-offs
 
@@ -75,8 +82,9 @@ plan row 2.9 (results tab) can read them later from a stored structure if a char
   without the questions and reasons, as it does with `failOn`; the next save from this release
   has to send them again.
 - The editor UI for questions and reasons, and an LLM judge asking a reason, are later work.
-- Copying an evaluator to another project, and pushing or syncing a copy, carry its name and
-  config only, as with `failOn`: a copy sets its own questions and reasons.
+- A copy in a project that records no engine holds a stored engine, so a save there that clears
+  its failing answers, questions or reasons is refused until the project records engines, as on
+  any judge holding them.
 
 ## References
 

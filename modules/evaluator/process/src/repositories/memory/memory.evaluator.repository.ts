@@ -5,6 +5,7 @@ import {
   type Evaluator,
   type EvaluatorConfig,
   type EvaluatorCopy,
+  type EvaluatorEngine,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
@@ -181,6 +182,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     projectId: string;
     name: string;
     config: EvaluatorConfig;
+    engine?: EvaluatorEngine | null;
     commitMessage?: string;
   }): Promise<void> {
     const existing = this.#require(input);
@@ -188,6 +190,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       ...existing,
       name: input.name,
       config: evaluatorConfigSchema.parse(input.config),
+      ...(input.engine !== void 0 ? { engine: input.engine } : {}),
       updatedAt: toDate(nowInstant()),
     });
     if (!evaluatorVersionChanged({ before: existing, after: updated })) {
