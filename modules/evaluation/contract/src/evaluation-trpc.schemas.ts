@@ -100,3 +100,100 @@ const customEvaluatorSchemaDefinition = z.looseObject({
 export interface CustomEvaluatorSchema extends Named<typeof customEvaluatorSchemaDefinition> {}
 export const customEvaluatorSchema: CustomEvaluatorSchema = customEvaluatorSchemaDefinition;
 export type CustomEvaluator = z.infer<typeof customEvaluatorSchema>;
+
+/**
+ * How long the editor waits after the last valid edit before it asks for an estimate. Parsing
+ * runs on every keystroke; a count runs only once the query has been still this long (ADR-243).
+ */
+export const ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS = 800;
+
+/** The engines a draft can name, as the evaluator engine union names them. */
+export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
+  "llm_judge",
+  "decision",
+  "agent",
+  "code",
+  "query",
+  "specialised",
+] as const;
+
+/** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */
+const onlineEvaluationEstimateInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    level: z.enum(["trace", "conversation", "batch"]),
+    query: z.string().trim().min(1).max(20_000),
+    /** The share of matches judged, 0 to 1; absent judges every match. */
+    sample: z.number().min(0).max(1).optional(),
+    engine: z
+      .object({
+        kind: z.enum(ONLINE_EVALUATION_ESTIMATE_ENGINES),
+        /** The judge's model; a decision engine prices at the hosted Instant Evals rate. */
+        model: z.string().min(1).max(200).optional(),
+        /** The judge's prompt, counted into every call. */
+        prompt: z.string().max(100_000).optional(),
+        /** Questions a decision model asks in one request, the verdict question included. */
+        questions: z.number().int().min(1).max(5).optional(),
+      })
+      .strict(),
+  })
+  .strict();
+export interface OnlineEvaluationEstimateInputSchema extends Named<
+  typeof onlineEvaluationEstimateInputSchemaDefinition
+> {}
+export const onlineEvaluationEstimateInputSchema: OnlineEvaluationEstimateInputSchema =
+  onlineEvaluationEstimateInputSchemaDefinition;
+export type OnlineEvaluationEstimateInput = z.infer<typeof onlineEvaluationEstimateInputSchema>;
+
+/** A daily figure; `isAtLeast` when a bounded count stopped before the end. */
+const estimateDailySchema = z
+  .object({ perDay: z.number().min(0), isAtLeast: z.boolean() })
+  .strict();
+
+/** One reason a draft cannot be estimated, on the field that carries it. */
+const estimateIssueSchema = z
+  .object({
+    field: z.string(),
+    code: z.string(),
+    message: z.string(),
+    at: z.object({ line: z.number(), column: z.number() }).strict().optional(),
+  })
+  .strict();
+
+/** Matched, calls and cost a day for a draft, or the issues that keep it from being counted. */
+const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
+  z
+    .object({
+      valid: z.literal(true),
+      /** The window counted: 7 days, or 1 when the project sends over 100,000 traces a day. */
+      window: z
+        .object({ days: z.union([z.literal(1), z.literal(7)]), start: z.string(), end: z.string() })
+        .strict(),
+      traces: estimateDailySchema,
+      matched: estimateDailySchema,
+      calls: estimateDailySchema,
+      /** Null when nothing prices the engine: an agent, a specialised evaluator, unknown model. */
+      costPerCallUsd: z.number().min(0).nullable(),
+      costPerDayUsd: z.number().min(0).nullable(),
+      pricing: z
+        .object({
+          basis: z.enum(["model_rate", "decision_rate", "no_model_call", "unpriced"]),
+          /** Input tokens one call sends, as priced; null when no model is called. */
+          tokensPerCall: z.number().int().min(0).nullable(),
+          /** Measured from sampled matches, or the default size when none could be read. */
+          sizedFrom: z.enum(["sample", "default"]).nullable(),
+        })
+        .strict(),
+      /** When the count was taken; earlier than now when it came from the 5 minute cache. */
+      countedAt: z.string(),
+      isCached: z.boolean(),
+    })
+    .strict(),
+  z.object({ valid: z.literal(false), issues: z.array(estimateIssueSchema).min(1) }).strict(),
+]);
+export interface OnlineEvaluationEstimateSchema extends Named<
+  typeof onlineEvaluationEstimateSchemaDefinition
+> {}
+export const onlineEvaluationEstimateSchema: OnlineEvaluationEstimateSchema =
+  onlineEvaluationEstimateSchemaDefinition;
+export type OnlineEvaluationEstimate = z.infer<typeof onlineEvaluationEstimateSchema>;

@@ -1,0 +1,486 @@
+import type {
+  AnalyticsApi,
+  LangWatchQLPassInput,
+  LangWatchQLProtections,
+  LangWatchQLQueryResult,
+} from "@langwatch/analytics-contract";
+import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
+import {
+  estimateInstantEvalRequestTokens,
+  instantEvalCostUsd,
+  instantEvalPriceUsd,
+} from "@langwatch/instant-eval-judge-contract";
+import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
+
+import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import {
+  LLM_JUDGE_ANSWER_TOKENS,
+  LLM_JUDGE_FRAMING_TOKENS,
+} from "../../rules/online-evaluation-estimate-pricing.rules.ts";
+import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
+
+const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
+const VIEWER = { canSeeCosts: true, catalogue: { permissions: ["traces:view"] } } as const;
+
+type Condition = MonitorMatchPlan["conditions"][number];
+
+function condition(text: string, kind: Condition["kind"] = "attribute"): Condition {
+  return { text, kind, reads: [], runsOn: "arriving_trace", dependsOn: null, filter: null };
+}
+
+function planOf(conditions: Condition[], variables: string[] = []): MonitorMatchPlan {
+  return {
+    version: 2,
+    mode: "streaming",
+    conditions,
+    end: null,
+    reads: [],
+    dependsOn: [],
+    variables: variables.map((text, index) => ({
+      name: `v${index}`,
+      appFunction: null,
+      text,
+      source: null,
+    })),
+  };
+}
+
+function resultOf(rows: Record<string, unknown>[]): LangWatchQLQueryResult {
+  return {
+    columns: [],
+    rows,
+    statistics: { elapsedMs: 1, rowsRead: rows.length, bytesRead: 0, rowsReturned: rows.length },
+    diagnostics: [],
+    followsTimeWindow: false,
+    followsGranularity: false,
+  };
+}
+
+/** Answers the estimate's LangWatchQL passes from fixed figures, recording every statement. */
+function analyticsOf({
+  traffic = 700,
+  matched = 1_400,
+  sampleRows = [{ TraceId: "t1", input: "x".repeat(4_000), output: "" }],
+  protections = VIEWER,
+  refuse,
+  failSizing = false,
+}: {
+  traffic?: number;
+  matched?: number;
+  sampleRows?: Record<string, unknown>[];
+  protections?: LangWatchQLProtections;
+  refuse?: Error;
+  failSizing?: boolean;
+} = {}) {
+  const passes: LangWatchQLPassInput[] = [];
+  const sizings: string[] = [];
+  const analytics: Pick<
+    AnalyticsApi,
+    "resolveRunCaller" | "executeLangWatchQLPass" | "executeLangWatchQL"
+  > = {
+    resolveRunCaller: async ({ projectId }) => ({
+      project: { id: projectId, lwqlKey: "key" },
+      protections,
+    }),
+    executeLangWatchQLPass: async (input) => {
+      passes.push(input);
+      if (refuse) throw refuse;
+      if (input.pass.kind === "keys") {
+        return resultOf(sampleRows.map((row) => ({ TraceId: row.TraceId })));
+      }
+      const isTraffic = input.sql.includes("WHERE OccurredAt");
+      return resultOf([{ total: String(isTraffic ? traffic : matched) }]);
+    },
+    executeLangWatchQL: async (input) => {
+      sizings.push(input.sql);
+      if (failSizing) throw new Error("ClickHouse went away");
+      return resultOf(sampleRows);
+    },
+  };
+  return {
+    analytics,
+    counts: () => passes.filter((pass) => pass.pass.kind === "count").map((pass) => pass.sql),
+    passes,
+    sizings,
+  };
+}
+
+function serviceOf({
+  analytics = analyticsOf(),
+  plan = planOf([condition("Attributes['team'] = 'support'")]),
+  issues,
+  editorOn = true,
+  cache = MemoryOnlineEvaluationEstimateCacheRepository.create(),
+  price = () => 0,
+  nowMs,
+}: {
+  analytics?: ReturnType<typeof analyticsOf>;
+  plan?: MonitorMatchPlan;
+  issues?: { field: "query"; code: string; message: string }[];
+  editorOn?: boolean;
+  cache?: MemoryOnlineEvaluationEstimateCacheRepository;
+  price?: (input: { model: string; promptTokens: number; completionTokens: number }) => number;
+  nowMs?: { value: number };
+} = {}) {
+  const described: string[] = [];
+  const monitors: Pick<MonitorApi, "describeQuery"> = {
+    describeQuery: async ({ query }) => {
+      described.push(query);
+      return issues ? { valid: false, issues } : { valid: true, matchPlan: plan };
+    },
+  };
+  const service = OnlineEvaluationEstimateService.create({
+    analytics: analytics.analytics,
+    monitors,
+    modelProviders: {
+      estimateCost: ({ model, promptTokens, completionTokens }) =>
+        price({
+          model: model ?? "",
+          promptTokens: promptTokens ?? 0,
+          completionTokens: completionTokens ?? 0,
+        }),
+    },
+    editorFlag: { isOn: async () => editorOn },
+    cache,
+    now: () => (nowMs ? Temporal.Instant.fromEpochMilliseconds(nowMs.value) : NOW),
+  });
+  return { service, described, cache };
+}
+
+function inputOf(
+  overrides: Partial<OnlineEvaluationEstimateInput> = {},
+): OnlineEvaluationEstimateInput {
+  return {
+    projectId: "project_1",
+    level: "trace",
+    query: "SELECT * FROM traces WHERE Attributes['team'] = 'support'",
+    engine: { kind: "code" },
+    ...overrides,
+  };
+}
+
+const BY = { id: "user_1" };
+
+function validOf<T extends { valid: boolean }>(estimate: T): Extract<T, { valid: true }> {
+  if (!estimate.valid) throw new Error(`expected a valid estimate: ${JSON.stringify(estimate)}`);
+  return estimate as Extract<T, { valid: true }>;
+}
+
+describe("OnlineEvaluationEstimateService", () => {
+  describe("when the project is quiet", () => {
+    /** @scenario "A quiet project is counted over the last 7 days" */
+    it("counts the last 7 days and divides by 7", async () => {
+      const { service } = serviceOf();
+      const estimate = validOf(await service.estimate(inputOf(), BY));
+      expect(estimate.window.days).toBe(7);
+      expect(estimate.window.start).toBe("2026-12-06T10:00:00Z");
+      expect(estimate.matched).toEqual({ perDay: 200, isAtLeast: false });
+      expect(estimate.calls).toEqual({ perDay: 200, isAtLeast: false });
+      expect(estimate.traces).toEqual({ perDay: 700, isAtLeast: false });
+      expect(estimate.isCached).toBe(false);
+    });
+  });
+
+  /** @scenario "A busy project is counted over the last 24 hours" */
+  it("counts the last 24 hours when the project sends more than 100,000 traces a day", async () => {
+    const analytics = analyticsOf({ traffic: 100_001, matched: 300 });
+    const { service } = serviceOf({ analytics });
+    const estimate = validOf(await service.estimate(inputOf(), BY));
+    expect(estimate.window.days).toBe(1);
+    expect(estimate.traces).toEqual({ perDay: 100_000, isAtLeast: true });
+    expect(estimate.matched.perDay).toBe(300);
+    const [traffic] = analytics.passes;
+    expect(traffic?.pass).toEqual({ kind: "count", limit: 100_001 });
+    expect(analytics.passes[1]?.parameters).toEqual({
+      online_estimate_from: "2026-12-12 10:00:00.000",
+      online_estimate_to: "2026-12-13 10:00:00.000",
+    });
+  });
+
+  /** @scenario "Sampling scales the calls but not the matches" */
+  it("scales the calls by the sample", async () => {
+    const { service } = serviceOf();
+    const estimate = validOf(await service.estimate(inputOf({ sample: 0.25 }), BY));
+    expect(estimate.matched.perDay).toBe(200);
+    expect(estimate.calls.perDay).toBe(50);
+  });
+
+  /** @scenario "A project with no traffic estimates zero at the default size" */
+  it("estimates zero matches at the default size when nothing was sent", async () => {
+    const analytics = analyticsOf({ traffic: 0, matched: 0, sampleRows: [] });
+    const { service } = serviceOf({ analytics, price: () => 0.001 });
+    const estimate = validOf(
+      await service.estimate(inputOf({ engine: { kind: "llm_judge", model: "openai/gpt-5" } }), BY),
+    );
+    expect(estimate.matched.perDay).toBe(0);
+    expect(estimate.costPerDayUsd).toBe(0);
+    expect(estimate.pricing.sizedFrom).toBe("default");
+    expect(analytics.sizings).toEqual([]);
+  });
+
+  describe("when the draft names its engine", () => {
+    /** @scenario "An LLM judge is priced at its model's rate" */
+    it("prices an LLM judge at its model's rate for the sampled text plus the judge prompt", async () => {
+      const seen: { model: string; promptTokens: number; completionTokens: number }[] = [];
+      const { service } = serviceOf({
+        price: (input) => {
+          seen.push(input);
+          return input.model === "openai/gpt-5" ? input.promptTokens * 1e-6 : 0;
+        },
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ engine: { kind: "llm_judge", model: "openai/gpt-5", prompt: "abcd" } }),
+          BY,
+        ),
+      );
+      const promptTokens = Math.ceil((4_000 + 4) / 4) + LLM_JUDGE_FRAMING_TOKENS;
+      expect(seen[0]).toEqual({
+        model: "openai/gpt-5",
+        promptTokens,
+        completionTokens: LLM_JUDGE_ANSWER_TOKENS,
+      });
+      expect(estimate.pricing).toEqual({
+        basis: "model_rate",
+        tokensPerCall: promptTokens,
+        sizedFrom: "sample",
+      });
+      expect(estimate.costPerCallUsd).toBeCloseTo(promptTokens * 1e-6);
+      expect(estimate.costPerDayUsd).toBeCloseTo(promptTokens * 1e-6 * 200);
+    });
+
+    /** @scenario "An LLM judge on an unknown model is not priced" */
+    it("leaves an LLM judge on an unknown model unpriced but still counts it", async () => {
+      const { service } = serviceOf({ price: () => 0 });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ engine: { kind: "llm_judge", model: "acme/house-model" } }),
+          BY,
+        ),
+      );
+      expect(estimate.costPerCallUsd).toBeNull();
+      expect(estimate.costPerDayUsd).toBeNull();
+      expect(estimate.pricing.basis).toBe("unpriced");
+      expect(estimate.calls.perDay).toBe(200);
+    });
+
+    /** @scenario "Instant Evals is priced at the decision rate" */
+    it("prices Instant Evals at the decision rate for the text and the questions", async () => {
+      const { service } = serviceOf();
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ engine: { kind: "decision", prompt: "Is it polite?", questions: 2 } }),
+          BY,
+        ),
+      );
+      const inputTokens = estimateInstantEvalRequestTokens({
+        text: "x".repeat(4_000),
+        questions: [
+          { id: "q0", kind: "boolean", instructions: "Is it polite?" },
+          { id: "q1", kind: "boolean", instructions: "Is it polite?" },
+        ],
+      });
+      expect(estimate.pricing.basis).toBe("decision_rate");
+      expect(estimate.pricing.tokensPerCall).toBe(inputTokens);
+      expect(estimate.costPerCallUsd).toBeCloseTo(
+        instantEvalPriceUsd({ costUsd: instantEvalCostUsd({ inputTokens }) }),
+      );
+    });
+
+    /** @scenario "A code check costs nothing" */
+    it("prices a code check at nothing and reads no sample", async () => {
+      const analytics = analyticsOf();
+      const { service } = serviceOf({ analytics });
+      const estimate = validOf(await service.estimate(inputOf({ engine: { kind: "code" } }), BY));
+      expect(estimate.costPerCallUsd).toBe(0);
+      expect(estimate.costPerDayUsd).toBe(0);
+      expect(estimate.pricing).toEqual({
+        basis: "no_model_call",
+        tokensPerCall: null,
+        sizedFrom: null,
+      });
+      expect(analytics.passes.some((pass) => pass.pass.kind === "keys")).toBe(false);
+      expect(analytics.sizings).toEqual([]);
+    });
+
+    /** @scenario "An agent or specialised evaluator is not priced" */
+    it("leaves a specialised evaluator unpriced", async () => {
+      const { service } = serviceOf();
+      const estimate = validOf(
+        await service.estimate(inputOf({ engine: { kind: "specialised" } }), BY),
+      );
+      expect(estimate.costPerCallUsd).toBeNull();
+      expect(estimate.pricing.basis).toBe("unpriced");
+    });
+  });
+
+  describe("when the draft was estimated before", () => {
+    /** @scenario "The same WHERE written differently is answered from the cache" */
+    it("answers the same conditions in another order and spacing from the cache", async () => {
+      const analytics = analyticsOf();
+      const first = serviceOf({
+        analytics,
+        plan: planOf([condition("a = 1"), condition("b  =  'x  y'")]),
+      });
+      await first.service.estimate(inputOf(), BY);
+      const countsBefore = analytics.counts().length;
+      const again = serviceOf({
+        analytics,
+        cache: first.cache,
+        plan: planOf([condition("b = 'x  y'"), condition("a\n=\n1")]),
+      });
+      const estimate = validOf(await again.service.estimate(inputOf(), BY));
+      expect(estimate.isCached).toBe(true);
+      expect(estimate.matched.perDay).toBe(200);
+      expect(analytics.counts().length).toBe(countsBefore);
+    });
+
+    /** @scenario "A changed condition is counted again and reuses the sampled size" */
+    it("counts a changed condition again and reuses the call size", async () => {
+      const analytics = analyticsOf();
+      const engine = { kind: "llm_judge", model: "openai/gpt-5" } as const;
+      const first = serviceOf({ analytics, plan: planOf([condition("a = 1")]) });
+      await first.service.estimate(inputOf({ engine }), BY);
+      const again = serviceOf({
+        analytics,
+        cache: first.cache,
+        plan: planOf([condition("a = 2")]),
+      });
+      const estimate = validOf(await again.service.estimate(inputOf({ engine }), BY));
+      expect(estimate.isCached).toBe(false);
+      expect(analytics.counts().filter((sql) => sql.includes("(a = 2)"))).toHaveLength(1);
+      expect(analytics.sizings).toHaveLength(1);
+      expect(estimate.pricing.sizedFrom).toBe("sample");
+    });
+
+    /** @scenario "A cached count expires after 5 minutes" */
+    it("counts again once 5 minutes have passed", async () => {
+      const analytics = analyticsOf();
+      const clock = { value: NOW.epochMilliseconds };
+      const cache = MemoryOnlineEvaluationEstimateCacheRepository.create({
+        nowMs: () => clock.value,
+      });
+      const { service } = serviceOf({ analytics, cache, nowMs: clock });
+      await service.estimate(inputOf(), BY);
+      clock.value += 4 * 60_000;
+      expect(validOf(await service.estimate(inputOf(), BY)).isCached).toBe(true);
+      clock.value += 60_000;
+      expect(validOf(await service.estimate(inputOf(), BY)).isCached).toBe(false);
+    });
+
+    /** @scenario "Viewers with different protections never share a count" */
+    it("counts again for a viewer who sees less", async () => {
+      const sees = analyticsOf();
+      const first = serviceOf({ analytics: sees });
+      await first.service.estimate(inputOf(), BY);
+      const seesLess = analyticsOf({ protections: { ...VIEWER, canSeeCosts: false } });
+      const again = serviceOf({ analytics: seesLess, cache: first.cache });
+      const estimate = validOf(await again.service.estimate(inputOf(), { id: "user_2" }));
+      expect(estimate.isCached).toBe(false);
+      expect(seesLess.counts()).toHaveLength(2);
+    });
+
+    /** @scenario "An unreachable cache still answers the estimate" */
+    it("counts and answers when the cache cannot be reached", async () => {
+      const analytics = analyticsOf();
+      const cache = MemoryOnlineEvaluationEstimateCacheRepository.create({ refuse: true });
+      const { service } = serviceOf({ analytics, cache });
+      const estimate = validOf(await service.estimate(inputOf(), BY));
+      expect(estimate.matched.perDay).toBe(200);
+      expect(analytics.counts()).toHaveLength(2);
+    });
+  });
+
+  describe("when the draft cannot be counted", () => {
+    /** @scenario "An unparseable query answers its issues and runs no count" */
+    it("answers the query issues and runs no count", async () => {
+      const analytics = analyticsOf();
+      const issues = [
+        { field: "query" as const, code: "PARSE_FAILED", message: "Could not parse." },
+      ];
+      const { service } = serviceOf({ analytics, issues });
+      expect(await service.estimate(inputOf({ query: "SELEC" }), BY)).toEqual({
+        valid: false,
+        issues,
+      });
+      expect(analytics.passes).toEqual([]);
+    });
+
+    /** @scenario "A query the viewer may not run answers the refusal as issues" */
+    it("answers a LangWatchQL refusal as query issues", async () => {
+      const refusal = Object.assign(new Error("not permitted"), {
+        code: "lwql_not_permitted",
+        meta: {
+          violations: [
+            { code: "GATED_COLUMN", clause: "where", message: "You may not read CapturedInput." },
+          ],
+        },
+      });
+      const { service } = serviceOf({ analytics: analyticsOf({ refuse: refusal }) });
+      expect(await service.estimate(inputOf(), BY)).toEqual({
+        valid: false,
+        issues: [
+          { field: "query", code: "GATED_COLUMN", message: "You may not read CapturedInput." },
+        ],
+      });
+    });
+
+    it("lets any other failure through", async () => {
+      const { service } = serviceOf({ analytics: analyticsOf({ refuse: new Error("boom") }) });
+      await expect(service.estimate(inputOf(), BY)).rejects.toThrow("boom");
+    });
+
+    /** @scenario "A failed sample read prices at the default size" */
+    it("prices at the default size when reading the sample fails", async () => {
+      const { service } = serviceOf({
+        analytics: analyticsOf({ failSizing: true }),
+        price: (input) => (input.model === "gpt-5" ? 0.002 : 0),
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ engine: { kind: "llm_judge", model: "openai/gpt-5" } }),
+          BY,
+        ),
+      );
+      expect(estimate.pricing.sizedFrom).toBe("default");
+      expect(estimate.costPerCallUsd).toBe(0.002);
+    });
+
+    /** @scenario "The estimate is unavailable while the editor flag is off" */
+    it("answers an issue and describes nothing while the editor flag is off", async () => {
+      const analytics = analyticsOf();
+      const { service, described } = serviceOf({ analytics, editorOn: false });
+      const estimate = await service.estimate(inputOf(), BY);
+      expect(estimate).toEqual({
+        valid: false,
+        issues: [expect.objectContaining({ code: "online_evaluations_editor_unavailable" })],
+      });
+      expect(described).toEqual([]);
+      expect(analytics.passes).toEqual([]);
+    });
+  });
+
+  /** @scenario "A conversation evaluation counts conversations, not traces" */
+  it("counts conversation groups at conversation level", async () => {
+    const analytics = analyticsOf();
+    const { service } = serviceOf({ analytics });
+    await service.estimate(inputOf({ level: "conversation" }), BY);
+    expect(analytics.counts()[1]).toContain("GROUP BY");
+  });
+
+  /** @scenario "A batch evaluation's period condition is left out of the count" */
+  it("counts a batch draft without its period condition", async () => {
+    const analytics = analyticsOf();
+    const { service } = serviceOf({
+      analytics,
+      plan: planOf([
+        condition("a = 1"),
+        condition("OccurredAt >= {dashboard_context_period_start:DateTime64(3)}", "period"),
+      ]),
+    });
+    await service.estimate(inputOf({ level: "batch" }), BY);
+    expect(analytics.counts()[1]).not.toContain("dashboard_context_period_start");
+  });
+});

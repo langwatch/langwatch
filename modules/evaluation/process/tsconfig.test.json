@@ -38,6 +38,9 @@
     },
     {
       "path": "../../data-privacy/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/process/tsconfig.build.json"
     }
   ],
   "exclude": [

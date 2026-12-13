@@ -1,0 +1,188 @@
+Feature: Cost strip for a draft online evaluation
+  As someone writing an online evaluation
+  I want to see how many traces it matches, how many judge calls it makes and what it costs a day
+  So that I find out before saving that a broad query would judge every trace
+
+  The editor asks for an estimate while the query is being typed. It waits
+  800 ms after the last keystroke (ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS in
+  the evaluation contract) before it asks. The server counts the draft's
+  matches through LangWatchQL as the viewer, over the last 7 days, or the
+  last 24 hours when the project sends more than 100,000 traces a day. Each
+  count is capped and cached for 5 minutes under the normalised WHERE.
+  See dev/docs/adr/243-online-evaluation-cost-estimate.md.
+
+  Background:
+    Given a project with the online evaluations editor on
+    And a viewer who may read the project's traces
+
+  Rule: The estimate is daily, counted over a window the traffic picks
+
+    @unit
+    Scenario: A quiet project is counted over the last 7 days
+      Given the project sent 700 traces in the last day
+      And the draft matches 1,400 traces in the last 7 days
+      When the viewer asks for the estimate
+      Then the window is the last 7 days
+      And the draft matches 200 traces a day
+      And it makes 200 judge calls a day
+
+    @unit
+    Scenario: A busy project is counted over the last 24 hours
+      Given the project sent more than 100,000 traces in the last day
+      When the viewer asks for the estimate
+      Then the window is the last 24 hours
+      And the project's traffic reads as at least 100,000 traces a day
+
+    @unit
+    Scenario: Sampling scales the calls but not the matches
+      Given the draft matches 1,400 traces in the last 7 days
+      And the draft samples a quarter of its matches
+      When the viewer asks for the estimate
+      Then the draft matches 200 traces a day
+      And it makes 50 judge calls a day
+
+    @unit
+    Scenario: A count that reaches its cap reads as a floor
+      Given the draft matches more than 1,000,000 traces in the window
+      When the viewer asks for the estimate
+      Then the matched traces read as at least that many a day
+
+    @unit
+    Scenario: A project with no traffic estimates zero at the default size
+      Given the project sent no traces in the last week
+      When the viewer asks for an LLM judge estimate
+      Then the draft matches 0 traces a day
+      And it costs 0 a day
+      And the call is sized from the default text size
+
+    @unit
+    Scenario: A conversation evaluation counts conversations, not traces
+      Given the draft runs at conversation level
+      When the viewer asks for the estimate
+      Then the match statement groups the traces by their conversation id
+      And traces with no conversation id are not counted
+
+    @unit
+    Scenario: A batch evaluation's period condition is left out of the count
+      Given the draft runs at batch level with a period condition
+      When the viewer asks for the estimate
+      Then the count runs without the period condition
+
+    @integration
+    Scenario: The counts run through LangWatchQL against ClickHouse
+      Given traces stored in ClickHouse inside and outside the window
+      When the viewer asks for the estimate of a draft with an attribute condition
+      Then only the matching traces inside the window are counted
+      And the call is sized from the sampled matches' text
+
+  Rule: The cost is priced from the engine
+
+    @unit
+    Scenario: An LLM judge is priced at its model's rate
+      Given the draft is judged by an LLM judge on a known model
+      When the viewer asks for the estimate
+      Then each call is priced at the model's rate for the sampled text plus the judge prompt
+      And the daily cost is the cost of a call times the calls a day
+
+    @unit
+    Scenario: An LLM judge on an unknown model is not priced
+      Given the draft is judged by an LLM judge on a model with no known price
+      When the viewer asks for the estimate
+      Then the cost reads as unpriced
+      And the matches and calls are still counted
+
+    @unit
+    Scenario: Instant Evals is priced at the decision rate
+      Given the draft is judged by Instant Evals with two questions
+      When the viewer asks for the estimate
+      Then each call is priced at the Instant Evals rate for the sampled text and the questions
+
+    @unit
+    Scenario: A code check costs nothing
+      Given the draft is judged by a code check
+      When the viewer asks for the estimate
+      Then each call costs 0
+      And no sampled text is read
+
+    @unit
+    Scenario: An agent or specialised evaluator is not priced
+      Given the draft is judged by a specialised evaluator
+      When the viewer asks for the estimate
+      Then the cost reads as unpriced
+
+  Rule: Counts are cached by the normalised WHERE, per viewer
+
+    @unit
+    Scenario: The same WHERE written differently is answered from the cache
+      Given the viewer asked for the estimate of a draft
+      When the viewer asks again with the same conditions in another order and spacing
+      Then the answer comes from the cache
+      And no count runs
+
+    @unit
+    Scenario: A changed condition is counted again and reuses the sampled size
+      Given the viewer asked for the estimate of a draft
+      When the viewer changes one condition
+      Then the matches are counted again
+      And the call size comes from the cache
+
+    @unit
+    Scenario: A cached count expires after 5 minutes
+      Given the viewer asked for the estimate of a draft
+      When 5 minutes pass and the viewer asks again
+      Then the matches are counted again
+
+    @unit
+    Scenario: Viewers with different protections never share a count
+      Given a viewer who may see costs asked for the estimate of a draft
+      When a viewer who may not see costs asks for the same draft
+      Then the matches are counted again for that viewer
+
+    @unit
+    Scenario: An unreachable cache still answers the estimate
+      Given the cache cannot be reached
+      When the viewer asks for the estimate
+      Then the matches are counted
+      And the estimate is answered
+
+    @integration
+    Scenario: The cache keeps an answer in Redis until it expires
+      Given an estimate saved in the Redis cache with a short expiry
+      When the estimate is read back before and after the expiry
+      Then it is found before and gone after
+
+  Rule: A draft that cannot be counted answers issues, not a count
+
+    @unit
+    Scenario: An unparseable query answers its issues and runs no count
+      Given the draft's query does not parse
+      When the viewer asks for the estimate
+      Then the estimate is not valid
+      And it carries the query issues
+      And no count runs
+
+    @unit
+    Scenario: A query the viewer may not run answers the refusal as issues
+      Given the draft reads content the viewer may not see
+      When the viewer asks for the estimate
+      Then the estimate is not valid
+      And it carries the refusal's violations as query issues
+
+    @unit
+    Scenario: A failed sample read prices at the default size
+      Given reading the sampled matches fails
+      When the viewer asks for an LLM judge estimate
+      Then the call is sized from the default text size
+      And the estimate is answered
+
+    @unit
+    Scenario: The estimate is unavailable while the editor flag is off
+      Given the online evaluations editor is off for the project
+      When the viewer asks for the estimate
+      Then the estimate is not valid
+      And no query is described or counted
+
+    @unit
+    Scenario: The estimate asks for the viewer's trace read permission
+      When the estimate procedure is mounted
+      Then it needs both evaluations:view and traces:view

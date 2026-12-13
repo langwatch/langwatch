@@ -10,6 +10,8 @@ import {
   evaluationInputsInputSchema,
   evaluationInputsSchema,
   evaluationProjectScopeSchema,
+  onlineEvaluationEstimateInputSchema,
+  onlineEvaluationEstimateSchema,
   runTraceEvaluationInputSchema,
   warmupEvaluatorsInputSchema,
 } from "./evaluation-trpc.schemas.ts";
@@ -67,4 +69,12 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("getEvaluationInputs")
   .withInput(evaluationInputsInputSchema)
   .withOutput(evaluationInputsSchema)
+
+  /**
+   * The cost strip of a draft online evaluation: matched traces, judge calls and cost a day.
+   * Ask after ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS without an edit (ADR-243).
+   */
+  .query("estimateOnlineEvaluationCost")
+  .withInput(onlineEvaluationEstimateInputSchema)
+  .withOutput(onlineEvaluationEstimateSchema)
   .build();

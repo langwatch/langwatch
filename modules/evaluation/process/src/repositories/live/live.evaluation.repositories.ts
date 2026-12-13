@@ -13,6 +13,7 @@ import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-sto
 import { PostgresEvaluationRepositories } from "../prisma/prisma.evaluation.repositories.ts";
 import { RedisEvaluationAnalyticsFoldCacheRepository } from "../redis/redis.evaluation-analytics-fold-cache.repository.ts";
 import { RedisMonitorErrorRateRepository } from "../redis/redis.monitor-error-rate.repository.ts";
+import { RedisOnlineEvaluationEstimateCacheRepository } from "../redis/redis.online-evaluation-estimate-cache.repository.ts";
 
 /**
  * Evaluation's live stores: the cost ledger in Prisma, run history and the
@@ -54,6 +55,7 @@ export class LiveEvaluationRepositories {
         ttlSeconds: config.foldCacheTtlSeconds,
       }),
       monitorErrorRates: RedisMonitorErrorRateRepository.create({ redis }),
+      estimateCache: RedisOnlineEvaluationEstimateCacheRepository.create({ redis }),
       inputs: ObjectStorageEvaluationInputRepository.create({ objectStorage }),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({ objectStorage }),
     };
