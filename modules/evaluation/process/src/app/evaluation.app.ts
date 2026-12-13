@@ -69,6 +69,7 @@ import { createLogEvaluationResultReport } from "../eventing/log-evaluation-resu
 import { createTraceCollectorEvaluationReport } from "../eventing/trace-collector-evaluation.subscriber.ts";
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
+import { OnlineEvaluationEstimateService } from "../features/estimate/services/online-evaluation-estimate.service.ts";
 import { AzureSafetyCredentialsService } from "../features/evaluators/services/azure-safety-credentials.service.ts";
 import { EvaluationSavedEvaluatorService } from "../features/evaluators/services/evaluation-saved-evaluator.service.ts";
 import { EvaluatorEnvironmentService } from "../features/evaluators/services/evaluator-environment.service.ts";
@@ -339,6 +340,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #clustering: LangevalsClusteringService;
   readonly #piiDetection: LangevalsPiiDetectionService;
   readonly #monitorTrend: MonitorTrendService;
+  readonly #estimates: OnlineEvaluationEstimateService;
   readonly #executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
   readonly #eventing: EvaluationProcessingStoresAdapter;
   readonly #erasedTraces: EvaluationErasedTraceService;
@@ -348,6 +350,7 @@ export class EvaluationModule implements EvaluationApiContract {
   private constructor({
     service,
     dependencies,
+    estimateCache,
     members,
     commands,
     clustering,
@@ -358,6 +361,7 @@ export class EvaluationModule implements EvaluationApiContract {
   }: {
     service: EvaluationService;
     dependencies: EvaluationSetup["dependencies"];
+    estimateCache: EvaluationRepositories["estimateCache"];
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
     clustering: LangevalsClusteringService;
@@ -370,6 +374,16 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#monitorTrend = MonitorTrendService.create({
       monitors: dependencies.monitors,
       performance: service,
+    });
+    this.#estimates = OnlineEvaluationEstimateService.create({
+      analytics: dependencies.analytics,
+      monitors: dependencies.monitors,
+      modelProviders: dependencies.modelProviders,
+      editorFlag: EvaluationEditorFlagService.create({
+        flags: dependencies.featureFlags,
+        projects: dependencies.projects,
+      }),
+      cache: estimateCache,
     });
     this.#lifecycle = lifecycle;
     this.#clustering = clustering;
@@ -658,7 +672,7 @@ export class EvaluationModule implements EvaluationApiContract {
   static fromInfrastructure(setup: {
     infrastructure: EvaluationInfrastructure;
     dependencies: EvaluationSetup["dependencies"];
-    repositories: Pick<EvaluationRepositories, "runs" | "monitorPerformance">;
+    repositories: Pick<EvaluationRepositories, "runs" | "monitorPerformance" | "estimateCache">;
     commands?: EvaluationCommandDispatcherService;
     /** Absent where a suite composes none; the app then holds no lifecycle pipeline. */
     lifecycle?: EvaluationLifecycleService;
@@ -691,6 +705,7 @@ export class EvaluationModule implements EvaluationApiContract {
         authz: dependencies.authz,
       }),
       dependencies,
+      estimateCache: repositories.estimateCache,
       members,
       commands,
       lifecycle,
@@ -752,6 +767,10 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#service.getMonitorPerformance(input);
   findMonitorPerformance: EvaluationApiContract["findMonitorPerformance"] = (input) =>
     this.#monitorTrend.findForProject(input);
+  estimateOnlineEvaluationCost: EvaluationApiContract["estimateOnlineEvaluationCost"] = (
+    input,
+    by,
+  ) => this.#estimates.estimate(input, by);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
     this.#service.countEvaluatorOutcomes(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>

@@ -8803,6 +8803,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/user-contract':
+        specifier: workspace:*
+        version: link:../../user/contract
       '@opentelemetry/api':
         specifier: ~1.10.0
         version: 1.10.0

@@ -24,6 +24,8 @@ import type {
   EvaluationProjectScope,
   OnlineEvaluationTestInput,
   OnlineEvaluationTestResult,
+  OnlineEvaluationEstimate,
+  OnlineEvaluationEstimateInput,
   RunTraceEvaluationInput,
   WarmupEvaluatorsInput,
 } from "./evaluation-trpc.schemas.ts";
@@ -99,6 +101,11 @@ export interface EvaluationApi {
   findMonitorPerformance(
     input: MonitorPerformanceForProjectInput,
   ): Promise<OnlineEvaluationPerformance[]>;
+  /** Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243). */
+  estimateOnlineEvaluationCost(
+    input: OnlineEvaluationEstimateInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationEstimate>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:65`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:67`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -120,6 +120,14 @@ The seven-day trend of every monitor the project has; none when it has no monito
 
 ```typescript
 findMonitorPerformance(input: MonitorPerformanceForProjectInput): Promise<OnlineEvaluationPerformance[]>;
+```
+
+#### `estimateOnlineEvaluationCost`
+
+Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243).
+
+```typescript
+estimateOnlineEvaluationCost(input: OnlineEvaluationEstimateInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationEstimate>;
 ```
 
 #### `countEvaluatorOutcomes`
@@ -341,7 +349,7 @@ type Response = unknown;
 
 ### `evaluations`
 
-Contract `../contract/src/evaluation.trpc.ts:28`, router `src/transport/evaluation.trpc.ts:10`.
+Contract `../contract/src/evaluation.trpc.ts:30`, router `src/transport/evaluation.trpc.ts:10`.
 
 | Procedure                                     | Kind     | Gate                                             | Input                                     | Output                             |
 | --------------------------------------------- | -------- | ------------------------------------------------ | ----------------------------------------- | ---------------------------------- |
@@ -352,6 +360,7 @@ Contract `../contract/src/evaluation.trpc.ts:28`, router `src/transport/evaluati
 | `evaluations.warmupLambda`                    | mutation | Permission `evaluations:view`                    | `warmupEvaluatorsInputSchema`             | `evaluationWarmupSchema`           |
 | `evaluations.getMonitorPerformanceForProject` | query    | Permission `evaluations:view and analytics:view` | `monitorPerformanceForProjectInputSchema` | inline                             |
 | `evaluations.getEvaluationInputs`             | query    | Permission `traces:view`                         | `evaluationInputsInputSchema`             | `evaluationInputsSchema`           |
+| `evaluations.estimateOnlineEvaluationCost`    | query    | Permission `evaluations:view and traces:view`    | `onlineEvaluationEstimateInputSchema`     | `onlineEvaluationEstimateSchema`   |
 
 ```typescript
 // evaluations.availableEvaluators
@@ -363,7 +372,7 @@ type Output = z.infer<typeof evaluatorCatalogueSchema>; // ../contract/src/evalu
 
 // evaluations.availableCustomEvaluators
 type Input = z.infer<typeof evaluationProjectScopeSchema>; // ../contract/src/evaluation-trpc.schemas.ts:15
-// Output: inline, ../contract/src/evaluation.trpc.ts:41
+// Output: inline, ../contract/src/evaluation.trpc.ts:43
 type Output = {
   id: string;
   name: string;
@@ -397,7 +406,7 @@ interface Input {
   projectId: string;
   timeZone?: string;
 }
-// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:70)
+// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:72)
 
 // evaluations.getEvaluationInputs
 // Input: evaluationInputsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:29
@@ -408,6 +417,22 @@ interface Input {
 }
 // Output: evaluationInputsSchema, ../contract/src/evaluation-trpc.schemas.ts:34
 type Output = Record<string, unknown> | null;
+
+// evaluations.estimateOnlineEvaluationCost
+// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:208
+interface Input {
+  projectId: string;
+  level: "trace" | "conversation" | "batch";
+  query: string;
+  sample?: number;
+  engine: {
+    kind: "llm_judge" | "decision" | "agent" | "code" | "query" | "specialised";
+    model?: string;
+    prompt?: string;
+    questions?: number;
+  };
+}
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:261
 ```
 
 ## Sockets
@@ -456,8 +481,8 @@ Declared at `src/eventing/evaluation-processing-definition.pipeline.ts:163`. Eve
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:316`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:317`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:317`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:318`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:43` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:44` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:45` |

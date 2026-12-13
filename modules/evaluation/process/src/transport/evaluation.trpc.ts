@@ -62,4 +62,12 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
         userId: actor.id,
       }),
     )
+
+    /**
+     * `traces:view` beside `evaluations:view`: the estimate counts the project's traces as the
+     * viewer, so a WHERE on content the viewer may not read is refused, not counted.
+     */
+    .procedure("estimateOnlineEvaluationCost")
+    .withPermission(["evaluations:view", "traces:view"])
+    .handle(({ app, input, actor }) => app.estimateOnlineEvaluationCost(input, { id: actor.id }))
     .build();

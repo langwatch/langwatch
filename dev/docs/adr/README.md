@@ -138,6 +138,7 @@ Reusable framework decisions live with their packages:
 | [240](./240-decision-model-judge-asks-several-questions-with-a-reason-on-fail.md)     | A decision model judge asks several questions in one request, and a reason code on a fail                                  | Accepted                  |
 | [241](./241-online-evaluation-daily-cap.md)                                           | An online evaluation holds part of its daily cap before each judge call                                                    | Proposed                  |
 | [242](./242-online-code-engine-runs-inline-code-with-named-variables.md)              | An online code engine runs inline code with named variables, and a template's code is inline                               | Accepted                  |
+| [243](./243-online-evaluation-cost-estimate.md)                                       | The cost strip estimates a draft online evaluation through LangWatchQL, cached by the normalised WHERE                     | Accepted                  |
 | [244](./244-testing-an-unsaved-online-evaluation.md)                                  | Testing an unsaved online evaluation runs it on a few matched traces and reports nothing                                   | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
