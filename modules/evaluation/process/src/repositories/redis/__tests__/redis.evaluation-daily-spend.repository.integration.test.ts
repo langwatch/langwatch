@@ -264,8 +264,8 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
       expect(await spend.claimCappedFact(claim)).toBe(false);
       await new Promise((resolve) => setTimeout(resolve, 400));
       expect(await spend.claimCappedFact(claim)).toBe(true);
-      await spend.confirmCappedFact(claim);
       await new Promise((resolve) => setTimeout(resolve, 400));
+      await spend.confirmCappedFact(claim);
 
       expect(await spend.claimCappedFact(claim)).toBe(false);
     });

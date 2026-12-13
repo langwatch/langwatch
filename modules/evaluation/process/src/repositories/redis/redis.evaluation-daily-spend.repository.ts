@@ -162,7 +162,7 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
   }
 
   async confirmCappedFact(input: DailySpendFactClaim): Promise<void> {
-    await this.redis.expire(keysOf(input).capped(input.claim), TTL_SECONDS);
+    await this.redis.set(keysOf(input).capped(input.claim), "1", "EX", TTL_SECONDS);
   }
 
   async releaseCappedFact(input: DailySpendFactClaim): Promise<void> {
