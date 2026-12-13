@@ -3340,7 +3340,7 @@ const presentations = {
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",
     describe: () =>
-      "Testing an online evaluation before saving it is not available for this project yet. Save it to see its results on new traces.",
+      "Testing an online evaluation before saving it is not available for this project yet.",
   },
   one_password_unavailable: {
     title: "Secrets are unavailable",

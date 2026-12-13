@@ -86,6 +86,7 @@ function harness({
   deadlineMs,
   readDelayMs = 0,
   keyRows,
+  costWriteMs = 0,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
@@ -96,6 +97,7 @@ function harness({
   readDelayMs?: number;
   /** The TraceId of each row the statement returns, in trace order; one per trace by default. */
   keyRows?: string[];
+  costWriteMs?: number;
 } = {}) {
   const keyPasses: LangWatchQLPassInput[] = [];
   const pages: LangWatchQLTextHydrationInput[] = [];
@@ -147,6 +149,7 @@ function harness({
     costs: {
       recordEntry: async (entry) => {
         costs.push(entry);
+        await new Promise((resolve) => setTimeout(resolve, costWriteMs));
         return { id: entry.id };
       },
     },
@@ -363,6 +366,19 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(Date.now() - started).toBeLessThan(1_000);
       expect(error).toBeInstanceOf(QueryTimeoutError);
       expect(runs).toEqual([]);
+    });
+  });
+
+  describe("given a call that answers just before the deadline, its cost row still writing", () => {
+    /** @scenario "Each call's cost is a Cost row of type EVALUATION_TEST" */
+    it("keeps the verdict and its cost in the answer, the row written behind it", async () => {
+      const { service, costs } = harness({ deadlineMs: 50, costWriteMs: 2_000 });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(result.traces[0]).toMatchObject({ status: "processed", passed: true });
+      expect(result.totalCostUsd).toBe(0.002);
+      expect(costs).toHaveLength(1);
     });
   });
 

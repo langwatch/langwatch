@@ -339,8 +339,8 @@ export class EvaluationDraftTestService {
           signal,
         }),
       )
-      .then(async (result) => {
-        await this.recordCost({ projectId, draft, userId, traceId, result });
+      .then((result) => {
+        void this.recordCost({ projectId, draft, userId, traceId, result });
         return result;
       })
       .catch((error: unknown) => failedRun({ projectId, traceId, error }));
