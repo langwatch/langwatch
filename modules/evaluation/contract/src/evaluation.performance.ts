@@ -115,7 +115,7 @@ const resultTotalsSchema = z.object({
   meanScore: z.number().nullable(),
   /** Most common first; the tail past the ones shown grouped as one entry. */
   labels: z.array(labelShareSchema),
-  /** Null when no run in the window recorded a cost. */
+  /** Null when no run in the window recorded a cost, or the caller lacks `cost:view`. */
   costUsd: z.number().nonnegative().nullable(),
 });
 
@@ -133,6 +133,7 @@ const onlineEvaluationSummarySchema = z.object({
   /** One point per day of the window, oldest first; a day without runs counts zero. */
   days: z.array(resultPointSchema),
   runsPerDay: z.number().nonnegative(),
+  /** Null when no run recorded a cost, or the caller lacks `cost:view`. */
   costPerDayUsd: z.number().nonnegative().nullable(),
   /** When it runs again after reaching its daily cap; null while it is not capped (ADR-241). */
   cappedUntil: z.number().int().nullable(),

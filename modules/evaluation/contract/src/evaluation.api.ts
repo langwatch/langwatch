@@ -113,9 +113,13 @@ export interface EvaluationApi {
   /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
   listOnlineEvaluationSummaries(
     input: OnlineEvaluationSummariesInput,
+    by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationSummaries>;
   /** One online evaluation's results over a window, split by evaluator version (ADR-245). */
-  getOnlineEvaluationResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults>;
+  getOnlineEvaluationResults(
+    input: OnlineEvaluationResultsInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationResults>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */

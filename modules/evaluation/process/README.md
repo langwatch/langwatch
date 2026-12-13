@@ -135,7 +135,7 @@ estimateOnlineEvaluationCost(input: OnlineEvaluationEstimateInput, by: Readonly<
 Runs, result and cost a day of every online evaluation over the last seven days (ADR-245).
 
 ```typescript
-listOnlineEvaluationSummaries(input: OnlineEvaluationSummariesInput): Promise<OnlineEvaluationSummaries>;
+listOnlineEvaluationSummaries(input: OnlineEvaluationSummariesInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationSummaries>;
 ```
 
 #### `getOnlineEvaluationResults`
@@ -143,7 +143,7 @@ listOnlineEvaluationSummaries(input: OnlineEvaluationSummariesInput): Promise<On
 One online evaluation's results over a window, split by evaluator version (ADR-245).
 
 ```typescript
-getOnlineEvaluationResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults>;
+getOnlineEvaluationResults(input: OnlineEvaluationResultsInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationResults>;
 ```
 
 #### `countEvaluatorOutcomes`
@@ -453,15 +453,15 @@ interface Input {
 type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:264
 
 // evaluations.listOnlineEvaluationSummaries
-// Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:155
+// Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:156
 interface Input {
   projectId: string;
   timeZone?: string;
 }
-type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:167
+type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:168
 
 // evaluations.getOnlineEvaluationResults
-// Input: onlineEvaluationResultsInputSchema, ../contract/src/evaluation.performance.ts:196
+// Input: onlineEvaluationResultsInputSchema, ../contract/src/evaluation.performance.ts:197
 interface Input {
   projectId: string;
   monitorId: string;
@@ -469,7 +469,7 @@ interface Input {
   end: number;
   timeZone?: string;
 }
-type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:236
+type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:237
 ```
 
 ## Sockets

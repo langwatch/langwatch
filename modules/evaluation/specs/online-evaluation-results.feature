@@ -203,6 +203,13 @@ Feature: Online evaluation results in the list and the Results tab
       And no statement runs
 
     @unit
+    Scenario: A caller without cost:view reads every cost as null
+      Given a viewer who holds evaluations:view but not cost:view
+      When the list and the Results tab are read
+      Then every cost, per day and per version, reads null
+      And the runs and results read as for anyone else
+
+    @unit
     Scenario: A flag that cannot be read fails the read instead of calling it off
       Given the editor flag lookup fails
       When the list is read

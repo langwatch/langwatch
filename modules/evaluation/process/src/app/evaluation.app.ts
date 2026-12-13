@@ -392,6 +392,7 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#onlineResults = OnlineEvaluationResultsService.create({
       repository: onlineResults,
       monitors: dependencies.monitors,
+      traces: dependencies.traces,
       editorFlag: EvaluationEditorFlagService.create({
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
@@ -787,10 +788,12 @@ export class EvaluationModule implements EvaluationApiContract {
     input,
     by,
   ) => this.#estimates.estimate(input, by);
-  listOnlineEvaluationSummaries: EvaluationApiContract["listOnlineEvaluationSummaries"] = (input) =>
-    this.#onlineResults.listSummaries(input);
-  getOnlineEvaluationResults: EvaluationApiContract["getOnlineEvaluationResults"] = (input) =>
-    this.#onlineResults.getResults(input);
+  listOnlineEvaluationSummaries: EvaluationApiContract["listOnlineEvaluationSummaries"] = (
+    input,
+    by,
+  ) => this.#onlineResults.listSummaries(input, by);
+  getOnlineEvaluationResults: EvaluationApiContract["getOnlineEvaluationResults"] = (input, by) =>
+    this.#onlineResults.getResults(input, by);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
     this.#service.countEvaluatorOutcomes(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>

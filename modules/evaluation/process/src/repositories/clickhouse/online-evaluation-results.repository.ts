@@ -40,8 +40,16 @@ const LATE_COLUMNS = {
  */
 const ONLINE_ORIGINS = "(Origin IN ('online', 'backfill') OR (Origin IS NULL AND IsGuardrail = 0))";
 
+/** The run's second, and its zone's offset then; an hour is the run's own wall-clock hour. */
+const RUN_SECOND = "toUnixTimestamp(toDateTime(ScheduledAt))";
+const RUN_OFFSET = "timeZoneOffset(toDateTime(ScheduledAt, {timeZone:String}))";
+
+/**
+ * Each matches `bucketStartOf` in the rules. The hour skips `toStartOfHour`, which floors to
+ * the UTC hour across a half-hour zone's clock change.
+ */
 const BUCKET_START: Record<OnlineEvaluationResultGranularity, string> = {
-  hour: "toStartOfHour(toDateTime(ScheduledAt), {timeZone:String})",
+  hour: `toDateTime(${RUN_SECOND} - ((${RUN_SECOND} + ${RUN_OFFSET}) % 3600))`,
   day: "toStartOfDay(toDateTime(ScheduledAt), {timeZone:String})",
   week: "toDateTime(toMonday(ScheduledAt, {timeZone:String}), {timeZone:String})",
 };

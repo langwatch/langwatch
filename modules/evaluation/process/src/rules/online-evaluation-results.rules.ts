@@ -7,6 +7,7 @@ import type {
   OnlineEvaluationResultPoint,
   OnlineEvaluationResults,
   OnlineEvaluationResultTotals,
+  OnlineEvaluationSummaries,
 } from "@langwatch/evaluation-contract";
 import { Temporal } from "@langwatch/time";
 
@@ -280,6 +281,40 @@ export function scoreHistogramOf(
       from: min + index * width,
       to: index === counts.length - 1 ? max : min + (index + 1) * width,
       count,
+    })),
+  };
+}
+
+const withoutCost = <Totals extends OnlineEvaluationResultTotals>(totals: Totals): Totals => ({
+  ...totals,
+  costUsd: null,
+});
+
+/** The list for a caller without `cost:view`: every cost reads null, as on a trace (ADR-245). */
+export function withoutCostSummaries(
+  summaries: OnlineEvaluationSummaries,
+): OnlineEvaluationSummaries {
+  return {
+    ...summaries,
+    evaluations: summaries.evaluations.map((summary) => ({
+      ...summary,
+      totals: withoutCost(summary.totals),
+      days: summary.days.map(withoutCost),
+      costPerDayUsd: null,
+    })),
+  };
+}
+
+/** The Results tab for a caller without `cost:view`: every cost reads null. */
+export function withoutCostResults(results: OnlineEvaluationResults): OnlineEvaluationResults {
+  return {
+    ...results,
+    totals: withoutCost(results.totals),
+    series: results.series.map(withoutCost),
+    versions: results.versions.map((version) => ({
+      ...version,
+      totals: withoutCost(version.totals),
+      series: version.series.map(withoutCost),
     })),
   };
 }

@@ -11,8 +11,16 @@ import {
   type QueryDriver,
   TenantGuard,
 } from "@langwatch/clickhouse-client";
+import type {
+  OnlineEvaluationResultsInput,
+  OnlineEvaluationSummariesInput,
+} from "@langwatch/evaluation-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
-import { MonitorNotFoundError } from "@langwatch/monitor-contract";
+import { MonitorNotFoundError, type MonitorApi } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../__tests__/support/evaluation-execution.fixtures.ts";
@@ -20,7 +28,9 @@ import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
+import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
+import { bucketStartOf, bucketStartsIn } from "../../../rules/online-evaluation-results.rules.ts";
 import { ClickHouseEvaluationSession } from "../clickhouse.evaluation-session.store.ts";
 import { ClickHouseOnlineEvaluationResultsRepository } from "../online-evaluation-results.repository.ts";
 
@@ -44,6 +54,8 @@ type Seed = {
   tenant?: string;
   evaluatorId: string;
   hoursAgo: number;
+  /** An absolute run time, in place of `hoursAgo`. */
+  atMs?: number;
   status?: "processed" | "error" | "skipped";
   passed?: number | null;
   score?: number | null;
@@ -57,7 +69,7 @@ type Seed = {
 };
 
 function row(seed: Seed) {
-  const scheduledAt = new Date(nowMs - seed.hoursAgo * HOUR_MS);
+  const scheduledAt = new Date(seed.atMs ?? nowMs - seed.hoursAgo * HOUR_MS);
   return {
     ProjectionId: `projection-${generate("test").toString()}`,
     TenantId: seed.tenant ?? tenantId,
@@ -82,7 +94,56 @@ function row(seed: Seed) {
 
 const CORRECTED = `corrected-${suffix}`;
 
+const ZONED = `zoned-${suffix}`;
+const MINUTE_MS = 60 * 1000;
+
+/** Run times every `stepMinutes` over `[from, to)`, all under the zoned evaluator. */
+function runsEvery({ from, to, stepMinutes }: { from: string; to: string; stepMinutes: number }) {
+  const times: number[] = [];
+  for (let ms = Date.parse(from); ms < Date.parse(to); ms += stepMinutes * MINUTE_MS) {
+    times.push(ms);
+  }
+  return times;
+}
+
+/** Runs across a clock change or a local midnight, in the future so no TTL drops them. */
+const ZONED_CASES = [
+  {
+    name: "hours across Lord Howe's half-hour change",
+    timeZone: "Australia/Lord_Howe",
+    granularity: "hour",
+    times: runsEvery({ from: "2027-04-03T12:00:00Z", to: "2027-04-03T18:00:00Z", stepMinutes: 20 }),
+  },
+  {
+    name: "hours across Amsterdam's summer-time change",
+    timeZone: "Europe/Amsterdam",
+    granularity: "hour",
+    times: runsEvery({ from: "2027-03-27T22:00:00Z", to: "2027-03-28T04:00:00Z", stepMinutes: 25 }),
+  },
+  {
+    name: "days across Amsterdam's summer-time change",
+    timeZone: "Europe/Amsterdam",
+    granularity: "day",
+    times: runsEvery({ from: "2027-03-27T20:00:00Z", to: "2027-03-29T02:00:00Z", stepMinutes: 90 }),
+  },
+  {
+    name: "days and weeks across São Paulo's Sunday midnight",
+    timeZone: "America/Sao_Paulo",
+    granularity: "week",
+    times: runsEvery({ from: "2027-01-03T20:00:00Z", to: "2027-01-04T08:00:00Z", stepMinutes: 40 }),
+  },
+  {
+    name: "days across São Paulo's midnight",
+    timeZone: "America/Sao_Paulo",
+    granularity: "day",
+    times: runsEvery({ from: "2027-01-03T20:00:00Z", to: "2027-01-04T08:00:00Z", stepMinutes: 40 }),
+  },
+] as const;
+
+const ZONED_TIMES = [...new Set(ZONED_CASES.flatMap((zonedCase) => zonedCase.times))];
+
 const SEEDS: Seed[] = [
+  ...ZONED_TIMES.map((atMs) => ({ evaluatorId: ZONED, hoursAgo: 0, atMs, passed: 1 })),
   { evaluatorId: VERDICT, hoursAgo: 30, passed: 1, version: 7, costUsd: 0.01 },
   { evaluatorId: VERDICT, hoursAgo: 3, passed: 0, version: 8, costUsd: 0.02 },
   { evaluatorId: VERDICT, hoursAgo: 2, passed: 1, version: 8, costUsd: 0.03, origin: "backfill" },
@@ -159,18 +220,29 @@ function serviceOver(client: ClickHouseQueryClient) {
   const monitors = [VERDICT, SCORED, LABELLED].map((id) =>
     buildMonitor({ id, projectId: tenantId, createdAt: new Date(nowMs - 30 * DAY_MS) }),
   );
-  return OnlineEvaluationResultsService.create({
+  const service = OnlineEvaluationResultsService.create({
     repository: repositoryOver(client),
-    monitors: {
+    monitors: createApiFixture<MonitorApi>({
       list: async () => monitors,
       getById: async ({ id }) => {
         const found = monitors.find((candidate) => candidate.id === id);
         if (!found) throw new MonitorNotFoundError(id);
         return found;
       },
-    },
-    editorFlag: { isOnStrictly: async () => true },
+    }),
+    traces: createApiFixture<TraceApi>({
+      resolveViewerProtections: async () => ({ canSeeCosts: true }),
+    }),
+    editorFlag: EvaluationEditorFlagService.create({
+      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
+    }),
   });
+  const by = { id: "user-viewer" };
+  return {
+    listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, by),
+    getResults: (input: OnlineEvaluationResultsInput) => service.getResults(input, by),
+  };
 }
 
 const window = { start: nowMs - 2 * DAY_MS, end: nowMs + 60_000 };
@@ -295,6 +367,39 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
       expect(buckets.every((bucket) => bucket.version === null)).toBe(true);
       expect(buckets.reduce((sum, bucket) => sum + bucket.costCount, 0)).toBe(0);
     });
+  });
+
+  describe("when ClickHouse buckets runs in the reader's time zone", () => {
+    for (const zonedCase of ZONED_CASES) {
+      /**
+       * @scenario "Days are cut in the reader's time zone"
+       * @scenario "Every run lands on the chart across a half-hour clock change"
+       */
+      it(`agrees with the chart's own buckets for ${zonedCase.name}`, async () => {
+        const { timeZone, granularity, times } = zonedCase;
+        const startMs = Math.min(...times);
+        const endMs = Math.max(...times) + MINUTE_MS;
+        const buckets = await repositoryOver(queryClient()).findBuckets({
+          tenantId,
+          monitorIds: [ZONED],
+          startMs,
+          endMs,
+          granularity,
+          timeZone,
+          byVersion: false,
+        });
+
+        const expected = new Map<number, number>();
+        for (const ms of ZONED_TIMES.filter((time) => time >= startMs && time < endMs)) {
+          const start = bucketStartOf({ ms, granularity, timeZone });
+          expected.set(start, (expected.get(start) ?? 0) + 1);
+        }
+        const read = new Map(buckets.map((bucket) => [bucket.start, bucket.runs]));
+        expect(read).toEqual(expected);
+        const grid = new Set(bucketStartsIn({ startMs, endMs, granularity, timeZone }));
+        for (const start of read.keys()) expect(grid.has(start)).toBe(true);
+      });
+    }
   });
 
   describe("when the Results tab reads one evaluation", () => {

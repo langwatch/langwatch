@@ -39,6 +39,9 @@
    operations are on `EvaluationApi` for the transport. Off the editor flag, both refuse with
    `online_evaluations_editor_not_enabled` (403) before any read. A flag lookup that fails
    fails the read with its own error: the state is unknown, so it is not reported as off.
+   Cost is spend, so it follows `cost:view` as on a trace: the service asks the trace module's
+   viewer protections for the caller, and a caller without `cost:view` (a viewer, a lite member)
+   reads every cost field, per day and per version, as null. Runs and results are unchanged.
 2. **One statement for the whole list.** The list asks `MonitorApi.list` for the project's
    monitors and runs one statement over `evaluation_runs` for all of them, grouped by monitor and
    day. A project without monitors runs none. `cappedUntil` comes from the monitor row and is
@@ -70,7 +73,8 @@
 9. **Time zones.** Buckets start at midnight (or the hour, or Monday) in the reader's zone; an
    unknown zone, or an offset such as `+03:00` (a Temporal zone ClickHouse does not take), reads
    as UTC. An hour bucket is the hour of the run's own wall clock, so it never starts after the
-   run. The service walks the window from bucket to bucket with that rule, a bucket without runs
+   run; ClickHouse computes it from the run's second and `timeZoneOffset`, since
+   `toStartOfHour` floors to the UTC hour across a half-hour zone's clock change. The service walks the window from bucket to bucket with that rule, a bucket without runs
    counts zero, and a bucket a clock change put off the walk still gets its own point.
 10. **Late columns.** `Origin`, `EvaluatorVersion` and `CostUsd` are read through the tenant
     target's column list (NO-HOLDS): a target an upgrade has not reached yet reads them as NULL,

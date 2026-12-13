@@ -12,6 +12,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import type {
   OnlineEvaluationResultBucket,
@@ -31,12 +32,16 @@ import {
   summaryWindow,
   sumCounts,
   totalsOf,
+  withoutCostResults,
+  withoutCostSummaries,
 } from "../../../rules/online-evaluation-results.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 
 type OnlineEvaluationResultsDeps = Readonly<{
   repository: OnlineEvaluationResultsRepository;
   monitors: Pick<MonitorApi, "list" | "getById">;
+  /** Whether the caller holds `cost:view`, through the same protections trace reads use. */
+  traces: Pick<TraceApi, "resolveViewerProtections">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
 }>;
@@ -49,9 +54,25 @@ export class OnlineEvaluationResultsService {
   private constructor(private readonly deps: OnlineEvaluationResultsDeps) {}
 
   /** Every monitor's last seven days from one read, in the project's monitor order. */
-  async listSummaries(input: OnlineEvaluationSummariesInput): Promise<OnlineEvaluationSummaries> {
+  async listSummaries(
+    input: OnlineEvaluationSummariesInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationSummaries> {
     const { projectId, timeZone: askedZone } = input;
     await this.assertEditorOn(projectId);
+    const summaries = await this.readSummaries({ projectId, askedZone });
+    return (await this.canSeeCosts({ projectId, by }))
+      ? summaries
+      : withoutCostSummaries(summaries);
+  }
+
+  private async readSummaries({
+    projectId,
+    askedZone,
+  }: {
+    projectId: string;
+    askedZone: string | undefined;
+  }): Promise<OnlineEvaluationSummaries> {
     const timeZone = resultTimeZone(askedZone);
     const nowMs = this.nowMs();
     const window = summaryWindow({ nowMs, timeZone });
@@ -108,8 +129,18 @@ export class OnlineEvaluationResultsService {
   }
 
   /** One monitor over the window, its chart split by version and its score spread. */
-  async getResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults> {
+  async getResults(
+    input: OnlineEvaluationResultsInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationResults> {
     await this.assertEditorOn(input.projectId);
+    const results = await this.readResults(input);
+    return (await this.canSeeCosts({ projectId: input.projectId, by }))
+      ? results
+      : withoutCostResults(results);
+  }
+
+  private async readResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults> {
     const monitor = await this.deps.monitors.getById({
       projectId: input.projectId,
       id: input.monitorId,
@@ -162,6 +193,20 @@ export class OnlineEvaluationResultsService {
       versions,
       scoreHistogram: scoreHistogramOf(spread),
     };
+  }
+
+  private async canSeeCosts({
+    projectId,
+    by,
+  }: {
+    projectId: string;
+    by: Readonly<{ id: string }>;
+  }): Promise<boolean> {
+    const protections = await this.deps.traces.resolveViewerProtections({
+      projectId,
+      userId: by.id,
+    });
+    return protections.canSeeCosts === true;
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {

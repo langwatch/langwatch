@@ -7,20 +7,35 @@ import {
   OnlineEvaluationsEditorNotEnabledError,
   onlineEvaluationResultsInputSchema,
   type EvaluationRunData,
+  type OnlineEvaluationResultsInput,
+  type OnlineEvaluationSummariesInput,
 } from "@langwatch/evaluation-contract";
-import { MonitorNotFoundError, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import {
+  MonitorNotFoundError,
+  type MonitorApi,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationRepositories } from "../../../../repositories/memory/memory.evaluation.repositories.ts";
 import type { OnlineEvaluationResultsRepository } from "../../../../repositories/online-evaluation-results.repository.ts";
+import {
+  EvaluationEditorFlagService,
+  ONLINE_EVALUATIONS_EDITOR_FLAG,
+} from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../online-evaluation-results.service.ts";
 
 const PROJECT = "project-results";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const FLAG_STORE_DOWN = new Error("flag store is down");
+const VIEWER = { id: "user-viewer" };
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
 const NOW_MS = NOW.epochMilliseconds;
 const WEEK_START = Date.parse("2026-12-07T00:00:00Z");
@@ -73,11 +88,13 @@ async function serviceOver({
   runs,
   monitors,
   editorOn = true,
+  canSeeCosts = true,
 }: {
   runs: EvaluationRunData[];
   monitors: MonitorWithEvaluator[];
   /** "unreadable": the flag lookup itself fails. */
   editorOn?: boolean | "unreadable";
+  canSeeCosts?: boolean;
 }) {
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
@@ -85,23 +102,31 @@ async function serviceOver({
   const findBuckets = vi.spyOn(repository, "findBuckets");
   const service = OnlineEvaluationResultsService.create({
     repository,
-    monitors: {
+    monitors: createApiFixture<MonitorApi>({
       list: async () => monitors,
       getById: async ({ id }) => {
         const found = monitors.find((candidate) => candidate.id === id);
         if (!found) throw new MonitorNotFoundError(id);
         return found;
       },
-    },
-    editorFlag: {
-      isOnStrictly: async () => {
-        if (editorOn === "unreadable") throw FLAG_STORE_DOWN;
-        return editorOn;
-      },
-    },
+    }),
+    traces: createApiFixture<TraceApi>({ resolveViewerProtections: async () => ({ canSeeCosts }) }),
+    editorFlag: EvaluationEditorFlagService.create({
+      flags: createApiFixture<FeatureFlagApi>({
+        isEnabled: async (flagKey) => {
+          if (editorOn === "unreadable") throw FLAG_STORE_DOWN;
+          return editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG;
+        },
+      }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
+    }),
     now: () => NOW,
   });
-  return { service, findBuckets };
+  const reads = {
+    listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, VIEWER),
+    getResults: (input: OnlineEvaluationResultsInput) => service.getResults(input, VIEWER),
+  };
+  return { service: reads, findBuckets };
 }
 
 describe("OnlineEvaluationResultsService", () => {
@@ -140,6 +165,37 @@ describe("OnlineEvaluationResultsService", () => {
       expect(summary?.totals.costUsd).toBeCloseTo(1);
       expect(summary?.costPerDayUsd).toBeCloseTo(0.5);
       expect(summary?.runsPerDay).toBeCloseTo(1);
+    });
+
+    /** @scenario "A caller without cost:view reads every cost as null" */
+    it("nulls the list's and the Results tab's costs for a viewer without cost:view", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [run({ evaluatorId: "judge", passed: true, costUsd: 0.4, evaluatorVersion: 3 })],
+        canSeeCosts: false,
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+      expect(summary?.totals.costUsd).toBeNull();
+      expect(summary?.costPerDayUsd).toBeNull();
+      expect(summary?.days.every((day) => day.costUsd === null)).toBe(true);
+      expect(summary?.totals.runs).toBe(1);
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+      expect(results.totals.costUsd).toBeNull();
+      expect(results.series.every((point) => point.costUsd === null)).toBe(true);
+      expect(results.versions.every((version) => version.totals.costUsd === null)).toBe(true);
+      expect(
+        results.versions.every((version) =>
+          version.series.every((point) => point.costUsd === null),
+        ),
+      ).toBe(true);
+      expect(results.totals.passRate).toBe(1);
     });
 
     /** @scenario "Runs that recorded no cost leave the cost unknown, not zero" */
