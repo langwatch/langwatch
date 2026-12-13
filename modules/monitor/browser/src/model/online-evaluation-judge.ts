@@ -113,9 +113,9 @@ export function answersOf(judge: JudgeDraft): string[] {
   });
 }
 
-/** The `{{name}}` references in a prompt, each once, in order. */
+/** The `{{name}}` references in a prompt, each once, in order; dotted names stay whole. */
 export function promptVariablesOf(prompt: string): string[] {
-  const names = [...prompt.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g)].flatMap((match) =>
+  const names = [...prompt.matchAll(/\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g)].flatMap((match) =>
     match[1] ? [match[1]] : [],
   );
   return [...new Set(names)];
@@ -190,6 +190,9 @@ export type JudgeIssue = Readonly<{
 
 function codeIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeIssue[] {
   if (judge.code.trim().length === 0) return [{ field: "code", message: "Write the code." }];
+  if (variables.includes("self")) {
+    return [{ field: "code", message: "Rename the query variable self; Python code reserves it." }];
+  }
   if (variables.length > 0) return [];
   return [{ field: "code", message: "Select at least one variable in the query for the code." }];
 }
@@ -356,6 +359,9 @@ export function judgeOfEvaluator(evaluator: {
     isDecisionModel: isDecisionModelId,
   });
   const engine: EvaluatorEngine | null = reading.kind === "engine" ? reading.engine : null;
+  if (hasDescribedReasons(engine)) {
+    return READ_ONLY("Its reasons on fail have descriptions this editor does not show yet.");
+  }
   const isDecision = isDecisionModelId(model);
   const storedFailOn = engine && "failOn" in engine ? engine.failOn : undefined;
   const asks = decisionAsksOf(engine);
@@ -379,6 +385,11 @@ export function judgeOfEvaluator(evaluator: {
   };
 }
 
+/** Reasons with descriptions the editor does not show, which a save here would drop. */
+function hasDescribedReasons(engine: EvaluatorEngine | null): boolean {
+  return (decisionAsksOf(engine).reasons?.options ?? []).some((option) => option.description);
+}
+
 /** The evaluator fields a draft saves as: type, config, failing answers and decision asks. */
 export type JudgeWrite = Readonly<{
   type: "evaluator" | "code";
@@ -390,6 +401,22 @@ export type JudgeWrite = Readonly<{
   settings: Record<string, unknown>;
   engine: EvaluatorEngine;
 }>;
+
+/** The type a saved code evaluator declared for an input, kept when the code is edited. */
+function savedInputTypeOf({
+  base,
+  identifier,
+}: {
+  base: JudgeBase | undefined;
+  identifier: string;
+}): string | undefined {
+  if (base?.type !== "code" || !Array.isArray(base.config.inputs)) return undefined;
+  for (const input of base.config.inputs) {
+    const record = recordOf(input);
+    if (record.identifier === identifier && typeof record.type === "string") return record.type;
+  }
+  return undefined;
+}
 
 function codeWriteOf({
   judge,
@@ -405,7 +432,10 @@ function codeWriteOf({
   const config = {
     ...(base?.type === "code" ? base.config : {}),
     code: judge.code,
-    inputs: variables.map((identifier) => ({ identifier, type: "str" })),
+    inputs: variables.map((identifier) => ({
+      identifier,
+      type: savedInputTypeOf({ base, identifier }) ?? "str",
+    })),
     outputs: codeEvaluatorOutputFields.map((field) => ({ ...field })),
   };
   return {

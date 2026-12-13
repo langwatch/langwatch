@@ -31,14 +31,16 @@ function SampleField({
   onChange: (sample: number) => void;
   error?: string | undefined;
 }) {
-  const [text, setText] = useState(String(Math.round(sample * 100)));
+  const [text, setText] = useState(
+    Number.isNaN(sample) ? "" : String(Number((sample * 100).toFixed(2))),
+  );
   return (
     <Field.Root invalid={!!error} width="auto">
       <HStack gap={2}>
         <InputGroup endElement="%" width="100px">
           <Input
             size="sm"
-            inputMode="numeric"
+            inputMode="decimal"
             aria-label="Share of matches judged"
             value={text}
             onChange={(event) => {

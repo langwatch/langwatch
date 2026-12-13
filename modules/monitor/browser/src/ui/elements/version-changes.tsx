@@ -4,7 +4,6 @@
  */
 import { Box, type BoxProps, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { type Change, diffWordsWithSpace } from "diff";
-import { useMemo } from "react";
 
 import type { VersionChange } from "../../model/online-evaluation-version-diff.ts";
 
@@ -29,7 +28,7 @@ function partTone(part: Change): BoxProps {
  * through, everything else recedes to `fg.muted` so the eye lands on the edit.
  */
 function TextChange({ before, after }: { before: string; after: string }) {
-  const parts = useMemo(() => diffWordsWithSpace(before, after), [before, after]);
+  const parts = diffWordsWithSpace(before, after);
 
   return (
     <Box

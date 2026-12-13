@@ -28,6 +28,7 @@ const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   evaluatorIds: 0,
   monitorCreateFailures: 0,
+  assignLabelFailures: 0,
   test: { kind: "answer" } as
     | { kind: "answer"; result?: unknown }
     | { kind: "fail"; message: string },
@@ -117,20 +118,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
   return {
     monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
       {
-        useUtils: (() => {
-          const cached = store.versions;
-          return {
-            monitors: { getAllForProject: invalidate, getById: invalidate },
-            evaluators: {
-              listVersions: {
-                ...invalidate,
-                // Like the query cache: the rendered answer unless the caller asks past it.
-                fetch: (_input: unknown, options?: { staleTime?: number }) =>
-                  Promise.resolve(options?.staleTime === 0 ? store.versions : cached),
-              },
-            },
-          };
-        }) as never,
+        useUtils: (() => ({
+          monitors: { getAllForProject: invalidate, getById: invalidate },
+          evaluators: { listVersions: invalidate },
+        })) as never,
         monitors: createApiFixture(
           {
             describeQuery: {
@@ -167,14 +158,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               store.evaluatorIds += 1;
               return { id: `evaluator_${store.evaluatorIds}` };
             }),
-            update: mutation("evaluators.update", () => {
-              store.versions = {
-                ...store.versions,
-                versions: [...store.versions.versions, { version: 3, createdAt: new Date() }],
-              };
-              return { id: "evaluator_saved" };
+            update: mutation("evaluators.update", () => ({ id: "evaluator_saved", version: 3 })),
+            assignLabel: mutation("evaluators.assignLabel", () => {
+              if (store.assignLabelFailures > 0) {
+                store.assignLabelFailures -= 1;
+                throw new Error("label move refused");
+              }
+              return {};
             }),
-            assignLabel: mutation("evaluators.assignLabel", () => ({})),
             listVersions: { useQuery: () => answered(store.versions) },
           } as never,
           "monitorApi.evaluators",
@@ -282,6 +273,7 @@ beforeEach(() => {
   store.writes = [];
   store.evaluatorIds = 0;
   store.monitorCreateFailures = 0;
+  store.assignLabelFailures = 0;
   store.test = { kind: "answer", result: TEST_RESULT };
   store.decision = { kind: "ready", own: [], hosted: true };
   store.saved = { kind: "none" };
@@ -616,6 +608,34 @@ describe("given Test it", () => {
     );
   });
 
+  /** @scenario "Code is tested at the version the editor shows" */
+  it("tests saved code at the version its label shows", async () => {
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({
+        checkType: "code/evaluator_saved",
+        evaluatorLabel: "production",
+        evaluator: {
+          ...SAVED_JUDGE,
+          type: "code",
+          version: 1,
+          config: {
+            code: 'class Code:\n    def __call__(self, output: str = None):\n        return {"passed": True}\n',
+            inputs: [{ identifier: "output", type: "str" }],
+          },
+          engine: null,
+        },
+      }),
+    };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(1));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      draft: { evaluatorType: "code/evaluator_saved", evaluatorVersion: 1 },
+    });
+  });
+
   /** @scenario "A test with no matching traces says so" */
   it("says no trace matches", async () => {
     store.test = { kind: "answer", result: { ...TEST_RESULT, traces: [], hasMore: false } };
@@ -625,6 +645,19 @@ describe("given Test it", () => {
     expect(await screen.findByTestId("test-empty")).toHaveTextContent(
       "No trace of the last 7 days matches the query.",
     );
+  });
+
+  /** @scenario "Changing the draft clears the results of an earlier test" */
+  it("clears the verdicts when the prompt changes", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("run-test"));
+    await screen.findByTestId("test-rows");
+    setPrompt("Is {{output}} polite and short?");
+    await waitFor(() => expect(screen.queryByTestId("test-rows")).not.toBeInTheDocument());
+    await user().click(screen.getByTestId("run-test"));
+    expect(await screen.findByTestId("test-rows")).toBeInTheDocument();
+    expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(2);
   });
 
   /** @scenario "A failed test can be run again" */
@@ -720,6 +753,29 @@ describe("given Save on a new evaluation", () => {
     await save();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(2));
     expect(wrote("evaluators.create")).toHaveLength(1);
+    expect(wrote("monitors.create")[1]).toMatchObject({ evaluatorId: "evaluator_1" });
+  });
+});
+
+describe("given a new evaluation whose first save half failed", () => {
+  /** @scenario "Retrying a save after changing How to judge writes the change into the saved evaluator" */
+  it("updates the evaluator the first save wrote before creating the online evaluation", async () => {
+    store.monitorCreateFailures = 1;
+    const { host } = renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+
+    setPrompt("Is {{output}} polite and short?");
+    await save();
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(2));
+    expect(wrote("evaluators.create")).toHaveLength(1);
+    expect(wrote("evaluators.update")).toHaveLength(1);
+    expect(wrote("evaluators.update")[0]).toMatchObject({
+      id: "evaluator_1",
+      config: { settings: { prompt: "Is {{output}} polite and short?" } },
+    });
     expect(wrote("monitors.create")[1]).toMatchObject({ evaluatorId: "evaluator_1" });
   });
 });
@@ -863,6 +919,52 @@ describe("given a saved online evaluation", () => {
       evaluatorId: "evaluator_saved",
       label: "production",
       version: 3,
+    });
+  });
+
+  /** @scenario "A label move that fails keeps the save open and retries only the move" */
+  it("reports the failed move, then moves the label without a second version", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+    store.versions = {
+      versions: [],
+      labels: [{ label: "production", version: 2 }],
+      availableLabels: ["production"],
+    };
+    store.assignLabelFailures = 1;
+    const { host } = renderEdit();
+    setPrompt("Is {{output}} polite and short?");
+    await save();
+    await screen.findByTestId("save-version-dialog");
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(host.failures[0]?.fallbackTitle).toBe("Couldn't move production to v3");
+    expect(wrote("monitors.update")).toEqual([]);
+    expect(host.successes).toEqual([]);
+
+    await save();
+    await screen.findByTestId("save-version-dialog");
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1), { timeout: 5000 });
+    expect(wrote("evaluators.update")).toHaveLength(1);
+    expect(wrote("evaluators.assignLabel").map((input) => input.version)).toEqual([3, 3]);
+  });
+
+  /** @scenario "An edit that leaves How to judge alone keeps the evaluation's stored settings" */
+  it("writes the stored settings back with a renamed evaluation", async () => {
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({ parameters: { prompt: "Is {{output}} polite?" } }),
+    };
+    renderEdit();
+    await waitFor(() =>
+      expect(screen.getByTestId("evaluation-name")).toHaveValue("Polite answers"),
+    );
+    await name("Polite replies");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      name: "Polite replies",
+      settings: { prompt: "Is {{output}} polite?" },
     });
   });
 

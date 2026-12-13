@@ -106,9 +106,19 @@ function useEditorTest({
         savedCodeEvaluatorId,
         isCodeChanged: savedCode !== undefined && savedCode !== form.judge.code,
       });
+  const savedCodeVersion = edit?.origin.monitor.evaluator?.version ?? undefined;
   const onRun = () =>
-    void test.start({ statement: what.statement, write: form.write, savedCodeEvaluatorId });
-  return { run: test.run, blockedReason, onRun };
+    void test.start({
+      statement: what.statement,
+      write: form.write,
+      savedCodeEvaluatorId,
+      savedCodeVersion,
+    });
+  return {
+    run: test.runFor({ statement: what.statement, write: form.write }),
+    blockedReason,
+    onRun,
+  };
 }
 
 function EditorHeader({
@@ -340,7 +350,10 @@ export function OnlineEvaluationEditor({
               <TestItPanel
                 run={test.run}
                 blockedReason={test.blockedReason}
-                failOn={form.judge.resultType === "score" ? [] : form.judge.failOn}
+                reading={{
+                  failOn: form.judge.resultType === "score" ? [] : form.judge.failOn,
+                  isCategory: form.judge.engine !== "code" && form.judge.resultType === "category",
+                }}
                 onRun={test.onRun}
               />
             </Box>

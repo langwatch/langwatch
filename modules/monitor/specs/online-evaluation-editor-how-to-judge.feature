@@ -106,6 +106,23 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the editor says the code does not take the query's variables
     And offers to take them
 
+  @unit
+  Scenario: Code refuses a query variable named self
+    Given the query selects a variable named self
+    When the member picks Code
+    Then the editor asks to rename the variable, since Python reserves it
+
+  @unit
+  Scenario: Saved code keeps the types of its inputs
+    Given a saved code evaluator whose input output is an int
+    When the member edits the code and saves
+    Then output is still written as an int, and a new input as a string
+
+  @unit
+  Scenario: Dotted prompt placeholders count as variables
+    Given a prompt reading {{metadata.customer_tier}}
+    Then How to judge reads metadata.customer_tier as a variable
+
   @integration
   Scenario: The cost strip prices the engine How to judge picked
     When the member picks LLM judge
@@ -145,9 +162,21 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then Run is disabled and the panel says to save the evaluation to test its code
 
   @integration
+  Scenario: Code is tested at the version the editor shows
+    Given a saved code evaluation whose label shows version 1
+    When Test it runs
+    Then evaluations.testOnlineEvaluation is asked for that code at version 1, not the latest
+
+  @integration
   Scenario: A test with no matching traces says so
     When Test it finds no trace of the last 7 days the query matches
     Then the panel says no trace matches
+
+  @integration
+  Scenario: Changing the draft clears the results of an earlier test
+    Given Test it showed verdicts for the draft
+    When the member changes the prompt
+    Then the verdicts are gone and Run tests the new draft
 
   @integration
   Scenario: A failed test can be run again
@@ -192,6 +221,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   # Edit
 
   @integration
+  Scenario: Retrying a save after changing How to judge writes the change into the saved evaluator
+    Given a new evaluation whose evaluator saved and whose online evaluation did not
+    When the prompt changes and Save is pressed again
+    Then the saved evaluator is updated with the new prompt
+    And the online evaluation is created with that evaluator, with no second evaluator
+
+  @integration
   Scenario: A saved evaluation opens with its query, judge, sample and cap
     Given a saved evaluation with a query, an LLM judge, a sample of 0.25 and a daily cap of 10
     When the member opens its edit address
@@ -220,6 +256,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then How to judge says it cannot be edited here
     And saving writes the query and leaves the evaluator alone
 
+  @unit
+  Scenario: A decision judge whose reasons carry descriptions shows How to judge as read only
+    Given a saved decision judge whose reasons on fail have descriptions
+    When the member opens its edit address
+    Then How to judge says it cannot be edited here, so a save cannot drop the descriptions
+
   @integration
   Scenario: Changing How to judge saves a new version with a message
     Given a saved evaluation at evaluator version 2
@@ -236,11 +278,24 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then production is assigned to the new version
 
   @integration
+  Scenario: A label move that fails keeps the save open and retries only the move
+    Given a saved version whose label move to it fails
+    Then the failure names the label and the version, and the editor stays open
+    When Save is pressed again
+    Then only the label move is retried, with no second version
+
+  @integration
   Scenario: Changing only the query writes no evaluator version
     Given a saved evaluation
     When the member edits only the statement and presses Save changes
     Then the online evaluation is updated with the new query
     And the evaluator is not updated
+
+  @integration
+  Scenario: An edit that leaves How to judge alone keeps the evaluation's stored settings
+    Given a saved online evaluation with stored settings
+    When only its name changes and it is saved
+    Then the stored settings are written back as they were
 
   @integration
   Scenario: Uses version picks the label the evaluation follows

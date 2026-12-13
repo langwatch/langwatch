@@ -41,6 +41,7 @@ export type SavedMonitor = Pick<
   | "sample"
   | "dailyCapUsd"
   | "evaluatorLabel"
+  | "parameters"
 > & {
   evaluator: Readonly<{
     id: string;
@@ -48,6 +49,8 @@ export type SavedMonitor = Pick<
     config: unknown;
     engine?: unknown;
     workflowId?: string | null;
+    /** The version the evaluation runs: the one its label points at, else the latest. */
+    version?: number | null | undefined;
   }> | null;
 };
 
@@ -181,7 +184,10 @@ export function useOnlineEvaluationForm({
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
   // A new evaluation whose evaluator saved and whose online evaluation did not keeps that
   // evaluator, so pressing Save again does not write a second one.
-  const [savedEvaluatorId, setSavedEvaluatorId] = useState<string | undefined>(undefined);
+  const [savedEvaluator, setSavedEvaluator] = useState<WrittenEvaluator | undefined>(undefined);
+  // An edit whose version was appended and whose label move failed retries only the move.
+  const [appended, setAppended] = useState<AppendedVersion | undefined>(undefined);
+  const savedEvaluatorId = savedEvaluator?.id;
 
   const api = useSaveApi();
 
@@ -208,7 +214,7 @@ export function useOnlineEvaluationForm({
     fields: {
       projectId,
       name: name.trim(),
-      settings: {},
+      settings: settingsOf({ monitor, isJudgeChanged }),
       sample,
       executionMode: "ON_MESSAGE",
       level: "trace",
@@ -227,11 +233,11 @@ export function useOnlineEvaluationForm({
     if (hasIssues(issues) || saveState.status === "saving") return false;
     setSaveState({ status: "saving" });
     const ok = origin
-      ? await saveEdit({ writer, saved: origin, version })
+      ? await saveEdit({ writer, saved: origin, version, appended, onAppended: setAppended })
       : await saveNew({
           writer,
-          savedEvaluatorId,
-          onEvaluatorSaved: setSavedEvaluatorId,
+          savedEvaluator,
+          onEvaluatorSaved: setSavedEvaluator,
         });
     setSaveState(ok ? { status: "idle" } : { status: "failed" });
     return ok;
@@ -280,7 +286,7 @@ type SaveWriter = Readonly<{
   fields: Readonly<{
     projectId: string;
     name: string;
-    settings: Record<string, never>;
+    settings: StoredSettings;
     sample: number;
     executionMode: "ON_MESSAGE";
     level: "trace";
@@ -294,6 +300,31 @@ type SaveWriter = Readonly<{
   onFailed: (error: unknown, fallbackTitle: string) => void;
 }>;
 
+/** The settings object an online evaluation stores. */
+type StoredSettings = Extract<NonNullable<SavedMonitor["parameters"]>, Record<string, unknown>>;
+
+/** An evaluator this form wrote, and the judge it wrote, so a retry knows if it changed since. */
+type WrittenEvaluator = Readonly<{ id: string; write: JudgeWrite }>;
+
+/** A version an edit appended, kept until its label move lands. */
+type AppendedVersion = Readonly<{ write: JudgeWrite; version: number }>;
+
+/**
+ * The online evaluation's stored settings, written back while How to judge is unchanged; a new
+ * judge carries its own, so settings matching the old one would be refused as never used.
+ */
+function settingsOf({
+  monitor,
+  isJudgeChanged,
+}: {
+  monitor: SavedMonitor | undefined;
+  isJudgeChanged: boolean;
+}): StoredSettings {
+  const stored = monitor?.parameters;
+  if (isJudgeChanged || !stored || typeof stored !== "object" || Array.isArray(stored)) return {};
+  return stored;
+}
+
 function dailyCapUsdOf(text: string): number | null {
   const cap = readDailyCap(text);
   return cap.kind === "amount" ? cap.usd : null;
@@ -303,16 +334,36 @@ function checkTypeOf({ write, evaluatorId }: { write: JudgeWrite; evaluatorId: s
   return write.type === "code" ? `code/${evaluatorId}` : write.evaluatorType;
 }
 
-/** Writes the evaluator of a new evaluation once; a retry passes the id it got. */
+/**
+ * Writes the evaluator of a new evaluation once. A retry reuses it, first writing the judge into
+ * it when How to judge changed since.
+ */
 async function createEvaluatorOnce({
   writer,
-  savedEvaluatorId,
+  savedEvaluator,
 }: {
   writer: SaveWriter;
-  savedEvaluatorId: string | undefined;
-}): Promise<string | undefined> {
-  if (savedEvaluatorId) return savedEvaluatorId;
+  savedEvaluator: WrittenEvaluator | undefined;
+}): Promise<WrittenEvaluator | undefined> {
   const { write } = writer;
+  if (savedEvaluator) {
+    if (isSameJudge(write, savedEvaluator.write)) return savedEvaluator;
+    try {
+      await writer.api.updateEvaluator.mutateAsync({
+        id: savedEvaluator.id,
+        projectId: writer.projectId,
+        name: writer.fields.name,
+        type: write.type,
+        config: write.config,
+        ...(write.failOn ? { failOn: write.failOn } : {}),
+        ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      });
+      return { id: savedEvaluator.id, write };
+    } catch (error) {
+      writer.onFailed(error, "Couldn't save the evaluator");
+      return undefined;
+    }
+  }
   try {
     const created = await writer.api.createEvaluator.mutateAsync({
       projectId: writer.projectId,
@@ -322,7 +373,7 @@ async function createEvaluatorOnce({
       ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
       ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
     });
-    return created.id;
+    return { id: created.id, write };
   } catch (error) {
     writer.onFailed(error, "Couldn't save the evaluator");
     return undefined;
@@ -331,16 +382,17 @@ async function createEvaluatorOnce({
 
 async function saveNew({
   writer,
-  savedEvaluatorId,
+  savedEvaluator,
   onEvaluatorSaved,
 }: {
   writer: SaveWriter;
-  savedEvaluatorId: string | undefined;
-  onEvaluatorSaved: (id: string) => void;
+  savedEvaluator: WrittenEvaluator | undefined;
+  onEvaluatorSaved: (evaluator: WrittenEvaluator) => void;
 }): Promise<boolean> {
-  const id = await createEvaluatorOnce({ writer, savedEvaluatorId });
-  if (!id) return false;
-  onEvaluatorSaved(id);
+  const evaluator = await createEvaluatorOnce({ writer, savedEvaluator });
+  if (!evaluator) return false;
+  onEvaluatorSaved(evaluator);
+  const { id } = evaluator;
   try {
     const created = await writer.api.createMonitor.mutateAsync({
       ...writer.fields,
@@ -359,21 +411,20 @@ async function saveNew({
   }
 }
 
-/** Appends the evaluator version an edit of How to judge makes; null when nothing was written. */
-async function appendVersion({
+/** Writes one evaluator version; its number, null when the backend names none, or "failed". */
+async function writeVersion({
   writer,
   saved,
-  version,
+  message,
 }: {
   writer: SaveWriter;
   saved: EditOrigin;
-  version: SaveVersionInput | undefined;
-}): Promise<{ ok: boolean; version: number | null }> {
-  const { write, savedWrite } = writer;
-  if (!writer.isJudgeChanged || !savedWrite) return { ok: true, version: null };
-  const message = version?.message.trim();
-  let newVersion: number | null;
+  message: string | undefined;
+}): Promise<number | null | "failed"> {
+  const { write } = writer;
   try {
+    // failOn and the asks go with every version: the write lands on the latest evaluator,
+    // which can differ from the version a label shows here.
     const updated = await writer.api.updateEvaluator.mutateAsync({
       id: saved.evaluatorId,
       projectId: writer.projectId,
@@ -381,48 +432,58 @@ async function appendVersion({
       type: write.type,
       config: write.config,
       ...(message ? { commitMessage: message } : {}),
-      ...(sameJson(write.failOn, savedWrite.failOn) ? {} : { failOn: write.failOn }),
-      ...(sameJson(write.decisionAsks, savedWrite.decisionAsks)
-        ? {}
-        : { decisionAsks: write.decisionAsks }),
+      ...(write.failOn ? { failOn: write.failOn } : {}),
+      ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
     });
-    newVersion =
-      updated.version ?? (await latestVersionOf({ writer, evaluatorId: saved.evaluatorId }));
+    void writer.api.utils.evaluators.listVersions.invalidate({
+      projectId: writer.projectId,
+      evaluatorId: saved.evaluatorId,
+    });
+    return updated.version ?? null;
   } catch (error) {
     writer.onFailed(error, "Couldn't save the evaluator");
-    return { ok: false, version: null };
+    return "failed";
   }
+}
+
+/**
+ * Appends the evaluator version an edit of How to judge makes and moves the label to it when
+ * asked; null when nothing was written. A version whose label move failed is not appended again.
+ */
+async function appendVersion({
+  writer,
+  saved,
+  version,
+  appended,
+  onAppended,
+}: {
+  writer: SaveWriter;
+  saved: EditOrigin;
+  version: SaveVersionInput | undefined;
+  appended: AppendedVersion | undefined;
+  onAppended: (appended: AppendedVersion | undefined) => void;
+}): Promise<{ ok: boolean; version: number | null }> {
+  const { write, savedWrite } = writer;
+  if (!writer.isJudgeChanged || !savedWrite) return { ok: true, version: null };
+  const newVersion =
+    appended && isSameJudge(write, appended.write)
+      ? appended.version
+      : await writeVersion({ writer, saved, message: version?.message.trim() });
+  if (newVersion === "failed") return { ok: false, version: null };
   if (version?.moveLabel && writer.label && newVersion !== null) {
-    await moveLabel({
+    const moved = await moveLabel({
       writer,
       label: writer.label,
       evaluatorId: saved.evaluatorId,
       version: newVersion,
     });
+    if (!moved) {
+      onAppended({ write, version: newVersion });
+      return { ok: false, version: newVersion };
+    }
   }
-  void writer.api.utils.evaluators.listVersions.invalidate({
-    projectId: writer.projectId,
-    evaluatorId: saved.evaluatorId,
-  });
+  onAppended(undefined);
   return { ok: true, version: newVersion };
-}
-
-/** The newest version on record; the update's answer does not say which version it wrote. */
-async function latestVersionOf({
-  writer,
-  evaluatorId,
-}: {
-  writer: SaveWriter;
-  evaluatorId: string;
-}): Promise<number | null> {
-  const listed = await writer.api.utils.evaluators.listVersions.fetch(
-    { projectId: writer.projectId, evaluatorId },
-    { staleTime: 0 },
-  );
-  return listed.versions.reduce<number | null>(
-    (max, row) => (max === null || row.version > max ? row.version : max),
-    null,
-  );
 }
 
 async function moveLabel({
@@ -435,7 +496,7 @@ async function moveLabel({
   label: string;
   evaluatorId: string;
   version: number;
-}) {
+}): Promise<boolean> {
   try {
     await writer.api.assignLabel.mutateAsync({
       projectId: writer.projectId,
@@ -443,8 +504,10 @@ async function moveLabel({
       label,
       version,
     });
+    return true;
   } catch (error) {
     writer.onFailed(error, `Couldn't move ${label} to v${version}`);
+    return false;
   }
 }
 
@@ -452,13 +515,17 @@ async function saveEdit({
   writer,
   saved,
   version,
+  appended,
+  onAppended,
 }: {
   writer: SaveWriter;
   saved: EditOrigin;
   version: SaveVersionInput | undefined;
+  appended: AppendedVersion | undefined;
+  onAppended: (appended: AppendedVersion | undefined) => void;
 }): Promise<boolean> {
-  const appended = await appendVersion({ writer, saved, version });
-  if (!appended.ok) return false;
+  const written = await appendVersion({ writer, saved, version, appended, onAppended });
+  if (!written.ok) return false;
   // An unchanged judge keeps the check type it was saved with, whatever the form would name.
   const checkType = writer.isJudgeChanged
     ? checkTypeOf({ write: writer.write, evaluatorId: saved.evaluatorId })
@@ -475,7 +542,7 @@ async function saveEdit({
     const { utils } = writer.api;
     void utils.monitors.getById.invalidate({ projectId: writer.projectId, id: saved.monitor.id });
     void utils.monitors.getAllForProject.invalidate({ projectId: writer.projectId });
-    writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version: appended.version });
+    writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version: written.version });
     return true;
   } catch (error) {
     writer.onFailed(error, "Couldn't save the online evaluation");

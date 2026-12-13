@@ -4,7 +4,7 @@
  * EVALUATION_TEST cost row (ADR-244).
  */
 import type { OnlineEvaluationTestResult } from "@langwatch/evaluation-contract";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { JudgeWrite } from "../model/online-evaluation-judge.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -45,17 +45,25 @@ export function testBlockedReason({
 
 export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
   const [run, setRun] = useState<TestRun>({ status: "idle" });
+  // The draft the shown run tested; a run for an older draft is not shown.
+  const [ranFor, setRanFor] = useState<string | undefined>(undefined);
+  const latest = useRef(0);
   const test = monitorApi.evaluations.testOnlineEvaluation.useMutation();
 
   const start = async ({
     statement,
     write,
     savedCodeEvaluatorId,
+    savedCodeVersion,
   }: {
     statement: string;
     write: JudgeWrite;
     savedCodeEvaluatorId: string | undefined;
+    /** The saved version the editor shows, so the test runs the code on screen. */
+    savedCodeVersion?: number | undefined;
   }) => {
+    const attempt = ++latest.current;
+    setRanFor(draftKeyOf({ statement, write }));
     setRun({ status: "running" });
     try {
       const result = await test.mutateAsync({
@@ -68,13 +76,24 @@ export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
             write.type === "code" ? `code/${savedCodeEvaluatorId ?? ""}` : write.evaluatorType,
           settings: write.settings,
           engine: write.engine,
+          ...(write.type === "code" && savedCodeVersion !== undefined
+            ? { evaluatorVersion: savedCodeVersion }
+            : {}),
         },
       });
-      setRun({ status: "done", result });
+      if (attempt === latest.current) setRun({ status: "done", result });
     } catch (error) {
-      setRun({ status: "failed", error });
+      if (attempt === latest.current) setRun({ status: "failed", error });
     }
   };
 
-  return { run, start };
+  /** The run, or idle when the draft changed since it started. */
+  const runFor = (draft: { statement: string; write: JudgeWrite }): TestRun =>
+    ranFor === draftKeyOf(draft) ? run : { status: "idle" };
+
+  return { runFor, start };
+}
+
+function draftKeyOf({ statement, write }: { statement: string; write: JudgeWrite }): string {
+  return JSON.stringify({ statement: statement.trim(), write });
 }

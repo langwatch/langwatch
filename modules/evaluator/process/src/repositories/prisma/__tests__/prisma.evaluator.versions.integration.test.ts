@@ -128,6 +128,25 @@ describe.skipIf(!databaseUrl)("Prisma evaluator versions", () => {
     ).toBe(2);
   });
 
+  /** @scenario "An update answers the number of the version it wrote" */
+  it("answers each update with the version it appended, and none for a no-op", async () => {
+    const id = `${namespace}-answered`;
+    await repository.create({
+      id,
+      projectId,
+      name: "Answered",
+      type: "evaluator",
+      config: configAt(1),
+      author,
+    });
+    const write = (threshold: number) =>
+      repository.update({ id, projectId, data: { config: configAt(threshold) }, author });
+
+    expect((await write(2)).version).toBe(2);
+    expect((await write(3)).version).toBe(3);
+    expect((await write(3)).version).toBeNull();
+  });
+
   /** @scenario "Existing evaluators get version 1 from their current settings" */
   it("backfills version 1 for an evaluator written before versions existed, once", async () => {
     const oldId = `${namespace}-old`;

@@ -40,17 +40,20 @@ function failureWords(error: unknown): string {
 
 type Verdict = Readonly<{ text: string; tone: "good" | "bad" | "neutral" }>;
 
+/** How the panel reads a verdict: the answers that fail, and whether the judge picks categories. */
+export type VerdictReading = Readonly<{ failOn: readonly string[]; isCategory: boolean }>;
+
 /** The fails and, apart from them, the judge calls that errored: an error is no verdict. */
 function summaryOf({
   traces,
-  failOn,
+  reading,
 }: {
   traces: readonly OnlineEvaluationTestTrace[];
-  failOn: readonly string[];
+  reading: VerdictReading;
 }): string {
   const errors = traces.filter((trace) => trace.status === "error").length;
   const fails = traces.filter(
-    (trace) => trace.status !== "error" && verdictOf({ trace, failOn }).tone === "bad",
+    (trace) => trace.status !== "error" && verdictOf({ trace, reading }).tone === "bad",
   ).length;
   if (errors === 0) return `${fails} failed`;
   return `${fails} failed · ${errors} ${errors === 1 ? "error" : "errors"}`;
@@ -58,20 +61,28 @@ function summaryOf({
 
 function verdictOf({
   trace,
-  failOn,
+  reading,
 }: {
   trace: OnlineEvaluationTestTrace;
-  failOn: readonly string[];
+  reading: VerdictReading;
 }): Verdict {
   if (trace.status === "error") return { text: "error", tone: "bad" };
   if (trace.status === "skipped") return { text: "skipped", tone: "neutral" };
-  if (trace.label !== null && trace.label !== "true" && trace.label !== "false") {
-    return { text: trace.label, tone: failOn.includes(trace.label) ? "bad" : "neutral" };
+  // A pass or fail judge names its verdict true or false; a category judge may name an answer so.
+  const label = reading.isCategory || !isBooleanLabel(trace.label) ? trace.label : null;
+  if (label !== null) {
+    const fails =
+      trace.passed === false || (trace.passed === null && reading.failOn.includes(label));
+    return { text: label, tone: fails ? "bad" : "neutral" };
   }
   if (trace.passed !== null)
     return trace.passed ? { text: "pass", tone: "good" } : { text: "fail", tone: "bad" };
   if (trace.score !== null) return { text: String(trace.score), tone: "neutral" };
   return { text: "no result", tone: "neutral" };
+}
+
+function isBooleanLabel(label: string | null): boolean {
+  return label === "true" || label === "false";
 }
 
 const TONE_PALETTE = { good: "green", bad: "red", neutral: "gray" } as const;
@@ -128,10 +139,10 @@ function TraceDetail({ trace }: { trace: OnlineEvaluationTestTrace }) {
 
 function TraceRows({
   traces,
-  failOn,
+  reading,
 }: {
   traces: readonly OnlineEvaluationTestTrace[];
-  failOn: readonly string[];
+  reading: VerdictReading;
 }) {
   const [openId, setOpenId] = useState<string | undefined>(undefined);
   return (
@@ -144,7 +155,7 @@ function TraceRows({
       data-testid="test-rows"
     >
       {traces.map((trace) => {
-        const verdict = verdictOf({ trace, failOn });
+        const verdict = verdictOf({ trace, reading });
         const first = Object.values(trace.variables)[0];
         const isOpen = openId === trace.traceId;
         return (
@@ -179,15 +190,15 @@ function YourTraces({
   run,
   blockedReason,
   onRun,
-  failOn,
+  reading,
 }: {
   run: TestRun;
   blockedReason: string | undefined;
   onRun: () => void;
-  failOn: readonly string[];
+  reading: VerdictReading;
 }) {
   const result = run.status === "done" ? run.result : undefined;
-  const summary = result ? summaryOf({ traces: result.traces, failOn }) : "";
+  const summary = result ? summaryOf({ traces: result.traces, reading }) : "";
   return (
     <VStack align="stretch" gap={3}>
       <HStack justify="space-between" gap={2}>
@@ -250,7 +261,7 @@ function YourTraces({
       )}
       {result && result.traces.length > 0 && (
         <>
-          <TraceRows traces={result.traces} failOn={failOn} />
+          <TraceRows traces={result.traces} reading={reading} />
           {result.hasMore && (
             <Text textStyle="xs" color="fg.muted" data-testid="test-has-more">
               More traces matched; the test ran on {result.traces.length}.
@@ -271,7 +282,7 @@ export function TestItPanel(props: {
   run: TestRun;
   blockedReason: string | undefined;
   onRun: () => void;
-  failOn: readonly string[];
+  reading: VerdictReading;
 }) {
   return (
     <VStack align="stretch" gap={3} data-testid="test-it">

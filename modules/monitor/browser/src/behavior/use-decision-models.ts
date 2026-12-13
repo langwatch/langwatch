@@ -29,15 +29,13 @@ export function useDecisionModels({
   projectId: string;
   enabled: boolean;
 }): DecisionModels {
-  const access = monitorApi.instantEval.access.useQuery(
-    { projectId },
-    { enabled, staleTime: 5 * 60 * 1000 },
-  );
+  const access = monitorApi.instantEval.access.useQuery({ projectId }, { enabled });
   const own = monitorApi.modelProvider.listDecisionModelsForProject.useQuery(
     { projectId },
     { enabled },
   );
-  if (access.isError || own.isError) {
+  // A failed refetch keeps the options already loaded; only a first load that failed asks to retry.
+  if ((access.isError && !access.data) || (own.isError && !own.data)) {
     return {
       status: "failed",
       retry: () => {

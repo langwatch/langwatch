@@ -75,6 +75,22 @@ describe("given a draft judge", () => {
     expect(promptVariablesOf("{{output}} {{ input }} {{output}}")).toEqual(["output", "input"]);
   });
 
+  /** @scenario "Dotted prompt placeholders count as variables" */
+  it("reads a dotted placeholder as one variable", () => {
+    expect(promptVariablesOf("Tier {{ metadata.customer_tier }} for {{output}}")).toEqual([
+      "metadata.customer_tier",
+      "output",
+    ]);
+  });
+
+  /** @scenario "Code refuses a query variable named self" */
+  it("asks code to rename a query variable named self", () => {
+    const judge = { ...DEFAULT_JUDGE, engine: "code" as const };
+    const issues = judgeIssuesOf({ judge, variables: ["self", "output"] });
+    expect(issues[0]).toMatchObject({ field: "code" });
+    expect(issues[0]?.message).toContain("self");
+  });
+
   it("rewrites the code's entry line to take the variables and keeps its body", () => {
     const code = "class Code:\n    def __call__(self, question: str) -> dict:\n        return {}\n";
     expect(withCodeInputs(code, ["input", "output"])).toBe(
@@ -125,6 +141,49 @@ describe("given a saved evaluator", () => {
       settings: { model: "openai/gpt-5", prompt: "Is {{output}} kind?", max_tokens: 400 },
       extra: "kept",
     });
+  });
+
+  /** @scenario "Saved code keeps the types of its inputs" */
+  it("keeps a saved code input's type and writes a new input as a string", () => {
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "code",
+      config: {
+        code: "class Code:\n    def __call__(self, output: int = None):\n        return {}\n",
+        inputs: [{ identifier: "output", type: "int" }],
+      },
+    });
+    if (reading.kind !== "editable") throw new Error("expected an editable judge");
+    const write = judgeWriteOf({
+      judge: reading.judge,
+      variables: ["output", "input"],
+      base: reading.base,
+    });
+    expect((write.config as { inputs: unknown }).inputs).toEqual([
+      { identifier: "output", type: "int" },
+      { identifier: "input", type: "str" },
+    ]);
+  });
+
+  /** @scenario "A decision judge whose reasons carry descriptions shows How to judge as read only" */
+  it("shows a decision judge with described reasons read only", () => {
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "langwatch/instant-evals", prompt: "Is {{output}} polite?" },
+      },
+      engine: {
+        kind: "decision",
+        resultType: "pass_fail",
+        reasons: {
+          options: [{ name: "rude", description: "Insults or talks down to the user" }],
+          askWhen: "fail",
+        },
+      },
+    });
+    expect(reading.kind).toBe("read_only");
   });
 
   it("shows a workflow evaluator read only", () => {

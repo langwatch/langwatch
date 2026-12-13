@@ -56,7 +56,11 @@ function fieldsOf(
     fields.set("answers", {
       label: "Answers",
       kind: "value",
-      text: judge.categories.map((category) => category.name).join(", "),
+      text: judge.categories
+        .map((category) =>
+          category.description ? `${category.name} (${category.description})` : category.name,
+        )
+        .join(", "),
     });
   }
   if (judge.resultType === "score") {
