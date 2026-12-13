@@ -89,8 +89,8 @@
     every reader parses it (the reported event, the report command, the run read), so a release
     that does not know a value fails on a run that carries it. Release 1 (this decision) adds
     `evaluate` to the enum and to the report command, and every reader classifies it as not
-    online; nothing writes it. Release 2 makes the legacy evaluate route report `origin:
-    "evaluate"` on every call, guardrail calls included. Release 2 merges only once release 1 is
+    online; nothing writes it. Release 2 makes the legacy evaluate route report the
+    `evaluate` origin on every call, guardrail calls included. Release 2 merges only once release 1 is
     deployed everywhere it serves, including self-hosted images a release behind. `Origin` is a
     `LowCardinality(Nullable(String))` column, so neither release changes ClickHouse.
 
