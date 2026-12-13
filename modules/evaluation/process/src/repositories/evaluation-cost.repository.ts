@@ -17,6 +17,9 @@ export type EvaluationCostRow = Readonly<{
   currency: string;
 }>;
 
+/** What one monitor's runs cost in a window, and how many runs spent. */
+export type EvaluationMonitorSpend = Readonly<{ amount: number; calls: number }>;
+
 /** The row a caller reads back, which is only ever its id. */
 export type EvaluationCostReference = Readonly<{ id: string }>;
 
@@ -37,4 +40,11 @@ export interface EvaluationCostRepository {
   /** Writes one ledger entry exactly as the caller shaped it (the public evaluate doors). */
   createEntry(input: EvaluationCostRecord): Promise<void>;
   findById(input: { id: string; projectId: string }): Promise<EvaluationCostReference | undefined>;
+  /** The online (non-guardrail) runs of one monitor written in `[from, to)`, epoch milliseconds. */
+  sumMonitorSpend(input: {
+    projectId: string;
+    monitorId: string;
+    from: number;
+    to: number;
+  }): Promise<EvaluationMonitorSpend>;
 }

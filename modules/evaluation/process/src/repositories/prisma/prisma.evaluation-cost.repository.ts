@@ -2,6 +2,7 @@ import type { EvaluationCostRecord } from "@langwatch/evaluation-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import { isUniqueConstraintError } from "@langwatch/prisma-client/errors";
 import type { Prisma } from "@langwatch/prisma-client/generated";
+import { toDate, Temporal } from "@langwatch/time";
 import { z } from "zod";
 
 import {
@@ -9,6 +10,7 @@ import {
   type EvaluationCostReference,
   type EvaluationCostRepository,
   type EvaluationCostRow,
+  type EvaluationMonitorSpend,
 } from "../evaluation-cost.repository.ts";
 
 const costIdSelect = { id: true } as const;
@@ -76,5 +78,29 @@ export class PrismaEvaluationCostRepository
     });
 
     return row ?? undefined;
+  }
+
+  async sumMonitorSpend(input: {
+    projectId: string;
+    monitorId: string;
+    from: number;
+    to: number;
+  }): Promise<EvaluationMonitorSpend> {
+    const result = await this.prisma.cost.aggregate({
+      where: {
+        projectId: input.projectId,
+        costType: "TRACE_CHECK",
+        referenceType: "CHECK",
+        referenceId: input.monitorId,
+        createdAt: {
+          gte: toDate(Temporal.Instant.fromEpochMilliseconds(input.from)),
+          lt: toDate(Temporal.Instant.fromEpochMilliseconds(input.to)),
+        },
+      },
+      _sum: { amount: true },
+      _count: { _all: true },
+    });
+
+    return { amount: result._sum.amount ?? 0, calls: result._count._all };
   }
 }

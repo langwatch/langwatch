@@ -113,6 +113,7 @@ function queryColumns(input: {
   schedule?: unknown;
   dailyCapUsd?: number | null;
   matchPlan?: MonitorMatchPlan | null;
+  cappedUntil?: Date | null;
 }) {
   return {
     ...(input.query === undefined ? {} : { query: input.query }),
@@ -120,6 +121,7 @@ function queryColumns(input: {
     ...(input.schedule === undefined ? {} : { schedule: jsonOrNull(input.schedule) }),
     ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
     ...(input.matchPlan === undefined ? {} : { matchPlan: jsonOrNull(input.matchPlan) }),
+    ...(input.cappedUntil === undefined ? {} : { cappedUntil: input.cappedUntil }),
   };
 }
 
@@ -339,11 +341,27 @@ export class PrismaMonitorRepository
     return mapMonitor(row);
   }
 
+  async markCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const revision = toDate(input.revision);
+    // Writing updatedAt as it stands keeps the mark from reading as an edit of the monitor.
+    const { count } = await this.prisma.monitor.updateMany({
+      where: { id: input.id, projectId: input.projectId, updatedAt: revision },
+      data: { cappedUntil: toDate(input.until), updatedAt: revision },
+    });
+    return count === 1;
+  }
+
   async update(
     input: MonitorUpdateInput & {
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      cappedUntil?: null;
     },
   ): Promise<Monitor> {
     const row = await whenPresent(input.id, () =>

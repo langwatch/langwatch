@@ -1,0 +1,222 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-daily-cap.feature
+ */
+import type { EventingCommandSender } from "@langwatch/eventing";
+import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
+import { nowEpochMs } from "@langwatch/time";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  buildExecuteCommand,
+  buildMonitor,
+} from "../../../__tests__/support/evaluation-execution.fixtures.ts";
+import type {
+  RecordEvaluationLifecycleCompletedCommandData,
+  RecordEvaluationRanCommandData,
+  RecordMonitorErrorRateExceededCommandData,
+  RecordOnlineEvaluationCappedCommandData,
+  RecordTraceRowsErasedCommandData,
+  RecordTraceRowsEraseFailedCommandData,
+} from "../../../eventing/evaluation-lifecycle.events.ts";
+import { EvaluationDailyCapService } from "../../../features/execution/services/evaluation-daily-cap.service.ts";
+import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
+import {
+  DAILY_CAP_HOLD_TTL_MS,
+  dailyCapDayOf,
+  toNanoUsd,
+} from "../../../rules/evaluation-daily-cap.rules.ts";
+import { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
+import { MemoryEvaluationCostRepository } from "../../memory/memory.evaluation-cost.repository.ts";
+import { RedisEvaluationDailySpendRepository } from "../redis.evaluation-daily-spend.repository.ts";
+
+const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
+const PROJECT = `project-daily-cap-${Date.now()}`;
+const CAP = toNanoUsd(1);
+const NOW = Date.UTC(2026, 11, 13, 15, 0, 0);
+const HOLD = { capNanoUsd: CAP, holdTtlMs: DAILY_CAP_HOLD_TTL_MS };
+
+function keyOf(monitorId: string, day = "2026-12-13") {
+  return { projectId: PROJECT, monitorId, day };
+}
+
+function recorder<Payload>(sent: Payload[]): EventingCommandSender<Payload> {
+  return {
+    send: async (payload) => {
+      sent.push(payload);
+    },
+    sendBatch: async (payloads) => {
+      sent.push(...payloads);
+    },
+    close: async () => {},
+    waitUntilReady: async () => {},
+  };
+}
+
+describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
+  let redis: RedisConnection;
+  let spend: RedisEvaluationDailySpendRepository;
+
+  beforeAll(() => {
+    redis = new RedisConnectionService().connect({
+      url: redisUrl,
+      clusterEndpoints: undefined,
+      dbIndex: undefined,
+    })!;
+    spend = RedisEvaluationDailySpendRepository.create({ redis });
+  });
+
+  afterAll(async () => {
+    const keys = await redis?.keys(`evaluation:daily_spend:{${PROJECT}:*`);
+    if (keys?.length) await redis.del(...keys);
+    await redis?.quit();
+  });
+
+  describe("when two workers hold for the last of the budget at once", () => {
+    /** @scenario "Two workers holding at once cannot both spend the last of the budget" */
+    it("grants one hold and refuses the other", async () => {
+      const key = keyOf("monitor-race");
+      await spend.seed({ ...key, spentNanoUsd: toNanoUsd(0.8), calls: 4 });
+      const workerB = RedisEvaluationDailySpendRepository.create({ redis });
+
+      const answers = await Promise.all([
+        spend.hold({ ...key, ...HOLD, holdId: "evaluation-a", now: NOW }),
+        workerB.hold({ ...key, ...HOLD, holdId: "evaluation-b", now: NOW }),
+      ]);
+
+      expect(answers.map((answer) => answer.kind).toSorted()).toEqual(["held", "refused"]);
+    });
+  });
+
+  describe("when the same cost settles twice", () => {
+    /** @scenario "A retried run counts its cost once" */
+    it("counts it once", async () => {
+      const key = keyOf("monitor-retry");
+      await spend.seed({ ...key, spentNanoUsd: 0, calls: 0 });
+      await spend.hold({ ...key, ...HOLD, holdId: "evaluation-a", now: NOW });
+
+      for (const holdId of ["evaluation-a", "evaluation-a"]) {
+        await spend.settle({
+          ...key,
+          holdId,
+          spendId: "evaluation-cost:a",
+          nanoUsd: toNanoUsd(0.3),
+        });
+      }
+
+      expect(
+        await redis.hgetall(`evaluation:daily_spend:{${PROJECT}:monitor-retry:2026-12-13}:totals`),
+      ).toEqual({
+        spent: String(toNanoUsd(0.3)),
+        calls: "1",
+      });
+    });
+  });
+
+  describe("when a hold was never settled", () => {
+    /** @scenario "A hold whose worker died lapses" */
+    it("stops counting it once its lifetime passed", async () => {
+      const key = keyOf("monitor-stale");
+      await spend.seed({ ...key, spentNanoUsd: toNanoUsd(0.6), calls: 2 });
+      const stale = await spend.hold({ ...key, ...HOLD, holdId: "evaluation-dead", now: NOW });
+      expect(stale).toMatchObject({ kind: "held", heldNanoUsd: toNanoUsd(0.3) });
+      const blocked = await spend.hold({ ...key, ...HOLD, holdId: "evaluation-b", now: NOW });
+      expect(blocked.kind).toBe("refused");
+
+      const later = await spend.hold({
+        ...key,
+        ...HOLD,
+        holdId: "evaluation-b",
+        now: NOW + 16 * 60_000,
+      });
+
+      expect(later).toMatchObject({ kind: "held", heldNanoUsd: toNanoUsd(0.3) });
+    });
+  });
+
+  describe("when the UTC day rolls over", () => {
+    /** @scenario "The day rolls over at 00:00 UTC" */
+    it("holds against a fresh day the morning after the cap was reached", async () => {
+      const capped = keyOf("monitor-rollover");
+      await spend.seed({ ...capped, spentNanoUsd: CAP, calls: 10 });
+      expect((await spend.hold({ ...capped, ...HOLD, holdId: "evening", now: NOW })).kind).toBe(
+        "refused",
+      );
+      const midnight = Date.UTC(2026, 11, 14, 0, 0, 0);
+      const next = keyOf("monitor-rollover", dailyCapDayOf(midnight).day);
+
+      expect(next.day).toBe("2026-12-14");
+      expect(await spend.hold({ ...next, ...HOLD, holdId: "morning", now: midnight })).toEqual({
+        kind: "unseeded",
+      });
+      await spend.seed({ ...next, spentNanoUsd: 0, calls: 0 });
+      expect((await spend.hold({ ...next, ...HOLD, holdId: "morning", now: midnight })).kind).toBe(
+        "held",
+      );
+    });
+  });
+
+  describe("when the cap is raised the same day", () => {
+    /** @scenario "Raising the cap lets the monitor record a new capped fact that day" */
+    it("claims one fact per cap", async () => {
+      const key = keyOf("monitor-raised");
+
+      expect(await spend.claimCappedFact({ ...key, capNanoUsd: toNanoUsd(1) })).toBe(true);
+      expect(await spend.claimCappedFact({ ...key, capNanoUsd: toNanoUsd(1) })).toBe(false);
+      expect(await spend.claimCappedFact({ ...key, capNanoUsd: toNanoUsd(2) })).toBe(true);
+    });
+  });
+
+  describe("when the counter for today is missing", () => {
+    /** @scenario "A missing counter is seeded from the day's cost rows" */
+    it("seeds it from the day's cost rows and refuses past the cap", async () => {
+      const costs = MemoryEvaluationCostRepository.create();
+      for (const [index, amount] of [0.2, 0.2, 0.2, 0.2, 0.15].entries()) {
+        await costs.create({
+          id: `evaluation-cost:seed-${index}`,
+          projectId: PROJECT,
+          isGuardrail: false,
+          evaluatorName: "Judge",
+          evaluatorId: "monitor-seeded",
+          traceId: `trace-${index}`,
+          amount,
+          currency: "USD",
+        });
+      }
+      const capped: RecordOnlineEvaluationCappedCommandData[] = [];
+      const lifecycle = EvaluationLifecycleService.create();
+      lifecycle.connect({
+        recordEvaluationRan: recorder<RecordEvaluationRanCommandData>([]),
+        recordEvaluationLifecycleCompleted: recorder<RecordEvaluationLifecycleCompletedCommandData>(
+          [],
+        ),
+        recordMonitorErrorRateExceeded: recorder<RecordMonitorErrorRateExceededCommandData>([]),
+        recordOnlineEvaluationCapped: recorder(capped),
+        recordTraceRowsErased: recorder<RecordTraceRowsErasedCommandData>([]),
+        recordTraceRowsEraseFailed: recorder<RecordTraceRowsEraseFailedCommandData>([]),
+      });
+      const dailyCap = EvaluationDailyCapService.create({
+        spend,
+        costs,
+        lifecycle,
+        editorFlag: EvaluationEditorFlagService.create({
+          flags: { isEnabled: async () => true },
+          projects: { findOrganizationId: async () => "organization-test" },
+        }),
+      });
+
+      const hold = await dailyCap.hold({
+        data: buildExecuteCommand({ tenantId: PROJECT, evaluatorId: "monitor-seeded" }).data,
+        monitor: buildMonitor({ id: "monitor-seeded", dailyCapUsd: 1 }),
+      });
+
+      const today = dailyCapDayOf(nowEpochMs()).day;
+      const totals = await redis.hgetall(
+        `evaluation:daily_spend:{${PROJECT}:monitor-seeded:${today}}:totals`,
+      );
+      expect(totals).toEqual({ spent: String(toNanoUsd(0.95)), calls: "5" });
+      expect(hold).toEqual({ kind: "capped" });
+      expect(capped).toHaveLength(1);
+    });
+  });
+});

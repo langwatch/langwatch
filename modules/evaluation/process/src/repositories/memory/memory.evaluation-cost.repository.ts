@@ -1,15 +1,17 @@
 import type { EvaluationCostRecord } from "@langwatch/evaluation-contract";
+import { nowEpochMs } from "@langwatch/time";
 
 import {
   EvaluationCostAlreadyRecordedError,
   type EvaluationCostReference,
   type EvaluationCostRepository,
   type EvaluationCostRow,
+  type EvaluationMonitorSpend,
 } from "../evaluation-cost.repository.ts";
 
 /** The same ledger over a map, refusing a taken id the way the table does. */
 export class MemoryEvaluationCostRepository implements EvaluationCostRepository {
-  readonly #rows = new Map<string, EvaluationCostRow>();
+  readonly #rows = new Map<string, EvaluationCostRow & { createdAt: number }>();
   readonly #entries = new Map<string, EvaluationCostRecord>();
 
   private constructor() {}
@@ -21,7 +23,7 @@ export class MemoryEvaluationCostRepository implements EvaluationCostRepository 
   async create(input: EvaluationCostRow): Promise<void> {
     if (this.#taken(input.id)) throw new EvaluationCostAlreadyRecordedError(input.id);
 
-    this.#rows.set(input.id, input);
+    this.#rows.set(input.id, { ...input, createdAt: nowEpochMs() });
   }
 
   async createEntry(input: EvaluationCostRecord): Promise<void> {
@@ -41,5 +43,23 @@ export class MemoryEvaluationCostRepository implements EvaluationCostRepository 
 
   #taken(id: string): boolean {
     return this.#rows.has(id) || this.#entries.has(id);
+  }
+
+  async sumMonitorSpend(input: {
+    projectId: string;
+    monitorId: string;
+    from: number;
+    to: number;
+  }): Promise<EvaluationMonitorSpend> {
+    let amount = 0;
+    let calls = 0;
+    for (const row of this.#rows.values()) {
+      const inWindow = row.createdAt >= input.from && row.createdAt < input.to;
+      if (row.projectId !== input.projectId || row.evaluatorId !== input.monitorId) continue;
+      if (row.isGuardrail || !inWindow) continue;
+      amount += row.amount;
+      calls += 1;
+    }
+    return { amount, calls };
   }
 }

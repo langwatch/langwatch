@@ -73,3 +73,30 @@ export const evaluationMonitorErrorRateExceededEventDataSchema: EvaluationMonito
 export type EvaluationMonitorErrorRateExceededEventData = z.infer<
   typeof evaluationMonitorErrorRateExceededEventDataSchema
 >;
+
+export const EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE =
+  "lw.evaluation.online_evaluation_capped" as const;
+
+/**
+ * An online evaluation refused a run because it reached its daily cap; recorded once per monitor,
+ * UTC day and cap (ADR-241). It runs again at `resumesAt`, the next 00:00 UTC.
+ */
+const evaluationOnlineEvaluationCappedEventDataSchemaDefinition = z.object({
+  tenantId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+  projectId: z.string().min(1),
+  monitorId: z.string().min(1),
+  /** The UTC day the cap was reached, as YYYY-MM-DD. */
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  capUsd: z.number().positive(),
+  spentUsd: z.number().nonnegative(),
+  resumesAt: z.number().int().nonnegative(),
+});
+export interface EvaluationOnlineEvaluationCappedEventDataSchema extends Named<
+  typeof evaluationOnlineEvaluationCappedEventDataSchemaDefinition
+> {}
+export const evaluationOnlineEvaluationCappedEventDataSchema: EvaluationOnlineEvaluationCappedEventDataSchema =
+  evaluationOnlineEvaluationCappedEventDataSchemaDefinition;
+export type EvaluationOnlineEvaluationCappedEventData = z.infer<
+  typeof evaluationOnlineEvaluationCappedEventDataSchema
+>;

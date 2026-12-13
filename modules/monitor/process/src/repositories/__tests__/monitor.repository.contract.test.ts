@@ -18,7 +18,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
-import { fromDate } from "@langwatch/time";
+import { fromDate, Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
@@ -344,6 +344,32 @@ function contractCases(backend: Backend): void {
       await expect(
         backend.repository().findById({ id: written.id, projectId: backend.projectId() }),
       ).resolves.toMatchObject({ enabled: true });
+    });
+  });
+
+  describe("when a monitor is marked capped at its current revision", () => {
+    /** @scenario "Marking a monitor capped keeps its revision" */
+    it("stores when it runs again and keeps its updatedAt", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const until = new Date("2026-12-14T00:00:00.000Z");
+
+      const marked = await backend.repository().markCapped({
+        ...key,
+        revision: fromDate(written.updatedAt),
+        until: Temporal.Instant.fromEpochMilliseconds(until.getTime()),
+      });
+      const stale = await backend.repository().markCapped({
+        ...key,
+        revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        until: Temporal.Instant.from("2026-12-15T00:00:00Z"),
+      });
+
+      expect([marked, stale]).toEqual([true, false]);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: until,
+        updatedAt: written.updatedAt,
+      });
     });
   });
 

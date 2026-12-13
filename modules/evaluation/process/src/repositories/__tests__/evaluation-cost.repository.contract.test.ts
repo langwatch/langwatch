@@ -14,6 +14,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
+import { nowEpochMs } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -108,6 +109,57 @@ function contractCases(backend: Backend): void {
       await expect(repository.findById({ id, projectId: backend.projectId() })).resolves.toEqual({
         id,
       });
+    });
+  });
+
+  describe("when a monitor's spend for a day is summed", () => {
+    /** @scenario "A missing counter is seeded from the day's cost rows" */
+    it("adds the monitor's online runs written in the window, leaving out guardrails and others", async () => {
+      const repository = backend.repository();
+      const monitorId = `monitor-${randomUUID()}`;
+      await repository.create(
+        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: monitorId, amount: 0.5 }),
+      );
+      await repository.create(
+        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: monitorId, amount: 0.45 }),
+      );
+      await repository.create(
+        seed({
+          id: `evaluation-cost:${randomUUID()}`,
+          evaluatorId: monitorId,
+          amount: 3,
+          isGuardrail: true,
+        }),
+      );
+      await repository.create(
+        seed({ id: `evaluation-cost:${randomUUID()}`, evaluatorId: "monitor-other", amount: 7 }),
+      );
+      await repository.create(
+        row({
+          id: `evaluation-cost:${randomUUID()}`,
+          projectId: backend.otherProjectId(),
+          evaluatorId: monitorId,
+          amount: 11,
+        }),
+      );
+      const now = nowEpochMs();
+
+      const today = await repository.sumMonitorSpend({
+        projectId: backend.projectId(),
+        monitorId,
+        from: now - 60_000,
+        to: now + 60_000,
+      });
+      const tomorrow = await repository.sumMonitorSpend({
+        projectId: backend.projectId(),
+        monitorId,
+        from: now + 60_000,
+        to: now + 120_000,
+      });
+
+      expect(today.calls).toBe(2);
+      expect(today.amount).toBeCloseTo(0.95, 9);
+      expect(tomorrow).toEqual({ amount: 0, calls: 0 });
     });
   });
 

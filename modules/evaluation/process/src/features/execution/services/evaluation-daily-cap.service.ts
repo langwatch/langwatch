@@ -1,0 +1,206 @@
+import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
+import { nowEpochMs } from "@langwatch/time";
+
+import type { EvaluationCostRepository } from "../../../repositories/evaluation-cost.repository.ts";
+import type {
+  DailySpendHold,
+  DailySpendKey,
+  EvaluationDailySpendRepository,
+} from "../../../repositories/evaluation-daily-spend.repository.ts";
+import {
+  DAILY_CAP_HOLD_TTL_MS,
+  DAILY_CAP_SKIP,
+  type DailyCapDay,
+  dailyCapDayOf,
+  fromNanoUsd,
+  toNanoUsd,
+} from "../../../rules/evaluation-daily-cap.rules.ts";
+import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
+import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+
+/** Whether a run may call its judge: no cap applies, it holds part of the budget, or capped. */
+export type DailyCapHold =
+  | Readonly<{ kind: "uncapped" }>
+  | Readonly<{ kind: "held"; key: DailySpendKey; holdId: string }>
+  | Readonly<{ kind: "capped" }>;
+
+const UNCAPPED: DailyCapHold = { kind: "uncapped" };
+
+type EvaluationDailyCapDeps = Readonly<{
+  spend: EvaluationDailySpendRepository;
+  costs: Pick<EvaluationCostRepository, "sumMonitorSpend">;
+  lifecycle: Pick<EvaluationLifecycleService, "onlineEvaluationCapped">;
+  editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
+  logger?: Logger;
+}>;
+
+type CapRefusal = Readonly<{
+  key: DailySpendKey;
+  day: DailyCapDay;
+  capUsd: number;
+  spentNanoUsd: number;
+  now: number;
+}>;
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Behind release_online_evaluations_editor, holds part of a monitor's daily cap before its judge
+ * call and counts what the call cost once it settles. A store that cannot be reached lets the run
+ * through. ADR-241. Spec: modules/evaluation/specs/online-evaluation-daily-cap.feature
+ */
+export class EvaluationDailyCapService {
+  static create(deps: EvaluationDailyCapDeps): EvaluationDailyCapService {
+    return new EvaluationDailyCapService(
+      deps,
+      deps.logger ?? createLogger("langwatch:evaluation:daily-cap"),
+    );
+  }
+
+  private constructor(
+    private readonly deps: EvaluationDailyCapDeps,
+    private readonly logger: Logger,
+  ) {}
+
+  async hold({
+    data,
+    monitor,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: Pick<MonitorWithEvaluator, "id" | "dailyCapUsd">;
+  }): Promise<DailyCapHold> {
+    const capUsd = monitor.dailyCapUsd;
+    if (capUsd === null || capUsd === undefined || data.isGuardrail) return UNCAPPED;
+    if (!(await this.deps.editorFlag.isOn(data.tenantId))) return UNCAPPED;
+
+    const now = nowEpochMs();
+    const day = dailyCapDayOf(now);
+    const key = { projectId: data.tenantId, monitorId: monitor.id, day: day.day };
+    const holdId = data.evaluationId;
+    let answer: DailySpendHold;
+    try {
+      answer = await this.holdOnce({ key, day, holdId, capUsd, now });
+    } catch (error) {
+      this.logger.warn(
+        { ...key, error: errorText(error) },
+        "The daily spend counter could not be read; the run goes ahead uncounted",
+      );
+      return UNCAPPED;
+    }
+    if (answer.kind === "held") return { kind: "held", key, holdId };
+    if (answer.kind === "unseeded") return UNCAPPED;
+    await this.recordCapped({ key, day, capUsd, spentNanoUsd: answer.spentNanoUsd, now });
+    return { kind: "capped" };
+  }
+
+  /** Drops the hold and counts the cost once per spend id. Never throws. */
+  async settle({
+    hold,
+    spendId,
+    costUsd,
+  }: {
+    hold: DailyCapHold;
+    spendId: string;
+    costUsd: number | undefined;
+  }): Promise<void> {
+    if (hold.kind !== "held") return;
+    try {
+      const nanoUsd = toNanoUsd(costUsd ?? 0);
+      await this.deps.spend.settle({ ...hold.key, holdId: hold.holdId, spendId, nanoUsd });
+    } catch (error) {
+      this.logger.warn(
+        { ...hold.key, error: errorText(error) },
+        "The judge call's cost could not be counted toward the daily cap",
+      );
+    }
+  }
+
+  /** Drops the hold of a call that failed, counting nothing. Never throws. */
+  async release(hold: DailyCapHold): Promise<void> {
+    if (hold.kind !== "held") return;
+    try {
+      await this.deps.spend.release({ ...hold.key, holdId: hold.holdId });
+    } catch (error) {
+      this.logger.warn(
+        { ...hold.key, error: errorText(error) },
+        "A daily cap hold was not dropped",
+      );
+    }
+  }
+
+  /** One hold; a missing counter is seeded from the day's cost rows first. */
+  private async holdOnce({
+    key,
+    day,
+    holdId,
+    capUsd,
+    now,
+  }: {
+    key: DailySpendKey;
+    day: DailyCapDay;
+    holdId: string;
+    capUsd: number;
+    now: number;
+  }): Promise<DailySpendHold> {
+    const hold = { ...key, holdId, capNanoUsd: toNanoUsd(capUsd), now };
+    const answer = await this.deps.spend.hold({ ...hold, holdTtlMs: DAILY_CAP_HOLD_TTL_MS });
+    if (answer.kind !== "unseeded") return answer;
+
+    const spent = await this.deps.costs.sumMonitorSpend({
+      projectId: key.projectId,
+      monitorId: key.monitorId,
+      from: day.startsAt,
+      to: day.endsAt,
+    });
+    await this.deps.spend.seed({
+      ...key,
+      spentNanoUsd: toNanoUsd(spent.amount),
+      calls: spent.calls,
+    });
+    return this.deps.spend.hold({ ...hold, holdTtlMs: DAILY_CAP_HOLD_TTL_MS });
+  }
+
+  /** The day's first refusal at this cap records the fact; never throws, the run stays skipped. */
+  private async recordCapped(refusal: CapRefusal): Promise<void> {
+    const { key, capUsd } = refusal;
+    this.logger.info(
+      { ...key, capUsd, reason: DAILY_CAP_SKIP.reason },
+      "Skipping evaluation: the online evaluation reached its daily cap",
+    );
+    const claim = { ...key, capNanoUsd: toNanoUsd(capUsd) };
+    try {
+      if (!(await this.deps.spend.claimCappedFact(claim))) return;
+    } catch (error) {
+      this.logger.warn(
+        { ...key, error: errorText(error) },
+        "The daily cap fact could not be claimed",
+      );
+      return;
+    }
+    try {
+      await this.recordFact(refusal);
+    } catch (error) {
+      this.logger.warn(
+        { ...key, error: errorText(error) },
+        "The daily cap fact was not recorded; the next capped run records it",
+      );
+      await this.deps.spend.releaseCappedFact(claim).catch(() => undefined);
+    }
+  }
+
+  private recordFact({ key, day, capUsd, spentNanoUsd, now }: CapRefusal): Promise<void> {
+    return this.deps.lifecycle.onlineEvaluationCapped({
+      occurredAt: now,
+      projectId: key.projectId,
+      monitorId: key.monitorId,
+      day: day.day,
+      capUsd,
+      spentUsd: fromNanoUsd(spentNanoUsd),
+      resumesAt: day.endsAt,
+    });
+  }
+}

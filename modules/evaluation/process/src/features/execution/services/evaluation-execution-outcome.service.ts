@@ -14,6 +14,7 @@ import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
+import { DAILY_CAP_SKIP } from "../../../rules/evaluation-daily-cap.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   evaluationRetryDelayMs,
@@ -26,6 +27,7 @@ import {
   type EvaluationReportedResult,
 } from "../../../services/evaluation-reported-event.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
+import type { DailyCapHold, EvaluationDailyCapService } from "./evaluation-daily-cap.service.ts";
 import type { PreparedEvaluation } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
@@ -55,6 +57,8 @@ export class EvaluationExecutionOutcomeService {
     monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
     /** The result columns an online run records; absent, runs record none. */
     resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
+    /** Holds part of a monitor's daily cap around its judge call (ADR-241); absent, no cap. */
+    dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
   }): EvaluationExecutionOutcomeService {
     return new EvaluationExecutionOutcomeService(input);
   }
@@ -68,6 +72,7 @@ export class EvaluationExecutionOutcomeService {
       retryWindowMs: number;
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
+      dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
     },
   ) {}
 
@@ -125,37 +130,14 @@ export class EvaluationExecutionOutcomeService {
     prepared: PreparedEvaluation,
   ): Promise<EvaluationProcessingEvent[]> {
     const operationKey = `${data.tenantId}:${data.evaluationId}:execution`;
-    const execution = await this.deps.executionReceipt.execute({
-      tenantId: data.tenantId,
-      evaluationId: data.evaluationId,
-      operationKey,
-      command: {
-        projectId: data.tenantId,
-        traceId: data.traceId,
-        evaluatorType: prepared.evaluatorType,
-        settings: prepared.settings ?? null,
-        mappings: prepared.monitor.mappings ?? null,
-        level: prepared.monitor.level === "thread" ? "thread" : "trace",
-        workflowId:
-          prepared.monitor.evaluator?.type === "workflow"
-            ? prepared.monitor.evaluator.workflowId
-            : undefined,
-        evaluatorVersion:
-          prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
-        idempotencyKey: operationKey,
-        monitor: {
-          id: prepared.monitor.id,
-          isGuardrail: !!data.isGuardrail,
-          engine: prepared.engine,
-        },
-      },
-      cost: {
-        isGuardrail: !!data.isGuardrail,
-        evaluatorName: data.evaluatorName ?? prepared.evaluatorType,
-        evaluatorId: data.evaluatorId,
-        traceId: data.traceId,
-      },
-    });
+    const hold: DailyCapHold = (await this.deps.dailyCap?.hold({
+      data,
+      monitor: prepared.monitor,
+    })) ?? { kind: "uncapped" };
+    if (hold.kind === "capped") return this.reportCapped(data, prepared);
+    const execution = await this.withinHold(hold, operationKey, () =>
+      this.deps.executionReceipt.execute(this.receiptRequest({ data, prepared, operationKey })),
+    );
     const { costId } = execution;
     // Every engine's answer reads the judge's failing answers the same way (ADR-238).
     const result = failOnApplied({ engine: prepared.engine, result: execution.result });
@@ -197,6 +179,91 @@ export class EvaluationExecutionOutcomeService {
     return this.deps.reportedEvents.emit(
       { ...data, evaluatorType: prepared.evaluatorType },
       reported,
+    );
+  }
+
+  /** What the receipt runs once: the judge call and its cost row, keyed by the operation. */
+  private receiptRequest({
+    data,
+    prepared,
+    operationKey,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    prepared: PreparedEvaluation;
+    operationKey: string;
+  }): Parameters<EvaluationExecutionReceiptService["execute"]>[0] {
+    return {
+      tenantId: data.tenantId,
+      evaluationId: data.evaluationId,
+      operationKey,
+      command: {
+        projectId: data.tenantId,
+        traceId: data.traceId,
+        evaluatorType: prepared.evaluatorType,
+        settings: prepared.settings ?? null,
+        mappings: prepared.monitor.mappings ?? null,
+        level: prepared.monitor.level === "thread" ? "thread" : "trace",
+        workflowId:
+          prepared.monitor.evaluator?.type === "workflow"
+            ? prepared.monitor.evaluator.workflowId
+            : undefined,
+        evaluatorVersion:
+          prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
+        idempotencyKey: operationKey,
+        monitor: {
+          id: prepared.monitor.id,
+          isGuardrail: !!data.isGuardrail,
+          engine: prepared.engine,
+        },
+      },
+      cost: {
+        isGuardrail: !!data.isGuardrail,
+        evaluatorName: data.evaluatorName ?? prepared.evaluatorType,
+        evaluatorId: data.evaluatorId,
+        traceId: data.traceId,
+      },
+    };
+  }
+
+  /** Runs the judge inside its hold: a failed call drops the hold, a settled one counts it. */
+  private async withinHold<
+    T extends { result: { cost?: { amount: number } | undefined }; costId: string | null },
+  >(hold: DailyCapHold, operationKey: string, run: () => Promise<T>): Promise<T> {
+    let execution: T;
+    try {
+      execution = await run();
+    } catch (error) {
+      await this.deps.dailyCap?.release(hold);
+      throw error;
+    }
+    await this.deps.dailyCap?.settle({
+      hold,
+      spendId: execution.costId ?? `evaluation-cost:${operationKey}`,
+      costUsd: execution.result.cost?.amount,
+    });
+    return execution;
+  }
+
+  /** A run past its monitor's daily cap is a reported skip, so the trace says why. */
+  private async reportCapped(
+    data: ExecuteEvaluationCommandData,
+    prepared: PreparedEvaluation,
+  ): Promise<EvaluationProcessingEvent[]> {
+    const columns = await this.deps.resultColumns?.forOnlineRun({
+      projectId: data.tenantId,
+      evaluatorType: prepared.evaluatorType,
+      engine: prepared.engine,
+      threadId: data.threadId,
+      judged: false,
+    });
+    return this.deps.reportedEvents.emit(
+      { ...data, evaluatorType: prepared.evaluatorType },
+      {
+        status: "skipped",
+        details: DAILY_CAP_SKIP.details,
+        evaluatorVersion: prepared.evaluatorVersion,
+        ...(columns ? { columns } : {}),
+      },
     );
   }
 

@@ -244,11 +244,24 @@ export class MemoryMonitorRepository implements MonitorRepository {
     });
   }
 
+  async markCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const row = this.#find(input);
+    if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
+    row.cappedUntil = toDate(input.until);
+    return true;
+  }
+
   async update(
     input: MonitorUpdateInput & {
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      cappedUntil?: null;
     },
   ): Promise<Monitor> {
     const row = this.#require(input);
@@ -285,6 +298,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
       ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
       ...(input.matchPlan === undefined ? {} : { matchPlan: input.matchPlan }),
+      ...(input.cappedUntil === undefined ? {} : { cappedUntil: input.cappedUntil }),
     });
 
     return this.#asMonitor(row);

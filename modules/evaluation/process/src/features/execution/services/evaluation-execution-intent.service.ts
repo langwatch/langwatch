@@ -13,6 +13,7 @@ import { EvaluationReportedEventService } from "../../../services/evaluation-rep
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { EvaluationConfirmedOrganizationService } from "./evaluation-confirmed-organization.service.ts";
+import type { EvaluationDailyCapService } from "./evaluation-daily-cap.service.ts";
 import { EvaluationExecutionOutcomeService } from "./evaluation-execution-outcome.service.ts";
 import {
   EvaluationExecutionPreparationService,
@@ -46,6 +47,7 @@ export class EvaluationExecutionIntentService {
         retryWindowMs: deps.retryWindowMs,
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
         ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
+        ...(deps.dailyCap ? { dailyCap: deps.dailyCap } : {}),
       }),
       reportedEvents,
       erasedTraces,
@@ -148,4 +150,6 @@ export interface ExecuteEvaluationCommandDeps {
   resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
   /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */
   queryMatch?: Pick<EvaluationQueryMatchService, "decide">;
+  /** Holds part of a monitor's daily cap around its judge call (ADR-241). */
+  dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
 }
