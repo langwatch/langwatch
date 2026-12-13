@@ -5,7 +5,7 @@
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { extractPersistedState } from "@langwatch/experiment-contract";
-import { act, cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +19,9 @@ import type {
 import { EvaluationsV3Table } from "../evaluations-v3-table.tsx";
 
 const run = vi.hoisted(() => ({ execute: vi.fn(), isRunning: false }));
+const toast = vi.hoisted(() => ({ create: vi.fn() }));
+
+vi.mock("@langwatch/design-system/toaster", () => ({ toaster: toast }));
 
 vi.mock("../../../../behavior/experiments-v3/use-workbench-run-handlers.ts", () => ({
   useWorkbenchRunHandlers: () => ({
@@ -258,7 +261,9 @@ describe("Workbench results filter", () => {
       await choose(user, "results-view-status-failed");
 
       expect(shownRowIndices()).toEqual(FAILED_ON_A);
-      expect(screen.getByTestId("results-view-summary")).toHaveTextContent("Failed · 2 of 8");
+      expect(screen.getByTestId("results-view-summary")).toHaveTextContent(
+        "Failed on any target · 2 of 8",
+      );
     });
 
     /** @scenario "Editing a cell while filtered edits the right dataset row" */
@@ -309,6 +314,56 @@ describe("Workbench results filter", () => {
       await choose(user, "results-view-rerun-failed");
 
       expect(run.execute).toHaveBeenCalledWith({ type: "rows", rowIndices: [3, 7] });
+    });
+
+    /** @scenario "Rerunning the failed rows says how many pass now" */
+    it("says how many rerun rows pass once the run ends", async () => {
+      const user = userEvent.setup();
+      run.execute.mockImplementationOnce(async () => {
+        useEvaluationsV3Store.setState({ results: resultsWith({ failedOnA: [7] }) });
+      });
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+
+      await waitFor(() =>
+        expect(toast.create).toHaveBeenCalledWith({
+          title: "1 of 2 rerun rows now passes",
+          description: "1 still fails.",
+          type: "success",
+        }),
+      );
+    });
+
+    /** @scenario "A rerun that never started or was stopped reports nothing" */
+    it("stays silent when the run was refused or stopped", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-rerun-failed");
+
+      run.execute.mockImplementationOnce(async () => {
+        useEvaluationsV3Store.setState({
+          results: { ...resultsWith({ failedOnA: [7] }), status: "stopped" },
+        });
+      });
+      await choose(user, "results-view-rerun-failed");
+
+      expect(run.execute).toHaveBeenCalledTimes(2);
+      expect(toast.create).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The results filter sits with the dataset and opens beside its trigger" */
+    it("sits in the dataset header with its name and keeps the menu's own trigger id", async () => {
+      const user = userEvent.setup();
+      renderTable();
+
+      const trigger = screen.getByTestId("results-view-trigger");
+      expect(trigger).toHaveTextContent("Filter");
+      expect(trigger.closest("th")).toHaveTextContent("Datasets");
+
+      await openControl(user);
+      const menu = await screen.findByRole("menu");
+      expect(menu.getAttribute("aria-labelledby")).toBe(trigger.id);
     });
 
     /** @scenario "Rerun failed under an evaluator filter says it reruns every evaluator" */

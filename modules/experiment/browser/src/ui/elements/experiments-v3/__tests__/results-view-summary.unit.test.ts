@@ -13,10 +13,12 @@ const summaryOf = ({
   view,
   shown = 2,
   targetName,
+  hasManyTargets,
 }: {
   view: Partial<ResultsView>;
   shown?: number;
   targetName?: string;
+  hasManyTargets?: boolean;
 }) =>
   resultsViewSummary({
     api: {
@@ -26,6 +28,7 @@ const summaryOf = ({
     },
     evaluatorName: (id) => (id === "e1" ? "Exact match" : id),
     targetName,
+    hasManyTargets,
   });
 
 describe("given a results view", () => {
@@ -42,6 +45,9 @@ describe("given a results view", () => {
           targetName: "GPT prompt",
         }),
       ).toBe("Failed on GPT prompt · 3 of 10");
+      expect(summaryOf({ view: { status: "failed" }, hasManyTargets: true })).toBe(
+        "Failed on any target · 2 of 10",
+      );
       expect(summaryOf({ view: { targetId: "t" }, targetName: "Claude prompt" })).toBe(
         "Claude prompt · all 10",
       );

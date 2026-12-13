@@ -9,6 +9,7 @@ import {
   gradedKeys,
   gradedKeysOfTarget,
   normaliseResultsView,
+  rerunOutcomeOf,
   rowVerdict,
   summariseResults,
   visibleRowIndices,
@@ -412,6 +413,32 @@ describe("given workbench run results", () => {
       const grader = target("g", "evaluator");
       expect(gradedKeysOfTarget({ target: target("a"), evaluators })).toEqual(["e1", "e2"]);
       expect(gradedKeysOfTarget({ target: grader, evaluators })).toEqual(["e1", "e2", "g"]);
+    });
+  });
+
+  describe("when failed rows were rerun", () => {
+    const outcome = (verdicts: unknown[]) =>
+      rerunOutcomeOf({
+        rows: verdicts.map((_, i) => i),
+        targets: [target("a")],
+        evaluators: [evaluator("e1")],
+        results: resultsOf({ evaluatorResults: { a: { e1: verdicts } } }),
+      });
+
+    /** @scenario "Rerunning the failed rows says how many pass now" */
+    it("says how many pass, how many still fail, and nothing without a verdict", () => {
+      expect(outcome([passed(), failed(), failed()])).toEqual({
+        title: "1 of 3 rerun rows now passes",
+        description: "2 still fail.",
+        type: "success",
+      });
+      expect(outcome([passed()])).toEqual({
+        title: "1 of 1 rerun row now passes",
+        description: undefined,
+        type: "success",
+      });
+      expect(outcome([failed()])?.type).toBe("info");
+      expect(outcome([undefined])).toBeUndefined();
     });
   });
 });

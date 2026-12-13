@@ -149,6 +149,25 @@ Feature: Workbench results filter, sort and rerun failed
     When I choose rerun failed
     Then the run covers the failed rows only
 
+  @unit
+  @integration
+  Scenario: Rerunning the failed rows says how many pass now
+    Given a run with failed rows
+    When I rerun the failed rows and the run ends
+    Then a message says how many of them pass now and how many still fail
+
+  @integration
+  Scenario: A rerun that never started or was stopped reports nothing
+    Given a run with failed rows
+    When the rerun is refused or stopped
+    Then no message says how many rows pass
+
+  @integration
+  Scenario: The results filter sits with the dataset and opens beside its trigger
+    Given a run with results
+    When I look at the dataset header
+    Then the filter is there by name and its menu opens beside it
+
   @integration
   Scenario: Rerun failed for one target uses the target-rows scope
     Given a run with failed and passed rows

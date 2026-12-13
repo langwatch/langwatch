@@ -1,6 +1,7 @@
 import { Menu } from "@langwatch/design-system/menu";
 import { Box, Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
+import { TriggerAnchor } from "@langwatch/design-system/trigger-anchor";
 import { Check, ListFilter, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -77,19 +78,23 @@ const scopeLabel = ({
   api,
   evaluatorName,
   targetName,
+  hasManyTargets,
 }: {
   api: Pick<ResultsViewApi, "view">;
   evaluatorName: (id: string) => string;
   targetName?: string;
+  hasManyTargets?: boolean;
 }): string => {
   const { view } = api;
+  // A row is here when any target failed it, also one that is scrolled out of sight.
+  const anyTarget = hasManyTargets && view.status === "failed" ? " on any target" : "";
   if (view.evaluatorId !== undefined) {
     const status = view.status === "passed" ? "passed" : "failed";
-    const on = targetName ? ` on ${targetName}` : "";
+    const on = targetName ? ` on ${targetName}` : anyTarget;
     return `${evaluatorName(view.evaluatorId)} ${status}${on}`;
   }
   if (view.status === "all") return targetName ?? "All rows";
-  return `${STATUS_LABEL[view.status]}${targetName ? ` on ${targetName}` : ""}`;
+  return `${STATUS_LABEL[view.status]}${targetName ? ` on ${targetName}` : anyTarget}`;
 };
 
 const sortLabel = ({
@@ -111,10 +116,13 @@ export const resultsViewSummary = ({
   api,
   evaluatorName = (id) => id,
   targetName,
+  hasManyTargets,
 }: {
   api: Pick<ResultsViewApi, "view" | "visibleRows" | "rowCount">;
   evaluatorName?: (id: string) => string;
   targetName?: string;
+  /** There is more than one target a row can fail on. */
+  hasManyTargets?: boolean;
 }): string => {
   const { view, visibleRows, rowCount } = api;
   const filtered = view.status !== "all" || view.evaluatorId !== undefined;
@@ -122,7 +130,7 @@ export const resultsViewSummary = ({
     if (view.sort.type === "score") return `Sorted by ${evaluatorName(view.sort.evaluatorId)}`;
     return view.sort.type === "failures-first" ? "Failures first" : "All rows";
   }
-  const scope = scopeLabel({ api, evaluatorName, targetName });
+  const scope = scopeLabel({ api, evaluatorName, targetName, hasManyTargets });
   const count = filtered ? `${visibleRows.length} of ${rowCount}` : `all ${rowCount}`;
   const sorted = sortLabel({ sort: view.sort, evaluatorName });
   return `${scope} · ${count}${sorted ? ` · ${sorted}` : ""}`;
@@ -155,7 +163,8 @@ function MenuLine({
 
 /**
  * The results filter: show all, failed or passed rows, narrow to a target or an evaluator, sort,
- * and rerun the failures. Sits in the targets' header row and shows nothing outside the table.
+ * and rerun the failures. Sits at the end of the dataset header, which is on screen at every width,
+ * and stays in sight while the table scrolls sideways. Shows nothing outside the table.
  */
 export function ResultsViewControl() {
   const api = useResultsViewContext();
@@ -205,6 +214,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
             data-testid="results-view-trigger"
           >
             <ListFilter size={12} />
+            Filter
           </Button>
         </Tooltip>
         {isActive && <ClearViewButton onClear={clearView} />}
@@ -216,6 +226,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
     api,
     evaluatorName,
     targetName: chosenTargetName,
+    hasManyTargets: targetChoices.length > 1,
   });
   const withSort = (sort: ResultsSort) => setView({ ...view, sort });
   const sortLine = ({ sort, label, id }: { sort: ResultsSort; label: string; id: string }) => (
@@ -230,37 +241,42 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   );
 
   return (
-    <HStack gap={0.5} position="sticky" left={2} zIndex={1}>
+    <HStack gap={0.5} flexShrink={0} position="sticky" left={2} right={2} zIndex={1} bg="bg.panel">
       <ResultsCountsWhileOpen open={isMenuOpen} />
       <Menu.Root
         positioning={{ placement: "bottom-start" }}
         onOpenChange={(event) => setIsMenuOpen(event.open)}
       >
         <Tooltip content="Filter and sort results">
-          <Menu.Trigger asChild>
-            <Button
-              aria-label="Filter and sort results"
-              size="xs"
-              variant={isActive ? "subtle" : "ghost"}
-              color={isActive ? "fg" : "fg.muted"}
-              data-testid="results-view-trigger"
-            >
-              <ListFilter size={12} />
-              {isActive && (
-                <Box
-                  as="span"
-                  data-testid="results-view-summary"
-                  title={summaryText}
-                  maxWidth="220px"
-                  overflow="hidden"
-                  textOverflow="ellipsis"
-                  whiteSpace="nowrap"
-                >
-                  {summaryText}
-                </Box>
-              )}
-            </Button>
-          </Menu.Trigger>
+          {/* Tooltip and Menu.Trigger both clone an id onto the child, so the trigger needs
+              its own node or the menu opens at the page corner and loses the focus. */}
+          <TriggerAnchor>
+            <Menu.Trigger asChild>
+              <Button
+                aria-label="Filter and sort results"
+                size="xs"
+                variant={isActive ? "subtle" : "ghost"}
+                color={isActive ? "fg" : "fg.muted"}
+                data-testid="results-view-trigger"
+              >
+                <ListFilter size={12} />
+                {!isActive && "Filter"}
+                {isActive && (
+                  <Box
+                    as="span"
+                    data-testid="results-view-summary"
+                    title={summaryText}
+                    maxWidth="260px"
+                    overflow="hidden"
+                    textOverflow="ellipsis"
+                    whiteSpace="nowrap"
+                  >
+                    {summaryText}
+                  </Box>
+                )}
+              </Button>
+            </Menu.Trigger>
+          </TriggerAnchor>
         </Tooltip>
         <Menu.Content minWidth="240px">
           <Menu.ItemGroup title="Show">

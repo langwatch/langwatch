@@ -292,6 +292,29 @@ export const failedRowIndices = ({
 }: ResultsContext & { rowCount: number } & Scope): number[] =>
   rangeOf(rowCount).filter((rowIndex) => rowVerdict({ ...context, rowIndex }) === "failed");
 
+/** What rerunning failed rows changed, in words; nothing when no row got a verdict. */
+export const rerunOutcomeOf = ({
+  rows,
+  ...context
+}: ResultsContext & { rows: number[] } & Scope):
+  | {
+      title: string;
+      description?: string;
+      type: "success" | "info";
+    }
+  | undefined => {
+  const verdicts = rows.map((rowIndex) => rowVerdict({ ...context, rowIndex }));
+  const passed = verdicts.filter((verdict) => verdict === "passed").length;
+  const failed = verdicts.filter((verdict) => verdict === "failed").length;
+  if (passed + failed === 0) return undefined;
+  const of = `${passed} of ${rows.length} rerun ${rows.length === 1 ? "row" : "rows"} now`;
+  return {
+    title: `${of} ${passed === 1 ? "passes" : "pass"}`,
+    description: failed > 0 ? `${failed} still ${failed === 1 ? "fails" : "fail"}.` : undefined,
+    type: passed > 0 ? "success" : "info",
+  };
+};
+
 const scoreOfRow = ({
   rowIndex,
   evaluatorId,

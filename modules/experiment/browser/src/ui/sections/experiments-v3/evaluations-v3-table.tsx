@@ -443,6 +443,11 @@ export function EvaluationsV3Table({
     }
   }, [execute, selectedRows]);
 
+  const scrollToFirstRow = useCallback(
+    () => scrollContainer?.scrollTo({ top: 0 }),
+    [scrollContainer],
+  );
+
   // Filter, sort and rerun-failed state for the results; browser-only, never saved.
   const resultsView = useResultsView({
     targets,
@@ -453,6 +458,7 @@ export function EvaluationsV3Table({
     activeDatasetId,
     execute,
     isExecutionRunning,
+    onViewChange: scrollToFirstRow,
   });
 
   // With a view on, "all" means every shown row; selection is pruned to them when the view changes.
@@ -816,7 +822,7 @@ export function EvaluationsV3Table({
     >
       {/* Pairwise scoreboard moved into the column header — the top bar was
           redundant with the column's mini-summary. The results filter lives in the
-          targets' header row; CSV export is still a follow-up. */}
+          dataset header row; CSV export is still a follow-up. */}
       <ResultsViewContext.Provider value={resultsView}>
         <table ref={tableRef}>
           <WorkbenchColGroup table={table} getColumnWidth={getColumnWidth} />

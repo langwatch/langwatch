@@ -2,6 +2,7 @@
  * The workbench's results view: which rows show and in what order once a run has results.
  * Lives in the table's own state, so it is never saved, never undone, and resets on reload.
  */
+import { toaster } from "@langwatch/design-system/toaster";
 import type { ExecutionScope } from "@langwatch/experiment-contract";
 import {
   createContext,
@@ -20,6 +21,7 @@ import {
   hasRunResults,
   isResultsViewActive,
   normaliseResultsView,
+  rerunOutcomeOf,
   type ResultsView,
   type ResultsSummary,
   summariseResults,
@@ -30,7 +32,11 @@ import type {
   EvaluatorConfig,
   TargetConfig,
 } from "../../model/experiments-v3/types.ts";
-import { keepOnlyShownRows, selectOnlyRows } from "./use-evaluations-v3-store.ts";
+import {
+  keepOnlyShownRows,
+  selectOnlyRows,
+  useEvaluationsV3Store,
+} from "./use-evaluations-v3-store.ts";
 
 type ExecuteFailedRows = (scope: ExecutionScope) => unknown;
 
@@ -165,6 +171,34 @@ const selectionOf = ({
   return { all: total > 0 && selected === total, some: selected > 0 && selected < total };
 };
 
+/**
+ * Runs the failed rows and says what changed once that run ends: fixed rows leave the failed
+ * filter, so without this the list only gets shorter. Silent when the run never started, was
+ * stopped, or the board shows another experiment or dataset by then.
+ */
+const runAndReport = async ({
+  execute,
+  scope,
+  ...rerun
+}: {
+  execute: ExecuteFailedRows;
+  scope: ExecutionScope;
+  rows: number[];
+  targetId?: string;
+  evaluatorId?: string;
+}): Promise<void> => {
+  const before = useEvaluationsV3Store.getState();
+  await execute(scope);
+  const after = useEvaluationsV3Store.getState();
+  const isSameBoard =
+    after.experimentId === before.experimentId && after.activeDatasetId === before.activeDatasetId;
+  if (!isSameBoard || after.results === before.results) return;
+  if (after.results.status === "stopped") return;
+  const { targets, evaluators, results } = after;
+  const outcome = rerunOutcomeOf({ ...rerun, targets, evaluators, results });
+  if (outcome) toaster.create(outcome);
+};
+
 export const useResultsView = ({
   targets,
   evaluators,
@@ -174,6 +208,7 @@ export const useResultsView = ({
   activeDatasetId,
   execute,
   isExecutionRunning,
+  onViewChange,
 }: {
   targets: TargetConfig[];
   evaluators: EvaluatorConfig[];
@@ -183,6 +218,8 @@ export const useResultsView = ({
   activeDatasetId: string;
   execute: ExecuteFailedRows;
   isExecutionRunning: boolean;
+  /** The rows shown are about to be others: the table goes back to its top. */
+  onViewChange?: () => void;
 }): ResultsViewApi => {
   const [stored, setStored] = useState({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
   // A different dataset starts from a clean view, and coming back does not restore the old one.
@@ -194,8 +231,11 @@ export const useResultsView = ({
     [stored, targets, evaluators],
   );
   const setView = useCallback(
-    (next: ResultsView) => setStored({ datasetId: activeDatasetId, view: next }),
-    [activeDatasetId],
+    (next: ResultsView) => {
+      setStored({ datasetId: activeDatasetId, view: next });
+      onViewChange?.();
+    },
+    [activeDatasetId, onViewChange],
   );
   const clearView = useCallback(() => setView(DEFAULT_RESULTS_VIEW), [setView]);
 
@@ -258,7 +298,13 @@ export const useResultsView = ({
         evaluatorId,
       });
       if (rowIndices.length === 0) return;
-      void execute(rerunScope({ targetId, rowIndices }));
+      void runAndReport({
+        execute,
+        scope: rerunScope({ targetId, rowIndices }),
+        rows: rowIndices,
+        targetId,
+        evaluatorId,
+      });
     },
     [execute, targets, evaluators, results, rowCount],
   );
