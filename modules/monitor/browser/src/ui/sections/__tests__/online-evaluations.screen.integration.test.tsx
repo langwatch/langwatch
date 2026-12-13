@@ -5,12 +5,14 @@
  */
 
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SetupWithAgentButtonToken } from "@langwatch/trace-client";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { monitorWeb } from "../../../monitor.web.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 
@@ -410,6 +412,39 @@ describe("given a reader who may not manage evaluations", () => {
 
       expect(screen.queryByRole("button", { name: /New online evaluation/ })).toBeNull();
       expect(screen.queryByRole("button", { name: /Set up guardrail/ })).toBeNull();
+    });
+  });
+});
+
+describe("given a project with the online evaluation editor on", () => {
+  describe("when a reader who may manage evaluations opens the page", () => {
+    /** @scenario "The online evaluations page opens the new editor" */
+    it("offers the editor beside New online evaluation and opens its address", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const { host } = renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({ editorEnabled: true }),
+      );
+
+      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: /New editor \(preview\)/ }));
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/new"]);
+    });
+  });
+});
+
+describe("given a project with the online evaluation editor off", () => {
+  describe("when the page is opened", () => {
+    /** @scenario "Without the flag the page offers only the drawer" */
+    it("offers no editor on the page, and the editor's screen needs the flag to exist", () => {
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
+
+      const editor = monitorWeb.installation.screens["pages/[project]/online-evaluations/new"];
+      expect(editor?.flags).toEqual([FrontendFlags.release_online_evaluations_editor]);
     });
   });
 });

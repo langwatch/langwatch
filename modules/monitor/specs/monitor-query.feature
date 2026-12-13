@@ -54,8 +54,15 @@ Feature: An online evaluation is defined by a LangWatchQL query
     And the plan's mode is streaming
 
   @unit
+  Scenario: The LLM-readable trace with a literal token budget is read on arrival
+    When a trace-level monitor is saved selecting llm_readable_trace(TraceId, 8000) as "trace"
+    Then the variable's source is the LLM-readable trace, its budget of 8000 tokens read from its text
+    And the plan's mode is streaming
+    And the stored plan holds no field an earlier release would refuse
+
+  @unit
   Scenario: A variable only ClickHouse can compute moves the plan to the micro-batch
-    When a trace-level monitor is saved selecting llm_messages(TraceId), or llm_readable_trace(TraceId) with a token budget, as a variable
+    When a trace-level monitor is saved selecting llm_messages(TraceId), or llm_readable_trace(TraceId) with a budget that is not a whole-number literal, as a variable
     Then the variable has no source
     And the plan's mode is microbatch
 
@@ -201,6 +208,12 @@ Feature: An online evaluation is defined by a LangWatchQL query
   Scenario: A draft query is described without saving it
     When the editor asks to describe a draft query
     Then it receives the match plan, or the issues the save would refuse with
+
+  @unit
+  Scenario: A draft query reading the LLM-readable trace with a literal budget runs on arrival
+    When the editor asks to describe a trace-level query selecting llm_readable_trace(TraceId, 8000) as "trace"
+    Then the match plan is streaming
+    And "trace" is read from the LLM-readable trace
 
   @unit
   Scenario: Without the flag the query fields are neither read nor written

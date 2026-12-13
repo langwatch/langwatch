@@ -118,6 +118,22 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     Then the evaluator reads "question" from the trace input and "transcript" from the formatted trace
 
   @unit
+  Scenario: A readable trace with a literal token budget is judged on arrival
+    Given a trace-level monitor whose query selects llm_readable_trace(TraceId, 8000) as "trace"
+    And a settled trace that meets the plan
+    When the evaluation is prepared
+    Then it is judged on the arriving trace
+    And the evaluator reads "trace" from the formatted trace with a budget of 8000 tokens
+
+  @unit
+  Scenario: A readable trace with a literal token budget renders under that budget
+    Given an evaluator reading the formatted trace with a budget of 2000 tokens
+    And a judge whose own budget is 8000 tokens
+    When the evaluator's data is built
+    Then the readable trace is rendered under 2000 tokens
+    And a variable budget above the judge's is held to the judge's
+
+  @unit
   Scenario: A plan without variables keeps the evaluator's own mappings
     Given a trace-level monitor whose query selects no aliased variable
     And a settled trace that meets the plan
