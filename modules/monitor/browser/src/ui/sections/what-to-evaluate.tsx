@@ -134,6 +134,7 @@ export function WhatToEvaluateSection({
   onActivate: () => void;
 }) {
   const [tab, setTab] = useState<WhatTab>("plain");
+  const [isQueryShown, setIsQueryShown] = useState(false);
   const isMicrobatchOn = useMonitorHost().isMicrobatchEnabled() === true;
   const issues = what.check.status === "invalid" ? what.check.issues : [];
 
@@ -186,7 +187,16 @@ export function WhatToEvaluateSection({
               parts={what.parts}
               isEditable={what.isEditableInWords}
               onChange={what.editParts}
+              isQueryShown={isQueryShown}
+              onQueryShownChange={setIsQueryShown}
             />
+            {isQueryShown && (
+              <QueryStatementEditor
+                statement={what.statement}
+                issues={issues}
+                onChange={what.writeStatement}
+              />
+            )}
           </VStack>
         )}
         {tab === "query" && (

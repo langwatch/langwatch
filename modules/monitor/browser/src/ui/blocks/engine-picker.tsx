@@ -2,7 +2,7 @@
  * The engine row of How to judge: six compact tiles, each with its engine's colour. Engines the
  * editor does not write yet are dimmed and named "Soon" to assistive technology.
  */
-import { Box, Button, SimpleGrid, VisuallyHidden } from "@langwatch/design-system/primitives";
+import { Box, Button, SimpleGrid } from "@langwatch/design-system/primitives";
 import { Bot, Brain, Code, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
 
 import { ENGINE_CHOICES, type JudgeEngineKind } from "../../model/online-evaluation-judge.ts";
@@ -88,7 +88,12 @@ export function EnginePicker({
             lineHeight="1.2"
             textAlign="center"
             _hover={{ bg: "bg.subtle", color: "fg" }}
-            _disabled={{ opacity: 0.6, cursor: "not-allowed", _hover: { bg: "bg.panel" } }}
+            _disabled={{
+              opacity: 1,
+              color: "fg.subtle",
+              cursor: "not-allowed",
+              _hover: { bg: "bg.panel" },
+            }}
             aria-pressed={isPicked}
             title={choice.soon ? `${choice.label} is coming soon` : undefined}
             disabled={disabled || choice.soon}
@@ -99,7 +104,11 @@ export function EnginePicker({
           >
             <EngineIcon kind={choice.kind} />
             {choice.label}
-            {choice.soon && <VisuallyHidden>Soon</VisuallyHidden>}
+            {choice.soon && (
+              <Box as="span" textStyle="2xs" color="fg.subtle" lineHeight="1">
+                Soon
+              </Box>
+            )}
           </Button>
         );
       })}

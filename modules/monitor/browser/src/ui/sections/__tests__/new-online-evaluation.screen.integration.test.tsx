@@ -381,6 +381,19 @@ describe("given a project with the editor on", () => {
     });
   });
 
+  describe("when Show query is turned on in Variables", () => {
+    /** @scenario "Show query in Variables opens the statement under the rows" */
+    it("shows the statement under the variables", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await openTab("Variables");
+      expect(screen.queryByTestId("query-statement")).toBeNull();
+
+      await user.click(screen.getByTestId("variables-show-query"));
+      expect(statementBox().value).toContain("CapturedInput");
+    });
+  });
+
   describe("when a statement describe refuses is typed", () => {
     /** @scenario "A statement that does not parse keeps the last good sentence and names the issue" */
     it("names the issue with its place and keeps the last sentence that parsed", async () => {

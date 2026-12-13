@@ -34,7 +34,7 @@ import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf } from "../../model/online-evaluation-judge.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
-import { CostStrip } from "../blocks/cost-strip.tsx";
+import { CostStrip, pricePerThousandOf } from "../blocks/cost-strip.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
@@ -87,18 +87,24 @@ function SectionRule({ isHidden }: { isHidden: boolean }) {
   );
 }
 
-/** What Test it lists before a run: nothing until the query parses, then the query's matches. */
+/**
+ * What Test it lists before a run: nothing until the query parses, then the query's matches.
+ * Matches already read stay listed when a later read fails; with none, the failure offers Retry.
+ */
 function previewOf({
   parses,
   traces,
   isError,
+  retry,
 }: {
   parses: boolean;
   traces: Extract<TestPreview, { status: "ready" }>["traces"] | undefined;
   isError: boolean;
+  retry: () => void;
 }): TestPreview {
-  if (!parses || isError) return { status: "idle" };
-  return traces ? { status: "ready", traces } : { status: "loading" };
+  if (!parses) return { status: "idle" };
+  if (traces) return { status: "ready", traces };
+  return isError ? { status: "failed", retry } : { status: "loading" };
 }
 
 /** Test it for the editor: the run, why it cannot start, and how to start it. */
@@ -141,6 +147,7 @@ function useEditorTest({
     parses: what.isConfirmed,
     traces: preview.data?.traces,
     isError: preview.isError,
+    retry: () => void preview.refetch(),
   });
   return {
     run: test.runFor(draft),
@@ -348,7 +355,7 @@ export function OnlineEvaluationEditor({
         <Grid
           flex={1}
           minHeight={0}
-          templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 47fr) minmax(0, 53fr)" }}
+          templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 56fr) minmax(0, 44fr)" }}
         >
           <Box
             overflowY="auto"
@@ -385,6 +392,11 @@ export function OnlineEvaluationEditor({
                 variables={form.variables}
                 issues={issues.judge}
                 readOnlyReason={edit?.judgeReadOnlyReason}
+                modelPrice={
+                  estimate.status === "estimated" && estimate.engine === form.judge.engine
+                    ? pricePerThousandOf(estimate)
+                    : undefined
+                }
                 isActive={active === "how"}
                 onActivate={() => setActive("how")}
               />

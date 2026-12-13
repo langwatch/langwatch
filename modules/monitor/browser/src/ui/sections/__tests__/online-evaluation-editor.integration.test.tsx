@@ -33,6 +33,8 @@ const store = vi.hoisted(() => ({
     | { kind: "answer"; result?: unknown }
     | { kind: "fail"; message: string },
   preview: undefined as unknown,
+  previewFails: false,
+  previewRetries: 0,
   previewed: [] as unknown[],
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
     | { kind: "ready"; own: { value: string; label: string }[]; hosted: boolean }
@@ -44,6 +46,7 @@ const store = vi.hoisted(() => ({
     | { kind: "found"; monitor: unknown },
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   estimated: [] as unknown[],
+  estimate: undefined as unknown,
   refetched: [] as string[],
 }));
 
@@ -187,7 +190,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
                 store.estimated.push(input);
-                return answered(undefined);
+                return answered(store.estimate);
               },
             },
             testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", (input) => {
@@ -204,6 +207,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
                 store.previewed.push(input);
+                if (store.previewFails) {
+                  return {
+                    ...answered(undefined),
+                    isError: true,
+                    refetch: () => {
+                      store.previewRetries += 1;
+                      return Promise.resolve();
+                    },
+                  };
+                }
                 return answered(store.preview);
               },
             },
@@ -300,11 +313,14 @@ beforeEach(() => {
   store.assignLabelFailures = 0;
   store.test = { kind: "answer", result: TEST_RESULT };
   store.preview = undefined;
+  store.previewFails = false;
+  store.previewRetries = 0;
   store.previewed = [];
   store.decision = { kind: "ready", own: [], hosted: true };
   store.saved = { kind: "none" };
   store.versions = { versions: [], labels: [], availableLabels: [] };
   store.estimated = [];
+  store.estimate = undefined;
   store.refetched = [];
 });
 
@@ -579,6 +595,39 @@ describe("given a new online evaluation", () => {
   });
 });
 
+describe("given a priced model", () => {
+  /** @scenario "The model shows what it costs per 1,000 judged traces" */
+  it("shows the decision model's price per 1,000 next to it", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+      traces: { perDay: 100, isAtLeast: false },
+      matched: { perDay: 100, isAtLeast: false },
+      calls: { perDay: 100, isAtLeast: false },
+      costPerCallUsd: 0.0004,
+      costPerDayUsd: 0.04,
+      pricing: { basis: "decision_rate", tokensPerCall: 300, sizedFrom: "sample" },
+      countedAt: "2026-12-08T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await pickEngine("decision");
+    expect(
+      await screen.findByText("$0.40 per 1,000", undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
+
+  /** @scenario "The answers read as coloured chips next to a Skip chip" */
+  it("shows the failing answer in red, the passing one in green and a Skip chip", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(screen.getByTestId("answer-false")).toHaveTextContent("false");
+    expect(screen.getByTestId("answer-skip")).toHaveTextContent("Skip");
+    expect(answer("false")).toHaveAttribute("aria-pressed", "true");
+    expect(answer("true")).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
 describe("given Test it", () => {
   /** @scenario "Test it runs the draft on recent traces and shows each verdict" */
   it("runs the draft and shows each verdict with the fails and the cost", async () => {
@@ -770,6 +819,19 @@ describe("given Test it", () => {
     expect(within(rows).getByTestId("test-row-trace_1")).toHaveTextContent("It ships tomorrow.");
     expect(within(rows).queryAllByTestId("test-verdict")).toHaveLength(0);
     expect(store.previewed.at(-1)).toMatchObject({ projectId: "proj-1", query: START, limit: 5 });
+    expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
+  });
+
+  /** @scenario "Test it says when it cannot list the matching traces and offers Retry" */
+  it("names the failed listing and reads it again on Retry", async () => {
+    store.previewFails = true;
+    renderNew();
+    await pickEngine("llm_judge");
+
+    const failed = await screen.findByTestId("test-preview-failed");
+    expect(failed).toHaveTextContent("Couldn't list the traces the query matches.");
+    await user().click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(store.previewRetries).toBe(1);
     expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
   });
 

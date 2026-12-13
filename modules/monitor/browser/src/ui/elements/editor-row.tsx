@@ -6,7 +6,7 @@ import { Box, Field, Text, VStack } from "@langwatch/design-system/primitives";
 import type { ReactNode } from "react";
 
 /** The label column, shared by every row so the controls line up. */
-export const ROW_COLUMNS = { base: "minmax(0, 1fr)", sm: "96px minmax(0, 1fr)" } as const;
+export const ROW_COLUMNS = { base: "minmax(0, 1fr)", sm: "84px minmax(0, 1fr)" } as const;
 
 const LABEL_STYLE = {
   textStyle: "xs",

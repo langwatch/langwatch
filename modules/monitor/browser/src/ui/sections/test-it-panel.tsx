@@ -303,6 +303,11 @@ function TraceRows({
   );
 }
 
+/** Whether a trace run on its own had a call still running when its test stopped. */
+function hasLateRowCosts(rows: Readonly<Record<string, RowRun>>): boolean {
+  return Object.values(rows).some((row) => row.status === "done" && row.hasLateCosts);
+}
+
 /** The traces the panel lists: a finished run's, else the query's matches with any single runs. */
 function listedTraces({
   result,
@@ -319,7 +324,9 @@ function listedTraces({
   if (listed.status !== "ready") return [];
   return listed.traces.map((trace) => {
     const row = rows[trace.traceId];
-    return { ...trace, judged: row?.status === "done" ? row.trace : undefined, row };
+    const judged = row?.status === "done" ? row.trace : undefined;
+    // A judged row shows what it was run on, which may differ from the list if the trace changed.
+    return { ...trace, ...(judged ? { variables: judged.variables } : {}), judged, row };
   });
 }
 
@@ -397,6 +404,17 @@ function YourTraces({
       {run.status === "idle" && listed.status === "loading" && (
         <Placeholder testId="test-preview-loading" />
       )}
+      {run.status === "idle" && listed.status === "failed" && (
+        <Alert.Root status="error" size="sm" data-testid="test-preview-failed">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>Couldn't list the traces the query matches.</Alert.Title>
+          </Alert.Content>
+          <Button size="xs" variant="outline" onClick={listed.retry}>
+            Retry
+          </Button>
+        </Alert.Root>
+      )}
       {run.status === "idle" && !blockedReason && listed.status === "idle" && (
         <Text textStyle="xs" color="fg.muted" data-testid="test-idle">
           Run the judge on traces the query matched. Nothing is reported; each call is billed as a
@@ -422,7 +440,7 @@ function YourTraces({
           More traces matched; the test ran on {result.traces.length}.
         </Text>
       )}
-      {result?.hasLateCosts && (
+      {(result?.hasLateCosts ?? hasLateRowCosts(rows)) && (
         <Text textStyle="xs" color="fg.muted">
           A call still running when the test stopped may add to this cost.
         </Text>
@@ -435,6 +453,7 @@ function YourTraces({
 export type TestPreview =
   | Readonly<{ status: "idle" }>
   | Readonly<{ status: "loading" }>
+  | Readonly<{ status: "failed"; retry: () => void }>
   | Readonly<{
       status: "ready";
       traces: readonly Readonly<{ traceId: string; variables: Record<string, unknown> }>[];

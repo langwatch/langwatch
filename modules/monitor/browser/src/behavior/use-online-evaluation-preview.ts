@@ -17,6 +17,6 @@ export function useOnlineEvaluationPreview({
   const query = statement.trim();
   return monitorApi.evaluations.previewOnlineEvaluationTest.useQuery(
     { projectId, query, limit: TEST_TRACE_LIMIT },
-    { enabled: parses && query.length > 0, staleTime: 60_000, retry: false },
+    { enabled: parses && query.length > 0, retry: false },
   );
 }

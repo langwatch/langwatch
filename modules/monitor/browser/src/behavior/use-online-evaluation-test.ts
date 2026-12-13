@@ -23,7 +23,12 @@ export type TestRun =
 /** One listed trace run on its own. */
 export type RowRun =
   | Readonly<{ status: "running" }>
-  | Readonly<{ status: "done"; trace: OnlineEvaluationTestTrace | undefined }>
+  | Readonly<{
+      status: "done";
+      trace: OnlineEvaluationTestTrace | undefined;
+      /** A call still running when the test stopped may add to the cost. */
+      hasLateCosts: boolean;
+    }>
   | Readonly<{ status: "failed"; error: unknown }>;
 
 type Draft = Readonly<{ statement: string; write: JudgeWrite }>;
@@ -65,7 +70,10 @@ function draftKeyOf({ statement, write }: Draft): string {
   return JSON.stringify({ statement: statement.trim(), write });
 }
 
-/** Listed traces run one at a time; every run of an older draft is dropped. */
+/**
+ * Listed traces run one at a time. Rows belong to one draft; a new draft or a clear starts a new
+ * generation, and an answer from an older generation is dropped rather than shown under this one.
+ */
 function useRowRuns({
   call,
 }: {
@@ -73,26 +81,36 @@ function useRowRuns({
 }) {
   const [rowsFor, setRowsFor] = useState<string | undefined>(undefined);
   const [rows, setRows] = useState<Readonly<Record<string, RowRun>>>({});
+  const owner = useRef<{ key: string | undefined; generation: number }>({
+    key: undefined,
+    generation: 0,
+  });
   const set = (traceId: string, row: RowRun) =>
     setRows((current) => ({ ...current, [traceId]: row }));
 
   const startOne = async (input: StartInput & { traceId: string }) => {
     const key = draftKeyOf(input);
-    if (rowsFor !== key) {
+    if (owner.current.key !== key) {
+      owner.current = { key, generation: owner.current.generation + 1 };
       setRowsFor(key);
       setRows({ [input.traceId]: { status: "running" } });
     } else {
       set(input.traceId, { status: "running" });
     }
+    const generation = owner.current.generation;
+    const isCurrent = () => owner.current.generation === generation;
     try {
       const result = await call(input, [input.traceId]);
       const trace = result.traces.find((one) => one.traceId === input.traceId);
-      set(input.traceId, { status: "done", trace });
+      if (isCurrent()) {
+        set(input.traceId, { status: "done", trace, hasLateCosts: result.hasLateCosts });
+      }
     } catch (error) {
-      set(input.traceId, { status: "failed", error });
+      if (isCurrent()) set(input.traceId, { status: "failed", error });
     }
   };
   const clear = () => {
+    owner.current = { key: undefined, generation: owner.current.generation + 1 };
     setRowsFor(undefined);
     setRows({});
   };

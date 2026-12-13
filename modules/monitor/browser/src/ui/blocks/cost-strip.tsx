@@ -34,6 +34,16 @@ function costPerDay(cost: number | null): string {
   return `${USD.format(cost)} a day`;
 }
 
+/** What the picked model costs per 1,000 judged traces; absent until the strip has priced it. */
+export function pricePerThousandOf(estimate: CostEstimate): string | undefined {
+  if (estimate.status !== "estimated" || estimate.engine === "code") return undefined;
+  const { costPerCallUsd } = estimate.estimate;
+  if (costPerCallUsd === null) return undefined;
+  const perThousand = costPerCallUsd * 1000;
+  if (perThousand > 0 && perThousand < 0.01) return "under $0.01 per 1,000";
+  return `${USD.format(perThousand)} per 1,000`;
+}
+
 function Cell({ label, value, isLoading }: { label: string; value: string; isLoading: boolean }) {
   return (
     <VStack align="start" gap={0} flexShrink={0}>

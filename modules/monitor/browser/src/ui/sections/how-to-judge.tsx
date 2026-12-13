@@ -5,6 +5,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { Lent } from "@langwatch/browser-host/lent";
+import { CodeTextarea } from "@langwatch/design-system/code-textarea";
 import {
   Alert,
   Box,
@@ -14,7 +15,6 @@ import {
   NativeSelect,
   Skeleton,
   Text,
-  Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
@@ -74,12 +74,14 @@ function DecisionModelField({
   onChange,
   error,
   resultType,
+  price,
 }: {
   projectId: string;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   error?: string | undefined;
   resultType: ReactNode;
+  price?: string | undefined;
 }) {
   const models = useDecisionModels({ projectId, enabled: true });
   const errorId = useId();
@@ -104,7 +106,7 @@ function DecisionModelField({
       )}
       {models.status === "ready" && models.models.length > 0 && (
         <HStack gap={2} flexWrap="wrap">
-          <NativeSelect.Root size="sm" maxWidth="260px">
+          <NativeSelect.Root size="sm" flex="1" minWidth="160px" maxWidth="220px">
             <NativeSelect.Field
               aria-label="Decision model"
               aria-describedby={error ? errorId : undefined}
@@ -124,6 +126,11 @@ function DecisionModelField({
             </NativeSelect.Field>
             <NativeSelect.Indicator />
           </NativeSelect.Root>
+          {price && (
+            <Text textStyle="xs" color="fg.subtle" whiteSpace="nowrap">
+              {price}
+            </Text>
+          )}
           {resultType}
         </HStack>
       )}
@@ -138,12 +145,14 @@ function JudgeBody({
   onChange,
   variables,
   issues,
+  modelPrice,
 }: {
   projectId: string;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   variables: readonly string[];
   issues: readonly JudgeIssue[];
+  modelPrice?: string | undefined;
 }) {
   const promptError = issueOf(issues, "prompt");
   const promptErrorId = useId();
@@ -167,11 +176,12 @@ function JudgeBody({
           onChange={onChange}
           error={issueOf(issues, "model")}
           resultType={resultType}
+          price={modelPrice}
         />
       ) : (
         <RowField label="Model">
           <HStack gap={2} flexWrap="wrap">
-            <Box flex="1" minWidth="180px" maxWidth="260px">
+            <Box flex="1" minWidth="200px" maxWidth="320px">
               <Lent
                 of={ModelSelectorToken}
                 props={{
@@ -181,6 +191,8 @@ function JudgeBody({
                   size: "sm",
                   showConfigureAction: true,
                   forFeatureLabel: "the LLM judge",
+                  detail: modelPrice,
+                  nameFont: "body",
                 }}
                 fallback={
                   <Text textStyle="sm" fontFamily="mono" data-testid="llm-model">
@@ -195,16 +207,14 @@ function JudgeBody({
       )}
 
       <RowField label={judge.engine === "decision" ? "Question" : "Prompt"} invalid={!!promptError}>
-        <Textarea
-          rows={5}
-          autoresize
-          fontFamily="mono"
-          textStyle="xs"
-          bg="bg.subtle"
+        <CodeTextarea
+          language="template"
+          minLines={4}
+          invalid={!!promptError}
           aria-label="Prompt"
           aria-describedby={promptError ? promptErrorId : undefined}
           value={judge.prompt}
-          onChange={(event) => onChange({ ...judge, prompt: event.target.value })}
+          onChange={(prompt) => onChange({ ...judge, prompt })}
           data-testid="judge-prompt"
         />
         {promptError ? (
@@ -260,17 +270,15 @@ function CodeBody({
   return (
     <VStack align="stretch" gap={3} data-testid="code-body">
       <RowField label="Code" invalid={!!error}>
-        <Textarea
-          rows={10}
-          autoresize
-          fontFamily="mono"
-          textStyle="xs"
-          bg="bg.subtle"
+        <CodeTextarea
+          language="python"
+          minLines={10}
+          invalid={!!error}
           spellCheck={false}
           aria-label="Code"
           aria-describedby={error ? errorId : undefined}
           value={judge.code}
-          onChange={(event) => onChange({ ...judge, code: event.target.value })}
+          onChange={(code) => onChange({ ...judge, code })}
           data-testid="judge-code"
         />
         {error ? (
@@ -312,6 +320,7 @@ export function HowToJudgeSection({
   variables,
   issues,
   readOnlyReason,
+  modelPrice,
   isActive,
   onActivate,
 }: {
@@ -323,6 +332,8 @@ export function HowToJudgeSection({
   issues: readonly JudgeIssue[];
   /** Why the saved evaluator cannot be edited here; the section then shows only that. */
   readOnlyReason?: string | undefined;
+  /** What the picked model costs per 1,000 judged traces, once the strip has priced it. */
+  modelPrice?: string | undefined;
   isActive: boolean;
   onActivate: () => void;
 }) {
@@ -379,6 +390,7 @@ export function HowToJudgeSection({
                 onChange={onChange}
                 variables={variables}
                 issues={issues}
+                modelPrice={modelPrice}
               />
             )}
             {judge.engine === "code" && (

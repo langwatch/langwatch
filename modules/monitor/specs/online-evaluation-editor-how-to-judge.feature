@@ -46,6 +46,17 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then both count as a fail and resolved does not
 
   @integration
+  Scenario: The answers read as coloured chips next to a Skip chip
+    Given an LLM judge with the result type "Pass or fail"
+    Then the answer that counts as a fail is a red chip and the other a green one
+    And a Skip chip says a skipped trace counts as neither
+
+  @integration
+  Scenario: The model shows what it costs per 1,000 judged traces
+    Given the cost strip has priced the picked model
+    Then the model reads its price per 1,000 judged traces next to it
+
+  @integration
   Scenario: Every answer counting as a fail is refused
     Given a category judge whose answers are resolved and escalated
     When both are marked as a fail and the member presses Save
@@ -196,6 +207,11 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the editor opens Test it
     Then Test it lists the traces of the last 7 days the query matches, the first variable as the title and the second under it
     And no judge runs until the member presses Run on a trace or Run all
+
+  @integration
+  Scenario: Test it says when it cannot list the matching traces and offers Retry
+    When reading the traces the query matches fails before any was listed
+    Then Test it says it couldn't list them and Retry reads them again without running the judge
 
   @integration
   Scenario: Test it runs one listed trace on its own

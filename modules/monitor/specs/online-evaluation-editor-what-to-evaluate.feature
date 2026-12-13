@@ -69,6 +69,11 @@ Feature: What to evaluate in the online evaluation editor
     And the menu offers only the input, the output and the trace, which are read on arrival
 
   @integration
+  Scenario: Show query in Variables opens the statement under the rows
+    When the member turns on Show query in the Variables tab
+    Then the statement shows under the variables, editable as in the Query tab
+
+  @integration
   Scenario: A condition the field's form cannot write shows its SQL instead of a form
     When the statement holds "TotalCost = 0", an operator the Cost form does not offer
     Then Plain words names it by its kind, "Trace condition"
