@@ -19,6 +19,17 @@ export class EvaluationEditorFlagService {
 
   private constructor(private readonly deps: EvaluationEditorFlagDeps) {}
 
+  /** On, off, or the lookup's own error: for reads that refuse while off, not runs. */
+  async isOnStrictly(projectId: string): Promise<boolean> {
+    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+    if (!organizationId) return false;
+    return this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
+      kind: "project",
+      projectId,
+      organizationId,
+    });
+  }
+
   /** An unreadable flag reads as off, which leaves every run as it was before the editor. */
   async isOn(
     projectId: string,

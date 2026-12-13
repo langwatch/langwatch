@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:67`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:71`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -128,6 +128,22 @@ Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243
 
 ```typescript
 estimateOnlineEvaluationCost(input: OnlineEvaluationEstimateInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationEstimate>;
+```
+
+#### `listOnlineEvaluationSummaries`
+
+Runs, result and cost a day of every online evaluation over the last seven days (ADR-245).
+
+```typescript
+listOnlineEvaluationSummaries(input: OnlineEvaluationSummariesInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationSummaries>;
+```
+
+#### `getOnlineEvaluationResults`
+
+One online evaluation's results over a window, split by evaluator version (ADR-245).
+
+```typescript
+getOnlineEvaluationResults(input: OnlineEvaluationResultsInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationResults>;
 ```
 
 #### `countEvaluatorOutcomes`
@@ -349,7 +365,7 @@ type Response = unknown;
 
 ### `evaluations`
 
-Contract `../contract/src/evaluation.trpc.ts:30`, router `src/transport/evaluation.trpc.ts:10`.
+Contract `../contract/src/evaluation.trpc.ts:34`, router `src/transport/evaluation.trpc.ts:10`.
 
 | Procedure                                     | Kind     | Gate                                             | Input                                     | Output                             |
 | --------------------------------------------- | -------- | ------------------------------------------------ | ----------------------------------------- | ---------------------------------- |
@@ -361,6 +377,8 @@ Contract `../contract/src/evaluation.trpc.ts:30`, router `src/transport/evaluati
 | `evaluations.getMonitorPerformanceForProject` | query    | Permission `evaluations:view and analytics:view` | `monitorPerformanceForProjectInputSchema` | inline                             |
 | `evaluations.getEvaluationInputs`             | query    | Permission `traces:view`                         | `evaluationInputsInputSchema`             | `evaluationInputsSchema`           |
 | `evaluations.estimateOnlineEvaluationCost`    | query    | Permission `evaluations:view and traces:view`    | `onlineEvaluationEstimateInputSchema`     | `onlineEvaluationEstimateSchema`   |
+| `evaluations.listOnlineEvaluationSummaries`   | query    | Permission `evaluations:view`                    | `onlineEvaluationSummariesInputSchema`    | `onlineEvaluationSummariesSchema`  |
+| `evaluations.getOnlineEvaluationResults`      | query    | Permission `evaluations:view`                    | `onlineEvaluationResultsInputSchema`      | `onlineEvaluationResultsSchema`    |
 
 ```typescript
 // evaluations.availableEvaluators
@@ -372,7 +390,7 @@ type Output = z.infer<typeof evaluatorCatalogueSchema>; // ../contract/src/evalu
 
 // evaluations.availableCustomEvaluators
 type Input = z.infer<typeof evaluationProjectScopeSchema>; // ../contract/src/evaluation-trpc.schemas.ts:15
-// Output: inline, ../contract/src/evaluation.trpc.ts:43
+// Output: inline, ../contract/src/evaluation.trpc.ts:47
 type Output = {
   id: string;
   name: string;
@@ -406,7 +424,7 @@ interface Input {
   projectId: string;
   timeZone?: string;
 }
-// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:72)
+// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:76)
 
 // evaluations.getEvaluationInputs
 // Input: evaluationInputsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:29
@@ -433,6 +451,25 @@ interface Input {
   };
 }
 type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:264
+
+// evaluations.listOnlineEvaluationSummaries
+// Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:156
+interface Input {
+  projectId: string;
+  timeZone?: string;
+}
+type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:168
+
+// evaluations.getOnlineEvaluationResults
+// Input: onlineEvaluationResultsInputSchema, ../contract/src/evaluation.performance.ts:197
+interface Input {
+  projectId: string;
+  monitorId: string;
+  start: number;
+  end: number;
+  timeZone?: string;
+}
+type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:237
 ```
 
 ## Sockets
@@ -481,8 +518,8 @@ Declared at `src/eventing/evaluation-processing-definition.pipeline.ts:163`. Eve
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:317`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:318`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:318`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:319`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:43` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:44` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:45` |

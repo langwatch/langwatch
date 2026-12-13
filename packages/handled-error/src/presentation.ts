@@ -3347,6 +3347,10 @@ const presentations = {
     describe: () =>
       "The development secrets source could not be read. Sign in to it and try again.",
   },
+  online_evaluations_editor_not_enabled: {
+    title: "Online evaluation results aren't switched on here",
+    describe: () => "This project doesn't have the new online evaluations yet.",
+  },
   staff_copy_source_invalid: {
     title: "The copy's source session is not valid",
     describe: () =>
