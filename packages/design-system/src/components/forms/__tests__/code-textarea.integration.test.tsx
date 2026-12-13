@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { renderWithDesignSystem } from "../../../testing/index.tsx";
+import { CodeTextarea, type CodeTextareaProps } from "../code-textarea.tsx";
+
+afterEach(cleanup);
+
+function Controlled({ onChange, ...props }: CodeTextareaProps) {
+  const [value, setValue] = useState(props.value);
+  return (
+    <CodeTextarea
+      {...props}
+      value={value}
+      onChange={(next) => {
+        setValue(next);
+        onChange(next);
+      }}
+    />
+  );
+}
+
+const lineNumbers = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll("[data-line-number]")).map((cell) => cell.textContent);
+const tokenTexts = (container: HTMLElement, kind: string) =>
+  Array.from(container.querySelectorAll(`[data-token="${kind}"]`)).map((el) => el.textContent);
+
+describe("Feature: Code typed into a form reads like code", () => {
+  /** @scenario "Template variables show as chips while the text stays plain" */
+  it("Scenario: Template variables show as chips while the text stays plain", () => {
+    const prompt = "Grade {{output}} against {{expected}}";
+    const { container } = renderWithDesignSystem(
+      <CodeTextarea
+        value={prompt}
+        onChange={() => undefined}
+        language="template"
+        aria-label="Prompt"
+      />,
+    );
+
+    expect(tokenTexts(container, "variable")).toEqual(["{{output}}", "{{expected}}"]);
+    expect(screen.getByLabelText("Prompt")).toHaveValue(prompt);
+    expect(screen.getByLabelText("Prompt").tagName).toBe("TEXTAREA");
+  });
+
+  /** @scenario "Line numbers follow logical lines" */
+  it("Scenario: Line numbers follow logical lines", () => {
+    const long = "a very long line ".repeat(40);
+    const { container } = renderWithDesignSystem(
+      <CodeTextarea value={`one\n${long}\nthree\n`} onChange={() => undefined} minLines={1} />,
+    );
+
+    expect(lineNumbers(container)).toEqual(["1", "2", "3", "4"]);
+    expect(container.querySelector('[data-code-line="2"]')?.textContent).toBe(long);
+  });
+
+  /** @scenario "SQL keywords are highlighted" */
+  it("Scenario: SQL keywords are highlighted", () => {
+    const { container } = renderWithDesignSystem(
+      <CodeTextarea
+        value="select input FROM trace Where name = 'x'"
+        onChange={() => undefined}
+        language="sql"
+      />,
+    );
+
+    expect(tokenTexts(container, "keyword")).toEqual(["select", "FROM", "Where"]);
+    expect(tokenTexts(container, "string")).toEqual(["'x'"]);
+  });
+
+  /** @scenario "Typing reports the new text" */
+  it("Scenario: Typing reports the new text", async () => {
+    const onChange = vi.fn();
+    renderWithDesignSystem(
+      <Controlled value="" onChange={onChange} language="sql" aria-label="Query" />,
+    );
+
+    await userEvent.type(screen.getByLabelText("Query"), "SELECT 1");
+
+    expect(onChange).toHaveBeenLastCalledWith("SELECT 1");
+    expect(screen.getByLabelText("Query")).toHaveValue("SELECT 1");
+  });
+
+  /** @scenario "An invalid field is marked" */
+  it("Scenario: An invalid field is marked", () => {
+    renderWithDesignSystem(
+      <CodeTextarea value="SELEC 1" onChange={() => undefined} invalid aria-label="Query" />,
+    );
+
+    expect(screen.getByLabelText("Query")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("passes textarea attributes and the ref through", () => {
+    const ref = { current: null as HTMLTextAreaElement | null };
+    renderWithDesignSystem(
+      <CodeTextarea
+        ref={ref}
+        value=""
+        onChange={() => undefined}
+        placeholder="Write a query"
+        data-testid="query-field"
+        disabled
+      />,
+    );
+
+    const field = screen.getByTestId("query-field");
+    expect(ref.current).toBe(field);
+    expect(field).toHaveAttribute("placeholder", "Write a query");
+    expect(field).toBeDisabled();
+  });
+
+  it("tints the lines the caller names", () => {
+    const { container } = renderWithDesignSystem(
+      <CodeTextarea
+        value={"SELECT a\nFROM t\nWHERE b"}
+        onChange={() => undefined}
+        language="sql"
+        lineTone={(line) => (line.startsWith("WHERE") ? "blue" : undefined)}
+      />,
+    );
+
+    expect(container.querySelector('[data-code-line="3"]')).toHaveAttribute("data-tone", "blue");
+    expect(container.querySelector('[data-code-line="1"]')).not.toHaveAttribute("data-tone");
+  });
+});
