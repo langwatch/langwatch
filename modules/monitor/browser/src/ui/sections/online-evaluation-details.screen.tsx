@@ -5,19 +5,28 @@
  */
 
 import { BackLink } from "@langwatch/design-system/back-link";
-import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import { Badge, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Badge,
+  Box,
+  HStack,
+  Skeleton,
+  Spacer,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
+import { HandledErrorAlert } from "@langwatch/error-views";
 import { Activity, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
 
 import {
   refusalOf,
-  useLegacyWorkbenchSlug,
+  useEditTarget,
+  type EditTarget,
   useOnlineEvaluationResults,
 } from "../../behavior/use-online-evaluation-results.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
@@ -60,19 +69,21 @@ function Refused({
 function editMonitor({
   host,
   projectSlug,
-  workbenchSlug,
+  target,
   monitorId,
 }: {
   host: ReturnType<typeof useMonitorHost>;
   projectSlug: string;
-  workbenchSlug: string | undefined;
+  target: EditTarget;
   monitorId: string;
 }): void {
-  if (workbenchSlug) {
-    host.navigate(`/${projectSlug}/experiments/workbench/${workbenchSlug}`);
+  if (target.kind === "workbench") {
+    host.navigate(`/${projectSlug}/experiments/workbench/${target.slug}`);
     return;
   }
-  host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } });
+  if (target.kind === "drawer") {
+    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } });
+  }
 }
 
 export default function OnlineEvaluationDetailsScreen() {
@@ -95,10 +106,10 @@ export default function OnlineEvaluationDetailsScreen() {
     projectId,
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
   });
-  const workbenchSlug = useLegacyWorkbenchSlug({
+  const editTarget = useEditTarget({
     projectId,
-    experimentId: monitor.data?.experimentId,
-    enabled: canManage && host.hasPermission("experiments:view"),
+    experimentId: canManage ? monitor.data?.experimentId : null,
+    canViewExperiments: host.hasPermission("experiments:view"),
   });
 
   if (!projectId || !projectSlug || !monitorId) return null;
@@ -137,7 +148,10 @@ export default function OnlineEvaluationDetailsScreen() {
           canManage && data ? (
             <PageLayout.HeaderButton
               data-testid="monitor-details-edit"
-              onClick={() => editMonitor({ host, projectSlug, workbenchSlug, monitorId: data.id })}
+              disabled={editTarget.kind === "pending" || editTarget.kind === "failed"}
+              onClick={() =>
+                editMonitor({ host, projectSlug, target: editTarget, monitorId: data.id })
+              }
             >
               <LuPencil size={14} />
               Edit
@@ -155,13 +169,13 @@ export default function OnlineEvaluationDetailsScreen() {
       <FullWidthListPageContent>
         <VStack align="stretch" gap={5} paddingBottom={8}>
           {!data && monitor.isError && (
-            <Banner
-              status="error"
-              placement="inline"
-              title="Couldn't load this online evaluation"
-              action={<BannerAction onClick={() => void monitor.refetch()}>Try again</BannerAction>}
-              data-testid="monitor-details-error"
-            />
+            <Box data-testid="monitor-details-error">
+              <HandledErrorAlert
+                error={monitor.error}
+                fallbackTitle="Couldn't load this online evaluation"
+                onRetry={() => void monitor.refetch()}
+              />
+            </Box>
           )}
           {data && (
             <HStack gap={2} flexWrap="wrap" data-testid="monitor-details-facts">
@@ -205,13 +219,13 @@ export default function OnlineEvaluationDetailsScreen() {
             <Skeleton height="320px" data-testid="results-loading" />
           )}
           {results.isError && !refusalOf(results.error) && (
-            <Banner
-              status="error"
-              placement="inline"
-              title="Couldn't load the results of this online evaluation"
-              action={<BannerAction onClick={() => void results.refetch()}>Try again</BannerAction>}
-              data-testid="results-error"
-            />
+            <Box data-testid="results-error">
+              <HandledErrorAlert
+                error={results.error}
+                fallbackTitle="Couldn't load the results of this online evaluation"
+                onRetry={() => void results.refetch()}
+              />
+            </Box>
           )}
           {results.data && (
             <OnlineEvaluationResultsBody

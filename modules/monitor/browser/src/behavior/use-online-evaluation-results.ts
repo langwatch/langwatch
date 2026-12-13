@@ -119,22 +119,37 @@ export function useOnlineEvaluationResults({
   return { monitor, results, window, pickWindow };
 }
 
-/** The workbench a legacy experiment-backed evaluation is edited in, when it has one. */
-export function useLegacyWorkbenchSlug({
+/** Where an evaluation is edited: the drawer, its legacy workbench, or not known yet. */
+export type EditTarget =
+  | { kind: "drawer" }
+  | { kind: "workbench"; slug: string }
+  | { kind: "pending" }
+  | { kind: "failed" };
+
+/**
+ * A legacy experiment-backed evaluation is edited in its workbench. Edit waits for the lookup
+ * and stays off when it failed; without experiment access the drawer is the only way in.
+ */
+export function useEditTarget({
   projectId,
   experimentId,
-  enabled,
+  canViewExperiments,
 }: {
   projectId: string | undefined;
   experimentId: string | null | undefined;
-  enabled: boolean;
-}): string | undefined {
+  canViewExperiments: boolean;
+}): EditTarget {
+  const lookup = !!projectId && !!experimentId && canViewExperiments;
   const experiments = monitorApi.experiments.getAllByProjectId.useQuery(
     { projectId: projectId ?? "" },
-    { enabled: !!projectId && !!experimentId && enabled },
+    { enabled: lookup },
   );
-  const experiment = (experiments.data ?? []).find((one) => one.id === experimentId);
+  if (!lookup) return { kind: "drawer" };
+  if (experiments.data === undefined) {
+    return experiments.isError ? { kind: "failed" } : { kind: "pending" };
+  }
+  const experiment = experiments.data.find((one) => one.id === experimentId);
   return experiment && isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState)
-    ? experiment.slug
-    : undefined;
+    ? { kind: "workbench", slug: experiment.slug }
+    : { kind: "drawer" };
 }

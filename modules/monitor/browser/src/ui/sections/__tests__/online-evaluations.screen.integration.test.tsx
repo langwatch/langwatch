@@ -5,6 +5,7 @@
  */
 
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SetupWithAgentButtonToken } from "@langwatch/trace-client";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -43,6 +44,14 @@ const calls = vi.hoisted(() => ({
   copy: vi.fn(),
 }));
 
+/** The cache writes the list's actions make, and nothing more. */
+type ListUtils = {
+  monitors: {
+    getAllForProject: { setData: () => void };
+    getById: { setData: () => void };
+  };
+};
+
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const mutation = (spy: (input: unknown) => unknown) => ({
     useMutation: (options?: {
@@ -61,13 +70,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
   return {
     monitorApi: {
-      useUtils: () => {
-        const invalidate = { invalidate: () => Promise.resolve() };
-        return {
-          monitors: { getAllForProject: invalidate, getById: invalidate },
-          evaluations: { listOnlineEvaluationSummaries: invalidate },
-        };
-      },
+      useUtils: () =>
+        createApiFixture<ListUtils>(
+          {
+            monitors: createApiFixture<ListUtils["monitors"]>(
+              { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
+              "utils.monitors",
+            ),
+          },
+          "utils",
+        ),
       monitors: {
         getAllForProject: {
           useQuery: () => ({

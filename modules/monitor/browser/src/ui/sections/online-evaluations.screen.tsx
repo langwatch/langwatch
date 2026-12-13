@@ -4,11 +4,11 @@
  * platform/app drawers; analytics uses real links, not overlays.
  */
 
-import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import { HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import { HandledErrorAlert } from "@langwatch/error-views";
 import { Activity, Plus, Shield } from "lucide-react";
 
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
@@ -204,19 +204,17 @@ export default function OnlineEvaluationsScreen() {
               </Text>
             </VStack>
             {editorOn && summaries.isError && (
-              <Banner
-                status="error"
-                placement="inline"
-                title={
-                  summaries.data === undefined
-                    ? "Couldn't load the last 7 days"
-                    : "Couldn't refresh the last 7 days"
-                }
-                action={
-                  <BannerAction onClick={() => void summaries.refetch()}>Try again</BannerAction>
-                }
-                data-testid="summaries-error"
-              />
+              <Box data-testid="summaries-error">
+                <HandledErrorAlert
+                  error={summaries.error}
+                  fallbackTitle={
+                    summaries.data === undefined
+                      ? "Couldn't load the last 7 days"
+                      : "Couldn't refresh the last 7 days"
+                  }
+                  onRetry={() => void summaries.refetch()}
+                />
+              </Box>
             )}
             <MonitorTable
               editorOn={editorOn}

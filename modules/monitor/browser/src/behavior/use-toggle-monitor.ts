@@ -1,4 +1,4 @@
-/** Pause or resume one online evaluation, then refresh every read that shows its status. */
+/** Pause or resume one online evaluation, then write the confirmed status into its reads. */
 
 import { monitorApi } from "./monitor-api.ts";
 
@@ -11,10 +11,13 @@ export function useToggleMonitor({
 }) {
   const utils = monitorApi.useUtils();
   const mutation = monitorApi.monitors.toggle.useMutation({
-    onSuccess: (_result, input) => {
-      void utils.monitors.getAllForProject.invalidate({ projectId: input.projectId });
-      void utils.monitors.getById.invalidate({ projectId: input.projectId, id: input.id });
-      void utils.evaluations.listOnlineEvaluationSummaries.invalidate();
+    onSuccess: (_result, { projectId: project, id, enabled }) => {
+      utils.monitors.getAllForProject.setData({ projectId: project }, (monitors) =>
+        monitors?.map((monitor) => (monitor.id === id ? { ...monitor, enabled } : monitor)),
+      );
+      utils.monitors.getById.setData({ projectId: project, id }, (monitor) =>
+        monitor ? { ...monitor, enabled } : monitor,
+      );
     },
     onError,
   });

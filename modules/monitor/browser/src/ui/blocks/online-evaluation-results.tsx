@@ -65,6 +65,19 @@ function chartOf({ results, timeZone }: { results: OnlineEvaluationResults; time
   };
 }
 
+/** Whether a bucket holds a value for the chart's metric. */
+function hasResult({
+  metric,
+  point,
+}: {
+  metric: OnlineEvaluationResults["metric"];
+  point: OnlineEvaluationResults["series"][number];
+}): boolean {
+  if (metric === "pass_rate") return point.passRate !== null;
+  if (metric === "score") return point.meanScore !== null;
+  return point.runs > 0;
+}
+
 /** A dashed mark at the bucket where each version after the first started, on a drawn point. */
 function markersOf({
   results,
@@ -78,9 +91,10 @@ function markersOf({
   const { granularity } = results.window;
   const labelOf = (start: number) => bucketLabelOf({ start, granularity, timeZone });
   return results.versions.slice(1).flatMap((version) => {
-    const ran = version.series.filter((point) => point.runs + point.errors > 0);
-    // An errors-only first day has no point on the chart, so the mark moves to the first one drawn.
-    const first = ran.find((point) => drawn.has(labelOf(point.start)));
+    // An errors-only first day has no value of its own, so the mark moves to its first result.
+    const first = version.series.find(
+      (point) => hasResult({ metric: results.metric, point }) && drawn.has(labelOf(point.start)),
+    );
     return first ? [{ label: labelOf(first.start), name: versionNameOf(version.version) }] : [];
   });
 }

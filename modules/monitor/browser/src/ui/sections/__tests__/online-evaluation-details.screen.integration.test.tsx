@@ -6,6 +6,7 @@
  * @see modules/monitor/specs/online-evaluation-results-screens.feature
  */
 
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,69 +24,101 @@ const { state, calls } = vi.hoisted(() => ({
     results: null as Record<string, unknown> | null,
     resultsError: null as unknown,
     experiments: [] as { id: string; slug: string; workbenchState: unknown }[],
+    experimentsPending: false,
   },
   calls: {
     resultsQuery: vi.fn(),
     toggle: vi.fn(),
-    invalidated: vi.fn(),
+    written: vi.fn(),
     monitorRefetch: vi.fn(),
     resultsRefetch: vi.fn(),
   },
 }));
 
-const invalidator = (name: string) => ({
-  invalidate: (input?: unknown) => calls.invalidated(name, input),
+type Query = { useQuery: (input: unknown, options: { enabled: boolean }) => unknown };
+type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
+/** The slice of the monitor client the details page calls, and nothing more. */
+type DetailsClient = {
+  useUtils: () => { monitors: { getAllForProject: Written; getById: Written } };
+  monitors: {
+    getById: { useQuery: () => unknown };
+    toggle: {
+      useMutation: (options: { onSuccess: (result: unknown, input: unknown) => void }) => unknown;
+    };
+  };
+  experiments: { getAllByProjectId: Query };
+  evaluations: { getOnlineEvaluationResults: Query };
+};
+
+/** Records what a cache write leaves behind, applied to a list or a monitor that was active. */
+const writtenTo = (name: string, held: unknown): Written => ({
+  setData: (input, update) => calls.written(name, input, update(held)),
 });
 
 vi.mock("../../../behavior/monitor-api.ts", () => ({
-  monitorApi: {
-    useUtils: () => ({
-      monitors: {
-        getAllForProject: invalidator("getAllForProject"),
-        getById: invalidator("getById"),
-      },
-      evaluations: { listOnlineEvaluationSummaries: invalidator("listOnlineEvaluationSummaries") },
-    }),
-    monitors: {
-      getById: {
-        useQuery: () => ({
-          data: state.monitor ?? undefined,
-          error: state.monitorError,
-          isError: !!state.monitorError,
-          refetch: calls.monitorRefetch,
-        }),
-      },
-      toggle: {
-        useMutation: (options: { onSuccess: (result: unknown, input: unknown) => void }) => ({
-          mutate: (input: unknown) => {
-            calls.toggle(input);
-            options.onSuccess(undefined, input);
-          },
-        }),
-      },
-    },
-    experiments: {
-      getAllByProjectId: {
-        useQuery: (_input: unknown, options: { enabled: boolean }) => ({
-          data: options.enabled ? state.experiments : undefined,
-        }),
-      },
-    },
-    evaluations: {
-      getOnlineEvaluationResults: {
-        useQuery: (input: unknown, options: { enabled: boolean }) => {
-          if (options.enabled) calls.resultsQuery(input);
-          return {
-            data: options.enabled && !state.resultsError ? state.results : undefined,
-            error: options.enabled ? state.resultsError : null,
-            isError: options.enabled && !!state.resultsError,
-            isLoading: false,
-            refetch: calls.resultsRefetch,
-          };
+  monitorApi: createApiFixture<DetailsClient>(
+    {
+      useUtils: () => ({
+        monitors: {
+          getAllForProject: writtenTo("getAllForProject", [
+            { id: "mon_judge", enabled: true },
+            { id: "mon_other", enabled: true },
+          ]),
+          getById: writtenTo("getById", { id: "mon_judge", enabled: true }),
         },
-      },
+      }),
+      monitors: createApiFixture<DetailsClient["monitors"]>(
+        {
+          getById: {
+            useQuery: () => ({
+              data: state.monitor ?? undefined,
+              error: state.monitorError,
+              isError: !!state.monitorError,
+              refetch: calls.monitorRefetch,
+            }),
+          },
+          toggle: {
+            useMutation: (options) => ({
+              mutate: (input: unknown) => {
+                calls.toggle(input);
+                options.onSuccess(undefined, input);
+              },
+            }),
+          },
+        },
+        "monitorApi.monitors",
+      ),
+      experiments: createApiFixture<DetailsClient["experiments"]>(
+        {
+          getAllByProjectId: {
+            useQuery: (_input, options) => ({
+              data: options.enabled && !state.experimentsPending ? state.experiments : undefined,
+              isError: false,
+            }),
+          },
+        },
+        "monitorApi.experiments",
+      ),
+      evaluations: createApiFixture<DetailsClient["evaluations"]>(
+        {
+          getOnlineEvaluationResults: {
+            useQuery: (input, options) => {
+              if (options.enabled) calls.resultsQuery(input);
+              return {
+                data: options.enabled && !state.resultsError ? state.results : undefined,
+                error: options.enabled ? state.resultsError : null,
+                isError: options.enabled && !!state.resultsError,
+                isLoading: false,
+                refetch: calls.resultsRefetch,
+              };
+            },
+          },
+        },
+        "monitorApi.evaluations",
+      ),
     },
-  },
+    "monitorApi",
+  ),
 }));
 
 const totals = (overrides: Record<string, unknown> = {}) => ({
@@ -187,6 +220,7 @@ beforeEach(() => {
   state.results = versionedResults();
   state.resultsError = null;
   state.experiments = [];
+  state.experimentsPending = false;
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -396,9 +430,9 @@ describe("given a version whose first day only errored", () => {
   it("marks the version at the first day it has a result", () => {
     const base = versionedResults();
     const errorsOnly = totals({ runs: 0, errors: 5 });
+    // The window still has a pass rate on Friday, from v7's runs that day.
     state.results = {
       ...base,
-      series: [...base.series.slice(0, 3), point(3, errorsOnly), ...base.series.slice(4)],
       versions: [
         base.versions[0],
         {
@@ -419,7 +453,7 @@ describe("given a version whose first day only errored", () => {
 
 describe("given the viewer pauses the evaluation on its details page", () => {
   /** @scenario A status change on the details page shows on the list */
-  it("refreshes the list, the summaries and the details read", async () => {
+  it("writes the confirmed status into the list and the details read", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
@@ -430,9 +464,14 @@ describe("given the viewer pauses the evaluation on its details page", () => {
       projectId: "proj-1",
       enabled: false,
     });
-    const refreshed = calls.invalidated.mock.calls.map(([name]) => name);
-    expect(refreshed).toEqual(
-      expect.arrayContaining(["getAllForProject", "getById", "listOnlineEvaluationSummaries"]),
+    expect(calls.written).toHaveBeenCalledWith("getAllForProject", { projectId: "proj-1" }, [
+      { id: "mon_judge", enabled: false },
+      { id: "mon_other", enabled: true },
+    ]);
+    expect(calls.written).toHaveBeenCalledWith(
+      "getById",
+      { projectId: "proj-1", id: "mon_judge" },
+      { id: "mon_judge", enabled: false },
     );
   });
 });
@@ -453,5 +492,24 @@ describe("given a legacy evaluation published from an experiment", () => {
     await user.click(screen.getByTestId("monitor-details-edit"));
 
     expect(fake.navigations).toEqual(["/web-app/experiments/workbench/refund-check"]);
+  });
+});
+
+describe("given an experiment-backed evaluation whose experiment is still being looked up", () => {
+  /** @scenario Edit waits until it knows where an experiment-backed evaluation is edited */
+  it("keeps Edit off and opens nothing", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = monitor({ experimentId: "exp_1" });
+    state.experimentsPending = true;
+    const fake = host({
+      grants: new Set(["evaluations:view", "evaluations:manage", "experiments:view"]),
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    const edit = screen.getByTestId("monitor-details-edit");
+    expect(edit).toBeDisabled();
+    await user.click(edit);
+    expect(fake.overlays).toEqual([]);
+    expect(fake.navigations).toEqual([]);
   });
 });

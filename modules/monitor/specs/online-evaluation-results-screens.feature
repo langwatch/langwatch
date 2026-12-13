@@ -119,7 +119,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A status change on the list shows on the details page
       Given an active evaluation
       When the viewer pauses it from the list
-      Then that evaluation's details read is refreshed along with the list
+      Then that evaluation's details read and the list show it as paused
 
   Rule: The Results tab shows one evaluation over the window the viewer picks
 
@@ -192,6 +192,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     @integration
     Scenario: A version whose first day only errored is marked at its first result
       Given version 8 whose first day had only errors and results from the next day
+      And version 7 still had results on that first day
       When the viewer opens the Results tab
       Then v8 is marked on the first day it has a result
 
@@ -199,7 +200,13 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A status change on the details page shows on the list
       Given an active evaluation
       When the viewer pauses it on its details page
-      Then the list, its seven-day summaries and the details read are refreshed
+      Then the list and the details read show it as paused without reading it again
+
+    @integration
+    Scenario: Edit waits until it knows where an experiment-backed evaluation is edited
+      Given an evaluation published from an experiment that is still being looked up
+      When the viewer opens its details page
+      Then Edit is off and opens neither the drawer nor the workbench
 
     @integration
     Scenario: A legacy experiment-backed evaluation is edited in its workbench

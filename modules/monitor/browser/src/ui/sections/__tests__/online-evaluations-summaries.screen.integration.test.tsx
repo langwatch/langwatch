@@ -6,6 +6,7 @@
  * @see modules/monitor/specs/online-evaluation-results-screens.feature
  */
 
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,9 +27,18 @@ const { state, calls } = vi.hoisted(() => ({
     summariesRefetch: vi.fn(),
     performanceQuery: vi.fn(),
     toggle: vi.fn(),
-    invalidated: vi.fn(),
+    written: vi.fn(),
   },
 }));
+
+type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
+/** The cache writes the list's status switch makes, and nothing more. */
+type ListUtils = { monitors: { getAllForProject: Written; getById: Written } };
+
+/** Records what a cache write leaves behind, applied to what the cache held. */
+const writtenTo = (name: string, held: unknown): Written => ({
+  setData: (input, update) => calls.written(name, input, update(held)),
+});
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const mutation = (spy: (input: unknown) => unknown) => ({
@@ -43,20 +53,21 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
   return {
     monitorApi: {
-      useUtils: () => {
-        const invalidator = (name: string) => ({
-          invalidate: (input?: unknown) => calls.invalidated(name, input),
-        });
-        return {
-          monitors: {
-            getAllForProject: invalidator("getAllForProject"),
-            getById: invalidator("getById"),
+      useUtils: () =>
+        createApiFixture<ListUtils>(
+          {
+            monitors: createApiFixture<ListUtils["monitors"]>(
+              {
+                getAllForProject: writtenTo("getAllForProject", [
+                  { id: "mon_judge", enabled: true },
+                ]),
+                getById: writtenTo("getById", { id: "mon_judge", enabled: true }),
+              },
+              "utils.monitors",
+            ),
           },
-          evaluations: {
-            listOnlineEvaluationSummaries: invalidator("listOnlineEvaluationSummaries"),
-          },
-        };
-      },
+          "utils",
+        ),
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -340,12 +351,15 @@ describe("given the online evaluations editor is on", () => {
     });
 
     /** @scenario A status change on the list shows on the details page */
-    it("refreshes that evaluation's details read as well as the list", () => {
-      expect(calls.invalidated).toHaveBeenCalledWith("getById", {
-        projectId: "proj-1",
-        id: "mon_judge",
-      });
-      expect(calls.invalidated).toHaveBeenCalledWith("getAllForProject", { projectId: "proj-1" });
+    it("writes the confirmed status into that evaluation's details read and the list", () => {
+      expect(calls.written).toHaveBeenCalledWith(
+        "getById",
+        { projectId: "proj-1", id: "mon_judge" },
+        { id: "mon_judge", enabled: false },
+      );
+      expect(calls.written).toHaveBeenCalledWith("getAllForProject", { projectId: "proj-1" }, [
+        { id: "mon_judge", enabled: false },
+      ]);
     });
   });
 
