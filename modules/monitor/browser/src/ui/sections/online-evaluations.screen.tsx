@@ -14,7 +14,7 @@ import { Activity, PencilRuler, Plus, Shield } from "lucide-react";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useMonitorRowActions } from "../../behavior/use-monitor-row-actions.ts";
-import { useOnlineEvaluationSummaries } from "../../behavior/use-online-evaluation-results.ts";
+import { useOnlineEvaluationSummaries } from "../../behavior/use-online-evaluation-summaries.ts";
 import { useOnlineEvaluations } from "../../behavior/use-online-evaluations.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";

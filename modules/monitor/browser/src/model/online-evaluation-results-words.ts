@@ -290,7 +290,6 @@ export function windowBoundsOf({ window, now }: { window: ResultWindowValue; now
   return { start: end - days * DAY_MS, end };
 }
 
-/** A bucket's name on the chart: the hour, the day or the week it starts. */
 /**
  * Each bucket's label; buckets that read the same local time (the repeated hour when clocks go
  * back) also name their offset, so no two buckets share a point on the chart.
@@ -321,6 +320,7 @@ export function bucketLabelsOf({
   );
 }
 
+/** A bucket's name on the chart: the hour, the day or the week it starts. */
 export function bucketLabelOf({
   start,
   granularity,

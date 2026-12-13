@@ -80,9 +80,10 @@ export class MonitorService {
   /** Every monitor; one pinned to a label carries that version's evaluator, as it runs. */
   async getAllForProject(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
     const monitors = await this.options.repository.findAll(input);
+    const versions = new Map<string, Promise<Evaluator>>();
     const read = await Promise.all(
       monitors.map((monitor) =>
-        monitor.evaluatorLabel ? this.readable(monitor) : Promise.resolve(monitor),
+        monitor.evaluatorLabel ? this.readable(monitor, versions) : Promise.resolve(monitor),
       ),
     );
     return this.withPeople(read);
@@ -194,13 +195,18 @@ export class MonitorService {
   }
 
   /** The monitor as it runs: its evaluator at the pinned label, else the latest, numbered. */
-  private async readable(monitor: MonitorWithEvaluator): Promise<MonitorWithEvaluator> {
+  private async readable(
+    monitor: MonitorWithEvaluator,
+    versions = new Map<string, Promise<Evaluator>>(),
+  ): Promise<MonitorWithEvaluator> {
     if (!monitor.evaluator) return monitor;
-    const evaluator = await this.options.evaluators.atLabelOrLatest({
-      evaluator: monitor.evaluator,
-      label: monitor.evaluatorLabel ?? null,
-    });
-    return { ...monitor, evaluator };
+    const label = monitor.evaluatorLabel ?? null;
+    const key = JSON.stringify([monitor.evaluator.id, label]);
+    const read =
+      versions.get(key) ??
+      this.options.evaluators.atLabelOrLatest({ evaluator: monitor.evaluator, label });
+    versions.set(key, read);
+    return { ...monitor, evaluator: await read };
   }
 
   /** Fills `createdBy` and `updatedBy`; a monitor with no recorded creator keeps null. */

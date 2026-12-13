@@ -26,6 +26,7 @@ const { state, calls } = vi.hoisted(() => ({
     experiments: [] as { id: string; slug: string; workbenchState: unknown }[],
     experimentsPending: false,
     experimentsError: null as unknown,
+    toggleError: null as unknown,
   },
   calls: {
     resultsQuery: vi.fn(),
@@ -45,7 +46,10 @@ type DetailsClient = {
   monitors: {
     getById: { useQuery: () => unknown };
     toggle: {
-      useMutation: (options: { onSuccess: (result: unknown, input: unknown) => void }) => unknown;
+      useMutation: (options: {
+        onSuccess: (result: unknown, input: unknown) => void;
+        onError: (error: unknown) => void;
+      }) => unknown;
     };
   };
   experiments: { getAllByProjectId: Query };
@@ -86,7 +90,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
             useMutation: (options) => ({
               mutate: (input: unknown) => {
                 calls.toggle(input);
-                options.onSuccess(undefined, input);
+                if (state.toggleError) options.onError(state.toggleError);
+                else options.onSuccess(undefined, input);
               },
             }),
           },
@@ -232,6 +237,7 @@ beforeEach(() => {
   state.experiments = [];
   state.experimentsPending = false;
   state.experimentsError = null;
+  state.toggleError = null;
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -484,6 +490,25 @@ describe("given the viewer pauses the evaluation on its details page", () => {
       { projectId: "proj-1", id: "mon_judge" },
       { id: "mon_judge", enabled: false },
     );
+  });
+});
+
+describe("given the viewer pauses the evaluation on its details page and the change fails", () => {
+  /** @scenario A failed status change says so and keeps the switch as it was */
+  it("reports the failure and leaves the evaluation running", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.toggleError = new Error("internal_error");
+    const fake = host();
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    const toggle = screen.getByRole("checkbox", { name: "Pause Refund within policy" });
+    await user.click(toggle);
+
+    expect(fake.failures).toEqual([
+      { error: state.toggleError, fallbackTitle: "Couldn't change the status" },
+    ]);
+    expect(calls.written).not.toHaveBeenCalled();
+    expect(toggle.closest("label")).toHaveAttribute("data-state", "checked");
   });
 });
 

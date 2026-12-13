@@ -23,12 +23,8 @@ import { Activity, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
 
-import {
-  refusalOf,
-  useEditTarget,
-  type EditTarget,
-  useOnlineEvaluationResults,
-} from "../../behavior/use-online-evaluation-results.ts";
+import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
+import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
@@ -37,6 +33,7 @@ import {
   levelNameOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
+import { refusalOf } from "../../model/results-refusal.ts";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip } from "../elements/result-words.tsx";

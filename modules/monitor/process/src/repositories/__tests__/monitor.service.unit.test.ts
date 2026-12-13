@@ -235,6 +235,33 @@ describe("MonitorService", () => {
     });
   });
 
+  describe("when two monitors pinned to the same label are listed", () => {
+    /** @scenario Monitors pinned to the same label share one version read */
+    it("reads the evaluator at that label once", async () => {
+      const evaluator = evaluatorSchema.parse({
+        id: "evaluator_1",
+        projectId: "project_1",
+        name: "Quality",
+        slug: "quality",
+        type: "workflow",
+        config: {},
+        workflowId: "workflow_latest",
+        copiedFromEvaluatorId: null,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      const pinned = { ...stored, checkType: "workflow", evaluatorLabel: "production", evaluator };
+      const { service, evaluators } = harness({
+        seed: [pinned, { ...pinned, id: "monitor_2", slug: "monitor-2" }],
+      });
+
+      await service.getAllForProject({ projectId: "project_1" });
+
+      expect(evaluators.versionReads).toEqual([["evaluator_1", "production"]]);
+    });
+  });
+
   describe("when a guardrail runs an LLM judge evaluator whose failOn is true", () => {
     /** @scenario The evaluate API and guardrails read the judge's failing answers too */
     it("carries the judge engine whose failing answers decide the verdict", async () => {

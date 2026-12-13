@@ -21,6 +21,7 @@ const { state, calls } = vi.hoisted(() => ({
     summariesError: false,
     summariesLoading: false,
     summariesHeld: false,
+    toggleError: null as unknown,
   },
   calls: {
     summariesQuery: vi.fn(),
@@ -41,12 +42,17 @@ const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => 
 });
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
-  const mutation = (spy: (input: unknown) => unknown) => ({
-    useMutation: (options?: { onSuccess?: (result: unknown, input: unknown) => void }) => ({
+  const mutation = (spy: (input: unknown) => unknown, failure: () => unknown = () => null) => ({
+    useMutation: (options?: {
+      onSuccess?: (result: unknown, input: unknown) => void;
+      onError?: (error: unknown) => void;
+    }) => ({
       isPending: false,
       mutate: (input: unknown) => {
         spy(input);
-        options?.onSuccess?.(undefined, input);
+        const error = failure();
+        if (error) options?.onError?.(error);
+        else options?.onSuccess?.(undefined, input);
       },
     }),
   });
@@ -79,7 +85,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             refetch: () => {},
           }),
         },
-        toggle: mutation(calls.toggle),
+        toggle: mutation(calls.toggle, () => state.toggleError),
         delete: mutation(vi.fn()),
         copy: mutation(vi.fn()),
       },
@@ -163,6 +169,7 @@ beforeEach(() => {
   state.summariesError = false;
   state.summariesLoading = false;
   state.summariesHeld = false;
+  state.toggleError = null;
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -361,6 +368,24 @@ describe("given the online evaluations editor is on", () => {
       expect(calls.written).toHaveBeenCalledWith("getAllForProject", { projectId: "proj-1" }, [
         { id: "mon_judge", enabled: false },
       ]);
+    });
+  });
+
+  describe("when the viewer turns a status switch off and the change fails", () => {
+    /** @scenario A failed status change says so and keeps the switch as it was */
+    it("reports the failure and leaves the evaluation running", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.toggleError = new Error("internal_error");
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const toggle = screen.getByRole("checkbox", { name: "Pause Refund within policy" });
+      await user.click(toggle);
+
+      expect(host.failures).toEqual([
+        { error: state.toggleError, fallbackTitle: "Couldn't change the status" },
+      ]);
+      expect(calls.written).not.toHaveBeenCalled();
+      expect(toggle.closest("label")).toHaveAttribute("data-state", "checked");
     });
   });
 

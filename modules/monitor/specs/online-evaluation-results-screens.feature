@@ -121,6 +121,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer pauses it from the list
       Then that evaluation's details read and the list show it as paused
 
+    @integration
+    Scenario: A failed status change says so and keeps the switch as it was
+      Given an active evaluation
+      When the viewer pauses it from the list or its details page and the change fails
+      Then the viewer is told the status couldn't be changed
+      And the switch still shows it as active
+
   Rule: The Results tab shows one evaluation over the window the viewer picks
 
     @integration

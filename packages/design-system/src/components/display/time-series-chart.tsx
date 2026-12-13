@@ -173,7 +173,6 @@ function Reading({
   );
 }
 
-/** Values over time as smooth lines, the first series also as a soft area, with a hover reading. */
 /** Markers on the same point draw as one line naming each, in the order given. */
 function markersByPoint(markers: readonly TimeSeriesMarker[]) {
   const byLabel = new Map<string, string[]>();
@@ -183,6 +182,7 @@ function markersByPoint(markers: readonly TimeSeriesMarker[]) {
   return [...byLabel].map(([label, names]) => ({ label, names }));
 }
 
+/** Values over time as smooth lines, the first series also as a soft area, with a hover reading. */
 export function TimeSeriesChart({
   label,
   series,
