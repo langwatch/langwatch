@@ -8,11 +8,13 @@ import {
   conditionLabel,
   conditionWords,
   conditionWordsProblem,
+  conditionWordsProblemInput,
   expressionOf,
   printCondition,
   printStatement,
   printsBack,
   VARIABLE_SOURCES,
+  withoutVariable,
   withVariable,
   type ConditionWords,
   type QueryParts,
@@ -112,6 +114,18 @@ describe("given the conditions the editor writes", () => {
     });
   });
 
+  describe("when a value is one the field's form would refuse on Done", () => {
+    it("is not read as words, so the token shows the SQL instead of a form", () => {
+      for (const text of [
+        "TraceName = ''",
+        "TotalCost > -1",
+        "TraceName = 'first line\nsecond line'",
+      ]) {
+        expect(conditionWords({ kind: "trace_field", text })).toBeUndefined();
+      }
+    });
+  });
+
   describe("when a string value has spaces at its ends", () => {
     it("keeps them, so printing gives back the same condition", () => {
       for (const text of [
@@ -149,6 +163,16 @@ describe("given the conditions the editor writes", () => {
         "Write a number.",
       );
       expect(conditionWordsProblem({ field: "model", op: "=", value: " " })).toBe("Write a value.");
+    });
+
+    it("names the input each problem is about", () => {
+      const noKey = { field: "metadata" as const, op: "=", value: "web", key: "" };
+      const noValue = { field: "metadata" as const, op: "=", value: "", key: "channel" };
+      const complete = { field: "metadata" as const, op: "=", value: "web", key: "channel" };
+
+      expect(conditionWordsProblemInput(noKey)).toBe("key");
+      expect(conditionWordsProblemInput(noValue)).toBe("value");
+      expect(conditionWordsProblemInput(complete)).toBeUndefined();
     });
   });
 });
@@ -276,6 +300,26 @@ describe("given a statement describe accepted", () => {
     });
   });
 
+  describe("when an OR condition opens and closes on parentheses held in quoted identifiers", () => {
+    it("still wraps the condition, since those parentheses do not enclose it", () => {
+      const text = [
+        "(TraceId IN (SELECT TraceId AS `(` FROM spans))",
+        "OR TraceId IN (SELECT TraceId AS `)` FROM spans)",
+      ].join(" ");
+      const parts: QueryParts = {
+        conditions: [
+          { kind: "custom", text },
+          { kind: "trace_field", text: "TotalCost > 1" },
+        ],
+        variables: [],
+      };
+
+      expect(printStatement(parts)).toBe(
+        `SELECT TraceId\nFROM traces\nWHERE (${text})\n  AND TotalCost > 1`,
+      );
+    });
+  });
+
   describe("when it holds a clause, comment or selection the parts leave out", () => {
     it("does not print back, so an edit in words would not drop it", () => {
       const base = "SELECT TraceId, CapturedInput AS input FROM traces WHERE TotalCost > 1";
@@ -312,6 +356,24 @@ describe("given a selection aliased without AS", () => {
         "llm_readable_trace(TraceId, 8000)",
       );
       expect(expressionOf({ text: "CapturedInput AS `a(b`", name: "a(b" })).toBe("CapturedInput");
+    });
+  });
+});
+
+describe("given two variables under the same name", () => {
+  const parts: QueryParts = {
+    conditions: [],
+    variables: [
+      { name: "input", expression: "CapturedInput" },
+      { name: "input", expression: "CapturedOutput" },
+    ],
+  };
+
+  describe("when one of them is removed", () => {
+    it("removes only that one", () => {
+      expect(withoutVariable({ parts, index: 0 }).variables).toEqual([
+        { name: "input", expression: "CapturedOutput" },
+      ]);
     });
   });
 });

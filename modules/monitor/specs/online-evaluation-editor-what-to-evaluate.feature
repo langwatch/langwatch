@@ -50,6 +50,12 @@ Feature: What to evaluate in the online evaluation editor
     And the sentence shows the new token at once, before describe answers
 
   @integration
+  Scenario: A condition form that cannot be printed names the input it is about
+    When the member presses Done on a metadata condition with no key
+    Then the form says "Name the metadata key."
+    And the Metadata key input is marked invalid and described by that message
+
+  @integration
   Scenario: Removing a filter in Variables removes it from the query
     Given a statement with two conditions
     When the member removes one in the Variables tab

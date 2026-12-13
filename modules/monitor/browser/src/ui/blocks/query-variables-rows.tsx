@@ -230,12 +230,12 @@ export function QueryVariablesRows({
             rowGap={2}
             alignItems="center"
           >
-            {parts.variables.map((variable) => (
+            {parts.variables.map((variable, index) => (
               <VariableRow
-                key={variable.name}
+                key={`${index}:${variable.name}`}
                 variable={variable}
                 disabled={disabled}
-                onRemove={() => onChange(withoutVariable({ parts, name: variable.name }))}
+                onRemove={() => onChange(withoutVariable({ parts, index }))}
               />
             ))}
           </Grid>

@@ -145,12 +145,12 @@ export function PlainWordsSentence({
       onChange={onChange}
     />
   ));
-  const variables = parts.variables.map((variable) => (
+  const variables = parts.variables.map((variable, index) => (
     <VariableToken
-      key={variable.name}
+      key={`${index}:${variable.name}`}
       variable={variable}
       disabled={disabled}
-      onRemove={() => onChange(withoutVariable({ parts, name: variable.name }))}
+      onRemove={() => onChange(withoutVariable({ parts, index }))}
     />
   ));
 

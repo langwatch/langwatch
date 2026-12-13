@@ -98,11 +98,12 @@ const COLUMN_OF: Readonly<Record<string, string>> = {
 export function conditionWords(condition: QueryCondition): ConditionWords | undefined {
   const literals = condition.text.match(new RegExp(STRING, "g")) ?? [];
   const isReprintable = literals.every((literal) => PRINTED_ESCAPES.test(literal.slice(1, -1)));
-  if (!isReprintable) return undefined;
+  if (!isReprintable || /[\r\n]/.test(literals.join(""))) return undefined;
   const words = readCondition(condition);
   if (!words) return undefined;
   const offered: readonly string[] = conditionField(words.field).ops;
-  return offered.includes(words.op) ? words : undefined;
+  const isWritable = offered.includes(words.op) && conditionWordsProblem(words) === undefined;
+  return isWritable ? words : undefined;
 }
 
 function readCondition(condition: QueryCondition): ConditionWords | undefined {
@@ -185,6 +186,13 @@ export function conditionWordsProblem(words: ConditionWords): string | undefined
   if (!words.value.trim()) return "Write a value.";
   if (field.numeric && !/^\d+(\.\d+)?$/.test(words.value.trim())) return "Write a number.";
   return undefined;
+}
+
+/** Which input the problem is about: the metadata key or the value. */
+export function conditionWordsProblemInput(words: ConditionWords): "key" | "value" | undefined {
+  const key = (words.key ?? "").trim();
+  if (conditionField(words.field).needsKey && !/^[\w.-]+$/.test(key)) return "key";
+  return conditionWordsProblem(words) === undefined ? undefined : "value";
 }
 
 /** The token text of a condition: its words, or one name for a condition the editor cannot say. */
@@ -280,21 +288,17 @@ export function printsBack({ statement, parts }: { statement: string; parts: Que
   return printed.some((candidate) => comparable(candidate) === typed);
 }
 
-/** Whether the first parenthesis opened closes at the very end, quotes skipped. */
+/** Whether the first parenthesis opened closes at the very end, quoted parts skipped. */
 function isWrapped(text: string): boolean {
-  if (!text.startsWith("(")) return false;
+  const masked = outsideQuotes(text);
+  if (!masked.startsWith("(")) return false;
   let depth = 0;
-  let quoted = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (quoted) {
-      if (char === "\\") index += 1;
-      else if (char === "'") quoted = false;
-    } else if (char === "'") quoted = true;
-    else if (char === "(") depth += 1;
+  for (let index = 0; index < masked.length; index += 1) {
+    const char = masked[index];
+    if (char === "(") depth += 1;
     else if (char === ")") {
       depth -= 1;
-      if (depth === 0) return index === text.length - 1;
+      if (depth === 0) return index === masked.length - 1;
     }
   }
   return false;
@@ -390,6 +394,13 @@ export function withVariable({
   return { ...parts, variables: [...parts.variables, { name, expression: picked.expression }] };
 }
 
-export function withoutVariable({ parts, name }: { parts: QueryParts; name: string }): QueryParts {
-  return { ...parts, variables: parts.variables.filter((variable) => variable.name !== name) };
+/** The parts without the variable at `index`; another variable under the same name stays. */
+export function withoutVariable({
+  parts,
+  index,
+}: {
+  parts: QueryParts;
+  index: number;
+}): QueryParts {
+  return { ...parts, variables: parts.variables.filter((_, at) => at !== index) };
 }

@@ -11,12 +11,13 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import {
   CONDITION_FIELDS,
   conditionField,
   conditionWordsProblem,
+  conditionWordsProblemInput,
   type ConditionFieldKey,
   type ConditionWords,
   type QueryCondition,
@@ -67,9 +68,12 @@ function onField({ draft, key }: { draft: ConditionWords; key: ConditionFieldKey
 function ConditionInputs({
   draft,
   onDraft,
+  invalid,
 }: {
   draft: ConditionWords;
   onDraft: (draft: ConditionWords) => void;
+  /** The input a shown problem is about, and the id of the problem text. */
+  invalid?: { input: "key" | "value"; errorId: string };
 }) {
   const field = conditionField(draft.field);
   return (
@@ -95,6 +99,8 @@ function ConditionInputs({
           <Input
             size="sm"
             aria-label="Metadata key"
+            aria-invalid={invalid?.input === "key" ? true : undefined}
+            aria-describedby={invalid?.input === "key" ? invalid.errorId : undefined}
             placeholder="key"
             value={draft.key ?? ""}
             onChange={(event) => onDraft({ ...draft, key: event.target.value })}
@@ -119,6 +125,8 @@ function ConditionInputs({
         <Input
           size="sm"
           aria-label="Value"
+          aria-invalid={invalid?.input === "value" ? true : undefined}
+          aria-describedby={invalid?.input === "value" ? invalid.errorId : undefined}
           placeholder={field.numeric ? "0" : "value"}
           inputMode={field.numeric ? "decimal" : undefined}
           value={draft.value}
@@ -144,9 +152,11 @@ export function ConditionForm({
 }) {
   const [draft, setDraft] = useState<ConditionWords>(words ?? EMPTY_WORDS);
   const [isTried, setIsTried] = useState(false);
+  const errorId = useId();
 
   if (condition && !words) return <ConditionSql condition={condition} onRemove={onRemove} />;
   const problem = conditionWordsProblem(draft);
+  const problemInput = isTried ? conditionWordsProblemInput(draft) : undefined;
 
   return (
     <VStack
@@ -163,9 +173,13 @@ export function ConditionForm({
       <Text textStyle="xs" color="fg.subtle">
         Only when
       </Text>
-      <ConditionInputs draft={draft} onDraft={setDraft} />
+      <ConditionInputs
+        draft={draft}
+        onDraft={setDraft}
+        invalid={problemInput && { input: problemInput, errorId }}
+      />
       {isTried && problem && (
-        <Text textStyle="xs" color="fg.error" role="alert">
+        <Text id={errorId} textStyle="xs" color="fg.error" role="alert">
           {problem}
         </Text>
       )}

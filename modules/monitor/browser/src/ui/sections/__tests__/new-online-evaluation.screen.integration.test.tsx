@@ -288,6 +288,27 @@ describe("given a project with the editor on", () => {
     });
   });
 
+  describe("when Done is pressed on a metadata condition with no key", () => {
+    /** @scenario "A condition form that cannot be printed names the input it is about" */
+    it("marks the key input invalid and points it at the message", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "metadata");
+      await user.type(within(form).getByLabelText("Value"), "web");
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      const message = within(form).getByRole("alert");
+      const key = within(form).getByLabelText("Metadata key");
+      expect(message).toHaveTextContent("Name the metadata key.");
+      expect(key).toHaveAttribute("aria-invalid", "true");
+      expect(key).toHaveAttribute("aria-describedby", message.id);
+      expect(within(form).getByLabelText("Value")).not.toHaveAttribute("aria-invalid");
+    });
+  });
+
   describe("when a filter is removed in the Variables tab", () => {
     /** @scenario "Removing a filter in Variables removes it from the query" */
     it("keeps only the other condition in the query", async () => {
