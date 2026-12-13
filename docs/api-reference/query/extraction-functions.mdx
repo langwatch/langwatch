@@ -51,7 +51,7 @@ The schema endpoint publishes each function's `encoding`. A function marked `jso
 
 `span_output(trace_id, span_name, json_path)` reads the output of the span named `span_name`, at `json_path`. A path is `$` followed by `.name`, `['name']` and `[index]` steps, at most 256 characters; any other path is refused with `APP_FUNCTION_ARGUMENT`. A function in the database has one fixed argument count, so the path is never optional: `'$'` reads the whole output.
 
-When several spans share the name, the one that started last is read. A text output is read as JSON only when the path goes below `$`. A trace with no span of that name is an unresolved key. A span with no output, or a path that names nothing in it, is a null cell that is not reported.
+When several spans share the name, the one that started last is read. A text output is read as JSON only when the path goes below `$`. A trace with no span of that name is an unresolved key. A span with no output, or a path that matches no field in it, is a null cell that is not reported.
 
 `max_tool_repeats` returns a number, so it cannot be the text an eval function judges.
 

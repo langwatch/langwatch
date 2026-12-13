@@ -315,6 +315,21 @@ describe("given first_user_message over a conversation", () => {
     });
   });
 
+  describe("when the oldest trace's input is an empty message list", () => {
+    it("skips it and reads the next trace's user message", async () => {
+      const { run } = hydration({
+        threadTraces: [
+          trace({ id: "trace-a", startedAt: 10, input: "[]" }),
+          trace({ id: "trace-b", startedAt: 20, input: "Where is my order?" }),
+        ],
+      });
+
+      expect((await run(FIRST_USER_MESSAGE, "thread-a")).rows).toEqual([
+        { question: "Where is my order?" },
+      ]);
+    });
+  });
+
   describe("when the first trace has no captured input", () => {
     /** @scenario "A trace with no captured input falls back to its LLM span's input messages" */
     it("reads its chosen LLM call's input messages", async () => {

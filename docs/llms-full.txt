@@ -25162,14 +25162,25 @@ The first argument is the key and can be any expression the query already allows
 | `conversation_bounded(thread_key, max_tokens, until_trace_id)` | The same transcript under a token budget. Every turn is shortened before any is dropped, and a marker names the turns dropped from the middle. Pass an empty string for `until_trace_id` to read the whole thread.                                                | 200 conversations per run |
 | `llm_readable_thread(thread_key, max_tokens)`                  | The thread as the thread evaluators read it: each turn once, with the agent's work between the user message and the reply (model calls with token counts, tool calls with arguments and results, retrievals), under a token budget.                               | 200 conversations per run |
 | `thread_traces(thread_key)`                                    | The thread's trace identifiers, oldest first.                                                                                                                                                                                                                     | 200 conversations per run |
+| `first_user_message(thread_key)` | The text of the user message that opened the thread: the earliest user message of its oldest trace that has one. | 200 conversations per run |
 | `llm_readable_trace(trace_id, max_tokens)`                     | The trace as a span digest under a token budget, the rendering the evaluators and the scenario judge read.                                                                                                                                                        | 1,000 traces per run      |
 | `llm_messages(trace_id)`                                       | JSON `{input, output}` holding the chat messages of the trace's model call.                                                                                                                                                                                       | 1,000 traces per run      |
 | `llm_input_messages(trace_id)`                                 | A JSON array holding the request side of `llm_messages`.                                                                                                                                                                                                          | 1,000 traces per run      |
 | `llm_output_messages(trace_id)`                                | A JSON array holding the response side of `llm_messages`.                                                                                                                                                                                                         | 1,000 traces per run      |
 | `llm_messages_span(trace_id, span_id)`                         | JSON `{input, output}` for one named span rather than the chosen one.                                                                                                                                                                                             | 1,000 spans per run       |
+| `span_output(trace_id, span_name, json_path)` | The output of the span with this exact name, read at a JSON path (`'$'` for the whole output). Text comes back as it is, any other value as JSON text. | 1,000 traces per run |
+| `max_tool_repeats(trace_id)` | A number: how many times the trace called one tool with the same input, for its most repeated call. 0 when it called no tool. | 1,000 traces per run |
 | `trace_json(trace_id)`                                         | The whole trace as one JSON object, spans included.                                                                                                                                                                                                               | 1,000 traces per run      |
 
 The schema endpoint publishes each function's `encoding`. A function marked `json` returns a string whose contents are JSON, so parse it back rather than treating it as prose.
+
+## Reading A Span's Output
+
+`span_output(trace_id, span_name, json_path)` reads the output of the span named `span_name`, at `json_path`. A path is `$` followed by `.name`, `['name']` and `[index]` steps, at most 256 characters; any other path is refused with `APP_FUNCTION_ARGUMENT`. A function in the database has one fixed argument count, so the path is never optional: `'$'` reads the whole output.
+
+When several spans share the name, the one that started last is read. A text output is read as JSON only when the path goes below `$`. A trace with no span of that name is an unresolved key. A span with no output, or a path that matches no field in it, is a null cell that is not reported.
+
+`max_tool_repeats` returns a number, so it cannot be the text an eval function judges.
 
 ## Which thread function to use
 
@@ -25185,7 +25196,7 @@ For one trace rather than a whole thread, use `llm_readable_trace`.
 
 Every function that returns captured content requires the same permissions as the columns holding that content. Your key needs the captured input permission, the captured output permission, or both, depending on the function. A key missing one gets `APP_FUNCTION_GATED`, naming the permission to ask for.
 
-`thread_traces` carries no captured content and needs no content permission.
+`thread_traces` carries no captured content and needs no content permission. `span_output` needs only the captured output permission. `first_user_message` and `max_tool_repeats` need only the captured input permission: `max_tool_repeats` returns a count, but it compares the tools' inputs to make it.
 
 ## How Many Rows One Run Reads
 
@@ -44522,7 +44533,7 @@ The first is the per-minute rate limit (429): wait the number of seconds in `met
 ---
 title: "LangWatchQL extraction and eval functions"
 sidebarTitle: Extraction and eval functions
-keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, eval, eval_passed, eval_score, eval_category, judge in sql
+keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, span_output, first_user_message, max_tool_repeats, eval, eval_passed, eval_score, eval_category, judge in sql
 description: Pull conversation transcripts, model calls and whole traces into a query result, and ask a question of each one with an eval function.
 ---
 
@@ -44541,16 +44552,19 @@ Write each one in the top-level `SELECT` list, with an alias (`AS transcript`). 
 | The same, cut to a token budget | `conversation_bounded(thread_key, max_tokens, until_trace_id)` | 200 conversations |
 | The conversation plus the agent's tool calls, results and retrievals | `llm_readable_thread(thread_key, max_tokens)` | 200 conversations |
 | The trace ids of a conversation, oldest first | `thread_traces(thread_key)` | 200 conversations |
+| The message that opened a conversation | `first_user_message(thread_key)` | 200 conversations |
 | A readable digest of the spans in one trace | `llm_readable_trace(trace_id, max_tokens)` | 1,000 traces |
 | The model call's input and output as JSON | `llm_messages(trace_id)` | 1,000 traces |
 | Only the request side, or only the response side | `llm_input_messages(trace_id)`, `llm_output_messages(trace_id)` | 1,000 traces |
 | The model call of one span | `llm_messages_span(trace_id, span_id)` | 1,000 spans |
+| One field of a named span's output, such as a tool result | `span_output(trace_id, span_name, json_path)` | 1,000 traces |
+| How many times the agent called one tool with the same input | `max_tool_repeats(trace_id)` | 1,000 traces |
 | The whole trace as JSON | `trace_json(trace_id)` | 1,000 traces |
 {/* lwql-key-caps-end */}
 
 The cap counts distinct conversations, traces or spans, not rows. A row that repeats a key does not count again, so a query grouping ten thousand rows onto 50 conversations reads 50. A query that needs more keys than the cap is refused with `lwql_app_function_key_cap`.
 
-These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. Two exceptions: `llm_input_messages` needs only **Input**, and `thread_traces` returns only ids and needs neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
+These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` returns only ids and needs neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
 
 ## Export a week of conversations
 
@@ -44570,6 +44584,20 @@ langwatch query --sql-file transcripts.sql --projects <project id> --format json
 `LIMIT 200` is the conversation cap, so a week with more conversations returns only the first 200 ids. To get the next 200, add `OFFSET 200` after the `LIMIT`, and write each page to its own file, because `--out` replaces the file. Replace `subtractDays(now(), 7)` with a fixed start time and add a fixed end time, so that conversations that arrive during the export do not shift the pages.
 
 A page with fewer than 200 rows is the last page, unless it went over the [response size limit](/features/langwatchql/limits-and-cost#limits) and lost its trailing rows. `--format jsonl` holds rows only, so use `--format json` to see the diagnostics when you read large values. If a page has `APP_FUNCTION_RESULT_TRUNCATED`, add the number of rows it returned to the `OFFSET`, and go on.
+
+## Read one field of a tool's result
+
+`span_output` reads the output of the span with that exact name, at a JSON path. `'$'` is the whole output, `'$.status'` one field, `'$.items[0].sku'` a field inside a list. When the trace ran the span more than once, it reads the call that started last.
+
+```sql
+SELECT TraceId, span_output(TraceId, 'get_order', '$.status') AS order_status
+FROM traces
+WHERE OccurredAt >= subtractDays(now(), 1)
+ORDER BY OccurredAt DESC
+LIMIT 100
+```
+
+The path is always required, so write `'$'` to read the whole output. A trace with no span of that name returns null and adds `APP_FUNCTION_UNRESOLVED_KEYS` to the response.
 
 ## What are eval functions
 

@@ -99,7 +99,7 @@ export type SpanOutputWords = Readonly<{ spanName: string; path: string }>;
 
 /** `span_output(TraceId, 'name', '$.path')`. */
 export function printSpanOutput(words: SpanOutputWords): string {
-  return `span_output(TraceId, ${quoteLiteral(words.spanName.trim())}, ${quoteLiteral(words.path.trim())})`;
+  return `span_output(TraceId, ${quoteLiteral(words.spanName)}, ${quoteLiteral(words.path.trim())})`;
 }
 
 /** The span name and path of a `span_output` over TraceId; undefined for anything else. */

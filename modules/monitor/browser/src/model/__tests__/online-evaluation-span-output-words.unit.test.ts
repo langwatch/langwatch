@@ -43,6 +43,12 @@ describe("given a span output written in the form", () => {
     expect(readSpanOutput("llm_readable_trace(TraceId, 8000)")).toBeUndefined();
   });
 
+  it("keeps the span name exactly as typed, spaces included", () => {
+    expect(printSpanOutput({ spanName: " get_order ", path: "$" })).toBe(
+      "span_output(TraceId, ' get_order ', '$')",
+    );
+  });
+
   it("is named after the span when the path is the root, and the next free name after that", () => {
     const words = { spanName: "Get Order", path: "$" };
     const once = withSpanOutputVariable({ parts: EMPTY, words });

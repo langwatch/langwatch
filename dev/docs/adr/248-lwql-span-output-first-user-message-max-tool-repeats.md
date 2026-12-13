@@ -91,3 +91,7 @@ templates, and the Query tab accepts them like any other function.
   below `$` on it answers null.
 - A trace-level statement that selects one of these always runs on the micro-batch, a minute after
   the trace settles, never on the arriving trace.
+- The functions read through the existing trace reads and inherit their caps. A trace past the
+  reader's per-trace span cap keeps its earliest spans, so `span_output` and `max_tool_repeats` see
+  only those. A conversation past the per-thread trace ceiling keeps its oldest traces, which is
+  where `first_user_message` looks first.

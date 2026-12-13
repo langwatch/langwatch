@@ -107,7 +107,7 @@ export function computeMaxToolRepeats({ trace }: { trace: Trace }): number {
  * the readable text of anything else. Empty when it holds no user text.
  */
 export function firstUserText(raw: string | null | undefined): string {
-  if (!raw) return "";
+  if (!raw || isEmptyContainer(raw)) return "";
   const chat = coerceToChatMessages(raw);
   if (!chat) return extractReadableText(raw, "user").trim();
   for (const message of chat) {
@@ -119,4 +119,9 @@ export function firstUserText(raw: string | null | undefined): string {
     if (text !== "") return text;
   }
   return "";
+}
+
+/** An input that is only an empty JSON list or object, such as `[]` or `{}`. */
+function isEmptyContainer(raw: string): boolean {
+  return /^\s*(?:\[\s*\]|\{\s*\})\s*$/.test(raw);
 }
