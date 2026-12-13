@@ -321,9 +321,9 @@ export function lwqlAppFunctionKeyParameters(
   return definition.parameters.filter((parameter) => parameter.role === "key");
 }
 
-/** Whether the function's value is text an eval function can judge; a count is not. */
-export function isTextValuedAppFunction(definition: LangWatchQLAppFunctionDefinition): boolean {
-  return /\bString\b/.test(definition.returns);
+/** Whether the function's value is a number, which an eval function cannot judge. */
+export function isNumberValuedAppFunction(definition: LangWatchQLAppFunctionDefinition): boolean {
+  return /^(?:Nullable\()?(?:U?Int\d+|Float\d+)\)?$/.test(definition.returns);
 }
 
 /** How many distinct keys of this function's kind one execution may hydrate. */

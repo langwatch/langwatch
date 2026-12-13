@@ -56,6 +56,20 @@ Feature: LangWatchQL app functions for online evaluation variables
     And no unresolved-keys diagnostic is reported for it
 
   @unit
+  Scenario: A span that exists but has no output is null but resolved
+    Given a trace whose "get_order" span recorded no output
+    When span_output(TraceId, 'get_order', '$.status') AS status is hydrated
+    Then the column is null for that row
+    And no unresolved-keys diagnostic is reported for it
+
+  @unit
+  Scenario: Bracket keys, escaped quotes and indexes read the field they name
+    Given an output {"order id": {"it's": "A1"}, "items": ["a", "b"]}
+    Then the path $['order id']['it\'s'] reads "A1" and $.items[1] reads "b"
+    And an index on an object, a key on an array or a key on text reads nothing
+    And __proto__ reads only a key the JSON itself holds
+
+  @unit
   Scenario: An output that is not JSON reads as null below the root
     Given a trace whose "get_order" span returned the text "not json at all"
     When span_output(TraceId, 'get_order', '$.status') AS status is hydrated
@@ -75,6 +89,12 @@ Feature: LangWatchQL app functions for online evaluation variables
       | '$[x]'        |
       | ''            |
       | PathColumn    |
+
+  @unit
+  Scenario: A JSON path longer than 256 characters is refused
+    Given a statement projecting span_output(TraceId, 'get_order', <a path of 262 characters>) AS x
+    When the statement is validated
+    Then it is refused with APP_FUNCTION_ARGUMENT
 
   @unit
   Scenario: A span name that is empty is refused
@@ -141,6 +161,20 @@ Feature: LangWatchQL app functions for online evaluation variables
     Then the column holds "Where is my order?"
 
   @unit
+  Scenario: An oldest trace whose input is an empty message list is skipped
+    Given a conversation whose oldest trace's input is [] and whose next trace asked "Where is my order?"
+    When first_user_message(ConversationId) AS question is hydrated
+    Then the column holds "Where is my order?"
+
+  @unit
+  Scenario: A conversation cut at the per-thread ceiling with no user text is unresolved
+    Given a conversation longer than the per-thread trace ceiling
+    And none of the traces kept by the read holds user text
+    When first_user_message(ConversationId) AS question is hydrated
+    Then the column is null for that row
+    And the result carries APP_FUNCTION_UNRESOLVED_KEYS naming first_user_message
+
+  @unit
   Scenario: A conversation with no user text anywhere is null
     Given a conversation whose traces carry no user message
     When first_user_message(ConversationId) AS question is hydrated
@@ -184,4 +218,5 @@ Feature: LangWatchQL app functions for online evaluation variables
   Scenario: A number-valued function is refused as the text of an eval function
     Given a statement projecting eval(max_tool_repeats(TraceId), 'The agent looped') AS looped
     When the statement is validated with Instant Evals on
-    Then it is refused with APP_FUNCTION_POSITION naming max_tool_repeats
+    Then it is refused with APP_FUNCTION_POSITION
+    And the message says max_tool_repeats returns a number, which an eval function cannot judge

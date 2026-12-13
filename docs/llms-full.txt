@@ -44378,6 +44378,8 @@ The text to judge is one of these functions over the row's key:
 | `llm_output_messages(TraceId)`                                     | The response side only: everything the agent did from the last request on, tool calls included                                                                                                                                                               |
 | `llm_messages_span(TraceId, SpanId)`                               | The chat messages of one named span                                                                                                                                                                                                                          |
 | `trace_json(TraceId)`                                              | The whole trace as one JSON object, spans included                                                                                                                                                                                                           |
+| `span_output(TraceId, span_name, json_path)`                       | One field of the output of the last span with that name, such as `'$.status'`; `'$'` reads the whole output                                                                                                                                                 |
+| `first_user_message(ConversationId)`                               | The user message that opened the conversation                                                                                                                                                                                                                |
 
 ### Eval functions
 

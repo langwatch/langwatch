@@ -20,7 +20,7 @@ import { LWQL_MAX_RESULT_ROWS } from "@langwatch/analytics-contract/langwatch-ql
 import { readAppFunctionArguments } from "../features/app-functions/rules/langwatch-ql-app-function-arguments.rules.ts";
 import {
   findLangWatchQLAppFunctions,
-  isTextValuedAppFunction,
+  isNumberValuedAppFunction,
   lwqlAppFunctionSignature,
 } from "../features/app-functions/rules/langwatch-ql-app-function-catalog.rules.ts";
 import type { LangWatchQLAppFunctionDefinition } from "../features/app-functions/rules/langwatch-ql-app-function-shapes.rules.ts";
@@ -397,6 +397,13 @@ const APP_FUNCTION_POSITION_EVAL_ADVICE =
   "To keep only the matches, filter the rows it returns, " +
   "or run the statement as an Instant Eval and read `instant-eval results <run-id> --matched`.";
 
+function numberValuedSourceMessage(name: string): string {
+  return (
+    `The function "${echoIdentifier(name)}" returns a number, which an eval function cannot judge. ` +
+    "Project it as its own column and judge a text function instead."
+  );
+}
+
 function appFunctionPositionMessage(name: string): string {
   const advice = isEvalFunctionName(name)
     ? APP_FUNCTION_POSITION_EVAL_ADVICE
@@ -649,7 +656,7 @@ function walkAppFunctionArguments({
 
 /**
  * Whether a nested call has the shape a source may take at all: one argument
- * list, and an extraction with a text value rather than another eval or a count.
+ * list, and an extraction rather than another eval; a number-valued one says why.
  */
 function isNestedCallAdmitted({
   nested,
@@ -666,8 +673,18 @@ function isNestedCallAdmitted({
     reportParametricAppFunctionCall({ name: nested.name, node: key, frame, ctx });
     return false;
   }
-  if (nested.kind !== "extraction" || !isTextValuedAppFunction(nested)) {
+  if (nested.kind !== "extraction") {
     reportAppFunctionPosition({ name: nested.name, node: key, frame, ctx });
+    return false;
+  }
+  if (isNumberValuedAppFunction(nested)) {
+    report({
+      ctx,
+      frame,
+      code: "APP_FUNCTION_POSITION",
+      message: numberValuedSourceMessage(nested.name),
+      node: key,
+    });
     return false;
   }
   return true;

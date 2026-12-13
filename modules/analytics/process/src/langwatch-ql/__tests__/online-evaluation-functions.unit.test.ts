@@ -59,6 +59,7 @@ describe("given a statement projecting span_output", () => {
       },
     );
 
+    /** @scenario "A JSON path longer than 256 characters is refused" */
     it("refuses a path longer than 256 characters", () => {
       const path = `'$.${"a".repeat(260)}'`;
 
@@ -140,7 +141,9 @@ describe("given a statement projecting max_tool_repeats", () => {
       const result = validate("eval(max_tool_repeats(TraceId), 'The agent looped') AS looped");
 
       expect(codesOf(result)).toContain("APP_FUNCTION_POSITION");
-      expect(messagesOf(result)).toContain("max_tool_repeats");
+      expect(messagesOf(result)).toContain(
+        'The function "max_tool_repeats" returns a number, which an eval function cannot judge.',
+      );
     });
 
     it("still admits a text-valued function there", () => {

@@ -5,6 +5,7 @@
  */
 
 import type { LangWatchQLAppFunctionCall } from "@langwatch/analytics-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Span, Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -65,16 +66,13 @@ function trace({
 const json = (value: unknown): Span["output"] => ({ type: "json", value }) as Span["output"];
 const text = (value: string): Span["output"] => ({ type: "text", value });
 
+/** The trace renderer, answering only what a test scripts; any other call throws by name. */
 function renderer(overrides: Partial<LangWatchQLTraceRenderer> = {}): LangWatchQLTraceRenderer {
-  return {
-    renderThreadTranscript: async () => "",
-    renderReadableTrace: async () => "",
-    renderTraceMessages: async () => null,
-    renderSpanMessages: async () => ({ isSpanPresent: false, json: null }),
-    renderTraceJson: async () => "{}",
-    ...overrides,
-  };
+  return createApiFixture<LangWatchQLTraceRenderer>(overrides, "TraceApi renderer");
 }
+
+/** Trace input with no user text renders no LLM call messages either. */
+const NO_LLM_MESSAGES = renderer({ renderTraceMessages: async () => null });
 
 function hydration({
   traces = [],
@@ -90,12 +88,14 @@ function hydration({
   const readTraces = vi.fn<LangWatchQLTraceSource["readTraces"]>(async ({ projectId, traceIds }) =>
     traces.filter((entry) => entry.project_id === projectId && traceIds.includes(entry.trace_id)),
   );
-  const source: LangWatchQLTraceSource = {
-    readTraces,
-    readThreadTraces: async ({ threadKeys }) =>
-      threadTraces.filter((entry) => threadKeys.includes(String(entry.metadata.thread_id))),
-    readThreadTraceIds: async () => [],
-  };
+  const source = createApiFixture<LangWatchQLTraceSource>(
+    {
+      readTraces,
+      readThreadTraces: async ({ threadKeys }) =>
+        threadTraces.filter((entry) => threadKeys.includes(String(entry.metadata.thread_id))),
+    },
+    "trace source",
+  );
   const service = LangWatchQLHydrationService.create({
     reads: LangWatchQLHydrationReadService.create({ traces: source }),
     compute: LangWatchQLHydrationComputeService.create({ renderer: render }),
@@ -222,6 +222,18 @@ describe("given span_output over a trace", () => {
     });
   });
 
+  describe("when the named span has no output", () => {
+    /** @scenario "A span that exists but has no output is null but resolved" */
+    it("is null, with no unresolved key", async () => {
+      const { run } = hydration({ traces: [trace({ spans: [{ name: "get_order" }] })] });
+
+      const result = await run(spanOutput("get_order", "$.status"));
+
+      expect(result.rows).toEqual([{ value: null }]);
+      expect(result.unresolvedKeys).toEqual([]);
+    });
+  });
+
   describe("when the output is larger than the per-value ceiling", () => {
     /** @scenario "A span output larger than the per-value ceiling is cut and reported" */
     it("cuts the value to the ceiling and reports the cut", async () => {
@@ -316,6 +328,7 @@ describe("given first_user_message over a conversation", () => {
   });
 
   describe("when the thread read stops at its ceiling with no user text", () => {
+    /** @scenario "A conversation cut at the per-thread ceiling with no user text is unresolved" */
     it("reports the thread unresolved instead of a null that claims there is none", async () => {
       const assistantOnly = Array.from({ length: 1_000 }, (_, index) =>
         trace({
@@ -324,7 +337,7 @@ describe("given first_user_message over a conversation", () => {
           input: chat({ role: "assistant", content: "Hello?" }),
         }),
       );
-      const { run } = hydration({ threadTraces: assistantOnly });
+      const { run } = hydration({ threadTraces: assistantOnly, render: NO_LLM_MESSAGES });
 
       const result = await run(FIRST_USER_MESSAGE, "thread-a");
 
@@ -336,12 +349,14 @@ describe("given first_user_message over a conversation", () => {
   });
 
   describe("when the oldest trace's input is an empty message list", () => {
+    /** @scenario "An oldest trace whose input is an empty message list is skipped" */
     it("skips it and reads the next trace's user message", async () => {
       const { run } = hydration({
         threadTraces: [
           trace({ id: "trace-a", startedAt: 10, input: "[]" }),
           trace({ id: "trace-b", startedAt: 20, input: "Where is my order?" }),
         ],
+        render: NO_LLM_MESSAGES,
       });
 
       expect((await run(FIRST_USER_MESSAGE, "thread-a")).rows).toEqual([
@@ -373,6 +388,7 @@ describe("given first_user_message over a conversation", () => {
     it("is null, and resolved, since the conversation exists", async () => {
       const { run } = hydration({
         threadTraces: [trace({ input: chat({ role: "assistant", content: "Hello?" }) })],
+        render: NO_LLM_MESSAGES,
       });
 
       const result = await run(FIRST_USER_MESSAGE, "thread-a");
