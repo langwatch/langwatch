@@ -787,7 +787,7 @@ export function EvaluationsV3Table({
             <TargetSuperHeader
               colSpan={targetsColSpan}
               onAddClick={handleAddTarget}
-              showWarning={!isLoadingExperiment && targets.length === 0}
+              showWarning={targets.length === 0}
               isLoading={isLoadingExperiment}
             />
           </tr>
@@ -807,7 +807,8 @@ export function EvaluationsV3Table({
                 />
               ))}
               <WorkbenchHeaderFiller
-                hasTargets={isLoadingExperiment || targets.length > 0}
+                hasTargets={targets.length > 0}
+                isLoading={isLoadingExperiment}
                 onAddClick={handleAddTarget}
               />
             </tr>

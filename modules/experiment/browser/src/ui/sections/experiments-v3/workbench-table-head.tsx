@@ -94,7 +94,7 @@ export function WorkbenchHeaderCell({
   ) => (event: React.MouseEvent | React.TouchEvent) => void;
   handleResizeDoubleClick: (columnId: string, columnType: string) => void;
   isColumnResizing: (columnId: string) => boolean;
-  /** The columns still belong to the experiment being left, so their names and scores are hidden. */
+  /** The columns are still those of the experiment being left: no names or scores. */
   isLoading?: boolean;
 }) {
   const targetId = header.id.startsWith("target.") ? header.id.replace("target.", "") : undefined;
@@ -139,12 +139,14 @@ export function WorkbenchHeaderCell({
 /** The filler and spacer after the last column; with no targets yet, a nudge to add one. */
 export function WorkbenchHeaderFiller({
   hasTargets,
+  isLoading = false,
   onAddClick,
 }: {
   hasTargets: boolean;
+  isLoading?: boolean;
   onAddClick: () => void;
 }) {
-  if (!hasTargets) {
+  if (!hasTargets && !isLoading) {
     return (
       <th colSpan={2} style={{ width: `calc(${DRAWER_WIDTH}px + ${TARGET_COL_DEFAULT_PCT}%)` }}>
         <Link textStyle="caption" color="fg.muted" onClick={onAddClick}>
