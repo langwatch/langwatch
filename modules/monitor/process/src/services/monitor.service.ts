@@ -4,7 +4,11 @@ import {
   resolveEvaluatorEffectiveSettings,
   resolveEvaluatorEngine,
 } from "@langwatch/evaluation-contract";
-import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
+import {
+  readVerdictEngine,
+  type Evaluator,
+  type EvaluatorApi,
+} from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   MonitorEvaluatorRequiredError,
@@ -148,6 +152,7 @@ export class MonitorService {
       evaluatorRecordType: evaluator.type,
       recoveryDisabled,
     });
+    const verdict = readVerdictEngine(evaluator);
     return enabledGuardrailMonitorSchema.parse({
       ...monitor,
       checkType: resolveEvaluatorEngine({
@@ -158,6 +163,7 @@ export class MonitorService {
       parameters: settings ?? monitor.parameters,
       workflowId: evaluator.type === "workflow" ? evaluator.workflowId : monitor.workflowId,
       evaluatorVersion: evaluator.version ?? null,
+      verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     });
   }
 

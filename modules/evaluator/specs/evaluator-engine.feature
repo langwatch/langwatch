@@ -135,3 +135,74 @@ Feature: The engine an evaluator judges with
     When an evaluator created with the LLM judge engine is updated with its engine cleared
     Then the evaluator reads back no engine
     And version 1 reads back the LLM judge engine and version 2 no engine
+
+  # --- Failing answers (ADR-238) ---
+
+  @unit
+  Scenario: A judge saved with failing answers keeps them on its engine
+    Given a project with release_online_evaluations_foundations on
+    When a user creates a category judge with the categories "solved" and "unsolved" and failOn "unsolved"
+    Then the evaluator records the LLM judge engine with failOn "unsolved"
+    And version 1 snapshots the same failOn
+
+  @unit
+  Scenario: A save that does not name the failing answers keeps those the judge can still give
+    Given a category judge whose engine marks "unsolved" as failing
+    When a user edits its prompt without sending failOn
+    Then the version it appends still marks "unsolved" as failing
+    And when the user removes the "unsolved" category, the next version marks no failing answer
+
+  @unit
+  Scenario: Sending no failing answers clears them
+    Given a pass/fail judge whose engine marks "true" as failing
+    When a user saves it with failOn cleared
+    Then the evaluator records the LLM judge engine with no failOn
+
+  @unit
+  Scenario: failOn naming an answer the judge cannot give is refused
+    Given a project with release_online_evaluations_foundations on
+    When a user saves a category judge with failOn "maybe" that its categories do not list
+    Then the save is refused as a validation error on failOn naming the answers it can give
+    And nothing is saved
+    And a category judge listing no categories accepts the catalogue default's, which it answers with
+
+  @unit
+  Scenario: failOn on a judge with no answers or on another engine is refused
+    Given a project with release_online_evaluations_foundations on
+    When a user saves a score judge or an exact match check with failOn
+    Then the save is refused as a validation error on failOn
+
+  @unit
+  Scenario: failOn that marks every answer is refused
+    Given a project with release_online_evaluations_foundations on
+    When a user saves a pass/fail judge with failOn "true" and "false"
+    Then the save is refused, since the judge could never pass
+
+  @unit
+  Scenario: failOn is refused while the project records no engine
+    Given a project with release_online_evaluations_foundations off
+    When a user saves a pass/fail judge with failOn "true"
+    Then the save is refused, so the failing answers are never silently dropped
+    And clearing the failing answers a judge already holds is refused the same way
+
+  @unit
+  Scenario: A stored judge engine keeps its failing answers when the legacy fields name its result
+    Given a version whose stored engine is the LLM judge with failOn "unsolved"
+    And a previous release moved its model to a decision model without touching the engine
+    When its engine is read
+    Then it is the decision engine with failOn "unsolved"
+    And a stored engine whose result type no longer matches is read as the derived one
+    And a sync that replaced its categories reads only the failing answers it can still give
+
+  @unit
+  Scenario: The editor proposes the answers a category prompt names
+    Given a prompt that lists its answers as bullets, as "one of a, b or c" or in quotes
+    When the editor asks for the proposed answers
+    Then it gets those answers in order, without repeats
+    And a prompt that names no answers proposes none
+
+  @integration
+  Scenario: The failing answers are stored on the evaluator and its version snapshot
+    Given a Postgres-backed evaluator repository
+    When an evaluator is created with the LLM judge engine marking "unsolved" as failing
+    Then the evaluator and version 1 read back the same failOn

@@ -90,6 +90,7 @@ import {
   EvaluationInputsOffloadService,
 } from "../features/execution/services/evaluation-inputs-offload.service.ts";
 import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
+import { EvaluationLlmJudgeService } from "../features/execution/services/evaluation-llm-judge.service.ts";
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
 import { EvaluationModelCascadeService } from "../features/execution/services/evaluation-model-cascade.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
@@ -97,6 +98,7 @@ import { EvaluationQueryMatchService } from "../features/execution/services/eval
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
+import { EvaluationVerdictRunService } from "../features/execution/services/evaluation-verdict-run.service.ts";
 import { EvaluationMonitorLookupService } from "../features/monitors/services/evaluation-monitor-lookup.service.ts";
 import { MonitorErrorRateService } from "../features/monitors/services/monitor-error-rate.service.ts";
 import { MonitorTrendService } from "../features/monitors/services/monitor-trend.service.ts";
@@ -490,6 +492,12 @@ export class EvaluationModule implements EvaluationApiContract {
       projects: dependencies.projects,
       installEnvironment: environment.read(),
       telemetry,
+      llmJudge: EvaluationLlmJudgeService.create({
+        models: dependencies.modelProviders,
+        flags: dependencies.featureFlags,
+        projects: dependencies.projects,
+        evaluators: dependencies.evaluators,
+      }),
     });
 
     return EvaluationModule.fromInfrastructure({
@@ -524,7 +532,7 @@ export class EvaluationModule implements EvaluationApiContract {
               }),
             }),
         },
-        runner: { runEvaluation: (input) => execution.executeForData(input) },
+        runner: EvaluationVerdictRunService.create({ execution }),
         warmup: {
           probe: ({ projectId }) =>
             dependencies.workflows.postStudioEvent({

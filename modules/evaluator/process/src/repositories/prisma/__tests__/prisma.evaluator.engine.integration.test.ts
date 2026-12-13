@@ -125,6 +125,35 @@ describe.skipIf(!databaseUrl)("Feature: The engine an evaluator judges with", ()
     ]);
   });
 
+  /** @scenario The failing answers are stored on the evaluator and its version snapshot */
+  it("stores failOn on the row and on version 1", async () => {
+    const id = `${namespace}-fail-on`;
+    const engine = { kind: "llm_judge", resultType: "category", failOn: ["unsolved"] } as const;
+    const created = await repository.create({
+      id,
+      projectId,
+      name: "Solved",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_category",
+        settings: {
+          model: "openai/gpt-6-luna",
+          categories: [
+            { name: "solved", description: "Solved" },
+            { name: "unsolved", description: "Not solved" },
+          ],
+        },
+      },
+      engine: { ...engine, failOn: [...engine.failOn] },
+      author,
+    });
+
+    expect(created.engine).toEqual(engine);
+    expect((await repository.findById({ id, projectId }))?.engine).toEqual(engine);
+    const versions = await repository.findVersions({ projectId, evaluatorId: id });
+    expect(versions.map((row) => [row.version, row.engine])).toEqual([[1, engine]]);
+  });
+
   /** @scenario A stored engine this release cannot read is ignored */
   it("reads a stored engine of an unknown kind as none", async () => {
     const id = `${namespace}-unknown-kind`;

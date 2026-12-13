@@ -46,6 +46,8 @@ export type EvaluatorCreateInput = {
   resolved?: { defaultModel?: string | null; embeddingsModel?: string | null };
   /** Authors version 1 and is recorded as the creator. */
   caller?: EvaluatorCaller;
+  /** The judge answers that fail a run (ADR-238); kept on the judge engine. */
+  failOn?: readonly string[] | null;
 };
 export type EvaluatorUpdateInput = {
   id: string;
@@ -57,6 +59,8 @@ export type EvaluatorUpdateInput = {
   commitMessage?: string;
   /** Authors the appended version and is recorded as the last updater. */
   caller?: EvaluatorCaller;
+  /** The judge answers that fail a run (ADR-238); absent keeps them, null clears them. */
+  failOn?: readonly string[] | null;
 };
 
 export type NativeEvaluatorExecutionInput = {

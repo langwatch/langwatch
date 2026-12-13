@@ -196,6 +196,45 @@ describe("MonitorService", () => {
     });
   });
 
+  describe("when a guardrail runs an LLM judge evaluator whose failOn is true", () => {
+    /** @scenario The evaluate API and guardrails read the judge's failing answers too */
+    it("carries the judge engine whose failing answers decide the verdict", async () => {
+      const engine = { kind: "llm_judge", resultType: "pass_fail", failOn: ["true"] } as const;
+      const judge = evaluatorSchema.parse({
+        id: "evaluator_1",
+        projectId: "project_1",
+        name: "Rude",
+        slug: "rude",
+        type: "evaluator",
+        config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Rude?" } },
+        engine,
+        workflowId: null,
+        copiedFromEvaluatorId: null,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      const { service, evaluators } = harness({
+        seed: [
+          {
+            ...stored,
+            checkType: "langevals/llm_boolean",
+            executionMode: "AS_GUARDRAIL",
+            evaluator: judge,
+          },
+        ],
+      });
+      evaluators.findById = async () => judge;
+
+      const [guardrail] = await service.listEnabledGuardrailMonitors({
+        projectId: "project_1",
+        evaluatorIds: ["evaluator_1"],
+      });
+
+      expect(guardrail?.verdictEngine).toEqual(engine);
+    });
+  });
+
   /** @scenario "Replicating a monitor creates a disabled target monitor" */
   it("replicates a monitor disabled into the target project", async () => {
     const { service, repository } = harness({
