@@ -1,0 +1,253 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-code-engine.feature
+ */
+import type { Evaluator, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type {
+  StudioClientEvent,
+  WorkflowApi,
+  WorkflowRunAnswer,
+} from "@langwatch/workflow-contract";
+import { describe, expect, it } from "vitest";
+
+import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
+import { EvaluatorCodeService } from "../evaluator-code.service.ts";
+
+const PROJECT_ID = "project-1";
+const EVALUATOR_ID = "evaluator-1";
+const ENGINE_RUN = { timeoutMs: 30_000 };
+
+const evaluator: Evaluator = {
+  id: EVALUATOR_ID,
+  projectId: PROJECT_ID,
+  name: "Answer matches",
+  slug: "answer-matches",
+  type: "code",
+  config: {
+    code: "class Code:\n    def __call__(self, answer: str, expected: str):\n        ...\n",
+    inputs: [
+      { identifier: "answer", type: "str" },
+      { identifier: "expected", type: "str" },
+    ],
+    outputs: [{ identifier: "passed", type: "bool" }],
+  },
+  workflowId: null,
+  copiedFromEvaluatorId: null,
+  archivedAt: null,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+
+function buildService(answer: WorkflowRunAnswer = { status: "success", result: { passed: true } }) {
+  const started: StudioClientEvent[] = [];
+  const service = EvaluatorCodeService.create({
+    repository: MemoryEvaluatorRepository.create({ unversioned: [evaluator] }),
+    workflows: createApiFixture<WorkflowApi>({ enrichStudioEvent: async ({ event }) => event }),
+    codeExecution: {
+      execute: async ({ event }) => {
+        started.push(event);
+        return answer;
+      },
+    },
+    generateId: () => "fixed-id",
+  });
+  return { service, started };
+}
+
+const BOTH = { answer: "Paris", expected: "Paris" };
+
+async function runEngine({
+  answer,
+  data = BOTH,
+}: {
+  answer?: WorkflowRunAnswer;
+  data?: Record<string, unknown>;
+}): Promise<{ result: SingleEvaluationResult; started: StudioClientEvent[] }> {
+  const { service, started } = buildService(answer);
+  const result = await service.execute({
+    projectId: PROJECT_ID,
+    evaluatorId: EVALUATOR_ID,
+    data,
+    engineRun: ENGINE_RUN,
+  });
+  return { result, started };
+}
+
+function payloadOf(event: StudioClientEvent | undefined) {
+  if (event?.type !== "execute_flow") throw new Error("expected an execute_flow event");
+  return event.payload;
+}
+
+function errorTypeOf(result: SingleEvaluationResult): string | undefined {
+  return result.status === "error" ? result.error_type : undefined;
+}
+
+describe("Feature: An online evaluation runs inline code as its code engine", () => {
+  describe("given a code engine run whose code reads answer and expected", () => {
+    describe("when the evaluation supplies both", () => {
+      /** @scenario Every variable the code reads reaches it by name */
+      it("runs the code with answer and expected as its inputs", async () => {
+        const { started } = await runEngine({});
+
+        expect(payloadOf(started[0]).inputs).toEqual([{ answer: "Paris", expected: "Paris" }]);
+      });
+
+      /** @scenario The code engine asks the sandbox to stop the code after its time limit */
+      it("carries the time limit on the code node as timeout_ms", async () => {
+        const { started } = await runEngine({});
+
+        const code = payloadOf(started[0]).workflow.nodes.find((node) => node.type === "code");
+        expect(code?.data.parameters).toContainEqual({
+          identifier: "timeout_ms",
+          type: "int",
+          value: 30_000,
+        });
+      });
+    });
+
+    describe("when the evaluation supplies only answer", () => {
+      /** @scenario A variable the evaluation does not supply fails the run before the code starts */
+      it("starts no code and records CodeVariableMissing naming expected", async () => {
+        const { result, started } = await runEngine({ data: { answer: "Paris" } });
+
+        expect(started).toHaveLength(0);
+        expect(errorTypeOf(result)).toBe("CodeVariableMissing");
+        expect(result.details).toContain('"expected"');
+        expect(result.details).not.toContain('"answer"');
+      });
+    });
+  });
+
+  describe("given a code evaluator run without the code engine's checks", () => {
+    /** @scenario Outside the code engine a missing variable still reads as empty text */
+    it("runs the code with expected as empty text and no time limit of its own", async () => {
+      const { service, started } = buildService();
+
+      await service.execute({
+        projectId: PROJECT_ID,
+        evaluatorId: EVALUATOR_ID,
+        data: { answer: "Paris" },
+      });
+
+      const payload = payloadOf(started[0]);
+      expect(payload.inputs).toEqual([{ answer: "Paris", expected: "" }]);
+      const code = payload.workflow.nodes.find((node) => node.type === "code");
+      expect(code?.data.parameters?.map(({ identifier }) => identifier)).toEqual(["code"]);
+    });
+
+    /** @scenario Outside the code engine returned fields are still coerced */
+    it("coerces a string passed and score", async () => {
+      const { service } = buildService({
+        status: "success",
+        result: { passed: "true", score: "0.5" },
+      });
+
+      const result = await service.execute({
+        projectId: PROJECT_ID,
+        evaluatorId: EVALUATOR_ID,
+        data: BOTH,
+      });
+
+      expect(result).toMatchObject({ status: "processed", passed: true, score: 0.5 });
+    });
+  });
+
+  describe("given a code engine run whose code fails", () => {
+    /** @scenario Code stopped at its time limit records a timeout */
+    it("records CodeTimeout when the sandbox stopped it", async () => {
+      const { result } = await runEngine({
+        answer: {
+          status: "error",
+          error: {
+            type: "code_block_timeout",
+            message: "the code block ran past its time limit and was stopped",
+          },
+        },
+      });
+
+      expect(errorTypeOf(result)).toBe("CodeTimeout");
+      expect(result.details).toBe("The code timed out after 30 s and was stopped.");
+    });
+
+    /** @scenario Code that does not compile records a syntax error */
+    it("records CodeSyntaxError with Python's message and line", async () => {
+      const message = "SyntaxError: invalid syntax (<string>, line 3)";
+      const { result } = await runEngine({
+        answer: { status: "error", error: { type: "code_runner_error", message } },
+      });
+
+      expect(errorTypeOf(result)).toBe("CodeSyntaxError");
+      expect(result.details).toBe(message);
+    });
+
+    /** @scenario Code that raises records the exception */
+    it("records CodeRaised with the exception's message and traceback", async () => {
+      const { result } = await runEngine({
+        answer: {
+          status: "error",
+          error: {
+            type: "code_runner_error",
+            message: "ValueError: no answer",
+            traceback: "Traceback (most recent call last): ...",
+          },
+        },
+      });
+
+      expect(result).toEqual({
+        status: "error",
+        error_type: "CodeRaised",
+        details: "ValueError: no answer",
+        traceback: ["Traceback (most recent call last): ..."],
+      });
+    });
+  });
+
+  describe("given a code engine run whose code returns a result", () => {
+    /** @scenario A result whose fields have their types is recorded as returned */
+    it("records passed, score and details as returned", async () => {
+      const { result } = await runEngine({
+        answer: {
+          status: "success",
+          result: { passed: true, score: 0.8, details: "exact match", label: null },
+        },
+      });
+
+      expect(result).toEqual({
+        status: "processed",
+        passed: true,
+        score: 0.8,
+        details: "exact match",
+      });
+    });
+
+    /** @scenario A passed that is not True or False fails the run */
+    it("records CodeResultInvalid naming passed and no verdict", async () => {
+      const { result } = await runEngine({
+        answer: { status: "success", result: { passed: "yes", score: 1 } },
+      });
+
+      expect(errorTypeOf(result)).toBe("CodeResultInvalid");
+      expect(result.details).toContain("passed");
+      expect(result).not.toHaveProperty("passed");
+    });
+
+    /** @scenario A score that is not a number fails the run */
+    it.each([["high"], [true]])("records CodeResultInvalid for score %s", async (score) => {
+      const { result } = await runEngine({ answer: { status: "success", result: { score } } });
+
+      expect(errorTypeOf(result)).toBe("CodeResultInvalid");
+      expect(result.details).toContain("score");
+    });
+
+    /** @scenario A result with none of passed, score or label fails the run */
+    it.each([[{ details: "looked fine" }], [{}]])(
+      "records CodeResultInvalid for %j",
+      async (returned) => {
+        const { result } = await runEngine({ answer: { status: "success", result: returned } });
+
+        expect(errorTypeOf(result)).toBe("CodeResultInvalid");
+      },
+    );
+  });
+});

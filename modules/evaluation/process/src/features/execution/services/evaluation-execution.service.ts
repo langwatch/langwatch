@@ -404,6 +404,7 @@ export class EvaluationExecutionService {
         evaluatorVersion,
         parentCausalityDepth,
         signal,
+        monitor: params.monitor,
       });
     }
 

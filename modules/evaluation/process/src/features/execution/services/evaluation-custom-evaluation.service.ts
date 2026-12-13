@@ -5,10 +5,17 @@ import type { Trace } from "@langwatch/trace-contract";
 
 import { extractParentTraceForNlpgo } from "../../../rules/evaluation-causality.rules.ts";
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
+import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
+import type { EvaluationMonitorReference } from "./evaluation-monitor-judgments.service.ts";
+
+/** How long an online evaluation's code may run before the sandbox stops it (ADR-242). */
+export const CODE_ENGINE_TIMEOUT_MS = 30_000;
 
 type EvaluationCustomEvaluationDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "executeCode">;
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
+  /** Reads release_online_evaluations_editor, which turns on the code engine's checks. */
+  llmJudge?: Pick<EvaluationLlmJudgeService, "isOn"> | undefined;
 }>;
 
 type CustomEvaluationParams = {
@@ -21,6 +28,8 @@ type CustomEvaluationParams = {
   evaluatorVersion?: number | null;
   parentCausalityDepth?: number;
   signal?: AbortSignal | undefined;
+  /** The monitor an online run is for; its inline code engine runs with the engine's checks. */
+  monitor?: EvaluationMonitorReference | undefined;
 };
 
 /** A custom evaluator: a code evaluator answers in-process; anything else is a workflow run. */
@@ -40,9 +49,12 @@ export class EvaluationCustomEvaluationService {
       parentCausalityDepth,
       evaluatorVersion,
       signal,
+      monitor,
     } = params;
     if (isCodeEvaluatorCheckType(evaluatorType)) {
+      const engineRun = await this.engineRunOf({ projectId, monitor });
       return this.deps.evaluators.executeCode({
+        ...(engineRun ? { engineRun } : {}),
         projectId,
         evaluatorId: getCodeEvaluatorId(evaluatorType),
         ...(typeof evaluatorVersion === "number" ? { version: evaluatorVersion } : {}),
@@ -55,6 +67,25 @@ export class EvaluationCustomEvaluationService {
     }
 
     return this.runWorkflow(params);
+  }
+
+  /**
+   * The code engine's checks for an online run whose resolved version is inline code, while the
+   * project has the editor flag on. A guardrail, the evaluate API, workflow code, the flag off or
+   * unreadable: none, so the run is as lenient as before.
+   */
+  private async engineRunOf({
+    projectId,
+    monitor,
+  }: {
+    projectId: string;
+    monitor: EvaluationMonitorReference | undefined;
+  }): Promise<{ timeoutMs: number } | undefined> {
+    const engine = monitor?.engine;
+    if (!monitor || monitor.isGuardrail || engine?.kind !== "code") return undefined;
+    if (engine.source !== "inline" || !this.deps.llmJudge) return undefined;
+    if (!(await this.deps.llmJudge.isOn({ projectId }))) return undefined;
+    return { timeoutMs: CODE_ENGINE_TIMEOUT_MS };
   }
 
   private async runWorkflow({
