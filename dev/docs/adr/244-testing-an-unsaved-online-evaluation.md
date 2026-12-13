@@ -58,7 +58,8 @@
    aborts only the wait: an accepted invocation runs on to the function's own timeout and may
    keep calling providers until then. A call's cost is known only from its
    answer, so a stopped call writes no cost row; a call that answers before it is stopped still
-   writes its row. A provider failure or a handled refusal on
+   writes its row. The answer's total holds the calls that answered in time; `hasLateCosts`
+   says a call still running at the deadline may write a row after it. A provider failure or a handled refusal on
    one trace is that trace's error with its reason; any other throw, shaping its data included,
    answers a logged reference.
 7. **Cost, never reported.** Each priced call is one `Cost` row: type `EVALUATION_TEST`, reference

@@ -89,6 +89,7 @@ function harness({
   keyRows,
   costWriteMs = 0,
   queriesPerMinute = Number.POSITIVE_INFINITY,
+  quotaCheckMs = 0,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
@@ -102,6 +103,7 @@ function harness({
   costWriteMs?: number;
   /** The project's LangWatchQL queries a minute; past it a pass is refused. */
   queriesPerMinute?: number;
+  quotaCheckMs?: number;
 } = {}) {
   const counted: string[] = [];
   const keyPasses: LangWatchQLPassInput[] = [];
@@ -122,6 +124,7 @@ function harness({
     }),
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
     assertLangWatchQLWithinBounds: async ({ projectId }) => {
+      await new Promise((resolve) => setTimeout(resolve, quotaCheckMs));
       if (counted.length >= queriesPerMinute) {
         throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
       }
@@ -387,6 +390,18 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         status: "skipped",
         details: "The test ran out of time before this trace was judged.",
       });
+      expect(result.hasLateCosts).toBe(true);
+    });
+
+    /** @scenario "A test stops starting calls once its time is up" */
+    it("starts no keys read once the deadline passed during the quota check", async () => {
+      const { service, keyPasses } = harness({ deadlineMs: 20, quotaCheckMs: 60 });
+
+      const error = await refusalOf(service.test({ input: inputOf(), by: USER }));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(error).toMatchObject({ code: "query_timeout" });
+      expect(keyPasses).toEqual([]);
     });
 
     /** @scenario "A test stops starting calls once its time is up" */
@@ -412,6 +427,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(result.traces[0]).toMatchObject({ status: "processed", passed: true });
       expect(result.totalCostUsd).toBe(0.002);
+      expect(result.hasLateCosts).toBe(false);
       expect(costs).toHaveLength(1);
     });
   });

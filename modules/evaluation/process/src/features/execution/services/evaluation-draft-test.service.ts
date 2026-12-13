@@ -153,11 +153,13 @@ export class EvaluationDraftTestService {
     if (!(await this.deps.flag.isOn(projectId))) throw new OnlineEvaluationTestUnavailableError();
     const read = await bounded(this.readOf({ projectId, draft, userId: by.id }));
     const sql = draft.query;
-    const matched = await bounded(this.matchedTraceIds({ read, sql, want: limit + 1 }));
+    const matched = await bounded(this.matchedTraceIds({ read, sql, want: limit + 1, signal }));
     const traceIds = matched.ids.slice(0, limit);
     const window = { from: isoOf(read.window.fromMs), to: isoOf(this.now()) };
     const hasMore = matched.ids.length > limit || matched.more;
-    if (traceIds.length === 0) return { window, traces: [], hasMore, totalCostUsd: 0 };
+    if (traceIds.length === 0) {
+      return { window, traces: [], hasMore, totalCostUsd: 0, hasLateCosts: false };
+    }
 
     await bounded(this.deps.analytics.assertLangWatchQLWithinBounds({ projectId }));
     const rows = await bounded(
@@ -181,28 +183,34 @@ export class EvaluationDraftTestService {
       })),
     });
     const totalCostUsd = traces.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
-    return { window, traces, hasMore, totalCostUsd };
+    const hasLateCosts = traces.some((trace) => trace.details === TIMED_OUT.details);
+    return { window, traces, hasMore, totalCostUsd, hasLateCosts };
   }
 
   /**
    * Up to `want` distinct matched traces. Keys come in trace order, so when the statement repeats
    * a trace's row the read goes on after the last key, for a few pages; `more` if rows were left.
+   * Nothing more is counted or read once the deadline has passed.
    */
   private async matchedTraceIds({
     read,
     sql,
     want,
+    signal,
   }: {
     read: DraftRead;
     sql: string;
     want: number;
+    signal: AbortSignal;
   }): Promise<{ ids: string[]; more: boolean }> {
     const ids: string[] = [];
     let after: string | undefined;
     for (let page = 0; page < DRAFT_TEST_KEY_PAGES; page++) {
+      signal.throwIfAborted();
       await this.deps.analytics.assertLangWatchQLWithinBounds({
         projectId: read.caller.project.id,
       });
+      signal.throwIfAborted();
       const keys = await this.deps.analytics.executeLangWatchQLPass({
         ...this.passCaller(read),
         sql,

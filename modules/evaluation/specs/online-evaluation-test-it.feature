@@ -82,6 +82,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then the traces not started are skipped as out of time
     And the calls still running answer as out of time and are told to stop
     And reads still running at the deadline refuse the test as too slow
+    And the answer says when a call still running may write its cost after it
 
   # --- What a test leaves behind ---
 
