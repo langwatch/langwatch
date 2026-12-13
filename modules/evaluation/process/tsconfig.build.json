@@ -144,7 +144,6 @@
         "@langwatch/clickhouse-migrations",
         "@langwatch/data-privacy-process",
         "@langwatch/evaluator-process",
-        "@langwatch/model-provider-process",
         "@langwatch/module",
         "@langwatch/monitor-process",
         "@langwatch/project-contract"

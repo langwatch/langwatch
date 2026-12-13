@@ -27,6 +27,5 @@
     {
       "path": "../../../packages/test-harness/tsconfig.build.json"
     }
-  ],
-  "exclude": ["src/__tests__/testing.ts"]
+  ]
 }

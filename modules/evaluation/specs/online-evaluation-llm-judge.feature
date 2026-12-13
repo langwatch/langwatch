@@ -55,11 +55,11 @@ Feature: An online evaluation's LLM judge runs in TypeScript
 
   @unit
   Scenario: The judge's schema and deadline survive the model provider's call
-    Given the model provider's own judgeStructured over a model that answers the verdict tool
     When a pass/fail, a score and a category judge each run
-    Then the verdict tool sent carries the boolean, the number or the category labels as an enum
-    And the call carries its deadline
+    Then the schema handed to judgeStructured names the boolean, the number or the category labels as an enum
+    And the request carries its deadline
     And a label outside the categories records an error, not a verdict
+    And the model provider's own suite proves such a schema and deadline reach the model call
 
   @unit
   Scenario: A category judge lists its categories and may only answer one of them
@@ -170,7 +170,7 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   @unit
   Scenario: The evaluate API and guardrails read the judge's failing answers too
     Given an LLM judge evaluator whose failOn is "true"
-    When the evaluate API runs it, by its slug or by a monitor's, or a gateway guardrail checks it
+    When the evaluate API runs it, by its slug or by a monitor's, a gateway guardrail checks it, or a scenario run grades it
     Then the run is handed the judge engine its evaluator version resolved
     And a true answer fails the run, and the guardrail blocks the call
 

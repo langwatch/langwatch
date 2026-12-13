@@ -45,8 +45,8 @@
    judge fails on the labels listed, and records no verdict with none listed; a score judge records
    its score and takes no `failOn`. `passed` is derived from `failOn`, never from free text.
    `failOnApplied` applies it wherever a verdict leaves: the online outcome service, and the
-   runner behind the evaluate API, dataset evaluations and gateway guardrails, which are handed
-   the judge engine the saved evaluator or monitor resolved (`verdictEngine`). A decision model
+   runner behind the evaluate API, dataset evaluations, gateway guardrails and scenario runs,
+   which are handed the judge engine the saved evaluator or monitor resolved (`verdictEngine`). A decision model
    and a langevals run read it too, and a guardrail blocks on the same answers a monitor fails.
    A pass/fail answer is kept as the label, so applying it twice changes nothing.
 4. **Writes.** `evaluators.create` and `evaluators.update` take `failOn` (absent keeps, null or

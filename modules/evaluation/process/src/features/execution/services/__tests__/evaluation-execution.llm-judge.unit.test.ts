@@ -10,11 +10,11 @@ import {
   ModelNotConfiguredError,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
-import { judgeStructuredAnswering as realJudgeStructured } from "@langwatch/model-provider-process/testing";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
@@ -47,13 +47,24 @@ const USAGE = {
   reasoningTokens: 0,
 };
 
-/** A judgeStructured stand-in: the verdict `answer` gives is read by the caller's own schema. */
+/**
+ * A judgeStructured stand-in: the verdict `answer` gives is read by the caller's own schema, and
+ * one it rejects is refused as ai_call_failed, as the model provider's own suite proves it does.
+ */
 function judgeStructuredAnswering(answer: () => Promise<unknown>) {
   const calls: JudgeStructuredInput[] = [];
   const judgeStructured: JudgeStructured = async (input) => {
     calls.push(input);
-    const object = input.schema.parse(await answer());
-    return { object, model: MODEL, usage: USAGE, costUsd: 0.0004 };
+    const parsed = input.schema.safeParse(await answer());
+    if (!parsed.success) {
+      throw new AiCallFailedError({
+        featureKey: input.featureKey,
+        role: "DEFAULT",
+        featureDisplayName: "New evaluator model",
+        originalErrorMessage: "the verdict did not satisfy the schema",
+      });
+    }
+    return { object: parsed.data, model: MODEL, usage: USAGE, costUsd: 0.0004 };
   };
   return { judgeStructured, calls };
 }
@@ -65,18 +76,13 @@ function buildService({
   answer = TRUE_VERDICT,
   trace = buildTrace(),
   augmentResult = ({ result }: { result: unknown }) => result,
-  models,
 }: {
   flag?: () => Promise<boolean>;
   answer?: () => Promise<unknown>;
   trace?: Trace;
   augmentResult?: (input: { result: unknown }) => unknown;
-  /** The real judge-structured path in place of the stand-in. */
-  models?: Pick<ModelProviderApi, "judgeStructured">;
 } = {}) {
-  const answered = judgeStructuredAnswering(answer);
-  const { calls } = answered;
-  const judgeStructured = models?.judgeStructured ?? answered.judgeStructured;
+  const { judgeStructured, calls } = judgeStructuredAnswering(answer);
   const evaluate = vi
     .fn<LangevalsEvaluatorService["evaluate"]>()
     .mockResolvedValue({ status: "processed", score: 1, passed: true, details: "langevals" });
@@ -311,11 +317,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
-  describe("given the model provider's real judgeStructured over a stand-in model", () => {
-    const realJudge = (toolArguments: Record<string, unknown>) => {
-      const real = realJudgeStructured({ model: MODEL, toolArguments });
-      return { service: buildService({ models: real.models }).service, wireCalls: real.wireCalls };
-    };
+  describe("given the request the judge hands the model provider", () => {
     const categoryRun = {
       ...judgeRun,
       evaluatorType: "langevals/llm_category",
@@ -329,21 +331,25 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       },
       monitor: monitorWith({ kind: "llm_judge", resultType: "category" }),
     };
+    const sentSchemaOf = (input: JudgeStructuredInput | undefined) => {
+      const json = input ? (z.toJSONSchema(input.schema) as { properties?: unknown }) : {};
+      return JSON.stringify(json.properties ?? null);
+    };
 
     /** @scenario The judge's schema and deadline survive the model provider's call */
-    it("sends a pass/fail verdict tool with a deadline and records the answer", async () => {
-      const { service, wireCalls } = realJudge({ reasoning: "Polite.", result: true });
+    it("names a boolean verdict and a deadline for a pass/fail judge", async () => {
+      const { service, calls } = buildService();
 
-      const result = await service.execute(judgeRun);
+      await service.execute(judgeRun);
 
-      const [call] = wireCalls();
-      expect(call?.hasDeadline).toBe(true);
-      expect(call?.tools).toContain('"result":{"type":"boolean"');
-      expect(result).toMatchObject({ status: "processed", passed: true, details: "Polite." });
+      expect(sentSchemaOf(calls[0])).toMatch(/"result":\{[^}]*"type":"boolean"/);
+      expect(calls[0]?.timeoutMs).toBeGreaterThan(0);
     });
 
-    it("sends a score verdict tool and records the score", async () => {
-      const { service, wireCalls } = realJudge({ reasoning: "Mostly right.", score: 0.8 });
+    it("names a number for a score judge", async () => {
+      const { service, calls } = buildService({
+        answer: async () => ({ reasoning: "Mostly right.", score: 0.8 }),
+      });
 
       const result = await service.execute({
         ...judgeRun,
@@ -351,18 +357,22 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         monitor: monitorWith({ kind: "llm_judge", resultType: "score" }),
       });
 
-      expect(wireCalls()[0]?.tools).toContain('"score":{"type":"number"');
+      expect(sentSchemaOf(calls[0])).toMatch(/"score":\{[^}]*"type":"number"/);
       expect(result).toMatchObject({ status: "processed", score: 0.8 });
     });
 
-    it("sends the category labels as an enum, and records an error for a label outside it", async () => {
-      const solved = realJudge({ reasoning: "Done.", label: "solved" });
-      const invented = realJudge({ reasoning: "Unsure.", label: "maybe" });
+    it("names the category labels as an enum, and records an error for a label outside it", async () => {
+      const solved = buildService({
+        answer: async () => ({ reasoning: "Done.", label: "solved" }),
+      });
+      const invented = buildService({
+        answer: async () => ({ reasoning: "Unsure.", label: "maybe" }),
+      });
 
       const answered = await solved.service.execute(categoryRun);
       const refused = await invented.service.execute(categoryRun);
 
-      expect(solved.wireCalls()[0]?.tools).toContain('"enum":["solved","unsolved"]');
+      expect(sentSchemaOf(solved.calls[0])).toContain('"enum":["solved","unsolved"]');
       expect(answered).toMatchObject({ status: "processed", label: "solved" });
       expect(refused).toMatchObject({ status: "error" });
     });

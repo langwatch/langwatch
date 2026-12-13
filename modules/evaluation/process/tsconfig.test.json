@@ -38,9 +38,6 @@
     },
     {
       "path": "../../data-privacy/process/tsconfig.build.json"
-    },
-    {
-      "path": "../../model-provider/process/tsconfig.build.json"
     }
   ],
   "exclude": [

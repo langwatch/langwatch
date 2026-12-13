@@ -274,6 +274,29 @@ describe("ModelProviderJudgeStructuredService", () => {
     ]);
   });
 
+  /** @scenario "A caller's label enum and deadline reach the model call" */
+  it("sends the caller's labels as an enum with its deadline, and refuses a label outside them", async () => {
+    const labelled = {
+      ...request,
+      schema: z.object({ reasoning: z.string(), label: z.enum(["solved", "unsolved"]) }),
+    };
+    const { judge, provider } = harness({
+      provider: answering(JSON.stringify({ reasoning: "Done.", label: "solved" })),
+    });
+
+    const answer = await judge(labelled);
+
+    const call = provider.doGenerateCalls[0];
+    expect(JSON.stringify(call?.tools)).toContain('"enum":["solved","unsolved"]');
+    expect(call?.abortSignal).toBeInstanceOf(AbortSignal);
+    expect(answer.object).toEqual({ reasoning: "Done.", label: "solved" });
+
+    const invented = harness({
+      provider: answering(JSON.stringify({ reasoning: "Unsure.", label: "maybe" })),
+    });
+    await expect(invented.judge(labelled)).rejects.toMatchObject({ code: "ai_call_failed" });
+  });
+
   /** @scenario "A provider failure is refused as a failed AI call and a missing model keeps its own refusal" */
   it("refuses a provider failure as ai_call_failed and keeps model_not_configured", async () => {
     const failing = new MockLanguageModelV3({
