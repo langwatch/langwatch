@@ -6,11 +6,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   deriveEvaluatorEngine,
+  engineRunsCode,
   evaluatorTypeAliasOfEngine,
   evaluatorTypeAliasOfVersion,
   judgeEngineOnSettings,
   parseStoredEvaluatorEngine,
   readEvaluatorEngine,
+  RULE_BASED_EVALUATOR_TYPES,
+  AVAILABLE_EVALUATORS,
   type EvaluatorEngine,
 } from "../index.ts";
 
@@ -319,6 +322,42 @@ describe("Feature: The engine an evaluator judges with", () => {
       expect(
         evaluatorTypeAliasOfVersion({ type: "evaluator", config: {}, engine: { kind: "query" } }),
       ).toEqual({ kind: "no_alias" });
+    });
+  });
+
+  describe("engineRunsCode()", () => {
+    /** @scenario A built-in check that follows fixed rules reads as code, not a model */
+    it("reads rule-based built-in checks and code as code, and models as models", () => {
+      for (const evaluatorType of [
+        "langevals/exact_match",
+        "langevals/valid_format",
+        "langevals/competitor_blocklist",
+        "langevals/basic",
+        "ragas/bleu_score",
+        "ragas/rouge_score",
+        "ragas/context_f1",
+        "ragas/context_precision",
+        "ragas/context_recall",
+      ]) {
+        expect(engineRunsCode({ kind: "specialised", evaluatorType })).toBe(true);
+      }
+      expect(engineRunsCode({ kind: "specialised", evaluatorType: "presidio/pii_detection" })).toBe(
+        false,
+      );
+      expect(
+        engineRunsCode({ kind: "specialised", evaluatorType: "lingua/language_detection" }),
+      ).toBe(false);
+      expect(engineRunsCode({ kind: "code", source: "inline" })).toBe(true);
+      expect(engineRunsCode({ kind: "code", source: "workflow" })).toBe(true);
+      expect(engineRunsCode({ kind: "llm_judge", resultType: "pass_fail" })).toBe(false);
+      expect(engineRunsCode({ kind: "decision", resultType: "score" })).toBe(false);
+      expect(engineRunsCode({ kind: "query" })).toBe(false);
+    });
+
+    it("names only checks the catalogue ships", () => {
+      for (const evaluatorType of RULE_BASED_EVALUATOR_TYPES) {
+        expect(Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)).toBe(true);
+      }
     });
   });
 });

@@ -276,3 +276,25 @@ export function readVerdictEngine(
   }
   return { kind: "fails_on_answers", engine: read.engine };
 }
+
+/**
+ * Built-in checks that follow fixed rules (string matching, formats, n-gram overlap) and call no
+ * model. They keep the specialised engine that dispatches them; only how they read changes.
+ */
+export const RULE_BASED_EVALUATOR_TYPES: ReadonlySet<string> = new Set([
+  "langevals/basic",
+  "langevals/competitor_blocklist",
+  "langevals/exact_match",
+  "langevals/valid_format",
+  "ragas/bleu_score",
+  "ragas/rouge_score",
+  "ragas/context_f1",
+  "ragas/context_precision",
+  "ragas/context_recall",
+]);
+
+/** Whether an engine runs code rather than a model: code engines and rule-based built-in checks. */
+export function engineRunsCode(engine: EvaluatorEngine): boolean {
+  if (engine.kind === "code") return true;
+  return engine.kind === "specialised" && RULE_BASED_EVALUATOR_TYPES.has(engine.evaluatorType);
+}

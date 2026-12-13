@@ -10,10 +10,11 @@ Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 
 ## Screens
 
-| Page key                                 | URL                                | Within  | Label                 | Permission           | Flags                                               |
-| ---------------------------------------- | ---------------------------------- | ------- | --------------------- | -------------------- | --------------------------------------------------- |
-| `pages/[project]/online-evaluations`     | `/:project/online-evaluations`     | project | Online Evaluations    | `evaluations:view`   | –                                                   |
-| `pages/[project]/online-evaluations/new` | `/:project/online-evaluations/new` | project | New online evaluation | `evaluations:manage` | ≈ `FrontendFlags.release_online_evaluations_editor` |
+| Page key                                         | URL                                       | Within  | Label                 | Permission           | Flags                                               |
+| ------------------------------------------------ | ----------------------------------------- | ------- | --------------------- | -------------------- | --------------------------------------------------- |
+| `pages/[project]/online-evaluations/[monitorId]` | `/:project/online-evaluations/:monitorId` | project | Online evaluation     | `evaluations:view`   | –                                                   |
+| `pages/[project]/online-evaluations`             | `/:project/online-evaluations`            | project | Online Evaluations    | `evaluations:view`   | –                                                   |
+| `pages/[project]/online-evaluations/new`         | `/:project/online-evaluations/new`        | project | New online evaluation | `evaluations:manage` | ≈ `FrontendFlags.release_online_evaluations_editor` |
 
 A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`; the screen declares no `path`.
 
