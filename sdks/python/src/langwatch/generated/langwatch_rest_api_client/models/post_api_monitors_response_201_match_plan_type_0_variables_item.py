@@ -5,6 +5,11 @@ from typing import Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
+from ..models.post_api_monitors_response_201_match_plan_type_0_variables_item_source_type_0 import (
+    PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0,
+)
+from ..types import UNSET, Unset
+
 T = TypeVar("T", bound="PostApiMonitorsResponse201MatchPlanType0VariablesItem")
 
 
@@ -15,11 +20,13 @@ class PostApiMonitorsResponse201MatchPlanType0VariablesItem:
         name (str):
         app_function (None | str):
         text (str):
+        source (None | PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0 | Unset):
     """
 
     name: str
     app_function: None | str
     text: str
+    source: None | PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0 | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         name = self.name
@@ -28,6 +35,14 @@ class PostApiMonitorsResponse201MatchPlanType0VariablesItem:
         app_function = self.app_function
 
         text = self.text
+
+        source: None | str | Unset
+        if isinstance(self.source, Unset):
+            source = UNSET
+        elif isinstance(self.source, PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0):
+            source = self.source.value
+        else:
+            source = self.source
 
         field_dict: dict[str, Any] = {}
 
@@ -38,6 +53,8 @@ class PostApiMonitorsResponse201MatchPlanType0VariablesItem:
                 "text": text,
             }
         )
+        if source is not UNSET:
+            field_dict["source"] = source
 
         return field_dict
 
@@ -55,10 +72,30 @@ class PostApiMonitorsResponse201MatchPlanType0VariablesItem:
 
         text = d.pop("text")
 
+        def _parse_source(
+            data: object,
+        ) -> None | PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0 | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, str):
+                    raise TypeError()
+                source_type_0 = PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0(data)
+
+                return source_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0 | Unset, data)
+
+        source = _parse_source(d.pop("source", UNSET))
+
         post_api_monitors_response_201_match_plan_type_0_variables_item = cls(
             name=name,
             app_function=app_function,
             text=text,
+            source=source,
         )
 
         return post_api_monitors_response_201_match_plan_type_0_variables_item

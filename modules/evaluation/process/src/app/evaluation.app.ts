@@ -94,6 +94,7 @@ import { EvaluationLlmJudgeService } from "../features/execution/services/evalua
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
 import { EvaluationModelCascadeService } from "../features/execution/services/evaluation-model-cascade.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
+import { EvaluationQueryMatchService } from "../features/execution/services/evaluation-query-match.service.ts";
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
@@ -583,6 +584,11 @@ export class EvaluationModule implements EvaluationApiContract {
         resultColumns: EvaluationResultColumnsService.create({
           flags: dependencies.featureFlags,
           projects: dependencies.projects,
+        }),
+        queryMatch: EvaluationQueryMatchService.create({
+          flags: dependencies.featureFlags,
+          projects: dependencies.projects,
+          traces: dependencies.traces,
         }),
       }),
       eventing: EvaluationProcessingStoresAdapter.create({

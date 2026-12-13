@@ -14,6 +14,7 @@ from ..models.get_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_c
 from ..models.get_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item_runs_on import (
     GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemRunsOn,
 )
+from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItem")
 
@@ -27,6 +28,7 @@ class GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItem:
         reads (list[GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemReadsItem]):
         runs_on (GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemRunsOn):
         depends_on (None | str):
+        filter_ (None | str | Unset):
     """
 
     text: str
@@ -34,6 +36,7 @@ class GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItem:
     reads: list[GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemReadsItem]
     runs_on: GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItemRunsOn
     depends_on: None | str
+    filter_: None | str | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         text = self.text
@@ -50,6 +53,12 @@ class GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItem:
         depends_on: None | str
         depends_on = self.depends_on
 
+        filter_: None | str | Unset
+        if isinstance(self.filter_, Unset):
+            filter_ = UNSET
+        else:
+            filter_ = self.filter_
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -61,6 +70,8 @@ class GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItem:
                 "dependsOn": depends_on,
             }
         )
+        if filter_ is not UNSET:
+            field_dict["filter"] = filter_
 
         return field_dict
 
@@ -87,12 +98,22 @@ class GetApiMonitorsByIdResponse200MatchPlanType0EndType0ConditionsItem:
 
         depends_on = _parse_depends_on(d.pop("dependsOn"))
 
+        def _parse_filter_(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        filter_ = _parse_filter_(d.pop("filter", UNSET))
+
         get_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item = cls(
             text=text,
             kind=kind,
             reads=reads,
             runs_on=runs_on,
             depends_on=depends_on,
+            filter_=filter_,
         )
 
         return get_api_monitors_by_id_response_200_match_plan_type_0_end_type_0_conditions_item
