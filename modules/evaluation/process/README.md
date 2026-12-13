@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:71`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:69`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -357,7 +357,7 @@ type Response = unknown;
 
 ### `evaluations`
 
-Contract `../contract/src/evaluation.trpc.ts:34`, router `src/transport/evaluation.trpc.ts:10`.
+Contract `../contract/src/evaluation.trpc.ts:32`, router `src/transport/evaluation.trpc.ts:10`.
 
 | Procedure                                     | Kind     | Gate                                             | Input                                     | Output                            |
 | --------------------------------------------- | -------- | ------------------------------------------------ | ----------------------------------------- | --------------------------------- |
@@ -381,7 +381,7 @@ type Output = z.infer<typeof evaluatorCatalogueSchema>; // ../contract/src/evalu
 
 // evaluations.availableCustomEvaluators
 type Input = z.infer<typeof evaluationProjectScopeSchema>; // ../contract/src/evaluation-trpc.schemas.ts:15
-// Output: inline, ../contract/src/evaluation.trpc.ts:47
+// Output: inline, ../contract/src/evaluation.trpc.ts:45
 type Output = {
   id: string;
   name: string;
@@ -411,7 +411,7 @@ interface Input {
   projectId: string;
   timeZone?: string;
 }
-// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:68)
+// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:66)
 
 // evaluations.getEvaluationInputs
 // Input: evaluationInputsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:29
@@ -440,15 +440,15 @@ interface Input {
 type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:198
 
 // evaluations.listOnlineEvaluationSummaries
-// Input: onlineEvaluationSummariesInputSchema, ../contract/src/online-evaluation-results.ts:72
+// Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:155
 interface Input {
   projectId: string;
   timeZone?: string;
 }
-type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/online-evaluation-results.ts:84
+type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:167
 
 // evaluations.getOnlineEvaluationResults
-// Input: onlineEvaluationResultsInputSchema, ../contract/src/online-evaluation-results.ts:113
+// Input: onlineEvaluationResultsInputSchema, ../contract/src/evaluation.performance.ts:196
 interface Input {
   projectId: string;
   monitorId: string;
@@ -456,7 +456,7 @@ interface Input {
   end: number;
   timeZone?: string;
 }
-type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/online-evaluation-results.ts:153
+type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:236
 ```
 
 ## Sockets

@@ -44,6 +44,10 @@ import type {
   MonitorPerformanceForProjectInput,
   MonitorPerformanceQuery,
   OnlineEvaluationPerformance,
+  OnlineEvaluationResults,
+  OnlineEvaluationResultsInput,
+  OnlineEvaluationSummaries,
+  OnlineEvaluationSummariesInput,
 } from "./evaluation.performance.ts";
 import type {
   EvaluationInputsQuery,
@@ -60,12 +64,6 @@ import type {
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
-import type {
-  OnlineEvaluationResults,
-  OnlineEvaluationResultsInput,
-  OnlineEvaluationSummaries,
-  OnlineEvaluationSummariesInput,
-} from "./online-evaluation-results.ts";
 
 /** The complete callable Evaluation capability shared by process peers. */
 export interface EvaluationApi {

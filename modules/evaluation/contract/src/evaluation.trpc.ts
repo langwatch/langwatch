@@ -18,18 +18,16 @@ import {
 import {
   monitorPerformanceForProjectInputSchema,
   onlineEvaluationPerformanceSchema,
+  onlineEvaluationResultsInputSchema,
+  onlineEvaluationResultsSchema,
+  onlineEvaluationSummariesInputSchema,
+  onlineEvaluationSummariesSchema,
 } from "./evaluation.performance.ts";
 import {
   evaluationRunOutcomeSchema,
   evaluationWarmupSchema,
   evaluatorCatalogueSchema,
 } from "./evaluation.responses.ts";
-import {
-  onlineEvaluationResultsInputSchema,
-  onlineEvaluationResultsSchema,
-  onlineEvaluationSummariesInputSchema,
-  onlineEvaluationSummariesSchema,
-} from "./online-evaluation-results.ts";
 
 export const evaluationTrpc = defineTrpcContract("evaluations")
   /**
