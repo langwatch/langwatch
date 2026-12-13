@@ -74,3 +74,17 @@ export class OnlineEvaluationsEditorNotEnabledError extends HandledError {
     this.name = "OnlineEvaluationsEditorNotEnabledError";
   }
 }
+
+/** Testing an unsaved online evaluation while the project does not have the editor (ADR-244). */
+export class OnlineEvaluationTestUnavailableError extends HandledError {
+  declare readonly code: "online_evaluation_test_unavailable";
+
+  constructor() {
+    super(
+      "online_evaluation_test_unavailable",
+      "Testing an online evaluation before saving it is not available for this project yet.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationTestUnavailableError";
+  }
+}

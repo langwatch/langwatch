@@ -98,3 +98,9 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the call is refused as ai_call_failed
     When the project has no model configured for the feature
     Then the call is refused as model_not_configured
+
+  @unit
+  Scenario: A caller's signal stops the judge call
+    Given a judge call still waiting on the provider
+    When the caller's own signal aborts
+    Then the provider call is aborted with it

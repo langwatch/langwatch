@@ -417,12 +417,18 @@ export const langWatchQLEvalAnswerSchema: LangWatchQLEvalAnswerSchema =
   langWatchQLEvalAnswerSchemaDefinition;
 export type LangWatchQLEvalAnswer = z.infer<typeof langWatchQLEvalAnswerSchema>;
 
+/**
+ * A lower time bound a pass puts on every view its statement reads, for a stored statement that
+ * carries none: each view keeps the rows from `fromMs` (epoch milliseconds) on its time column.
+ */
+export type LangWatchQLPassWindow = Readonly<{ fromMs: number }>;
+
 /** A statement re-validated by the full policy, then run inside the wrapper its pass names. */
 export type LangWatchQLPassInput = Pick<
   LangWatchQLExecuteInput,
   "project" | "protections" | "sql" | "parameters"
 > &
-  Readonly<{ pass: LangWatchQLPass }> &
+  Readonly<{ pass: LangWatchQLPass; window?: LangWatchQLPassWindow }> &
   LangWatchQLEvalAnswer;
 
 /**
@@ -459,6 +465,8 @@ export type LangWatchQLTextHydrationInput = Readonly<{
   /** The statement's app-function calls, as the validator recorded them. */
   calls: readonly LangWatchQLAppFunctionCall[];
   traceIds: readonly string[];
+  /** The window the page reads inside, as its keys pass read; absent, the statement's own. */
+  window?: LangWatchQLPassWindow;
 }> &
   LangWatchQLEvalAnswer;
 
