@@ -1152,6 +1152,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       schedule: "omit",
       dailyCapUsd: "omit",
       matchPlan: "omit",
+      cappedUntil: "omit",
     },
   }),
   notifications: defineTableCatalogue({

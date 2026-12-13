@@ -46,6 +46,18 @@ describe("given the evaluations tRPC transport", () => {
           permissions: ["evaluations:view", "analytics:view"],
         },
         "evaluations.getEvaluationInputs": { kind: "permission", permission: "traces:view" },
+        "evaluations.estimateOnlineEvaluationCost": {
+          kind: "permission-all",
+          permissions: ["evaluations:view", "traces:view"],
+        },
+      });
+    });
+
+    /** @scenario "The estimate asks for the viewer's trace read permission" */
+    it("asks the cost estimate for both evaluations:view and traces:view", () => {
+      expect(declaredAccess()["evaluations.estimateOnlineEvaluationCost"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:view", "traces:view"],
       });
     });
 

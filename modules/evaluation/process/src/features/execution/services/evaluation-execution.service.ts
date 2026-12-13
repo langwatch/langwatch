@@ -43,6 +43,7 @@ import {
   EvaluationJudgingService,
   type EvaluationJudgeRouting,
 } from "./evaluation-judging.service.ts";
+import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
   EvaluationMonitorReference,
@@ -102,6 +103,9 @@ export interface EvaluationExecutionDeps {
   installEnvironment: EvaluatorInstallEnvironment;
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
+  /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
+  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "isOn">;
+  editorFlag?: { isOn(projectId: string): Promise<boolean> };
 }
 
 // ---------------------------------------------------------------------------
@@ -401,6 +405,7 @@ export class EvaluationExecutionService {
         evaluatorVersion,
         parentCausalityDepth,
         signal,
+        monitor: params.monitor,
       });
     }
 
@@ -411,6 +416,8 @@ export class EvaluationExecutionService {
     }
 
     const droppedCategories = trace?.privacy?.droppedCategories ?? [];
+    const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
+    if (here?.kind === "judged") return here.result;
 
     // Before any provider lookup, so a project with no model provider can judge too.
     const dispatch = instantEvalJudgeOf({ evaluatorType: builtInType, settings });
@@ -418,8 +425,6 @@ export class EvaluationExecutionService {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
     }
 
-    // Native evaluators skip the analysis service; both kinds run through the shared
-    // augmenter so redaction or drop at ingestion never hides a leak from the result.
     if (isNativeEvaluatorType(builtInType)) {
       const native = { builtInType, data: data.data, settings };
       return this.runNativeEvaluation({ ...native, droppedCategories });

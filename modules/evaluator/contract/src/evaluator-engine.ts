@@ -25,10 +25,93 @@ export type EvaluatorJudgeResultType = z.infer<typeof evaluatorJudgeResultTypeSc
 export const evaluatorCodeSourceSchema = z.enum(["inline", "workflow"]);
 export type EvaluatorCodeSource = z.infer<typeof evaluatorCodeSourceSchema>;
 
+/** The most answers a judge may mark as failing. */
+export const JUDGE_FAIL_ON_MAX = 50;
+
+/**
+ * The answers a judge marks as bad: a run whose answer is listed fails. Absent, a pass/fail judge
+ * fails on `false` and a category judge records its label with no verdict (ADR-238).
+ */
+const judgeFailOnSchemaDefinition = z.array(z.string().min(1)).max(JUDGE_FAIL_ON_MAX);
+export interface JudgeFailOnSchema extends Named<typeof judgeFailOnSchemaDefinition> {}
+export const judgeFailOnSchema: JudgeFailOnSchema = judgeFailOnSchemaDefinition;
+
+/** The most questions a decision model judge asks beside its verdict question (ADR-240). */
+export const DECISION_QUESTIONS_MAX = 4;
+/** The most reason codes a decision model judge offers; "other" is added on top. */
+export const DECISION_REASONS_MAX = 12;
+/** The reason recorded when none of the listed ones fits. */
+export const DECISION_OTHER_REASON = "other";
+/** Question ids the run itself uses: the verdict question and the reason question. */
+export const DECISION_RESERVED_QUESTION_IDS = ["judge", "reason"] as const;
+
+const decisionOptionSchema = z.object({
+  name: z.string().trim().min(1).max(64),
+  description: z.string().max(500).default(""),
+});
+const decisionQuestionIdSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,39}$/, "A question id is lowercase letters, digits and underscores.");
+
+/**
+ * A question a decision model judge asks in the same request as its verdict question. Its answer
+ * is recorded in the details and never moves the verdict (ADR-240).
+ */
+const decisionQuestionSchemaDefinition = z.discriminatedUnion("kind", [
+  z.object({
+    id: decisionQuestionIdSchema,
+    kind: z.literal("boolean"),
+    instructions: z.string().trim().min(1).max(2000),
+  }),
+  z.object({
+    id: decisionQuestionIdSchema,
+    kind: z.literal("score"),
+    instructions: z.string().trim().min(1).max(2000),
+    range: z.object({ min: z.number().int(), max: z.number().int() }),
+  }),
+  z.object({
+    id: decisionQuestionIdSchema,
+    kind: z.literal("category"),
+    instructions: z.string().trim().min(1).max(2000),
+    options: z.array(decisionOptionSchema).min(2).max(20),
+  }),
+]);
+export interface DecisionQuestionSchema extends Named<typeof decisionQuestionSchemaDefinition> {}
+export const decisionQuestionSchema: DecisionQuestionSchema = decisionQuestionSchemaDefinition;
+export type DecisionQuestion = z.infer<typeof decisionQuestionSchema>;
+
+const decisionQuestionsSchemaDefinition = z
+  .array(decisionQuestionSchema)
+  .max(DECISION_QUESTIONS_MAX);
+export interface DecisionQuestionsSchema extends Named<typeof decisionQuestionsSchemaDefinition> {}
+export const decisionQuestionsSchema: DecisionQuestionsSchema = decisionQuestionsSchemaDefinition;
+
+/**
+ * The reason codes a decision model judge picks from, asked in the verdict's request and read only
+ * when the run fails; the pick is stored in the result's `Reason` column (ADR-240).
+ */
+const decisionReasonsSchemaDefinition = z.object({
+  options: z.array(decisionOptionSchema).min(1).max(DECISION_REASONS_MAX),
+  askWhen: z.literal("fail").default("fail"),
+});
+export interface DecisionReasonsSchema extends Named<typeof decisionReasonsSchemaDefinition> {}
+export const decisionReasonsSchema: DecisionReasonsSchema = decisionReasonsSchemaDefinition;
+export type DecisionReasons = z.infer<typeof decisionReasonsSchema>;
+
 /** Unknown keys are dropped, not refused, so an older reader parses what a newer writer adds. */
 const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("llm_judge"), resultType: evaluatorJudgeResultTypeSchema }),
-  z.object({ kind: z.literal("decision"), resultType: evaluatorJudgeResultTypeSchema }),
+  z.object({
+    kind: z.literal("llm_judge"),
+    resultType: evaluatorJudgeResultTypeSchema,
+    failOn: judgeFailOnSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal("decision"),
+    resultType: evaluatorJudgeResultTypeSchema,
+    failOn: judgeFailOnSchema.optional(),
+    questions: decisionQuestionsSchema.optional(),
+    reasons: decisionReasonsSchema.optional(),
+  }),
   z.object({ kind: z.literal("agent"), resultType: evaluatorJudgeResultTypeSchema }),
   z.object({ kind: z.literal("code"), source: evaluatorCodeSourceSchema }),
   z.object({ kind: z.literal("query") }),
@@ -37,3 +120,206 @@ const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
 export interface EvaluatorEngineSchema extends Named<typeof evaluatorEngineSchemaDefinition> {}
 export const evaluatorEngineSchema: EvaluatorEngineSchema = evaluatorEngineSchemaDefinition;
 export type EvaluatorEngine = z.infer<typeof evaluatorEngineSchema>;
+
+/** A judge engine: the LLM judge or the decision model, which share a result type and answers. */
+export type EvaluatorJudgeEngine = Extract<EvaluatorEngine, { kind: "llm_judge" | "decision" }>;
+
+export function isJudgeEngine(engine: EvaluatorEngine): engine is EvaluatorJudgeEngine {
+  return engine.kind === "llm_judge" || engine.kind === "decision";
+}
+
+/** The pass/fail judge's two answers, as `failOn` names them. */
+export const PASS_FAIL_ANSWERS = ["true", "false"] as const;
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** The category names a judge's settings list, in order, blanks and repeats left out. */
+export function judgeCategoryNamesOf(settings: unknown): string[] {
+  const categories = recordOf(settings).categories;
+  if (!Array.isArray(categories)) return [];
+  const names = categories.flatMap((category: unknown) => {
+    const name = recordOf(category).name;
+    return typeof name === "string" && name.trim().length > 0 ? [name.trim()] : [];
+  });
+  return [...new Set(names)];
+}
+
+/** The answers a judge can give, which `failOn` picks from; a score judge has none. */
+export function judgeAnswersOf({
+  resultType,
+  settings,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  settings: unknown;
+}): string[] {
+  if (resultType === "pass_fail") return [...PASS_FAIL_ANSWERS];
+  if (resultType === "category") return judgeCategoryNamesOf(settings);
+  return [];
+}
+
+/** The marked answers the judge can still give; none when they would mark every answer. */
+export function keptFailOnOf({
+  failOn,
+  answers,
+}: {
+  failOn: readonly string[];
+  answers: readonly string[];
+}): string[] {
+  const kept = failOn.filter((answer) => answers.includes(answer));
+  return new Set(kept).size === answers.length ? [] : kept;
+}
+
+/** Whether a `failOn` list can be saved for a judge, and why not. */
+export type JudgeFailOnCheck = { kind: "allowed" } | { kind: "refused"; message: string };
+
+const refused = (message: string): JudgeFailOnCheck => ({ kind: "refused", message });
+
+/** Whether an engine can be a template's, and why not. */
+export type TemplateEngineCheck = { kind: "allowed" } | { kind: "refused"; message: string };
+
+/**
+ * Whether an engine can be a template's. A workflow evaluator's version pins only the workflow
+ * id and runs the workflow's latest version, so a template's code is inline (ADR-242).
+ */
+export function templateEngineCheckOf(engine: EvaluatorEngine): TemplateEngineCheck {
+  if (engine.kind === "code" && engine.source === "workflow") {
+    return {
+      kind: "refused",
+      message:
+        "A template's code runs inline. A workflow evaluator runs its workflow's latest version, which a template cannot pin.",
+    };
+  }
+  return { kind: "allowed" };
+}
+
+export function judgeFailOnCheckOf({
+  resultType,
+  settings,
+  failOn,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  settings: unknown;
+  failOn: readonly string[];
+}): JudgeFailOnCheck {
+  if (resultType === "score") return refused("A score judge has no answers to mark as failing.");
+  const answers = judgeAnswersOf({ resultType, settings });
+  const unknown = failOn.filter((answer) => !answers.includes(answer));
+  if (unknown.length > 0) {
+    return refused(
+      `failOn names answers the judge cannot give: ${unknown.join(", ")}. It can answer: ${answers.join(", ")}.`,
+    );
+  }
+  if (failOn.length > 0 && new Set(failOn).size === answers.length) {
+    return refused("failOn marks every answer as failing, so the judge could never pass.");
+  }
+  return { kind: "allowed" };
+}
+
+const PROPOSED_ANSWERS_MAX = 20;
+const PROPOSED_ANSWER_MAX_LENGTH = 64;
+const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)])\s+[`"'*]*([^:`"'*\n]+?)[`"'*]*\s*(?::|\s[-–]\s|$)/;
+const ONE_OF = /\b(?:one of|either)\b[:\s]+([^.\n]+)/i;
+const QUOTED = /["`“]([^"`”\n]{1,64})["`”]/g;
+
+function cleanAnswers(candidates: readonly string[]): string[] {
+  const cleaned = candidates
+    .map((candidate) => candidate.trim().replace(/^[`"'*]+|[`"'*.,;:]+$/g, ""))
+    .filter((candidate) => candidate.length > 0 && candidate.length <= PROPOSED_ANSWER_MAX_LENGTH);
+  return [...new Set(cleaned)].slice(0, PROPOSED_ANSWERS_MAX);
+}
+
+/**
+ * The answer list a category judge's prompt seems to name, an editor aid only: the editor
+ * proposes it, the person keeps or edits it, and the saved categories are what the judge runs.
+ * Reads a bullet or numbered list first, then "one of a, b or c", then quoted words.
+ */
+export function proposeJudgeAnswers({ prompt }: { prompt: string }): string[] {
+  const listed = prompt.split("\n").flatMap((line) => {
+    const match = LIST_ITEM.exec(line);
+    return match?.[1] ? [match[1]] : [];
+  });
+  if (listed.length >= 2) return cleanAnswers(listed);
+
+  const oneOf = ONE_OF.exec(prompt)?.[1];
+  if (oneOf) {
+    const named = cleanAnswers(oneOf.split(/,|\bor\b|\band\b|\//i));
+    if (named.length >= 2) return named;
+  }
+
+  const quoted = [...prompt.matchAll(QUOTED)].flatMap((match) => (match[1] ? [match[1]] : []));
+  const answers = cleanAnswers(quoted);
+  return answers.length >= 2 ? answers : [];
+}
+
+/** A decision model judge's extra questions and reason codes, which no legacy field holds. */
+const decisionAsksSchemaDefinition = z.object({
+  questions: decisionQuestionsSchema.optional(),
+  reasons: decisionReasonsSchema.optional(),
+});
+export interface DecisionAsksSchema extends Named<typeof decisionAsksSchemaDefinition> {}
+export const decisionAsksSchema: DecisionAsksSchema = decisionAsksSchemaDefinition;
+export type DecisionAsks = z.infer<typeof decisionAsksSchema>;
+
+/** The extra questions and reason codes an engine asks; none for any engine but decision. */
+export function decisionAsksOf(engine: EvaluatorEngine | null | undefined): DecisionAsks {
+  if (engine?.kind !== "decision") return {};
+  return {
+    ...(engine.questions?.length ? { questions: engine.questions } : {}),
+    ...(engine.reasons ? { reasons: engine.reasons } : {}),
+  };
+}
+
+/** Whether a decision model judge's extra questions and reason codes can be saved, and why not. */
+export function decisionAsksCheckOf({
+  resultType,
+  questions,
+  reasons,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  questions?: readonly DecisionQuestion[] | undefined;
+  reasons?: DecisionReasons | undefined;
+}): JudgeFailOnCheck {
+  const ids = (questions ?? []).map(({ id }) => id);
+  const reserved = ids.filter((id) =>
+    (DECISION_RESERVED_QUESTION_IDS as readonly string[]).includes(id),
+  );
+  if (reserved.length > 0)
+    return refused(`These question ids are reserved: ${reserved.join(", ")}.`);
+  if (new Set(ids).size !== ids.length) return refused("Each question needs its own id.");
+  const questionRefusal = (questions ?? []).map(questionCheckOf).find(isRefused);
+  if (questionRefusal) return questionRefusal;
+  if (!reasons) return { kind: "allowed" };
+  if (resultType === "score") {
+    return refused("A score judge never fails, so it has no reason to read.");
+  }
+  const names = reasons.options.map(({ name }) => name);
+  if (names.includes(DECISION_OTHER_REASON)) {
+    return refused(`"${DECISION_OTHER_REASON}" is always offered; leave it out of the list.`);
+  }
+  if (new Set(names).size !== names.length) return refused("Each reason needs its own name.");
+  return { kind: "allowed" };
+}
+
+function isRefused(check: JudgeFailOnCheck): boolean {
+  return check.kind === "refused";
+}
+
+function questionCheckOf(question: DecisionQuestion): JudgeFailOnCheck {
+  if (question.kind === "score") {
+    const { min, max } = question.range;
+    if (max <= min || max - min + 1 > 10) {
+      return refused(`Question ${question.id} scores on 2 to 10 whole levels.`);
+    }
+  }
+  if (question.kind === "category") {
+    const names = question.options.map(({ name }) => name);
+    if (new Set(names).size !== names.length) {
+      return refused(`Question ${question.id} names an option twice.`);
+    }
+  }
+  return { kind: "allowed" };
+}

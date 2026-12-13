@@ -8515,6 +8515,15 @@
           "documentation": ""
         },
         {
+          "name": "cappedUntil",
+          "columnName": "cappedUntil",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "matchPlan",
           "columnName": "matchPlan",
           "type": "Json",

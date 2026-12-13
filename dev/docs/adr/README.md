@@ -133,6 +133,12 @@ Reusable framework decisions live with their packages:
 | [234](./234-evaluator-engine-union.md)                                                | An evaluator version names its engine; evaluatorType is the derived alias                                                  | Accepted                  |
 | [235](./235-online-evaluation-query.md)                                               | An online evaluation is defined by a LangWatchQL query                                                                     | Proposed                  |
 | [236](./236-judge-structured-is-a-forced-tool-call-priced-at-the-call.md)             | A judge call is a forced tool call, answered with its usage and cost                                                       | Accepted                  |
+| [238](./238-online-llm-judge-runs-in-typescript.md)                                   | An online LLM judge runs in TypeScript, and fails on the answers its evaluator marks                                       | Accepted                  |
+| [239](./239-online-evaluation-trace-matching.md)                                      | A trace-level match plan is checked in the trace filter language at preparation                                            | Proposed                  |
+| [240](./240-decision-model-judge-asks-several-questions-with-a-reason-on-fail.md)     | A decision model judge asks several questions in one request, and a reason code on a fail                                  | Accepted                  |
+| [241](./241-online-evaluation-daily-cap.md)                                           | An online evaluation holds part of its daily cap before each judge call                                                    | Proposed                  |
+| [242](./242-online-code-engine-runs-inline-code-with-named-variables.md)              | An online code engine runs inline code with named variables, and a template's code is inline                               | Accepted                  |
+| [243](./243-online-evaluation-cost-estimate.md)                                       | The cost strip estimates a draft online evaluation through LangWatchQL, cached by the normalised WHERE                     | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)
