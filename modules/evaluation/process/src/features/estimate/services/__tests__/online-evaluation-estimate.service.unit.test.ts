@@ -11,6 +11,7 @@ import {
   instantEvalPriceUsd,
 } from "@langwatch/instant-eval-judge-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -80,7 +81,7 @@ function analyticsOf({
 } = {}) {
   const passes: LangWatchQLPassInput[] = [];
   const sizings: string[] = [];
-  const analytics: Pick<AnalyticsApi, "resolveRunCaller" | "executeLangWatchQLPass"> = {
+  const analytics = createApiFixture<AnalyticsApi>({
     resolveRunCaller: async ({ projectId }) => ({
       project: { id: projectId, lwqlKey: "key" },
       protections,
@@ -99,7 +100,7 @@ function analyticsOf({
       const isTraffic = input.sql.includes("WHERE OccurredAt");
       return resultOf([{ total: String(isTraffic ? traffic : matched) }]);
     },
-  };
+  });
   return {
     analytics,
     counts: () => passes.filter((pass) => pass.pass.kind === "count").map((pass) => pass.sql),
@@ -126,12 +127,12 @@ function serviceOf({
   nowMs?: { value: number };
 } = {}) {
   const described: Parameters<MonitorApi["describeQuery"]>[0][] = [];
-  const monitors: Pick<MonitorApi, "describeQuery"> = {
+  const monitors = createApiFixture<MonitorApi>({
     describeQuery: async (input) => {
       described.push(input);
       return issues ? { valid: false, issues } : { valid: true, matchPlan: plan };
     },
-  };
+  });
   const service = OnlineEvaluationEstimateService.create({
     analytics: analytics.analytics,
     monitors,
