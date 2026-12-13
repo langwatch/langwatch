@@ -17,6 +17,8 @@ export type OnlineEvaluationResultBucket = {
   skipped: number;
   passed: number;
   passCount: number;
+  /** Processed runs labelled Matched, the query engine's match (ADR-247). */
+  matched: number;
   scoreSum: number;
   scoreCount: number;
   /** Results per label; empty for evaluators that only score or pass. */
@@ -37,6 +39,9 @@ export type OnlineEvaluationResultBucketQuery = {
   timeZone: string;
   byVersion: boolean;
 };
+
+/** The label a deterministic run that matched records (ADR-247); `matched` counts it. */
+export const MATCHED_RESULT_LABEL = "Matched";
 
 export type OnlineEvaluationScoreQuery = {
   tenantId: string;

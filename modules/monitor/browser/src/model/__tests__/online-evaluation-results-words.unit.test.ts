@@ -18,6 +18,7 @@ const totals = (overrides: Partial<OnlineEvaluationResultTotals> = {}) => ({
   skipped: 0,
   passed: 0,
   passCount: 0,
+  matched: 0,
   passRate: null,
   scoreCount: 0,
   meanScore: null,
@@ -32,60 +33,23 @@ const NOON = Date.UTC(2026, 11, 13, 11, 0);
 describe("resultOf", () => {
   describe("given a pass or fail result", () => {
     /** @scenario Matches are counted from the Matched label, whatever each version counted as a fail */
-    it("counts matches from the Matched label, whichever way a version read them", () => {
+    it("reads the exact match count even when Matched sits in the grouped labels", () => {
       const result = resultOf({
         metric: "pass_rate",
         totals: totals({
-          runs: 10,
-          passCount: 10,
-          passed: 9,
+          runs: 56,
+          passCount: 56,
+          passed: 5,
+          matched: 1,
           labels: [
-            { label: "No match", count: 7, share: 0.7, grouped: false },
-            { label: "Matched", count: 3, share: 0.3, grouped: false },
+            { label: "billing", count: 10, share: 0.18, grouped: false },
+            { label: "Other labels", count: 46, share: 0.82, grouped: true },
           ],
         }),
         matches: { failOnMatch: true },
       });
 
-      expect(result.text).toBe("3 matched of 10");
-    });
-
-    /** @scenario Matches are counted from the Matched label, whatever each version counted as a fail */
-    it("reads matches from the passes when Matched sits in the grouped labels", () => {
-      const result = resultOf({
-        metric: "pass_rate",
-        totals: totals({
-          runs: 10,
-          passCount: 10,
-          passed: 6,
-          labels: [
-            { label: "billing", count: 5, share: 0.5, grouped: false },
-            { label: "Other labels", count: 5, share: 0.5, grouped: true },
-          ],
-        }),
-        matches: { failOnMatch: true },
-      });
-
-      expect(result.text).toBe("4 matched of 10");
-    });
-
-    /** @scenario Matches are counted from the Matched label, whatever each version counted as a fail */
-    it("reads matches from the passes when Matched sits in the grouped labels", () => {
-      const result = resultOf({
-        metric: "pass_rate",
-        totals: totals({
-          runs: 10,
-          passCount: 10,
-          passed: 6,
-          labels: [
-            { label: "billing", count: 5, share: 0.5, grouped: false },
-            { label: "Other labels", count: 5, share: 0.5, grouped: true },
-          ],
-        }),
-        matches: { failOnMatch: true },
-      });
-
-      expect(result.text).toBe("4 matched of 10");
+      expect(result.text).toBe("1 matched of 56");
     });
 
     it("reads the pass rate with the failures and a green and red bar", () => {

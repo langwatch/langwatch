@@ -31,6 +31,14 @@ Feature: A deterministic online evaluation reads its result from a column of its
   # Arrival
 
   @unit
+  Scenario: The match count is exact when older labels push Matched into the grouped tail
+    Given an evaluation that ran as a category judge with six labels of ten runs each
+    And it then ran as Deterministic, with one Matched run and two No match runs
+    When the list and the Results tab read the window
+    Then Matched sits in the grouped labels
+    And both reads count exactly one match, not the failed category runs
+
+  @unit
   Scenario: A deterministic evaluation saves with the check type langwatch/query
     Given an online evaluation whose evaluator is the query engine
     When it is saved with the check type langwatch/query

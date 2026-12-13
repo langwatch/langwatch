@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-results.feature
+ * @see modules/evaluation/specs/online-evaluation-deterministic.feature
  * The list and Results tab over the memory twin of the `evaluation_runs` read.
  */
 import {
@@ -267,6 +268,36 @@ describe("OnlineEvaluationResultsService", () => {
         "billing",
       ]);
       expect(byId.get("idle")?.metric).toBeNull();
+    });
+
+    /** @scenario "The match count is exact when older labels push Matched into the grouped tail" */
+    it("counts matches exactly when Matched sits in the grouped labels", async () => {
+      const older = ["billing", "refund", "delivery", "returns", "account", "other"].flatMap(
+        (label) =>
+          Array.from({ length: 10 }, () => run({ evaluatorId: "switched", label, passed: false })),
+      );
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "switched" })],
+        runs: [
+          ...older,
+          run({ evaluatorId: "switched", label: "Matched", passed: false }),
+          run({ evaluatorId: "switched", label: "No match", passed: true }),
+          run({ evaluatorId: "switched", label: "No match", passed: true }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+      const shown = evaluations[0]?.totals.labels.filter((share) => !share.grouped);
+      expect(shown?.map((share) => share.label)).not.toContain("Matched");
+      expect(evaluations[0]?.totals).toMatchObject({ matched: 1, passCount: 63, passed: 2 });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "switched",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+      expect(results.totals.matched).toBe(1);
     });
 
     /** @scenario "A project without online evaluations reads nothing" */

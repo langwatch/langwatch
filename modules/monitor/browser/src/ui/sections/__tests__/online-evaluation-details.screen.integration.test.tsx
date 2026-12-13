@@ -142,6 +142,7 @@ const totals = (overrides: Record<string, unknown> = {}) => ({
   skipped: 0,
   passed: 0,
   passCount: 0,
+  matched: 0,
   passRate: null,
   scoreCount: 0,
   meanScore: null,
@@ -368,11 +369,7 @@ describe("given an evaluation that did not run in the window", () => {
         engine: { kind: "query", resultType: "matched", column: "matched", failOnMatch: true },
       },
     });
-    const labels = [
-      { label: "No match", count: 833, share: 0.98, grouped: false },
-      { label: "Matched", count: 17, share: 0.02, grouped: false },
-    ];
-    state.results = versionedResults({ totals: { ...passFail(850, 833, 0), labels } });
+    state.results = versionedResults({ totals: { ...passFail(850, 833, 0), matched: 17 } });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
     const headline = screen.getByTestId("results-headline");
