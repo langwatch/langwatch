@@ -26,6 +26,12 @@ export type FeedbackThumbsProps = FeedbackActions & {
   entries: readonly FeedbackEntry[];
 };
 
+const NO_COUNTS: Record<Verdict, number> = { up: 0, down: 0 };
+
+/** Everyone's verdicts once a colleague has rated; one's own alone is already the lit thumb. */
+const countsToShow = (entries: readonly FeedbackEntry[]): Record<Verdict, number> =>
+  entries.some((entry) => !entry.isOwn) ? summariseFeedback(entries) : NO_COUNTS;
+
 /**
  * The two thumbs beside a cell's evaluator chips, always in sight: a person's verdict next to the
  * evaluators'. A thumb saves at once and opens the comment popover; pressing the active thumb
@@ -47,7 +53,7 @@ export function FeedbackThumbs({
   // Counts presses, so only the newest write may clear `requested`.
   const writes = useRef(0);
   const own = ownFeedbackOf(entries);
-  const counts = entries.some((entry) => !entry.isOwn) ? summariseFeedback(entries) : undefined;
+  const counts = countsToShow(entries);
   /** What the person last chose, also while that choice is still being saved. */
   const chosenVerdict = () => requested.current ?? own?.verdict ?? pressed.current;
   const {
@@ -113,7 +119,7 @@ export function FeedbackThumbs({
         data-testid={`feedback-${verdict}-${targetId}`}
       >
         {verdict === "up" ? <LuThumbsUp /> : <LuThumbsDown />}
-        {counts && counts[verdict] > 0 && <Text textStyle="micro">{counts[verdict]}</Text>}
+        {counts[verdict] > 0 && <Text textStyle="micro">{counts[verdict]}</Text>}
       </Button>
     );
   };
