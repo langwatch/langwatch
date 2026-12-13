@@ -84,7 +84,11 @@ import type {
 import type { TraceIngestionCount, TracePresence } from "./features/ops/trace-ops.schemas.ts";
 import type { AiActionResult, AiQueryResult } from "./features/query/trace-ai-query.ts";
 import type { LangWatchQLTraceFilter } from "./features/query/trace-langwatch-ql-filter.ts";
-import type { TraceQueryEvaluationRun } from "./features/query/trace-query-evaluation.types.ts";
+import type {
+  TraceQueryEvaluationRun,
+  TraceMatchSpans,
+  TraceQuerySpanRow,
+} from "./features/query/trace-query-evaluation.types.ts";
 import type {
   TraceQueryClassification,
   TraceQueryClassificationInput,
@@ -264,6 +268,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   resolveTraceSettleSettings(input: TraceIngestWaitInput): Promise<TraceSettleSettings>;
   getEvaluationSpans(input: EvaluationTraceReadInput): Promise<EvaluationTraceSpan[]>;
   getEvaluationEvents(input: EvaluationTraceReadInput): Promise<EvaluationTraceEvent[]>;
+  /** One trace's span names, types and statuses, for `matchesFilterQuery` (ADR-239). */
+  getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceMatchSpans>;
   /** The canonical trace record, closed under payload-parity review. */
   getById(input: TraceByIdInput): Promise<TraceRecord>;
   getFullRecord(input: TraceFullReadInput): Promise<TraceFullRecord>;
@@ -1131,6 +1137,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     foldState: TraceSummaryData;
     evaluations: TraceQueryEvaluationRun[] | null;
     events: DerivedTraceEvent[] | null;
+    /** The trace's spans; absent or null, span fields fail closed. */
+    spans?: TraceQuerySpanRow[] | null;
   }): boolean;
   /** A trigger's legacy trace filters against one folded trace; evaluation fields fail closed. */
   matchesTraceFilters(input: {

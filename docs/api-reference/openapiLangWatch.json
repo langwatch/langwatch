@@ -110186,7 +110186,10 @@
                             "properties": {
                               "version": {
                                 "type": "number",
-                                "const": 1
+                                "enum": [
+                                  1,
+                                  2
+                                ]
                               },
                               "mode": {
                                 "type": "string",
@@ -110241,6 +110244,12 @@
                                       ]
                                     },
                                     "dependsOn": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "filter": {
                                       "type": [
                                         "string",
                                         "null"
@@ -110325,6 +110334,12 @@
                                                 "string",
                                                 "null"
                                               ]
+                                            },
+                                            "filter": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -110385,6 +110400,23 @@
                                     },
                                     "text": {
                                       "type": "string"
+                                    },
+                                    "source": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "trace_input",
+                                            "trace_output",
+                                            "trace_id",
+                                            "conversation_id",
+                                            "trace_digest"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -110669,7 +110701,10 @@
                           "properties": {
                             "version": {
                               "type": "number",
-                              "const": 1
+                              "enum": [
+                                1,
+                                2
+                              ]
                             },
                             "mode": {
                               "type": "string",
@@ -110724,6 +110759,12 @@
                                     ]
                                   },
                                   "dependsOn": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "filter": {
                                     "type": [
                                       "string",
                                       "null"
@@ -110808,6 +110849,12 @@
                                               "string",
                                               "null"
                                             ]
+                                          },
+                                          "filter": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
                                           }
                                         },
                                         "required": [
@@ -110868,6 +110915,23 @@
                                   },
                                   "text": {
                                     "type": "string"
+                                  },
+                                  "source": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "trace_input",
+                                          "trace_output",
+                                          "trace_id",
+                                          "conversation_id",
+                                          "trace_digest"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -111378,7 +111442,10 @@
                           "properties": {
                             "version": {
                               "type": "number",
-                              "const": 1
+                              "enum": [
+                                1,
+                                2
+                              ]
                             },
                             "mode": {
                               "type": "string",
@@ -111433,6 +111500,12 @@
                                     ]
                                   },
                                   "dependsOn": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "filter": {
                                     "type": [
                                       "string",
                                       "null"
@@ -111517,6 +111590,12 @@
                                               "string",
                                               "null"
                                             ]
+                                          },
+                                          "filter": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
                                           }
                                         },
                                         "required": [
@@ -111577,6 +111656,23 @@
                                   },
                                   "text": {
                                     "type": "string"
+                                  },
+                                  "source": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "trace_input",
+                                          "trace_output",
+                                          "trace_id",
+                                          "conversation_id",
+                                          "trace_digest"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -111894,7 +111990,10 @@
                           "properties": {
                             "version": {
                               "type": "number",
-                              "const": 1
+                              "enum": [
+                                1,
+                                2
+                              ]
                             },
                             "mode": {
                               "type": "string",
@@ -111949,6 +112048,12 @@
                                     ]
                                   },
                                   "dependsOn": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "filter": {
                                     "type": [
                                       "string",
                                       "null"
@@ -112033,6 +112138,12 @@
                                               "string",
                                               "null"
                                             ]
+                                          },
+                                          "filter": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
                                           }
                                         },
                                         "required": [
@@ -112093,6 +112204,23 @@
                                   },
                                   "text": {
                                     "type": "string"
+                                  },
+                                  "source": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "trace_input",
+                                          "trace_output",
+                                          "trace_id",
+                                          "conversation_id",
+                                          "trace_digest"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [

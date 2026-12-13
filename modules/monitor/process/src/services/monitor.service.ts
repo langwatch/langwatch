@@ -4,7 +4,11 @@ import {
   resolveEvaluatorEffectiveSettings,
   resolveEvaluatorEngine,
 } from "@langwatch/evaluation-contract";
-import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
+import {
+  readVerdictEngine,
+  type Evaluator,
+  type EvaluatorApi,
+} from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   MonitorEvaluatorRequiredError,
@@ -148,6 +152,7 @@ export class MonitorService {
       evaluatorRecordType: evaluator.type,
       recoveryDisabled,
     });
+    const verdict = readVerdictEngine(evaluator);
     return enabledGuardrailMonitorSchema.parse({
       ...monitor,
       checkType: resolveEvaluatorEngine({
@@ -158,6 +163,7 @@ export class MonitorService {
       parameters: settings ?? monitor.parameters,
       workflowId: evaluator.type === "workflow" ? evaluator.workflowId : monitor.workflowId,
       evaluatorVersion: evaluator.version ?? null,
+      verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     });
   }
 
@@ -255,8 +261,12 @@ export class MonitorService {
 
   async update({
     matchPlan,
+    cappedUntil,
     ...input
-  }: MonitorUpdateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
+  }: MonitorUpdateInput & {
+    matchPlan?: MonitorMatchPlan | null;
+    cappedUntil?: null;
+  }): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
 
     if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
@@ -272,6 +282,7 @@ export class MonitorService {
       ...parsed,
       ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
       ...(matchPlan === undefined ? {} : { matchPlan }),
+      ...(cappedUntil === undefined ? {} : { cappedUntil }),
       slug: slugify(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
@@ -428,6 +439,7 @@ export class MonitorService {
       slug: `${slugify(name)}-${id.slice(-5)}`,
       enabled: false,
       mappings: source.mappings ?? { mapping: {}, expansions: [] },
+      cappedUntil: null,
     });
   }
 

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
 from ..models.post_api_monitors_response_201_match_plan_type_0_mode import PostApiMonitorsResponse201MatchPlanType0Mode
 from ..models.post_api_monitors_response_201_match_plan_type_0_reads_item import (
     PostApiMonitorsResponse201MatchPlanType0ReadsItem,
+)
+from ..models.post_api_monitors_response_201_match_plan_type_0_version import (
+    PostApiMonitorsResponse201MatchPlanType0Version,
 )
 
 if TYPE_CHECKING:
@@ -29,7 +32,7 @@ T = TypeVar("T", bound="PostApiMonitorsResponse201MatchPlanType0")
 class PostApiMonitorsResponse201MatchPlanType0:
     """
     Attributes:
-        version (Literal[1]):
+        version (PostApiMonitorsResponse201MatchPlanType0Version):
         mode (PostApiMonitorsResponse201MatchPlanType0Mode):
         conditions (list[PostApiMonitorsResponse201MatchPlanType0ConditionsItem]):
         end (None | PostApiMonitorsResponse201MatchPlanType0EndType0):
@@ -38,7 +41,7 @@ class PostApiMonitorsResponse201MatchPlanType0:
         variables (list[PostApiMonitorsResponse201MatchPlanType0VariablesItem]):
     """
 
-    version: Literal[1]
+    version: PostApiMonitorsResponse201MatchPlanType0Version
     mode: PostApiMonitorsResponse201MatchPlanType0Mode
     conditions: list[PostApiMonitorsResponse201MatchPlanType0ConditionsItem]
     end: None | PostApiMonitorsResponse201MatchPlanType0EndType0
@@ -51,7 +54,7 @@ class PostApiMonitorsResponse201MatchPlanType0:
             PostApiMonitorsResponse201MatchPlanType0EndType0,
         )
 
-        version = self.version
+        version = self.version.value
 
         mode = self.mode.value
 
@@ -107,9 +110,7 @@ class PostApiMonitorsResponse201MatchPlanType0:
         )
 
         d = dict(src_dict)
-        version = cast(Literal[1], d.pop("version"))
-        if version != 1:
-            raise ValueError(f"version must match const 1, got '{version}'")
+        version = PostApiMonitorsResponse201MatchPlanType0Version(d.pop("version"))
 
         mode = PostApiMonitorsResponse201MatchPlanType0Mode(d.pop("mode"))
 

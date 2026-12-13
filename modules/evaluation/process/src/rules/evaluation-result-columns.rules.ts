@@ -38,18 +38,21 @@ export function onlineEvaluationResultColumns({
   threadId,
   judged,
   cost,
+  reason,
 }: {
   evaluatorType: string;
   engine?: EvaluatorEngine | null | undefined;
   threadId: string | undefined;
   judged: boolean;
   cost?: EvaluationCost | undefined;
+  /** Present only on a failed run whose judge picked a reason code (ADR-240). */
+  reason?: string | undefined;
 }): EvaluationResultColumns {
   return {
     origin: "online",
     ...(engine ? engineColumnOf(engine) : engineColumn(evaluatorType)),
     judgedOn: judged ? "text" : null,
-    reason: null,
+    reason: reason || null,
     conversationId: threadId || null,
     ...costUsdColumn(cost),
   };

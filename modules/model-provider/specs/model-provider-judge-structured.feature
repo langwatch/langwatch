@@ -85,8 +85,22 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And the model is required to call it
 
   @unit
+  Scenario: A caller's label enum and deadline reach the model call
+    Given a verdict schema whose label is one of "solved" or "unsolved"
+    When the evaluation module asks for a verdict with a deadline
+    Then the verdict tool sent lists the labels as an enum
+    And the model call carries an abort signal for the deadline
+    And an answer with a label outside them is refused as ai_call_failed
+
+  @unit
   Scenario: A provider failure is refused as a failed AI call and a missing model keeps its own refusal
     When the provider fails the judge call
     Then the call is refused as ai_call_failed
     When the project has no model configured for the feature
     Then the call is refused as model_not_configured
+
+  @unit
+  Scenario: A caller's signal stops the judge call
+    Given a judge call still waiting on the provider
+    When the caller's own signal aborts
+    Then the provider call is aborted with it

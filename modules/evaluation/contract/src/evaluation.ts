@@ -167,6 +167,8 @@ const evaluationExecutionResultSchemaDefinition = z.object({
   passed: z.boolean().optional(),
   label: z.string().optional(),
   details: z.string().optional(),
+  /** The reason code a decision model judge picked, recorded only when the run fails (ADR-240). */
+  reason: z.string().optional(),
   error: z.string().optional(),
   errorDetails: z.string().optional(),
   cost: evaluationCostSchema.optional(),

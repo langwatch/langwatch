@@ -44,6 +44,16 @@ export interface MonitorRepository {
     pausedAt: Instant;
     reason: string;
   }): Promise<boolean>;
+  /**
+   * Records that a monitor still at `revision` (its `updatedAt`) reached its daily cap and runs
+   * again at `until`, keeping its `updatedAt`; false when it is gone or was changed since.
+   */
+  markCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean>;
   create(
     input: MonitorCreateInput & {
       id: string;
@@ -58,6 +68,8 @@ export interface MonitorRepository {
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      /** Null clears a capped mark, when the write changed the daily cap. */
+      cappedUntil?: null;
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;

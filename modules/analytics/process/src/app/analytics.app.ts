@@ -1375,6 +1375,10 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.executePass(input);
   }
 
+  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void> {
+    return this.#dependencies.lwqlBounds.assertQueryWithinBounds({ projectId: input.projectId });
+  }
+
   /**
    * Whether a member's own statement may call an eval function: Instant Evals' answer, so an own
    * decision model or an opted-in organization counts, not the release flag alone.

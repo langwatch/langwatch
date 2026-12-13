@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
@@ -10,6 +10,9 @@ from ..models.patch_api_monitors_by_id_response_200_match_plan_type_0_mode impor
 )
 from ..models.patch_api_monitors_by_id_response_200_match_plan_type_0_reads_item import (
     PatchApiMonitorsByIdResponse200MatchPlanType0ReadsItem,
+)
+from ..models.patch_api_monitors_by_id_response_200_match_plan_type_0_version import (
+    PatchApiMonitorsByIdResponse200MatchPlanType0Version,
 )
 
 if TYPE_CHECKING:
@@ -31,7 +34,7 @@ T = TypeVar("T", bound="PatchApiMonitorsByIdResponse200MatchPlanType0")
 class PatchApiMonitorsByIdResponse200MatchPlanType0:
     """
     Attributes:
-        version (Literal[1]):
+        version (PatchApiMonitorsByIdResponse200MatchPlanType0Version):
         mode (PatchApiMonitorsByIdResponse200MatchPlanType0Mode):
         conditions (list[PatchApiMonitorsByIdResponse200MatchPlanType0ConditionsItem]):
         end (None | PatchApiMonitorsByIdResponse200MatchPlanType0EndType0):
@@ -40,7 +43,7 @@ class PatchApiMonitorsByIdResponse200MatchPlanType0:
         variables (list[PatchApiMonitorsByIdResponse200MatchPlanType0VariablesItem]):
     """
 
-    version: Literal[1]
+    version: PatchApiMonitorsByIdResponse200MatchPlanType0Version
     mode: PatchApiMonitorsByIdResponse200MatchPlanType0Mode
     conditions: list[PatchApiMonitorsByIdResponse200MatchPlanType0ConditionsItem]
     end: None | PatchApiMonitorsByIdResponse200MatchPlanType0EndType0
@@ -53,7 +56,7 @@ class PatchApiMonitorsByIdResponse200MatchPlanType0:
             PatchApiMonitorsByIdResponse200MatchPlanType0EndType0,
         )
 
-        version = self.version
+        version = self.version.value
 
         mode = self.mode.value
 
@@ -109,9 +112,7 @@ class PatchApiMonitorsByIdResponse200MatchPlanType0:
         )
 
         d = dict(src_dict)
-        version = cast(Literal[1], d.pop("version"))
-        if version != 1:
-            raise ValueError(f"version must match const 1, got '{version}'")
+        version = PatchApiMonitorsByIdResponse200MatchPlanType0Version(d.pop("version"))
 
         mode = PatchApiMonitorsByIdResponse200MatchPlanType0Mode(d.pop("mode"))
 

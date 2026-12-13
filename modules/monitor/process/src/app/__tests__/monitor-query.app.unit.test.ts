@@ -10,6 +10,7 @@ import type {
 } from "@langwatch/analytics-contract";
 import type { MonitorCreateInput, MonitorQueryIssue } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { fromDate, Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
@@ -378,6 +379,25 @@ describe("the online evaluation query on a monitor", () => {
         query: ON_WEB,
         matchPlan: { mode: "streaming" },
       });
+    });
+  });
+
+  describe("when the daily cap of a capped monitor changes", () => {
+    /** @scenario "Changing the daily cap clears the capped mark" */
+    it("clears the capped mark", async () => {
+      const { app, repository } = harness();
+      const monitor = await app.create({ ...created, dailyCapUsd: 1 });
+      await repository.markCapped({
+        id: monitor.id,
+        projectId: "project-1",
+        revision: fromDate(monitor.updatedAt),
+        until: Temporal.Instant.from("2026-12-14T00:00:00Z"),
+      });
+
+      await app.update({ ...created, id: monitor.id, mappings: {}, dailyCapUsd: 2 });
+
+      const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
+      expect(stored).toMatchObject({ dailyCapUsd: 2, cappedUntil: null });
     });
   });
 

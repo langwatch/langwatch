@@ -41,6 +41,8 @@ export class EvaluationResultColumnsService {
     threadId: string | undefined;
     judged: boolean;
     cost?: EvaluationCost | undefined;
+    /** The reason code a failed run's judge picked (ADR-240). */
+    reason?: string | undefined;
   }): Promise<EvaluationResultColumns> {
     if (!(await this.isRecording(input.projectId))) return {};
     return onlineEvaluationResultColumns(input);

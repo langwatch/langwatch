@@ -4,8 +4,10 @@ Feature: An online evaluation is defined by a LangWatchQL query
   daily cap in USD. The monitor module asks analytics to describe the statement
   (AnalyticsApi.describeLangWatchQLStatement) and derives a match plan from the conditions: which
   ones run on the arriving trace, which need a one-minute micro-batch, the conversation, or the
-  scheduled window. Nothing applies the plan yet; the runtime reads it in a later release.
-  ADR-235 (dev/docs/adr/235-online-evaluation-query.md).
+  scheduled window. Each condition also carries its form in the trace filter language, which the
+  trace-level runtime checks on the arriving trace behind release_online_evaluations_editor.
+  ADR-235 (dev/docs/adr/235-online-evaluation-query.md), ADR-239
+  (dev/docs/adr/239-online-evaluation-trace-matching.md).
 
   Background:
     Given a project with release_online_evaluations_foundations on
@@ -20,6 +22,53 @@ Feature: An online evaluation is defined by a LangWatchQL query
   Scenario: A condition outside the vocabulary moves the plan to a micro-batch
     When a trace-level monitor is saved with a condition the vocabulary does not recognise
     Then that condition is kept as custom and runs on a one-minute trace micro-batch
+    And the plan's mode is microbatch
+
+  @unit
+  Scenario: Each vocabulary condition carries its trace filter
+    When a trace-level monitor is saved with conditions on a metadata attribute, the trace name, the cost, a model and a span name
+    Then each condition carries the same condition in the trace filter language
+    And the plan's mode is streaming
+    And a condition on another evaluation's label carries its trace filter too, though it waits for the micro-batch
+
+  @unit
+  Scenario: A negated condition keeps a missing value out
+    When a trace-level monitor is saved with "Attributes['metadata.channel'] != 'web'"
+    Then the condition's trace filter negates the whole equality
+
+  @unit
+  Scenario: A vocabulary condition the trace filter language cannot say exactly runs in the micro-batch
+    When a trace-level monitor is saved with a text search on the captured input, two conditions on one span, a list of scores, or two conditions on one result column of another evaluation
+    Then that condition keeps its vocabulary kind
+    And it has no trace filter and runs on a one-minute trace micro-batch
+
+  @unit
+  Scenario: A value the trace filter language would read differently is not translated
+    When a trace-level monitor is saved with a model name holding a wildcard star, or a negative cost
+    Then the condition has no trace filter and runs on a one-minute trace micro-batch
+
+  @unit
+  Scenario: A variable the arriving trace already has names where it is read from
+    When a trace-level monitor is saved selecting the captured input, the captured output and the LLM-readable trace
+    Then each variable names its source on the arriving trace
+    And the plan's mode is streaming
+
+  @unit
+  Scenario: A variable only ClickHouse can compute moves the plan to the micro-batch
+    When a trace-level monitor is saved selecting llm_messages(TraceId), or llm_readable_trace(TraceId) with a token budget, as a variable
+    Then the variable has no source
+    And the plan's mode is microbatch
+
+  @unit
+  Scenario: A condition on another evaluation's result waits for the micro-batch
+    When a trace-level monitor is saved with a condition on the label evaluator "monitor-a" gave
+    Then the condition keeps its trace filter but runs on a one-minute trace micro-batch
+    And the plan's mode is microbatch, since that monitor's run is usually not done when the trace settles
+
+  @unit
+  Scenario: A plan whose filter passes the node cap runs in the micro-batch
+    When a trace-level monitor is saved with conditions whose joined trace filter has more than twenty nodes
+    Then each condition keeps its trace filter
     And the plan's mode is microbatch
 
   @unit
