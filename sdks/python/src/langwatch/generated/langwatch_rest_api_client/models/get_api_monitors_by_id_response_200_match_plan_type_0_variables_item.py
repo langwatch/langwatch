@@ -21,12 +21,14 @@ class GetApiMonitorsByIdResponse200MatchPlanType0VariablesItem:
         app_function (None | str):
         text (str):
         source (GetApiMonitorsByIdResponse200MatchPlanType0VariablesItemSourceType0 | None | Unset):
+        budget_tokens (int | Unset):
     """
 
     name: str
     app_function: None | str
     text: str
     source: GetApiMonitorsByIdResponse200MatchPlanType0VariablesItemSourceType0 | None | Unset = UNSET
+    budget_tokens: int | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         name = self.name
@@ -44,6 +46,8 @@ class GetApiMonitorsByIdResponse200MatchPlanType0VariablesItem:
         else:
             source = self.source
 
+        budget_tokens = self.budget_tokens
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -55,6 +59,8 @@ class GetApiMonitorsByIdResponse200MatchPlanType0VariablesItem:
         )
         if source is not UNSET:
             field_dict["source"] = source
+        if budget_tokens is not UNSET:
+            field_dict["budgetTokens"] = budget_tokens
 
         return field_dict
 
@@ -91,11 +97,14 @@ class GetApiMonitorsByIdResponse200MatchPlanType0VariablesItem:
 
         source = _parse_source(d.pop("source", UNSET))
 
+        budget_tokens = d.pop("budgetTokens", UNSET)
+
         get_api_monitors_by_id_response_200_match_plan_type_0_variables_item = cls(
             name=name,
             app_function=app_function,
             text=text,
             source=source,
+            budget_tokens=budget_tokens,
         )
 
         return get_api_monitors_by_id_response_200_match_plan_type_0_variables_item

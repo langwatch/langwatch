@@ -208,6 +208,8 @@ const monitorMatchPlanSchemaDefinition = z
           text: z.string(),
           /** Null when only a ClickHouse pass can compute it; absent on a version 1 plan. */
           source: monitorVariableSourceSchema.nullable().optional(),
+          /** The literal token budget a `trace_digest` is rendered under; absent for none. */
+          budgetTokens: z.number().int().positive().optional(),
         })
         .strict(),
     ),

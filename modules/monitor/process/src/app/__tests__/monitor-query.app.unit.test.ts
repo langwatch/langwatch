@@ -53,6 +53,9 @@ const USES_LUNA: LangWatchQLCondition = {
 
 const ON_WEB = "SELECT TraceId FROM traces WHERE Attributes['metadata.channel'] = 'web'";
 const ON_WEB_WITH_LUNA = `${ON_WEB} AND has(Models, 'gpt-6-luna')`;
+const READS_TRACE =
+  "SELECT TraceId, llm_readable_trace(TraceId, 8000) AS trace FROM traces " +
+  "WHERE Attributes['metadata.channel'] = 'web'";
 const IN_WINDOW =
   "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
 
@@ -75,6 +78,16 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
   [ON_WEB]: described(),
   [ON_WEB_WITH_LUNA]: described({ conditions: [CHANNEL_IS_WEB, USES_LUNA] }),
   [`${ON_WEB} LIMIT 10`]: described({ hasLimit: true }),
+  [READS_TRACE]: described({
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      {
+        text: "llm_readable_trace(TraceId, 8000) AS trace",
+        alias: "trace",
+        appFunction: "llm_readable_trace",
+      },
+    ],
+  }),
   [IN_WINDOW]: described({
     conditions: [],
     parameters: [{ name: "dashboard_context_period_start", type: "DateTime64(3)" }],
@@ -413,6 +426,25 @@ describe("the online evaluation query on a monitor", () => {
         app.describeQuery({ projectId: "project-1", level: "trace", query: `${ON_WEB} LIMIT 10` }),
       ).resolves.toMatchObject({ valid: false, issues: [{ code: "query_has_limit" }] });
       await expect(repository.findAll({ projectId: "project-1" })).resolves.toHaveLength(0);
+    });
+
+    /** @scenario "A draft query reading the LLM-readable trace with a literal budget runs on arrival" */
+    it("describes the budgeted readable trace as read on the arriving trace", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.describeQuery({
+          projectId: "project-1",
+          level: "trace",
+          query: READS_TRACE,
+        }),
+      ).resolves.toMatchObject({
+        valid: true,
+        matchPlan: {
+          mode: "streaming",
+          variables: [{ name: "trace", source: "trace_digest", budgetTokens: 8000 }],
+        },
+      });
     });
   });
 

@@ -60500,10 +60500,11 @@ type GetApiMonitors200JSONResponseBodyMatchPlan0 struct {
 	Mode      GetApiMonitors200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []GetApiMonitors200JSONResponseBodyMatchPlan0Reads `json:"reads"`
 	Variables []struct {
-		AppFunction *string                                                     `json:"appFunction"`
-		Name        string                                                      `json:"name"`
-		Source      *GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
-		Text        string                                                      `json:"text"`
+		AppFunction  *string                                                     `json:"appFunction"`
+		BudgetTokens *int                                                        `json:"budgetTokens,omitempty"`
+		Name         string                                                      `json:"name"`
+		Source       *GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text         string                                                      `json:"text"`
 	} `json:"variables"`
 	Version GetApiMonitors200JSONResponseBodyMatchPlan0Version `json:"version"`
 }
@@ -60668,10 +60669,11 @@ type PostApiMonitors201JSONResponseBodyMatchPlan0 struct {
 	Mode      PostApiMonitors201JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []PostApiMonitors201JSONResponseBodyMatchPlan0Reads `json:"reads"`
 	Variables []struct {
-		AppFunction *string                                                      `json:"appFunction"`
-		Name        string                                                       `json:"name"`
-		Source      *PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
-		Text        string                                                       `json:"text"`
+		AppFunction  *string                                                      `json:"appFunction"`
+		BudgetTokens *int                                                         `json:"budgetTokens,omitempty"`
+		Name         string                                                       `json:"name"`
+		Source       *PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text         string                                                       `json:"text"`
 	} `json:"variables"`
 	Version PostApiMonitors201JSONResponseBodyMatchPlan0Version `json:"version"`
 }
@@ -60748,10 +60750,11 @@ type GetApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
 	Mode      GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads `json:"reads"`
 	Variables []struct {
-		AppFunction *string                                                         `json:"appFunction"`
-		Name        string                                                          `json:"name"`
-		Source      *GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
-		Text        string                                                          `json:"text"`
+		AppFunction  *string                                                         `json:"appFunction"`
+		BudgetTokens *int                                                            `json:"budgetTokens,omitempty"`
+		Name         string                                                          `json:"name"`
+		Source       *GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text         string                                                          `json:"text"`
 	} `json:"variables"`
 	Version GetApiMonitorsById200JSONResponseBodyMatchPlan0Version `json:"version"`
 }
@@ -60915,10 +60918,11 @@ type PatchApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
 	Mode      PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
 	Reads     []PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads `json:"reads"`
 	Variables []struct {
-		AppFunction *string                                                           `json:"appFunction"`
-		Name        string                                                            `json:"name"`
-		Source      *PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
-		Text        string                                                            `json:"text"`
+		AppFunction  *string                                                           `json:"appFunction"`
+		BudgetTokens *int                                                              `json:"budgetTokens,omitempty"`
+		Name         string                                                            `json:"name"`
+		Source       *PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text         string                                                            `json:"text"`
 	} `json:"variables"`
 	Version PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version `json:"version"`
 }

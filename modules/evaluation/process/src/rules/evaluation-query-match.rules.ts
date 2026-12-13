@@ -55,7 +55,13 @@ function variableMappings(plan: MonitorMatchPlan): VariableMappings {
   const entries: [string, TraceMapping][] = [];
   for (const variable of plan.variables) {
     if (!variable.source) return { kind: "unsourced" };
-    entries.push([variable.name, { source: MAPPING_SOURCES[variable.source] }]);
+    const budget = variable.source === "trace_digest" ? variable.budgetTokens : undefined;
+    entries.push([
+      variable.name,
+      budget === undefined
+        ? { source: MAPPING_SOURCES[variable.source] }
+        : { source: MAPPING_SOURCES[variable.source], maxTokens: budget },
+    ]);
   }
   return { kind: "mapped", mappings: { mapping: Object.fromEntries(entries), expansions: [] } };
 }

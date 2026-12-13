@@ -110417,6 +110417,11 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "budgetTokens": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": [
@@ -110932,6 +110937,11 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "budgetTokens": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
                                   }
                                 },
                                 "required": [
@@ -111673,6 +111683,11 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "budgetTokens": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
                                   }
                                 },
                                 "required": [
@@ -112221,6 +112236,11 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "budgetTokens": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
                                   }
                                 },
                                 "required": [
