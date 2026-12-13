@@ -58,9 +58,18 @@ export class EvaluationLlmJudgeService {
   private constructor(private readonly deps: EvaluationLlmJudgeDeps) {}
 
   /** Whether the project's LLM judges run here; an unreadable flag leaves them on langevals. */
-  async isOn({ projectId }: { projectId: string }): Promise<boolean> {
+  async isOn({
+    projectId,
+    organizationOf,
+  }: {
+    projectId: string;
+    /** A judge call's shared organization lookup; without one, the project's is read here. */
+    organizationOf?: () => Promise<string | undefined>;
+  }): Promise<boolean> {
     try {
-      const organizationId = await this.deps.projects.findOrganizationId(projectId);
+      const organizationId = organizationOf
+        ? await organizationOf()
+        : await this.deps.projects.findOrganizationId(projectId);
       if (!organizationId) return false;
       return await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
         kind: "project",

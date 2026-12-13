@@ -205,16 +205,48 @@ describe("Feature: A decision model judge asks several questions in one request"
     });
 
     describe("when the monitor keeps its Instant Evals verdicts", () => {
-      /** @scenario A run with extra questions is judged afresh, never recalled from a kept verdict */
-      it("judges each run and keeps nothing", async () => {
-        const { service, calls } = buildService({ keptVerdicts: true });
+      /** @scenario A run with extra questions is judged afresh, and its verdict is still kept */
+      it("judges each run, and keeps the verdict the first run judged", async () => {
+        const { service, calls, results } = buildService({ keptVerdicts: true });
 
         const first = await service.execute(run(ASKING));
         const second = await service.execute(run(ASKING));
+        const verdictOnly = await service.execute(
+          run({ kind: "decision", resultType: "pass_fail" }),
+        );
 
         expect(calls).toHaveLength(2);
         expect(second).toMatchObject({ reason: "wrong_order" });
         expect(first).toEqual(second);
+        expect(results.calls.map(({ operation }) => operation)).toEqual([
+          "find",
+          "keep",
+          "find",
+          "find",
+        ]);
+        expect(verdictOnly).toMatchObject({ status: "processed", passed: false });
+        expect(verdictOnly.reason).toBeUndefined();
+      });
+    });
+
+    describe("when the questions leave no room for the trace's text", () => {
+      /** @scenario Questions that leave no room for text skip the run instead of judging nothing */
+      it("sends no request and skips the run as input too large", async () => {
+        const { service, calls } = buildService();
+        const description = "界".repeat(500);
+        const huge = (id: string) => ({
+          id,
+          kind: "category" as const,
+          instructions: "界".repeat(2_000),
+          options: Array.from({ length: 20 }, (_, i) => ({ name: `o${i}`, description })),
+        });
+
+        const result = await service.execute(run({ ...ASKING, questions: [huge("a"), huge("b")] }));
+
+        expect(calls).toHaveLength(0);
+        expect(result.status).toBe("skipped");
+        expect(JSON.stringify(result)).toContain("classifier_input_too_large");
+        expect(result.reason).toBeUndefined();
       });
     });
 

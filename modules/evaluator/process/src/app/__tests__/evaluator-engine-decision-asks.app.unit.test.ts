@@ -94,6 +94,23 @@ describe("Feature: A decision model judge's questions and reasons are saved on i
       });
     });
 
+    describe("when a user moves the judge to a score without naming its questions and reasons", () => {
+      /** @scenario Questions and reasons are saved on a decision model judge's engine */
+      it("keeps the questions and drops the reasons, since a score judge never fails", async () => {
+        const { app } = createEvaluatorTestApp({ foundations: true });
+        await createJudge(app);
+
+        const scored = await app.update({
+          id: "evaluator_d",
+          projectId,
+          data: { config: judgeConfig({ evaluatorType: "langevals/llm_score" }) },
+          caller: ada,
+        });
+
+        expect(scored.engine).toEqual({ kind: "decision", resultType: "score", questions: [TONE] });
+      });
+    });
+
     describe("when a user moves the judge off its decision model", () => {
       /** @scenario A stored decision engine keeps its questions while its model stays a decision model */
       it("records the LLM judge engine without them", async () => {

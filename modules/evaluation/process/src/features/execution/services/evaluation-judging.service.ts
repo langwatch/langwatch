@@ -109,11 +109,16 @@ export class EvaluationJudgingService {
     monitor?: EvaluationMonitorRun | undefined;
     trace?: Pick<Trace, "trace_id" | "timestamps"> | undefined;
   }): Promise<SingleEvaluationResult> {
-    const extraQuestions = await this.extraQuestionsOf({ ...call, judge });
+    // One lookup per call, made only when a flag read needs it, never cached across calls.
+    let organization: Promise<string | undefined> | undefined;
+    const organizationOf = () =>
+      (organization ??= this.deps.projects.findOrganizationId(call.projectId));
+    const extraQuestions = await this.extraQuestionsOf({ ...call, judge, organizationOf });
     const { result, judgement } = await this.judged({
       ...call,
       judge,
       extraQuestions,
+      organizationOf,
       mappedData: data.data,
     });
     const augmented = this.deps.evaluators.augmentResult({
@@ -135,23 +140,26 @@ export class EvaluationJudgingService {
     projectId,
     judge,
     monitor,
+    organizationOf,
   }: {
     projectId: string;
     judge: InstantEvalJudge;
     monitor?: EvaluationMonitorRun | undefined;
+    organizationOf: () => Promise<string | undefined>;
   }): Promise<InstantEvalQuestion[]> {
     const extra = decisionExtraQuestionsOf({
       engine: monitor?.engine,
       verdictInstructions: judge.settings.prompt,
     });
     if (extra.length === 0 || !this.deps.llmJudge) return [];
-    return (await this.deps.llmJudge.isOn({ projectId })) ? extra : [];
+    return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? extra : [];
   }
 
   private async judged({
     projectId,
     judge,
     extraQuestions,
+    organizationOf,
     mappedData,
     idempotencyKey,
     guardrailDirection,
@@ -164,6 +172,7 @@ export class EvaluationJudgingService {
     projectId: string;
     judge: InstantEvalJudge;
     extraQuestions: readonly InstantEvalQuestion[];
+    organizationOf: () => Promise<string | undefined>;
     mappedData: Record<string, unknown>;
     idempotencyKey?: string | undefined;
     guardrailDirection?: GuardrailCheckDirection | undefined;
@@ -185,10 +194,6 @@ export class EvaluationJudgingService {
       return { result: instantEvalSkipResultOf("classifier_input_too_large") };
     }
 
-    // One lookup per call, made only when a flag read needs it, never cached across calls.
-    let organization: Promise<string | undefined> | undefined;
-    const organizationOf = () =>
-      (organization ??= this.deps.projects.findOrganizationId(projectId));
     const resolved = await this.deps.decisionModels.resolveDecisionModel({
       projectId,
       ...(decisionModel === undefined ? {} : { model: decisionModel }),
@@ -212,8 +217,7 @@ export class EvaluationJudgingService {
     const { isRouted, recall } = await this.recalled({
       projectId,
       organizationOf,
-      // A kept verdict holds the verdict question's answer only, so extra questions judge afresh.
-      monitor: extraQuestions.length > 0 ? undefined : monitor,
+      monitor,
       traceId: trace?.trace_id,
       occurredAt: trace?.timestamps.started_at,
       question: request.question,
@@ -221,7 +225,8 @@ export class EvaluationJudgingService {
       resolved,
       isRoutable,
     });
-    if (recall.kind === "recalled") {
+    // A kept verdict holds the verdict question's answer only, so extra questions judge afresh.
+    if (recall.kind === "recalled" && extraQuestions.length === 0) {
       return { result: instantEvalRecalledResultOf({ judge, verdict: recall.verdict }) };
     }
     const answer = await this.deps.judges.judge({

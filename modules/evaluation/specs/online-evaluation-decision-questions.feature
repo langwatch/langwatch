@@ -55,10 +55,11 @@ Feature: A decision model judge asks several questions in one request, with a re
     Then no request is sent and the run is skipped as input too large
 
   @unit
-  Scenario: A run with extra questions is judged afresh, never recalled from a kept verdict
+  Scenario: A run with extra questions is judged afresh, and its verdict is still kept
     Given a monitor keeping its Instant Evals verdicts
     When a decision judge with extra questions evaluates a trace
-    Then no kept verdict is recalled and none is kept, since a kept verdict holds the verdict question alone
+    Then no kept verdict is recalled, since a kept verdict holds the verdict question alone
+    And the verdict question's answer is kept, as every monitor judgment is
 
   # --- The answers ---
 

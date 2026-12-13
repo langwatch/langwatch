@@ -48,9 +48,10 @@
    (`tone: true, 80% confident`). The reason answer is carried on the run's result and recorded
    in `Reason` by the online outcome only when the run's final `passed` is false, after `failOn`
    decided it. A skipped or refused request records no extra lines and no reason.
-5. **Kept verdicts.** A run that asks extra questions is neither recalled from nor kept in
-   Instant Evals' monitor results (ADR-189): a kept verdict holds the verdict question's answer
-   only, so a recall would lose the reason.
+5. **Kept verdicts.** A run that asks extra questions is never served from Instant Evals' kept
+   monitor results (ADR-189): a kept verdict holds the verdict question's answer only, so a recall
+   would lose the extra answers and the reason. Its verdict question's answer is still kept on a
+   miss, like every monitor judgment.
 6. **Moves between engines.** The questions and reasons stay on the engine while its model is a
    decision model. A save or a read whose legacy fields name another model gives the `llm_judge`
    engine without them, and a monitor whose settings override the model to a non-decision model
@@ -74,6 +75,8 @@ plan row 2.9 (results tab) can read them later from a stored structure if a char
   without the questions and reasons, as it does with `failOn`; the next save from this release
   has to send them again.
 - The editor UI for questions and reasons, and an LLM judge asking a reason, are later work.
+- Copying an evaluator to another project, and pushing or syncing a copy, carry its name and
+  config only, as with `failOn`: a copy sets its own questions and reasons.
 
 ## References
 
