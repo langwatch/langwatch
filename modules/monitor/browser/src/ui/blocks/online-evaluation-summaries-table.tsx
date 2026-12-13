@@ -6,7 +6,14 @@
 
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Menu } from "@langwatch/design-system/menu";
-import { Badge, HStack, IconButton, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Badge,
+  HStack,
+  IconButton,
+  Skeleton,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import { Switch } from "@langwatch/design-system/switch";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { nowEpochMs } from "@langwatch/time";
@@ -23,10 +30,18 @@ import {
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { CostWords, EngineChip, ResultBar } from "../elements/result-words.tsx";
 
+/** Where the seven-day read is: no answer yet, failed, or answered. */
+export type SummariesState = "loading" | "failed" | "ready";
+
+export function summariesStateOf(query: { isError: boolean; data: unknown }): SummariesState {
+  if (query.isError) return "failed";
+  return query.data === undefined ? "loading" : "ready";
+}
+
 export type OnlineEvaluationSummariesTableProps = {
   projectSlug: string;
   rows: readonly OnlineEvaluationSummaryRow[];
-  summariesFailed: boolean;
+  summariesState: SummariesState;
   canManage: boolean;
   canViewCost: boolean;
   timeZone: string;
@@ -41,16 +56,21 @@ export const detailsHref = (projectSlug: string, monitorId: string) =>
 
 function WeekCell({
   row,
-  summariesFailed,
+  summariesState,
   timeZone,
   now,
 }: {
   row: OnlineEvaluationSummaryRow;
-  summariesFailed: boolean;
+  summariesState: SummariesState;
   timeZone: string;
   now: number;
 }) {
-  if (summariesFailed) {
+  if (summariesState === "loading") {
+    return (
+      <Skeleton height="14px" width="160px" data-testid={`monitor-result-loading-${row.id}`} />
+    );
+  }
+  if (summariesState === "failed") {
     return (
       <Text textStyle="sm" color="fg.muted">
         Results unavailable
@@ -116,7 +136,7 @@ function StatusCell({
 export const OnlineEvaluationSummariesTable = ({
   projectSlug,
   rows,
-  summariesFailed,
+  summariesState,
   canManage,
   canViewCost,
   timeZone,
@@ -175,23 +195,28 @@ export const OnlineEvaluationSummariesTable = ({
           <ListTable.Cell>
             <WeekCell
               row={row}
-              summariesFailed={summariesFailed}
+              summariesState={summariesState}
               timeZone={timeZone}
               now={nowEpochMs()}
             />
           </ListTable.Cell>
           <ListTable.Cell>
-            <Text
-              textStyle="sm"
-              color="fg.muted"
-              fontVariantNumeric="tabular-nums"
-              data-testid={`monitor-runs-${row.id}`}
-            >
-              {summariesFailed ? "" : formatCount(row.summary?.totals.runs ?? 0)}
-            </Text>
+            {summariesState === "loading" ? (
+              <Skeleton height="14px" width="32px" />
+            ) : (
+              <Text
+                textStyle="sm"
+                color="fg.muted"
+                fontVariantNumeric="tabular-nums"
+                data-testid={`monitor-runs-${row.id}`}
+              >
+                {summariesState === "failed" ? "" : formatCount(row.summary?.totals.runs ?? 0)}
+              </Text>
+            )}
           </ListTable.Cell>
           <ListTable.Cell>
-            {!summariesFailed && (
+            {summariesState === "loading" && <Skeleton height="14px" width="48px" />}
+            {summariesState === "ready" && (
               <CostWords
                 costUsd={row.summary?.costPerDayUsd ?? null}
                 canViewCost={canViewCost}

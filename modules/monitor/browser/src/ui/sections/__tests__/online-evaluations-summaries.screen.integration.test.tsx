@@ -18,6 +18,7 @@ const { state, calls } = vi.hoisted(() => ({
     monitors: [] as Record<string, unknown>[],
     summaries: [] as Record<string, unknown>[],
     summariesError: false,
+    summariesLoading: false,
   },
   calls: {
     summariesQuery: vi.fn(),
@@ -28,17 +29,24 @@ const { state, calls } = vi.hoisted(() => ({
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const mutation = (spy: (input: unknown) => unknown) => ({
-    useMutation: (options?: { onSuccess?: () => void }) => ({
+    useMutation: (options?: { onSuccess?: (result: unknown, input: unknown) => void }) => ({
       isPending: false,
       mutate: (input: unknown) => {
         spy(input);
-        options?.onSuccess?.();
+        options?.onSuccess?.(undefined, input);
       },
     }),
   });
 
   return {
     monitorApi: {
+      useUtils: () => {
+        const invalidate = { invalidate: () => Promise.resolve() };
+        return {
+          monitors: { getAllForProject: invalidate, getById: invalidate },
+          evaluations: { listOnlineEvaluationSummaries: invalidate },
+        };
+      },
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -64,9 +72,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           useQuery: (input: unknown, options: { enabled: boolean }) => {
             if (options.enabled) calls.summariesQuery(input);
             return {
-              data: options.enabled
-                ? { window: { start: 0, end: 0, timeZone: "UTC" }, evaluations: state.summaries }
-                : undefined,
+              data:
+                options.enabled && !state.summariesLoading
+                  ? { window: { start: 0, end: 0, timeZone: "UTC" }, evaluations: state.summaries }
+                  : undefined,
               isError: options.enabled && state.summariesError,
               refetch: () => {},
             };
@@ -128,6 +137,7 @@ beforeEach(() => {
   state.monitors = [monitor()];
   state.summaries = [summary()];
   state.summariesError = false;
+  state.summariesLoading = false;
   calls.summariesQuery.mockReset();
   calls.performanceQuery.mockReset();
   calls.toggle.mockReset();
@@ -253,6 +263,17 @@ describe("given the online evaluations editor is on", () => {
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       expect(screen.getByTestId("monitor-cost-mon_judge")).toHaveTextContent("Not recorded");
+    });
+
+    /** @scenario The list shows placeholders while the seven-day results load */
+    it("shows placeholders, not zero runs, until the results arrive", () => {
+      state.summariesLoading = true;
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByTestId("monitor-result-loading-mon_judge")).toBeInTheDocument();
+      expect(within(row).queryByText("Waiting for traces")).toBeNull();
+      expect(within(row).queryByTestId("monitor-runs-mon_judge")).toBeNull();
     });
 
     /** @scenario The list explains a summaries read that failed */

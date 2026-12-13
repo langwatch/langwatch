@@ -76,12 +76,12 @@ function markersOf({
   timeZone: string;
 }): TimeSeriesMarker[] {
   const { granularity } = results.window;
+  const labelOf = (start: number) => bucketLabelOf({ start, granularity, timeZone });
   return results.versions.slice(1).flatMap((version) => {
-    const first =
-      version.series.find((point) => point.runs + point.errors > 0) ?? version.series[0];
-    if (!first) return [];
-    const label = bucketLabelOf({ start: first.start, granularity, timeZone });
-    return drawn.has(label) ? [{ label, name: versionNameOf(version.version) }] : [];
+    const ran = version.series.filter((point) => point.runs + point.errors > 0);
+    // An errors-only first day has no point on the chart, so the mark moves to the first one drawn.
+    const first = ran.find((point) => drawn.has(labelOf(point.start)));
+    return first ? [{ label: labelOf(first.start), name: versionNameOf(version.version) }] : [];
   });
 }
 

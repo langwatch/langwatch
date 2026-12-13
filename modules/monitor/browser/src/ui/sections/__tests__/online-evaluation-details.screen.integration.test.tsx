@@ -22,23 +22,53 @@ const { state, calls } = vi.hoisted(() => ({
     monitorError: null as unknown,
     results: null as Record<string, unknown> | null,
     resultsError: null as unknown,
+    experiments: [] as { id: string; slug: string; workbenchState: unknown }[],
   },
-  calls: { resultsQuery: vi.fn(), toggle: vi.fn() },
+  calls: {
+    resultsQuery: vi.fn(),
+    toggle: vi.fn(),
+    invalidated: vi.fn(),
+    monitorRefetch: vi.fn(),
+    resultsRefetch: vi.fn(),
+  },
 }));
+
+const invalidator = (name: string) => ({
+  invalidate: (input?: unknown) => calls.invalidated(name, input),
+});
 
 vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: {
+    useUtils: () => ({
+      monitors: {
+        getAllForProject: invalidator("getAllForProject"),
+        getById: invalidator("getById"),
+      },
+      evaluations: { listOnlineEvaluationSummaries: invalidator("listOnlineEvaluationSummaries") },
+    }),
     monitors: {
       getById: {
         useQuery: () => ({
           data: state.monitor ?? undefined,
           error: state.monitorError,
           isError: !!state.monitorError,
-          refetch: () => {},
+          refetch: calls.monitorRefetch,
         }),
       },
       toggle: {
-        useMutation: () => ({ mutate: (input: unknown) => calls.toggle(input) }),
+        useMutation: (options: { onSuccess: (result: unknown, input: unknown) => void }) => ({
+          mutate: (input: unknown) => {
+            calls.toggle(input);
+            options.onSuccess(undefined, input);
+          },
+        }),
+      },
+    },
+    experiments: {
+      getAllByProjectId: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) => ({
+          data: options.enabled ? state.experiments : undefined,
+        }),
       },
     },
     evaluations: {
@@ -50,6 +80,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
             error: options.enabled ? state.resultsError : null,
             isError: options.enabled && !!state.resultsError,
             isLoading: false,
+            refetch: calls.resultsRefetch,
           };
         },
       },
@@ -155,8 +186,8 @@ beforeEach(() => {
   state.monitorError = null;
   state.results = versionedResults();
   state.resultsError = null;
-  calls.resultsQuery.mockReset();
-  calls.toggle.mockReset();
+  state.experiments = [];
+  for (const call of Object.values(calls)) call.mockReset();
 });
 
 afterEach(cleanup);
@@ -329,5 +360,98 @@ describe("given an evaluation id the project does not have", () => {
       "href",
       "/web-app/online-evaluations",
     );
+  });
+});
+
+describe("given an evaluation whose read failed", () => {
+  /** @scenario The details page offers a retry when the evaluation cannot be read */
+  it("says so instead of loading forever, and reads it again on Try again", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = null;
+    state.monitorError = new Error("internal_error");
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const banner = screen.getByTestId("monitor-details-error");
+    expect(banner).toHaveTextContent("Couldn't load this online evaluation");
+    await user.click(within(banner).getByRole("button", { name: "Try again" }));
+    expect(calls.monitorRefetch).toHaveBeenCalled();
+  });
+});
+
+describe("given a results read that failed", () => {
+  /** @scenario The Results tab offers a retry when its read failed */
+  it("says so and reads the window again on Try again", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.resultsError = new Error("internal_error");
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const banner = screen.getByTestId("results-error");
+    await user.click(within(banner).getByRole("button", { name: "Try again" }));
+    expect(calls.resultsRefetch).toHaveBeenCalled();
+  });
+});
+
+describe("given a version whose first day only errored", () => {
+  /** @scenario A version whose first day only errored is marked at its first result */
+  it("marks the version at the first day it has a result", () => {
+    const base = versionedResults();
+    const errorsOnly = totals({ runs: 0, errors: 5 });
+    state.results = {
+      ...base,
+      series: [...base.series.slice(0, 3), point(3, errorsOnly), ...base.series.slice(4)],
+      versions: [
+        base.versions[0],
+        {
+          ...base.versions[1],
+          series: [point(3, errorsOnly), ...base.versions[1]!.series.slice(1)],
+        },
+      ],
+    };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const chart = screen.getByTestId("results-chart");
+    expect(chart.querySelector(".recharts-label")?.textContent).toBe("v8");
+    expect(chart.querySelector(".recharts-reference-line-line")?.getAttribute("x")).toBe(
+      "Sat 12 Dec",
+    );
+  });
+});
+
+describe("given the viewer pauses the evaluation on its details page", () => {
+  /** @scenario A status change on the details page shows on the list */
+  it("refreshes the list, the summaries and the details read", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    await user.click(screen.getByRole("checkbox", { name: "Pause Refund within policy" }));
+
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: false,
+    });
+    const refreshed = calls.invalidated.mock.calls.map(([name]) => name);
+    expect(refreshed).toEqual(
+      expect.arrayContaining(["getAllForProject", "getById", "listOnlineEvaluationSummaries"]),
+    );
+  });
+});
+
+describe("given a legacy evaluation published from an experiment", () => {
+  /** @scenario A legacy experiment-backed evaluation is edited in its workbench */
+  it("opens the experiment's workbench on Edit", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = monitor({ experimentId: "exp_1" });
+    state.experiments = [
+      { id: "exp_1", slug: "refund-check", workbenchState: { task: "real_time" } },
+    ];
+    const fake = host({
+      grants: new Set(["evaluations:view", "evaluations:manage", "experiments:view"]),
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    await user.click(screen.getByTestId("monitor-details-edit"));
+
+    expect(fake.navigations).toEqual(["/web-app/experiments/workbench/refund-check"]);
   });
 });

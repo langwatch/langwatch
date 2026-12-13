@@ -88,6 +88,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       And the seven-day summaries are not read
 
     @integration
+    Scenario: The list shows placeholders while the seven-day results load
+      Given the seven-day results have not arrived yet
+      When the viewer opens the list
+      Then each row shows placeholders for the week, runs and cost
+      And no row reads as waiting for traces or zero runs
+
+    @integration
     Scenario: The list explains a summaries read that failed
       Given the seven-day summaries cannot be read
       When the viewer opens the online evaluations list
@@ -147,6 +154,38 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens an evaluation's details page
       Then it reads "Results are not on for this project"
       And no results are read
+
+    @integration
+    Scenario: The details page offers a retry when the evaluation cannot be read
+      Given an evaluation whose read failed with a server error
+      When the viewer opens its details page
+      Then the page says it couldn't load the evaluation and offers Try again
+      And Try again reads it again
+
+    @integration
+    Scenario: The Results tab offers a retry when its read failed
+      Given a results read that failed with a server error
+      When the viewer opens the details page
+      Then the Results tab says it couldn't load the results and offers Try again
+      And Try again reads the window again
+
+    @integration
+    Scenario: A version whose first day only errored is marked at its first result
+      Given version 8 whose first day had only errors and results from the next day
+      When the viewer opens the Results tab
+      Then v8 is marked on the first day it has a result
+
+    @integration
+    Scenario: A status change on the details page shows on the list
+      Given an active evaluation
+      When the viewer pauses it on its details page
+      Then the list, its seven-day summaries and the details read are refreshed
+
+    @integration
+    Scenario: A legacy experiment-backed evaluation is edited in its workbench
+      Given an evaluation published from an experiment's legacy workbench
+      When the viewer clicks Edit on its details page
+      Then the experiment's workbench opens instead of the drawer
 
     @integration
     Scenario: The details page says when the evaluation does not exist

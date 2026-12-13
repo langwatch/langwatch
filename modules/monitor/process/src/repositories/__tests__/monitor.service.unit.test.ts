@@ -196,6 +196,45 @@ describe("MonitorService", () => {
     });
   });
 
+  describe("when a monitor pinned to a label is listed", () => {
+    /** @scenario The project's monitor list carries a pinned monitor's evaluator at its label */
+    it("carries the evaluator as saved at that label", async () => {
+      const latest = evaluatorSchema.parse({
+        id: "evaluator_1",
+        projectId: "project_1",
+        name: "Quality",
+        slug: "quality",
+        type: "workflow",
+        config: {},
+        workflowId: "workflow_latest",
+        copiedFromEvaluatorId: null,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      const { service, evaluators } = harness({
+        seed: [
+          { ...stored, checkType: "workflow", evaluatorLabel: "production", evaluator: latest },
+          {
+            ...stored,
+            id: "monitor_2",
+            slug: "monitor-2",
+            checkType: "workflow",
+            evaluator: latest,
+          },
+        ],
+      });
+      evaluators.labelledWorkflows.evaluator_1 = { production: "workflow_at_label" };
+
+      const listed = await service.getAllForProject({ projectId: "project_1" });
+
+      const workflowOf = (id: string) =>
+        listed.find((monitor) => monitor.id === id)?.evaluator?.workflowId;
+      expect(workflowOf("monitor_1")).toBe("workflow_at_label");
+      expect(workflowOf("monitor_2")).toBe("workflow_latest");
+    });
+  });
+
   describe("when a guardrail runs an LLM judge evaluator whose failOn is true", () => {
     /** @scenario The evaluate API and guardrails read the judge's failing answers too */
     it("carries the judge engine whose failing answers decide the verdict", async () => {

@@ -3,6 +3,7 @@
  * the evaluation module while the editor flag is on (ADR-245).
  */
 
+import { isLegacyOnlineEvaluationWorkbenchState } from "@langwatch/experiment-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { nowEpochMs } from "@langwatch/time";
 import { useState } from "react";
@@ -116,4 +117,24 @@ export function useOnlineEvaluationResults({
   };
 
   return { monitor, results, window, pickWindow };
+}
+
+/** The workbench a legacy experiment-backed evaluation is edited in, when it has one. */
+export function useLegacyWorkbenchSlug({
+  projectId,
+  experimentId,
+  enabled,
+}: {
+  projectId: string | undefined;
+  experimentId: string | null | undefined;
+  enabled: boolean;
+}): string | undefined {
+  const experiments = monitorApi.experiments.getAllByProjectId.useQuery(
+    { projectId: projectId ?? "" },
+    { enabled: !!projectId && !!experimentId && enabled },
+  );
+  const experiment = (experiments.data ?? []).find((one) => one.id === experimentId);
+  return experiment && isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState)
+    ? experiment.slug
+    : undefined;
 }

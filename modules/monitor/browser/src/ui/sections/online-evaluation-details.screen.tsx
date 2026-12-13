@@ -5,6 +5,7 @@
  */
 
 import { BackLink } from "@langwatch/design-system/back-link";
+import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Badge, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
@@ -14,11 +15,12 @@ import { Activity, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
 
-import { monitorApi } from "../../behavior/monitor-api.ts";
 import {
   refusalOf,
+  useLegacyWorkbenchSlug,
   useOnlineEvaluationResults,
 } from "../../behavior/use-online-evaluation-results.ts";
+import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   engineBadgeOf,
@@ -54,6 +56,25 @@ function Refused({
   );
 }
 
+/** A legacy experiment-backed evaluation is edited in its workbench, any other in the drawer. */
+function editMonitor({
+  host,
+  projectSlug,
+  workbenchSlug,
+  monitorId,
+}: {
+  host: ReturnType<typeof useMonitorHost>;
+  projectSlug: string;
+  workbenchSlug: string | undefined;
+  monitorId: string;
+}): void {
+  if (workbenchSlug) {
+    host.navigate(`/${projectSlug}/experiments/workbench/${workbenchSlug}`);
+    return;
+  }
+  host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } });
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -70,9 +91,14 @@ export default function OnlineEvaluationDetailsScreen() {
     enabled: editor === true,
   });
 
-  const toggleMonitor = monitorApi.monitors.toggle.useMutation({
-    onSuccess: () => void monitor.refetch(),
+  const toggle = useToggleMonitor({
+    projectId,
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
+  });
+  const workbenchSlug = useLegacyWorkbenchSlug({
+    projectId,
+    experimentId: monitor.data?.experimentId,
+    enabled: canManage && host.hasPermission("experiments:view"),
   });
 
   if (!projectId || !projectSlug || !monitorId) return null;
@@ -111,9 +137,7 @@ export default function OnlineEvaluationDetailsScreen() {
           canManage && data ? (
             <PageLayout.HeaderButton
               data-testid="monitor-details-edit"
-              onClick={() =>
-                host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId: data.id } })
-              }
+              onClick={() => editMonitor({ host, projectSlug, workbenchSlug, monitorId: data.id })}
             >
               <LuPencil size={14} />
               Edit
@@ -124,15 +148,21 @@ export default function OnlineEvaluationDetailsScreen() {
         <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
           Online evaluations
         </BackLink>
-        {data ? (
-          <PageLayout.Heading>{data.name}</PageLayout.Heading>
-        ) : (
-          <Skeleton height="20px" width="200px" />
-        )}
+        {data && <PageLayout.Heading>{data.name}</PageLayout.Heading>}
+        {!data && !monitor.isError && <Skeleton height="20px" width="200px" />}
       </PageLayout.Header>
 
       <FullWidthListPageContent>
         <VStack align="stretch" gap={5} paddingBottom={8}>
+          {!data && monitor.isError && (
+            <Banner
+              status="error"
+              placement="inline"
+              title="Couldn't load this online evaluation"
+              action={<BannerAction onClick={() => void monitor.refetch()}>Try again</BannerAction>}
+              data-testid="monitor-details-error"
+            />
+          )}
           {data && (
             <HStack gap={2} flexWrap="wrap" data-testid="monitor-details-facts">
               <EngineChip engine={engine} />
@@ -149,7 +179,7 @@ export default function OnlineEvaluationDetailsScreen() {
                 disabled={!canManage}
                 inputProps={{ "aria-label": `${data.enabled ? "Pause" : "Resume"} ${data.name}` }}
                 onCheckedChange={({ checked }) =>
-                  toggleMonitor.mutate({ id: data.id, projectId, enabled: checked })
+                  toggle.setEnabled({ id: data.id, enabled: checked })
                 }
               />
             </HStack>
@@ -175,7 +205,13 @@ export default function OnlineEvaluationDetailsScreen() {
             <Skeleton height="320px" data-testid="results-loading" />
           )}
           {results.isError && !refusalOf(results.error) && (
-            <Text color="red.fg">Couldn't load the results of this online evaluation.</Text>
+            <Banner
+              status="error"
+              placement="inline"
+              title="Couldn't load the results of this online evaluation"
+              action={<BannerAction onClick={() => void results.refetch()}>Try again</BannerAction>}
+              data-testid="results-error"
+            />
           )}
           {results.data && (
             <OnlineEvaluationResultsBody

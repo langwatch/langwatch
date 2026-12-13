@@ -15,10 +15,15 @@ import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useMonitorRowActions } from "../../behavior/use-monitor-row-actions.ts";
 import { useOnlineEvaluationSummaries } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluations } from "../../behavior/use-online-evaluations.ts";
+import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { onlineEvaluationListState } from "../../model/online-evaluation-list-state.ts";
 import type { OnlineEvaluationSummaryRow } from "../../model/online-evaluation-results-words.ts";
-import { OnlineEvaluationSummariesTable } from "../blocks/online-evaluation-summaries-table.tsx";
+import {
+  OnlineEvaluationSummariesTable,
+  summariesStateOf,
+  type SummariesState,
+} from "../blocks/online-evaluation-summaries-table.tsx";
 import {
   OnlineEvaluationsTable,
   type OnlineEvaluationRow,
@@ -58,7 +63,7 @@ type MonitorTableProps = {
   editorOn: boolean;
   summaries: {
     rows: readonly OnlineEvaluationSummaryRow[];
-    failed: boolean;
+    state: SummariesState;
     canViewCost: boolean;
     timeZone: string;
   };
@@ -78,7 +83,7 @@ function MonitorTable({ editorOn, summaries, legacy, ...shared }: MonitorTablePr
       <OnlineEvaluationSummariesTable
         {...shared}
         rows={summaries.rows}
-        summariesFailed={summaries.failed}
+        summariesState={summaries.state}
         canViewCost={summaries.canViewCost}
         timeZone={summaries.timeZone}
       />
@@ -119,18 +124,12 @@ export default function OnlineEvaluationsScreen() {
     monitors: monitors.data,
   });
 
-  const toggleMonitor = monitorApi.monitors.toggle.useMutation({
-    onSuccess: () => {
-      void monitors.refetch();
-    },
+  const toggle = useToggleMonitor({
+    projectId,
+    onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
   });
 
-  const actions = useMonitorRowActions({
-    monitorById,
-    setEnabled: ({ id, enabled }) => {
-      if (projectId) toggleMonitor.mutate({ id, projectId, enabled });
-    },
-  });
+  const actions = useMonitorRowActions({ monitorById, setEnabled: toggle.setEnabled });
 
   const deleteMonitor = monitorApi.monitors.delete.useMutation({
     onSuccess: () => {
@@ -205,7 +204,12 @@ export default function OnlineEvaluationsScreen() {
             </VStack>
             <MonitorTable
               editorOn={editorOn}
-              summaries={{ rows: summaryRows, failed: summaries.isError, canViewCost, timeZone }}
+              summaries={{
+                rows: summaryRows,
+                state: summariesStateOf(summaries),
+                canViewCost,
+                timeZone,
+              }}
               legacy={{ rows, canViewAnalytics }}
               projectSlug={projectSlug}
               canManage={canManage}

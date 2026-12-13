@@ -44,3 +44,10 @@ Feature: Time series chart
     Then a dashed line tagged "v8" is drawn at the fourth day
     And the description says "v8" starts on the fourth day
 
+  @integration
+  Scenario: Markers on the same point read as one line
+    Given markers "v8" and "v9" both on the fourth day
+    When the chart is drawn
+    Then one dashed line tagged "v8, v9" is drawn at the fourth day
+    And the description names both
+

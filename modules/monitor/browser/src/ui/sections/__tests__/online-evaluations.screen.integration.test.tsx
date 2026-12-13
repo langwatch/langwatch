@@ -45,11 +45,14 @@ const calls = vi.hoisted(() => ({
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const mutation = (spy: (input: unknown) => unknown) => ({
-    useMutation: (options?: { onSuccess?: () => void; onError?: (error: unknown) => void }) => ({
+    useMutation: (options?: {
+      onSuccess?: (result: unknown, input: unknown) => void;
+      onError?: (error: unknown) => void;
+    }) => ({
       isPending: false,
       mutate: (input: unknown, perCall?: { onSettled?: () => void }) => {
         spy(input);
-        options?.onSuccess?.();
+        options?.onSuccess?.(undefined, input);
         perCall?.onSettled?.();
       },
       mutateAsync: async (input: unknown) => spy(input),
@@ -58,6 +61,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
   return {
     monitorApi: {
+      useUtils: () => {
+        const invalidate = { invalidate: () => Promise.resolve() };
+        return {
+          monitors: { getAllForProject: invalidate, getById: invalidate },
+          evaluations: { listOnlineEvaluationSummaries: invalidate },
+        };
+      },
       monitors: {
         getAllForProject: {
           useQuery: () => ({

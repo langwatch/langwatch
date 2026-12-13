@@ -174,6 +174,15 @@ function Reading({
 }
 
 /** Values over time as smooth lines, the first series also as a soft area, with a hover reading. */
+/** Markers on the same point draw as one line naming each, in the order given. */
+function markersByPoint(markers: readonly TimeSeriesMarker[]) {
+  const byLabel = new Map<string, string[]>();
+  for (const marker of markers) {
+    byLabel.set(marker.label, [...(byLabel.get(marker.label) ?? []), marker.name]);
+  }
+  return [...byLabel].map(([label, names]) => ({ label, names }));
+}
+
 export function TimeSeriesChart({
   label,
   series,
@@ -257,14 +266,14 @@ export function TimeSeriesChart({
                 wrapperStyle={{ fontSize: TYPE_SCALE_PX.micro }}
               />
             )}
-            {markers.map((marker) => (
+            {markersByPoint(markers).map((marker) => (
               <ReferenceLine
-                key={`${marker.label}:${marker.name}`}
+                key={marker.label}
                 x={marker.label}
                 stroke={MUTED}
                 strokeDasharray="4 4"
                 label={{
-                  value: marker.name,
+                  value: marker.names.join(", "),
                   position: "insideTopLeft",
                   fill: MUTED,
                   fontSize: TYPE_SCALE_PX.micro,

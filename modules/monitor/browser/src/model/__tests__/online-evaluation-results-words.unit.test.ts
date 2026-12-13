@@ -141,6 +141,30 @@ describe("cappedWordsOf", () => {
   });
 });
 
+describe("cappedWordsOf on a day of 23 hours", () => {
+  it("reads a cap at the next local midnight as tomorrow across a clock change", () => {
+    // 23:30 on 7 Mar in New York, the night the clocks go forward.
+    const lateEvening = Date.parse("2026-03-08T04:30:00Z");
+    const nextMidnight = Date.parse("2026-03-09T04:00:00Z");
+    expect(
+      cappedWordsOf({
+        cappedUntil: nextMidnight,
+        executionMode: "ON_MESSAGE",
+        now: lateEvening,
+        timeZone: "America/New_York",
+      }),
+    ).toBe("Capped until 9 Mar");
+    expect(
+      cappedWordsOf({
+        cappedUntil: Date.parse("2026-03-09T00:00:00Z"),
+        executionMode: "ON_MESSAGE",
+        now: lateEvening,
+        timeZone: "America/New_York",
+      }),
+    ).toBe("Capped until tomorrow");
+  });
+});
+
 describe("windowBoundsOf", () => {
   it("ends the window just past now and starts it the window's days before", () => {
     const { start, end } = windowBoundsOf({ window: "30d", now: NOON });
@@ -169,6 +193,18 @@ describe("engineBadgeOf and levelNameOf", () => {
     expect(engineBadgeOf({ checkType: "presidio/pii_detection", evaluator: null })?.name).toBe(
       "Specialised model",
     );
+    expect(
+      engineBadgeOf({
+        checkType: "langevals/llm_boolean",
+        evaluator: {
+          type: "evaluator",
+          config: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { model: "langwatch/instant-evals" },
+          },
+        },
+      })?.name,
+    ).toBe("Decision model");
     expect(levelNameOf("thread")).toBe("Conversation");
     expect(levelNameOf("trace")).toBe("Trace");
   });

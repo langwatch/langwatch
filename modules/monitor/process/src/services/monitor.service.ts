@@ -77,8 +77,15 @@ export class MonitorService {
 
   private constructor(private readonly options: MonitorServiceOptions) {}
 
+  /** Every monitor; one pinned to a label carries that version's evaluator, as it runs. */
   async getAllForProject(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
-    return this.withPeople(await this.options.repository.findAll(input));
+    const monitors = await this.options.repository.findAll(input);
+    const read = await Promise.all(
+      monitors.map((monitor) =>
+        monitor.evaluatorLabel ? this.readable(monitor) : Promise.resolve(monitor),
+      ),
+    );
+    return this.withPeople(read);
   }
 
   async findByEvaluator(input: {

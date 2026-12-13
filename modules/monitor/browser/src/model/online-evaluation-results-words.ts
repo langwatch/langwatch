@@ -14,6 +14,8 @@ import {
   readEvaluatorEngine,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
+import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { Temporal } from "@langwatch/time";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
@@ -65,7 +67,7 @@ export function engineBadgeOf({
     config: evaluator ? evaluator.config : { evaluatorType: checkType },
     engine: evaluator?.engine,
     workflowId: evaluator?.workflowId ?? null,
-    isDecisionModel: () => false,
+    isDecisionModel: isDecisionModelId,
   });
   if (read.kind !== "engine") return null;
   const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
@@ -219,6 +221,11 @@ function dayKey({ at, timeZone }: { at: number; timeZone: string }): string {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The calendar day after `key` ("2026-03-08" to "2026-03-09"), whatever the zone's day length. */
+function nextDayKey(key: string): string {
+  return Temporal.PlainDate.from(key).add({ days: 1 }).toString();
+}
+
 /**
  * When a capped evaluation runs again, in the viewer's zone: "tomorrow" when that is the next
  * calendar day, the time when it is later today, the date when it is further out; null when the
@@ -248,7 +255,7 @@ export function cappedWordsOf({
     return `Capped until ${time}`;
   }
   // A midnight cap lands on the next day at 00:00, which still reads as tomorrow.
-  if (until === dayKey({ at: now + DAY_MS, timeZone })) return "Capped until tomorrow";
+  if (until === nextDayKey(dayKey({ at: now, timeZone }))) return "Capped until tomorrow";
   const date = new Intl.DateTimeFormat("en-GB", {
     timeZone,
     day: "numeric",
