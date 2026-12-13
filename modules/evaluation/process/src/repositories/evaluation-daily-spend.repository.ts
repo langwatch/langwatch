@@ -19,6 +19,13 @@ export type DailySpendHoldInput = DailySpendKey & {
   holdTtlMs: number;
 };
 
+/** A seed: the cost rows' total and the ids of the recent ones, which retries may settle again. */
+export type DailySpendSeed = DailySpendKey & {
+  spentNanoUsd: number;
+  calls: number;
+  spendIds?: readonly string[];
+};
+
 /** One capped fact claim: per cap and monitor revision, pending under its owner until confirmed. */
 export type DailySpendFactClaim = DailySpendKey & { claim: string; owner: string };
 
@@ -33,9 +40,12 @@ export interface EvaluationDailySpendRepository {
    * with nothing held: its call was paid before.
    */
   hold(input: DailySpendHoldInput): Promise<DailySpendHold>;
-  /** Starts the day's counter from what the cost rows hold; a counter already there wins. */
-  seed(input: DailySpendKey & { spentNanoUsd: number; calls: number }): Promise<void>;
-  /** Drops the hold and adds the cost once per `spendId`; a missing counter adds nothing. */
+  /**
+   * Starts the day's counter from what the cost rows hold, marking `spendIds` counted and adding
+   * the settles that met no counter whose ids it does not hold. A counter already there wins.
+   */
+  seed(input: DailySpendSeed): Promise<void>;
+  /** Drops the hold and adds the cost once per `spendId`; with no counter it waits for the seed. */
   settle(
     input: DailySpendKey & { holdId: string; spendId: string; nanoUsd: number },
   ): Promise<void>;

@@ -5,6 +5,7 @@ import type {
   DailySpendHold,
   DailySpendHoldInput,
   DailySpendKey,
+  DailySpendSeed,
   EvaluationDailySpendRepository,
 } from "../evaluation-daily-spend.repository.ts";
 
@@ -19,6 +20,7 @@ function keysOf({ projectId, monitorId, day }: DailySpendKey) {
     totals: `${base}:totals`,
     holds: `${base}:holds`,
     counted: `${base}:counted`,
+    unseeded: `${base}:unseeded`,
     capped: (claim: string) => `${base}:capped:${claim}`,
   };
 }
@@ -64,11 +66,15 @@ redis.call('EXPIRE', KEYS[2], tonumber(ARGV[5]))
 return {1, string.format('%.0f', spent), string.format('%.0f', held + hold)}
 `;
 
-/** Drops the hold; adds the cost once per spend id, and only to a counter that exists. */
+/** Drops the hold; adds the cost once per spend id, or keeps it for the seed with no counter. */
 const SETTLE_SCRIPT = `
 redis.call('HDEL', KEYS[2], ARGV[1])
-if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
 if tonumber(ARGV[3]) <= 0 then return 0 end
+if redis.call('EXISTS', KEYS[1]) == 0 then
+  redis.call('HSET', KEYS[4], ARGV[2], ARGV[3])
+  redis.call('EXPIRE', KEYS[4], tonumber(ARGV[4]))
+  return 0
+end
 if redis.call('SADD', KEYS[3], ARGV[2]) == 0 then return 0 end
 redis.call('EXPIRE', KEYS[3], tonumber(ARGV[4]))
 redis.call('HINCRBY', KEYS[1], 'spent', ARGV[3])
@@ -85,8 +91,20 @@ return 0
 /** Starts the counter only where none exists, so two seeds never add up. */
 const SEED_SCRIPT = `
 if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
-redis.call('HSET', KEYS[1], 'spent', ARGV[1], 'calls', ARGV[2])
+local spent = tonumber(ARGV[1])
+local calls = tonumber(ARGV[2])
+for i = 4, #ARGV do redis.call('SADD', KEYS[2], ARGV[i]) end
+local waiting = redis.call('HGETALL', KEYS[3])
+for i = 1, #waiting, 2 do
+  if redis.call('SADD', KEYS[2], waiting[i]) == 1 then
+    spent = spent + tonumber(waiting[i + 1])
+    calls = calls + 1
+  end
+end
+redis.call('DEL', KEYS[3])
+redis.call('HSET', KEYS[1], 'spent', string.format('%.0f', spent), 'calls', calls)
 redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
+redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
 return 1
 `;
 
@@ -127,14 +145,18 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
     return readHold(reply);
   }
 
-  async seed(input: DailySpendKey & { spentNanoUsd: number; calls: number }): Promise<void> {
+  async seed(input: DailySpendSeed): Promise<void> {
+    const keys = keysOf(input);
     await this.redis.eval(
       SEED_SCRIPT,
-      1,
-      keysOf(input).totals,
+      3,
+      keys.totals,
+      keys.counted,
+      keys.unseeded,
       String(Math.max(0, Math.round(input.spentNanoUsd))),
       String(Math.max(0, Math.round(input.calls))),
       String(TTL_SECONDS),
+      ...(input.spendIds ?? []),
     );
   }
 
@@ -144,10 +166,11 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
     const keys = keysOf(input);
     await this.redis.eval(
       SETTLE_SCRIPT,
-      3,
+      4,
       keys.totals,
       keys.holds,
       keys.counted,
+      keys.unseeded,
       input.holdId,
       input.spendId,
       String(Math.max(0, Math.round(input.nanoUsd))),

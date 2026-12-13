@@ -3,6 +3,7 @@ import type {
   DailySpendHold,
   DailySpendHoldInput,
   DailySpendKey,
+  DailySpendSeed,
   EvaluationDailySpendRepository,
 } from "../evaluation-daily-spend.repository.ts";
 
@@ -10,6 +11,8 @@ type DayState = {
   totals: { spent: number; calls: number } | null;
   holds: Map<string, { amount: number; lapsesAt: number }>;
   counted: Set<string>;
+  /** Settles that met no counter, by spend id, for the seed to add. */
+  unseeded: Map<string, number>;
   /** Claim to the time it lapses; a confirmed claim never lapses. */
   capped: Map<string, { owner: string | null; lapsesAt: number }>;
 };
@@ -51,9 +54,19 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
     return { kind: "held", spentNanoUsd: spent, heldNanoUsd: held + amount };
   }
 
-  async seed(input: DailySpendKey & { spentNanoUsd: number; calls: number }): Promise<void> {
+  async seed(input: DailySpendSeed): Promise<void> {
     const state = this.#state(input);
-    state.totals ??= { spent: input.spentNanoUsd, calls: input.calls };
+    if (state.totals) return;
+    const totals = { spent: input.spentNanoUsd, calls: input.calls };
+    for (const spendId of input.spendIds ?? []) state.counted.add(spendId);
+    for (const [spendId, nanoUsd] of state.unseeded) {
+      if (state.counted.has(spendId)) continue;
+      state.counted.add(spendId);
+      totals.spent += nanoUsd;
+      totals.calls += 1;
+    }
+    state.unseeded.clear();
+    state.totals = totals;
   }
 
   async settle(
@@ -61,7 +74,12 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
   ): Promise<void> {
     const state = this.#state(input);
     state.holds.delete(input.holdId);
-    if (!state.totals || input.nanoUsd <= 0 || state.counted.has(input.spendId)) return;
+    if (input.nanoUsd <= 0) return;
+    if (!state.totals) {
+      state.unseeded.set(input.spendId, input.nanoUsd);
+      return;
+    }
+    if (state.counted.has(input.spendId)) return;
     state.counted.add(input.spendId);
     state.totals.spent += input.nanoUsd;
     state.totals.calls += 1;
@@ -108,7 +126,13 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
     const id = keyOf(key);
     let state = this.#days.get(id);
     if (!state) {
-      state = { totals: null, holds: new Map(), counted: new Set(), capped: new Map() };
+      state = {
+        totals: null,
+        holds: new Map(),
+        counted: new Set(),
+        unseeded: new Map(),
+        capped: new Map(),
+      };
       this.#days.set(id, state);
     }
     return state;

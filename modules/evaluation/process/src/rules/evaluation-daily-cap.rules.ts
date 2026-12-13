@@ -13,6 +13,9 @@ export const DAILY_CAP_HOLD_TTL_MS = 15 * 60_000;
 /** How long after its day ends a run held that day may still write its cost row. */
 export const DAILY_CAP_LATE_SETTLE_MS = 60 * 60_000;
 
+/** How far back a seed marks cost ids counted, so a retry of a recent run is not counted twice. */
+export const DAILY_CAP_RECENT_SPEND_MS = 60 * 60_000;
+
 /** How long a capped-fact claim waits for its fact before another refusal may claim it. */
 export const DAILY_CAP_FACT_CLAIM_TTL_MS = 5 * 60_000;
 

@@ -118,9 +118,12 @@ function contractCases(backend: Backend): void {
       const repository = backend.repository();
       const monitorId = `monitor-${randomUUID()}`;
       const capDay = "2026-12-13";
+      const firstId = `evaluation-cost:${randomUUID()}`;
+      const secondId = `evaluation-cost:${randomUUID()}`;
+      const counted = [firstId, secondId];
       await repository.create(
         seed({
-          id: `evaluation-cost:${randomUUID()}`,
+          id: firstId,
           evaluatorId: monitorId,
           amount: 0.5,
           capDay,
@@ -128,7 +131,7 @@ function contractCases(backend: Backend): void {
       );
       await repository.create(
         seed({
-          id: `evaluation-cost:${randomUUID()}`,
+          id: secondId,
           evaluatorId: monitorId,
           amount: 0.45,
           capDay,
@@ -202,7 +205,16 @@ function contractCases(backend: Backend): void {
         to: now + 120_000,
       });
 
+      const ids = await repository.findMonitorSpendIds({
+        projectId: backend.projectId(),
+        monitorId,
+        capDay,
+        from: now - 60_000,
+        to: now + 60_000,
+      });
+
       expect(today.calls).toBe(2);
+      expect(ids.toSorted()).toEqual(counted.toSorted());
       expect(today.amount).toBeCloseTo(0.95, 9);
       expect(tomorrow).toEqual({ amount: 0, calls: 0 });
     });

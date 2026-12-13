@@ -40,8 +40,9 @@ day, not a switch someone has to turn back on.
    the hold reads from Postgres the monitor's `TRACE_CHECK` cost rows with a positive amount (as a
    settle counts calls) whose `extraInfo.daily_cap_day` names that day, written from the day's
    start to one hour past its end, and seeds the counter in one script that writes only when no counter exists, so two seeders cannot both
-   write; then it holds. A settle against a missing counter adds nothing: the next hold seeds it
-   from the row the settle just followed. A counter that cannot be reached lets the run through,
+   write; then it holds. The seed also marks counted the ids of the rows written in the last hour,
+   so a retry of a run it read is granted holding nothing. A settle against a missing counter
+   keeps its id and cost aside, and the seed adds it unless it read that row. A counter that cannot be reached lets the run through,
    logged; the cap is a spend guard, not a billing ledger.
 5. **Fact.** The first refusal of a day by spend alone (not by holds of calls in flight, which may
    still fail and free the budget) claims `capped:<cap>:<monitor revision>` with `SET NX` for 5
@@ -81,8 +82,8 @@ and day, and lets the list read it with the monitor instead of reaching into eva
 
 - A capped monitor writes one skipped run per matched trace until midnight, like other reported
   skips, so the trace says why it was not judged.
-- Losing Redis mid-day can count a call in flight twice (once in the seed, once in its settle).
-  That overcounts by at most the calls in flight. A call that settles more than an hour after its
+- After Redis loses a day's keys, a retry of a run settled more than an hour before the seed is
+  held and counted again. A call that settles more than an hour after its
   day ended is left out of that day's seed.
 - `Monitor.cappedUntil` is a new nullable column; the previous release ignores it.
 

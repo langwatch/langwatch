@@ -474,4 +474,50 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
       });
     });
   });
+  describe("when the counter is lost while calls are in flight", () => {
+    /** @scenario "A call that settles while the counter is missing is counted by the next seed" */
+    it("adds a settle that met no counter unless the seed already read its row", async () => {
+      const key = keyOf("monitor-lost-in-flight");
+      const settled = (spendId: string, usd: number) =>
+        spend.settle({ ...key, holdId: spendId, spendId, nanoUsd: toNanoUsd(usd) });
+      await settled("evaluation-cost:read-by-seed", 0.2);
+      await settled("evaluation-cost:written-after-read", 0.3);
+
+      await spend.seed({
+        ...key,
+        spentNanoUsd: toNanoUsd(0.5),
+        calls: 3,
+        spendIds: ["evaluation-cost:read-by-seed"],
+      });
+      await settled("evaluation-cost:written-after-read", 0.3);
+
+      expect(await totalsOf("monitor-lost-in-flight", key.day)).toEqual({
+        spent: String(toNanoUsd(0.8)),
+        calls: "4",
+      });
+    });
+
+    /** @scenario "A retried run is not counted twice after the counter was seeded again" */
+    it("grants the retry of a run the seed counted without holding anything", async () => {
+      const key = keyOf("monitor-lost-retry");
+      const spendId = "evaluation-cost:settled-before-loss";
+      await spend.seed({ ...key, spentNanoUsd: toNanoUsd(0.4), calls: 1, spendIds: [spendId] });
+
+      const retried = await spend.hold({
+        ...key,
+        capNanoUsd: toNanoUsd(0.4),
+        holdTtlMs: DAILY_CAP_HOLD_TTL_MS,
+        holdId: "evaluation-retry",
+        spendId,
+        now: NOW,
+      });
+      await spend.settle({ ...key, holdId: "evaluation-retry", spendId, nanoUsd: toNanoUsd(0.4) });
+
+      expect(retried).toEqual({ kind: "held", spentNanoUsd: toNanoUsd(0.4), heldNanoUsd: 0 });
+      expect(await totalsOf("monitor-lost-retry", key.day)).toEqual({
+        spent: String(toNanoUsd(0.4)),
+        calls: "1",
+      });
+    });
+  });
 });

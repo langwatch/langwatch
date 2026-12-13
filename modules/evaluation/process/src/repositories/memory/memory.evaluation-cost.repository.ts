@@ -9,6 +9,14 @@ import {
   type EvaluationMonitorSpend,
 } from "../evaluation-cost.repository.ts";
 
+type MonitorSpendWindow = Readonly<{
+  projectId: string;
+  monitorId: string;
+  capDay: string;
+  from: number;
+  to: number;
+}>;
+
 /** The same ledger over a map, refusing a taken id the way the table does. */
 export class MemoryEvaluationCostRepository implements EvaluationCostRepository {
   readonly #rows = new Map<string, EvaluationCostRow & { createdAt: number }>();
@@ -54,14 +62,27 @@ export class MemoryEvaluationCostRepository implements EvaluationCostRepository 
   }): Promise<EvaluationMonitorSpend> {
     let amount = 0;
     let calls = 0;
-    for (const row of this.#rows.values()) {
-      const inWindow = row.createdAt >= input.from && row.createdAt < input.to;
-      if (row.projectId !== input.projectId || row.evaluatorId !== input.monitorId) continue;
-      if (row.isGuardrail || !inWindow || row.amount <= 0) continue;
-      if (row.capDay !== input.capDay) continue;
+    for (const row of this.#spending(input)) {
       amount += row.amount;
       calls += 1;
     }
     return { amount, calls };
+  }
+
+  async findMonitorSpendIds(input: MonitorSpendWindow): Promise<string[]> {
+    return this.#spending(input).map((row) => row.id);
+  }
+
+  #spending(input: MonitorSpendWindow): (EvaluationCostRow & { createdAt: number })[] {
+    return [...this.#rows.values()].filter(
+      (row) =>
+        row.projectId === input.projectId &&
+        row.evaluatorId === input.monitorId &&
+        !row.isGuardrail &&
+        row.amount > 0 &&
+        row.capDay === input.capDay &&
+        row.createdAt >= input.from &&
+        row.createdAt < input.to,
+    );
   }
 }

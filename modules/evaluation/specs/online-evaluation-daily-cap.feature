@@ -101,6 +101,22 @@ Feature: An online evaluation stops judging for the day once it reaches its dail
     And the 2026-12-14 counter seeded after it starts from 0.00 USD
     And a 2026-12-13 counter seeded again starts from 0.60 USD
 
+  @integration
+  Scenario: A call that settles while the counter is missing is counted by the next seed
+    Given the monitor's counter for today was lost
+    And two calls settled 0.20 USD and 0.30 USD before it was seeded again
+    And the seed read the first call's cost row but not the second's
+    When the counter is seeded
+    Then both calls count once
+
+  @integration
+  Scenario: A retried run is not counted twice after the counter was seeded again
+    Given a run settled 0.40 USD within the last hour
+    And the counter was lost and seeded again from the cost rows
+    When the run is retried with the cap at 0.40 USD
+    Then the hold is granted and holds nothing
+    And its cost is still counted once
+
   @unit
   Scenario: A judge that spends nothing never reaches the cap
     Given a code evaluator that reports no cost

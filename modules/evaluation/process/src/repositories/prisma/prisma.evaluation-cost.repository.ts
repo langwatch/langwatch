@@ -15,6 +15,30 @@ import {
 
 const costIdSelect = { id: true } as const;
 
+type MonitorSpendWindow = Readonly<{
+  projectId: string;
+  monitorId: string;
+  capDay: string;
+  from: number;
+  to: number;
+}>;
+
+/** A monitor's online runs that spent and count toward `capDay`, written in `[from, to)`. */
+function monitorSpendWhere(input: MonitorSpendWindow) {
+  return {
+    projectId: input.projectId,
+    costType: "TRACE_CHECK" as const,
+    referenceType: "CHECK" as const,
+    referenceId: input.monitorId,
+    amount: { gt: 0 },
+    extraInfo: { path: ["daily_cap_day"], equals: input.capDay },
+    createdAt: {
+      gte: toDate(Temporal.Instant.fromEpochMilliseconds(input.from)),
+      lt: toDate(Temporal.Instant.fromEpochMilliseconds(input.to)),
+    },
+  };
+}
+
 const prismaJsonInputSchema = z.custom<Prisma.InputJsonValue>((value) => value !== null);
 
 /** An absent field (`trace_id` outside a trace) is dropped, as the JSON column stores it. */
@@ -91,22 +115,19 @@ export class PrismaEvaluationCostRepository
     to: number;
   }): Promise<EvaluationMonitorSpend> {
     const result = await this.prisma.cost.aggregate({
-      where: {
-        projectId: input.projectId,
-        costType: "TRACE_CHECK",
-        referenceType: "CHECK",
-        referenceId: input.monitorId,
-        amount: { gt: 0 },
-        extraInfo: { path: ["daily_cap_day"], equals: input.capDay },
-        createdAt: {
-          gte: toDate(Temporal.Instant.fromEpochMilliseconds(input.from)),
-          lt: toDate(Temporal.Instant.fromEpochMilliseconds(input.to)),
-        },
-      },
+      where: monitorSpendWhere(input),
       _sum: { amount: true },
       _count: { _all: true },
     });
 
     return { amount: result._sum.amount ?? 0, calls: result._count._all };
+  }
+
+  async findMonitorSpendIds(input: MonitorSpendWindow): Promise<string[]> {
+    const rows = await this.prisma.cost.findMany({
+      where: monitorSpendWhere(input),
+      select: costIdSelect,
+    });
+    return rows.map((row) => row.id);
   }
 }

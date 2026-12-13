@@ -50,4 +50,12 @@ export interface EvaluationCostRepository {
     from: number;
     to: number;
   }): Promise<EvaluationMonitorSpend>;
+  /** The ids of the same runs, for a seed to mark counted. */
+  findMonitorSpendIds(input: {
+    projectId: string;
+    monitorId: string;
+    capDay: string;
+    from: number;
+    to: number;
+  }): Promise<string[]>;
 }
