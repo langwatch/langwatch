@@ -366,6 +366,40 @@ describe("Workbench results filter", () => {
       expect(menu.getAttribute("aria-labelledby")).toBe(trigger.id);
     });
 
+    /** @scenario "A filter scrolled out of sight is still named over the targets" */
+    it("names the filter over the targets, with a clear button, once its control is out of sight", async () => {
+      let report: (ratio: number) => void = () => undefined;
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(onChange: (entries: { intersectionRatio: number }[]) => void) {
+            report = (ratio) => onChange([{ intersectionRatio: ratio }]);
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+          takeRecords() {
+            return [];
+          }
+        },
+      );
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      act(() => report(1));
+      expect(screen.queryByTestId("results-view-reminder")).toBeNull();
+
+      act(() => report(0));
+      expect(screen.getByTestId("results-view-reminder")).toHaveTextContent(
+        "Failed on any target · 2 of 8",
+      );
+
+      await user.click(screen.getByTestId("results-view-reminder-clear"));
+      expect(shownRowIndices()).toContain(0);
+      expect(screen.queryByTestId("results-view-reminder")).toBeNull();
+      vi.unstubAllGlobals();
+    });
+
     /** @scenario "Rerun failed under an evaluator filter says it reruns every evaluator" */
     it("labels the rerun as whole rows when an evaluator is chosen", async () => {
       const user = userEvent.setup();

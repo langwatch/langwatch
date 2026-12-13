@@ -169,6 +169,12 @@ Feature: Workbench results filter, sort and rerun failed
     Then the filter is there by name and its menu opens beside it
 
   @integration
+  Scenario: A filter scrolled out of sight is still named over the targets
+    Given a filter is on
+    When I scroll right until the filter control is out of sight
+    Then its summary and a clear button show over the targets
+
+  @integration
   Scenario: Rerun failed for one target uses the target-rows scope
     Given a run with failed and passed rows
     When I choose rerun failed from one target's menu

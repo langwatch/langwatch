@@ -1,9 +1,8 @@
 import { Menu } from "@langwatch/design-system/menu";
 import { Box, Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { TriggerAnchor } from "@langwatch/design-system/trigger-anchor";
 import { Check, ListFilter, RotateCcw, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useEvaluatorNames } from "../../../behavior/experiments-v3/use-evaluator-name.ts";
 import {
@@ -184,19 +183,81 @@ export function ResultsViewControl() {
   return api ? <ResultsViewMenu api={api} /> : null;
 }
 
-function ClearViewButton({ onClear }: { onClear: () => void }) {
+function ClearViewButton({
+  onClear,
+  testId = "results-view-clear",
+}: {
+  onClear: () => void;
+  testId?: string;
+}) {
   return (
     <Tooltip content="Clear filter and sort">
       <IconButton
         size="2xs"
         variant="ghost"
         aria-label="Clear filter and sort"
-        data-testid="results-view-clear"
+        data-testid={testId}
         onClick={onClear}
       >
         <X size={12} />
       </IconButton>
     </Tooltip>
+  );
+}
+
+/** Whether the filter control of this table is scrolled out of sight, also when only partly. */
+const useControlOutOfSight = ({ isActive }: { isActive: boolean }) => {
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const [isOutOfSight, setIsOutOfSight] = useState(false);
+  useEffect(() => {
+    const control = anchorRef.current
+      ?.closest("table")
+      ?.querySelector("[data-results-view-control]");
+    if (!isActive || !control || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsOutOfSight(entry !== undefined && entry.intersectionRatio < 0.9),
+      { threshold: [0, 0.9] },
+    );
+    observer.observe(control);
+    return () => observer.disconnect();
+  }, [isActive]);
+  return { anchorRef, isOutOfSight: isActive && isOutOfSight };
+};
+
+/**
+ * Says over the targets that rows are filtered or sorted while the control itself is scrolled out
+ * of sight, so nobody reads a filtered table as the whole one. It can be cleared from here.
+ */
+export function ResultsViewReminder() {
+  const api = useResultsViewContext();
+  const { anchorRef, isOutOfSight } = useControlOutOfSight({ isActive: api?.isActive ?? false });
+  return (
+    <HStack ref={anchorRef} gap={0.5} position="sticky" left={2} zIndex={1} bg="bg.panel">
+      {api && isOutOfSight && <ReminderText api={api} />}
+    </HStack>
+  );
+}
+
+function ReminderText({ api }: { api: ResultsViewApi }) {
+  const { graderName: evaluatorName, targetName } = useGraderNames(api);
+  const summary = resultsViewSummary({
+    api,
+    evaluatorName,
+    targetName: api.view.targetId === undefined ? undefined : targetName(api.view.targetId),
+    hasManyTargets: gradableTargets({ targets: api.targets }).length > 1,
+  });
+  return (
+    <>
+      <Text
+        textStyle="caption"
+        color="fg.muted"
+        whiteSpace="nowrap"
+        data-testid="results-view-reminder"
+      >
+        {summary}
+      </Text>
+      <ClearViewButton onClear={api.clearView} testId="results-view-reminder-clear" />
+    </>
   );
 }
 
@@ -254,54 +315,54 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   );
 
   return (
-    <HStack gap={0.5} flexShrink={0} position="sticky" right={2} zIndex={1} bg="bg.panel">
+    <HStack
+      gap={0.5}
+      flexShrink={0}
+      position="sticky"
+      right={2}
+      zIndex={1}
+      bg="bg.panel"
+      data-results-view-control
+    >
       <ResultsCountsWhileOpen open={isMenuOpen} />
       <Menu.Root
         positioning={{ placement: "bottom-start" }}
         onOpenChange={(event) => setIsMenuOpen(event.open)}
       >
-        <Tooltip content="Filter and sort results">
-          {/* Tooltip and Menu.Trigger both clone an id onto the child, so the trigger needs
-              its own node or the menu opens at the page corner and loses the focus. */}
-          <TriggerAnchor>
-            <Menu.Trigger asChild>
-              <Button
-                aria-label="Filter and sort results"
-                size="xs"
-                variant={isActive ? "subtle" : "ghost"}
-                color={isActive ? "fg" : "fg.muted"}
-                data-testid="results-view-trigger"
+        {/* No tooltip: it would overwrite the trigger's id, and the menu is placed by that id. */}
+        <Menu.Trigger asChild>
+          <Button
+            aria-label="Filter and sort results"
+            size="xs"
+            variant={isActive ? "subtle" : "ghost"}
+            color={isActive ? "fg" : "fg.muted"}
+            data-testid="results-view-trigger"
+          >
+            <Box as="span" display={isActive ? { base: "none", xl: "inline-flex" } : "inline-flex"}>
+              <ListFilter size={12} />
+            </Box>
+            {!isActive && "Filter"}
+            {isActive && (
+              <Box
+                as="span"
+                data-testid="results-view-summary"
+                title={`${summary.scope}${summary.detail}`}
+                display="inline-flex"
+                maxWidth={{ base: "120px", xl: "280px" }}
+                overflow="hidden"
+                whiteSpace="pre"
               >
-                <Box
-                  as="span"
-                  display={isActive ? { base: "none", xl: "inline-flex" } : "inline-flex"}
-                >
-                  <ListFilter size={12} />
+                {/* The names give way on a small screen; the count stays readable. */}
+                <Box as="span" overflow="hidden" textOverflow="ellipsis" minWidth="48px">
+                  {summary.scope}
                 </Box>
-                {!isActive && "Filter"}
-                {isActive && (
-                  <Box
-                    as="span"
-                    data-testid="results-view-summary"
-                    title={`${summary.scope}${summary.detail}`}
-                    display="inline-flex"
-                    maxWidth={{ base: "120px", xl: "280px" }}
-                    overflow="hidden"
-                    whiteSpace="pre"
-                  >
-                    {/* The names give way on a small screen; the count stays readable. */}
-                    <Box as="span" overflow="hidden" textOverflow="ellipsis" minWidth="48px">
-                      {summary.scope}
-                    </Box>
-                    <Box as="span" overflow="hidden" textOverflow="ellipsis" flexShrink={0}>
-                      {summary.detail}
-                    </Box>
-                  </Box>
-                )}
-              </Button>
-            </Menu.Trigger>
-          </TriggerAnchor>
-        </Tooltip>
+                <Box as="span" overflow="hidden" textOverflow="ellipsis" flexShrink={0}>
+                  {summary.detail}
+                </Box>
+              </Box>
+            )}
+          </Button>
+        </Menu.Trigger>
         <Menu.Content minWidth="240px" maxWidth="calc(100vw - 16px)">
           <Menu.ItemGroup title="Show">
             {(["all", "failed", "passed"] as const).map((status) => (
