@@ -38,7 +38,9 @@
 3. **One request.** A monitor run whose resolved engine is `decision` with questions or reasons,
    in a project with the flag on, asks the verdict question, then its questions in order, then the
    reason question, in one `InstantEvalJudgeApi.judge` call. The text is fitted to the room every
-   question leaves. The reason question is a category question over the reasons plus `other`,
+   question leaves, and a run whose questions leave no room is skipped as
+   `classifier_input_too_large`. The reason question is a category question over the reasons
+   plus `other`,
    whose instructions quote the verdict question's prompt. Off, unreadable, a guardrail or
    evaluate API call with no monitor, or an engine with neither field asks the verdict question
    alone, as before.
