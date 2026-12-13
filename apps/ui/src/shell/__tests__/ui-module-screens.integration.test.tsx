@@ -76,6 +76,7 @@ describe("given the installed web modules", () => {
         "/:project/datasets",
         "/:project/datasets/:id",
         "/:project/insights",
+        "/:project/online-evaluations/:monitorId",
         "/:project/online-evaluations",
         "/:project/online-evaluations/new",
         "/:project/online-evaluations/:monitorId/edit",

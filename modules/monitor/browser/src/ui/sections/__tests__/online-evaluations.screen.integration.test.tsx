@@ -6,6 +6,7 @@
 
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SetupWithAgentButtonToken } from "@langwatch/trace-client";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -45,13 +46,24 @@ const calls = vi.hoisted(() => ({
   copy: vi.fn(),
 }));
 
+/** The cache writes the list's actions make, and nothing more. */
+type ListUtils = {
+  monitors: {
+    getAllForProject: { setData: () => void };
+    getById: { setData: () => void };
+  };
+};
+
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const mutation = (spy: (input: unknown) => unknown) => ({
-    useMutation: (options?: { onSuccess?: () => void; onError?: (error: unknown) => void }) => ({
+    useMutation: (options?: {
+      onSuccess?: (result: unknown, input: unknown) => void;
+      onError?: (error: unknown) => void;
+    }) => ({
       isPending: false,
       mutate: (input: unknown, perCall?: { onSettled?: () => void }) => {
         spy(input);
-        options?.onSuccess?.();
+        options?.onSuccess?.(undefined, input);
         perCall?.onSettled?.();
       },
       mutateAsync: async (input: unknown) => spy(input),
@@ -60,6 +72,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
   return {
     monitorApi: {
+      useUtils: () =>
+        createApiFixture<ListUtils>(
+          {
+            monitors: createApiFixture<ListUtils["monitors"]>(
+              { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
+              "utils.monitors",
+            ),
+          },
+          "utils",
+        ),
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -75,6 +97,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         copy: mutation(calls.copy),
       },
       evaluations: {
+        listOnlineEvaluationSummaries: {
+          useQuery: () => ({ data: undefined, isError: false, refetch: () => {} }),
+        },
         getMonitorPerformanceForProject: {
           useQuery: (input: unknown) => {
             calls.performanceQuery(input);
