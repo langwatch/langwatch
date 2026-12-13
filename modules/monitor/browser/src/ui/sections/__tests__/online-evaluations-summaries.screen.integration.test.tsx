@@ -1,0 +1,286 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Tests the online evaluations list while the editor is on: each row's last seven days, runs,
+ * cost a day, cap and status, and the way to its Results tab.
+ * @see modules/monitor/specs/online-evaluation-results-screens.feature
+ */
+
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
+
+const { state, calls } = vi.hoisted(() => ({
+  state: {
+    monitors: [] as Record<string, unknown>[],
+    summaries: [] as Record<string, unknown>[],
+    summariesError: false,
+  },
+  calls: {
+    summariesQuery: vi.fn(),
+    performanceQuery: vi.fn(),
+    toggle: vi.fn(),
+  },
+}));
+
+vi.mock("../../../behavior/monitor-api.ts", () => {
+  const mutation = (spy: (input: unknown) => unknown) => ({
+    useMutation: (options?: { onSuccess?: () => void }) => ({
+      isPending: false,
+      mutate: (input: unknown) => {
+        spy(input);
+        options?.onSuccess?.();
+      },
+    }),
+  });
+
+  return {
+    monitorApi: {
+      monitors: {
+        getAllForProject: {
+          useQuery: () => ({
+            data: state.monitors,
+            isLoading: false,
+            isError: false,
+            isSuccess: true,
+            refetch: () => {},
+          }),
+        },
+        toggle: mutation(calls.toggle),
+        delete: mutation(vi.fn()),
+        copy: mutation(vi.fn()),
+      },
+      evaluations: {
+        getMonitorPerformanceForProject: {
+          useQuery: (input: unknown, options: { enabled: boolean }) => {
+            if (options.enabled) calls.performanceQuery(input);
+            return { data: [], isError: false, refetch: () => {} };
+          },
+        },
+        listOnlineEvaluationSummaries: {
+          useQuery: (input: unknown, options: { enabled: boolean }) => {
+            if (options.enabled) calls.summariesQuery(input);
+            return {
+              data: options.enabled
+                ? { window: { start: 0, end: 0, timeZone: "UTC" }, evaluations: state.summaries }
+                : undefined,
+              isError: options.enabled && state.summariesError,
+              refetch: () => {},
+            };
+          },
+        },
+      },
+      experiments: { getAllByProjectId: { useQuery: () => ({ data: [] }) } },
+    },
+  };
+});
+
+const monitor = (overrides: Record<string, unknown> = {}) => ({
+  id: "mon_judge",
+  name: "Refund within policy",
+  checkType: "langevals/llm_boolean",
+  level: "trace",
+  enabled: true,
+  executionMode: "ON_MESSAGE",
+  experimentId: null,
+  evaluator: null,
+  ...overrides,
+});
+
+const totals = (overrides: Record<string, unknown> = {}) => ({
+  runs: 0,
+  errors: 0,
+  skipped: 0,
+  passed: 0,
+  passCount: 0,
+  passRate: null,
+  scoreCount: 0,
+  meanScore: null,
+  labels: [],
+  costUsd: null,
+  ...overrides,
+});
+
+const summary = (overrides: Record<string, unknown> = {}) => ({
+  monitorId: "mon_judge",
+  metric: "pass_rate",
+  totals: totals({ runs: 120, passCount: 120, passed: 102, passRate: 0.85, costUsd: 2.94 }),
+  days: [],
+  runsPerDay: 120 / 7,
+  costPerDayUsd: 0.42,
+  cappedUntil: null,
+  ...overrides,
+});
+
+const editorOn = (options: ConstructorParameters<typeof FakeMonitorHost>[0] = {}) =>
+  new FakeMonitorHost({
+    editorEnabled: true,
+    grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]),
+    ...options,
+  });
+
+const rowOf = (id: string) => screen.getByTestId(`monitor-row-${id}`);
+
+beforeEach(() => {
+  state.monitors = [monitor()];
+  state.summaries = [summary()];
+  state.summariesError = false;
+  calls.summariesQuery.mockReset();
+  calls.performanceQuery.mockReset();
+  calls.toggle.mockReset();
+});
+
+afterEach(cleanup);
+
+describe("given the online evaluations editor is on", () => {
+  describe("when the viewer opens the list", () => {
+    /** @scenario Each row shows the engine, level, last seven days, runs, cost a day and status */
+    it("reads the engine, level, week, runs, cost a day and an on switch", () => {
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByText("LLM judge")).toBeInTheDocument();
+      expect(within(row).getByText("Trace")).toBeInTheDocument();
+      expect(within(row).getByText("85% pass, 18 of 120 failed")).toBeInTheDocument();
+      expect(within(row).getByTestId("monitor-runs-mon_judge")).toHaveTextContent("120");
+      expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("$0.42");
+      expect(
+        within(row).getByRole("checkbox", { name: "Pause Refund within policy" }),
+      ).toBeChecked();
+      expect(screen.getByRole("columnheader", { name: "Last 7 days" })).toBeInTheDocument();
+      expect(calls.summariesQuery).toHaveBeenCalledWith({
+        projectId: "proj-1",
+        timeZone: "Europe/Amsterdam",
+      });
+    });
+
+    /** @scenario A scored evaluation shows its mean score and a category evaluation its leading label */
+    it("reads a mean score and a leading label", () => {
+      state.monitors = [
+        monitor({ id: "mon_score", name: "Helpfulness", checkType: "langevals/llm_score" }),
+        monitor({ id: "mon_topic", name: "Topic", checkType: "langevals/llm_category" }),
+      ];
+      state.summaries = [
+        summary({
+          monitorId: "mon_score",
+          metric: "score",
+          totals: totals({ runs: 40, scoreCount: 40, meanScore: 0.72 }),
+        }),
+        summary({
+          monitorId: "mon_topic",
+          metric: "label",
+          totals: totals({
+            runs: 50,
+            labels: [
+              { label: "billing", count: 30, share: 0.6, grouped: false },
+              { label: "shipping", count: 20, share: 0.4, grouped: false },
+            ],
+          }),
+        }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(within(rowOf("mon_score")).getByText("Mean score 0.72")).toBeInTheDocument();
+      expect(within(rowOf("mon_topic")).getByText("billing 60%")).toBeInTheDocument();
+    });
+
+    /** @scenario An evaluation without runs this week waits for traces */
+    it("waits for traces and counts no runs", () => {
+      state.summaries = [];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByText("Waiting for traces")).toBeInTheDocument();
+      expect(within(row).getByTestId("monitor-runs-mon_judge")).toHaveTextContent("0");
+    });
+
+    /** @scenario A capped evaluation reads as capped until tomorrow */
+    it("reads a cap ending at the next midnight as capped until tomorrow", () => {
+      const tomorrow = new Date();
+      tomorrow.setHours(24, 0, 0, 0);
+      state.summaries = [summary({ cappedUntil: tomorrow.getTime() })];
+      renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        editorOn({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+      );
+
+      expect(within(rowOf("mon_judge")).getByText("Capped until tomorrow")).toBeInTheDocument();
+    });
+
+    /** @scenario A viewer without cost access sees cost as hidden, not as zero */
+    it("reads cost as hidden for a viewer without cost access", () => {
+      state.summaries = [summary({ costPerDayUsd: null })];
+      renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        editorOn({ grants: new Set(["evaluations:view"]) }),
+      );
+
+      const cost = screen.getByTestId("monitor-cost-mon_judge");
+      expect(cost).toHaveTextContent("Hidden");
+      expect(screen.queryByText("$0.00")).toBeNull();
+    });
+
+    /** @scenario Cost that was never recorded reads as not recorded */
+    it("reads an unrecorded cost as not recorded", () => {
+      state.summaries = [summary({ costPerDayUsd: null })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(screen.getByTestId("monitor-cost-mon_judge")).toHaveTextContent("Not recorded");
+    });
+
+    /** @scenario The list explains a summaries read that failed */
+    it("keeps every row and says the results are unavailable", () => {
+      state.summariesError = true;
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(within(rowOf("mon_judge")).getByText("Results unavailable")).toBeInTheDocument();
+      expect(within(rowOf("mon_judge")).getByText("Refund within policy")).toBeInTheDocument();
+    });
+  });
+
+  describe("when the viewer turns a status switch off", () => {
+    /** @scenario The status switch pauses and resumes an evaluation */
+    it("asks to pause that evaluation", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      await user.click(screen.getByRole("checkbox", { name: "Pause Refund within policy" }));
+
+      expect(calls.toggle).toHaveBeenCalledWith({
+        id: "mon_judge",
+        projectId: "proj-1",
+        enabled: false,
+      });
+    });
+  });
+
+  describe("when the viewer clicks an evaluation's name", () => {
+    /** @scenario A click on an evaluation opens its details page */
+    it("opens its details page", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      await user.click(screen.getByRole("link", { name: "Refund within policy" }));
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_judge"]);
+    });
+  });
+});
+
+describe("given the online evaluations editor is off", () => {
+  describe("when the viewer opens the list", () => {
+    /** @scenario The list stays as it was while the editor is off */
+    it("shows the performance column and never reads the summaries", () => {
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, new FakeMonitorHost());
+
+      expect(
+        screen.getByRole("columnheader", { name: "Performance, last 7 days" }),
+      ).toBeInTheDocument();
+      expect(calls.performanceQuery).toHaveBeenCalled();
+      expect(calls.summariesQuery).not.toHaveBeenCalled();
+    });
+  });
+});

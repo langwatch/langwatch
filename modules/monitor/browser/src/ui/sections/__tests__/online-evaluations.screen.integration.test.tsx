@@ -73,6 +73,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         copy: mutation(calls.copy),
       },
       evaluations: {
+        listOnlineEvaluationSummaries: {
+          useQuery: () => ({ data: undefined, isError: false, refetch: () => {} }),
+        },
         getMonitorPerformanceForProject: {
           useQuery: (input: unknown) => {
             calls.performanceQuery(input);

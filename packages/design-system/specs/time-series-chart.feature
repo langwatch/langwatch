@@ -36,3 +36,11 @@ Feature: Time series chart
     When the chart is drawn each time
     Then the lone series is drawn in the product orange
     And two series are drawn in the first two chart colours
+
+  @integration
+  Scenario: A marker points at a moment and is read aloud
+    Given a series of seven daily readings and a marker "v8" on the fourth day
+    When the chart is drawn
+    Then a dashed line tagged "v8" is drawn at the fourth day
+    And the description says "v8" starts on the fourth day
+

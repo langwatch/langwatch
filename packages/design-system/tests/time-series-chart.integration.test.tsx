@@ -201,3 +201,29 @@ describe("given one series and then two", () => {
     expect(strokes).toEqual(["var(--chakra-colors-chart-1)", "var(--chakra-colors-chart-2)"]);
   });
 });
+
+const percent = ({ value }: { value: number }) => `${Math.round(value * 100)}%`;
+const RATES = [0.94, 0.95, 0.93, 0.86, 0.84, 0.85, 0.82];
+
+describe("given a series of seven daily readings and a marker on the fourth day", () => {
+  describe("when the chart is drawn", () => {
+    /** @scenario A marker points at a moment and is read aloud */
+    it("draws a dashed line tagged with the marker and names it in the description", () => {
+      renderWithDesignSystem(
+        <TimeSeriesChart
+          label="Pass rate per day"
+          series={[daily({ name: "Pass rate", values: RATES })]}
+          formatValue={percent}
+          markers={[{ label: "Thu 8 Oct", name: "v8" }]}
+        />,
+      );
+      const line = document.querySelector(".recharts-reference-line-line");
+      expect(line?.getAttribute("stroke-dasharray")).toBe("4 4");
+      expect(line?.getAttribute("x")).toBe("Thu 8 Oct");
+      expect(document.querySelector(".recharts-label")?.textContent).toBe("v8");
+      const image = screen.getByRole("figure", { name: "Pass rate per day" });
+      const description = document.getElementById(image.getAttribute("aria-describedby") ?? "");
+      expect(description?.textContent).toContain("v8 from Thu 8 Oct.");
+    });
+  });
+});

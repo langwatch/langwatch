@@ -1,0 +1,143 @@
+Feature: The online evaluations list and an evaluation's Results tab
+  As someone running online evaluations
+  I want each evaluation's last week in the list and its results over any window on its own page
+  So that I see which evaluation fails, what it costs, and whether a new version changed its result
+
+  While release_online_evaluations_editor is on for the project, the online
+  evaluations list shows each evaluation's engine, level, last seven days,
+  runs, cost a day and status, read from
+  evaluations.listOnlineEvaluationSummaries, and a click on an evaluation opens
+  its details page with the Results tab, read from
+  evaluations.getOnlineEvaluationResults. Off, the list stays as it was and the
+  details page says the results are not on for the project.
+  The reads are specified in modules/evaluation/specs/online-evaluation-results.feature.
+
+  Background:
+    Given a project with the online evaluations editor on
+    And a viewer who may view the project's evaluations
+
+  Rule: The list shows each evaluation's last seven days
+
+    @integration
+    Scenario: Each row shows the engine, level, last seven days, runs, cost a day and status
+      Given a pass or fail evaluation on traces that ran 120 times this week, 18 of them failing, at 0.42 US dollars a day
+      When the viewer opens the online evaluations list
+      Then its row reads "LLM judge", "Trace", "85% pass, 18 of 120 failed", "120", "$0.42" and a status switch that is on
+
+    @integration
+    Scenario: A scored evaluation shows its mean score and a category evaluation its leading label
+      Given an evaluation that only scored, with a mean of 0.72
+      And an evaluation that only answered labels, "billing" on 60% of runs
+      When the viewer opens the online evaluations list
+      Then the first reads "Mean score 0.72"
+      And the second reads "billing 60%"
+
+    @integration
+    Scenario: An evaluation without runs this week waits for traces
+      Given an evaluation that has not run this week
+      When the viewer opens the online evaluations list
+      Then its last seven days read "Waiting for traces" and its runs read 0
+
+    @integration
+    Scenario: A capped evaluation reads as capped until tomorrow
+      Given an evaluation that reached its daily cap and runs again at midnight
+      When the viewer opens the online evaluations list
+      Then its row reads "Capped until tomorrow"
+
+    @integration
+    Scenario: A viewer without cost access sees cost as hidden, not as zero
+      Given a viewer who may view evaluations but not cost
+      When the viewer opens the online evaluations list
+      Then the cost a day reads "Hidden"
+      And it never reads "$0.00"
+
+    @integration
+    Scenario: Cost that was never recorded reads as not recorded
+      Given an evaluation whose runs recorded no cost and a viewer who may view cost
+      When the viewer opens the online evaluations list
+      Then the cost a day reads "Not recorded"
+
+    @integration
+    Scenario: The status switch pauses and resumes an evaluation
+      Given an active evaluation
+      When the viewer turns its status switch off
+      Then the evaluation is asked to pause
+
+    @integration
+    Scenario: A click on an evaluation opens its details page
+      When the viewer clicks an evaluation's name in the list
+      Then its details page opens on the Results tab
+
+    @integration
+    Scenario: The list stays as it was while the editor is off
+      Given a project without the online evaluations editor
+      When the viewer opens the online evaluations list
+      Then the list shows the performance column it showed before
+      And the seven-day summaries are not read
+
+    @integration
+    Scenario: The list explains a summaries read that failed
+      Given the seven-day summaries cannot be read
+      When the viewer opens the online evaluations list
+      Then every evaluation still shows as a row
+      And its last seven days read "Results unavailable"
+
+  Rule: The Results tab shows one evaluation over the window the viewer picks
+
+    @integration
+    Scenario: The Results tab opens on the last seven days
+      When the viewer opens an evaluation's details page
+      Then its results are read for the seven days up to now, in the viewer's time zone
+      And the header shows its name, engine, level and status
+
+    @integration
+    Scenario: Picking another window reads that window
+      Given the viewer is on the Results tab
+      When the viewer picks "30 days"
+      Then the results are read for the thirty days up to now
+
+    @integration
+    Scenario: A pass or fail evaluation charts its pass rate and marks where a new version started
+      Given an evaluation that ran on version 7 and then on version 8
+      When the viewer opens its Results tab
+      Then the pass rate, runs and cost show above the chart
+      And the chart marks where version 8 started
+      And each version has its own row with its runs, result and cost
+
+    @integration
+    Scenario: A scored evaluation shows how its scores spread
+      Given an evaluation that scored from 0 to 1
+      When the viewer opens its Results tab
+      Then the score spread shows each bin's count
+
+    @integration
+    Scenario: A category evaluation shows each label's share in one neutral colour
+      Given an evaluation that answered labels
+      When the viewer opens its Results tab
+      Then each label shows its share, most common first
+      And no label is coloured as a failure
+
+    @integration
+    Scenario: A window without runs says so
+      Given an evaluation that did not run in the window
+      When the viewer opens its Results tab
+      Then it reads "No runs in this window"
+
+    @integration
+    Scenario: A viewer without cost access sees the Results tab's cost as hidden
+      Given a viewer who may view evaluations but not cost
+      When the viewer opens the Results tab
+      Then the cost reads "Hidden" in the totals and in every version row
+
+    @integration
+    Scenario: The details page says the results are off while the editor is off
+      Given a project without the online evaluations editor
+      When the viewer opens an evaluation's details page
+      Then it reads "Results are not on for this project"
+      And no results are read
+
+    @integration
+    Scenario: The details page says when the evaluation does not exist
+      Given an evaluation id the project does not have
+      When the viewer opens its details page
+      Then it reads "Online evaluation not found" with a link back to the list

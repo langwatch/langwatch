@@ -1,0 +1,318 @@
+/**
+ * How the online evaluations list and the Results tab put an evaluation's results into words:
+ * engine and level names, the week's result, cost a day, the cap and the window's buckets.
+ * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
+ */
+
+import { formatCurrency } from "@langwatch/design-system/format-currency";
+import type {
+  OnlineEvaluationResultTotals,
+  OnlineEvaluationSummaries,
+} from "@langwatch/evaluation-contract";
+import { readEvaluatorEngine, type EvaluatorEngineKind } from "@langwatch/evaluator-contract";
+
+export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
+
+/** One row of the list: the monitor as stored and its last seven days, when it ran. */
+export type OnlineEvaluationSummaryRow = {
+  id: string;
+  name: string;
+  checkType: string;
+  level: string;
+  enabled: boolean;
+  autoPausedReason: string | null;
+  executionMode: string;
+  createdByName: string | null;
+  evaluator: { type: string; config: unknown; engine?: unknown; workflowId?: string | null } | null;
+  summary: OnlineEvaluationSummary | undefined;
+};
+
+const ENGINE_NAMES: Record<EvaluatorEngineKind, string> = {
+  llm_judge: "LLM judge",
+  decision: "Decision model",
+  agent: "Agent judge",
+  code: "Code",
+  query: "Deterministic",
+  specialised: "Specialised model",
+};
+
+/** Each engine keeps one badge colour everywhere it shows. */
+const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
+  llm_judge: "blue",
+  decision: "teal",
+  agent: "purple",
+  code: "gray",
+  query: "orange",
+  specialised: "yellow",
+};
+
+export type EngineBadge = { name: string; palette: string };
+
+/** The engine an evaluation's evaluator runs; one named by its check type when it has none. */
+export function engineBadgeOf({
+  checkType,
+  evaluator,
+}: {
+  checkType: string;
+  evaluator: { type: string; config: unknown; engine?: unknown; workflowId?: string | null } | null;
+}): EngineBadge | null {
+  const read = readEvaluatorEngine({
+    type: evaluator?.type ?? "evaluator",
+    config: evaluator ? evaluator.config : { evaluatorType: checkType },
+    engine: evaluator?.engine,
+    workflowId: evaluator?.workflowId ?? null,
+    isDecisionModel: () => false,
+  });
+  if (read.kind !== "engine") return null;
+  return { name: ENGINE_NAMES[read.engine.kind], palette: ENGINE_PALETTES[read.engine.kind] };
+}
+
+/** The level an evaluation judges at, as the editor names it. */
+export function levelNameOf(level: string): string {
+  if (level === "thread" || level === "conversation") return "Conversation";
+  if (level === "batch") return "Batch";
+  return "Trace";
+}
+
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+const count = (value: number) => value.toLocaleString("en-US");
+
+export type ResultMetric = "pass_rate" | "score" | "label" | null;
+
+/** One part of the week's bar: its share of the bar and the colour that means it. */
+export type ResultBarPart = { ratio: number; color: string };
+
+export type WeekResult = {
+  text: string;
+  /** Empty when the result has no bar: nothing judged yet, or a score off a 0 to 1 scale. */
+  bar: ResultBarPart[];
+  /** True while the evaluation has judged nothing in the window. */
+  waiting: boolean;
+};
+
+/** Labels have no verdict, so one neutral colour; red is kept for answers marked as failing. */
+const NEUTRAL = "fg.subtle";
+
+/** The window's result as the list shows it: a pass rate, a mean score or the leading label. */
+export function resultOf({
+  metric,
+  totals,
+}: {
+  metric: ResultMetric;
+  totals: OnlineEvaluationResultTotals;
+}): WeekResult {
+  if (metric === "pass_rate" && totals.passRate !== null && totals.passCount > 0) {
+    const failed = totals.passCount - totals.passed;
+    return {
+      text: `${percent(totals.passRate)} pass, ${count(failed)} of ${count(totals.passCount)} failed`,
+      bar: [
+        { ratio: totals.passed / totals.passCount, color: "green.solid" },
+        { ratio: failed / totals.passCount, color: "red.solid" },
+      ],
+      waiting: false,
+    };
+  }
+  if (metric === "score" && totals.meanScore !== null) {
+    const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
+    return {
+      text: `Mean score ${formatScore(totals.meanScore)}`,
+      bar: inRange ? [{ ratio: totals.meanScore, color: "blue.solid" }] : [],
+      waiting: false,
+    };
+  }
+  const leading = totals.labels[0];
+  if (metric === "label" && leading) {
+    return {
+      text: `${leading.grouped ? "Other labels" : leading.label} ${percent(leading.share)}`,
+      bar: [{ ratio: leading.share, color: NEUTRAL }],
+      waiting: false,
+    };
+  }
+  return { text: "Waiting for traces", bar: [], waiting: true };
+}
+
+/** The result's headline figure on the Results tab. */
+export function headlineOf({
+  metric,
+  totals,
+}: {
+  metric: ResultMetric;
+  totals: OnlineEvaluationResultTotals;
+}): { label: string; value: string; hint: string } | null {
+  if (metric === "pass_rate" && totals.passRate !== null) {
+    const failed = totals.passCount - totals.passed;
+    return {
+      label: "Pass rate",
+      value: percent(totals.passRate),
+      hint: `${count(failed)} of ${count(totals.passCount)} failed`,
+    };
+  }
+  if (metric === "score" && totals.meanScore !== null) {
+    return {
+      label: "Mean score",
+      value: formatScore(totals.meanScore),
+      hint: `over ${count(totals.scoreCount)} scores`,
+    };
+  }
+  const leading = totals.labels[0];
+  if (metric === "label" && leading) {
+    return {
+      label: "Most common label",
+      value: leading.grouped ? "Other labels" : leading.label,
+      hint: `${percent(leading.share)} of ${count(totals.runs)} runs`,
+    };
+  }
+  return null;
+}
+
+export function formatScore(score: number): string {
+  return Number.isInteger(score) ? String(score) : score.toFixed(2);
+}
+
+export function formatPercent(share: number): string {
+  return percent(share);
+}
+
+export function formatCount(value: number): string {
+  return count(value);
+}
+
+/**
+ * Cost as the viewer may read it. Null is never zero: without `cost:view` it is hidden, and with it
+ * the runs recorded no cost (a run before the cost column, or a judge that priced nothing).
+ */
+export function costWordsOf({
+  costUsd,
+  canViewCost,
+}: {
+  costUsd: number | null;
+  canViewCost: boolean;
+}): { text: string; known: boolean } {
+  if (!canViewCost) return { text: "Hidden", known: false };
+  if (costUsd === null) return { text: "Not recorded", known: false };
+  return {
+    text: formatCurrency({ amount: costUsd, currency: "USD", locale: "en-US", precision: "auto" }),
+    known: true,
+  };
+}
+
+/** Why a cost reads as it does, for the hover over "Hidden" or "Not recorded". */
+export function costHintOf({ canViewCost }: { canViewCost: boolean }): string {
+  return canViewCost
+    ? "These runs recorded no cost."
+    : "You need permission to view costs to see what this evaluation costs.";
+}
+
+function dayKey({ at, timeZone }: { at: number; timeZone: string }): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * When a capped evaluation runs again, in the viewer's zone: "tomorrow" when that is the next
+ * calendar day, the time when it is later today, the date when it is further out; null when the
+ * cap has passed.
+ */
+export function cappedWordsOf({
+  cappedUntil,
+  now,
+  timeZone,
+}: {
+  cappedUntil: number | null;
+  now: number;
+  timeZone: string;
+}): string | null {
+  if (cappedUntil === null || cappedUntil <= now) return null;
+  const until = dayKey({ at: cappedUntil, timeZone });
+  if (until === dayKey({ at: now, timeZone })) {
+    const time = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(cappedUntil);
+    return `Capped until ${time}`;
+  }
+  // A midnight cap lands on the next day at 00:00, which still reads as tomorrow.
+  if (until === dayKey({ at: now + DAY_MS, timeZone })) return "Capped until tomorrow";
+  const date = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    day: "numeric",
+    month: "short",
+  }).format(cappedUntil);
+  return `Capped until ${date}`;
+}
+
+export const RESULT_WINDOWS = [
+  { value: "24h", label: "24 hours", days: 1 },
+  { value: "7d", label: "7 days", days: 7 },
+  { value: "30d", label: "30 days", days: 30 },
+  { value: "90d", label: "90 days", days: 90 },
+  { value: "365d", label: "1 year", days: 365 },
+] as const;
+
+export type ResultWindowValue = (typeof RESULT_WINDOWS)[number]["value"];
+
+export const DEFAULT_RESULT_WINDOW: ResultWindowValue = "7d";
+
+export function isResultWindowValue(value: string): value is ResultWindowValue {
+  return RESULT_WINDOWS.some((window) => window.value === value);
+}
+
+/** The window's bounds up to now: `start` inclusive, `end` exclusive, a minute past now. */
+export function windowBoundsOf({ window, now }: { window: ResultWindowValue; now: number }): {
+  start: number;
+  end: number;
+} {
+  const days = RESULT_WINDOWS.find((one) => one.value === window)?.days ?? 7;
+  const end = Math.ceil((now + 1) / 60_000) * 60_000;
+  return { start: end - days * DAY_MS, end };
+}
+
+/** A bucket's name on the chart: the hour, the day or the week it starts. */
+export function bucketLabelOf({
+  start,
+  granularity,
+  timeZone,
+}: {
+  start: number;
+  granularity: "hour" | "day" | "week";
+  timeZone: string;
+}): string {
+  if (granularity === "hour") {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(start);
+  }
+  const day = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    weekday: granularity === "day" ? "short" : undefined,
+    day: "numeric",
+    month: "short",
+  }).format(start);
+  return granularity === "week" ? `Week of ${day}` : day;
+}
+
+/** A version's name: "v8", or "Unversioned" for runs that recorded none. */
+export function versionNameOf(version: number | null): string {
+  return version === null ? "Unversioned" : `v${version}`;
+}
+
+/** A moment as the version table shows it: "7 Dec, 14:05". */
+export function momentOf({ at, timeZone }: { at: number; timeZone: string }): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(at);
+}

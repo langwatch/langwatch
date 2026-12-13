@@ -1,0 +1,153 @@
+import type { OnlineEvaluationResultTotals } from "@langwatch/evaluation-contract";
+import { describe, expect, it } from "vitest";
+
+import {
+  bucketLabelOf,
+  cappedWordsOf,
+  costWordsOf,
+  engineBadgeOf,
+  levelNameOf,
+  resultOf,
+  windowBoundsOf,
+} from "../online-evaluation-results-words.ts";
+
+const totals = (overrides: Partial<OnlineEvaluationResultTotals> = {}) => ({
+  runs: 0,
+  errors: 0,
+  skipped: 0,
+  passed: 0,
+  passCount: 0,
+  passRate: null,
+  scoreCount: 0,
+  meanScore: null,
+  labels: [],
+  costUsd: null,
+  ...overrides,
+});
+
+const AMSTERDAM = "Europe/Amsterdam";
+const NOON = Date.UTC(2026, 11, 13, 11, 0);
+
+describe("resultOf", () => {
+  describe("given a pass or fail result", () => {
+    it("reads the pass rate with the failures and a green and red bar", () => {
+      const result = resultOf({
+        metric: "pass_rate",
+        totals: totals({ runs: 120, passCount: 120, passed: 102, passRate: 0.85 }),
+      });
+
+      expect(result.text).toBe("85% pass, 18 of 120 failed");
+      expect(result.bar).toEqual([
+        { ratio: 0.85, color: "green.solid" },
+        { ratio: 0.15, color: "red.solid" },
+      ]);
+    });
+  });
+
+  describe("given labels without a verdict", () => {
+    it("reads the leading label in a neutral colour", () => {
+      const result = resultOf({
+        metric: "label",
+        totals: totals({
+          runs: 10,
+          labels: [{ label: "billing", count: 6, share: 0.6, grouped: false }],
+        }),
+      });
+
+      expect(result.text).toBe("billing 60%");
+      expect(result.bar.map((part) => part.color)).toEqual(["fg.subtle"]);
+    });
+  });
+
+  describe("given a mean score off the 0 to 1 scale", () => {
+    it("reads the score without a bar", () => {
+      const result = resultOf({ metric: "score", totals: totals({ meanScore: 4.2 }) });
+
+      expect(result.text).toBe("Mean score 4.20");
+      expect(result.bar).toEqual([]);
+    });
+  });
+
+  describe("given nothing judged", () => {
+    it("waits for traces", () => {
+      expect(resultOf({ metric: null, totals: totals() }).text).toBe("Waiting for traces");
+    });
+  });
+});
+
+describe("costWordsOf", () => {
+  it("hides cost from a viewer without cost access, whatever the amount", () => {
+    expect(costWordsOf({ costUsd: null, canViewCost: false }).text).toBe("Hidden");
+  });
+
+  it("reads an unrecorded cost as not recorded rather than zero", () => {
+    expect(costWordsOf({ costUsd: null, canViewCost: true }).text).toBe("Not recorded");
+  });
+
+  it("reads a recorded cost in dollars", () => {
+    expect(costWordsOf({ costUsd: 0.42, canViewCost: true }).text).toBe("$0.42");
+  });
+});
+
+describe("cappedWordsOf", () => {
+  it("reads a cap ending at the next midnight as tomorrow", () => {
+    const midnight = Date.UTC(2026, 11, 13, 23, 0);
+
+    expect(cappedWordsOf({ cappedUntil: midnight, now: NOON, timeZone: AMSTERDAM })).toBe(
+      "Capped until tomorrow",
+    );
+  });
+
+  it("reads a cap ending later today by its time", () => {
+    const evening = Date.UTC(2026, 11, 13, 17, 0);
+
+    expect(cappedWordsOf({ cappedUntil: evening, now: NOON, timeZone: AMSTERDAM })).toBe(
+      "Capped until 18:00",
+    );
+  });
+
+  it("reads a cap further out by its date", () => {
+    const later = Date.UTC(2026, 11, 16, 11, 0);
+
+    expect(cappedWordsOf({ cappedUntil: later, now: NOON, timeZone: AMSTERDAM })).toBe(
+      "Capped until 16 Dec",
+    );
+  });
+
+  it("reads nothing for a cap that has passed", () => {
+    expect(cappedWordsOf({ cappedUntil: NOON - 1, now: NOON, timeZone: AMSTERDAM })).toBeNull();
+  });
+});
+
+describe("windowBoundsOf", () => {
+  it("ends the window just past now and starts it the window's days before", () => {
+    const { start, end } = windowBoundsOf({ window: "30d", now: NOON });
+
+    expect(end).toBe(NOON + 60_000);
+    expect(end - start).toBe(30 * 24 * 60 * 60 * 1000);
+  });
+});
+
+describe("bucketLabelOf", () => {
+  it("names a day, a week and an hour in the reader's zone", () => {
+    expect(bucketLabelOf({ start: NOON, granularity: "day", timeZone: AMSTERDAM })).toBe(
+      "Sun 13 Dec",
+    );
+    expect(bucketLabelOf({ start: NOON, granularity: "week", timeZone: AMSTERDAM })).toBe(
+      "Week of 13 Dec",
+    );
+    expect(bucketLabelOf({ start: NOON, granularity: "hour", timeZone: AMSTERDAM })).toBe(
+      "Sun 12:00",
+    );
+  });
+});
+
+describe("engineBadgeOf and levelNameOf", () => {
+  it("names a legacy check type's engine and the editor's levels", () => {
+    expect(engineBadgeOf({ checkType: "presidio/pii_detection", evaluator: null })?.name).toBe(
+      "Specialised model",
+    );
+    expect(levelNameOf("thread")).toBe("Conversation");
+    expect(levelNameOf("trace")).toBe("Trace");
+  });
+});
