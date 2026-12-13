@@ -38,7 +38,7 @@ const INITIAL: DrawnParts = {
 
 export type WhatToEvaluate = Readonly<{
   statement: string;
-  /** The parts last drawn: of this statement, or of the last one that parsed. */
+  /** The parts of this statement when they are drawn, else of the last statement that parsed. */
   parts: QueryParts;
   /** Whether the parts print back this whole statement, so an edit in words keeps all of it. */
   isEditableInWords: boolean;
@@ -74,6 +74,7 @@ function checkOf({
 export function useWhatToEvaluate({ projectId }: { projectId: string }): WhatToEvaluate {
   const [statement, setStatement] = useState(INITIAL.statement);
   const [drawn, setDrawn] = useState<DrawnParts>(INITIAL);
+  const [accepted, setAccepted] = useState<DrawnParts>(INITIAL);
   const debounced = useDebouncedValue({ value: statement, delayMs: DESCRIBE_DEBOUNCE_MS });
   const query = debounced.trim();
 
@@ -85,9 +86,11 @@ export function useWhatToEvaluate({ projectId }: { projectId: string }): WhatToE
   const isAnswerForStatement =
     debounced === statement && !describe.isFetching && describe.data !== undefined;
   const answer = isAnswerForStatement ? describe.data : undefined;
-  if (answer?.valid && drawn.statement !== statement) {
+  if (answer?.valid && accepted.statement !== statement) {
     const parts = partsFromPlan(answer.matchPlan);
-    setDrawn({ statement, parts, printsBack: printsBack({ statement, parts }) });
+    const parsed = { statement, parts, printsBack: printsBack({ statement, parts }) };
+    setAccepted(parsed);
+    if (drawn.statement !== statement) setDrawn(parsed);
   }
 
   const isDrawn = drawn.statement === statement;
@@ -100,7 +103,7 @@ export function useWhatToEvaluate({ projectId }: { projectId: string }): WhatToE
 
   return {
     statement,
-    parts: drawn.parts,
+    parts: isDrawn ? drawn.parts : accepted.parts,
     isEditableInWords: isDrawn && drawn.printsBack,
     isBeyondWords: isDrawn && !drawn.printsBack,
     check,

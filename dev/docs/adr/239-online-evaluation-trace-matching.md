@@ -40,9 +40,10 @@ language in memory on one folded trace, with evaluation fields and fail-closed s
    micro-batch at derivation.
 5. **Variables name their source.** Each variable gets `source` (trace input, trace output, trace
    id, conversation id, or the LLM-readable trace). The LLM-readable trace counts with no budget
-   or a whole-number literal one (`llm_readable_trace(TraceId, 8000)`); the plan keeps the literal
-   as `budgetTokens`, and the runtime renders the trace under the smaller of it and the judge's
-   budget. A budget that is not a literal has no source. One without a source moves the plan to
+   or a whole-number literal one (`llm_readable_trace(TraceId, 8000)`). The runtime reads the
+   literal from the variable's stored text and renders the trace under the smaller of it and the
+   judge's budget; the plan stores no budget field, so a release that predates the budget still
+   reads the plan. A budget that is not a literal has no source. One without a source moves the plan to
    the micro-batch. The runtime turns sources into the evaluator's mappings; a
    plan without variables keeps the monitor's own mappings.
 6. **Checked at preparation.** After dedup, the delay and deterministic sampling (a hash of

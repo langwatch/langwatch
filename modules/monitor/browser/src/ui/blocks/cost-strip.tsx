@@ -65,6 +65,8 @@ export function CostStrip({ estimate }: { estimate: CostEstimate }) {
   return (
     <HStack
       data-testid="cost-strip"
+      as="output"
+      aria-live="polite"
       gap={5}
       paddingX={5}
       paddingY={3}

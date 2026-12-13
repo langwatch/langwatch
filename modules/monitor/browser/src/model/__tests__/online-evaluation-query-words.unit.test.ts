@@ -8,6 +8,7 @@ import {
   conditionLabel,
   conditionWords,
   conditionWordsProblem,
+  expressionOf,
   printCondition,
   printStatement,
   printsBack,
@@ -96,6 +97,39 @@ describe("given the conditions the editor writes", () => {
         expect(conditionWords(condition)).toBeUndefined();
         expect(conditionLabel(condition)).toBe(condition.label);
       }
+    });
+  });
+
+  describe("when a string value holds an escape the printer would not write back", () => {
+    it("is not read as words, so Done cannot change the literal", () => {
+      expect(conditionWords({ kind: "trace_field", text: String.raw`TraceName = 'a\nb'` })).toBe(
+        undefined,
+      );
+      const quoted = { kind: "trace_field" as const, text: String.raw`TraceName = 'it\'s'` };
+      const words = conditionWords(quoted);
+      expect(words?.value).toBe("it's");
+      expect(words && printCondition(words).text).toBe(quoted.text);
+    });
+  });
+
+  describe("when a string value has spaces at its ends", () => {
+    it("keeps them, so printing gives back the same condition", () => {
+      for (const text of [
+        "TraceName = ' worker '",
+        "Attributes['metadata.channel'] = ' web'",
+        "positionCaseInsensitive(CapturedInput, 'refund ') > 0",
+      ]) {
+        const words = conditionWords({ kind: "trace_field", text });
+        expect(words && printCondition(words).text).toBe(text);
+      }
+    });
+  });
+
+  describe("when the field no longer takes a metadata key", () => {
+    it("does not check the key it left behind", () => {
+      expect(
+        conditionWordsProblem({ field: "model", op: "=", value: "gpt-5-mini", key: "bad key" }),
+      ).toBeUndefined();
     });
   });
 
@@ -215,6 +249,18 @@ describe("given the variable menu", () => {
         "CapturedOutput",
         "llm_readable_trace(TraceId, 8000)",
       ]);
+    });
+  });
+});
+
+describe("given a selection aliased without AS", () => {
+  describe("when its expression is read for reprinting", () => {
+    it("drops the implicit alias as it drops an AS one", () => {
+      expect(expressionOf({ text: "CapturedInput input", name: "input" })).toBe("CapturedInput");
+      expect(expressionOf({ text: "CapturedInput AS input", name: "input" })).toBe("CapturedInput");
+      expect(expressionOf({ text: "llm_readable_trace(TraceId, 8000) trace", name: "trace" })).toBe(
+        "llm_readable_trace(TraceId, 8000)",
+      );
     });
   });
 });

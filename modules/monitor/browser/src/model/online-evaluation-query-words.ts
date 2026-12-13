@@ -67,6 +67,9 @@ const STRING = String.raw`'((?:[^'\\]|\\.)*)'`;
 const OPERATOR = String.raw`(=|!=|<>|>=|<=|>|<)`;
 const NUMBER = String.raw`(-?\d+(?:\.\d+)?)`;
 
+/** Escapes the printer writes back the same way; any other one keeps a condition out of words. */
+const PRINTED_ESCAPES = /^(?:[^\\]|\\[\\'])*$/;
+
 /** Reads a ClickHouse string literal's body back to its value. */
 function unquote(body: string): string {
   return body.replace(/\\(.)/g, "$1");
@@ -93,6 +96,9 @@ const COLUMN_OF: Readonly<Record<string, string>> = {
 
 /** The condition as a field, operator and value; undefined when its form could not write it. */
 export function conditionWords(condition: QueryCondition): ConditionWords | undefined {
+  const literals = condition.text.match(new RegExp(STRING, "g")) ?? [];
+  const isReprintable = literals.every((literal) => PRINTED_ESCAPES.test(literal.slice(1, -1)));
+  if (!isReprintable) return undefined;
   const words = readCondition(condition);
   if (!words) return undefined;
   const offered: readonly string[] = conditionField(words.field).ops;
@@ -138,7 +144,7 @@ function readCondition(condition: QueryCondition): ConditionWords | undefined {
 
 /** The condition text the words print to; the inverse of `conditionWords`. */
 export function printCondition(words: ConditionWords): QueryCondition {
-  const value = words.value.trim();
+  const value = conditionField(words.field).numeric ? words.value.trim() : words.value;
   switch (words.field) {
     case "metadata":
       return {
@@ -172,7 +178,7 @@ export function printCondition(words: ConditionWords): QueryCondition {
 export function conditionWordsProblem(words: ConditionWords): string | undefined {
   const field = conditionField(words.field);
   if (field.needsKey && !(words.key ?? "").trim()) return "Name the metadata key.";
-  if (!/^[\w.-]*$/.test((words.key ?? "").trim())) {
+  if (field.needsKey && !/^[\w.-]*$/.test((words.key ?? "").trim())) {
     return "A metadata key holds letters, digits, dots, dashes and underscores.";
   }
   if (!words.value.trim()) return "Write a value.";
@@ -230,9 +236,10 @@ export function freeVariableName(base: string, variables: readonly QueryVariable
   return `${base}_${index}`;
 }
 
-/** A selection's expression without its trailing alias. */
-export function expressionOf(text: string): string {
-  return text.replace(/\s+AS\s+[`"]?\w+[`"]?\s*$/i, "").trim();
+/** A selection's expression without its trailing alias, written with AS or without it. */
+export function expressionOf({ text, name }: { text: string; name: string }): string {
+  const alias = new RegExp(String.raw`\s+(?:AS\s+)?[\x60"]?${name}[\x60"]?\s*$`, "i");
+  return text.replace(alias, "").trim();
 }
 
 /** The parts of a statement as describe planned it. */
@@ -244,7 +251,7 @@ export function partsFromPlan(plan: MonitorMatchPlan): QueryParts {
     })),
     variables: plan.variables.map((variable) => ({
       name: variable.name,
-      expression: expressionOf(variable.text),
+      expression: expressionOf({ text: variable.text, name: variable.name }),
     })),
   };
 }

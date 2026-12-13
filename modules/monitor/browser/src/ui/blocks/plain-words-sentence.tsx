@@ -9,6 +9,7 @@ import { Fragment, type ReactNode } from "react";
 
 import {
   conditionLabel,
+  conditionWords,
   variableLabel,
   withCondition,
   withoutCondition,
@@ -53,7 +54,7 @@ function VariableToken({
           {variableLabel(variable)}
         </SentenceToken>
       </Popover.Trigger>
-      <Popover.Content width="340px">
+      <Popover.Content width="340px" aria-label="Variable details">
         <Popover.Body padding={3}>
           <VStack align="stretch" gap={3}>
             <Text textStyle="xs" color="fg.muted">
@@ -74,6 +75,57 @@ function VariableToken({
   );
 }
 
+/** The level token: "Every trace", opening the level picker. */
+function LevelToken({ disabled }: { disabled: boolean }) {
+  return (
+    <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
+      <Popover.Trigger asChild disabled={disabled}>
+        <SentenceToken type="button" data-testid="plain-level">
+          trace
+        </SentenceToken>
+      </Popover.Trigger>
+      <Popover.Content width="auto" aria-label="Evaluation level">
+        <Popover.Body padding={3}>
+          <LevelPicker />
+        </Popover.Body>
+      </Popover.Content>
+    </Popover.Root>
+  );
+}
+
+/** One condition token, opening its popover; edits and removal print back into the parts. */
+function ConditionToken({
+  parts,
+  index,
+  disabled,
+  onChange,
+}: {
+  parts: QueryParts;
+  index: number;
+  disabled: boolean;
+  onChange: (parts: QueryParts) => void;
+}) {
+  const condition = parts.conditions[index];
+  if (!condition) return null;
+  return (
+    <ConditionPopover
+      condition={condition}
+      disabled={disabled}
+      onSave={(next) => onChange(withCondition({ parts, condition: next, index }))}
+      onRemove={() => onChange(withoutCondition({ parts, index }))}
+      trigger={
+        <SentenceToken
+          type="button"
+          data-testid={`plain-condition-${index}`}
+          title={conditionWords(condition) ? undefined : condition.text}
+        >
+          {conditionLabel(condition)}
+        </SentenceToken>
+      }
+    />
+  );
+}
+
 export function PlainWordsSentence({
   parts,
   isEditable,
@@ -85,21 +137,12 @@ export function PlainWordsSentence({
 }) {
   const disabled = !isEditable;
   const conditions = parts.conditions.map((condition, index) => (
-    <ConditionPopover
+    <ConditionToken
       key={`${index}:${condition.text}`}
-      condition={condition}
+      parts={parts}
+      index={index}
       disabled={disabled}
-      onSave={(next) => onChange(withCondition({ parts, condition: next, index }))}
-      onRemove={() => onChange(withoutCondition({ parts, index }))}
-      trigger={
-        <SentenceToken
-          type="button"
-          data-testid={`plain-condition-${index}`}
-          title={condition.kind === "custom" ? condition.text : undefined}
-        >
-          {conditionLabel(condition)}
-        </SentenceToken>
-      }
+      onChange={onChange}
     />
   ));
   const variables = parts.variables.map((variable) => (
@@ -119,19 +162,7 @@ export function PlainWordsSentence({
       color="fg.muted"
       data-testid="plain-words-sentence"
     >
-      Every{" "}
-      <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
-        <Popover.Trigger asChild disabled={disabled}>
-          <SentenceToken type="button" data-testid="plain-level">
-            trace
-          </SentenceToken>
-        </Popover.Trigger>
-        <Popover.Content width="auto">
-          <Popover.Body padding={3}>
-            <LevelPicker />
-          </Popover.Body>
-        </Popover.Content>
-      </Popover.Root>
+      Every <LevelToken disabled={disabled} />
       {conditions.length > 0 && <> where {joined(conditions)}</>}
       {variables.length > 0 && <>, the judge reads {joined(variables)}</>}.
       <ConditionPopover

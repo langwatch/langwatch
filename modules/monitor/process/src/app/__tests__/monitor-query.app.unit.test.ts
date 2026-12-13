@@ -442,7 +442,7 @@ describe("the online evaluation query on a monitor", () => {
         valid: true,
         matchPlan: {
           mode: "streaming",
-          variables: [{ name: "trace", source: "trace_digest", budgetTokens: 8000 }],
+          variables: [{ name: "trace", source: "trace_digest" }],
         },
       });
     });

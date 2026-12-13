@@ -4,6 +4,7 @@
  */
 import { Alert, Textarea, VStack } from "@langwatch/design-system/primitives";
 import type { MonitorQueryIssue } from "@langwatch/monitor-contract";
+import { useId } from "react";
 
 export function QueryStatementEditor({
   statement,
@@ -15,6 +16,8 @@ export function QueryStatementEditor({
   onChange: (statement: string) => void;
 }) {
   const lines = Math.max(4, statement.split("\n").length + 1);
+  const idPrefix = useId();
+  const issueIds = issues.map((_, index) => `${idPrefix}-issue-${index}`);
 
   return (
     <VStack align="stretch" gap={2}>
@@ -32,10 +35,12 @@ export function QueryStatementEditor({
         autoCorrect="off"
         bg="bg.subtle"
         aria-invalid={issues.length > 0}
+        aria-describedby={issueIds.length > 0 ? issueIds.join(" ") : undefined}
       />
       {issues.map((issue, index) => (
         <Alert.Root
           key={`${issue.code}:${index}`}
+          id={issueIds[index]}
           status="error"
           size="sm"
           data-testid="query-issue"

@@ -117,9 +117,17 @@ describe("arrivingTracePlan", () => {
     });
   });
 
-  it("carries a digest's literal budget to the formatted trace mapping", () => {
+  it("carries the literal budget written in a digest's text to the formatted trace mapping", () => {
     const result = arrivingTracePlan(
-      plan({ variables: [{ ...variable("trace", "trace_digest"), budgetTokens: 8000 }] }),
+      plan({
+        variables: [
+          {
+            ...variable("trace", "trace_digest"),
+            appFunction: "llm_readable_trace",
+            text: "llm_readable_trace(TraceId, 8000) AS trace",
+          },
+        ],
+      }),
     );
 
     expect(result).toMatchObject({

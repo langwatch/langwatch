@@ -4,6 +4,7 @@
  */
 import type { MappingState } from "@langwatch/dataset-contract";
 import {
+  deriveMonitorVariableBudget,
   joinMonitorConditionFilters,
   MONITOR_MATCH_PLAN_VERSION,
   type MonitorMatchPlan,
@@ -55,7 +56,8 @@ function variableMappings(plan: MonitorMatchPlan): VariableMappings {
   const entries: [string, TraceMapping][] = [];
   for (const variable of plan.variables) {
     if (!variable.source) return { kind: "unsourced" };
-    const budget = variable.source === "trace_digest" ? variable.budgetTokens : undefined;
+    const budget =
+      variable.source === "trace_digest" ? deriveMonitorVariableBudget(variable) : undefined;
     entries.push([
       variable.name,
       budget === undefined

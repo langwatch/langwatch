@@ -39,7 +39,7 @@ export function ConditionPopover({
       <Popover.Trigger asChild disabled={disabled}>
         {trigger}
       </Popover.Trigger>
-      <Popover.Content width="340px">
+      <Popover.Content width="340px" aria-label="Condition">
         <Popover.Body padding={3}>
           <ConditionForm
             condition={condition}

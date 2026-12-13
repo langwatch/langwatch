@@ -287,11 +287,6 @@ const MODES: Readonly<Record<MonitorQueryLevel, MonitorMatchPlan["mode"]>> = {
   batch: "scheduled",
 };
 
-function budgetOf(selection: LangWatchQLSelection): { budgetTokens?: number } {
-  const budgetTokens = deriveMonitorVariableBudget(selection);
-  return budgetTokens === undefined ? {} : { budgetTokens };
-}
-
 /**
  * Which conditions run on the arriving trace and which need the conversation or the window. At
  * trace level, anything `streams` refuses moves the plan to a one-minute micro-batch (ADR-239).
@@ -316,7 +311,6 @@ export function deriveMonitorMatchPlan(input: {
             appFunction: selection.appFunction,
             text: selection.text,
             source: deriveMonitorVariableSource(selection) ?? null,
-            ...budgetOf(selection),
           },
         ],
   );
@@ -630,7 +624,10 @@ export function deriveMonitorVariableSource(
   return COLUMN_SOURCES.get(expression);
 }
 
-/** The literal token budget of an LLM-readable trace the arriving trace renders; else undefined. */
+/**
+ * The literal token budget of an LLM-readable trace the arriving trace renders; else undefined.
+ * Read from the selection's text at run time, so a stored plan never carries it.
+ */
 export function deriveMonitorVariableBudget(
   selection: Pick<LangWatchQLSelection, "text" | "appFunction">,
 ): number | undefined {

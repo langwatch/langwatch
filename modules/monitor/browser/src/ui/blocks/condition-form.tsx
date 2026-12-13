@@ -24,6 +24,111 @@ import {
 
 const EMPTY_WORDS: ConditionWords = { field: "metadata", op: "=", value: "", key: "" };
 
+/** A condition the words cannot say: its SQL as written, and Remove. */
+function ConditionSql({
+  condition,
+  onRemove,
+}: {
+  condition: QueryCondition;
+  onRemove?: () => void;
+}) {
+  return (
+    <VStack align="stretch" gap={3} data-testid="condition-sql">
+      <Text textStyle="xs" color="fg.muted">
+        This condition is kept as written. Change it in the Query tab.
+      </Text>
+      <Code whiteSpace="pre-wrap" wordBreak="break-word" fontSize="xs" padding={2}>
+        {condition.text}
+      </Code>
+      {onRemove && (
+        <HStack justify="flex-end">
+          <Button size="xs" variant="outline" onClick={onRemove}>
+            Remove
+          </Button>
+        </HStack>
+      )}
+    </VStack>
+  );
+}
+
+/** The draft moved to another field: an operator that field offers, and no key it does not take. */
+function onField({ draft, key }: { draft: ConditionWords; key: ConditionFieldKey }) {
+  const next = conditionField(key);
+  const offered: readonly string[] = next.ops;
+  return {
+    ...draft,
+    field: key,
+    op: offered.includes(draft.op) ? draft.op : next.ops[0],
+    key: next.needsKey ? draft.key : "",
+  };
+}
+
+/** The field, key, operator and value inputs over one draft. */
+function ConditionInputs({
+  draft,
+  onDraft,
+}: {
+  draft: ConditionWords;
+  onDraft: (draft: ConditionWords) => void;
+}) {
+  const field = conditionField(draft.field);
+  return (
+    <>
+      <HStack gap={2} align="stretch">
+        <NativeSelect.Root size="sm" width="140px" flexShrink={0}>
+          <NativeSelect.Field
+            aria-label="Field"
+            value={draft.field}
+            onChange={(event) =>
+              onDraft(onField({ draft, key: event.target.value as ConditionFieldKey }))
+            }
+          >
+            {CONDITION_FIELDS.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
+        {field.needsKey && (
+          <Input
+            size="sm"
+            aria-label="Metadata key"
+            placeholder="key"
+            value={draft.key ?? ""}
+            onChange={(event) => onDraft({ ...draft, key: event.target.value })}
+          />
+        )}
+      </HStack>
+      <HStack gap={2}>
+        <NativeSelect.Root size="sm" width="110px" flexShrink={0}>
+          <NativeSelect.Field
+            aria-label="Operator"
+            value={draft.op}
+            onChange={(event) => onDraft({ ...draft, op: event.target.value })}
+          >
+            {field.ops.map((op) => (
+              <option key={op} value={op}>
+                {op}
+              </option>
+            ))}
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
+        <Input
+          size="sm"
+          aria-label="Value"
+          placeholder={field.numeric ? "0" : "value"}
+          inputMode={field.numeric ? "decimal" : undefined}
+          value={draft.value}
+          onChange={(event) => onDraft({ ...draft, value: event.target.value })}
+        />
+      </HStack>
+    </>
+  );
+}
+
 export function ConditionForm({
   condition,
   words,
@@ -40,36 +145,8 @@ export function ConditionForm({
   const [draft, setDraft] = useState<ConditionWords>(words ?? EMPTY_WORDS);
   const [isTried, setIsTried] = useState(false);
 
-  if (condition && !words) {
-    return (
-      <VStack align="stretch" gap={3} data-testid="condition-sql">
-        <Text textStyle="xs" color="fg.muted">
-          This condition is kept as written. Change it in the Query tab.
-        </Text>
-        <Code whiteSpace="pre-wrap" wordBreak="break-word" fontSize="xs" padding={2}>
-          {condition.text}
-        </Code>
-        {onRemove && (
-          <HStack justify="flex-end">
-            <Button size="xs" variant="outline" onClick={onRemove}>
-              Remove
-            </Button>
-          </HStack>
-        )}
-      </VStack>
-    );
-  }
-
-  const field = conditionField(draft.field);
+  if (condition && !words) return <ConditionSql condition={condition} onRemove={onRemove} />;
   const problem = conditionWordsProblem(draft);
-  const pickField = (key: ConditionFieldKey) => {
-    const next = conditionField(key);
-    setDraft({
-      ...draft,
-      field: key,
-      op: (next.ops as readonly string[]).includes(draft.op) ? draft.op : next.ops[0],
-    });
-  };
 
   return (
     <VStack
@@ -86,55 +163,7 @@ export function ConditionForm({
       <Text textStyle="xs" color="fg.subtle">
         Only when
       </Text>
-      <HStack gap={2} align="stretch">
-        <NativeSelect.Root size="sm" width="140px" flexShrink={0}>
-          <NativeSelect.Field
-            aria-label="Field"
-            value={draft.field}
-            onChange={(event) => pickField(event.target.value as ConditionFieldKey)}
-          >
-            {CONDITION_FIELDS.map((option) => (
-              <option key={option.key} value={option.key}>
-                {option.label}
-              </option>
-            ))}
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
-        {field.needsKey && (
-          <Input
-            size="sm"
-            aria-label="Metadata key"
-            placeholder="key"
-            value={draft.key ?? ""}
-            onChange={(event) => setDraft({ ...draft, key: event.target.value })}
-          />
-        )}
-      </HStack>
-      <HStack gap={2}>
-        <NativeSelect.Root size="sm" width="110px" flexShrink={0}>
-          <NativeSelect.Field
-            aria-label="Operator"
-            value={draft.op}
-            onChange={(event) => setDraft({ ...draft, op: event.target.value })}
-          >
-            {field.ops.map((op) => (
-              <option key={op} value={op}>
-                {op}
-              </option>
-            ))}
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
-        <Input
-          size="sm"
-          aria-label="Value"
-          placeholder={field.numeric ? "0" : "value"}
-          inputMode={field.numeric ? "decimal" : undefined}
-          value={draft.value}
-          onChange={(event) => setDraft({ ...draft, value: event.target.value })}
-        />
-      </HStack>
+      <ConditionInputs draft={draft} onDraft={setDraft} />
       {isTried && problem && (
         <Text textStyle="xs" color="fg.error" role="alert">
           {problem}

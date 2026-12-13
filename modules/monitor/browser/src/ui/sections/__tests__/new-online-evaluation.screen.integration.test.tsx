@@ -378,6 +378,28 @@ describe("given a project with the editor on", () => {
     });
   });
 
+  describe("when a refused words edit is followed by a Query statement that does not parse", () => {
+    /** @scenario "A statement that does not parse keeps the last good sentence and names the issue" */
+    it("shows the last statement that parsed, not the refused words", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.refuses = "llm_readable_trace";
+      renderEditor();
+      await user.click(screen.getByTestId("plain-add-variable"));
+      await user.click(await screen.findByTestId("variable-source-trace"));
+      await screen.findByTestId("what-words-issue");
+
+      await openTab("Query");
+      typeStatement("SELEC TraceId FROM traces");
+      const issue = await screen.findByTestId("query-issue");
+      expect(statementBox().getAttribute("aria-describedby")).toBe(issue.id);
+      await openTab("Plain words");
+
+      expect(screen.getByTestId("what-words-stale")).toBeInTheDocument();
+      expect(sentence()).toHaveTextContent("the judge reads the input and the output.");
+      expect(sentence()).not.toHaveTextContent("the trace as readable text");
+    });
+  });
+
   describe("when the Query tab is cleared", () => {
     /** @scenario "An empty statement is not sent" */
     it("sends nothing and asks for a statement", async () => {

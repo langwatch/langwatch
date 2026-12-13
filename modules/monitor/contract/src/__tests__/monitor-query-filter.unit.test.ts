@@ -288,7 +288,7 @@ describe("deriveMonitorVariableSource", () => {
   });
 
   /** @scenario "The LLM-readable trace with a literal token budget is read on arrival" */
-  it("reads a digest with a whole-number literal budget on arrival, keeping the budget", () => {
+  it("reads a digest with a whole-number literal budget on arrival, the budget read from its text", () => {
     const selection = {
       text: "llm_readable_trace(TraceId, 8000) AS trace",
       alias: "trace",
@@ -299,10 +299,16 @@ describe("deriveMonitorVariableSource", () => {
     expect(deriveMonitorVariableBudget(selection)).toBe(8000);
     const derived = tracePlan([attribute("equals", "metadata.channel", "web")], [selection]);
     expect(derived.mode).toBe("streaming");
-    expect(derived.variables[0]).toMatchObject({ source: "trace_digest", budgetTokens: 8000 });
+    expect(derived.variables[0]).toEqual({
+      name: "trace",
+      appFunction: "llm_readable_trace",
+      text: "llm_readable_trace(TraceId, 8000) AS trace",
+      source: "trace_digest",
+    });
+    expect(deriveMonitorVariableBudget(derived.variables[0] ?? selection)).toBe(8000);
   });
 
-  it("keeps no budget on a digest written without one", () => {
+  it("reads no budget from a digest written without one", () => {
     const derived = tracePlan(
       [],
       [
@@ -314,7 +320,10 @@ describe("deriveMonitorVariableSource", () => {
       ],
     );
 
-    expect(derived.variables[0]).not.toHaveProperty("budgetTokens");
+    expect(derived.variables[0]?.source).toBe("trace_digest");
+    expect(
+      deriveMonitorVariableBudget(derived.variables[0] ?? { text: "", appFunction: null }),
+    ).toBe(undefined);
   });
 
   /** @scenario "A variable only ClickHouse can compute moves the plan to the micro-batch" */
