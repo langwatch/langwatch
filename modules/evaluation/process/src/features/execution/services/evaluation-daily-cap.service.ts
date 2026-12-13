@@ -1,4 +1,5 @@
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { generate } from "@langwatch/ksuid";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
@@ -42,7 +43,7 @@ type CapRefusal = Readonly<{
   day: DailyCapDay;
   capUsd: number;
   monitorRevision: number;
-  /** The run that claims the fact. */
+  /** One claim attempt: the run and a fresh id, so a recovered copy of the run is another owner. */
   owner: string;
   spentNanoUsd: number;
   exhausted: boolean;
@@ -106,7 +107,7 @@ export class EvaluationDailyCapService {
       day,
       capUsd,
       monitorRevision: monitor.updatedAt.getTime(),
-      owner: holdId,
+      owner: `${holdId}:${generate("evaluation").toString()}`,
       spentNanoUsd: answer.spentNanoUsd,
       exhausted: answer.exhausted,
       now,
