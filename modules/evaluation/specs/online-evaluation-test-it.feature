@@ -116,6 +116,12 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When the member tests the draft on traces the page has no row for
     Then those traces are read again until their rows come back, and judged with their texts
 
+  @unit
+  Scenario: A named trace too large to read alone is answered as too large, not dropped
+    Given a trace whose texts alone are past the hydrated-bytes ceiling
+    When the member tests the draft on that trace
+    Then the trace comes back as an error saying it is too large to read, and no judge runs
+
   # --- Running the draft ---
 
   @unit

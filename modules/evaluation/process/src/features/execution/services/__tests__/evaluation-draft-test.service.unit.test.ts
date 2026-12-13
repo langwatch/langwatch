@@ -630,6 +630,20 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       }
     });
 
+    /** @scenario "A named trace too large to read alone is answered as too large, not dropped" */
+    it("answers a trace whose texts alone pass the ceiling as too large, with no judge call", async () => {
+      const { service, runs, pages } = harness({ traces, pageRowCap: 0 });
+
+      const result = await service.test({ input: naming(["trace-a"]), by: USER });
+
+      expect(pages).toHaveLength(1);
+      expect(runs).toHaveLength(0);
+      expect(result.traces.map((trace) => [trace.traceId, trace.status])).toEqual([
+        ["trace-a", "error"],
+      ]);
+      expect(result.traces[0]?.details).toContain("larger than a test can read");
+    });
+
     it("refuses an empty list or more than 10 named traces", () => {
       const ids = Array.from({ length: 11 }, (_, index) => `t${index}`);
       for (const traceIds of [[], ids]) {

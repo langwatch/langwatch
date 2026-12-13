@@ -36,6 +36,7 @@ import {
   draftVariablesOf,
   OUT_OF_TIME,
   TIMED_OUT,
+  TOO_LARGE,
   TRACE_LEVEL_ONLY,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
@@ -132,7 +133,8 @@ type DraftRead = Readonly<{
 }>;
 
 /** The traces a test would judge, each with its variables, and the window they were read in. */
-type MatchedTraces = OnlineEvaluationTestPreview;
+/** The listed traces, and those whose texts alone are past the page's bytes ceiling. */
+type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
 
 /** The answer for a member without `cost:view`: every cost reads null, as on a trace (ADR-245). */
 function withoutCost(result: OnlineEvaluationTestResult): OnlineEvaluationTestResult {
@@ -184,7 +186,15 @@ export class EvaluationDraftTestService {
   }): Promise<OnlineEvaluationTestPreview> {
     const { projectId, query, limit } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
-    return this.matched({ projectId, level: "trace", query, limit, userId: by.id, signal });
+    const { window, traces, hasMore } = await this.matched({
+      projectId,
+      level: "trace",
+      query,
+      limit,
+      userId: by.id,
+      signal,
+    });
+    return { window, traces, hasMore };
   }
 
   private async run({
@@ -215,6 +225,7 @@ export class EvaluationDraftTestService {
       userId: by.id,
       signal,
       inputs: matched.traces,
+      tooLarge: matched.tooLarge,
     });
     const totalCostUsd = traces.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
     const hasLateCosts = traces.some((trace) => trace.details === TIMED_OUT.details);
@@ -257,12 +268,14 @@ export class EvaluationDraftTestService {
     const traceIds = wanted === undefined ? matched.ids.slice(0, limit) : matched.ids;
     const window = { from: isoOf(read.window.fromMs), to: isoOf(this.now()) };
     const hasMore = matched.ids.length > traceIds.length || matched.more;
-    if (traceIds.length === 0) return { window, traces: [], hasMore };
+    if (traceIds.length === 0) return { window, traces: [], hasMore, tooLarge: new Set() };
 
     const byTrace = new Map<string, Record<string, unknown>>();
     // A page cut at the hydrated-bytes ceiling leaves out rows that still match: read those ids
-    // again, until a page is complete or a read brings no new row.
+    // again, until a page is complete or a read brings no new row. Ids still missing after a cut
+    // page are too large to read alone: they are listed and answered as that, never dropped.
     let pending = traceIds;
+    let tooLarge = new Set<string>();
     while (pending.length > 0) {
       await bounded(this.deps.analytics.assertLangWatchQLWithinBounds({ projectId }));
       const page = await bounded(
@@ -276,15 +289,19 @@ export class EvaluationDraftTestService {
       );
       for (const row of page.rows) byTrace.set(String(row.TraceId), row);
       const missing = pending.filter((id) => !byTrace.has(id));
-      if (page.isComplete || missing.length === pending.length) break;
+      if (page.isComplete) break;
+      if (missing.length === pending.length) {
+        tooLarge = new Set(missing);
+        break;
+      }
       pending = missing;
     }
-    const kept = traceIds.filter((id) => byTrace.has(id));
+    const kept = traceIds.filter((id) => byTrace.has(id) || tooLarge.has(id));
     const traces = kept.map((traceId) => ({
       traceId,
       variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
     }));
-    return { window, traces, hasMore };
+    return { window, traces, hasMore, tooLarge };
   }
 
   /**
@@ -386,27 +403,48 @@ export class EvaluationDraftTestService {
     userId,
     signal,
     inputs,
+    tooLarge,
   }: {
     projectId: string;
     draft: Draft;
     userId: string;
     signal: AbortSignal;
     inputs: readonly Readonly<{ traceId: string; variables: Record<string, unknown> }>[];
+    tooLarge: ReadonlySet<string>;
   }): Promise<OnlineEvaluationTestTrace[]> {
     const traces: OnlineEvaluationTestTrace[] = [];
     for (let start = 0; start < inputs.length; start += DRAFT_TEST_CONCURRENCY) {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
       const judged = await Promise.all(
         batch.map(async (input) => {
-          const result = signal.aborted
-            ? OUT_OF_TIME
-            : await this.judgeOne({ projectId, draft, userId, signal, ...input });
+          const result = await this.resultOf({ projectId, draft, userId, signal, input, tooLarge });
           return draftTestTraceOf({ ...input, result });
         }),
       );
       traces.push(...judged);
     }
     return traces;
+  }
+
+  /** A trace too large to read, or one past the deadline, gets its answer without a call. */
+  private async resultOf({
+    projectId,
+    draft,
+    userId,
+    signal,
+    input,
+    tooLarge,
+  }: {
+    projectId: string;
+    draft: Draft;
+    userId: string;
+    signal: AbortSignal;
+    input: Readonly<{ traceId: string; variables: Record<string, unknown> }>;
+    tooLarge: ReadonlySet<string>;
+  }): Promise<SingleEvaluationResult> {
+    if (tooLarge.has(input.traceId)) return TOO_LARGE;
+    if (signal.aborted) return OUT_OF_TIME;
+    return this.judgeOne({ projectId, draft, userId, signal, ...input });
   }
 
   /**

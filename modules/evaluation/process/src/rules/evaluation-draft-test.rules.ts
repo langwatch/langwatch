@@ -121,6 +121,14 @@ export const TIMED_OUT: SingleEvaluationResult = {
   traceback: [],
 };
 
+/** The error a trace gets when its texts alone are larger than a test can read. */
+export const TOO_LARGE: SingleEvaluationResult = {
+  status: "error",
+  error_type: "EvaluationTestTraceTooLarge",
+  details: "This trace's texts are larger than a test can read, so it was not judged.",
+  traceback: [],
+};
+
 /** The skip a trace gets when the test's time ran out before its call started. */
 export const OUT_OF_TIME: SingleEvaluationResult = {
   status: "skipped",
