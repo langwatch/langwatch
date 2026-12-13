@@ -57,10 +57,12 @@ Feature: A monitor that reached its daily cap reads as capped until the next UTC
     And a monitor that was never capped answers cappedUntil null
 
   @integration
-  Scenario: Without the flag the REST read leaves cappedUntil out with the other query fields
+  Scenario: Without the flag the REST read still answers cappedUntil
     Given a project without release_online_evaluations_foundations
-    When a monitor is read over REST
-    Then it answers no cappedUntil
+    And a monitor marked capped until 2026-12-14T00:00:00Z
+    When the monitor is read over REST
+    Then it answers cappedUntil "2026-12-14T00:00:00.000Z", as every monitor read does
+    And the other query fields stay hidden
 
   @unit
   Scenario: A copied monitor is not capped

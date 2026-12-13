@@ -219,10 +219,10 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the cap says it is a dollar amount above zero
 
   @integration
-  Scenario: A daily cap of zero is refused in words that fit the form
+  Scenario: A daily cap of zero is refused in words that fit the form and the API
     When the daily cap reads "0" and the member presses Save
     Then nothing is written
-    And the cap says "A daily cap is more than 0 USD. Leave it unset for no cap."
+    And the cap says "A daily cap is more than 0 USD. Clear it, or send null, for no cap."
 
   @integration
   Scenario: Retrying a save whose online evaluation failed reuses the saved evaluator

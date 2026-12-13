@@ -127,7 +127,7 @@ describe("the online evaluation query over REST", () => {
 
   describe("when the project does not have release_online_evaluations_foundations", () => {
     /** @scenario "Without the flag the REST API answers monitors as before" */
-    /** @scenario "Without the flag the REST read leaves cappedUntil out with the other query fields" */
+    /** @scenario "Without the flag the REST read still answers cappedUntil" */
     it("answers each monitor without the query fields and with its stored level", async () => {
       const api = mountMonitorRest({
         seed: [{ ...seeded, cappedUntil: new Date("2026-12-14T00:00:00.000Z") }],
@@ -139,15 +139,12 @@ describe("the online evaluation query over REST", () => {
       ).json();
 
       for (const monitor of [listed[0], single]) {
-        expect(monitor).toMatchObject({ id: "monitor-1", level: "thread" });
-        for (const field of [
-          "query",
-          "endRule",
-          "schedule",
-          "dailyCapUsd",
-          "cappedUntil",
-          "matchPlan",
-        ]) {
+        expect(monitor).toMatchObject({
+          id: "monitor-1",
+          level: "thread",
+          cappedUntil: "2026-12-14T00:00:00.000Z",
+        });
+        for (const field of ["query", "endRule", "schedule", "dailyCapUsd", "matchPlan"]) {
           expect(monitor).not.toHaveProperty(field);
         }
       }

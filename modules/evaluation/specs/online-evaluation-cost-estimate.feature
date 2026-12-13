@@ -72,6 +72,26 @@ Feature: Cost strip for a draft online evaluation
       And a trace-level draft or a code check counts no turns
 
     @unit
+    Scenario: A failed turns read sizes a conversation call as one trace
+      Given the draft runs at conversation level with an LLM judge
+      And counting the turns of its matched conversations fails
+      When the viewer asks for the estimate
+      Then one call is sized as the sampled trace alone
+
+    @unit
+    Scenario: A rate limit hit while counting the turns answers as an issue
+      Given the draft runs at conversation level with an LLM judge
+      And the project's LangWatchQL rate limit refuses the turns count
+      When the viewer asks for the estimate
+      Then the answer is an issue on the query that names the rate limit
+
+    @unit
+    Scenario: A second ask reuses the counted turns
+      Given the turns of a conversation-level draft's matches were counted
+      When the viewer asks for the same estimate again
+      Then the turns come from the cache and are not counted again
+
+    @unit
     Scenario: A conversation call whose turns count saturates is left unpriced
       Given the draft runs at conversation level with an LLM judge
       And the turns of its matched conversations reach the count limit

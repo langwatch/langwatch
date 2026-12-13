@@ -1063,7 +1063,8 @@ describe("nurturing's onlineEvaluationCapped peer subscriber", () => {
         return typeof body === "string" ? JSON.parse(body) : body;
       });
       expect(JSON.stringify(sent).match(/online_evaluation_capped/g)).toHaveLength(1);
-      expect(JSON.stringify(sent)).toContain('"capUsd":5');
+      expect(JSON.stringify(sent)).toContain('"monitorId":"monitor-1"');
+      expect(JSON.stringify(sent)).not.toMatch(/capUsd|spentUsd/);
     });
   });
 

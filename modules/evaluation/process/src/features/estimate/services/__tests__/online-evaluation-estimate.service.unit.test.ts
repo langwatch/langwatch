@@ -98,6 +98,7 @@ function analyticsOf({
   protections = VIEWER,
   refuse,
   failSizing = false,
+  failTurns,
   rateLimitAfter = Number.POSITIVE_INFINITY,
 }: {
   traffic?: number;
@@ -108,6 +109,8 @@ function analyticsOf({
   protections?: LangWatchQLProtections;
   refuse?: Error;
   failSizing?: boolean;
+  /** What the turns count throws, in place of answering. */
+  failTurns?: Error;
   /** Executions the project's LangWatchQL rate limit admits before it refuses. */
   rateLimitAfter?: number;
 } = {}) {
@@ -136,7 +139,10 @@ function analyticsOf({
         if (failSizing) throw new Error("ClickHouse went away");
         return resultOf(sampleRows);
       }
-      if (input.sql.includes(" IN (SELECT ")) return resultOf([{ total: String(turns) }]);
+      if (input.sql.includes(" IN (SELECT ")) {
+        if (failTurns) throw failTurns;
+        return resultOf([{ total: String(turns) }]);
+      }
       const isTraffic = input.sql.includes("WHERE OccurredAt");
       return resultOf([{ total: String(isTraffic ? traffic : matched) }]);
     },
@@ -753,6 +759,12 @@ describe("OnlineEvaluationEstimateService", () => {
     expect(analytics.counts()[1]).toContain("GROUP BY");
   });
 
+  /** A conversation-level LLM judge: the draft whose call reads every turn. */
+  const CONVERSATION_JUDGE = inputOf({
+    level: "conversation",
+    engine: { kind: "llm_judge", model: "openai/gpt-5" },
+  });
+
   describe("when a conversation-level call reads every turn", () => {
     /** @scenario "A conversation call is sized as every turn of the conversation" */
     it("sizes one call as the sampled trace times the turns a matched conversation holds", async () => {
@@ -775,6 +787,48 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(estimate.pricing.tokensPerCall).toBe(promptTokens);
       expect(seen[0]).toBe(promptTokens);
       expect(analytics.counts().some((sql) => sql.includes(" IN (SELECT "))).toBe(true);
+    });
+
+    /** @scenario "A failed turns read sizes a conversation call as one trace" */
+    it("sizes the call as one trace when the turns read fails", async () => {
+      const analytics = analyticsOf({ turns: 4_200, failTurns: new Error("ClickHouse went away") });
+      const { service } = serviceOf({
+        analytics,
+        price: ({ promptTokens }) => promptTokens * 1e-6,
+      });
+      const estimate = validOf(await service.estimate(CONVERSATION_JUDGE, BY));
+      expect(estimate.pricing.tokensPerCall).toBe(Math.ceil(4_000 / 4) + LLM_JUDGE_FRAMING_TOKENS);
+    });
+
+    /** @scenario "A rate limit hit while counting the turns answers as an issue" */
+    it("answers the rate limit when the turns read is refused", async () => {
+      const analytics = analyticsOf({
+        turns: 4_200,
+        failTurns: new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 }),
+      });
+      const { service } = serviceOf({ analytics });
+      expect(await service.estimate(CONVERSATION_JUDGE, BY)).toMatchObject({
+        valid: false,
+        issues: [expect.objectContaining({ field: "query", code: "lwql_rate_limited" })],
+      });
+    });
+
+    /** @scenario "A second ask reuses the counted turns" */
+    it("reads the turns from the cache on a second ask", async () => {
+      const first = serviceOf({
+        analytics: analyticsOf({ matched: 1_400, turns: 4_200 }),
+        price: ({ promptTokens }) => promptTokens * 1e-6,
+      });
+      const sized = validOf(await first.service.estimate(CONVERSATION_JUDGE, BY));
+      const second = analyticsOf({ matched: 1_400, turns: 1_400 });
+      const { service } = serviceOf({
+        analytics: second,
+        cache: first.cache,
+        price: ({ promptTokens }) => promptTokens * 1e-6,
+      });
+      const again = validOf(await service.estimate(CONVERSATION_JUDGE, BY));
+      expect(again.pricing.tokensPerCall).toBe(sized.pricing.tokensPerCall);
+      expect(second.counts().some((sql) => sql.includes(" IN (SELECT "))).toBe(false);
     });
 
     /** @scenario "A conversation call whose turns count saturates is left unpriced" */

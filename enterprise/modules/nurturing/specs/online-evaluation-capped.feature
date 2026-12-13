@@ -9,5 +9,6 @@ Feature: Nurturing hears when an online evaluation reaches its daily cap
     Given evaluation recorded "online_evaluation_capped" for an online evaluation of a project
     When nurturing receives it, once or redelivered
     Then every member of the project's organization is tracked "online_evaluation_capped" once
-    And the event carries the project, the evaluation, the day, the cap, the spend and when it resumes
+    And the event carries the project, the evaluation, the day and when it resumes
+    And only PostHog also gets the cap and the spend, since every member is told
     And a project nurturing cannot place tells no one

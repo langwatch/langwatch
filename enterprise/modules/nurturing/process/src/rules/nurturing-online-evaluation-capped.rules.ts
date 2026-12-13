@@ -54,11 +54,14 @@ function propertiesOf(signal: OnlineEvaluationCappedSignal): Record<string, unkn
   };
 }
 
-/** One Customer.io track per member; the source id keeps a replay from sending twice. */
+/**
+ * One Customer.io track per member; the source id keeps a replay from sending twice. The cap and
+ * the spend stay out: every member is told, including those who may not see the project's costs.
+ */
 export function fireOnlineEvaluationCappedCustomerIo(
   signal: OnlineEvaluationCappedSignal,
 ): CioBatchCall[] {
-  const properties = propertiesOf(signal);
+  const { capUsd: _cap, spentUsd: _spent, ...properties } = propertiesOf(signal);
   return signal.memberUserIds.map((userId) => ({
     type: "track",
     userId,

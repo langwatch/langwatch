@@ -805,7 +805,7 @@ describe("given Save on a new evaluation", () => {
     expect(screen.getByText("A daily cap is at most 100,000 USD.")).toBeInTheDocument();
   });
 
-  /** @scenario "A daily cap of zero is refused in words that fit the form" */
+  /** @scenario "A daily cap of zero is refused in words that fit the form and the API" */
   it("refuses a cap of zero with words that name the empty field, not the API's null", async () => {
     renderNew();
     await name("Polite answers");
@@ -814,7 +814,7 @@ describe("given Save on a new evaluation", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(
-      screen.getByText("A daily cap is more than 0 USD. Leave it unset for no cap."),
+      screen.getByText("A daily cap is more than 0 USD. Clear it, or send null, for no cap."),
     ).toBeInTheDocument();
   });
 
