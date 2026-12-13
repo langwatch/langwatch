@@ -33,6 +33,7 @@ function nurturing() {
   });
   const pipeline = buildNurturingPipeline({
     organizationMembers: async () => ["user-1"],
+    projectOrganization: async () => null,
     deliver: async (input) => {
       delivered.push(input.signal);
       await delivery.deliver(input);

@@ -712,11 +712,12 @@ async function runAndReport({
   isGuardrail: boolean;
 }): Promise<LegacyAnswer> {
   const evaluationId = params.evaluation_id ?? generate(EVALUATION_KSUID_PREFIX).toString();
+  // Only a guardrail files under the monitor's id, where an evaluate call reads as online.
   const evaluatorId =
     saved.savedEvaluatorId ??
-    monitor?.id ??
+    (isGuardrail ? monitor?.id : undefined) ??
     params.evaluator_id ??
-    deriveEvaluatorId({ name: params.name ?? checkType });
+    deriveEvaluatorId({ name: params.name ?? monitor?.name ?? checkType });
   const evaluatorName = saved.name;
   const evaluatorVersion = saved.evaluatorVersion ?? null;
 

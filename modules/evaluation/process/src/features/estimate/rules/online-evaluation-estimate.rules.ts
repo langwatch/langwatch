@@ -129,6 +129,43 @@ export function matchStatement({
 }
 
 /**
+ * Every trace in the window of the conversations a conversation-level draft matches: a call
+ * reads the whole conversation, so the turns per conversation scale what one call sends.
+ */
+export function conversationTurnsStatement({
+  conditions,
+}: {
+  conditions: readonly string[];
+}): string {
+  const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
+  return (
+    `SELECT TraceId FROM traces WHERE ${WINDOW_BOUND} AND ${conversation} IN ` +
+    `(SELECT ${conversation} FROM traces WHERE ${whereOf(conditions)} AND ${conversation} != '')`
+  );
+}
+
+/** The turns a matched conversation holds, or that the count reached its limit. */
+export type ConversationTurns =
+  | Readonly<{ kind: "average"; perConversation: number }>
+  | Readonly<{ kind: "saturated" }>;
+
+/**
+ * The traces a matched conversation holds on average, at least one. A count that reached its
+ * limit stops short of the real total, so it gives no average.
+ */
+export function turnsPerConversation({
+  turns,
+  conversations,
+}: {
+  turns: number;
+  conversations: number;
+}): ConversationTurns {
+  if (turns > ESTIMATE_MATCH_COUNT_LIMIT) return { kind: "saturated" };
+  if (conversations <= 0 || turns <= conversations) return { kind: "average", perConversation: 1 };
+  return { kind: "average", perConversation: turns / conversations };
+}
+
+/**
  * The draft's variables over its matches, for a page pass that keeps only the sampled ids: what
  * one call would send. A draft with no variables sends the trace's captured input and output.
  */

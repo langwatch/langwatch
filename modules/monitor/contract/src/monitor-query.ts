@@ -102,7 +102,7 @@ export type MonitorSchedule = z.infer<typeof monitorScheduleSchema>;
 /** The most an online evaluation may spend in a UTC day; null spends without a cap. */
 export const monitorDailyCapUsdSchema = z
   .number()
-  .positive("A daily cap is above zero; send null for no cap.")
+  .positive("A daily cap is more than 0 USD. Clear it, or send null, for no cap.")
   .max(100_000, "A daily cap is at most 100,000 USD.");
 
 /** What a condition needs read to be decided. */

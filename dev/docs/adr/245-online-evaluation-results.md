@@ -25,8 +25,10 @@
   `executeEvaluation` with `evaluatorId: monitor.id` for trace-level and thread-level monitors
   alike, and the runtime loads the monitor by that id (a run under any other id finds no
   monitor and never runs). The trace-level match plan (ADR-239) is decided inside that run.
-- The legacy evaluate route (`/api/evaluations/{slug}/evaluate`) also files a run under the
-  monitor's id when the monitor has no saved evaluator, guardrails included, with no `Origin`.
+- The legacy evaluate route (`/api/evaluations/{slug}/evaluate`) files a guardrail call on a
+  monitor's slug under the monitor's id, with no `Origin`. An evaluate call (no `as_guardrail`)
+  is filed under the caller's `evaluator_id` or an id derived from the name, never the monitor's:
+  it is the caller's run, not the online evaluation's.
 - The existing seven-day trend (`getMonitorPerformanceForProject`) joins `trace_summaries` to
   bucket each run by its trace's time. That join reads every trace of the project in the window.
 - Before `CostUsd`, a monitor's spend lived in Postgres `Cost` rows indexed without time, so a
@@ -98,9 +100,9 @@
 
 ## Consequences
 
-- A non-guardrail call to the legacy evaluate route on a monitor without a saved evaluator still
-  reads as online when it has no `Origin`. Nothing in the row tells it apart from an online run
-  written before the column; such calls are rare and stop once the monitor gets an evaluator.
+- Evaluate calls on a monitor's slug written before the route stopped filing them under the
+  monitor's id still read as online: nothing in the row tells them apart from an online run
+  written before the `Origin` column. They age out of the results' windows.
 
 - The old seven-day trend keeps its trace-time buckets; the new list and the old one can differ
   by a run on a day boundary. The old trend leaves with the old list.

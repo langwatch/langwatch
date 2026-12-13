@@ -203927,8 +203927,11 @@ type GetApiMonitorsResponse struct {
 
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
-		CheckType        string  `json:"checkType"`
-		CreatedAt        string  `json:"createdAt"`
+
+		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		CappedUntil *string `json:"cappedUntil,omitempty"`
+		CheckType   string  `json:"checkType"`
+		CreatedAt   string  `json:"createdAt"`
 
 		// CreatedById The user who created the monitor, when recorded.
 		CreatedById *string  `json:"createdById"`
@@ -204005,8 +204008,11 @@ type PostApiMonitorsResponse struct {
 
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
-		CheckType        string  `json:"checkType"`
-		CreatedAt        string  `json:"createdAt"`
+
+		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		CappedUntil *string `json:"cappedUntil,omitempty"`
+		CheckType   string  `json:"checkType"`
+		CreatedAt   string  `json:"createdAt"`
 
 		// CreatedById The user who created the monitor, when recorded.
 		CreatedById *string  `json:"createdById"`
@@ -204120,8 +204126,11 @@ type GetApiMonitorsByIdResponse struct {
 
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
-		CheckType        string  `json:"checkType"`
-		CreatedAt        string  `json:"createdAt"`
+
+		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		CappedUntil *string `json:"cappedUntil,omitempty"`
+		CheckType   string  `json:"checkType"`
+		CreatedAt   string  `json:"createdAt"`
 
 		// CreatedById The user who created the monitor, when recorded.
 		CreatedById *string  `json:"createdById"`
@@ -204202,8 +204211,11 @@ type PatchApiMonitorsByIdResponse struct {
 
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
-		CheckType        string  `json:"checkType"`
-		CreatedAt        string  `json:"createdAt"`
+
+		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		CappedUntil *string `json:"cappedUntil,omitempty"`
+		CheckType   string  `json:"checkType"`
+		CreatedAt   string  `json:"createdAt"`
 
 		// CreatedById The user who created the monitor, when recorded.
 		CreatedById *string  `json:"createdById"`
@@ -244091,8 +244103,11 @@ func ParseGetApiMonitorsResponse(rsp *http.Response) (*GetApiMonitorsResponse, e
 
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
-			CheckType        string  `json:"checkType"`
-			CreatedAt        string  `json:"createdAt"`
+
+			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			CappedUntil *string `json:"cappedUntil,omitempty"`
+			CheckType   string  `json:"checkType"`
+			CreatedAt   string  `json:"createdAt"`
 
 			// CreatedById The user who created the monitor, when recorded.
 			CreatedById *string  `json:"createdById"`
@@ -244165,8 +244180,11 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
-			CheckType        string  `json:"checkType"`
-			CreatedAt        string  `json:"createdAt"`
+
+			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			CappedUntil *string `json:"cappedUntil,omitempty"`
+			CheckType   string  `json:"checkType"`
+			CreatedAt   string  `json:"createdAt"`
 
 			// CreatedById The user who created the monitor, when recorded.
 			CreatedById *string  `json:"createdById"`
@@ -244278,8 +244296,11 @@ func ParseGetApiMonitorsByIdResponse(rsp *http.Response) (*GetApiMonitorsByIdRes
 
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
-			CheckType        string  `json:"checkType"`
-			CreatedAt        string  `json:"createdAt"`
+
+			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			CappedUntil *string `json:"cappedUntil,omitempty"`
+			CheckType   string  `json:"checkType"`
+			CreatedAt   string  `json:"createdAt"`
 
 			// CreatedById The user who created the monitor, when recorded.
 			CreatedById *string  `json:"createdById"`
@@ -244362,8 +244383,11 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
-			CheckType        string  `json:"checkType"`
-			CreatedAt        string  `json:"createdAt"`
+
+			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			CappedUntil *string `json:"cappedUntil,omitempty"`
+			CheckType   string  `json:"checkType"`
+			CreatedAt   string  `json:"createdAt"`
 
 			// CreatedById The user who created the monitor, when recorded.
 			CreatedById *string  `json:"createdById"`
