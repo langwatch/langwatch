@@ -54,6 +54,21 @@ function refuseUnsendableMedia({
   if (kinds.length > 0) throw new ModelInputUnsupportedError({ model, kinds });
 }
 
+/** The call's deadline, cut short when the caller's own signal aborts first. */
+function judgeAbortSignal({
+  timeoutMs,
+  signal,
+}: Pick<ModelProviderJudgeStructuredInput<z.ZodType>, "timeoutMs" | "signal">): AbortSignal {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  if (!signal) return deadline;
+  const controller = new AbortController();
+  const abort = (reason: unknown) => controller.abort(reason);
+  if (signal.aborted) abort(signal.reason);
+  signal.addEventListener("abort", () => abort(signal.reason), { once: true });
+  deadline.addEventListener("abort", () => abort(deadline.reason), { once: true });
+  return controller.signal;
+}
+
 type JudgeStructuredDependencies = {
   execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
   aiCallFailures: AiCallFailureService;
@@ -112,7 +127,7 @@ export class ModelProviderJudgeStructuredService {
           }),
         },
         toolChoice: { type: "tool", toolName: VERDICT_TOOL },
-        abortSignal: AbortSignal.timeout(input.timeoutMs),
+        abortSignal: judgeAbortSignal(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
         ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
       });

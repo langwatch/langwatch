@@ -4,6 +4,7 @@
  */
 import type { EvaluationApi, GuardrailCheckInput } from "@langwatch/evaluation-contract";
 import {
+  type EvaluatorEngine,
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
@@ -668,6 +669,51 @@ describe("GatewayGuardrailEvaluationService", () => {
       expect(checked).toEqual([
         expect.objectContaining({ evaluatorType: "code/evaluator_code", evaluatorVersion: 3 }),
       ]);
+    });
+  });
+
+  describe("when a guardrail's monitor runs an LLM judge whose failOn is true", () => {
+    /** @scenario The evaluate API and guardrails read the judge's failing answers too */
+    it("checks the guardrail with that judge engine", async () => {
+      const engine: EvaluatorEngine = {
+        kind: "llm_judge",
+        resultType: "pass_fail",
+        failOn: ["true"],
+      };
+      const checked: GuardrailCheckInput[] = [];
+      const service = GatewayGuardrailEvaluationService.create({
+        repository: guardrailsOf({
+          rows: [{ name: "judge", evaluatorId: "evaluator_judge", failureMode: "FAIL_CLOSED" }],
+          direction: "POST",
+        }),
+        monitors: createApiFixture<MonitorApi>({
+          listEnabledGuardrailMonitors: async () => [
+            {
+              id: "mon-judge",
+              evaluatorId: "evaluator_judge",
+              checkType: "langevals/llm_boolean",
+              parameters: {},
+              verdictEngine: engine,
+            },
+          ],
+        }),
+        evaluations: createApiFixture<EvaluationApi>({
+          checkGuardrail: async (input) => {
+            checked.push(input);
+            return { status: "evaluated", result: passing };
+          },
+        }),
+      });
+
+      const verdict = service.check({
+        projectId: PROJECT_ID,
+        guardrailIds: ["gr-judge"],
+        direction: "response",
+      });
+      await vi.runAllTimersAsync();
+      await verdict;
+
+      expect(checked).toEqual([expect.objectContaining({ verdictEngine: engine })]);
     });
   });
 });

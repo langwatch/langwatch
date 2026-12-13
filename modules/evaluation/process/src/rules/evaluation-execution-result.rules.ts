@@ -5,6 +5,8 @@ import {
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 
+import { decisionReasonFieldOf } from "./evaluation-decision-questions.rules.ts";
+
 /**
  * One evaluator answer as the caller reads it: an error carries its detail as `error` and its
  * traceback as `errorDetails`, a processed one carries score, verdict and label. Any of them may
@@ -33,6 +35,7 @@ export function executionResultOf({
     passed: result.status === "processed" ? (result.passed ?? undefined) : undefined,
     label: result.status === "processed" ? (result.label ?? undefined) : undefined,
     details: isError ? undefined : (rawDetails ?? undefined),
+    ...decisionReasonFieldOf(result),
     error: isError ? (rawDetails ?? "Evaluator failed") : undefined,
     errorDetails: traceback,
     cost: billed.kind === "billed" ? billed.cost : undefined,

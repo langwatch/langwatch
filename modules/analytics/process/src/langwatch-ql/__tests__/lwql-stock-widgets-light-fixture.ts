@@ -1,7 +1,6 @@
 /**
- * @vitest-environment node
- * Every stock query, on the shipped views, returns the rows main's form returned on the FINAL
- * views; the 39 that ran out of memory now read typed columns and hash only their small side.
+ * The seed, harness and comparisons the stock-widgets-light row-equality suites share. Each suite
+ * seeds its own databases and users, so the files run apart, on different shards in CI.
  * @see specs/lwql/stock-widgets-read-no-map.feature
  */
 import { createHash } from "node:crypto";
@@ -9,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect } from "vitest";
 
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
@@ -26,11 +25,10 @@ import {
 } from "./lwql-clickhouse-harness.ts";
 import { mapConcurrently, startSideBySide } from "./lwql-concurrent-reads.ts";
 import { provisionFinalTwins, readingFinalTwins } from "./lwql-final-twins.ts";
-import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 
-const LISTS = [{ list: ["application"] }, { list: ["langy"] }];
+export const LISTS = [{ list: ["application"] }, { list: ["langy"] }];
 
 type StockQuery = { label: string; sql: string };
 
@@ -41,26 +39,26 @@ function fixture(name: string): readonly StockQuery[] {
 }
 
 /** Main's SQL for every stock query, as the catalogue stored it before the rewrite. */
-const MAIN = fixture("stock-widget-queries.main.json");
-const STOCK = new Map(fixture("stock-widget-queries.json").map((q) => [q.label, q.sql]));
+export const MAIN = fixture("stock-widget-queries.main.json");
+export const STOCK = new Map(fixture("stock-widget-queries.json").map((q) => [q.label, q.sql]));
 /**
  * Main capped its loops and its retries at 10000 rows each with no ORDER BY, so which rows it kept
  * was arbitrary; the shipped form drops the cap on purpose, so it is compared with main's uncapped.
  */
-const UNCAPPED = new Set(["up-loops/daily", "up-loops/steps"]);
-const MAIN_CAP = "\n  LIMIT 10000";
+export const UNCAPPED = new Set(["up-loops/daily", "up-loops/steps"]);
+export const MAIN_CAP = "\n  LIMIT 10000";
 
 /** Main's form of a stock query, as the rows are compared with it. */
-const mainForm = ({ label, sql }: StockQuery): string =>
+export const mainForm = ({ label, sql }: StockQuery): string =>
   UNCAPPED.has(label) ? sql.replaceAll(MAIN_CAP, "") : sql;
 
 /** The 39 labels that ran out of memory: main's SQL for each differs from the rewrite. */
-const REWRITTEN = fixture("stock-widget-queries.light-baseline.json").map((q) => q.label);
+export const REWRITTEN = fixture("stock-widget-queries.light-baseline.json").map((q) => q.label);
 /**
  * The labels that read `trace_evaluation_analytics`, which this suite does not seed: their rows
  * are proved in lwql-trace-evaluations-row-equality.integration.test.ts.
  */
-const ON_TRACE_EVALUATIONS = new Set(
+export const ON_TRACE_EVALUATIONS = new Set(
   fixture("stock-widget-queries.trace-evaluations-baseline.json").map((q) => q.label),
 );
 
@@ -75,7 +73,7 @@ const readsRollup = (sql: string) => new RegExp(ROLLUP_READ.source, "i").test(sq
  * Main's queries over the rollups, which now read trace_metrics and keep to the list
  * (specs/lwql/stock-widgets-keep-to-sources.feature): compared over a rollup of the list's traces.
  */
-const OFF_ROLLUPS = new Set(
+export const OFF_ROLLUPS = new Set(
   fixture("stock-widget-queries.json")
     .filter(
       ({ label, sql }) =>
@@ -91,7 +89,7 @@ const readingRollup = ({ sql, database }: { sql: string; database: string }): st
   );
 
 /** The queries the keep-to-sources change moved, listed so a new rollup reader is noticed. */
-const MOVED_OFF_ROLLUPS = [
+export const MOVED_OFF_ROLLUPS = [
   "cost-by-model/models",
   "fd-cost-efficiency/models",
   "ship-rollout/changes",
@@ -104,7 +102,7 @@ const MOVED_OFF_ROLLUPS = [
   "up-loops/totals",
 ];
 /** Those whose rows over every source differ from the list's; the rest find no change anyway. */
-const COUNTED_EVERY_SOURCE = [
+export const COUNTED_EVERY_SOURCE = [
   "cost-by-model/models",
   "fd-cost-efficiency/models",
   "token-drift/main",
@@ -113,7 +111,7 @@ const COUNTED_EVERY_SOURCE = [
 ];
 
 /** The queries that date a closed trace by its first row inside the window (analytics ADR-004). */
-const IN_WINDOW_DATED = [
+export const IN_WINDOW_DATED = [
   "ans-idk/topics",
   "ans-idk/trend",
   "ans-outcomes/trend",
@@ -133,7 +131,7 @@ const PERIOD_START = PERIOD_END - 7 * DAY;
 
 /** A DateTime literal with no fraction, which a `DateTime` parameter and column both parse. */
 const at = (time: number) => new Date(time).toISOString().slice(0, 19).replace("T", " ");
-const onDay = (day: number) => at(PERIOD_START + day * DAY);
+export const onDay = (day: number) => at(PERIOD_START + day * DAY);
 const PARAMETERS = {
   dashboard_context_period_start: at(PERIOD_START),
   dashboard_context_period_end: at(PERIOD_END),
@@ -141,7 +139,7 @@ const PARAMETERS = {
   dashboard_context_timezone: "UTC",
 };
 
-type TraceSeed = {
+export type TraceSeed = {
   trace: string;
   day: number;
   origin: string;
@@ -612,7 +610,11 @@ function spanAnalyticsRow(seed: SpanSeed): Record<string, unknown> {
   };
 }
 
-describe("given traces, spans and evaluations of each source that the stock queries read", () => {
+type ChangeRow = { version: string; changed_at: string; previous: string };
+const CHANGE = "att-change/change";
+
+/** Starts this suite's stores and seeds them once for the file; the helpers read what it made. */
+export function stockWidgetsLight({ suite }: { suite: string }) {
   let harness: LangWatchQLClickHouseHarness;
   let postgres: LangWatchQLPostgresHarness;
   let client: ClickHouseClient;
@@ -701,7 +703,7 @@ describe("given traces, spans and evaluations of each source that the stock quer
   beforeAll(async () => {
     await startSideBySide({
       postgres: startLangWatchQLPostgres(),
-      clickhouse: startLangWatchQLClickHouse({ suite: "stock-widgets-light", facts: "migrated" }),
+      clickhouse: startLangWatchQLClickHouse({ suite, facts: "migrated" }),
       keepPostgres: (started) => {
         postgres = started;
       },
@@ -809,9 +811,6 @@ describe("given traces, spans and evaluations of each source that the stock quer
     });
   }
 
-  type ChangeRow = { version: string; changed_at: string; previous: string };
-  const CHANGE = "att-change/change";
-
   /** att-change/change as written, as the executor sends it (floored), and main's form. */
   function changeForms(): { written: string; floored: string; main: string } {
     const written = STOCK.get(CHANGE) ?? "";
@@ -853,71 +852,6 @@ describe("given traces, spans and evaluations of each source that the stock quer
     }
   }
 
-  /** @scenario "Each of the 39 rewritten stock queries returns the rows main's form returned" */
-  it.each(LISTS)("returns main's rows for every query under $list", async ({ list }) => {
-    expect(MAIN.map(({ label }) => label).toSorted()).toEqual([...STOCK.keys()].toSorted());
-    expect(REWRITTEN).toHaveLength(39);
-    expect(await differing(list)).toEqual([]);
-  });
-
-  /** @scenario "The queries moved off the rollups return main's rows over the list's own traces" */
-  it("compares the queries moved off the rollups over a rollup of every source too", async () => {
-    expect([...OFF_ROLLUPS].toSorted()).toEqual(MOVED_OFF_ROLLUPS);
-    const everySource = await provisionListRollup(["application", "langy", "simulation"]);
-    const list = ["application"];
-    const compared = await Promise.all(
-      MAIN.filter(({ label }) => OFF_ROLLUPS.has(label)).map(async (query) => ({
-        label: query.label,
-        now: await run({ sql: STOCK.get(query.label) ?? "", list }),
-        unfiltered: await run({ sql: mainOver({ query, list, rollup: everySource }), list }),
-      })),
-    );
-    const changed = compared.filter(({ now, unfiltered }) => now.rows !== unfiltered.rows);
-
-    // Main counted Langy's and the simulation's traces in these; the list now leaves them out.
-    expect(changed.map(({ label }) => label).toSorted()).toEqual(COUNTED_EVERY_SOURCE);
-  });
-
-  /** @scenario "The loops queries are compared with main's loops query without its arbitrary cap" */
-  it.each(LISTS)("returns main's uncapped loop and retry rows under $list", async ({ list }) => {
-    for (const label of UNCAPPED) {
-      const main = MAIN.find((query) => query.label === label);
-      expect(main?.sql.split(MAIN_CAP)).toHaveLength(3);
-      expect(STOCK.get(label)).not.toContain("LIMIT 10000");
-      const now = await run({ sql: STOCK.get(label) ?? "", list });
-      const before = await run({
-        sql: readingFinalTwins({ sql: main ? mainForm(main) : "", database: finalTwins }),
-        list,
-      });
-      expect(now.error, `${label} now`).toBeUndefined();
-      expect(now.rows, label).toBe(before.rows);
-    }
-  });
-
-  /** @scenario "A trace with a second trace_metrics row later in the period counts once" */
-  it("returns main's rows when a trace's second trace_metrics row lands later in the period", async () => {
-    await moveAnchor({ trace: "a2", day: 3.75 });
-    await moveAnchor({ trace: "a1", day: 1.2 });
-
-    // Main's form of the tasks#1125 cost queries adds each moved trace's cost twice.
-    expect((await differing(["application"])).toSorted()).toEqual(COST_COUNTED_ONCE.toSorted());
-    expect(await differing(["langy"])).toEqual([]);
-  }, 180_000);
-
-  /** @scenario "A sent outcome whose trace moved into the period counts in the period" */
-  it("counts a trace moved into the period in the queries dated inside the window", async () => {
-    await moveAnchor({ trace: "before1", day: 0.5 });
-
-    // `differing` skips the queries on the trace evaluations; the other suite moves a trace in.
-    // The tasks#1125 cost queries count before1 in the period before, as a1 and a2 once.
-    expect((await differing(["application"])).toSorted()).toEqual(
-      [
-        ...IN_WINDOW_DATED.filter((label) => !ON_TRACE_EVALUATIONS.has(label)),
-        ...COST_COUNTED_ONCE,
-      ].toSorted(),
-    );
-  });
-
   /** Writes one application trace (unless told another source) using `promptVersion` on `day`. */
   async function writeVersion({
     trace,
@@ -949,155 +883,21 @@ describe("given traces, spans and evaluations of each source that the stock quer
     expect(rows[0]?.changed_at.startsWith(onDay(day))).toBe(true);
   }
 
-  // These add traces the comparisons above do not expect, so they run last. Each asserts only on
-  // versions it wrote, dated after the seed's and each earlier case's, so each also runs alone.
-  /** @scenario "A trace whose newest trace_metrics row changed its version reads the newest version" */
-  it("reads a trace's version and time from its newest row, as traces does", async () => {
-    // Reading U's older row, or its newer version at the older row's time, makes pv-u-prev newest.
-    const u: TraceSeed = { trace: "u", day: 5.05, origin: "application", metadata: {} };
-    await writeTrace({ seed: { ...u, promptVersion: "pv-u-old" }, updated: 5.05 });
-    await writeVersion({ trace: "u-prev", day: 5.1, promptVersion: "pv-u-prev" });
-    await writeTrace({ seed: { ...u, day: 5.2, promptVersion: "pv-u-new" }, updated: 5.25 });
-
-    await expectChangeMatchesMain();
-    const { floored } = changeForms();
-    expectChange({
-      rows: await changeRows({ sql: floored, list: ["application"] }),
-      version: "pv-u-new",
-      previous: "pv-u-prev",
-      day: 5.2,
-    });
-  });
-
-  /** @scenario "A version first used 200 days ago keeps the first-seen time it had" */
-  it("dates a version first used 200 days ago from its first use inside the window", async () => {
-    await writeVersion({ trace: "ancient", day: -200, promptVersion: "pv-200" });
-    await writeVersion({ trace: "p200-prev", day: 5.3, promptVersion: "pv-200-prev" });
-    await writeVersion({ trace: "a7", day: 5.4, promptVersion: "pv-200" });
-
-    await expectChangeMatchesMain();
-    // Its first use in the window, day 5.4, makes it the newest; all history would make it the
-    // oldest.
-    const { floored } = changeForms();
-    expectChange({
-      rows: await changeRows({ sql: floored, list: ["application"] }),
-      version: "pv-200",
-      previous: "pv-200-prev",
-      day: 5.4,
-    });
-  });
-
-  /** @scenario "A trace whose newest row anchored before the window counts with its in-window version" */
-  it("counts a trace whose newest row fell before the window with its in-window version", async () => {
-    const t: TraceSeed = { trace: "t", day: 5.6, origin: "application", metadata: {} };
-    await writeVersion({ trace: "t-prev", day: 5.5, promptVersion: "pv-t-prev" });
-    await writeTrace({ seed: { ...t, promptVersion: "pv-t-in-window" }, updated: 5.6 });
-    await writeTrace({
-      seed: { ...t, day: -10, promptVersion: "pv-t-before-window" },
-      updated: 5.65,
-    });
-
-    await expectChangeMatchesMain();
-    const { floored } = changeForms();
-    expectChange({
-      rows: await changeRows({ sql: floored, list: ["application"] }),
-      version: "pv-t-in-window",
-      previous: "pv-t-prev",
-      day: 5.6,
-    });
-  });
-
-  /**
-   * Under application `traces` leaves out a trace with any row from another source
-   * (stock-query-sources.ts:186-198), and so does the per-trace HAVING. Under langy both count
-   * S with its newest row, the langy one.
-   * @scenario "A trace with a row from a source not in the list is left out under the application list"
-   */
-  it("returns main's rows for a trace whose newest row is from another source", async () => {
-    await writeVersion({ trace: "s-app-prev", day: 5.7, promptVersion: "pv-s-app-prev" });
-    await writeVersion({ trace: "s-app", day: 5.75, promptVersion: "pv-s-app" });
-    await writeVersion({
-      trace: "s-langy-prev",
-      day: 5.8,
-      origin: "langy",
-      promptVersion: "pv-s-langy-prev",
-    });
-    const s: TraceSeed = { trace: "s", day: 6.8, origin: "application", metadata: {} };
-    await writeTrace({ seed: { ...s, promptVersion: "pv-s-old" }, updated: 6.8 });
-    await writeTrace({
-      seed: { ...s, day: 6.9, origin: "langy", promptVersion: "pv-s-new" },
-      updated: 6.9,
-    });
-
-    await expectChangeMatchesMain();
-    const { written, floored } = changeForms();
-    for (const sql of [written, floored]) {
-      expectChange({
-        rows: await changeRows({ sql, list: ["application"] }),
-        version: "pv-s-app",
-        previous: "pv-s-app-prev",
-        day: 5.75,
-      });
-      expectChange({
-        rows: await changeRows({ sql, list: ["langy"] }),
-        version: "pv-s-new",
-        previous: "pv-s-langy-prev",
-        day: 6.9,
-      });
-    }
-  });
-
-  /**
-   * S2's newest row is from application and would be the newest version if S2 counted: under
-   * application it stays out, because its older row is from langy.
-   * @scenario "A trace with a row from a source not in the list is left out under the application list"
-   */
-  it("leaves out under application a trace that also has a row from another source", async () => {
-    await writeVersion({ trace: "s2-app-prev", day: 5.85, promptVersion: "pv-s2-app-prev" });
-    await writeVersion({ trace: "s2-app", day: 5.9, promptVersion: "pv-s2-app" });
-    const s2: TraceSeed = { trace: "s2", day: 6.85, origin: "langy", metadata: {} };
-    await writeTrace({ seed: { ...s2, promptVersion: "pv-s2-langy" }, updated: 6.85 });
-    await writeTrace({
-      seed: { ...s2, day: 6.95, origin: "application", promptVersion: "pv-s2-application" },
-      updated: 6.95,
-    });
-
-    await expectChangeMatchesMain();
-    const { written, floored, main } = changeForms();
-    for (const sql of [main, written, floored]) {
-      expectChange({
-        rows: await changeRows({ sql, list: ["application"] }),
-        version: "pv-s2-app",
-        previous: "pv-s2-app-prev",
-        day: 5.9,
-      });
-    }
-  });
-
-  /**
-   * `traces` looks sources up one window and a day back (stock-query-sources.ts lookupBound): E's
-   * langy row on day -7.5 sits in that extra day, before the window before the period (day -7).
-   * @scenario "A trace with a row from a source not in the list is left out under the application list"
-   */
-  it("leaves out under application a trace whose other source's row is in the day before the window", async () => {
-    await writeVersion({ trace: "e-app-prev", day: 6, promptVersion: "pv-e-app-prev" });
-    await writeVersion({ trace: "e-app", day: 6.05, promptVersion: "pv-e-app" });
-    const e: TraceSeed = { trace: "e", day: -7.5, origin: "langy", metadata: {} };
-    await writeTrace({ seed: { ...e, promptVersion: "pv-e-langy" }, updated: -7.5 });
-    await writeTrace({
-      seed: { ...e, day: 6.97, origin: "application", promptVersion: "pv-e-application" },
-      updated: 6.97,
-    });
-
-    await expectChangeMatchesMain();
-    const { written, floored, main } = changeForms();
-    for (const sql of [main, written, floored]) {
-      expectChange({
-        rows: await changeRows({ sql, list: ["application"] }),
-        version: "pv-e-app",
-        previous: "pv-e-app-prev",
-        day: 6.05,
-      });
-    }
-  });
-});
+  return {
+    /** The database of FINAL twins of the views, set once the seed ran. */
+    get finalTwins(): string {
+      return finalTwins;
+    },
+    run,
+    mainOver,
+    provisionListRollup,
+    differing,
+    moveAnchor,
+    writeTrace,
+    writeVersion,
+    changeForms,
+    changeRows,
+    expectChangeMatchesMain,
+    expectChange,
+  };
+}

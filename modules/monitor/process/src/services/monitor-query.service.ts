@@ -52,6 +52,8 @@ export type MonitorQueryColumns = Readonly<{
   dailyCapUsd?: number | null;
   matchPlan?: MonitorMatchPlan | null;
   threadIdleTimeout?: number | null;
+  /** Null clears the capped mark: a changed cap decides from the next run (ADR-241). */
+  cappedUntil?: null;
 }>;
 
 type MonitorWriteQueryFields = MonitorQueryWrite & {
@@ -157,7 +159,15 @@ export class MonitorQueryService {
 
     const planned = await this.plan({ projectId, state });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
-    return { ...writtenColumns({ touched, state, write }), matchPlan: planned.matchPlan };
+    const capChanged =
+      existing !== undefined &&
+      touched.includes("dailyCapUsd") &&
+      state.dailyCapUsd !== (existing.dailyCapUsd ?? null);
+    return {
+      ...writtenColumns({ touched, state, write }),
+      matchPlan: planned.matchPlan,
+      ...(capChanged ? { cappedUntil: null } : {}),
+    };
   }
 
   /**

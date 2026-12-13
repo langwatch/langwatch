@@ -149,6 +149,7 @@ export class LangWatchQLHydrationService {
     parameters,
     calls,
     traceIds,
+    window,
     isInstantEvalsEnabled,
   }: LangWatchQLTextHydrationInput): Promise<readonly Record<string, unknown>[]> {
     if (traceIds.length === 0) return [];
@@ -157,6 +158,7 @@ export class LangWatchQLHydrationService {
       protections,
       sql,
       ...(parameters ? { parameters } : {}),
+      ...(window ? { window } : {}),
       pass: { kind: "page", traceIds },
       isInstantEvalsEnabled,
     });

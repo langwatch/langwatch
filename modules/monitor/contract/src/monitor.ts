@@ -1,4 +1,8 @@
-import { checkEvaluatorLabel, evaluatorSchema } from "@langwatch/evaluator-contract";
+import {
+  checkEvaluatorLabel,
+  evaluatorEngineSchema,
+  evaluatorSchema,
+} from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -122,6 +126,8 @@ const monitorSchemaDefinition = z
     endRule: monitorEndRuleSchema.nullish(),
     schedule: monitorScheduleSchema.nullish(),
     dailyCapUsd: monitorDailyCapUsdSchema.nullish(),
+    /** When it runs again after reaching its daily cap (ADR-241); capped while in the future. */
+    cappedUntil: z.date().nullish(),
     /** Derived from the query on every write; never written by a caller. */
     matchPlan: monitorMatchPlanSchema.nullish(),
   })
@@ -167,6 +173,8 @@ const enabledGuardrailMonitorSchemaDefinition = z
     workflowId: z.string().nullish(),
     /** The evaluator version the guardrail runs; null when its evaluator has no versions. */
     evaluatorVersion: z.number().int().positive().nullish(),
+    /** The judge engine whose failing answers decide `passed`; null when it marks none. */
+    verdictEngine: evaluatorEngineSchema.nullish(),
   })
   .strict();
 export interface EnabledGuardrailMonitorSchema extends Named<
