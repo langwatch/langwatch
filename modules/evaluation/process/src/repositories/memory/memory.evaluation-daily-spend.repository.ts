@@ -85,7 +85,8 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
   }
 
   async releaseCappedFact(input: DailySpendFactClaim): Promise<void> {
-    this.#state(input).capped.delete(input.claim);
+    const { capped } = this.#state(input);
+    if (capped.get(input.claim) !== Number.POSITIVE_INFINITY) capped.delete(input.claim);
   }
 
   /** What a day holds, for a test to read back. */

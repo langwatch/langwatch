@@ -269,6 +269,20 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
 
       expect(await spend.claimCappedFact(claim)).toBe(false);
     });
+
+    /** @scenario "A capped fact claim whose worker died is claimed again" */
+    it("keeps a confirmed claim when a later claimant gives its own back", async () => {
+      const key = keyOf("monitor-claim-race");
+      const claim = { ...key, claim: `${CAP}:1`, now: NOW, pendingTtlMs: 300 };
+      await spend.claimCappedFact(claim);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(await spend.claimCappedFact(claim)).toBe(true);
+
+      await spend.confirmCappedFact(claim);
+      await spend.releaseCappedFact(claim);
+
+      expect(await spend.claimCappedFact(claim)).toBe(false);
+    });
   });
 
   describe("when the counter for today is missing", () => {

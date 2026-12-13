@@ -46,6 +46,6 @@ export interface EvaluationDailySpendRepository {
   ): Promise<boolean>;
   /** Keeps the claim for the rest of the day once its fact is recorded. */
   confirmCappedFact(input: DailySpendFactClaim): Promise<void>;
-  /** Gives the claim back when the fact could not be recorded. */
+  /** Gives a pending claim back when its fact could not be recorded; a confirmed one stays. */
   releaseCappedFact(input: DailySpendFactClaim): Promise<void>;
 }
