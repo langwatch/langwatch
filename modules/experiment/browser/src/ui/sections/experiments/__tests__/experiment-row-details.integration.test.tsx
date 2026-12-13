@@ -8,6 +8,7 @@ import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import "@testing-library/jest-dom/vitest";
 
 const server = vi.hoisted(() => ({
   items: undefined as unknown,
@@ -158,5 +159,27 @@ describe("given an opened row whose items are newer than the list's run", () => 
     server.itemsFetching = true;
     show({ runs: [run(5)] });
     expect(screen.queryByText(/loading targets/i)).toBeNull();
+  });
+});
+
+describe("given an opened row of an experiment that has run", () => {
+  /** @scenario An open row leads on to its results and its editor */
+  it("links to the results and, for an editor, to the workbench", () => {
+    show({ editHref: "/p/experiments/workbench/tickets" });
+    expect(screen.getByRole("link", { name: "View results of Tickets" })).toHaveAttribute(
+      "href",
+      "/p/experiments/tickets",
+    );
+    expect(screen.getByRole("link", { name: "Edit Tickets" })).toHaveAttribute(
+      "href",
+      "/p/experiments/workbench/tickets",
+    );
+  });
+
+  /** @scenario An open row leads on to its results and its editor */
+  it("offers no editor to a reader, and no results before a first run", () => {
+    show({ editHref: undefined, hasRuns: false, runs: [] });
+    expect(screen.queryByRole("link", { name: "Edit Tickets" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "View results of Tickets" })).toBeNull();
   });
 });

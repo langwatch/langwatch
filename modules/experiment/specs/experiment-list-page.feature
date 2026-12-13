@@ -405,3 +405,9 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given a workbench run of 10 items over 2 targets with a pairwise comparison, so 30 cells
     Then the closed row shows 2 targets and no item count
     And the opened row reads its items from the run itself
+
+  @integration
+  Scenario: An open row leads on to its results and its editor
+    Given an opened row of an experiment that has run
+    When the person has read its details
+    Then the panel links to its results, and to the workbench for someone who may edit it
