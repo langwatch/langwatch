@@ -17,7 +17,12 @@ import {
   instantEvalCostUsd,
   instantEvalPriceUsd,
 } from "@langwatch/instant-eval-judge-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  estimateModelCost,
+  type ModelCost,
+  type ModelCostEstimateInput,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
 import { MonitorApi, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { monitorProcessModule } from "@langwatch/monitor-process";
 import { NotificationService } from "@langwatch/notification-contract";
@@ -87,6 +92,7 @@ function resultOf(rows: Record<string, unknown>[]): LangWatchQLQueryResult {
 function analyticsOf({
   traffic = 700,
   matched = 1_400,
+  turns = 0,
   sampleRows = [{ TraceId: "t1", input: "x".repeat(4_000), output: "" }],
   protections = VIEWER,
   refuse,
@@ -95,6 +101,8 @@ function analyticsOf({
 }: {
   traffic?: number;
   matched?: number;
+  /** Every trace of the matched conversations, for the conversation-level turns count. */
+  turns?: number;
   sampleRows?: Record<string, unknown>[];
   protections?: LangWatchQLProtections;
   refuse?: Error;
@@ -127,6 +135,7 @@ function analyticsOf({
         if (failSizing) throw new Error("ClickHouse went away");
         return resultOf(sampleRows);
       }
+      if (input.sql.includes(" IN (SELECT ")) return resultOf([{ total: String(turns) }]);
       const isTraffic = input.sql.includes("WHERE OccurredAt");
       return resultOf([{ total: String(isTraffic ? traffic : matched) }]);
     },
@@ -147,6 +156,8 @@ function serviceOf({
   editorOn = true,
   cache = MemoryOnlineEvaluationEstimateCacheRepository.create(),
   price = () => 0,
+  estimateCost,
+  costs = [],
   nowMs,
   monitors: monitorsOverride,
 }: {
@@ -156,6 +167,10 @@ function serviceOf({
   editorOn?: boolean;
   cache?: MemoryOnlineEvaluationEstimateCacheRepository;
   price?: (input: { model: string; promptTokens: number; completionTokens: number }) => number;
+  /** The whole price cascade, in place of `price`, which reads no project rule. */
+  estimateCost?: (input: ModelCostEstimateInput) => number;
+  /** The project's cost rules, or the failure reading them answers. */
+  costs?: ModelCost[] | Error;
   nowMs?: { value: number };
   /** The monitor module itself, in place of the scripted description. */
   monitors?: Pick<MonitorApi, "describeQuery">;
@@ -171,12 +186,18 @@ function serviceOf({
     analytics: analytics.analytics,
     monitors: monitorsOverride ?? monitors,
     modelProviders: createApiFixture<ModelProviderApi>({
-      estimateCost: ({ model, promptTokens, completionTokens }) =>
-        price({
-          model: model ?? "",
-          promptTokens: promptTokens ?? 0,
-          completionTokens: completionTokens ?? 0,
-        }),
+      estimateCost: (input) =>
+        estimateCost
+          ? estimateCost(input)
+          : price({
+              model: input.model ?? "",
+              promptTokens: input.promptTokens ?? 0,
+              completionTokens: input.completionTokens ?? 0,
+            }),
+      listCosts: async () => {
+        if (costs instanceof Error) throw costs;
+        return costs;
+      },
     }),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({
@@ -280,6 +301,42 @@ function bootMonitors(descriptions: Record<string, LangWatchQLStatementDescripti
     ],
   });
 }
+
+/** A project's cost rule for one model, per token. */
+function costRule({
+  model,
+  input,
+  output,
+}: {
+  model: string;
+  input: number;
+  output: number;
+}): ModelCost {
+  return {
+    id: `cost_${model}`,
+    organizationId: "organization_1",
+    projectId: "project_1",
+    scopeType: "PROJECT",
+    scopeId: "project_1",
+    model,
+    regex: `^${model.replace(/[/.]/g, "\\$&")}$`,
+    inputCostPerToken: input,
+    outputCostPerToken: output,
+    cacheReadCostPerToken: null,
+    cacheCreationCostPerToken: null,
+    cacheCreation1hCostPerToken: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+}
+
+/** A catalogue rate the project rule must win over. */
+const CATALOGUE_GPT_5 = {
+  model: "openai/gpt-5",
+  regex: "^openai\\/gpt-5$",
+  inputCostPerToken: 1e-5,
+  outputCostPerToken: 4e-5,
+};
 
 describe("OnlineEvaluationEstimateService", () => {
   describe("when the project is quiet", () => {
@@ -385,6 +442,58 @@ describe("OnlineEvaluationEstimateService", () => {
       );
       expect(estimate.costPerCallUsd).toBeNull();
       expect(estimate.costPerDayUsd).toBeNull();
+      expect(estimate.pricing.basis).toBe("unpriced");
+      expect(estimate.calls.perDay).toBe(200);
+    });
+
+    /** @scenario "An LLM judge is priced at the project's cost rule for its model" */
+    it("prices an LLM judge at the project's own rule over the catalogue rate", async () => {
+      const { service } = serviceOf({
+        costs: [costRule({ model: "openai/gpt-5", input: 2e-6, output: 8e-6 })],
+        estimateCost: (input) => estimateModelCost(input, [CATALOGUE_GPT_5]),
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ engine: { kind: "llm_judge", model: "openai/gpt-5", prompt: "abcd" } }),
+          BY,
+        ),
+      );
+      const promptTokens = Math.ceil((4_000 + 4) / 4) + LLM_JUDGE_FRAMING_TOKENS;
+      expect(estimate.pricing.basis).toBe("model_rate");
+      expect(estimate.costPerCallUsd).toBeCloseTo(
+        promptTokens * 2e-6 + LLM_JUDGE_ANSWER_TOKENS * 8e-6,
+      );
+    });
+
+    /** @scenario "An LLM judge is priced at the project's cost rule for its model" */
+    it("prices a model only a project rule names, and a rule of zero at zero", async () => {
+      const free = serviceOf({
+        costs: [costRule({ model: "acme/house-model", input: 0, output: 0 })],
+        estimateCost: (input) => estimateModelCost(input, []),
+      });
+      const estimate = validOf(
+        await free.service.estimate(
+          inputOf({ engine: { kind: "llm_judge", model: "acme/house-model" } }),
+          BY,
+        ),
+      );
+      expect(estimate.costPerCallUsd).toBe(0);
+      expect(estimate.pricing.basis).toBe("model_rate");
+    });
+
+    /** @scenario "Cost rules that cannot be read leave an LLM judge unpriced" */
+    it("leaves an LLM judge unpriced when the project's cost rules cannot be read", async () => {
+      const { service } = serviceOf({
+        costs: new Error("database went away"),
+        estimateCost: (input) => estimateModelCost(input, [CATALOGUE_GPT_5]),
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ engine: { kind: "llm_judge", model: "openai/gpt-5" } }),
+          BY,
+        ),
+      );
+      expect(estimate.costPerCallUsd).toBeNull();
       expect(estimate.pricing.basis).toBe("unpriced");
       expect(estimate.calls.perDay).toBe(200);
     });
@@ -583,6 +692,23 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(analytics.passes).toHaveLength(1);
     });
 
+    /** @scenario "A rate limit hit while sizing the call answers as an issue" */
+    it("answers a rate limit hit by the sample read as an issue, not a default size", async () => {
+      // Traffic and the match count pass the limit; the sample's first read is refused.
+      const analytics = analyticsOf({ rateLimitAfter: 2 });
+      const { service } = serviceOf({ analytics });
+      const estimate = await service.estimate(
+        inputOf({ engine: { kind: "llm_judge", model: "openai/gpt-5" } }),
+        BY,
+      );
+      expect(estimate).toEqual({
+        valid: false,
+        issues: [expect.objectContaining({ field: "query", code: "lwql_rate_limited" })],
+      });
+      expect(analytics.passes).toHaveLength(2);
+      expect(analytics.sizings).toEqual([]);
+    });
+
     it("lets any other failure through", async () => {
       const { service } = serviceOf({ analytics: analyticsOf({ refuse: new Error("boom") }) });
       await expect(service.estimate(inputOf(), BY)).rejects.toThrow("boom");
@@ -624,6 +750,45 @@ describe("OnlineEvaluationEstimateService", () => {
     const { service } = serviceOf({ analytics });
     await service.estimate(inputOf({ level: "conversation" }), BY);
     expect(analytics.counts()[1]).toContain("GROUP BY");
+  });
+
+  describe("when a conversation-level call reads every turn", () => {
+    /** @scenario "A conversation call is sized as every turn of the conversation" */
+    it("sizes one call as the sampled trace times the turns a matched conversation holds", async () => {
+      const seen: number[] = [];
+      const analytics = analyticsOf({ matched: 1_400, turns: 4_200 });
+      const { service } = serviceOf({
+        analytics,
+        price: ({ promptTokens }) => {
+          seen.push(promptTokens);
+          return promptTokens * 1e-6;
+        },
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ level: "conversation", engine: { kind: "llm_judge", model: "openai/gpt-5" } }),
+          BY,
+        ),
+      );
+      const promptTokens = Math.ceil((4_000 * 3) / 4) + LLM_JUDGE_FRAMING_TOKENS;
+      expect(estimate.pricing.tokensPerCall).toBe(promptTokens);
+      expect(seen[0]).toBe(promptTokens);
+      expect(analytics.counts().some((sql) => sql.includes(" IN (SELECT "))).toBe(true);
+    });
+
+    /** @scenario "A conversation call is sized as every turn of the conversation" */
+    it("counts no turns at trace level, nor for a code check", async () => {
+      const trace = analyticsOf({ turns: 4_200 });
+      await serviceOf({ analytics: trace }).service.estimate(
+        inputOf({ engine: { kind: "llm_judge", model: "openai/gpt-5" } }),
+        BY,
+      );
+      const code = analyticsOf({ turns: 4_200 });
+      await serviceOf({ analytics: code }).service.estimate(inputOf({ level: "conversation" }), BY);
+      for (const analytics of [trace, code]) {
+        expect(analytics.counts().some((sql) => sql.includes(" IN (SELECT "))).toBe(false);
+      }
+    });
   });
 
   /** @scenario "A batch evaluation's period condition is left out of the count" */

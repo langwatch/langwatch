@@ -79,6 +79,17 @@ second variable path. Routing through `executeForData` with a draft monitor reus
 rule of an online run without the receipt, the report or the cap. Requiring `TraceId` in the
 selection keeps the pass wrappers fixed instead of rewriting the user's projection.
 
+A code call on a per-project Lambda is not cancelled engine-side when a test runs out of time.
+The Lambda Invoke API has no operation that stops an accepted invocation: aborting the request
+only stops the wait, and the function runs until it returns or reaches its own timeout. The
+other levers do not fit. Setting the function's reserved concurrency to 0 throttles new calls
+for the whole project, online runs included, and leaves the running one alone. Asynchronous
+invocation cannot be cancelled either and would lose the answer the test shows. Killing the
+user code from inside the function would need a cancel channel into nlpgo per call, for a test
+bounded by 60 seconds. The engine call is therefore left to finish, bounded by the function's
+timeout, and `hasLateCosts` already tells the editor that a call was still running at the
+deadline.
+
 ## Consequences
 
 - The editor writes `SELECT TraceId, ...` so a query can be tested and paged.

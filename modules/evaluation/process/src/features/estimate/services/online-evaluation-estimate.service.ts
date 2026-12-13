@@ -13,7 +13,12 @@ import type {
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
 } from "@langwatch/evaluation-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  customRateAttributesOf,
+  type ModelCostRate,
+  type ModelProviderApi,
+  modelCostRatesOf,
+} from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant, Temporal } from "@langwatch/time";
@@ -32,6 +37,7 @@ import {
 } from "../rules/online-evaluation-estimate-refusal.rules.ts";
 import {
   averageRowBytes,
+  conversationTurnsStatement,
   countedConditions,
   dailyOf,
   ESTIMATE_COUNT_TTL_SECONDS,
@@ -47,6 +53,7 @@ import {
   protectionsFingerprint,
   sizingStatement,
   trafficStatement,
+  turnsPerConversation,
   windowParameters,
 } from "../rules/online-evaluation-estimate.rules.ts";
 
@@ -61,7 +68,7 @@ type OnlineEvaluationEstimateDeps = Readonly<{
     "resolveRunCaller" | "executeLangWatchQLPass" | "assertLangWatchQLWithinBounds"
   >;
   monitors: Pick<MonitorApi, "describeQuery">;
-  modelProviders: Pick<ModelProviderApi, "estimateCost">;
+  modelProviders: Pick<ModelProviderApi, "estimateCost" | "listCosts">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
   cache: OnlineEvaluationEstimateCacheRepository;
   now?: () => Instant;
@@ -86,6 +93,7 @@ const countedSchema = z.object({
 });
 type Counted = z.infer<typeof countedSchema>;
 const trafficSchema = z.object({ count: z.number().min(0) });
+const turnsSchema = z.object({ perConversation: z.number().min(1) });
 const sizedSchema = z.object({
   bytes: z.number().min(0),
   sizedFrom: z.enum(["sample", "default"]),
@@ -154,21 +162,24 @@ export class OnlineEvaluationEstimateService {
       days,
     });
     const calls = { perDay: matched.perDay * (input.sample ?? 1), isAtLeast: matched.isAtLeast };
-    const sized = engineReadsContent(input.engine)
-      ? await this.#sizeOf({
-          run,
-          variables: plan.variables,
-          window: {
-            start: Temporal.Instant.from(counted.value.start),
-            end: Temporal.Instant.from(counted.value.end),
-          },
-        })
-      : null;
+    const window = {
+      start: Temporal.Instant.from(counted.value.start),
+      end: Temporal.Instant.from(counted.value.end),
+    };
+    const isSized = engineReadsContent(input.engine);
+    const sized = isSized ? await this.#sizeOf({ run, variables: plan.variables, window }) : null;
+    const turns =
+      isSized && run.level === "conversation"
+        ? await this.#turnsPerConversation({ run, window, counted: counted.value })
+        : 1;
+    const rates =
+      input.engine.kind === "llm_judge" && input.engine.model !== undefined
+        ? await this.#projectRates(run.projectId)
+        : [];
     const price = priceEstimateCall({
       engine: input.engine,
-      textBytes: sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES,
-      priceModelCall: ({ model, promptTokens, completionTokens }) =>
-        this.deps.modelProviders.estimateCost({ attrs: {}, model, promptTokens, completionTokens }),
+      textBytes: Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns),
+      priceModelCall: (call) => (rates === null ? null : this.#priceModelCall({ ...call, rates })),
     });
     return {
       valid: true,
@@ -186,6 +197,97 @@ export class OnlineEvaluationEstimateService {
       countedAt: counted.value.countedAt,
       isCached,
     };
+  }
+
+  /**
+   * One call at the project's own cost rule for the model, else at the catalogue rate. A
+   * catalogue price of 0 means the catalogue does not know the model.
+   */
+  #priceModelCall({
+    model,
+    promptTokens,
+    completionTokens,
+    rates,
+  }: {
+    model: string;
+    promptTokens: number;
+    completionTokens: number;
+    rates: readonly ModelCostRate[];
+  }): number | null {
+    const attrs = customRateAttributesOf({ model, rates });
+    const cost = this.deps.modelProviders.estimateCost({
+      attrs,
+      model,
+      promptTokens,
+      completionTokens,
+    });
+    return Object.keys(attrs).length > 0 || cost > 0 ? cost : null;
+  }
+
+  /**
+   * The project's cost rules, or null when they cannot be read: a rule may name the model, so
+   * the catalogue price could be wrong and the call is left unpriced, as the judge leaves it.
+   */
+  async #projectRates(projectId: string): Promise<ModelCostRate[] | null> {
+    try {
+      return modelCostRatesOf(await this.deps.modelProviders.listCosts({ projectId }));
+    } catch (error) {
+      logger.warn(
+        { projectId, error: error instanceof Error ? error.message : String(error) },
+        "Could not read the project's cost rules for the online evaluation estimate; unpriced",
+      );
+      return null;
+    }
+  }
+
+  /**
+   * The traces a matched conversation holds, for a conversation-level call that reads them all.
+   * Best effort like the size: a failed read counts one trace a conversation.
+   */
+  async #turnsPerConversation({
+    run,
+    window,
+    counted,
+  }: {
+    run: EstimateRun;
+    window: { start: Instant; end: Instant };
+    counted: Counted;
+  }): Promise<number> {
+    if (counted.count === 0) return 1;
+    const key = estimateCacheKey([
+      "turns",
+      run.projectId,
+      run.viewer,
+      counted.days,
+      run.conditions,
+    ]);
+    const cached = turnsSchema.safeParse(await this.#find(key));
+    if (cached.success) return cached.data.perConversation;
+    try {
+      const turns = await this.#count({
+        run,
+        sql: conversationTurnsStatement({ conditions: run.conditions }),
+        window,
+        limit: ESTIMATE_MATCH_COUNT_LIMIT + 1,
+      });
+      const perConversation = turnsPerConversation({
+        turns,
+        conversations: Math.min(counted.count, ESTIMATE_MATCH_COUNT_LIMIT),
+      });
+      await this.#save({
+        key,
+        value: { perConversation },
+        ttlSeconds: ESTIMATE_COUNT_TTL_SECONDS,
+      });
+      return perConversation;
+    } catch (error) {
+      if (isRateLimited(error)) throw error;
+      logger.info(
+        { projectId: run.projectId, error: error instanceof Error ? error.message : String(error) },
+        "Could not count the turns of the matched conversations; sizing one trace a call",
+      );
+      return 1;
+    }
   }
 
   /** Traces the project sent in the last day, counted at most one past the window limit. */

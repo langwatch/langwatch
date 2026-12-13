@@ -219,6 +219,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the cap says it is a dollar amount above zero
 
   @integration
+  Scenario: A daily cap of zero is refused in words that fit the form
+    When the daily cap reads "0" and the member presses Save
+    Then nothing is written
+    And the cap says "A daily cap is more than 0 USD. Leave it unset for no cap."
+
+  @integration
   Scenario: Retrying a save whose online evaluation failed reuses the saved evaluator
     Given the evaluator saved and the online evaluation did not
     When the member presses Save again
@@ -303,6 +309,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a member without analytics:view
     When the member picks Decision model
     Then the project's own decision models are listed and the hosted one is not asked for
+
+  @integration
+  Scenario: Retrying the decision models without analytics:view asks only for the project's own
+    Given a member without analytics:view
+    And the project's decision models fail to load
+    When the member presses Retry
+    Then the project's own decision models are asked for again
+    And the hosted one is still not asked for
 
   @integration
   Scenario: Saving a How to judge change keeps the evaluator's own name

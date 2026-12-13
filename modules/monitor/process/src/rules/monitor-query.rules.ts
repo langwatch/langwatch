@@ -31,6 +31,7 @@ export const MONITOR_QUERY_FIELDS = [
   "endRule",
   "schedule",
   "dailyCapUsd",
+  "cappedUntil",
   "matchPlan",
 ] as const satisfies readonly (keyof Monitor)[];
 

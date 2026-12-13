@@ -36,7 +36,8 @@ export function useDecisionModels({
     return {
       status: "failed",
       retry: () => {
-        void access.refetch();
+        // A refetch ignores `enabled`; the server refuses the hosted read without analytics:view.
+        if (canReadHosted) void access.refetch();
         void own.refetch();
       },
     };

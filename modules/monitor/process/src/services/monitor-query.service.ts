@@ -183,6 +183,7 @@ export class MonitorQueryService {
         endRule: monitor.endRule ?? null,
         schedule: monitor.schedule ?? null,
         dailyCapUsd: monitor.dailyCapUsd ?? null,
+        cappedUntil: monitor.cappedUntil ?? null,
         matchPlan: monitor.matchPlan ?? null,
       }));
     }

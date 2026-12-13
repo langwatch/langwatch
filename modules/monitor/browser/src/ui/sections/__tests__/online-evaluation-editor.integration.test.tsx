@@ -42,6 +42,7 @@ const store = vi.hoisted(() => ({
     | { kind: "found"; monitor: unknown },
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   estimated: [] as unknown[],
+  refetched: [] as string[],
 }));
 
 /** The selections between SELECT and FROM. */
@@ -115,6 +116,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     refetch: () => Promise.resolve(),
   });
   const UNREAD = { ...answered(undefined), isLoading: true };
+  /** An unanswered read whose refetch is recorded: react-query runs one even while disabled. */
+  const refetching = (procedure: string) => ({
+    ...answered(undefined),
+    refetch: () => {
+      store.refetched.push(procedure);
+      return Promise.resolve();
+    },
+  });
   return {
     monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
       {
@@ -190,7 +199,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           listDecisionModelsForProject: {
             useQuery: () =>
               store.decision.kind === "fail"
-                ? { ...answered(undefined), isError: true }
+                ? { ...refetching("modelProvider.listDecisionModelsForProject"), isError: true }
                 : answered(store.decision.own),
           },
         } as never,
@@ -198,7 +207,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           access: {
             useQuery: () =>
               store.decision.kind === "fail"
-                ? { ...answered(undefined), isError: true }
+                ? { ...refetching("instantEval.access"), isError: true }
                 : answered({ hostedReleased: store.decision.hosted }),
           },
         } as never,
@@ -279,6 +288,7 @@ beforeEach(() => {
   store.saved = { kind: "none" };
   store.versions = { versions: [], labels: [], availableLabels: [] };
   store.estimated = [];
+  store.refetched = [];
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -481,6 +491,15 @@ describe("given a new online evaluation", () => {
     await pickEngine("decision");
     expect(screen.getByText("Couldn't load the decision models.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  /** @scenario "Retrying the decision models without analytics:view asks only for the project's own" */
+  it("retries only the project's own decision models without analytics:view", async () => {
+    store.decision = { kind: "fail" };
+    renderNew({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
+    await pickEngine("decision");
+    await user().click(screen.getByRole("button", { name: "Retry" }));
+    expect(store.refetched).toEqual(["modelProvider.listDecisionModelsForProject"]);
   });
 
   /** @scenario "Code takes the query's variables by name" */
@@ -784,6 +803,19 @@ describe("given Save on a new evaluation", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByText("A daily cap is at most 100,000 USD.")).toBeInTheDocument();
+  });
+
+  /** @scenario "A daily cap of zero is refused in words that fit the form" */
+  it("refuses a cap of zero with words that name the empty field, not the API's null", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    fireEvent.change(screen.getByLabelText("Daily cap"), { target: { value: "0" } });
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(
+      screen.getByText("A daily cap is more than 0 USD. Leave it unset for no cap."),
+    ).toBeInTheDocument();
   });
 
   /** @scenario "Retrying a save whose online evaluation failed reuses the saved evaluator" */

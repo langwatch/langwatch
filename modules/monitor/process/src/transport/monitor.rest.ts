@@ -84,6 +84,9 @@ function monitorWire(params: {
     ...(monitor.endRule === undefined ? {} : { endRule: monitor.endRule }),
     ...(monitor.schedule === undefined ? {} : { schedule: monitor.schedule }),
     ...(monitor.dailyCapUsd === undefined ? {} : { dailyCapUsd: monitor.dailyCapUsd }),
+    ...(monitor.cappedUntil === undefined
+      ? {}
+      : { cappedUntil: monitor.cappedUntil ? monitor.cappedUntil.toISOString() : null }),
     ...(monitor.matchPlan === undefined ? {} : { matchPlan: monitor.matchPlan }),
   };
 }

@@ -127,8 +127,11 @@ describe("the online evaluation query over REST", () => {
 
   describe("when the project does not have release_online_evaluations_foundations", () => {
     /** @scenario "Without the flag the REST API answers monitors as before" */
+    /** @scenario "Without the flag the REST read leaves cappedUntil out with the other query fields" */
     it("answers each monitor without the query fields and with its stored level", async () => {
-      const api = mountMonitorRest({ seed: [seeded] });
+      const api = mountMonitorRest({
+        seed: [{ ...seeded, cappedUntil: new Date("2026-12-14T00:00:00.000Z") }],
+      });
 
       const listed: Record<string, unknown>[] = await (await api.get("/api/monitors")).json();
       const single: Record<string, unknown> = await (
@@ -137,7 +140,14 @@ describe("the online evaluation query over REST", () => {
 
       for (const monitor of [listed[0], single]) {
         expect(monitor).toMatchObject({ id: "monitor-1", level: "thread" });
-        for (const field of ["query", "endRule", "schedule", "dailyCapUsd", "matchPlan"]) {
+        for (const field of [
+          "query",
+          "endRule",
+          "schedule",
+          "dailyCapUsd",
+          "cappedUntil",
+          "matchPlan",
+        ]) {
           expect(monitor).not.toHaveProperty(field);
         }
       }
@@ -149,6 +159,27 @@ describe("the online evaluation query over REST", () => {
       const listed: Record<string, unknown>[] = await (await api.get("/api/monitors")).json();
 
       expect(listed[0]).toMatchObject({ level: "thread", query: QUERY, dailyCapUsd: 3 });
+    });
+
+    /** @scenario "The REST read answers when a capped monitor runs again, as the tRPC read does" */
+    it("answers cappedUntil as an ISO instant, and null on a monitor never capped", async () => {
+      const capped = {
+        ...seeded,
+        id: "monitor-capped",
+        slug: "web-answers-capped",
+        cappedUntil: new Date("2026-12-14T00:00:00.000Z"),
+      };
+      const api = mountMonitorRest({ seed: [seeded, capped], onlineEvaluationsFoundations: true });
+
+      const single: Record<string, unknown> = await (
+        await api.get("/api/monitors/monitor-capped")
+      ).json();
+      const never: Record<string, unknown> = await (
+        await api.get("/api/monitors/monitor-1")
+      ).json();
+
+      expect(single.cappedUntil).toBe("2026-12-14T00:00:00.000Z");
+      expect(never.cappedUntil).toBeNull();
     });
   });
 });

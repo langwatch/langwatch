@@ -155,6 +155,13 @@ const monitorRestResponseSchemaDefinition = z.object({
   endRule: monitorEndRuleSchema.nullable().optional(),
   schedule: monitorScheduleSchema.nullable().optional(),
   dailyCapUsd: z.number().nullable().optional(),
+  cappedUntil: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+    ),
   matchPlan: monitorMatchPlanSchema
     .nullable()
     .optional()

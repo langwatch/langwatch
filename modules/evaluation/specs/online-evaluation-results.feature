@@ -107,6 +107,14 @@ Feature: Online evaluation results in the list and the Results tab
       When its results are read
       Then the guardrail run is not counted
 
+    @unit
+    Scenario: An evaluate call on an online evaluation's slug is not filed under its id
+      Given an online evaluation with a slug
+      When the legacy evaluate route runs it without as_guardrail
+      Then the run is filed under an id of its own, not the evaluation's
+      And its results never count the call as an online run
+      But a guardrail call on the same slug is still filed under the evaluation's id
+
     @integration
     Scenario: Only a run's latest revision counts
       Given a run that failed and was then corrected to a pass
