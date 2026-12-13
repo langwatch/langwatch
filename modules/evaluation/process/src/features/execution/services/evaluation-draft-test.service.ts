@@ -33,6 +33,7 @@ import {
   draftVariablesOf,
   OUT_OF_TIME,
   TIMED_OUT,
+  TRACE_LEVEL_ONLY,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
@@ -226,15 +227,7 @@ export class EvaluationDraftTestService {
     draft: Draft;
     userId: string;
   }): Promise<DraftRead> {
-    if (draft.level !== "trace") {
-      throw new MonitorQueryInvalidError([
-        {
-          field: "level",
-          code: "test_level_unsupported",
-          message: "Only a trace-level online evaluation can be tested on traces yet.",
-        },
-      ]);
-    }
+    if (draft.level !== "trace") throw new MonitorQueryInvalidError([TRACE_LEVEL_ONLY]);
     const described = await this.deps.monitors.describeQuery({
       projectId,
       level: draft.level,

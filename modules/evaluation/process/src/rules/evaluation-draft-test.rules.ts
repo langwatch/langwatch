@@ -18,6 +18,13 @@ export const DRAFT_TEST_KEY_PAGES = 3;
 
 const TRACE_ID_COLUMN = "TraceId";
 
+/** Why a conversation or batch draft cannot be tested on traces. */
+export const TRACE_LEVEL_ONLY: MonitorQueryIssue = {
+  field: "level",
+  code: "test_level_unsupported",
+  message: "Only a trace-level online evaluation can be tested on traces yet.",
+};
+
 /** The issues that keep a described statement from being tested, none when it can be. */
 export function draftTestIssues({
   selections,
