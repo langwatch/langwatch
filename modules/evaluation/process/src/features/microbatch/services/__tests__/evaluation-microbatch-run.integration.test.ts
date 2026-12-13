@@ -8,6 +8,7 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import {
   type AnalyticsApi,
   LangWatchQLAppFunctionKeyCapError,
+  LangWatchQLRateLimitedError,
   type LangWatchQLProtections,
   LangWatchQLResultTooLargeError,
 } from "@langwatch/analytics-contract";
@@ -23,6 +24,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { RedisEvaluationMicrobatchQueueRepository } from "../../../../repositories/redis/redis.evaluation-microbatch-queue.repository.ts";
 import {
   MICROBATCH_MAX_TICKS,
@@ -76,14 +78,14 @@ function monitorOf(input: {
   plan?: MonitorMatchPlan;
   enabled?: boolean;
 }): MonitorWithEvaluator {
-  return {
+  return buildMonitor({
     id: input.id,
     enabled: input.enabled ?? true,
     executionMode: "ON_MESSAGE",
     level: "trace",
     query: QUERY,
     matchPlan: input.plan ?? planOf(),
-  } as MonitorWithEvaluator;
+  });
 }
 
 describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch run", () => {
@@ -101,6 +103,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
   let failSends: number;
   /** Most traces whose raw result fits the result ceiling; past it the pass is refused. */
   let resultCap: number | undefined;
+  /** Passes refused at the project's per-minute LangWatchQL limit before one is admitted. */
+  let rateLimited: number;
 
   async function insertTraces(rows: { traceId: string; input: string }[]) {
     await client.insert({
@@ -139,8 +143,13 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
   const analytics = createApiFixture<AnalyticsApi>({
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "microbatch-key" }),
     resolveProjectProtections: async () => PROTECTIONS,
-    assertLangWatchQLWithinBounds: async () => undefined,
-    validateLangWatchQL: () => ({ appFunctions: [] }) as never,
+    assertLangWatchQLWithinBounds: async () => {
+      if (rateLimited > 0) {
+        rateLimited -= 1;
+        throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+      }
+    },
+    validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
     hydrateLangWatchQLTextPage: async ({ project: caller, sql, traceIds }) => {
       pageSizes.push(traceIds.length);
       if (failPages > 0) {
@@ -244,6 +253,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     rowCeiling = undefined;
     failSends = 0;
     resultCap = undefined;
+    rateLimited = 0;
   });
 
   afterAll(async () => {
@@ -547,6 +557,32 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
 
     expect(pageSizes).toEqual([4, 2, 2]);
     expect(sent.map((one) => one.traceId).toSorted()).toEqual(ids.toSorted());
+  });
+
+  /** @scenario "A project past its LangWatchQL limit stops its run without counting a tick" */
+  it("stops the run at the rate limit, keeping every trace due with no tick counted", async () => {
+    await insertTraces([
+      { traceId: "t-rl-a", input: "refund a" },
+      { traceId: "t-rl-b", input: "refund b" },
+    ]);
+    await enqueue("m1", ["t-rl-a"]);
+    await enqueue("m2", ["t-rl-b"]);
+    rateLimited = 1;
+    const { runner, sent } = runnerOver({
+      monitors: [monitorOf({ id: "m1" }), monitorOf({ id: "m2" })],
+    });
+
+    await runner.runProject({ projectId: project });
+
+    expect(sent).toEqual([]);
+    expect(pageSizes).toEqual([]);
+    for (const monitorId of ["m1", "m2"]) {
+      expect((await queued(monitorId)).map((one) => one.entry?.ticks)).toEqual([0]);
+    }
+    expect(await queue.findProjects({ limit: 100_000 })).toContain(project);
+
+    await runner.runProject({ projectId: project });
+    expect(sent.map((one) => one.traceId).toSorted()).toEqual(["t-rl-a", "t-rl-b"]);
   });
 
   /** @scenario "An unreadable flag keeps the project's queues" */

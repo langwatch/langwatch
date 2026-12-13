@@ -4,11 +4,21 @@
  * ADR-246.
  * @see modules/evaluation/specs/online-evaluation-microbatch.feature
  */
+import type { EventingCommands, EventingCommandSender } from "@langwatch/eventing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { nowEpochMs } from "@langwatch/time";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DAILY_CAP_SKIP } from "../rules/evaluation-daily-cap.rules.ts";
+import type { RecordOnlineEvaluationCappedCommandData } from "../eventing/evaluation-lifecycle.events.ts";
+import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
+import { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
+import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
+import { MemoryEvaluationCostRepository } from "../repositories/memory/memory.evaluation-cost.repository.ts";
+import { MemoryEvaluationDailySpendRepository } from "../repositories/memory/memory.evaluation-daily-spend.repository.ts";
+import { DAILY_CAP_SKIP, dailyCapDayOf, toNanoUsd } from "../rules/evaluation-daily-cap.rules.ts";
 import { MICROBATCH_SKIP } from "../rules/evaluation-microbatch.rules.ts";
 import { QUERY_MATCH_SKIP } from "../rules/evaluation-query-match.rules.ts";
+import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import {
   CHANNEL_WEB,
   call,
@@ -31,6 +41,27 @@ const TEXT_SEARCH = call(
   { kind: "literal", value: 0 },
 );
 const QUESTION = { text: "CapturedInput", alias: "question", appFunction: null };
+
+/** The module's own daily cap over a memory spend store, every flag on. */
+function dailyCapOver(spend: MemoryEvaluationDailySpendRepository): EvaluationDailyCapService {
+  const lifecycle = EvaluationLifecycleService.create();
+  lifecycle.connect(
+    createApiFixture<EventingCommands<EvaluationLifecyclePipeline>>({
+      recordOnlineEvaluationCapped: createApiFixture<
+        EventingCommandSender<RecordOnlineEvaluationCappedCommandData>
+      >({ send: async () => undefined }),
+    }),
+  );
+  return EvaluationDailyCapService.create({
+    spend,
+    costs: MemoryEvaluationCostRepository.create(),
+    lifecycle,
+    editorFlag: EvaluationEditorFlagService.create({
+      flags: { isEnabled: async () => true },
+      projects: { findOrganizationId: async () => "organization-test" },
+    }),
+  });
+}
 
 const microbatchMonitor = (input: { sample?: number } = {}) =>
   queryMonitor({ plan: planOf([TEXT_SEARCH], [QUESTION]), ...input });
@@ -195,21 +226,26 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
     });
 
     /** @scenario "A matched run counts toward the daily cap" */
-    it("holds the daily cap before the judge, and a spent cap skips the run", async () => {
+    it("skips the run once today's spend has reached the monitor's cap", async () => {
       const harness = matchHarness({ microbatchFlag: true });
-      const hold = vi.fn(async () => ({ kind: "capped" as const }));
+      const spend = MemoryEvaluationDailySpendRepository.create();
+      const day = dailyCapDayOf(nowEpochMs());
+      await spend.seed({
+        projectId: PROJECT,
+        monitorId: MONITOR,
+        day: day.day,
+        spentNanoUsd: toNanoUsd(1),
+        calls: 10,
+      });
 
       const { deps, events } = await prepare({
-        monitor: microbatchMonitor(),
+        monitor: queryMonitor({ plan: planOf([TEXT_SEARCH], [QUESTION]), dailyCapUsd: 1 }),
         harness,
         attempt: 1,
         overrides: { microbatch: { variables: { question: "where is my refund?" } } },
-        dailyCap: { hold, settle: vi.fn(), release: vi.fn() } as never,
+        dailyCap: dailyCapOver(spend),
       });
 
-      expect(hold).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ traceId: TRACE }) }),
-      );
       expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
       expect(events).toEqual([
         expect.objectContaining({

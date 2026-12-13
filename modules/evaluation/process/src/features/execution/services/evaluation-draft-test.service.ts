@@ -5,7 +5,6 @@ import {
   type LangWatchQLRunCaller,
 } from "@langwatch/analytics-contract";
 import {
-  getEvaluatorDataForParams,
   OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
   type OnlineEvaluationTestResult,
@@ -23,6 +22,7 @@ import { createLogger } from "@langwatch/observability";
 import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
 import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
@@ -362,7 +362,7 @@ export class EvaluationDraftTestService {
         this.deps.runner.runDraft({
           projectId,
           evaluatorType: draft.evaluatorType,
-          data: getEvaluatorDataForParams(draft.evaluatorType, variables),
+          data: evaluatorDataOfVariables({ evaluatorType: draft.evaluatorType, variables }),
           settings: draft.settings,
           engine: draft.engine,
           ...(draft.workflowId === undefined ? {} : { workflowId: draft.workflowId }),

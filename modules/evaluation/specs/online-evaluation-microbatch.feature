@@ -145,6 +145,18 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     And it is sent on the next tick without running the query again
 
   @integration
+  Scenario: A project past its LangWatchQL limit stops its run without counting a tick
+    Given the project is past its per-minute LangWatchQL limit
+    When the project's micro-batch runs
+    Then no pass reads, the run stops, and every queued trace stays due with no tick counted
+    And the next run judges them
+
+  @integration
+  Scenario: The memory and Redis micro-batch queues answer alike
+    When the same queue operations run on the memory queue and on Redis
+    Then both queue a trace once, take the oldest due first, write back only queued traces, and settle monitors and projects alike
+
+  @integration
   Scenario: An unreadable flag keeps the project's queues
     Given the project's flags cannot be read
     When the project's micro-batch runs

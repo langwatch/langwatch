@@ -15,7 +15,6 @@ import {
 } from "@langwatch/dataset-contract";
 import {
   EvaluatorNotFoundError,
-  getEvaluatorDataForParams,
   passesEvaluatorDataThrough,
   TraceNotEvaluatableError,
 } from "@langwatch/evaluation-contract";
@@ -31,7 +30,10 @@ import type {
   DataForEvaluation,
   EvaluationExecutionDeps,
 } from "../features/execution/services/evaluation-execution.service.ts";
-import { canonicalMappingsOf } from "../rules/evaluation-dispatch.rules.ts";
+import {
+  canonicalMappingsOf,
+  evaluatorDataOfVariables,
+} from "../rules/evaluation-dispatch.rules.ts";
 import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
@@ -53,9 +55,6 @@ const INTERNAL_PROTECTIONS: ReadProtections = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
 };
-
-/** Text fields the shared conversion reads as absent when empty; a statement's `""` is a value. */
-const EMPTY_STRING_FIELDS = ["input", "output", "expected_output"] as const;
 
 export class EvaluationDataService {
   static create(deps: EvaluationExecutionDeps): EvaluationDataService {
@@ -154,13 +153,7 @@ export class EvaluationDataService {
     variables: Record<string, unknown>;
   }): DataForEvaluation {
     if (!passesEvaluatorDataThrough(evaluatorType)) this.assertInstalled(evaluatorType);
-    const built = getEvaluatorDataForParams(evaluatorType, variables);
-    if (built.type !== "default") return built;
-    const empty = EMPTY_STRING_FIELDS.filter((field) => variables[field] === "");
-    return {
-      ...built,
-      data: { ...built.data, ...Object.fromEntries(empty.map((field) => [field, ""])) },
-    };
+    return evaluatorDataOfVariables({ evaluatorType, variables });
   }
 
   /**

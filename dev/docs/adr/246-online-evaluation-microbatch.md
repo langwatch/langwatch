@@ -35,7 +35,9 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
 2. **Redis layout.** Per project, one hash slot (`evaluation:microbatch:{<projectId>}:*`): the
    set of monitors with queued traces, and per monitor a sorted set of trace ids by when they were
    queued plus a hash of their entries and tick attempts. A global sorted set lists the projects
-   with queued traces. Every key lives 24 hours past its last write. A monitor holds at most
+   with queued traces. Every key lives 24 hours past its last write: enqueue, retry and a
+   settlement that lists a project again each set the expiry of the keys they write. A monitor
+   holds at most
    100,000 queued traces; past that a trace is not queued and the drop is logged.
 3. **One global tick, one run per project.** A scheduled process manager on the global
    `evaluation_microbatch` pipeline wakes every 60 seconds and records one intent per wake. Its
@@ -52,11 +54,14 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
    and run, so a monitor drains up to 10,000 traces a minute. A pass refused for naming more
    conversations, traces or spans than one hydration may read is read again in passes sized to
    that cap; a pass refused for its read budget or result size, or whose rows were cut at the
-   hydrated-bytes ceiling, is read again in halves. A cut page is never settled, since a trace past the cut is
-   not a non-match. The statement must output `TraceId` as its own column, since the page pass
+   hydrated-bytes ceiling, is read again in halves. A cut page is never settled, since a trace
+   past the cut is not a non-match. The statement must output `TraceId` as its own column, since the page pass
    finds its rows by it; a micro-batch plan without one is refused when saved
    (`query_trace_id_missing`). A matched trace whose send fails stays queued holding its matched
    command, with the ticks it had, and that command is sent on the next tick without a new match.
+   A pass that cannot ask at all, because the project is past its per-minute LangWatchQL limit
+   or its caller cannot be resolved, stops the project's run: its traces stay due with no tick
+   counted, and the next tick tries again.
    A project whose flag reads off, or cannot be read, keeps its queues until they expire: a
    cached flag store answers a failed read with the default, off, so off cannot mean delete.
 5. **Not projected yet.** A trace no row came back for is checked against `trace_summaries`
@@ -70,7 +75,8 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
    prefix, and it keeps the arriving run's evaluation id, so a tick that resends a trace runs the
    judge once through the receipt's operation key. Preparation, with both flags still on and the
    plan still on the micro-batch, reads the command as matched: it skips the preconditions and the
-   in-memory match, and the evaluator reads the carried variables as Test it hands them. A plan
+   in-memory match, and the evaluator reads the carried variables as Test it hands them: both
+   go through one rule (`evaluatorDataOfVariables`), which keeps a selected empty string. A plan
    without variables keeps the monitor's own mappings. Variables over 256 KB end as a reported skip
    naming why. The run then takes the online path: the daily cap hold (ADR-241), the receipt, the
    reported event.

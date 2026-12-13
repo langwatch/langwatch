@@ -45,15 +45,24 @@ if redis.call('ZCARD', KEYS[1]) == 0 then redis.call('SREM', KEYS[2], ARGV[1]) e
 return 1
 `;
 
-/** KEYS: queue, entries. ARGV: due at, then trace id and entry pairs. Only still queued traces. */
+/**
+ * KEYS: queue, entries. ARGV: ttl ms, due at, then trace id and entry pairs. Writes only traces
+ * still queued, and keeps what it wrote on the queue's expiry.
+ */
 const RETRY_SCRIPT = `
-for i = 2, #ARGV, 2 do
+local written = 0
+for i = 3, #ARGV, 2 do
   if redis.call('ZSCORE', KEYS[1], ARGV[i]) then
-    redis.call('ZADD', KEYS[1], 'XX', ARGV[1], ARGV[i])
+    redis.call('ZADD', KEYS[1], 'XX', ARGV[2], ARGV[i])
     redis.call('HSET', KEYS[2], ARGV[i], ARGV[i + 1])
+    written = written + 1
   end
 end
-return 1
+if written > 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  redis.call('PEXPIRE', KEYS[2], ARGV[1])
+end
+return written
 `;
 
 /** Per project a set of monitors; per monitor a sorted set of trace ids by due time and entries. */
@@ -151,6 +160,7 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
       2,
       keys.queue,
       keys.entries,
+      String(MICROBATCH_QUEUE_TTL_MS),
       String(input.dueAt),
       ...input.traces.flatMap(({ traceId, entry }) => [traceId, JSON.stringify(entry)]),
     );
@@ -172,7 +182,12 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
 
   async settleProject({ projectId, now }: { projectId: string; now: number }): Promise<void> {
     const monitors = keysOf({ projectId }).monitors;
-    const relist = () => this.redis.zadd(PROJECTS_KEY, "NX", String(now), projectId);
+    const relist = () =>
+      this.redis
+        .multi()
+        .zadd(PROJECTS_KEY, "NX", String(now), projectId)
+        .pexpire(PROJECTS_KEY, MICROBATCH_QUEUE_TTL_MS)
+        .exec();
     // A project still holding traces is listed again, should a listing have been lost.
     if ((await this.redis.scard(monitors)) > 0) {
       await relist();

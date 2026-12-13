@@ -51,6 +51,17 @@ type EvaluationMicrobatchRunDeps = Readonly<{
   now?: () => number;
 }>;
 
+/**
+ * A pass that could not ask at all: the project is past its per-minute LangWatchQL limit or its
+ * caller could not be resolved. The run stops; its traces stay due and count no tick.
+ */
+class MicrobatchRunHaltedError extends Error {
+  constructor(readonly reason: unknown) {
+    super(reason instanceof Error ? reason.message : String(reason));
+    this.name = "MicrobatchRunHaltedError";
+  }
+}
+
 /** What one pass did with its traces. */
 type PassOutcome = Readonly<{
   matched: number;
@@ -109,6 +120,13 @@ export class EvaluationMicrobatchRunService {
         await this.drainMonitor({ key, monitor, startedAt, callerOf });
         await this.deps.queue.settleMonitor(key);
       } catch (error) {
+        if (error instanceof MicrobatchRunHaltedError) {
+          logger.warn(
+            { projectId, monitorId, error: error.message },
+            "The project's micro-batch run stopped before it could read; its traces stay due",
+          );
+          break;
+        }
         logger.error(
           { projectId, monitorId, error: error instanceof Error ? error.message : String(error) },
           "An online evaluation's micro-batch run failed; its traces stay queued",
@@ -193,6 +211,7 @@ export class EvaluationMicrobatchRunService {
     try {
       page = await this.readPage(input);
     } catch (error) {
+      if (error instanceof MicrobatchRunHaltedError) throw error;
       failure = error;
     }
     if (!page?.isComplete) {
@@ -284,8 +303,14 @@ export class EvaluationMicrobatchRunService {
 
   /** The page pass over the traces as the project, hydrated with the statement's calls. */
   private async readPage({ monitor, traces, callerOf }: PassInput): Promise<LangWatchQLTextPage> {
-    const { project, protections } = await callerOf();
-    await this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: project.id });
+    let caller: LangWatchQLRunCaller;
+    try {
+      caller = await callerOf();
+      await this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: caller.project.id });
+    } catch (error) {
+      throw new MicrobatchRunHaltedError(error);
+    }
+    const { project, protections } = caller;
     const calls = this.deps.analytics.validateLangWatchQL({
       projectId: project.id,
       protections,

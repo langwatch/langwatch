@@ -75,6 +75,7 @@ export function queryMonitor(input: {
   level?: "trace" | "thread";
   sample?: number;
   query?: string | null;
+  dailyCapUsd?: number;
 }) {
   return buildMonitor({
     query: input.query === undefined ? "FROM traces WHERE ..." : input.query,
@@ -82,6 +83,7 @@ export function queryMonitor(input: {
     level: input.level ?? "trace",
     sample: input.sample ?? 1,
     preconditions: REFUSING_PRECONDITIONS,
+    ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
   });
 }
 

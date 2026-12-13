@@ -18,6 +18,8 @@ import {
 } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
+import { draftVariablesOf } from "./evaluation-draft-test.rules.ts";
+
 /** How often the global tick wakes. */
 export const MICROBATCH_TICK_MS = 60_000;
 /** Trace ids one page pass reads. */
@@ -114,9 +116,7 @@ export function matchedVariablesOf({
   plan: MonitorMatchPlan;
 }): NonNullable<ExecuteEvaluationCommandData["microbatch"]> {
   if (plan.variables.length === 0) return { variables: null };
-  const variables = Object.fromEntries(
-    plan.variables.map((variable) => [variable.name, row[variable.name]]),
-  );
+  const variables = draftVariablesOf({ row, plan });
   const bytes = new TextEncoder().encode(JSON.stringify(variables)).byteLength;
   return bytes > MICROBATCH_VARIABLES_MAX_BYTES
     ? { variables: null, isOversized: true }
