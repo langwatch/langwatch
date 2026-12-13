@@ -106,7 +106,8 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
   Scenario: Turning the flag off stops the project's micro-batch
     Given release_online_evaluations_microbatch is turned off for a project with queued traces
     When the project's micro-batch runs
-    Then its queues are cleared and nothing is judged
+    Then nothing is judged and the queued traces are kept until the queue expires
+    And once they have expired the project leaves the list
 
   @integration
   Scenario: A pass reads at most 1,000 traces and a run drains up to 10 passes
@@ -123,6 +124,13 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     And every trace is judged
 
   @integration
+  Scenario: A pass refused for too large a result is read again in halves
+    Given the raw rows of a pass weigh more than one result may hold
+    When the project's micro-batch runs
+    Then the pass is read again in halves
+    And every trace is judged
+
+  @integration
   Scenario: A pass cut at the hydrated byte ceiling is read again in halves
     Given the hydrated rows of a pass weigh more than one run may hold
     When the project's micro-batch runs
@@ -133,8 +141,8 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
   Scenario: A matched trace that could not be sent is sent on the next tick without a tick counted
     Given a matched trace whose executeEvaluation send fails
     When the project's micro-batch runs
-    Then the trace stays queued with the ticks it had
-    And it is sent on the next tick
+    Then the trace stays queued with the ticks it had and the command it was sent with
+    And it is sent on the next tick without running the query again
 
   @integration
   Scenario: An unreadable flag keeps the project's queues

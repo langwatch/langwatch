@@ -5,6 +5,7 @@
 import {
   LangWatchQLAppFunctionKeyCapError,
   LangWatchQLAppFunctionReadBudgetError,
+  LangWatchQLResultTooLargeError,
 } from "@langwatch/analytics-contract";
 import {
   executeEvaluationCommandDataSchema,
@@ -146,7 +147,7 @@ export type MicrobatchPassSplit =
 
 /**
  * The smaller passes a refused or cut page is read again in: sized to the key cap it passed, half
- * otherwise. None for a single trace, or for a refusal a smaller page does not cure.
+ * for a read budget, result size or byte ceiling. None for one trace or any other refusal.
  */
 export function microbatchPassSplit({
   traces,
@@ -165,7 +166,10 @@ export function microbatchPassSplit({
     const size = Math.floor((traces * cap) / distinct);
     return { kind: "split", size: Math.max(1, Math.min(traces - 1, size)) };
   }
-  if (error === undefined || error instanceof LangWatchQLAppFunctionReadBudgetError) return halves;
+  const isTooMuch =
+    error instanceof LangWatchQLAppFunctionReadBudgetError ||
+    error instanceof LangWatchQLResultTooLargeError;
+  if (error === undefined || isTooMuch) return halves;
   return { kind: "none" };
 }
 

@@ -89,14 +89,19 @@ export class EvaluationMicrobatchRunService {
   async runProject({ projectId }: { projectId: string }): Promise<void> {
     const startedAt = this.now();
     const monitorIds = await this.deps.queue.findMonitors({ projectId });
-    const isOn = monitorIds.length > 0 ? await this.flagOf(projectId) : false;
-    if (isOn === undefined) return;
+    // Off and unreadable look alike from a cached flag store, so neither clears the queues: they
+    // expire with the queue TTL, and the project leaves the list once they have.
+    const isOn = monitorIds.length > 0 && (await this.flagOf(projectId)) === true;
+    if (!isOn) {
+      await this.deps.queue.settleProject({ projectId, now: this.now() });
+      return;
+    }
     let caller: Promise<LangWatchQLRunCaller> | undefined;
     const callerOf = () => (caller ??= this.callerOf(projectId));
     for (const monitorId of monitorIds) {
       const key = { projectId, monitorId };
       try {
-        const monitor = isOn ? await this.runnableMonitor(key) : undefined;
+        const monitor = await this.runnableMonitor(key);
         if (!monitor) {
           await this.deps.queue.clearMonitor(key);
           continue;
@@ -165,7 +170,14 @@ export class EvaluationMicrobatchRunService {
       });
       const unreadable = due.filter((queued) => !queued.entry).map((queued) => queued.traceId);
       await this.deps.queue.remove({ ...key, traceIds: unreadable });
-      const traces = due.filter((queued): queued is QueuedTrace => queued.entry !== undefined);
+      const read = due.filter((queued): queued is QueuedTrace => queued.entry !== undefined);
+      const carried = read.filter((queued) => queued.entry.data.microbatch !== undefined);
+      await this.send({
+        key,
+        startedAt,
+        matches: carried.map((trace) => ({ trace, data: trace.entry.data })),
+      });
+      const traces = read.filter((queued) => queued.entry.data.microbatch === undefined);
       if (traces.length > 0) {
         const outcome = await this.runPass({ key, monitor, traces, startedAt, callerOf });
         logger.debug({ ...key, traces: traces.length, ...outcome }, "Micro-batch pass done");
@@ -201,14 +213,13 @@ export class EvaluationMicrobatchRunService {
       return { ...settled, matched: 0, unsent: 0 };
     }
     const byTrace = matchedRowsByTrace(page.rows);
-    const { sent, unsent } = await this.dispatchMatches({ ...input, byTrace });
-    await this.deps.queue.remove({ ...key, traceIds: sent });
-    // Due again on the next tick with the ticks they had: a failed send is no projection miss.
-    await this.deps.queue.retry({
-      ...key,
-      traces: unsent,
-      dueAt: startedAt + MICROBATCH_TICK_MS / 2,
+    const matches = traces.flatMap((trace) => {
+      const row = byTrace.get(trace.traceId);
+      if (!row) return [];
+      const microbatch = matchedVariablesOf({ row, plan: monitor.matchPlan });
+      return [{ trace, data: { ...trace.entry.data, microbatch } }];
     });
+    const { sent, unsent } = await this.send({ key, startedAt, matches });
     const unmatched = traces.filter((trace) => !byTrace.has(trace.traceId));
     const projected = await this.projectedOf({ key, unmatched });
     const settled = await this.settleUnmatched({
@@ -218,7 +229,7 @@ export class EvaluationMicrobatchRunService {
       monitor,
       startedAt,
     });
-    return { ...settled, matched: sent.length, unsent: unsent.length };
+    return { ...settled, matched: sent, unsent };
   }
 
   /** A refused or cut page read again as smaller passes, one after another. */
@@ -235,36 +246,40 @@ export class EvaluationMicrobatchRunService {
     return total;
   }
 
-  /** Sends executeEvaluation for every trace a row came back for. */
-  private async dispatchMatches({
+  /**
+   * Sends each matched command. A failed send stays queued holding the command it was, so the
+   * next tick sends it again without matching it again and without counting a tick.
+   */
+  private async send({
     key,
-    monitor,
-    traces,
-    byTrace,
-  }: PassInput & { byTrace: ReadonlyMap<string, Readonly<Record<string, unknown>>> }): Promise<{
-    sent: string[];
-    unsent: QueuedTrace[];
-  }> {
+    startedAt,
+    matches,
+  }: {
+    key: MicrobatchMonitorKey;
+    startedAt: number;
+    matches: readonly Readonly<{ trace: QueuedTrace; data: ExecuteEvaluationCommandData }>[];
+  }): Promise<{ sent: number; unsent: number }> {
     const sent: string[] = [];
     const unsent: QueuedTrace[] = [];
-    for (const trace of traces) {
-      const row = byTrace.get(trace.traceId);
-      if (!row) continue;
+    for (const { trace, data } of matches) {
       try {
-        await this.deps.dispatch({
-          ...trace.entry.data,
-          microbatch: matchedVariablesOf({ row, plan: monitor.matchPlan }),
-        });
+        await this.deps.dispatch(data);
         sent.push(trace.traceId);
       } catch (error) {
         logger.warn(
           { ...key, traceId: trace.traceId, error: error instanceof Error ? error.message : error },
           "A micro-batch match could not be sent; it is sent again on the next tick",
         );
-        unsent.push(trace);
+        unsent.push({ ...trace, entry: { ...trace.entry, data } });
       }
     }
-    return { sent, unsent };
+    await this.deps.queue.remove({ ...key, traceIds: sent });
+    await this.deps.queue.retry({
+      ...key,
+      traces: unsent,
+      dueAt: startedAt + MICROBATCH_TICK_MS / 2,
+    });
+    return { sent: sent.length, unsent: unsent.length };
   }
 
   /** The page pass over the traces as the project, hydrated with the statement's calls. */

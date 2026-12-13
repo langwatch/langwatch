@@ -9,6 +9,7 @@ import {
   type AnalyticsApi,
   LangWatchQLAppFunctionKeyCapError,
   type LangWatchQLProtections,
+  LangWatchQLResultTooLargeError,
 } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
@@ -98,6 +99,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
   /** Most rows that fit under the hydrated byte ceiling; past it the page is cut. */
   let rowCeiling: number | undefined;
   let failSends: number;
+  /** Most traces whose raw result fits the result ceiling; past it the pass is refused. */
+  let resultCap: number | undefined;
 
   async function insertTraces(rows: { traceId: string; input: string }[]) {
     await client.insert({
@@ -143,6 +146,9 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
       if (failPages > 0) {
         failPages -= 1;
         throw new Error("ClickHouse is down");
+      }
+      if (resultCap !== undefined && traceIds.length > resultCap) {
+        throw new LangWatchQLResultTooLargeError(8_000_000);
       }
       if (keyCap !== undefined && traceIds.length > keyCap) {
         throw new LangWatchQLAppFunctionKeyCapError({
@@ -237,6 +243,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     keyCap = undefined;
     rowCeiling = undefined;
     failSends = 0;
+    resultCap = undefined;
   });
 
   afterAll(async () => {
@@ -318,8 +325,9 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
       expect(await redis.hlen(`evaluation:microbatch:{${project}}:entries:m1`)).toBe(0);
     });
 
-    it("keeps a project listed while one of its monitors holds a trace", async () => {
+    it("keeps a project listed while one of its monitors holds a trace, listing it again", async () => {
       await enqueue("m1", ["t1"]);
+      await redis.zrem("evaluation:microbatch:projects", project);
 
       await queue.settleProject({ projectId: project, now: 10 });
 
@@ -453,7 +461,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
   });
 
   /** @scenario "Turning the flag off stops the project's micro-batch" */
-  it("clears the project's queues when the flag is off", async () => {
+  it("judges nothing and leaves the queues to expire when the flag is off", async () => {
     await insertTraces([{ traceId: "t-1", input: "refund" }]);
     await enqueue("m1", ["t-1"]);
     const { runner, sent } = runnerOver({ monitors: [monitorOf({ id: "m1" })], flagOn: false });
@@ -461,7 +469,13 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     await runner.runProject({ projectId: project });
 
     expect(sent).toEqual([]);
-    expect(await queue.findMonitors({ projectId: project })).toEqual([]);
+    expect(pageSizes).toEqual([]);
+    expect((await queued("m1")).map((one) => one.traceId)).toEqual(["t-1"]);
+    expect(await redis.pttl(`evaluation:microbatch:{${project}}:queue:m1`)).toBeGreaterThan(0);
+
+    const keys = await redis.keys(`evaluation:microbatch:{${project}}:*`);
+    await redis.del(...keys);
+    await runner.runProject({ projectId: project });
     expect(await queue.findProjects({ limit: 100_000 })).not.toContain(project);
   });
 
@@ -511,8 +525,28 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     now += MICROBATCH_TICK_MS;
     await runner.runProject({ projectId: project });
 
-    expect(sent.map((one) => one.traceId)).toEqual(["t-send"]);
+    expect(sent).toEqual([
+      expect.objectContaining({
+        traceId: "t-send",
+        microbatch: { variables: { question: "refund" } },
+      }),
+    ]);
+    expect(pageSizes).toEqual([1]);
     expect(await queued("m1")).toEqual([]);
+  });
+
+  /** @scenario "A pass refused for too large a result is read again in halves" */
+  it("reads a pass whose raw result is too large again in halves", async () => {
+    const ids = Array.from({ length: 4 }, (_, index) => `t-big-${index}`);
+    await insertTraces(ids.map((traceId) => ({ traceId, input: `refund ${traceId}` })));
+    await enqueue("m1", ids);
+    resultCap = 2;
+    const { runner, sent } = runnerOver({ monitors: [monitorOf({ id: "m1" })] });
+
+    await runner.runProject({ projectId: project });
+
+    expect(pageSizes).toEqual([4, 2, 2]);
+    expect(sent.map((one) => one.traceId).toSorted()).toEqual(ids.toSorted());
   });
 
   /** @scenario "An unreadable flag keeps the project's queues" */

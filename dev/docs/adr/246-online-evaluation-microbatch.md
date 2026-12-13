@@ -51,12 +51,14 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
    and sends `executeEvaluation` for every trace a row came back for. Up to 10 passes per monitor
    and run, so a monitor drains up to 10,000 traces a minute. A pass refused for naming more
    conversations, traces or spans than one hydration may read is read again in passes sized to
-   that cap; a pass refused for its read budget, or whose rows were cut at the hydrated-bytes
-   ceiling, is read again in halves. A cut page is never settled, since a trace past the cut is
+   that cap; a pass refused for its read budget or result size, or whose rows were cut at the
+   hydrated-bytes ceiling, is read again in halves. A cut page is never settled, since a trace past the cut is
    not a non-match. The statement must output `TraceId` as its own column, since the page pass
    finds its rows by it; a micro-batch plan without one is refused when saved
-   (`query_trace_id_missing`). A matched trace whose send fails stays queued with the ticks it
-   had and is sent on the next tick. A project whose flag cannot be read keeps its queues.
+   (`query_trace_id_missing`). A matched trace whose send fails stays queued holding its matched
+   command, with the ticks it had, and that command is sent on the next tick without a new match.
+   A project whose flag reads off, or cannot be read, keeps its queues until they expire: a
+   cached flag store answers a failed read with the default, off, so off cannot mean delete.
 5. **Not projected yet.** A trace no row came back for is checked against `trace_summaries`
    (`TraceApi.findExistingTraceIds`). A trace that exists did not match and leaves the queue,
    unless the plan reads another monitor's result, whose run may not have landed yet. A trace that

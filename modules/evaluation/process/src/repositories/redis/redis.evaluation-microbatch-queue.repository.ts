@@ -172,11 +172,20 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
 
   async settleProject({ projectId, now }: { projectId: string; now: number }): Promise<void> {
     const monitors = keysOf({ projectId }).monitors;
-    if ((await this.redis.scard(monitors)) > 0) return;
+    const relist = () => this.redis.zadd(PROJECTS_KEY, "NX", String(now), projectId);
+    // A project still holding traces is listed again, should a listing have been lost.
+    if ((await this.redis.scard(monitors)) > 0) {
+      await relist();
+      return;
+    }
     await this.redis.zrem(PROJECTS_KEY, projectId);
     // Enqueue adds the monitor before listing the project: one added since the first check is
-    // seen here, or its listing lands after this removal.
-    if ((await this.redis.scard(monitors)) === 0) return;
-    await this.redis.zadd(PROJECTS_KEY, "GT", String(now), projectId);
+    // seen here, or its listing lands after this removal. A failed recheck lists it again.
+    let isHeld = true;
+    try {
+      isHeld = (await this.redis.scard(monitors)) > 0;
+    } finally {
+      if (isHeld) await relist();
+    }
   }
 }
