@@ -20,6 +20,7 @@ import { OnlineEvaluationResultsService } from "../online-evaluation-results.ser
 const PROJECT = "project-results";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+const FLAG_STORE_DOWN = new Error("flag store is down");
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
 const NOW_MS = NOW.epochMilliseconds;
 const WEEK_START = Date.parse("2026-12-07T00:00:00Z");
@@ -94,7 +95,7 @@ async function serviceOver({
     },
     editorFlag: {
       isOnStrictly: async () => {
-        if (editorOn === "unreadable") throw new Error("flag store is down");
+        if (editorOn === "unreadable") throw FLAG_STORE_DOWN;
         return editorOn;
       },
     },
@@ -257,8 +258,7 @@ describe("OnlineEvaluationResultsService", () => {
       });
 
       const failure = service.listSummaries({ projectId: PROJECT });
-      await expect(failure).rejects.toThrow("flag store is down");
-      await expect(failure).rejects.not.toBeInstanceOf(OnlineEvaluationsEditorNotEnabledError);
+      await expect(failure).rejects.toBe(FLAG_STORE_DOWN);
       expect(findBuckets).not.toHaveBeenCalled();
     });
   });

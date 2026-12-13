@@ -80,6 +80,19 @@ describe("online evaluation results rules", () => {
       }
     });
 
+    /** @scenario "Every run lands on the chart across a half-hour clock change" */
+    it("lists the hour bucket of every run across Casey's three-hour jump", () => {
+      const timeZone = "Antarctica/Casey";
+      const startMs = at("2022-10-01T14:00:00Z");
+      const endMs = at("2022-10-01T22:00:00Z");
+      const starts = new Set(bucketStartsIn({ startMs, endMs, granularity: "hour", timeZone }));
+      for (let ms = startMs; ms < endMs; ms += 5 * 60 * 1000) {
+        const bucket = bucketStartOf({ ms, granularity: "hour", timeZone });
+        expect(bucket).toBeLessThanOrEqual(ms);
+        expect(starts.has(bucket)).toBe(true);
+      }
+    });
+
     it("lists every day the window overlaps, the partial first one included", () => {
       const starts = bucketStartsIn({
         startMs: at("2026-12-10T12:00:00Z"),

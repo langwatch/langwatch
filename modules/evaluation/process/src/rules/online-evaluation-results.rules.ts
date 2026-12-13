@@ -75,8 +75,11 @@ export function bucketStartOf({
 }): number {
   const at = zoned(ms, timeZone);
   switch (granularity) {
-    case "hour":
-      return at.round({ smallestUnit: "hour", roundingMode: "floor" }).epochMilliseconds;
+    case "hour": {
+      // The hour of the run's own wall clock, so the start never lies after the run.
+      const offsetMs = at.offsetNanoseconds / 1_000_000;
+      return ms - ((((ms + offsetMs) % HOUR_MS) + HOUR_MS) % HOUR_MS);
+    }
     case "day":
       return at.startOfDay().epochMilliseconds;
     case "week":
@@ -131,7 +134,7 @@ function nextBucketStart({
   // A bucket is never shorter than half its usual length, so four half steps always reach the next.
   for (let probe = start + halfStep; probe <= start + 4 * halfStep; probe += halfStep) {
     const next = bucketStartOf({ ms: probe, granularity, timeZone });
-    if (next > start) return next;
+    if (next > start && next <= probe) return next;
   }
   return start + 2 * halfStep;
 }
@@ -235,7 +238,9 @@ export function pointsOver({
   for (const bucket of buckets) {
     byStart.set(bucket.start, [...(byStart.get(bucket.start) ?? []), bucket]);
   }
-  return starts.map((start) => ({
+  // A bucket a zone's clock change put off the grid still gets its point.
+  const everyStart = [...new Set([...starts, ...byStart.keys()])].toSorted((a, b) => a - b);
+  return everyStart.map((start) => ({
     start,
     ...totalsOf({ counts: sumCounts(byStart.get(start) ?? []), labelsShown }),
   }));

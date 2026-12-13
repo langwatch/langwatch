@@ -69,8 +69,9 @@
    out instead of landing in the wrong bin.
 9. **Time zones.** Buckets start at midnight (or the hour, or Monday) in the reader's zone; an
    unknown zone, or an offset such as `+03:00` (a Temporal zone ClickHouse does not take), reads
-   as UTC. The service walks the window from bucket to bucket with the rule that buckets a run,
-   so a half-hour clock change leaves no run off the chart, and a bucket without runs counts zero.
+   as UTC. An hour bucket is the hour of the run's own wall clock, so it never starts after the
+   run. The service walks the window from bucket to bucket with that rule, a bucket without runs
+   counts zero, and a bucket a clock change put off the walk still gets its own point.
 10. **Late columns.** `Origin`, `EvaluatorVersion` and `CostUsd` are read through the tenant
     target's column list (NO-HOLDS): a target an upgrade has not reached yet reads them as NULL,
     so its runs count as online, unversioned and uncosted.
