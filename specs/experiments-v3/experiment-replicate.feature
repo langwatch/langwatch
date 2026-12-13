@@ -103,3 +103,9 @@ Feature: Replicating an experiment creates an independent copy
     Given the editor holds an experiment with runs started on this page
     When the same experiment is reloaded from the server
     Then the editor shows the fresh content and still recognises those runs
+
+  @integration
+  Scenario: The table hides the previous experiment while the next one loads
+    Given the editor shows an experiment with a scored target
+    When another experiment is opened and has not loaded yet
+    Then the column headers are placeholders, with no name or score of the first

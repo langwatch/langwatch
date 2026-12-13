@@ -787,7 +787,7 @@ export function EvaluationsV3Table({
             <TargetSuperHeader
               colSpan={targetsColSpan}
               onAddClick={handleAddTarget}
-              showWarning={targets.length === 0}
+              showWarning={!isLoadingExperiment && targets.length === 0}
               isLoading={isLoadingExperiment}
             />
           </tr>
@@ -803,9 +803,13 @@ export function EvaluationsV3Table({
                   createResizeHandler={createResizeHandler}
                   handleResizeDoubleClick={handleResizeDoubleClick}
                   isColumnResizing={isColumnResizing}
+                  isLoading={isLoadingExperiment}
                 />
               ))}
-              <WorkbenchHeaderFiller hasTargets={targets.length > 0} onAddClick={handleAddTarget} />
+              <WorkbenchHeaderFiller
+                hasTargets={isLoadingExperiment || targets.length > 0}
+                onAddClick={handleAddTarget}
+              />
             </tr>
           ))}
         </thead>

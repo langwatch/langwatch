@@ -2,7 +2,7 @@
 // TanStack mutates one table instance, so React Compiler caches would serve stale headers.
 "use no memo";
 
-import { Link } from "@langwatch/design-system/primitives";
+import { Link, Skeleton } from "@langwatch/design-system/primitives";
 import { flexRender, type Header, type Table } from "@tanstack/react-table";
 
 import { DRAWER_WIDTH } from "../../../model/experiments-v3/constants.ts";
@@ -82,6 +82,7 @@ export function WorkbenchHeaderCell({
   createResizeHandler,
   handleResizeDoubleClick,
   isColumnResizing,
+  isLoading = false,
 }: {
   header: Header<TableRowData, unknown>;
   highlightedTargetId: string | undefined;
@@ -93,10 +94,20 @@ export function WorkbenchHeaderCell({
   ) => (event: React.MouseEvent | React.TouchEvent) => void;
   handleResizeDoubleClick: (columnId: string, columnType: string) => void;
   isColumnResizing: (columnId: string) => boolean;
+  /** The columns still belong to the experiment being left, so their names and scores are hidden. */
+  isLoading?: boolean;
 }) {
   const targetId = header.id.startsWith("target.") ? header.id.replace("target.", "") : undefined;
   const { columnType, isFixedWidth } = sizingOf(header.column.columnDef.meta);
   const isHighlighted = !!targetId && targetId === highlightedTargetId;
+
+  if (isLoading) {
+    return (
+      <th style={{ width: getColumnWidth(header.id, columnType, isFixedWidth) }}>
+        {!isFixedWidth && <Skeleton height="16px" width="96px" data-testid="header-skeleton" />}
+      </th>
+    );
+  }
 
   return (
     <th
