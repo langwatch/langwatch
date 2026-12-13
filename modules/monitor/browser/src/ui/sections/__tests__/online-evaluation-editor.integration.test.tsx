@@ -1288,6 +1288,34 @@ describe("given the micro-batch is on for the project", () => {
     expect(screen.queryByTestId("daily-cap")).not.toBeInTheDocument();
   });
 
+  /** @scenario "Deterministic reads Matched or No match from a column the query selects" */
+  it("saves past a daily cap typed before Deterministic hid it", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement(MATCHED);
+    await pickEngine("llm_judge");
+    fireEvent.change(screen.getByTestId("daily-cap"), { target: { value: "abc" } });
+    await pickEngine("query");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ dailyCapUsd: null });
+  });
+
+  /** @scenario "Deterministic reads Matched or No match from a column the query selects" */
+  it("saves past a daily cap typed before Deterministic hid it", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement(MATCHED);
+    await pickEngine("llm_judge");
+    fireEvent.change(screen.getByTestId("daily-cap"), { target: { value: "abc" } });
+    await pickEngine("query");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ dailyCapUsd: null });
+  });
+
   /** @scenario "A deterministic score reads a numeric column" */
   it("saves a langwatch/query evaluator reading tokens as a score", async () => {
     renderWithMicrobatch();

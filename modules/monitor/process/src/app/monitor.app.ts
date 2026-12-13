@@ -5,20 +5,13 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { type AuthzPermission } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
-import {
-  EvaluatorApi,
-  evaluatorsSchema,
-  type EvaluatorTypes,
-  querySettingsSchema,
-} from "@langwatch/evaluator-contract";
+import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
 import {
   MonitorApi,
   monitorConfig,
-  MonitorCheckSettingsInvalidError,
-  MonitorCheckTypeUnknownError,
   MonitorSourceProjectForbiddenError,
   monitorSettingsSchema,
   type Monitor,
@@ -57,7 +50,7 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
-import { monitorCheckKindOf } from "../rules/monitor-check.rules.ts";
+import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
@@ -214,18 +207,9 @@ export class MonitorModule implements MonitorApi {
     return this.#monitors.isNameAvailable(input);
   }
 
-  /** Refuses checks that cannot run, as `monitorCheckKindOf` sorts them. */
+  /** Refuses checks that cannot run (`assertMonitorCheckRunnable`). */
   async assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void> {
-    const { checkType, parameters } = input;
-    const kind = monitorCheckKindOf(checkType);
-    if (kind === "unknown") throw new MonitorCheckTypeUnknownError(checkType);
-    if (kind === "type_only") return;
-
-    const settings =
-      kind === "query"
-        ? querySettingsSchema.safeParse(parameters ?? {})
-        : evaluatorsSchema.shape[checkType as EvaluatorTypes].shape.settings.safeParse(parameters);
-    if (!settings.success) throw new MonitorCheckSettingsInvalidError(checkType, settings.error);
+    assertMonitorCheckRunnable({ checkType: input.checkType, parameters: input.parameters });
   }
 
   /** Writes the query fields only where the project has them, with the plan derived from them. */

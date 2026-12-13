@@ -5,6 +5,9 @@
  * @see modules/evaluation/specs/online-evaluation-deterministic.feature
  */
 import { QUERY_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { estimateCallsOf } from "../features/estimate/rules/online-evaluation-estimate-pricing.rules.ts";
@@ -112,8 +115,10 @@ describe("a deterministic online evaluation", () => {
         release: vi.fn<EvaluationDailyCapService["release"]>(),
       };
       const resultColumns = EvaluationResultColumnsService.create({
-        flags: { isEnabled: async () => true },
-        projects: { findOrganizationId: async () => "organization-test" },
+        flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
+        projects: createApiFixture<ProjectApi>({
+          findOrganizationId: async () => "organization-test",
+        }),
       });
 
       const { deps, events } = await prepare({
@@ -147,8 +152,10 @@ describe("a deterministic online evaluation", () => {
     /** @scenario "A deterministic run calls no model, holds no cap and costs zero" */
     it("records a cost of zero on a run it skips", async () => {
       const resultColumns = EvaluationResultColumnsService.create({
-        flags: { isEnabled: async () => true },
-        projects: { findOrganizationId: async () => "organization-test" },
+        flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
+        projects: createApiFixture<ProjectApi>({
+          findOrganizationId: async () => "organization-test",
+        }),
       });
 
       const { events } = await prepare({

@@ -6,7 +6,6 @@
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
-  MonitorCheckSettingsInvalidError,
   MonitorNotFoundError,
   type MonitorPatchInput,
   type MonitorWithEvaluator,
@@ -252,7 +251,7 @@ describe("MonitorModule", () => {
           checkType: "langwatch/query",
           parameters: { resultType: "score", column: "", failOnMatch: false },
         }),
-      ).rejects.toThrow(MonitorCheckSettingsInvalidError);
+      ).rejects.toMatchObject({ code: "monitor_check_settings_invalid" });
     });
   });
 

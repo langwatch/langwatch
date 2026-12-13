@@ -83,7 +83,8 @@ function issuesOf({
     name: name.trim().length === 0 ? "Name this evaluation." : undefined,
     query: what.isConfirmed ? undefined : "Fix the query in What to evaluate before saving.",
     judge: isJudgeReadOnly ? [] : judgeIssuesOf({ judge, variables, statement: what.statement }),
-    dailyCap: cap.kind === "invalid" ? cap.message : undefined,
+    // A deterministic evaluation holds no cap, so its hidden field cannot block a save (ADR-247).
+    dailyCap: judge.engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
     sample: sample > 0 && sample <= 1 ? undefined : "Sample between 1% and 100% of matches.",
   };
 }
@@ -146,7 +147,7 @@ export function useOnlineEvaluationForm({
       executionMode: "ON_MESSAGE",
       level: "trace",
       query: what.statement.trim(),
-      dailyCapUsd: dailyCapUsdOf(dailyCap),
+      dailyCapUsd: judge.engine === "query" ? null : dailyCapUsdOf(dailyCap),
       evaluatorLabel: label ?? null,
     },
     label,

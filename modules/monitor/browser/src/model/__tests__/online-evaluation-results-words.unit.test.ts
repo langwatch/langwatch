@@ -50,6 +50,44 @@ describe("resultOf", () => {
       expect(result.text).toBe("3 matched of 10");
     });
 
+    /** @scenario Matches are counted from the Matched label, whatever each version counted as a fail */
+    it("reads matches from the passes when Matched sits in the grouped labels", () => {
+      const result = resultOf({
+        metric: "pass_rate",
+        totals: totals({
+          runs: 10,
+          passCount: 10,
+          passed: 6,
+          labels: [
+            { label: "billing", count: 5, share: 0.5, grouped: false },
+            { label: "Other labels", count: 5, share: 0.5, grouped: true },
+          ],
+        }),
+        matches: { failOnMatch: true },
+      });
+
+      expect(result.text).toBe("4 matched of 10");
+    });
+
+    /** @scenario Matches are counted from the Matched label, whatever each version counted as a fail */
+    it("reads matches from the passes when Matched sits in the grouped labels", () => {
+      const result = resultOf({
+        metric: "pass_rate",
+        totals: totals({
+          runs: 10,
+          passCount: 10,
+          passed: 6,
+          labels: [
+            { label: "billing", count: 5, share: 0.5, grouped: false },
+            { label: "Other labels", count: 5, share: 0.5, grouped: true },
+          ],
+        }),
+        matches: { failOnMatch: true },
+      });
+
+      expect(result.text).toBe("4 matched of 10");
+    });
+
     it("reads the pass rate with the failures and a green and red bar", () => {
       const result = resultOf({
         metric: "pass_rate",

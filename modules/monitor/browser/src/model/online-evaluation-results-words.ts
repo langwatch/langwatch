@@ -98,9 +98,21 @@ export function matchReadingOf(
 /** The label a deterministic run that matched records (ADR-247). */
 const MATCHED_LABEL = "Matched";
 
-/** How many runs matched: the Matched label count, whatever each version counted as a fail. */
-function matchedOf({ totals }: { totals: OnlineEvaluationResultTotals }) {
-  return totals.labels.find((entry) => !entry.grouped && entry.label === MATCHED_LABEL)?.count ?? 0;
+/**
+ * How many runs matched: the Matched label count, whatever each version counted as a fail. When
+ * older labels pushed it into the grouped tail, the passes read with the current polarity.
+ */
+function matchedOf({
+  totals,
+  matches,
+}: {
+  totals: OnlineEvaluationResultTotals;
+  matches: MatchReading;
+}) {
+  const listed = totals.labels.find((entry) => !entry.grouped && entry.label === MATCHED_LABEL);
+  if (listed) return listed.count;
+  if (!totals.labels.some((entry) => entry.grouped)) return 0;
+  return matches.failOnMatch ? totals.passCount - totals.passed : totals.passed;
 }
 
 /** The level an evaluation judges at, as the editor names it. */
@@ -143,7 +155,7 @@ export function resultOf({
   matches?: MatchReading | undefined;
 }): WeekResult {
   if (metric === "pass_rate" && matches && totals.passCount > 0) {
-    const matched = matchedOf({ totals });
+    const matched = matchedOf({ totals, matches });
     return {
       text: `${count(matched)} matched of ${count(totals.passCount)}`,
       bar: [
@@ -196,7 +208,7 @@ export function headlineOf({
   matches?: MatchReading | undefined;
 }): { label: string; value: string; hint: string } | null {
   if (metric === "pass_rate" && matches && totals.passCount > 0) {
-    const matched = matchedOf({ totals });
+    const matched = matchedOf({ totals, matches });
     return {
       label: "Matched",
       value: count(matched),
