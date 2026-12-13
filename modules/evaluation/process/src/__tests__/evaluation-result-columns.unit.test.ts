@@ -3,6 +3,7 @@
  * @see modules/evaluation/specs/evaluation-result-columns.feature
  */
 import {
+  EVALUATION_COMMAND_TYPES,
   evaluationCompletedEventSchema,
   evaluationReportedEventSchema,
   type EvaluationExecutionResult,
@@ -10,7 +11,7 @@ import {
   type EvaluationRunData,
 } from "@langwatch/evaluation-contract";
 import { EvaluatorVersionNotFoundError } from "@langwatch/evaluator-contract";
-import type { FoldProjectionStore } from "@langwatch/eventing";
+import { createTenantId, type FoldProjectionStore } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -20,6 +21,7 @@ import { EvaluationRunFoldProjection } from "../eventing/evaluation-run.projecti
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import { onlineEvaluationResultColumns } from "../rules/evaluation-result-columns.rules.ts";
+import { EvaluationCommandService } from "../services/evaluation-command.service.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -319,6 +321,50 @@ describe("Feature: An online evaluation run records its result columns", () => {
       );
       const fromOlder = projection.handleEvaluationCompleted(older, projection.init());
       for (const key of RESULT_COLUMN_KEYS) expect(fromOlder[key]).toBeNull();
+    });
+  });
+
+  describe("given a report command for a plain evaluate call", () => {
+    const Report = EvaluationCommandService.create().report;
+    const payload = {
+      tenantId: "project-1",
+      evaluationId: "eval-evaluate",
+      evaluatorId: "monitor-2",
+      evaluatorType: "langevals/llm_boolean",
+      isGuardrail: false,
+      status: "processed",
+      passed: true,
+      occurredAt: 1,
+    } as const;
+
+    /** @scenario A report that names the evaluate origin carries it to its run */
+    it("records origin evaluate on the reported event and on the folded run", async () => {
+      const validated = Report.schema.validate({ ...payload, origin: "evaluate" });
+      if (!validated.success) throw new Error("the report command was refused");
+
+      const [event] = await new Report().handle({
+        tenantId: createTenantId("project-1"),
+        aggregateId: "eval-evaluate",
+        type: EVALUATION_COMMAND_TYPES.REPORT,
+        data: validated.data,
+      });
+      const reported = evaluationReportedEventSchema.parse(event);
+      const store: FoldProjectionStore<EvaluationRunData> = {
+        get: async () => ({ kind: "empty" as const }),
+        store: async () => {},
+      };
+      const projection = EvaluationRunFoldProjection.create({ store });
+
+      expect(reported.data.origin).toBe("evaluate");
+      expect(projection.handleEvaluationReported(reported, projection.init()).origin).toBe(
+        "evaluate",
+      );
+    });
+
+    /** @scenario A report with an origin this release does not know is refused */
+    it("refuses an origin it does not know instead of dropping it", () => {
+      expect(Report.schema.validate({ ...payload, origin: "replay" }).success).toBe(false);
+      expect(Report.schema.validate(payload).success).toBe(true);
     });
   });
 });

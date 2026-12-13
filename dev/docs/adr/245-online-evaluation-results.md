@@ -28,7 +28,9 @@
 - The legacy evaluate route (`/api/evaluations/{slug}/evaluate`) files a guardrail call on a
   monitor's slug under the monitor's id, with no `Origin`. An evaluate call (no `as_guardrail`)
   is filed under the caller's `evaluator_id` or an id derived from the name, never the monitor's:
-  it is the caller's run, not the online evaluation's.
+  it is the caller's run, not the online evaluation's. A caller can still name another
+  monitor's id as `evaluator_id`, so the id alone does not keep an evaluate call out of that
+  monitor's results.
 - The existing seven-day trend (`getMonitorPerformanceForProject`) joins `trace_summaries` to
   bucket each run by its trace's time. That join reads every trace of the project in the window.
 - Before `CostUsd`, a monitor's spend lived in Postgres `Cost` rows indexed without time, so a
@@ -51,7 +53,8 @@
 3. **Which runs count.** Each run at its latest revision (`argMax` by `UpdatedAt` per
    `EvaluationId`), `Origin` online or backfill. A run with no `Origin` predates the column (or
    the foundations flag) and reads as online unless it is a guardrail, which the legacy evaluate
-   route filed. Audit runs never count. Runs of removed traces are left out. The statement is bound by
+   route filed. Audit runs never count, and neither do `evaluate` runs: a plain call to the
+   evaluate route, guardrail or not, under whatever evaluator id the caller named. Runs of removed traces are left out. The statement is bound by
    `TenantId = {tenantId:String}`.
 4. **Bucketed by `ScheduledAt`, not the trace's time.** The statement filters and groups on the
    run's own `ScheduledAt` (the table's partition key), so it prunes to the window's weeks and
@@ -82,6 +85,15 @@
     target's column list (NO-HOLDS): a target an upgrade has not reached yet reads them as NULL,
     so its runs count as online, unversioned and uncosted.
 
+11. **The `evaluate` origin ships in two releases.** `evaluationOriginSchema` is a closed enum and
+    every reader parses it (the reported event, the report command, the run read), so a release
+    that does not know a value fails on a run that carries it. Release 1 (this decision) adds
+    `evaluate` to the enum and to the report command, and every reader classifies it as not
+    online; nothing writes it. Release 2 makes the legacy evaluate route report the
+    `evaluate` origin on every call, guardrail calls included. Release 2 merges only once release 1 is
+    deployed everywhere it serves, including self-hosted images a release behind. `Origin` is a
+    `LowCardinality(Nullable(String))` column, so neither release changes ClickHouse.
+
 ## Rationale / Trade-offs
 
 - **`ScheduledAt` over the trace's time.** Joining `trace_summaries` gives the trace's day but
@@ -95,6 +107,9 @@
   load. Reading it from the data is one rule and matches what the judge actually answered; a
   category judge with failing answers marked writes `Passed` and so reads as a pass rate, as S4's
   colour rule wants.
+- **A new origin over a marker column.** A plain evaluate call is a reason a run happened, which
+  is what `Origin` records, and the results read already counts only listed origins. A separate
+  flag would need a column and a NO-HOLDS default for the same answer.
 - **Two extra statements for the score spread.** Equal bins need the range first. A window
   function over every score would hold them all in memory; the two aggregations stay small.
 
@@ -103,6 +118,11 @@
 - Evaluate calls on a monitor's slug written before the route stopped filing them under the
   monitor's id still read as online: nothing in the row tells them apart from an online run
   written before the `Origin` column. They age out of the results' windows.
+- Until release 2 ships, a plain evaluate call that names another monitor's id as
+  `evaluator_id` still records no `Origin` and reads as that monitor's online run. From release
+  2 on, such calls read as `evaluate` and never count; runs written before it age out.
+- A report command that names an origin outside the enum is refused, never stored as
+  a run without one (which would read as online).
 
 - The old seven-day trend keeps its trace-time buckets; the new list and the old one can differ
   by a run on a day boundary. The old trend leaves with the old list.
@@ -115,3 +135,4 @@
 - Spec: `modules/evaluation/specs/online-evaluation-results.feature`
 - ADR-241 (daily cap, `cappedUntil`), ADR-243 (cost strip)
 - Plan row 2.9 of the online evaluations plan (slices A6 and E9)
+- `modules/evaluation/specs/evaluation-result-columns.feature` (the `evaluate` origin on a run)

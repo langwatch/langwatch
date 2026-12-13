@@ -35,6 +35,7 @@ const LATE_COLUMNS = {
 } as const;
 
 /**
+ * Only `online` and `backfill` count: `audit` and `evaluate` (a plain evaluate call) never do.
  * A run without an origin predates the column. Under a monitor id it is the online runtime's,
  * unless it is a guardrail: the legacy evaluate route also files a guardrail under the monitor id.
  */
