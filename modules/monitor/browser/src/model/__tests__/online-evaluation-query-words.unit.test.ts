@@ -320,6 +320,40 @@ describe("given a statement describe accepted", () => {
     });
   });
 
+  describe("when an OR condition opens and closes on parentheses held in comments", () => {
+    it("still wraps the condition, since those parentheses do not enclose it", () => {
+      const text = "(TotalCost > 1 /*(*/) OR (TotalDurationMs > 1 /*)*/)";
+      const parts: QueryParts = {
+        conditions: [
+          { kind: "custom", text },
+          { kind: "trace_field", text: "TotalDurationMs < 1000" },
+        ],
+        variables: [],
+      };
+
+      expect(printStatement(parts)).toBe(
+        `SELECT TraceId\nFROM traces\nWHERE (${text})\n  AND TotalDurationMs < 1000`,
+      );
+    });
+  });
+
+  describe("when an OR condition ends in a line comment", () => {
+    it("closes the parentheses on the next line, outside the comment", () => {
+      const text = "TotalCost > 1 OR SpanCount > 3 -- the busy ones";
+      const parts: QueryParts = {
+        conditions: [
+          { kind: "custom", text },
+          { kind: "trace_field", text: "TotalDurationMs < 1000" },
+        ],
+        variables: [],
+      };
+
+      expect(printStatement(parts)).toBe(
+        `SELECT TraceId\nFROM traces\nWHERE (${text}\n)\n  AND TotalDurationMs < 1000`,
+      );
+    });
+  });
+
   describe("when it holds a clause, comment or selection the parts leave out", () => {
     it("does not print back, so an edit in words would not drop it", () => {
       const base = "SELECT TraceId, CapturedInput AS input FROM traces WHERE TotalCost > 1";

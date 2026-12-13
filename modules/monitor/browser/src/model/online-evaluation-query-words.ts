@@ -288,9 +288,8 @@ export function printsBack({ statement, parts }: { statement: string; parts: Que
   return printed.some((candidate) => comparable(candidate) === typed);
 }
 
-/** Whether the first parenthesis opened closes at the very end, quoted parts skipped. */
-function isWrapped(text: string): boolean {
-  const masked = outsideQuotes(text);
+/** Whether the first parenthesis closes at the very end; quotes and comments are already masked. */
+function isWrapped(masked: string): boolean {
   if (!masked.startsWith("(")) return false;
   let depth = 0;
   for (let index = 0; index < masked.length; index += 1) {
@@ -304,29 +303,54 @@ function isWrapped(text: string): boolean {
   return false;
 }
 
-/** The text with every quoted part (string, backtick or double-quoted identifier) emptied. */
-function outsideQuotes(text: string): string {
-  let out = "";
+/** The end of the comment opening at `index`, or undefined when none opens there. */
+function commentEnd({ text, index }: { text: string; index: number }) {
+  const pair = text.slice(index, index + 2);
+  if (pair === "--" || text[index] === "#") {
+    const newline = text.indexOf("\n", index);
+    return { end: newline === -1 ? text.length : newline, isLine: true };
+  }
+  if (pair !== "/*") return undefined;
+  const close = text.indexOf("*/", index + 2);
+  return { end: close === -1 ? text.length : close + 2, isLine: false };
+}
+
+/**
+ * The text with every quoted part (string, backtick or double-quoted identifier) emptied and
+ * every comment dropped, and whether a line comment was among them.
+ */
+function outsideQuotes(text: string): { masked: string; hasLineComment: boolean } {
+  let masked = "";
+  let hasLineComment = false;
   let quote: string | undefined;
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index] ?? "";
-    if (quote === undefined) {
+    const comment = quote === undefined ? commentEnd({ text, index }) : undefined;
+    if (comment) {
+      hasLineComment ||= comment.isLine;
+      index = comment.end - 1;
+    } else if (quote === undefined) {
       if (char === "'" || char === "`" || char === '"') quote = char;
-      out += char;
+      masked += char;
     } else if (char === "\\") index += 1;
     else if (char === quote) {
       quote = undefined;
-      out += char;
+      masked += char;
     }
   }
-  return out;
+  return { masked: masked.trim(), hasLineComment };
 }
 
-/** A condition holding an OR is wrapped, so ANDing it with the others keeps its meaning. */
+/**
+ * A condition holding an OR is wrapped, so ANDing it with the others keeps its meaning. After a
+ * line comment the closing parenthesis goes on its own line, out of the comment's reach.
+ */
 function andSafe(text: string): string {
   const trimmed = text.trim();
-  const holdsOr = /\bOR\b/i.test(outsideQuotes(trimmed));
-  return holdsOr && !isWrapped(trimmed) ? `(${trimmed})` : trimmed;
+  const { masked, hasLineComment } = outsideQuotes(trimmed);
+  const holdsOr = /\bOR\b/i.test(masked);
+  if (!holdsOr || isWrapped(masked)) return trimmed;
+  return hasLineComment ? `(${trimmed}\n)` : `(${trimmed})`;
 }
 
 /** The statement the parts print to: TraceId first, each variable aliased, conditions ANDed. */
