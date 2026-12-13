@@ -2350,6 +2350,8 @@ enum CostType {
   GUARDRAIL
   CLUSTERING
   BATCH_EVALUATION
+  /// A test of an unsaved online evaluation: spent, never reported (ADR-244).
+  EVALUATION_TEST
 }
 
 enum CostReferenceType {
@@ -3215,6 +3217,8 @@ model WebhookEndpointDelivery {
 enum ExperimentType {
   DSPY
   BATCH_EVALUATION
+  /// A test of an unsaved online evaluation: spent, never reported (ADR-244).
+  EVALUATION_TEST
   BATCH_EVALUATION_V2
   EVALUATIONS_V3
 }

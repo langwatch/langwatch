@@ -1,0 +1,290 @@
+import type {
+  AnalyticsApi,
+  LangWatchQLPassWindow,
+  LangWatchQLRunCaller,
+} from "@langwatch/analytics-contract";
+import {
+  getEvaluatorDataForParams,
+  OnlineEvaluationTestUnavailableError,
+  type OnlineEvaluationTestInput,
+  type OnlineEvaluationTestResult,
+  type OnlineEvaluationTestTrace,
+} from "@langwatch/evaluation-contract";
+import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { generate } from "@langwatch/ksuid";
+import {
+  MonitorQueryInvalidError,
+  type MonitorApi,
+  type MonitorMatchPlan,
+} from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
+import { Temporal } from "@langwatch/time";
+
+import {
+  DRAFT_TEST_CONCURRENCY,
+  DRAFT_TEST_DEADLINE_MS,
+  DRAFT_TEST_WINDOW_MS,
+  draftTestIssues,
+  draftTestTraceOf,
+  draftTraceIdsOf,
+  draftVariablesOf,
+  OUT_OF_TIME,
+} from "../../../rules/evaluation-draft-test.rules.ts";
+import type { EvaluationCostService } from "./evaluation-cost.service.ts";
+import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
+
+const logger = createLogger("langwatch:evaluation:draft-test");
+
+const COST_ID_RESOURCE = "evaluationtest";
+
+const isoOf = (ms: number): string => Temporal.Instant.fromEpochMilliseconds(ms).toString();
+
+type Draft = OnlineEvaluationTestInput["draft"];
+
+type EvaluationDraftTestDeps = Readonly<{
+  flag: Pick<EvaluationEditorFlagService, "isOn">;
+  monitors: Pick<MonitorApi, "describeQuery">;
+  analytics: Pick<
+    AnalyticsApi,
+    | "resolveRunCaller"
+    | "describeLangWatchQLStatement"
+    | "validateLangWatchQL"
+    | "executeLangWatchQLPass"
+    | "hydrateLangWatchQLTexts"
+  >;
+  runner: Pick<EvaluationVerdictRunService, "runDraft">;
+  costs: Pick<EvaluationCostService, "recordEntry">;
+  now?: () => number;
+  deadlineMs?: number;
+}>;
+
+/** The draft's statement, accepted for the member, with the window its passes read. */
+type DraftRead = Readonly<{
+  caller: LangWatchQLRunCaller;
+  plan: MonitorMatchPlan;
+  window: LangWatchQLPassWindow;
+}>;
+
+/**
+ * Runs an unsaved online evaluation on a few traces of the last 7 days its query matches, as the
+ * member: a keys pass, a page pass for the variables, then the draft evaluator on each. Nothing
+ * is reported and no cap counts it; each priced call is an EVALUATION_TEST cost row. ADR-244.
+ * @see modules/evaluation/specs/online-evaluation-test-it.feature
+ */
+export class EvaluationDraftTestService {
+  static create(deps: EvaluationDraftTestDeps): EvaluationDraftTestService {
+    return new EvaluationDraftTestService(deps);
+  }
+
+  private constructor(private readonly deps: EvaluationDraftTestDeps) {}
+
+  async test({
+    input,
+    by,
+  }: {
+    input: OnlineEvaluationTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestResult> {
+    const { projectId, draft, limit } = input;
+    if (!(await this.deps.flag.isOn(projectId))) throw new OnlineEvaluationTestUnavailableError();
+    const read = await this.readOf({ projectId, draft, userId: by.id });
+    const sql = draft.query;
+    const keys = await this.deps.analytics.executeLangWatchQLPass({
+      ...this.passCaller(read),
+      sql,
+      pass: { kind: "keys", keyColumns: [], limit: limit + 1 },
+      window: read.window,
+    });
+    const matched = draftTraceIdsOf(keys.rows);
+    const traceIds = matched.slice(0, limit);
+    const window = { from: isoOf(read.window.fromMs), to: isoOf(this.now()) };
+    if (traceIds.length === 0) return { window, traces: [], hasMore: false, totalCostUsd: 0 };
+
+    const rows = await this.deps.analytics.hydrateLangWatchQLTexts({
+      ...this.passCaller(read),
+      sql,
+      calls: this.callsOf({ projectId, sql, read }),
+      traceIds,
+      window: read.window,
+    });
+    const byTrace = new Map(rows.map((row) => [String(row.TraceId), row]));
+    const traces = await this.judgeAll({
+      projectId,
+      draft,
+      userId: by.id,
+      inputs: traceIds.map((traceId) => ({
+        traceId,
+        variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
+      })),
+    });
+    const totalCostUsd = traces.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
+    return { window, traces, hasMore: matched.length > limit, totalCostUsd };
+  }
+
+  /** Describes the draft and refuses one that cannot be tested, before any trace is read. */
+  private async readOf({
+    projectId,
+    draft,
+    userId,
+  }: {
+    projectId: string;
+    draft: Draft;
+    userId: string;
+  }): Promise<DraftRead> {
+    if (draft.level !== "trace") {
+      throw new MonitorQueryInvalidError([
+        {
+          field: "level",
+          code: "test_level_unsupported",
+          message: "Only a trace-level online evaluation can be tested on traces yet.",
+        },
+      ]);
+    }
+    const described = await this.deps.monitors.describeQuery({
+      projectId,
+      level: draft.level,
+      query: draft.query,
+    });
+    if (!described.valid) throw new MonitorQueryInvalidError(described.issues);
+    const statement = await this.deps.analytics.describeLangWatchQLStatement({
+      projectId,
+      sql: draft.query,
+    });
+    const issues = statement.valid
+      ? draftTestIssues({ selections: statement.selections, plan: described.matchPlan })
+      : statement.issues.map((issue) => ({ field: "query" as const, ...issue }));
+    if (issues.length > 0) throw new MonitorQueryInvalidError(issues);
+    const caller = await this.deps.analytics.resolveRunCaller({ userId, projectId });
+    return {
+      caller,
+      plan: described.matchPlan,
+      window: { fromMs: this.now() - DRAFT_TEST_WINDOW_MS },
+    };
+  }
+
+  private passCaller({ caller }: DraftRead) {
+    return {
+      project: caller.project,
+      protections: caller.protections,
+      isInstantEvalsEnabled: false,
+    };
+  }
+
+  /** The app-function calls the page hydrates, as the validator records them for the member. */
+  private callsOf({ projectId, sql, read }: { projectId: string; sql: string; read: DraftRead }) {
+    return this.deps.analytics.validateLangWatchQL({
+      projectId,
+      protections: read.caller.protections,
+      sql,
+      isInstantEvalsEnabled: false,
+    }).appFunctions;
+  }
+
+  /** Runs every trace, a few at a time; a trace not started before the deadline is skipped. */
+  private async judgeAll({
+    projectId,
+    draft,
+    userId,
+    inputs,
+  }: {
+    projectId: string;
+    draft: Draft;
+    userId: string;
+    inputs: readonly Readonly<{ traceId: string; variables: Record<string, unknown> }>[];
+  }): Promise<OnlineEvaluationTestTrace[]> {
+    const signal = AbortSignal.timeout(this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS);
+    const traces: OnlineEvaluationTestTrace[] = [];
+    for (let start = 0; start < inputs.length; start += DRAFT_TEST_CONCURRENCY) {
+      const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
+      const judged = await Promise.all(
+        batch.map(async (input) => {
+          const result = signal.aborted
+            ? OUT_OF_TIME
+            : await this.judgeOne({ projectId, draft, userId, signal, ...input });
+          return draftTestTraceOf({ ...input, result });
+        }),
+      );
+      traces.push(...judged);
+    }
+    return traces;
+  }
+
+  /** One call; a provider failure is that trace's error, never the whole test's. */
+  private async judgeOne({
+    projectId,
+    draft,
+    userId,
+    traceId,
+    variables,
+    signal,
+  }: {
+    projectId: string;
+    draft: Draft;
+    userId: string;
+    traceId: string;
+    variables: Record<string, unknown>;
+    signal: AbortSignal;
+  }): Promise<SingleEvaluationResult> {
+    let result: SingleEvaluationResult;
+    try {
+      result = await this.deps.runner.runDraft({
+        projectId,
+        evaluatorType: draft.evaluatorType,
+        data: getEvaluatorDataForParams(draft.evaluatorType, variables),
+        settings: draft.settings,
+        engine: draft.engine,
+        ...(draft.workflowId === undefined ? {} : { workflowId: draft.workflowId }),
+        ...(draft.evaluatorVersion === undefined
+          ? {}
+          : { evaluatorVersion: draft.evaluatorVersion }),
+        signal,
+      });
+    } catch (error) {
+      const details = error instanceof Error ? error.message : String(error);
+      return { status: "error", error_type: "EvaluationTestError", details, traceback: [] };
+    }
+    await this.recordCost({ projectId, draft, userId, traceId, result });
+    return result;
+  }
+
+  /** The call's cost row; one that cannot be written is logged, and the verdict still answers. */
+  private async recordCost({
+    projectId,
+    draft,
+    userId,
+    traceId,
+    result,
+  }: {
+    projectId: string;
+    draft: Draft;
+    userId: string;
+    traceId: string;
+    result: SingleEvaluationResult;
+  }): Promise<void> {
+    const cost = result.status === "error" ? null : result.cost;
+    if (!cost || !(cost.amount > 0)) return;
+    try {
+      await this.deps.costs.recordEntry({
+        id: generate(COST_ID_RESOURCE).toString(),
+        projectId,
+        costType: "EVALUATION_TEST",
+        costName: draft.evaluatorType,
+        referenceType: "PROJECT",
+        referenceId: projectId,
+        amount: cost.amount,
+        currency: cost.currency,
+        extraInfo: { trace_id: traceId, user_id: userId },
+      });
+    } catch (error) {
+      logger.error(
+        { projectId, traceId, error: error instanceof Error ? error.message : String(error) },
+        "An online evaluation test's cost row could not be written",
+      );
+    }
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
+  }
+}

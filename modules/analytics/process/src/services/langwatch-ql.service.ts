@@ -31,6 +31,7 @@ import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-r
 import {
   assertNoUnsupportedTableModifiers,
   readableMemberWindows,
+  scopeLangWatchQL,
 } from "../rules/langwatch-ql-query-scope.rules.ts";
 import {
   assertNoReservedNameAssigned,
@@ -327,7 +328,7 @@ export class LangWatchQLService {
   /**
    * Re-validates the statement with the full policy, then runs it inside the fixed wrapper its
    * pass names as the caller's restricted identity. Only the statement is walked: the wrapper
-   * holds it in a subquery, where the policy would refuse a top-level app function.
+   * holds it in a subquery. A `window` cuts every view at its time column (ADR-244).
    */
   async executePass({
     project,
@@ -335,6 +336,7 @@ export class LangWatchQLService {
     sql,
     parameters,
     pass,
+    window,
     isInstantEvalsEnabled,
   }: LangWatchQLPassInput & LangWatchQLEvalGate): Promise<LangWatchQLQueryResult> {
     const wrapper = langWatchQLPassSchema.parse(pass);
@@ -353,20 +355,31 @@ export class LangWatchQLService {
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
-    await this.timeBound.assertTimeBound({
-      executor: routed,
-      validation,
-      database,
-      protections,
-      projectIds: [project.id],
-    });
+    if (!window) {
+      await this.timeBound.assertTimeBound({
+        executor: routed,
+        validation,
+        database,
+        protections,
+        projectIds: [project.id],
+      });
+    }
     timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
-    // A pass is not scoped, so the FINAL/SAMPLE refusal runs here too.
-    assertNoUnsupportedTableModifiers({ sql, views: this.views, database });
+    // An unwindowed pass is not scoped, so the FINAL/SAMPLE refusal runs here too.
+    const runSql = window
+      ? scopeLangWatchQL({
+          sql,
+          database,
+          views: this.views,
+          memberWindows: [{ projectId: project.id, from: window.fromMs }],
+          projectIds: [project.id],
+        })
+      : sql;
+    if (!window) assertNoUnsupportedTableModifiers({ sql, views: this.views, database });
     const executor = this.route.getExecutor({
       executor: routed,
       tenantIds: [project.id],
@@ -374,7 +387,7 @@ export class LangWatchQLService {
     });
     return lwqlPassRun.runAs({
       executor,
-      sql,
+      sql: runSql,
       pass: wrapper,
       database,
       views: this.views,

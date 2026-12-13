@@ -1,0 +1,397 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-test-it.feature
+ */
+import type {
+  AnalyticsApi,
+  LangWatchQLPassInput,
+  LangWatchQLTextHydrationInput,
+} from "@langwatch/analytics-contract";
+import {
+  type EvaluationCostRecord,
+  onlineEvaluationTestInputSchema,
+  OnlineEvaluationTestUnavailableError,
+  type OnlineEvaluationTestInput,
+} from "@langwatch/evaluation-contract";
+import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  MonitorQueryInvalidError,
+  type MonitorApi,
+  type MonitorMatchPlan,
+  type MonitorQueryDescription,
+} from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
+
+import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
+import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
+import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
+
+const PROJECT_ID = "proj-1";
+const USER = { id: "user-1" };
+const NOW = Date.UTC(2026, 11, 13, 12, 0, 0);
+const QUERY =
+  "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces " +
+  "WHERE Attributes['metadata.channel'] = 'web'";
+
+const PLAN: MonitorMatchPlan = {
+  version: 2,
+  mode: "streaming",
+  conditions: [],
+  end: null,
+  reads: ["trace"],
+  dependsOn: [],
+  variables: [
+    { name: "input", appFunction: null, text: "ComputedInput", source: "trace_input" },
+    { name: "output", appFunction: null, text: "ComputedOutput", source: "trace_output" },
+  ],
+};
+
+const SELECTIONS = [
+  { text: "TraceId", alias: null, appFunction: null },
+  { text: "ComputedInput", alias: "input", appFunction: null },
+  { text: "ComputedOutput", alias: "output", appFunction: null },
+];
+
+type DraftRun = Parameters<EvaluationVerdictRunService["runDraft"]>[0];
+
+function inputOf(overrides: Partial<OnlineEvaluationTestInput["draft"]> = {}, limit = 5) {
+  return onlineEvaluationTestInputSchema.parse({
+    projectId: PROJECT_ID,
+    limit,
+    draft: {
+      level: "trace",
+      query: QUERY,
+      evaluatorType: "langevals/llm_boolean",
+      settings: { prompt: "Is the answer polite?" },
+      engine: { kind: "llm_judge", resultType: "pass_fail" },
+      ...overrides,
+    },
+  });
+}
+
+/** A project whose last 7 days hold these traces, each with its row of variables. */
+function harness({
+  traces = { "trace-a": { input: "hi", output: "hello" } },
+  flag = true,
+  description = { valid: true, matchPlan: PLAN } as MonitorQueryDescription,
+  selections = SELECTIONS,
+  run = async (): Promise<SingleEvaluationResult> => ({
+    status: "processed",
+    passed: true,
+    cost: { amount: 0.002, currency: "USD" },
+  }),
+  deadlineMs,
+}: {
+  traces?: Record<string, Record<string, unknown>>;
+  flag?: boolean;
+  description?: MonitorQueryDescription;
+  selections?: typeof SELECTIONS;
+  run?: (input: DraftRun) => Promise<SingleEvaluationResult>;
+  deadlineMs?: number;
+} = {}) {
+  const keyPasses: LangWatchQLPassInput[] = [];
+  const pages: LangWatchQLTextHydrationInput[] = [];
+  const runs: DraftRun[] = [];
+  const analytics = createApiFixture<AnalyticsApi>({
+    resolveRunCaller: async () => ({
+      project: { id: PROJECT_ID, lwqlKey: "key" },
+      protections: { catalogue: { permissions: [] } },
+    }),
+    describeLangWatchQLStatement: async () => ({
+      valid: true,
+      view: "traces",
+      conditions: [],
+      selections,
+      parameters: [],
+      hasLimit: false,
+    }),
+    validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+    executeLangWatchQLPass: async (input) => {
+      keyPasses.push(input);
+      const limit = input.pass.kind === "keys" ? input.pass.limit : 0;
+      const ids = Object.keys(traces).slice(0, limit);
+      return {
+        columns: [{ name: "TraceId", type: "String" }],
+        rows: ids.map((TraceId) => ({ TraceId })),
+      } as never;
+    },
+    hydrateLangWatchQLTexts: async (input) => {
+      pages.push(input);
+      return input.traceIds.map((TraceId) => ({ TraceId, ...traces[TraceId] }));
+    },
+  });
+  const monitors = createApiFixture<MonitorApi>({ describeQuery: async () => description });
+  const costs: EvaluationCostRecord[] = [];
+  const service = EvaluationDraftTestService.create({
+    flag: { isOn: async () => flag },
+    monitors,
+    analytics,
+    runner: {
+      runDraft: (input) => {
+        runs.push(input);
+        return run(input);
+      },
+    },
+    costs: {
+      recordEntry: async (entry) => {
+        costs.push(entry);
+        return { id: entry.id };
+      },
+    },
+    now: () => NOW,
+    ...(deadlineMs === undefined ? {} : { deadlineMs }),
+  });
+  return { service, keyPasses, pages, runs, costs };
+}
+
+async function refusalOf(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+}
+
+describe("Feature: Test an unsaved online evaluation on the project's own traces", () => {
+  describe("given traces of the last 7 days, two of which the draft's query matches", () => {
+    const traces = {
+      "trace-a": { input: "where is my order", output: "on its way" },
+      "trace-b": { input: "refund please", output: "no" },
+    };
+
+    /** @scenario "A draft runs on the traces its query matches, with their variables" */
+    it("runs the draft on each matched trace with the variables the page pass loaded", async () => {
+      const { service, keyPasses, pages, runs } = harness({ traces });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(keyPasses[0]?.pass).toEqual({ kind: "keys", keyColumns: [], limit: 6 });
+      expect(pages[0]?.traceIds).toEqual(["trace-a", "trace-b"]);
+      expect(runs.map((run) => run.data)).toEqual([
+        {
+          type: "default",
+          data: expect.objectContaining({ input: "where is my order", output: "on its way" }),
+        },
+        {
+          type: "default",
+          data: expect.objectContaining({ input: "refund please", output: "no" }),
+        },
+      ]);
+      expect(result.traces.map((trace) => [trace.traceId, trace.variables])).toEqual([
+        ["trace-a", traces["trace-a"]],
+        ["trace-b", traces["trace-b"]],
+      ]);
+      expect(result.hasMore).toBe(false);
+    });
+
+    /** @scenario "The keys and page passes read the last 7 days only" */
+    it("windows both passes at 7 days ago", async () => {
+      const { service, keyPasses, pages } = harness({ traces });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      const window = { fromMs: NOW - DRAFT_TEST_WINDOW_MS };
+      expect(keyPasses[0]?.window).toEqual(window);
+      expect(pages[0]?.window).toEqual(window);
+      expect(result.window).toEqual({
+        from: Temporal.Instant.fromEpochMilliseconds(NOW - DRAFT_TEST_WINDOW_MS).toString(),
+        to: Temporal.Instant.fromEpochMilliseconds(NOW).toString(),
+      });
+    });
+  });
+
+  describe("when the member asks for 3 traces of a project with 5 matches", () => {
+    /** @scenario "A test reads at most the number of traces it asks for, up to 10" */
+    it("asks the keys pass for 3 ids, one more to learn there are more, and runs 3", async () => {
+      const traces = Object.fromEntries(
+        ["t1", "t2", "t3", "t4", "t5"].map((id) => [id, { input: id, output: id }]),
+      );
+      const { service, keyPasses, runs } = harness({ traces });
+
+      const result = await service.test({ input: inputOf({}, 3), by: USER });
+
+      expect(keyPasses[0]?.pass).toEqual({ kind: "keys", keyColumns: [], limit: 4 });
+      expect(runs).toHaveLength(3);
+      expect(result.hasMore).toBe(true);
+    });
+
+    it("refuses a test asking for more than 10 traces before any read", () => {
+      expect(onlineEvaluationTestInputSchema.validate(inputOf({}, 10))).toBe(true);
+      expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), limit: 11 })).toBe(false);
+    });
+  });
+
+  describe("given no trace of the last 7 days matches", () => {
+    /** @scenario "No matching traces is an empty answer, not an error" */
+    it("answers no traces, no cost and runs nothing", async () => {
+      const { service, pages, runs } = harness({ traces: {} });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(result.traces).toEqual([]);
+      expect(result.totalCostUsd).toBe(0);
+      expect(pages).toEqual([]);
+      expect(runs).toEqual([]);
+    });
+  });
+
+  describe("given two matching traces and a provider that fails on the first", () => {
+    /** @scenario "A provider error on one trace does not stop the others" */
+    it("records the first as an error naming why and still judges the second", async () => {
+      const { service } = harness({
+        traces: { "trace-a": { input: "a" }, "trace-b": { input: "b" } },
+        run: async (input) => {
+          if (input.data.data.input === "a") throw new Error("The provider answered 500");
+          return { status: "processed", passed: false };
+        },
+      });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(result.traces.map((trace) => [trace.status, trace.details, trace.passed])).toEqual([
+        ["error", "The provider answered 500", null],
+        ["processed", null, false],
+      ]);
+    });
+  });
+
+  describe("given a test whose time runs out before every trace is judged", () => {
+    /** @scenario "A test stops starting calls once its time is up" */
+    it("aborts the running calls and skips the traces not started", async () => {
+      const traces = Object.fromEntries(
+        ["t1", "t2", "t3", "t4", "t5", "t6"].map((id) => [id, { input: id }]),
+      );
+      const { service, runs } = harness({
+        traces,
+        deadlineMs: 20,
+        run: (input) =>
+          new Promise((resolve) => {
+            input.signal?.addEventListener("abort", () =>
+              resolve({
+                status: "error",
+                error_type: "Aborted",
+                details: "aborted",
+                traceback: [],
+              }),
+            );
+          }),
+      });
+
+      const result = await service.test({ input: inputOf({}, 6), by: USER });
+
+      expect(runs).toHaveLength(5);
+      expect(result.traces.slice(0, 5).every((trace) => trace.status === "error")).toBe(true);
+      expect(result.traces[5]).toMatchObject({
+        traceId: "t6",
+        status: "skipped",
+        details: "The test ran out of time before this trace was judged.",
+      });
+    });
+  });
+
+  describe("when the member tests a draft whose judge prices each call", () => {
+    /** @scenario "Each call's cost is a Cost row of type EVALUATION_TEST" */
+    it("writes one EVALUATION_TEST row per priced call and sums the test's cost", async () => {
+      const { service, costs } = harness({
+        traces: { "trace-a": { input: "a" }, "trace-b": { input: "b" } },
+      });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(costs).toEqual([
+        expect.objectContaining({
+          costType: "EVALUATION_TEST",
+          costName: "langevals/llm_boolean",
+          referenceType: "PROJECT",
+          referenceId: PROJECT_ID,
+          amount: 0.002,
+          currency: "USD",
+          extraInfo: { trace_id: "trace-a", user_id: USER.id },
+        }),
+        expect.objectContaining({ extraInfo: { trace_id: "trace-b", user_id: USER.id } }),
+      ]);
+      expect(result.totalCostUsd).toBeCloseTo(0.004);
+      expect(result.traces.map((trace) => trace.costUsd)).toEqual([0.002, 0.002]);
+    });
+
+    /** @scenario "A test reports nothing and never counts toward the daily cap" */
+    it("runs each trace as a draft and writes only test cost rows", async () => {
+      const { service, costs, runs } = harness();
+
+      await service.test({ input: inputOf(), by: USER });
+
+      expect(runs.map((run) => run.engine)).toEqual([
+        { kind: "llm_judge", resultType: "pass_fail" },
+      ]);
+      expect(costs.map((entry) => entry.costType)).toEqual(["EVALUATION_TEST"]);
+    });
+  });
+
+  describe("given a draft that cannot be tested", () => {
+    /** @scenario "A draft whose query cannot be saved is refused with its issues" */
+    it("refuses a query the monitor describe refuses, reading no trace", async () => {
+      const issue = { field: "query" as const, code: "SYNTAX_ERROR", message: "Unexpected FROM" };
+      const { service, keyPasses } = harness({
+        description: { valid: false, issues: [issue] },
+      });
+
+      const error = await refusalOf(service.test({ input: inputOf(), by: USER }));
+
+      expect(error).toBeInstanceOf(MonitorQueryInvalidError);
+      expect((error as MonitorQueryInvalidError).issues).toEqual([issue]);
+      expect(keyPasses).toEqual([]);
+    });
+
+    /** @scenario "Only a trace-level draft can be tested" */
+    it("refuses a conversation or batch draft, naming the level", async () => {
+      for (const level of ["conversation", "batch"] as const) {
+        const { service, keyPasses } = harness();
+
+        const error = await refusalOf(service.test({ input: inputOf({ level }), by: USER }));
+
+        expect((error as MonitorQueryInvalidError).issues).toEqual([
+          expect.objectContaining({ field: "level", code: "test_level_unsupported" }),
+        ]);
+        expect(keyPasses).toEqual([]);
+      }
+    });
+
+    /** @scenario "A query that does not select TraceId is refused" */
+    it("asks for TraceId in the selection", async () => {
+      const { service, keyPasses } = harness({ selections: SELECTIONS.slice(1) });
+
+      const error = await refusalOf(service.test({ input: inputOf(), by: USER }));
+
+      expect((error as MonitorQueryInvalidError).issues).toEqual([
+        expect.objectContaining({ field: "query", code: "trace_id_not_selected" }),
+      ]);
+      expect(keyPasses).toEqual([]);
+    });
+
+    /** @scenario "A query that selects no named variable is refused" */
+    it("asks for a named variable when the query selects none", async () => {
+      const { service } = harness({
+        description: { valid: true, matchPlan: { ...PLAN, variables: [] } },
+      });
+
+      const error = await refusalOf(service.test({ input: inputOf(), by: USER }));
+
+      expect((error as MonitorQueryInvalidError).issues).toEqual([
+        expect.objectContaining({ code: "no_variables" }),
+      ]);
+    });
+  });
+
+  describe("given a project with release_online_evaluations_editor off", () => {
+    /** @scenario "The flag off refuses the test" */
+    it("refuses as unavailable and reads nothing", async () => {
+      const { service, keyPasses } = harness({ flag: false });
+
+      const error = await refusalOf(service.test({ input: inputOf(), by: USER }));
+
+      expect(error).toBeInstanceOf(OnlineEvaluationTestUnavailableError);
+      expect(keyPasses).toEqual([]);
+    });
+  });
+});

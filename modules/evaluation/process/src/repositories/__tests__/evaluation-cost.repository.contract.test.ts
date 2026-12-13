@@ -96,6 +96,30 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when a test of an unsaved online evaluation writes its cost", () => {
+    /** @scenario "Each call's cost is a Cost row of type EVALUATION_TEST" */
+    it("reads the EVALUATION_TEST entry on the project back by its id", async () => {
+      const repository = backend.repository();
+      const id = `evaluationtest_${randomUUID()}`;
+
+      await repository.createEntry({
+        id,
+        projectId: backend.projectId(),
+        costType: "EVALUATION_TEST",
+        costName: "langevals/llm_boolean",
+        referenceType: "PROJECT",
+        referenceId: backend.projectId(),
+        amount: 0.002,
+        currency: "USD",
+        extraInfo: { trace_id: "trace-1", user_id: "user-1" },
+      });
+
+      await expect(repository.findById({ id, projectId: backend.projectId() })).resolves.toEqual({
+        id,
+      });
+    });
+  });
+
   describe("when the same run is recorded twice", () => {
     it("refuses the second write rather than billing the project again", async () => {
       const repository = backend.repository();

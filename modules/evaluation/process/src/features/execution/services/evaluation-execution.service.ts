@@ -342,9 +342,7 @@ export class EvaluationExecutionService {
     });
   }
 
-  /**
-   * One evaluator over data the caller already holds, with no trace behind it.
-   */
+  /** One evaluator over data the caller holds, no trace behind it; a draft names its monitor. */
   executeForData(params: {
     projectId: string;
     evaluatorType: string;
@@ -355,6 +353,7 @@ export class EvaluationExecutionService {
     idempotencyKey?: string;
     signal?: AbortSignal | undefined;
     guardrailDirection?: GuardrailCheckDirection | undefined;
+    monitor?: EvaluationMonitorRun | undefined;
   }): Promise<SingleEvaluationResult> {
     return this.runEvaluation(params);
   }

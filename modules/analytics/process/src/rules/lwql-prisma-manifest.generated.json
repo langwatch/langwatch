@@ -34147,7 +34147,8 @@
         "TRACE_CHECK",
         "GUARDRAIL",
         "CLUSTERING",
-        "BATCH_EVALUATION"
+        "BATCH_EVALUATION",
+        "EVALUATION_TEST"
       ]
     },
     {
@@ -34242,6 +34243,7 @@
       "values": [
         "DSPY",
         "BATCH_EVALUATION",
+        "EVALUATION_TEST",
         "BATCH_EVALUATION_V2",
         "EVALUATIONS_V3"
       ]

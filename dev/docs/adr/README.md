@@ -137,6 +137,7 @@ Reusable framework decisions live with their packages:
 | [239](./239-online-evaluation-trace-matching.md)                                      | A trace-level match plan is checked in the trace filter language at preparation                                            | Proposed                  |
 | [240](./240-decision-model-judge-asks-several-questions-with-a-reason-on-fail.md)     | A decision model judge asks several questions in one request, and a reason code on a fail                                  | Accepted                  |
 | [242](./242-online-code-engine-runs-inline-code-with-named-variables.md)              | An online code engine runs inline code with named variables, and a template's code is inline                               | Accepted                  |
+| [244](./244-testing-an-unsaved-online-evaluation.md)                                  | Testing an unsaved online evaluation runs it on a few matched traces and reports nothing                                   | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

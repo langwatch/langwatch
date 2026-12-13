@@ -2,7 +2,7 @@
  * The shapes the `evaluations.*` tRPC door takes and answers with. Door
  * specific: nothing here is part of the callable capability's own vocabulary.
  */
-import { evaluatorsSchema } from "@langwatch/evaluator-contract";
+import { evaluatorEngineSchema, evaluatorsSchema } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -100,3 +100,67 @@ const customEvaluatorSchemaDefinition = z.looseObject({
 export interface CustomEvaluatorSchema extends Named<typeof customEvaluatorSchemaDefinition> {}
 export const customEvaluatorSchema: CustomEvaluatorSchema = customEvaluatorSchemaDefinition;
 export type CustomEvaluator = z.infer<typeof customEvaluatorSchema>;
+
+/** The most traces one test of an unsaved online evaluation runs on (ADR-244). */
+export const ONLINE_EVALUATION_TEST_MAX_TRACES = 10;
+
+/**
+ * An unsaved online evaluation, as the editor holds it: the query (its aliased selections are
+ * the variables) and the evaluator it would run. The test runs trace level only.
+ */
+const onlineEvaluationDraftSchemaDefinition = z
+  .object({
+    level: z.enum(["trace", "thread", "conversation", "batch"]),
+    query: z.string().trim().min(1).max(20_000),
+    /** A built-in evaluator type, `custom/<workflowId>` or `code/<evaluatorId>`. */
+    evaluatorType: z.string().min(1),
+    settings: z.record(z.string(), z.unknown()).default({}),
+    /** The engine the run is handed, as an online run hands the resolved version's (ADR-238). */
+    engine: evaluatorEngineSchema.nullable().default(null),
+    workflowId: z.string().nullable().optional(),
+    /** The saved version a code evaluator runs; absent, its latest. */
+    evaluatorVersion: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+
+const onlineEvaluationTestInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    draft: onlineEvaluationDraftSchemaDefinition,
+    limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
+  })
+  .strict();
+export interface OnlineEvaluationTestInputSchema extends Named<
+  typeof onlineEvaluationTestInputSchemaDefinition
+> {}
+export const onlineEvaluationTestInputSchema: OnlineEvaluationTestInputSchema =
+  onlineEvaluationTestInputSchemaDefinition;
+export type OnlineEvaluationTestInput = z.infer<typeof onlineEvaluationTestInputSchema>;
+
+/** One trace the draft ran on: its variables and the verdict, never reported. */
+const onlineEvaluationTestTraceSchema = z.object({
+  traceId: z.string(),
+  variables: z.record(z.string(), z.unknown()),
+  status: z.enum(["processed", "skipped", "error"]),
+  passed: z.boolean().nullable(),
+  score: z.number().nullable(),
+  label: z.string().nullable(),
+  details: z.string().nullable(),
+  costUsd: z.number().nullable(),
+});
+export type OnlineEvaluationTestTrace = z.infer<typeof onlineEvaluationTestTraceSchema>;
+
+const onlineEvaluationTestResultSchemaDefinition = z.object({
+  /** The window the passes read, ISO 8601. */
+  window: z.object({ from: z.string(), to: z.string() }),
+  traces: z.array(onlineEvaluationTestTraceSchema),
+  /** Whether the query matched more traces than the test ran on. */
+  hasMore: z.boolean(),
+  totalCostUsd: z.number(),
+});
+export interface OnlineEvaluationTestResultSchema extends Named<
+  typeof onlineEvaluationTestResultSchemaDefinition
+> {}
+export const onlineEvaluationTestResultSchema: OnlineEvaluationTestResultSchema =
+  onlineEvaluationTestResultSchemaDefinition;
+export type OnlineEvaluationTestResult = z.infer<typeof onlineEvaluationTestResultSchema>;
