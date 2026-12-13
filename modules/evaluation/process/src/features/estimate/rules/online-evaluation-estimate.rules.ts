@@ -144,16 +144,25 @@ export function conversationTurnsStatement({
   );
 }
 
-/** The traces a matched conversation holds on average, at least one. */
+/** The turns a matched conversation holds, or that the count reached its limit. */
+export type ConversationTurns =
+  | Readonly<{ kind: "average"; perConversation: number }>
+  | Readonly<{ kind: "saturated" }>;
+
+/**
+ * The traces a matched conversation holds on average, at least one. A count that reached its
+ * limit stops short of the real total, so it gives no average.
+ */
 export function turnsPerConversation({
   turns,
   conversations,
 }: {
   turns: number;
   conversations: number;
-}): number {
-  if (conversations <= 0 || turns <= conversations) return 1;
-  return turns / conversations;
+}): ConversationTurns {
+  if (turns > ESTIMATE_MATCH_COUNT_LIMIT) return { kind: "saturated" };
+  if (conversations <= 0 || turns <= conversations) return { kind: "average", perConversation: 1 };
+  return { kind: "average", perConversation: turns / conversations };
 }
 
 /**

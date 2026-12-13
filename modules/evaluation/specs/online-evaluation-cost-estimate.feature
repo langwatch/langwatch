@@ -72,6 +72,13 @@ Feature: Cost strip for a draft online evaluation
       And a trace-level draft or a code check counts no turns
 
     @unit
+    Scenario: A conversation call whose turns count saturates is left unpriced
+      Given the draft runs at conversation level with an LLM judge
+      And the turns of its matched conversations reach the count limit
+      When the viewer asks for the estimate
+      Then the call has no price rather than a price from a partial count
+
+    @unit
     Scenario: A line comment in a condition does not swallow the window
       Given a draft condition ends a line with a -- comment
       When its count statement is built

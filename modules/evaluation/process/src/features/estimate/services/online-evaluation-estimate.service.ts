@@ -93,7 +93,10 @@ const countedSchema = z.object({
 });
 type Counted = z.infer<typeof countedSchema>;
 const trafficSchema = z.object({ count: z.number().min(0) });
-const turnsSchema = z.object({ perConversation: z.number().min(1) });
+const turnsSchema = z.object({ perConversation: z.number().min(1).nullable() });
+
+/** A conversation call whose turns could not be averaged: its size and price are unknown. */
+const UNSIZED_CALL = { costPerCallUsd: null, basis: "unpriced", tokensPerCall: null } as const;
 const sizedSchema = z.object({
   bytes: z.number().min(0),
   sizedFrom: z.enum(["sample", "default"]),
@@ -176,11 +179,15 @@ export class OnlineEvaluationEstimateService {
       input.engine.kind === "llm_judge" && input.engine.model !== undefined
         ? await this.#projectRates(run.projectId)
         : [];
-    const price = priceEstimateCall({
-      engine: input.engine,
-      textBytes: Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns),
-      priceModelCall: (call) => (rates === null ? null : this.#priceModelCall({ ...call, rates })),
-    });
+    const price =
+      turns === null
+        ? UNSIZED_CALL
+        : priceEstimateCall({
+            engine: input.engine,
+            textBytes: Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns),
+            priceModelCall: (call) =>
+              rates === null ? null : this.#priceModelCall({ ...call, rates }),
+          });
     return {
       valid: true,
       window: { days, start: counted.value.start, end: counted.value.end },
@@ -242,7 +249,8 @@ export class OnlineEvaluationEstimateService {
 
   /**
    * The traces a matched conversation holds, for a conversation-level call that reads them all.
-   * Best effort like the size: a failed read counts one trace a conversation.
+   * Best effort like the size: a failed read counts one trace a conversation; null when the
+   * count saturated and no average is known.
    */
   async #turnsPerConversation({
     run,
@@ -252,7 +260,7 @@ export class OnlineEvaluationEstimateService {
     run: EstimateRun;
     window: { start: Instant; end: Instant };
     counted: Counted;
-  }): Promise<number> {
+  }): Promise<number | null> {
     if (counted.count === 0) return 1;
     const key = estimateCacheKey([
       "turns",
@@ -270,10 +278,11 @@ export class OnlineEvaluationEstimateService {
         window,
         limit: ESTIMATE_MATCH_COUNT_LIMIT + 1,
       });
-      const perConversation = turnsPerConversation({
+      const average = turnsPerConversation({
         turns,
         conversations: Math.min(counted.count, ESTIMATE_MATCH_COUNT_LIMIT),
       });
+      const perConversation = average.kind === "saturated" ? null : average.perConversation;
       await this.#save({
         key,
         value: { perConversation },

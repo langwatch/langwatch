@@ -45,6 +45,7 @@ import {
   LLM_JUDGE_ANSWER_TOKENS,
   LLM_JUDGE_FRAMING_TOKENS,
 } from "../../rules/online-evaluation-estimate-pricing.rules.ts";
+import { ESTIMATE_MATCH_COUNT_LIMIT } from "../../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
 
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
@@ -774,6 +775,24 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(estimate.pricing.tokensPerCall).toBe(promptTokens);
       expect(seen[0]).toBe(promptTokens);
       expect(analytics.counts().some((sql) => sql.includes(" IN (SELECT "))).toBe(true);
+    });
+
+    /** @scenario "A conversation call whose turns count saturates is left unpriced" */
+    it("leaves the call unpriced when the turns count reaches its limit", async () => {
+      const analytics = analyticsOf({ matched: 500_000, turns: ESTIMATE_MATCH_COUNT_LIMIT + 1 });
+      const { service } = serviceOf({
+        analytics,
+        price: ({ promptTokens }) => promptTokens * 1e-6,
+      });
+      const estimate = validOf(
+        await service.estimate(
+          inputOf({ level: "conversation", engine: { kind: "llm_judge", model: "openai/gpt-5" } }),
+          BY,
+        ),
+      );
+      expect(estimate.pricing.basis).toBe("unpriced");
+      expect(estimate.costPerCallUsd).toBeNull();
+      expect(estimate.costPerDayUsd).toBeNull();
     });
 
     /** @scenario "A conversation call is sized as every turn of the conversation" */

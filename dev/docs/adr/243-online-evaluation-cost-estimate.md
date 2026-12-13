@@ -62,7 +62,9 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
    turn of the conversation, so the size is multiplied by the traces a matched conversation holds
    in the window: one more count, over every trace whose conversation id is among the matched
    ones, divided by the conversation count, cached 5 minutes beside it. A failed turns read
-   counts one trace a conversation; a rate limit hit by any read answers the refusal.
+   counts one trace a conversation. A turns count that reaches the count limit stops short of
+   the real total, so the call is left unpriced rather than priced from a partial average. A
+   rate limit hit by any read answers the refusal.
 7. **The price comes from the engine.** An LLM judge is priced at the project's own cost rule for
    its model (`ModelProviderApi.listCosts`), else its catalogue rate, through the same cascade
    (`ModelProviderApi.estimateCost`) the judge's real call is priced by, for the sampled text, its
