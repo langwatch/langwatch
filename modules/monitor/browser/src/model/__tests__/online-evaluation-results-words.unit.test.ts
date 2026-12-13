@@ -93,29 +93,51 @@ describe("cappedWordsOf", () => {
   it("reads a cap ending at the next midnight as tomorrow", () => {
     const midnight = Date.UTC(2026, 11, 13, 23, 0);
 
-    expect(cappedWordsOf({ cappedUntil: midnight, now: NOON, timeZone: AMSTERDAM })).toBe(
-      "Capped until tomorrow",
-    );
+    expect(
+      cappedWordsOf({
+        cappedUntil: midnight,
+        executionMode: "ON_MESSAGE",
+        now: NOON,
+        timeZone: AMSTERDAM,
+      }),
+    ).toBe("Capped until tomorrow");
   });
 
   it("reads a cap ending later today by its time", () => {
     const evening = Date.UTC(2026, 11, 13, 17, 0);
 
-    expect(cappedWordsOf({ cappedUntil: evening, now: NOON, timeZone: AMSTERDAM })).toBe(
-      "Capped until 18:00",
-    );
+    expect(
+      cappedWordsOf({
+        cappedUntil: evening,
+        executionMode: "ON_MESSAGE",
+        now: NOON,
+        timeZone: AMSTERDAM,
+      }),
+    ).toBe("Capped until 18:00");
   });
 
   it("reads a cap further out by its date", () => {
     const later = Date.UTC(2026, 11, 16, 11, 0);
 
-    expect(cappedWordsOf({ cappedUntil: later, now: NOON, timeZone: AMSTERDAM })).toBe(
-      "Capped until 16 Dec",
-    );
+    expect(
+      cappedWordsOf({
+        cappedUntil: later,
+        executionMode: "ON_MESSAGE",
+        now: NOON,
+        timeZone: AMSTERDAM,
+      }),
+    ).toBe("Capped until 16 Dec");
   });
 
   it("reads nothing for a cap that has passed", () => {
-    expect(cappedWordsOf({ cappedUntil: NOON - 1, now: NOON, timeZone: AMSTERDAM })).toBeNull();
+    expect(
+      cappedWordsOf({
+        cappedUntil: NOON - 1,
+        executionMode: "ON_MESSAGE",
+        now: NOON,
+        timeZone: AMSTERDAM,
+      }),
+    ).toBeNull();
   });
 });
 

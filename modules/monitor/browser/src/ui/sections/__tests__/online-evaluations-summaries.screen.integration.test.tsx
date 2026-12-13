@@ -210,6 +210,30 @@ describe("given the online evaluations editor is on", () => {
       expect(within(rowOf("mon_judge")).getByText("Capped until tomorrow")).toBeInTheDocument();
     });
 
+    /** @scenario A guardrail never reads as capped */
+    it("shows no cap on a guardrail", () => {
+      const tomorrow = new Date();
+      tomorrow.setHours(24, 0, 0, 0);
+      state.monitors = [monitor({ executionMode: "AS_GUARDRAIL" })];
+      state.summaries = [summary({ cappedUntil: tomorrow.getTime() })];
+      renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        editorOn({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+      );
+
+      expect(within(rowOf("mon_judge")).getByText("Guardrail")).toBeInTheDocument();
+      expect(screen.queryByTestId("monitor-capped-mon_judge")).toBeNull();
+    });
+
+    /** @scenario A built-in check that follows fixed rules shows Code as its engine */
+    it("names a rule-based check's engine Code", () => {
+      state.monitors = [monitor({ checkType: "langevals/exact_match" })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(within(rowOf("mon_judge")).getByText("Code")).toBeInTheDocument();
+      expect(within(rowOf("mon_judge")).queryByText("Specialised model")).toBeNull();
+    });
+
     /** @scenario A viewer without cost access sees cost as hidden, not as zero */
     it("reads cost as hidden for a viewer without cost access", () => {
       state.summaries = [summary({ costPerDayUsd: null })];

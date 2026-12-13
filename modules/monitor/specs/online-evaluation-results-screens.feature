@@ -45,6 +45,18 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its row reads "Capped until tomorrow"
 
     @integration
+    Scenario: A guardrail never reads as capped
+      Given a guardrail whose row carries a cap that has not passed
+      When the viewer opens the online evaluations list
+      Then its row shows no cap, because a guardrail's runs never count toward the daily cap
+
+    @integration
+    Scenario: A built-in check that follows fixed rules shows Code as its engine
+      Given an online evaluation running "langevals/exact_match"
+      When the viewer opens the online evaluations list
+      Then its engine reads "Code", not a model
+
+    @integration
     Scenario: A viewer without cost access sees cost as hidden, not as zero
       Given a viewer who may view evaluations but not cost
       When the viewer opens the online evaluations list

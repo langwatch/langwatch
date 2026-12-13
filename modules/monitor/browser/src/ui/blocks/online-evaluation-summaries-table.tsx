@@ -62,7 +62,12 @@ function WeekCell({
     ? resultOf({ metric: summary.metric, totals: summary.totals })
     : { text: "Waiting for traces", bar: [], waiting: true };
   const capped = summary
-    ? cappedWordsOf({ cappedUntil: summary.cappedUntil, now, timeZone })
+    ? cappedWordsOf({
+        cappedUntil: summary.cappedUntil,
+        executionMode: row.executionMode,
+        now,
+        timeZone,
+      })
     : null;
   return (
     <VStack align="start" gap={1} minWidth={0}>

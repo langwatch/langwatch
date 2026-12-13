@@ -9,7 +9,11 @@ import type {
   OnlineEvaluationResultTotals,
   OnlineEvaluationSummaries,
 } from "@langwatch/evaluation-contract";
-import { readEvaluatorEngine, type EvaluatorEngineKind } from "@langwatch/evaluator-contract";
+import {
+  engineRunsCode,
+  readEvaluatorEngine,
+  type EvaluatorEngineKind,
+} from "@langwatch/evaluator-contract";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
@@ -64,7 +68,8 @@ export function engineBadgeOf({
     isDecisionModel: () => false,
   });
   if (read.kind !== "engine") return null;
-  return { name: ENGINE_NAMES[read.engine.kind], palette: ENGINE_PALETTES[read.engine.kind] };
+  const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
+  return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
 }
 
 /** The level an evaluation judges at, as the editor names it. */
@@ -221,13 +226,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export function cappedWordsOf({
   cappedUntil,
+  executionMode,
   now,
   timeZone,
 }: {
   cappedUntil: number | null;
+  executionMode: string;
   now: number;
   timeZone: string;
 }): string | null {
+  // A guardrail's runs never count toward the daily cap (ADR-241), so it never reads as capped.
+  if (executionMode === "AS_GUARDRAIL") return null;
   if (cappedUntil === null || cappedUntil <= now) return null;
   const until = dayKey({ at: cappedUntil, timeZone });
   if (until === dayKey({ at: now, timeZone })) {
