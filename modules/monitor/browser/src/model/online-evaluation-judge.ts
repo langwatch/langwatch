@@ -31,6 +31,19 @@ import {
 export const WRITABLE_ENGINES = ["llm_judge", "decision", "code", "query"] as const;
 export type JudgeEngineKind = (typeof WRITABLE_ENGINES)[number];
 
+/** How the plain-words sentence ends: who reads the variables, or the query column's result. */
+export type SentenceReading =
+  | Readonly<{ kind: "reads"; words: string }>
+  | Readonly<{ kind: "query"; resultType: QueryJudge["resultType"]; column: string }>;
+
+/** The sentence ending for the engine picked; no judge reads a deterministic query's column. */
+export function sentenceReadingOf(judge: JudgeDraft): SentenceReading {
+  if (judge.engine === "query") {
+    return { kind: "query", resultType: judge.query.resultType, column: judge.query.column };
+  }
+  return { kind: "reads", words: judge.engine === "code" ? "the code reads" : "the judge reads" };
+}
+
 /**
  * Every engine the picker shows, in the order the mocks draw them. Deterministic reads its result
  * in the one-minute micro-batch, so it is offered only where the micro-batch runs (ADR-247).

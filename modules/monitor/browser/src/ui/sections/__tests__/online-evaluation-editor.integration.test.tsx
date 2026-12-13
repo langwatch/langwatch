@@ -1245,6 +1245,32 @@ describe("given the micro-batch is on for the project", () => {
     expect(screen.getByTestId("engine-query")).not.toHaveTextContent("Soon");
   });
 
+  /** @scenario "The plain-words sentence fits the engine picked" */
+  it("says the judge or the code reads the variables, or when the query matches", async () => {
+    renderWithMicrobatch();
+    await writeStatement(MATCHED);
+    const sentence = async () => {
+      await user().click(screen.getByText("Plain words", { selector: "span" }));
+      return screen.getByTestId("plain-words-sentence");
+    };
+
+    await pickEngine("llm_judge");
+    expect(await sentence()).toHaveTextContent("the judge reads");
+    await pickEngine("code");
+    expect(await sentence()).toHaveTextContent("the code reads");
+    await pickEngine("query");
+    expect(await sentence()).toHaveTextContent(
+      "Every trace is matched when TotalPromptTokenCount > 50000.",
+    );
+    expect(await sentence()).not.toHaveTextContent("judge");
+    expect(await sentence()).not.toHaveTextContent("as matched");
+
+    await user().click(screen.getByText("Score", { selector: "span" }));
+    expect(await sentence()).toHaveTextContent(
+      "Every trace is scored by TotalPromptTokenCount > 50000.",
+    );
+  });
+
   /** @scenario "Deterministic reads Matched or No match from a column the query selects" */
   it("reads matched as Matched or No match, a match failing, with no model and no cap", async () => {
     renderWithMicrobatch();

@@ -30,7 +30,7 @@ import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
-import { estimateEngineOf } from "../../model/online-evaluation-judge.ts";
+import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
@@ -316,7 +316,7 @@ export function OnlineEvaluationEditor({
               bg="bg.panel"
               padding={5}
             >
-              <WhatToEvaluateSection what={what} />
+              <WhatToEvaluateSection what={what} reading={sentenceReadingOf(form.judge)} />
               <Separator />
               <HowToJudgeSection
                 projectId={projectId}

@@ -34,6 +34,15 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then How to judge offers Deterministic beside LLM judge, Decision model and Code
 
   @integration
+  Scenario: The plain-words sentence fits the engine picked
+    Given release_online_evaluations_microbatch is on for the project
+    And the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"
+    When the member picks LLM judge, then Code, then Deterministic
+    Then the sentence reads "the judge reads", then "the code reads"
+    And with Deterministic it reads "Every trace is matched when TotalPromptTokenCount > 50000."
+    And with the result type Score it reads "Every trace is scored by TotalPromptTokenCount > 50000."
+
+  @integration
   Scenario: Deterministic reads Matched or No match from a column the query selects
     Given release_online_evaluations_microbatch is on for the project
     And the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"
