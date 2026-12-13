@@ -78,6 +78,7 @@ import { LangevalsProviderSpendService } from "../features/evaluators/services/l
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
+import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionMetricsService } from "../features/execution/services/evaluation-execution-metrics.service.ts";
 import { EvaluationExecutionReceiptService } from "../features/execution/services/evaluation-execution-receipt.service.ts";
@@ -497,6 +498,10 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
         evaluators: dependencies.evaluators,
+      }),
+      editorFlag: EvaluationEditorFlagService.create({
+        flags: dependencies.featureFlags,
+        projects: dependencies.projects,
       }),
     });
 

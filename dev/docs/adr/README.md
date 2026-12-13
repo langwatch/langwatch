@@ -136,6 +136,7 @@ Reusable framework decisions live with their packages:
 | [238](./238-online-llm-judge-runs-in-typescript.md)                                   | An online LLM judge runs in TypeScript, and fails on the answers its evaluator marks                                       | Accepted                  |
 | [239](./239-online-evaluation-trace-matching.md)                                      | A trace-level match plan is checked in the trace filter language at preparation                                            | Proposed                  |
 | [240](./240-decision-model-judge-asks-several-questions-with-a-reason-on-fail.md)     | A decision model judge asks several questions in one request, and a reason code on a fail                                  | Accepted                  |
+| [242](./242-online-code-engine-runs-inline-code-with-named-variables.md)              | An online code engine runs inline code with named variables, and a template's code is inline                               | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)
