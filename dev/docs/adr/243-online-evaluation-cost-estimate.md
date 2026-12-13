@@ -83,8 +83,9 @@ quiet one is averaged over a week, where a single day would swing with weekends.
 The conversation count groups by the same conversation id expression the trace module uses, so a
 trace with no conversation id is not counted at conversation level. A conversation evaluation runs
 once per conversation end, so the call count matches what it will run, not how often a
-conversation is extended. The call size is still measured per trace, while a conversation judge
-reads the whole thread, so a conversation estimate's cost is a lower bound.
+conversation is extended. The call size is still measured per trace, so when a conversation
+evaluation maps a variable from the thread, its judge reads more text than was sized and the cost
+may be underestimated.
 
 A cache read or write that takes more than 250 ms counts as a miss, because the shared Redis client
 retries without a limit and a stalled cache must not hold the strip.

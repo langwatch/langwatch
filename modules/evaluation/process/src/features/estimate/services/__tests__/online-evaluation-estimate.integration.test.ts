@@ -5,14 +5,18 @@
  * ClickHouse against a scratch `traces` table with the view's columns.
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
 import {
   createLangWatchQLService,
+  describeLangWatchQLStatementWith,
   EVERY_CATALOGUE_PERMISSION,
   RecordingLangWatchQLExecutor,
 } from "@langwatch/analytics-process/testing";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
-import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
+import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { monitorsOverMemory } from "@langwatch/monitor-process/testing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -134,12 +138,34 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
     await client?.close();
   });
 
-  function serviceOver(plan: MonitorMatchPlan) {
-    const langWatchQL = createLangWatchQLService({
+  function langWatchQLService() {
+    return createLangWatchQLService({
       executor,
       database: DATABASE,
       releaseFlags: ({ flag }) => Promise.resolve(flag === "release_lwql_require_time_bound"),
     });
+  }
+
+  function serviceOver(plan: MonitorMatchPlan) {
+    return serviceWith({ describeQuery: async () => ({ valid: true, matchPlan: plan }) });
+  }
+
+  /** The monitor module itself, describing drafts through the real LangWatchQL policy. */
+  function describedByMonitors(): Pick<MonitorApi, "describeQuery"> {
+    const describe = describeLangWatchQLStatementWith({
+      langWatchQL: langWatchQLService(),
+      protections: PROTECTIONS,
+    });
+    return monitorsOverMemory({
+      evaluators: createApiFixture<EvaluatorApi>(),
+      seed: [],
+      analytics: createApiFixture<AnalyticsApi>({ describeLangWatchQLStatement: describe }),
+      enabledFlags: ["release_online_evaluations_foundations"],
+    });
+  }
+
+  function serviceWith(monitors: Pick<MonitorApi, "describeQuery">) {
+    const langWatchQL = langWatchQLService();
     return OnlineEvaluationEstimateService.create({
       analytics: {
         resolveRunCaller: async ({ projectId }) => ({
@@ -148,7 +174,7 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
         }),
         executeLangWatchQLPass: (input) => langWatchQL.executePass(input),
       },
-      monitors: { describeQuery: async () => ({ valid: true, matchPlan: plan }) },
+      monitors,
       modelProviders: { estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6 },
       editorFlag: { isOn: async () => true },
       cache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
@@ -194,5 +220,25 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
 
     if (!estimate.valid) throw new Error(JSON.stringify(estimate.issues));
     expect(estimate.matched.perDay).toBeCloseTo(1 / 7);
+  });
+  /** @scenario "A batch draft is described with a nominal schedule" */
+  it("describes a batch draft through the monitor module and counts over its own window", async () => {
+    const service = serviceWith(describedByMonitors());
+
+    const estimate = await service.estimate(
+      {
+        projectId: "project_1",
+        level: "batch",
+        query:
+          "SELECT TraceId FROM traces WHERE Attributes['team'] = 'support' " +
+          "AND OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+        engine: { kind: "code" },
+      },
+      { id: "user_1" },
+    );
+
+    if (!estimate.valid) throw new Error(JSON.stringify(estimate.issues));
+    expect(estimate.window.days).toBe(7);
+    expect(estimate.matched.perDay).toBeCloseTo(2 / 7);
   });
 });

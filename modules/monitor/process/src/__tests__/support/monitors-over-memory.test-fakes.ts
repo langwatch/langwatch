@@ -23,9 +23,14 @@ type MonitorSetup = Parameters<typeof MonitorModule.create>[0];
 export function monitorsOverMemory({
   evaluators,
   seed,
+  analytics = createApiFixture<AnalyticsApi>(),
+  enabledFlags = [],
 }: {
   evaluators: EvaluatorApi;
   seed: MonitorWithEvaluator[];
+  /** Describes statements for `describeQuery`; absent, every describe refuses by name. */
+  analytics?: AnalyticsApi;
+  enabledFlags?: readonly string[];
 }): MonitorApi {
   return MonitorModule.create({
     repositories: { monitors: MemoryMonitorRepository.create({ seed }) },
@@ -33,12 +38,14 @@ export function monitorsOverMemory({
     dependencies: {
       permissions: createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
       evaluators,
-      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+      featureFlags: createApiFixture<FeatureFlagApi>({
+        isEnabled: async (flagKey) => enabledFlags.includes(flagKey),
+      }),
       workflows: createApiFixture<WorkflowApi>(),
-      projects: createApiFixture<ProjectApi>(),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: createApiFixture<NotificationService>(),
-      analytics: createApiFixture<AnalyticsApi>(),
+      analytics,
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorSetup["secrets"]>(),
