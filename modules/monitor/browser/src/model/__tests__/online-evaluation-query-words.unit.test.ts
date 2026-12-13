@@ -10,6 +10,8 @@ import {
   conditionWordsProblem,
   printCondition,
   printStatement,
+  printsBack,
+  VARIABLE_SOURCES,
   withVariable,
   type ConditionWords,
   type QueryParts,
@@ -75,6 +77,25 @@ describe("given the conditions the editor writes", () => {
         "Attribute condition",
       );
       expect(conditionWords({ kind: "custom", text: "SpanCount * 2 > 9" })).toBeUndefined();
+    });
+  });
+
+  describe("when a condition uses an operator its field's form does not offer", () => {
+    it("is not read as words, so its token names its kind and shows the SQL", () => {
+      const cases = [
+        { kind: "trace_field" as const, text: "TotalCost = 0", label: "Trace condition" },
+        { kind: "trace_field" as const, text: "TraceName > 'a'", label: "Trace condition" },
+        {
+          kind: "attribute" as const,
+          text: "Attributes['metadata.tier'] > 'b'",
+          label: "Attribute condition",
+        },
+      ];
+
+      for (const condition of cases) {
+        expect(conditionWords(condition)).toBeUndefined();
+        expect(conditionLabel(condition)).toBe(condition.label);
+      }
     });
   });
 
@@ -150,6 +171,50 @@ describe("given parts with variables and conditions", () => {
       expect(printStatement(wrapped)).toBe(
         "SELECT TraceId\nFROM traces\nWHERE (SpanCount > 3 OR TotalCost > 1)",
       );
+    });
+  });
+});
+
+describe("given a statement describe accepted", () => {
+  const parts: QueryParts = {
+    conditions: [{ kind: "trace_field", text: "TotalCost > 1" }],
+    variables: [{ name: "input", expression: "CapturedInput" }],
+  };
+
+  describe("when it says only what its parts print", () => {
+    it("prints back, whatever its spacing, letter case or trailing semicolon", () => {
+      expect(
+        printsBack({
+          statement: "select TraceId,CapturedInput as input from traces where TotalCost > 1;",
+          parts,
+        }),
+      ).toBe(true);
+    });
+  });
+
+  describe("when it holds a clause, comment or selection the parts leave out", () => {
+    it("does not print back, so an edit in words would not drop it", () => {
+      const base = "SELECT TraceId, CapturedInput AS input FROM traces WHERE TotalCost > 1";
+      for (const statement of [
+        `${base} ORDER BY TotalCost`,
+        `${base} GROUP BY TraceId HAVING count() > 1`,
+        `${base} -- the expensive ones`,
+        "SELECT TraceId, TraceName, CapturedInput AS input FROM traces WHERE TotalCost > 1",
+      ]) {
+        expect(printsBack({ statement, parts })).toBe(false);
+      }
+    });
+  });
+});
+
+describe("given the variable menu", () => {
+  describe("when its sources are listed", () => {
+    it("offers only sources the trace-level runtime reads on arrival", () => {
+      expect(VARIABLE_SOURCES.map((source) => source.expression)).toEqual([
+        "CapturedInput",
+        "CapturedOutput",
+        "llm_readable_trace(TraceId, 8000)",
+      ]);
     });
   });
 });

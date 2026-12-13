@@ -5,6 +5,7 @@
  */
 
 import { defineBrowserModule } from "@langwatch/browser";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 
 export const monitorWeb = defineBrowserModule("monitor")
   .withHosts({
@@ -24,6 +25,7 @@ export const monitorWeb = defineBrowserModule("monitor")
       within: "project",
       label: "New online evaluation",
       requires: "evaluations:manage",
+      flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/new-online-evaluation.screen.tsx"),
     },
   });

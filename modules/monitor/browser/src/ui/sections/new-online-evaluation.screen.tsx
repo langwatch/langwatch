@@ -1,12 +1,12 @@
 /**
- * `/:project/online-evaluations/new`: the online evaluation editor, behind
- * release_online_evaluations_editor. It holds What to evaluate and the cost strip under it.
+ * `/:project/online-evaluations/new`: the online evaluation editor. The screen declares
+ * release_online_evaluations_editor, so off it is not found. It holds What to evaluate and the
+ * cost strip under it.
  * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
  */
-import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import { Box, Flex, HStack, Skeleton, Text } from "@langwatch/design-system/primitives";
-import { Activity, ChevronRight } from "lucide-react";
+import { Box, Flex, HStack, Text } from "@langwatch/design-system/primitives";
+import { ChevronRight } from "lucide-react";
 
 import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { useWhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
@@ -20,7 +20,7 @@ function Editor({ projectId }: { projectId: string }) {
   const estimate = useOnlineEvaluationEstimate({
     projectId,
     statement: what.statement,
-    parses: what.check.status === "valid",
+    parses: what.isConfirmed,
   });
 
   return (
@@ -45,7 +45,6 @@ function Editor({ projectId }: { projectId: string }) {
 export default function NewOnlineEvaluationScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
-  const isEnabled = host.isEditorEnabled();
 
   if (!projectId || !projectSlug) return null;
   const listHref = `/${projectSlug}/online-evaluations`;
@@ -62,25 +61,7 @@ export default function NewOnlineEvaluationScreen() {
         </HStack>
       </PageLayout.Header>
 
-      {isEnabled === undefined && (
-        <PageLayout.Container>
-          <Skeleton height="200px" />
-        </PageLayout.Container>
-      )}
-      {isEnabled === false && (
-        <NoDataInfoBlock
-          title="The online evaluation editor is not on for this project"
-          description="Create online evaluations from the online evaluations page."
-          icon={<Activity size={24} />}
-          testId="editor-unavailable"
-          primaryAction={
-            <Text as="span" textStyle="sm" color="blue.fg">
-              <MonitorLink href={listHref}>Go to online evaluations</MonitorLink>
-            </Text>
-          }
-        />
-      )}
-      {isEnabled === true && <Editor projectId={projectId} />}
+      <Editor projectId={projectId} />
     </>
   );
 }

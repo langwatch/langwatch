@@ -57,6 +57,22 @@ function WordsNotice({ what, onOpenQuery }: { what: WhatToEvaluate; onOpenQuery:
       <WordsIssue issues={what.check.issues} onOpenQuery={onOpenQuery} />
     ) : null;
   }
+  if (what.isBeyondWords) {
+    return (
+      <Alert.Root status="info" size="sm" data-testid="what-words-beyond">
+        <Alert.Indicator />
+        <Alert.Content>
+          <Alert.Title>The query says more than these words can show.</Alert.Title>
+          <Alert.Description>
+            It has a part such as GROUP BY, ORDER BY or a comment. Edit it in Query.
+          </Alert.Description>
+        </Alert.Content>
+        <Button size="xs" variant="outline" onClick={onOpenQuery}>
+          Open Query
+        </Button>
+      </Alert.Root>
+    );
+  }
   if (what.check.status === "checking") {
     return (
       <HStack gap={2} color="fg.muted" data-testid="what-checking">

@@ -22,7 +22,7 @@ Feature: What to evaluate in the online evaluation editor
     Given release_online_evaluations_editor is off for the project
     When a member opens the online evaluations page
     Then the header offers no new editor
-    And opening the editor address shows that the editor is not on for this project
+    And the editor address is not found, because its screen declares the flag
 
   @integration
   Scenario: A new evaluation starts from a statement that reads the input and the output
@@ -60,6 +60,19 @@ Feature: What to evaluate in the online evaluation editor
     When the member adds "The trace as readable text" as a variable
     Then the Query tab selects "llm_readable_trace(TraceId, 8000) AS trace"
     And Plain words reads it among what the judge reads
+    And the menu offers only the input, the output and the trace, which are read on arrival
+
+  @integration
+  Scenario: A condition the field's form cannot write shows its SQL instead of a form
+    When the statement holds "TotalCost = 0", an operator the Cost form does not offer
+    Then Plain words names it by its kind, "Trace condition"
+    And opening it shows the condition's SQL, not a form showing another operator
+
+  @integration
+  Scenario: A typed statement with parts the words cannot show is read in words but edited in Query
+    When the member types a statement with an ORDER BY, GROUP BY, comment or unaliased selection
+    Then Plain words draws its conditions and variables and says the query says more than words show
+    And the words cannot be edited, so no edit drops the part they leave out
 
   @integration
   Scenario: A statement that does not parse keeps the last good sentence and names the issue
@@ -91,6 +104,18 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: The cost strip estimates the statement after a pause
     When a statement parses
     Then the strip shows matched traces, model calls and cost a day, and the window they were counted on
+
+  @integration
+  Scenario: The cost strip counts only a statement describe has accepted
+    When an edit in words is drawn at once but describe has not answered when the strip's pause ends
+    Then nothing is counted for that statement
+    And the strip waits for the query to parse
+
+  @integration
+  Scenario: The cost strip says when a figure is a floor, under a cent or not priced
+    When the estimate was counted on the last 24 hours, with counts that are floors and a cost under a cent
+    Then the strip shows "at least" before the counts, "under $0.01 a day" and the last 24 hours
+    And an estimate with no price shows "Not priced"
 
   @integration
   Scenario: The cost strip says when it cannot estimate

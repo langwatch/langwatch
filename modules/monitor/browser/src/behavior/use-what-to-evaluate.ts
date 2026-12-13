@@ -10,6 +10,7 @@ import {
   DEFAULT_QUERY_PARTS,
   partsFromPlan,
   printStatement,
+  printsBack,
   type QueryParts,
 } from "../model/online-evaluation-query-words.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -26,20 +27,26 @@ export type QueryCheck =
   | Readonly<{ status: "invalid"; issues: readonly MonitorQueryIssue[] }>
   | Readonly<{ status: "failed" }>;
 
-type DrawnParts = Readonly<{ statement: string; parts: QueryParts }>;
+/** The parts last drawn, the statement they were drawn for, and whether they print it back. */
+type DrawnParts = Readonly<{ statement: string; parts: QueryParts; printsBack: boolean }>;
 
 const INITIAL: DrawnParts = {
   statement: printStatement(DEFAULT_QUERY_PARTS),
   parts: DEFAULT_QUERY_PARTS,
+  printsBack: true,
 };
 
 export type WhatToEvaluate = Readonly<{
   statement: string;
   /** The parts last drawn: of this statement, or of the last one that parsed. */
   parts: QueryParts;
-  /** Whether the parts are this statement's, so an edit in words keeps everything typed. */
+  /** Whether the parts print back this whole statement, so an edit in words keeps all of it. */
   isEditableInWords: boolean;
+  /** Whether the parts are this statement's but hold less than it says (GROUP BY, comments). */
+  isBeyondWords: boolean;
   check: QueryCheck;
+  /** Whether describe has accepted this very statement; nothing is counted before that. */
+  isConfirmed: boolean;
   writeStatement: (statement: string) => void;
   editParts: (parts: QueryParts) => void;
   retry: () => void;
@@ -79,26 +86,30 @@ export function useWhatToEvaluate({ projectId }: { projectId: string }): WhatToE
     debounced === statement && !describe.isFetching && describe.data !== undefined;
   const answer = isAnswerForStatement ? describe.data : undefined;
   if (answer?.valid && drawn.statement !== statement) {
-    setDrawn({ statement, parts: partsFromPlan(answer.matchPlan) });
+    const parts = partsFromPlan(answer.matchPlan);
+    setDrawn({ statement, parts, printsBack: printsBack({ statement, parts }) });
   }
 
+  const isDrawn = drawn.statement === statement;
   const check = checkOf({
     statement,
     answer,
     hasFailed: debounced === statement && describe.isError && !describe.isFetching,
-    isDrawn: drawn.statement === statement,
+    isDrawn,
   });
 
   return {
     statement,
     parts: drawn.parts,
-    isEditableInWords: drawn.statement === statement,
+    isEditableInWords: isDrawn && drawn.printsBack,
+    isBeyondWords: isDrawn && !drawn.printsBack,
     check,
+    isConfirmed: answer?.valid === true,
     writeStatement: setStatement,
     editParts: (parts) => {
       const printed = printStatement(parts);
       setStatement(printed);
-      setDrawn({ statement: printed, parts });
+      setDrawn({ statement: printed, parts, printsBack: true });
     },
     retry: () => {
       void describe.refetch();

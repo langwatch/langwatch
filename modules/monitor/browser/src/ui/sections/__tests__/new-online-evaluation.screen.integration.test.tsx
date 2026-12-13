@@ -1,3 +1,4 @@
+import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 /**
  * @vitest-environment jsdom
  *
@@ -19,22 +20,73 @@ type Issue = {
   at?: { line: number; column: number };
 };
 
+type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
+type Expression = PlanInput["conditions"][number]["expression"];
+
 const state = vi.hoisted(() => ({
   describeFails: false,
   refuses: undefined as string | undefined,
+  pendingFor: undefined as string | undefined,
   estimate: undefined as unknown,
   estimateFails: false,
   described: [] as string[],
   estimated: [] as string[],
 }));
 
-function kindOf(text: string): string {
-  if (text.startsWith("Attributes[")) return "attribute";
-  if (text.startsWith("positionCaseInsensitive")) return "text_contains";
-  return "custom";
+const column = (name: string): Expression => ({ kind: "column", name });
+const literal = (value: string | number): Expression => ({ kind: "literal", value });
+const call = (name: string, ...args: Expression[]): Expression => ({
+  kind: "call",
+  name,
+  arguments: args,
+});
+
+/** What LangWatchQL describes for each condition these tests write: its expression tree. */
+const DESCRIBED_CONDITIONS: Readonly<Record<string, Expression>> = {
+  "Attributes['metadata.channel'] = 'web'": call(
+    "equals",
+    call("arrayElement", column("Attributes"), literal("metadata.channel")),
+    literal("web"),
+  ),
+  "positionCaseInsensitive(CapturedInput, 'refund') > 0": call(
+    "greater",
+    call("positionCaseInsensitive", column("CapturedInput"), literal("refund")),
+    literal(0),
+  ),
+  "SpanCount * 2 > 9": call(
+    "greater",
+    call("multiply", column("SpanCount"), literal(2)),
+    literal(9),
+  ),
+  "TotalCost = 0": call("equals", column("TotalCost"), literal(0)),
+  "TotalCost > 1": call("greater", column("TotalCost"), literal(1)),
+};
+
+/** The selections between SELECT and FROM, split on the commas outside parentheses. */
+function selectionsOf(select: string): PlanInput["selections"] {
+  const items: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of select.replace(/^\s*SELECT\s+/i, "")) {
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (char === "," && depth === 0) {
+      items.push(current.trim());
+      current = "";
+    } else current += char;
+  }
+  items.push(current.trim());
+  return items.map((text) => {
+    const alias = /\s+AS\s+(\w+)$/i.exec(text)?.[1] ?? null;
+    const appFunction = /^(llm_readable_trace)\(/.exec(text)?.[1] ?? null;
+    return { text, alias, appFunction };
+  });
 }
 
-/** What describe answers for the statements these tests write: AND conjuncts and aliases. */
+/**
+ * Describe as the server answers it: the WHERE split into its conjuncts, each with its scripted
+ * expression tree, the selections, and the plan the real vocabulary derives from them.
+ */
 function describeStatement(query: string) {
   if (state.refuses !== undefined && query.includes(state.refuses)) {
     return {
@@ -57,39 +109,28 @@ function describeStatement(query: string) {
       ] satisfies Issue[],
     };
   }
-  const [select = "", where] = query.split(/\nWHERE\s+|\sWHERE\s+/);
+  const body = query.replace(/--[^\n]*/g, " ");
+  const [select = "", rest = ""] = body.split(/\sFROM\s+traces\b/i);
+  const tail = /\s(?:GROUP BY|ORDER BY|HAVING|LIMIT)\s[\s\S]*$/i;
+  const where = /^\s*WHERE\s+([\s\S]*)$/i.exec(rest.replace(tail, ""))?.[1];
   const conditions = (where ?? "")
     .split(/\s+AND\s+/)
     .map((text) => text.trim())
     .filter(Boolean)
-    .map((text) => ({
-      text,
-      kind: kindOf(text),
-      reads: [],
-      runsOn: "arriving_trace",
-      dependsOn: null,
-      filter: null,
-    }));
-  const variables = [...select.matchAll(/([\w(), ]+?)\s+AS\s+(\w+)/g)].map((match) => ({
-    name: match[2] ?? "",
-    appFunction: null,
-    text: `${(match[1] ?? "")
-      .replace(/^SELECT\s+/, "")
-      .replace(/^TraceId,\s*/, "")
-      .trim()} AS ${match[2]}`,
-    source: null,
-  }));
+    .map((text) => {
+      const expression = DESCRIBED_CONDITIONS[text];
+      if (!expression) throw new Error(`No described expression for ${text}`);
+      return { text, expression };
+    });
   return {
     valid: true as const,
-    matchPlan: {
-      version: 2,
-      mode: "streaming",
+    matchPlan: deriveMonitorMatchPlan({
+      level: "trace",
       conditions,
-      end: null,
-      reads: [],
-      dependsOn: [],
-      variables,
-    },
+      selections: selectionsOf(select),
+      endRule: null,
+      endConditions: [],
+    }),
   };
 }
 
@@ -101,6 +142,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           if (!options.enabled)
             return { data: undefined, isFetching: false, isError: false, refetch: () => {} };
           if (state.described.at(-1) !== input.query) state.described.push(input.query);
+          if (state.pendingFor !== undefined && input.query.includes(state.pendingFor)) {
+            return { data: undefined, isFetching: true, isError: false, refetch: () => {} };
+          }
           if (state.describeFails) {
             return { data: undefined, isFetching: false, isError: true, refetch: () => {} };
           }
@@ -142,6 +186,7 @@ const ESTIMATE = {
 beforeEach(() => {
   state.describeFails = false;
   state.refuses = undefined;
+  state.pendingFor = undefined;
   state.estimate = ESTIMATE;
   state.estimateFails = false;
   state.described = [];
@@ -149,10 +194,7 @@ beforeEach(() => {
 });
 
 function renderEditor() {
-  return renderWithMonitorHost(
-    <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ editorEnabled: true }),
-  );
+  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost());
 }
 
 const sentence = () => screen.getByTestId("plain-words-sentence");
@@ -278,7 +320,9 @@ describe("given a project with the editor on", () => {
       await openTab("Variables");
 
       await user.click(screen.getByTestId("variables-add-variable"));
-      await user.click(await screen.findByTestId("variable-source-trace"));
+      const trace = await screen.findByTestId("variable-source-trace");
+      expect(screen.queryByTestId("variable-source-conversation")).toBeNull();
+      await user.click(trace);
       await openTab("Query");
       expect(statementBox().value).toContain("llm_readable_trace(TraceId, 8000) AS trace");
 
@@ -313,15 +357,15 @@ describe("given a project with the editor on", () => {
     /** @scenario "A statement written in words that does not parse names the issue where it was written" */
     it("names the issue in Plain words, keeps the words editable and opens Query on request", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      state.refuses = "conversation_bounded";
+      state.refuses = "llm_readable_trace";
       renderEditor();
 
       await user.click(screen.getByTestId("plain-add-variable"));
-      await user.click(await screen.findByTestId("variable-source-conversation"));
+      await user.click(await screen.findByTestId("variable-source-trace"));
 
       const issue = await screen.findByTestId("what-words-issue");
       expect(issue).toHaveTextContent("This query cannot be saved.");
-      expect(issue).toHaveTextContent("conversation_bounded is not allowed here.");
+      expect(issue).toHaveTextContent("llm_readable_trace is not allowed here.");
       expect(screen.getByTestId("plain-add-condition")).toBeEnabled();
       expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
         "Estimated once the query parses",
@@ -329,7 +373,7 @@ describe("given a project with the editor on", () => {
 
       await user.click(within(issue).getByRole("button", { name: "Open Query" }));
       expect(await screen.findByTestId("query-issue")).toHaveTextContent(
-        "conversation_bounded is not allowed here.",
+        "llm_readable_trace is not allowed here.",
       );
     });
   });
@@ -412,6 +456,100 @@ describe("given a project with the editor on", () => {
             "Couldn't estimate the cost.",
           ),
         { timeout: 3000 },
+      );
+    });
+  });
+
+  describe("when a condition uses an operator its field's form does not offer", () => {
+    /** @scenario "A condition the field's form cannot write shows its SQL instead of a form" */
+    it("names the condition by its kind and opens its SQL, not a form with another operator", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await openTab("Query");
+      typeStatement("SELECT TraceId, CapturedInput AS input FROM traces WHERE TotalCost = 0");
+      await waitFor(() => expect(state.described.at(-1)).toContain("TotalCost = 0"));
+      await openTab("Plain words");
+
+      const token = await within(sentence()).findByTestId("plain-condition-0");
+      expect(token).toHaveTextContent("Trace condition");
+      await user.click(token);
+      expect(await screen.findByTestId("condition-sql")).toHaveTextContent("TotalCost = 0");
+      expect(screen.queryByTestId("condition-form")).toBeNull();
+    });
+  });
+
+  describe("when a typed statement holds a clause the words cannot show", () => {
+    /** @scenario "A typed statement with parts the words cannot show is read in words but edited in Query" */
+    it("draws the sentence, refuses edits in words and keeps the clause in the query", async () => {
+      renderEditor();
+      await openTab("Query");
+      const typed =
+        "SELECT TraceId, CapturedInput AS input FROM traces WHERE TotalCost > 1 ORDER BY TotalCost";
+      typeStatement(typed);
+      await waitFor(() => expect(state.described.at(-1)).toBe(typed));
+      await openTab("Plain words");
+
+      expect(await screen.findByTestId("what-words-beyond")).toHaveTextContent(
+        "The query says more than these words can show.",
+      );
+      expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent("Cost > $1");
+      expect(screen.getByTestId("plain-add-condition")).toBeDisabled();
+      await openTab("Query");
+      expect(statementBox().value).toBe(typed);
+    });
+  });
+
+  describe("when describe has not answered by the time the estimate's pause ends", () => {
+    /** @scenario "The cost strip counts only a statement describe has accepted" */
+    it("counts nothing for the statement until describe accepts it", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await waitFor(() => expect(state.estimated).toHaveLength(1), { timeout: 3000 });
+      state.pendingFor = "refund";
+
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "input");
+      await user.type(within(form).getByLabelText("Value"), "refund");
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 1200)));
+
+      expect(state.described.at(-1)).toContain("refund");
+      expect(state.estimated.some((query) => query.includes("refund"))).toBe(false);
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "Estimated once the query parses",
+      );
+    });
+  });
+
+  describe("when the estimate is a floor, under a cent, unpriced or counted on one day", () => {
+    /** @scenario "The cost strip says when a figure is a floor, under a cent or not priced" */
+    it("says at least, under $0.01, Not priced and the last 24 hours", async () => {
+      state.estimate = {
+        ...ESTIMATE,
+        window: { days: 1, start: "2026-12-12T09:00:00Z", end: "2026-12-13T09:00:00Z" },
+        matched: { perDay: 5000, isAtLeast: true },
+        calls: { perDay: 5000, isAtLeast: true },
+        costPerDayUsd: 0.004,
+      };
+      const { unmount } = renderEditor();
+      const strip = screen.getByTestId("cost-strip");
+      await waitFor(() => expect(strip).toHaveTextContent("at least 5,000 a day"), {
+        timeout: 3000,
+      });
+      expect(strip).toHaveTextContent("under $0.01 a day");
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "Estimated on the last 24 hours",
+      );
+      unmount();
+
+      state.estimate = { ...ESTIMATE, costPerCallUsd: null, costPerDayUsd: null };
+      renderEditor();
+      await waitFor(
+        () => expect(screen.getByTestId("cost-strip")).toHaveTextContent("Not priced"),
+        {
+          timeout: 3000,
+        },
       );
     });
   });

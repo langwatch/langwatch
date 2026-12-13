@@ -5,13 +5,14 @@
  */
 
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { SetupWithAgentButtonToken } from "@langwatch/trace-client";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { monitorWeb } from "../../../monitor.web.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
-import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 
 const { state } = vi.hoisted(() => ({
@@ -411,17 +412,14 @@ describe("given a project with the online evaluation editor on", () => {
 describe("given a project with the online evaluation editor off", () => {
   describe("when the page is opened", () => {
     /** @scenario "Without the flag the page offers only the drawer" */
-    it("offers no editor on the page, and the editor address says it is not on", () => {
+    it("offers no editor on the page, and the editor's screen needs the flag to exist", () => {
       renderWithMonitorHost(<OnlineEvaluationsScreen />);
 
       expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
 
-      cleanup();
-      renderWithMonitorHost(<NewOnlineEvaluationScreen />);
-      expect(
-        screen.getByText("The online evaluation editor is not on for this project"),
-      ).toBeInTheDocument();
+      const editor = monitorWeb.installation.screens["pages/[project]/online-evaluations/new"];
+      expect(editor?.flags).toEqual([FrontendFlags.release_online_evaluations_editor]);
     });
   });
 });

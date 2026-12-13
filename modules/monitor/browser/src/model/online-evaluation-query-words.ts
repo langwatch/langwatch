@@ -49,7 +49,7 @@ export function conditionField(key: ConditionFieldKey) {
   return CONDITION_FIELDS.find((field) => field.key === key) ?? CONDITION_FIELDS[0];
 }
 
-/** The sources a variable can be picked from, each a selection the trace-level runtime knows. */
+/** The sources a variable can be picked from, each one the trace-level runtime reads on arrival. */
 export const VARIABLE_SOURCES = [
   { key: "input", label: "Input", detail: "the trace's input", expression: "CapturedInput" },
   { key: "output", label: "Output", detail: "the trace's output", expression: "CapturedOutput" },
@@ -58,12 +58,6 @@ export const VARIABLE_SOURCES = [
     label: "Trace",
     detail: "as readable text",
     expression: "llm_readable_trace(TraceId, 8000)",
-  },
-  {
-    key: "conversation",
-    label: "Conversation",
-    detail: "as readable text",
-    expression: "conversation_bounded(ConversationId, 8000, TraceId)",
   },
 ] as const;
 
@@ -97,8 +91,15 @@ const COLUMN_OF: Readonly<Record<string, string>> = {
   duration: "TotalDurationMs",
 };
 
-/** The condition as a field, operator and value; undefined when it is not one the editor writes. */
+/** The condition as a field, operator and value; undefined when its form could not write it. */
 export function conditionWords(condition: QueryCondition): ConditionWords | undefined {
+  const words = readCondition(condition);
+  if (!words) return undefined;
+  const offered: readonly string[] = conditionField(words.field).ops;
+  return offered.includes(words.op) ? words : undefined;
+}
+
+function readCondition(condition: QueryCondition): ConditionWords | undefined {
   const text = condition.text.trim();
   const metadata = new RegExp(
     String.raw`^Attributes\['metadata\.([^']+)'\]\s*${OPERATOR}\s*${STRING}$`,
@@ -246,6 +247,26 @@ export function partsFromPlan(plan: MonitorMatchPlan): QueryParts {
       expression: expressionOf(variable.text),
     })),
   };
+}
+
+/** A statement's text for comparing: spacing, letter case and a trailing semicolon set aside. */
+function comparable(statement: string): string {
+  return statement
+    .replace(/;\s*$/, "")
+    .replace(/\s+/g, " ")
+    .replace(/\(\s/g, "(")
+    .replace(/\s\)/g, ")")
+    .replace(/\s*,\s*/g, ", ")
+    .trim()
+    .toUpperCase();
+}
+
+/**
+ * Whether printing the parts gives back the statement, so an edit in words keeps all of it. A
+ * GROUP BY, ORDER BY, comment or unaliased selection is not in the parts and would be dropped.
+ */
+export function printsBack({ statement, parts }: { statement: string; parts: QueryParts }) {
+  return comparable(statement) === comparable(printStatement(parts));
 }
 
 /** Whether the first parenthesis opened closes at the very end, quotes skipped. */
