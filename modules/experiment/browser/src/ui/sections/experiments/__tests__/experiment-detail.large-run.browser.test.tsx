@@ -81,6 +81,7 @@ const readsByProcedure: Record<string, (input: { runId?: string }) => unknown> =
     ],
   }),
   getExperimentBatchEvaluationRun: ({ runId }) => (runId === "run-1" ? largeRun : undefined),
+  listResultFeedback: () => ({ entries: [], isTruncated: false }),
 };
 
 const readOf = (procedure: string, input: { runId?: string }): unknown => {
