@@ -1,7 +1,6 @@
 import {
   Badge,
   Button,
-  Field,
   HStack,
   IconButton,
   Input,
@@ -22,6 +21,7 @@ import {
   nextQuestionId,
   type JudgeDraft,
 } from "../../model/online-evaluation-judge.ts";
+import { FieldGroup } from "../elements/field-group.tsx";
 
 export function DecisionQuestions({
   judge,
@@ -52,8 +52,11 @@ export function DecisionQuestions({
     });
 
   return (
-    <Field.Root invalid={!!error}>
-      <Field.Label>Also ask</Field.Label>
+    <FieldGroup
+      label="Also ask"
+      error={error}
+      helper="Asked in the same request; the answers are kept in the result details and never change the verdict."
+    >
       <VStack align="stretch" gap={2} width="full" data-testid="decision-questions">
         {questions.map((question, index) =>
           isEditableQuestion(question) ? (
@@ -109,15 +112,7 @@ export function DecisionQuestions({
           </Button>
         )}
       </VStack>
-      {error ? (
-        <Field.ErrorText>{error}</Field.ErrorText>
-      ) : (
-        <Field.HelperText>
-          Asked in the same request; the answers are kept in the result details and never change the
-          verdict.
-        </Field.HelperText>
-      )}
-    </Field.Root>
+    </FieldGroup>
   );
 }
 
@@ -136,8 +131,11 @@ export function DecisionReasons({
     onChange({ ...judge, reasons: reasons.map((reason, at) => (at === index ? name : reason)) });
 
   return (
-    <Field.Root invalid={!!error}>
-      <Field.Label>Reasons on fail</Field.Label>
+    <FieldGroup
+      label="Reasons on fail"
+      error={error}
+      helper={`Read only when a run fails and stored as its reason. "other" is always offered.`}
+    >
       <VStack align="stretch" gap={2} width="full" data-testid="decision-reasons">
         {reasons.map((reason, index) => (
           <HStack key={index} gap={2}>
@@ -171,13 +169,6 @@ export function DecisionReasons({
           </Button>
         )}
       </VStack>
-      {error ? (
-        <Field.ErrorText>{error}</Field.ErrorText>
-      ) : (
-        <Field.HelperText>
-          Read only when a run fails and stored as its reason. "other" is always offered.
-        </Field.HelperText>
-      )}
-    </Field.Root>
+    </FieldGroup>
   );
 }

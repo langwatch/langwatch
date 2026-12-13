@@ -1,6 +1,5 @@
 import {
   Button,
-  Field,
   HStack,
   IconButton,
   Input,
@@ -15,7 +14,7 @@ import {
  */
 import { proposeJudgeAnswers } from "@langwatch/evaluator-contract";
 import { Plus, Sparkles, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import {
   answersOf,
@@ -23,6 +22,7 @@ import {
   withFailOnToggled,
   type JudgeDraft,
 } from "../../model/online-evaluation-judge.ts";
+import { FieldGroup } from "../elements/field-group.tsx";
 
 function AnswerToggle({
   answer,
@@ -73,7 +73,6 @@ export function JudgeAnswers({
   error?: string | undefined;
 }) {
   const [draft, setDraft] = useState("");
-  const errorId = useId();
   if (judge.resultType === "score") return null;
   const answers = answersOf(judge);
   const isCategory = judge.resultType === "category";
@@ -87,10 +86,9 @@ export function JudgeAnswers({
   const canPropose = proposed.length > 0 && proposed.join("\n") !== answers.join("\n");
 
   return (
-    <Field.Root invalid={!!error}>
-      <Field.Label>Result</Field.Label>
+    <FieldGroup label="Result" error={error}>
       <VStack align="stretch" gap={2} width="full">
-        <Wrap gap={2} aria-describedby={error ? errorId : undefined} data-testid="judge-answers">
+        <Wrap gap={2} data-testid="judge-answers">
           {answers.map((answer) => (
             <AnswerToggle
               key={answer}
@@ -151,8 +149,7 @@ export function JudgeAnswers({
           Click an answer to mark it. Red counts as a fail in alerts and the pass rate.
         </Text>
       </VStack>
-      {error && <Field.ErrorText id={errorId}>{error}</Field.ErrorText>}
-    </Field.Root>
+    </FieldGroup>
   );
 }
 
@@ -171,8 +168,11 @@ export function ScoreRange({
     if (text.trim() !== "" && Number.isFinite(value)) onChange({ ...judge, [key]: value });
   };
   return (
-    <Field.Root invalid={!!error}>
-      <Field.Label>Score range</Field.Label>
+    <FieldGroup
+      label="Score range"
+      error={error}
+      helper="A score judge records its score and never fails a run."
+    >
       <HStack gap={2}>
         <Input
           size="sm"
@@ -194,11 +194,6 @@ export function ScoreRange({
           onChange={(event) => setBound("scoreMax", event.target.value)}
         />
       </HStack>
-      {error ? (
-        <Field.ErrorText>{error}</Field.ErrorText>
-      ) : (
-        <Field.HelperText>A score judge records its score and never fails a run.</Field.HelperText>
-      )}
-    </Field.Root>
+    </FieldGroup>
   );
 }

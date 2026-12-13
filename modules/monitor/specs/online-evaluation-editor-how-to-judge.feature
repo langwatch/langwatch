@@ -122,6 +122,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And each trace shows its verdict, and the panel counts the fails and the cost
 
   @integration
+  Scenario: A judge call that errored is counted apart from the fails
+    Given Test it returned a failing trace and a trace whose judge call errored
+    When the panel shows the result
+    Then the errored trace is marked as an error
+    And the panel counts one fail and one error, not two fails
+
+  @integration
   Scenario: Opening a tested trace shows what the judge read and why
     Given Test it returned a trace
     When the member opens it

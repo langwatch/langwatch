@@ -386,7 +386,8 @@ async function appendVersion({
         ? {}
         : { decisionAsks: write.decisionAsks }),
     });
-    newVersion = updated.version ?? null;
+    newVersion =
+      updated.version ?? (await latestVersionOf({ writer, evaluatorId: saved.evaluatorId }));
   } catch (error) {
     writer.onFailed(error, "Couldn't save the evaluator");
     return { ok: false, version: null };
@@ -404,6 +405,24 @@ async function appendVersion({
     evaluatorId: saved.evaluatorId,
   });
   return { ok: true, version: newVersion };
+}
+
+/** The newest version on record; the update's answer does not say which version it wrote. */
+async function latestVersionOf({
+  writer,
+  evaluatorId,
+}: {
+  writer: SaveWriter;
+  evaluatorId: string;
+}): Promise<number | null> {
+  const listed = await writer.api.utils.evaluators.listVersions.fetch({
+    projectId: writer.projectId,
+    evaluatorId,
+  });
+  return listed.versions.reduce<number | null>(
+    (max, row) => (max === null || row.version > max ? row.version : max),
+    null,
+  );
 }
 
 async function moveLabel({

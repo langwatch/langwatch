@@ -119,7 +119,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
-          evaluators: { listVersions: invalidate },
+          evaluators: {
+            listVersions: { ...invalidate, fetch: () => Promise.resolve(store.versions) },
+          },
         })) as never,
         monitors: createApiFixture(
           {
@@ -157,7 +159,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               store.evaluatorIds += 1;
               return { id: `evaluator_${store.evaluatorIds}` };
             }),
-            update: mutation("evaluators.update", () => ({ id: "evaluator_saved", version: 3 })),
+            update: mutation("evaluators.update", () => {
+              store.versions = {
+                ...store.versions,
+                versions: [...store.versions.versions, { version: 3, createdAt: new Date() }],
+              };
+              return { id: "evaluator_saved" };
+            }),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
             listVersions: { useQuery: () => answered(store.versions) },
           } as never,
@@ -391,7 +399,7 @@ describe("given a new online evaluation", () => {
     renderNew();
     await pickEngine("llm_judge");
     await pickResultType("Score");
-    expect(screen.getByLabelText("Lowest score")).toHaveValue(1);
+    expect(screen.getByRole("spinbutton", { name: "Lowest score" })).toHaveValue(1);
     expect(screen.getByLabelText("Highest score")).toHaveValue(5);
     expect(screen.queryByTestId("judge-answers")).not.toBeInTheDocument();
   });
@@ -423,11 +431,11 @@ describe("given a new online evaluation", () => {
       target: { value: "openai/decisions:gpt-6-luna" },
     });
     await user().click(screen.getByRole("button", { name: /Add question/ }));
-    fireEvent.change(screen.getByLabelText("Question 1"), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Question 1" }), {
       target: { value: "Did the agent ask for the order number?" },
     });
     await user().click(screen.getByRole("button", { name: /Add reason/ }));
-    fireEvent.change(screen.getByLabelText("Reason 1"), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason 1" }), {
       target: { value: "wrong_order_status" },
     });
     await save();
@@ -543,6 +551,32 @@ describe("given Test it", () => {
     ).toEqual(["pass", "fail"]);
     expect(screen.getByTestId("test-summary")).toHaveTextContent("1 failed");
     expect(screen.getByTestId("test-has-more")).toBeInTheDocument();
+  });
+
+  /** @scenario "A judge call that errored is counted apart from the fails" */
+  it("counts an errored judge call apart from the fails", async () => {
+    const errored = {
+      ...TEST_RESULT.traces[0],
+      traceId: "trace_3",
+      status: "error",
+      passed: null,
+      details: "The judge model call failed.",
+    };
+    store.test = {
+      kind: "answer",
+      result: { ...TEST_RESULT, traces: [...TEST_RESULT.traces, errored] },
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("run-test"));
+
+    const rows = await screen.findByTestId("test-rows");
+    expect(
+      within(rows)
+        .getAllByTestId("test-verdict")
+        .map((chip) => chip.textContent),
+    ).toEqual(["pass", "fail", "error"]);
+    expect(screen.getByTestId("test-summary")).toHaveTextContent("1 failed · 1 error");
   });
 
   /** @scenario "Opening a tested trace shows what the judge read and why" */

@@ -40,6 +40,22 @@ function failureWords(error: unknown): string {
 
 type Verdict = Readonly<{ text: string; tone: "good" | "bad" | "neutral" }>;
 
+/** The fails and, apart from them, the judge calls that errored: an error is no verdict. */
+function summaryOf({
+  traces,
+  failOn,
+}: {
+  traces: readonly OnlineEvaluationTestTrace[];
+  failOn: readonly string[];
+}): string {
+  const errors = traces.filter((trace) => trace.status === "error").length;
+  const fails = traces.filter(
+    (trace) => trace.status !== "error" && verdictOf({ trace, failOn }).tone === "bad",
+  ).length;
+  if (errors === 0) return `${fails} failed`;
+  return `${fails} failed · ${errors} ${errors === 1 ? "error" : "errors"}`;
+}
+
 function verdictOf({
   trace,
   failOn,
@@ -171,9 +187,7 @@ function YourTraces({
   failOn: readonly string[];
 }) {
   const result = run.status === "done" ? run.result : undefined;
-  const fails = result
-    ? result.traces.filter((trace) => verdictOf({ trace, failOn }).tone === "bad").length
-    : 0;
+  const summary = result ? summaryOf({ traces: result.traces, failOn }) : "";
   return (
     <VStack align="stretch" gap={3}>
       <HStack justify="space-between" gap={2}>
@@ -183,7 +197,7 @@ function YourTraces({
         <HStack gap={2}>
           {result && result.traces.length > 0 && (
             <Text textStyle="xs" color="fg.muted" data-testid="test-summary">
-              {fails} failed · {USD.format(result.totalCostUsd)}
+              {summary} · {USD.format(result.totalCostUsd)}
             </Text>
           )}
           <Button
