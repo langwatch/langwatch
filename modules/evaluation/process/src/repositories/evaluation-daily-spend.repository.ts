@@ -19,8 +19,8 @@ export type DailySpendHoldInput = DailySpendKey & {
   holdTtlMs: number;
 };
 
-/** One capped fact claim: per cap and monitor revision, pending until confirmed. */
-export type DailySpendFactClaim = DailySpendKey & { claim: string };
+/** One capped fact claim: per cap and monitor revision, pending under its owner until confirmed. */
+export type DailySpendFactClaim = DailySpendKey & { claim: string; owner: string };
 
 /**
  * The spend of an online evaluation on one UTC day, shared by every worker.
@@ -46,6 +46,6 @@ export interface EvaluationDailySpendRepository {
   ): Promise<boolean>;
   /** Keeps the claim for the rest of the day once its fact is recorded. */
   confirmCappedFact(input: DailySpendFactClaim): Promise<void>;
-  /** Gives a pending claim back when its fact could not be recorded; a confirmed one stays. */
+  /** Gives the owner's pending claim back; a confirmed claim or another owner's stays. */
   releaseCappedFact(input: DailySpendFactClaim): Promise<void>;
 }

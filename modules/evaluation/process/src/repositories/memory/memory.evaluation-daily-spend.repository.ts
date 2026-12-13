@@ -11,7 +11,7 @@ type DayState = {
   holds: Map<string, { amount: number; lapsesAt: number }>;
   counted: Set<string>;
   /** Claim to the time it lapses; a confirmed claim never lapses. */
-  capped: Map<string, number>;
+  capped: Map<string, { owner: string | null; lapsesAt: number }>;
 };
 
 function keyOf({ projectId, monitorId, day }: DailySpendKey): string {
@@ -75,18 +75,21 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
     input: DailySpendFactClaim & { now: number; pendingTtlMs: number },
   ): Promise<boolean> {
     const { capped } = this.#state(input);
-    if ((capped.get(input.claim) ?? 0) > input.now) return false;
-    capped.set(input.claim, input.now + input.pendingTtlMs);
+    if ((capped.get(input.claim)?.lapsesAt ?? 0) > input.now) return false;
+    capped.set(input.claim, { owner: input.owner, lapsesAt: input.now + input.pendingTtlMs });
     return true;
   }
 
   async confirmCappedFact(input: DailySpendFactClaim): Promise<void> {
-    this.#state(input).capped.set(input.claim, Number.POSITIVE_INFINITY);
+    this.#state(input).capped.set(input.claim, {
+      owner: null,
+      lapsesAt: Number.POSITIVE_INFINITY,
+    });
   }
 
   async releaseCappedFact(input: DailySpendFactClaim): Promise<void> {
     const { capped } = this.#state(input);
-    if (capped.get(input.claim) !== Number.POSITIVE_INFINITY) capped.delete(input.claim);
+    if (capped.get(input.claim)?.owner === input.owner) capped.delete(input.claim);
   }
 
   /** What a day holds, for a test to read back. */

@@ -162,6 +162,8 @@ export class EvaluationExecutionOutcomeService {
       threadId: data.threadId ?? result.evaluationThreadId,
       judged: result.status === "processed",
       cost: result.cost,
+      // A reason code is read only on a fail, after the failing answers decided it (ADR-240).
+      reason: passed === false ? result.reason : undefined,
     });
     const reported: EvaluationReportedResult = {
       status: result.status,

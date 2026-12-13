@@ -42,6 +42,8 @@ type CapRefusal = Readonly<{
   day: DailyCapDay;
   capUsd: number;
   monitorRevision: number;
+  /** The run that claims the fact. */
+  owner: string;
   spentNanoUsd: number;
   exhausted: boolean;
   now: number;
@@ -104,6 +106,7 @@ export class EvaluationDailyCapService {
       day,
       capUsd,
       monitorRevision: monitor.updatedAt.getTime(),
+      owner: holdId,
       spentNanoUsd: answer.spentNanoUsd,
       exhausted: answer.exhausted,
       now,
@@ -190,7 +193,11 @@ export class EvaluationDailyCapService {
       "Skipping evaluation: the online evaluation reached its daily cap",
     );
     if (!refusal.exhausted) return;
-    const claim = { ...key, claim: `${toNanoUsd(capUsd)}:${monitorRevision}` };
+    const claim = {
+      ...key,
+      claim: `${toNanoUsd(capUsd)}:${monitorRevision}`,
+      owner: refusal.owner,
+    };
     try {
       const pending = { ...claim, now, pendingTtlMs: DAILY_CAP_FACT_CLAIM_TTL_MS };
       if (!(await this.deps.spend.claimCappedFact(pending))) return;

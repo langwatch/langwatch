@@ -20,9 +20,14 @@ export class EvaluationEditorFlagService {
   private constructor(private readonly deps: EvaluationEditorFlagDeps) {}
 
   /** An unreadable flag reads as off, which leaves every run as it was before the editor. */
-  async isOn(projectId: string): Promise<boolean> {
+  async isOn(
+    projectId: string,
+    organizationOf?: () => Promise<string | undefined>,
+  ): Promise<boolean> {
     try {
-      const organizationId = await this.deps.projects.findOrganizationId(projectId);
+      const organizationId = organizationOf
+        ? await organizationOf()
+        : await this.deps.projects.findOrganizationId(projectId);
       if (!organizationId) return false;
       return await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
         kind: "project",

@@ -7,6 +7,7 @@ import { moduleApi } from "@langwatch/module";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CodeEvaluatorExecutionInput } from "./code-evaluator.ts";
+import type { DecisionAsks } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
 import type {
   AssignEvaluatorLabelInput,
@@ -48,6 +49,8 @@ export type EvaluatorCreateInput = {
   caller?: EvaluatorCaller;
   /** The judge answers that fail a run (ADR-238); kept on the judge engine. */
   failOn?: readonly string[] | null;
+  /** A decision model judge's extra questions and reason codes (ADR-240). */
+  decisionAsks?: DecisionAsks | null;
 };
 export type EvaluatorUpdateInput = {
   id: string;
@@ -61,6 +64,8 @@ export type EvaluatorUpdateInput = {
   caller?: EvaluatorCaller;
   /** The judge answers that fail a run (ADR-238); absent keeps them, null clears them. */
   failOn?: readonly string[] | null;
+  /** A decision model judge's questions and reason codes (ADR-240); absent keeps, null clears. */
+  decisionAsks?: DecisionAsks | null;
 };
 
 export type NativeEvaluatorExecutionInput = {

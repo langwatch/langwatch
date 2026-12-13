@@ -220,6 +220,7 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
       const claim = (cap: number) => ({
         ...key,
         claim: `${toNanoUsd(cap)}:1`,
+        owner: "evaluation-a",
         now: NOW,
         pendingTtlMs: DAILY_CAP_FACT_CLAIM_TTL_MS,
       });
@@ -258,7 +259,7 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
     /** @scenario "A capped fact claim whose worker died is claimed again" */
     it("lets the next refusal claim it once the pending claim lapsed", async () => {
       const key = keyOf("monitor-dead-claim");
-      const claim = { ...key, claim: `${CAP}:1`, now: NOW, pendingTtlMs: 300 };
+      const claim = { ...key, claim: `${CAP}:1`, owner: "a", now: NOW, pendingTtlMs: 300 };
 
       expect(await spend.claimCappedFact(claim)).toBe(true);
       expect(await spend.claimCappedFact(claim)).toBe(false);
@@ -273,7 +274,7 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
     /** @scenario "A capped fact claim whose worker died is claimed again" */
     it("keeps a confirmed claim when a later claimant gives its own back", async () => {
       const key = keyOf("monitor-claim-race");
-      const claim = { ...key, claim: `${CAP}:1`, now: NOW, pendingTtlMs: 300 };
+      const claim = { ...key, claim: `${CAP}:1`, owner: "a", now: NOW, pendingTtlMs: 300 };
       await spend.claimCappedFact(claim);
       await new Promise((resolve) => setTimeout(resolve, 400));
       expect(await spend.claimCappedFact(claim)).toBe(true);
@@ -282,6 +283,20 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
       await spend.releaseCappedFact(claim);
 
       expect(await spend.claimCappedFact(claim)).toBe(false);
+    });
+
+    /** @scenario "A capped fact claim whose worker died is claimed again" */
+    it("keeps another owner's pending claim when a lapsed owner gives its own back", async () => {
+      const key = keyOf("monitor-claim-owners");
+      const first = { ...key, claim: `${CAP}:1`, owner: "a", now: NOW, pendingTtlMs: 300 };
+      const second = { ...first, owner: "b", pendingTtlMs: 60_000 };
+      await spend.claimCappedFact(first);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(await spend.claimCappedFact(second)).toBe(true);
+
+      await spend.releaseCappedFact(first);
+
+      expect(await spend.claimCappedFact({ ...first, owner: "c" })).toBe(false);
     });
   });
 

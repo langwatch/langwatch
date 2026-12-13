@@ -77,9 +77,9 @@ return 1
 `;
 
 /** Starts the counter only where none exists, so two seeds never add up. */
-/** Gives back a pending claim only: a confirmed one stays for the rest of the day. */
+/** Gives back the caller's own pending claim only: a confirmed or another owner's one stays. */
 const RELEASE_CLAIM_SCRIPT = `
-if redis.call('GET', KEYS[1]) == 'pending' then return redis.call('DEL', KEYS[1]) end
+if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0
 `;
 
@@ -164,7 +164,7 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
   ): Promise<boolean> {
     const key = keysOf(input).capped(input.claim);
     const ttlMs = Math.max(1, Math.round(input.pendingTtlMs));
-    return (await this.redis.set(key, "pending", "PX", ttlMs, "NX")) === "OK";
+    return (await this.redis.set(key, `pending:${input.owner}`, "PX", ttlMs, "NX")) === "OK";
   }
 
   async confirmCappedFact(input: DailySpendFactClaim): Promise<void> {
@@ -172,6 +172,11 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
   }
 
   async releaseCappedFact(input: DailySpendFactClaim): Promise<void> {
-    await this.redis.eval(RELEASE_CLAIM_SCRIPT, 1, keysOf(input).capped(input.claim));
+    await this.redis.eval(
+      RELEASE_CLAIM_SCRIPT,
+      1,
+      keysOf(input).capped(input.claim),
+      `pending:${input.owner}`,
+    );
   }
 }

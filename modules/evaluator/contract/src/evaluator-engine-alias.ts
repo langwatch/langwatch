@@ -4,6 +4,7 @@
  */
 import { CODE_EVALUATOR_CHECK_PREFIX } from "./code-evaluator.ts";
 import {
+  decisionAsksOf,
   evaluatorEngineSchema,
   isJudgeEngine,
   judgeAnswersOf,
@@ -120,7 +121,10 @@ export function judgeEngineOnSettings({
   return judgeEngineAs({ engine, kind: decision ? "decision" : "llm_judge" });
 }
 
-/** A judge engine moved to the other judge kind, keeping its result type and failing answers. */
+/**
+ * A judge engine moved to the other judge kind, keeping its result type and failing answers; only
+ * the decision kind keeps its extra questions and reason codes (ADR-240).
+ */
 function judgeEngineAs({
   engine,
   kind,
@@ -128,11 +132,9 @@ function judgeEngineAs({
   engine: EvaluatorJudgeEngine;
   kind: EvaluatorJudgeEngine["kind"];
 }): EvaluatorJudgeEngine {
-  return {
-    kind,
-    resultType: engine.resultType,
-    ...(engine.failOn === undefined ? {} : { failOn: engine.failOn }),
-  };
+  const failOn = engine.failOn === undefined ? {} : { failOn: engine.failOn };
+  if (kind === "llm_judge") return { kind, resultType: engine.resultType, ...failOn };
+  return { kind, resultType: engine.resultType, ...failOn, ...decisionAsksOf(engine) };
 }
 
 /** The legacy `evaluatorType` a caller reads: one alias, or none and why. */
@@ -200,7 +202,9 @@ function engineReadOver({
   const settings = judgeSettingsOfConfig({ resultType, config });
   const answers = judgeAnswersOf({ resultType, settings });
   const failOn = keptFailOnOf({ failOn: stored.failOn ?? [], answers });
-  return failOn.length > 0 ? { kind: derived.kind, resultType, failOn } : derived;
+  const kept = failOn.length > 0 ? { kind: derived.kind, resultType, failOn } : derived;
+  if (kept.kind !== "decision") return kept;
+  return { ...kept, ...decisionAsksOf(stored) };
 }
 
 /** The engine a version runs, or none when its legacy type is unknown and none is stored. */

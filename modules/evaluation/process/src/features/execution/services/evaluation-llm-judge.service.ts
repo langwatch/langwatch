@@ -60,8 +60,15 @@ export class EvaluationLlmJudgeService {
   ) {}
 
   /** Whether the project's LLM judges run here; an unreadable flag leaves them on langevals. */
-  isOn({ projectId }: { projectId: string }): Promise<boolean> {
-    return this.editorFlag.isOn(projectId);
+  isOn({
+    projectId,
+    organizationOf,
+  }: {
+    projectId: string;
+    /** A judge call's shared organization lookup; without one, the project's is read. */
+    organizationOf?: () => Promise<string | undefined>;
+  }): Promise<boolean> {
+    return this.editorFlag.isOn(projectId, organizationOf);
   }
 
   /** A run's LLM judge engine judged here where the project has it on, else handed on. */
