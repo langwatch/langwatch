@@ -900,6 +900,13 @@ export interface JudgeUsageSchema extends Named<typeof judgeUsageSchemaDefinitio
 export const judgeUsageSchema: JudgeUsageSchema = judgeUsageSchemaDefinition;
 export type JudgeUsage = z.infer<typeof judgeUsageSchema>;
 
+/** The caller's abort signal, as much of it as a judge call reads. */
+export interface JudgeCallSignal {
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  addEventListener(type: "abort", listener: () => void, options?: { once?: boolean }): void;
+}
+
 /** One structured judge call (ADR-236). */
 export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readonly<{
   projectId: string;
@@ -911,6 +918,8 @@ export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readon
   messages: readonly JudgeMessage[];
   schema: Schema;
   timeoutMs: number;
+  /** Stops the call early, on top of `timeoutMs`: the caller's own deadline. */
+  signal?: JudgeCallSignal;
   maxRetries?: number;
   temperature?: number;
 }>;

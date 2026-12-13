@@ -83,6 +83,7 @@ function harness({
     cost: { amount: 0.002, currency: "USD" },
   }),
   deadlineMs,
+  readDelayMs = 0,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
@@ -90,6 +91,7 @@ function harness({
   selections?: typeof SELECTIONS;
   run?: (input: DraftRun) => Promise<SingleEvaluationResult>;
   deadlineMs?: number;
+  readDelayMs?: number;
 } = {}) {
   const keyPasses: LangWatchQLPassInput[] = [];
   const pages: LangWatchQLTextHydrationInput[] = [];
@@ -110,6 +112,7 @@ function harness({
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
     executeLangWatchQLPass: async (input) => {
       keyPasses.push(input);
+      await new Promise((resolve) => setTimeout(resolve, readDelayMs));
       const limit = input.pass.kind === "keys" ? input.pass.limit : 0;
       const ids = Object.keys(traces).slice(0, limit);
       return {
@@ -239,20 +242,39 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
   describe("given two matching traces and a provider that fails on the first", () => {
     /** @scenario "A provider error on one trace does not stop the others" */
     it("records the first as an error naming why and still judges the second", async () => {
+      const failed = "The judge model call failed (reference evaluation_1).";
       const { service } = harness({
         traces: { "trace-a": { input: "a" }, "trace-b": { input: "b" } },
-        run: async (input) => {
-          if (input.data.data.input === "a") throw new Error("The provider answered 500");
-          return { status: "processed", passed: false };
-        },
+        run: async (input) =>
+          input.data.data.input === "a"
+            ? { status: "error", error_type: "JudgeCallFailed", details: failed, traceback: [] }
+            : { status: "processed", passed: false },
       });
 
       const result = await service.test({ input: inputOf(), by: USER });
 
       expect(result.traces.map((trace) => [trace.status, trace.details, trace.passed])).toEqual([
-        ["error", "The provider answered 500", null],
+        ["error", failed, null],
         ["processed", null, false],
       ]);
+    });
+
+    /** @scenario "A provider error on one trace does not stop the others" */
+    it("answers a handled refusal with its reason and anything else with a reference only", async () => {
+      const { service } = harness({
+        traces: { "trace-a": { input: "a" }, "trace-b": { input: "b" } },
+        run: async (input) => {
+          if (input.data.data.input === "a") throw new OnlineEvaluationTestUnavailableError();
+          throw new Error("connect ECONNREFUSED 10.0.0.7:5561");
+        },
+      });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(result.traces[0]?.details).toBe(new OnlineEvaluationTestUnavailableError().message);
+      expect(result.traces[1]?.details).toMatch(
+        /^The evaluator failed on this trace \(reference evaluation_\w+\)\.$/,
+      );
     });
   });
 
@@ -262,18 +284,14 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       const traces = Object.fromEntries(
         ["t1", "t2", "t3", "t4", "t5", "t6"].map((id) => [id, { input: id }]),
       );
+      const aborted: string[] = [];
       const { service, runs } = harness({
         traces,
         deadlineMs: 20,
         run: (input) =>
-          new Promise((resolve) => {
+          new Promise(() => {
             input.signal?.addEventListener("abort", () =>
-              resolve({
-                status: "error",
-                error_type: "Aborted",
-                details: "aborted",
-                traceback: [],
-              }),
+              aborted.push(String(input.data.data.input)),
             );
           }),
       });
@@ -281,12 +299,25 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       const result = await service.test({ input: inputOf({}, 6), by: USER });
 
       expect(runs).toHaveLength(5);
-      expect(result.traces.slice(0, 5).every((trace) => trace.status === "error")).toBe(true);
+      expect(aborted).toEqual(["t1", "t2", "t3", "t4", "t5"]);
+      expect(result.traces.slice(0, 5).map((trace) => trace.details)).toEqual(
+        Array(5).fill("The test ran out of time while this trace was being judged."),
+      );
       expect(result.traces[5]).toMatchObject({
         traceId: "t6",
         status: "skipped",
         details: "The test ran out of time before this trace was judged.",
       });
+    });
+
+    /** @scenario "A test stops starting calls once its time is up" */
+    it("counts the time the trace reads took, judging nothing when they used it all", async () => {
+      const { service, runs } = harness({ deadlineMs: 20, readDelayMs: 40 });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(runs).toEqual([]);
+      expect(result.traces.map((trace) => trace.status)).toEqual(["skipped"]);
     });
   });
 
@@ -358,6 +389,18 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     });
 
     /** @scenario "A query that does not select TraceId is refused" */
+    it("accepts TraceId written with backticks", async () => {
+      const quoted = [
+        { text: "`TraceId`", alias: null, appFunction: null },
+        ...SELECTIONS.slice(1),
+      ];
+      const { service, runs } = harness({ selections: quoted });
+
+      await service.test({ input: inputOf(), by: USER });
+
+      expect(runs).toHaveLength(1);
+    });
+
     it("asks for TraceId in the selection", async () => {
       const { service, keyPasses } = harness({ selections: SELECTIONS.slice(1) });
 

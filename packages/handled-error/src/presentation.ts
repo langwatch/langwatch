@@ -3337,6 +3337,11 @@ const presentations = {
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
   },
+  online_evaluation_test_unavailable: {
+    title: "Testing is not available yet",
+    describe: () =>
+      "Testing an online evaluation before saving it is not available for this project yet. Save it to see its results on new traces.",
+  },
   one_password_unavailable: {
     title: "Secrets are unavailable",
     describe: () =>

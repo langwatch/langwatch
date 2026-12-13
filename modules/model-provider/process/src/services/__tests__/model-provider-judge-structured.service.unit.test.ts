@@ -297,6 +297,17 @@ describe("ModelProviderJudgeStructuredService", () => {
     await expect(invented.judge(labelled)).rejects.toMatchObject({ code: "ai_call_failed" });
   });
 
+  /** @scenario "A judge call answers the parsed object, its usage, its model and its catalogue cost" */
+  it("stops the provider call when the caller's own signal aborts", async () => {
+    const { judge, provider } = harness();
+    const caller = new AbortController();
+
+    await judge({ ...request, signal: caller.signal });
+    caller.abort();
+
+    expect(provider.doGenerateCalls[0]?.abortSignal?.aborted).toBe(true);
+  });
+
   /** @scenario "A provider failure is refused as a failed AI call and a missing model keeps its own refusal" */
   it("refuses a provider failure as ai_call_failed and keeps model_not_configured", async () => {
     const failing = new MockLanguageModelV3({

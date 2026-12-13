@@ -64,13 +64,14 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When the member tests the draft
     Then the first trace's result is an error naming why
     And the second trace is still judged
+    And an unexpected failure answers a reference, never its raw message
 
   @unit
   Scenario: A test stops starting calls once its time is up
-    Given a test whose 60 second budget runs out before every trace is judged
+    Given a test whose 60 second budget, counted from the request, runs out before every trace is judged
     When the member tests the draft
     Then the traces not started are skipped as out of time
-    And the calls already running are aborted
+    And the calls still running answer as out of time and are told to stop
 
   # --- What a test leaves behind ---
 

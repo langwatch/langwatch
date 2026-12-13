@@ -11,6 +11,7 @@ import {
   type OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import {
   MonitorQueryInvalidError,
@@ -29,6 +30,7 @@ import {
   draftTraceIdsOf,
   draftVariablesOf,
   OUT_OF_TIME,
+  TIMED_OUT,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
@@ -59,6 +61,41 @@ type EvaluationDraftTestDeps = Readonly<{
   deadlineMs?: number;
 }>;
 
+/** Settles as out of time once the test's deadline passes. */
+function outOfTimeWhen(signal: AbortSignal): Promise<SingleEvaluationResult> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve(TIMED_OUT);
+    else signal.addEventListener("abort", () => resolve(TIMED_OUT), { once: true });
+  });
+}
+
+/** A thrown run as that trace's error: a handled refusal says why, anything else a reference. */
+function failedRun({
+  projectId,
+  traceId,
+  error,
+}: {
+  projectId: string;
+  traceId: string;
+  error: unknown;
+}): SingleEvaluationResult {
+  if (HandledError.isHandled(error)) {
+    return { status: "error", error_type: error.code, details: error.message, traceback: [] };
+  }
+  const reference = generate("evaluation").toString();
+  logger.error(
+    {
+      projectId,
+      traceId,
+      reference,
+      error: error instanceof Error ? error.message : String(error),
+    },
+    "An online evaluation test's evaluator call failed",
+  );
+  const details = `The evaluator failed on this trace (reference ${reference}).`;
+  return { status: "error", error_type: "EvaluationTestError", details, traceback: [] };
+}
+
 /** The draft's statement, accepted for the member, with the window its passes read. */
 type DraftRead = Readonly<{
   caller: LangWatchQLRunCaller;
@@ -87,6 +124,7 @@ export class EvaluationDraftTestService {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
     const { projectId, draft, limit } = input;
+    const signal = AbortSignal.timeout(this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS);
     if (!(await this.deps.flag.isOn(projectId))) throw new OnlineEvaluationTestUnavailableError();
     const read = await this.readOf({ projectId, draft, userId: by.id });
     const sql = draft.query;
@@ -113,6 +151,7 @@ export class EvaluationDraftTestService {
       projectId,
       draft,
       userId: by.id,
+      signal,
       inputs: traceIds.map((traceId) => ({
         traceId,
         variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
@@ -186,14 +225,15 @@ export class EvaluationDraftTestService {
     projectId,
     draft,
     userId,
+    signal,
     inputs,
   }: {
     projectId: string;
     draft: Draft;
     userId: string;
+    signal: AbortSignal;
     inputs: readonly Readonly<{ traceId: string; variables: Record<string, unknown> }>[];
   }): Promise<OnlineEvaluationTestTrace[]> {
-    const signal = AbortSignal.timeout(this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS);
     const traces: OnlineEvaluationTestTrace[] = [];
     for (let start = 0; start < inputs.length; start += DRAFT_TEST_CONCURRENCY) {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
@@ -210,7 +250,10 @@ export class EvaluationDraftTestService {
     return traces;
   }
 
-  /** One call; a provider failure is that trace's error, never the whole test's. */
+  /**
+   * One call; a failure is that trace's error, never the whole test's. A call still running at the
+   * deadline answers as out of time; it is told to stop, and its cost is written if it finishes.
+   */
   private async judgeOne({
     projectId,
     draft,
@@ -226,9 +269,8 @@ export class EvaluationDraftTestService {
     variables: Record<string, unknown>;
     signal: AbortSignal;
   }): Promise<SingleEvaluationResult> {
-    let result: SingleEvaluationResult;
-    try {
-      result = await this.deps.runner.runDraft({
+    const run = this.deps.runner
+      .runDraft({
         projectId,
         evaluatorType: draft.evaluatorType,
         data: getEvaluatorDataForParams(draft.evaluatorType, variables),
@@ -239,13 +281,13 @@ export class EvaluationDraftTestService {
           ? {}
           : { evaluatorVersion: draft.evaluatorVersion }),
         signal,
-      });
-    } catch (error) {
-      const details = error instanceof Error ? error.message : String(error);
-      return { status: "error", error_type: "EvaluationTestError", details, traceback: [] };
-    }
-    await this.recordCost({ projectId, draft, userId, traceId, result });
-    return result;
+      })
+      .then(async (result) => {
+        await this.recordCost({ projectId, draft, userId, traceId, result });
+        return result;
+      })
+      .catch((error: unknown) => failedRun({ projectId, traceId, error }));
+    return Promise.race([run, outOfTimeWhen(signal)]);
   }
 
   /** The call's cost row; one that cannot be written is logged, and the verdict still answers. */

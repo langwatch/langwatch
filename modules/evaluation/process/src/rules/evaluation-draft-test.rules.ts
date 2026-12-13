@@ -26,7 +26,7 @@ export function draftTestIssues({
 }): MonitorQueryIssue[] {
   const issues: MonitorQueryIssue[] = [];
   const selectsTraceId = selections.some(
-    (selection) => (selection.alias ?? selection.text.trim()) === TRACE_ID_COLUMN,
+    (selection) => unquoted(selection.alias ?? selection.text) === TRACE_ID_COLUMN,
   );
   if (!selectsTraceId) {
     issues.push({
@@ -39,10 +39,15 @@ export function draftTestIssues({
     issues.push({
       field: "query",
       code: "no_variables",
-      message: "Select at least one variable with a name, such as ComputedInput AS input.",
+      message: "Select at least one variable with a name, such as CapturedInput AS input.",
     });
   }
   return issues;
+}
+
+/** An identifier as the statement names it, without the backticks or quotes around it. */
+function unquoted(identifier: string): string {
+  return identifier.trim().replace(/^([`"])(.*)\1$/, "$2");
 }
 
 /** The variables one row of the page pass holds, by the names the query selects them as. */
@@ -98,6 +103,14 @@ export function draftTestTraceOf({
     costUsd,
   };
 }
+
+/** The answer of a call still running when the test's time ran out. */
+export const TIMED_OUT: SingleEvaluationResult = {
+  status: "error",
+  error_type: "EvaluationTestTimedOut",
+  details: "The test ran out of time while this trace was being judged.",
+  traceback: [],
+};
 
 /** The skip a trace gets when the test's time ran out before its call started. */
 export const OUT_OF_TIME: SingleEvaluationResult = {

@@ -47,9 +47,12 @@
    while the flag is on, failing answers are applied, and no Instant Evals verdict is kept. The
    data is shaped with `getEvaluatorDataForParams`, as the evaluate API shapes it. An inline code
    draft runs the code of its saved evaluator version; unsaved code is not tested.
-6. **Bounded.** At most 10 traces, 5 calls at once, 60 seconds in all: a trace not started by
-   then is skipped as out of time and running calls are aborted. A provider failure or a thrown
-   refusal on one trace is that trace's error; the others still run.
+6. **Bounded.** At most 10 traces, 5 calls at once, 60 seconds in all, counted from the request
+   so the reads use the same budget. A trace not started by then is skipped as out of time; a
+   call still running answers as out of time at once and is handed the aborted signal. The LLM
+   judge passes it to the provider call; a workflow evaluator does not stop yet, so it finishes
+   in the background and its cost is still written. A provider failure or a handled refusal on
+   one trace is that trace's error with its reason; any other throw answers a logged reference.
 7. **Cost, never reported.** Each priced call is one `Cost` row: type `EVALUATION_TEST`, reference
    `PROJECT` and the project id, the evaluator type as its name, the trace and member in
    `extraInfo`. A row that cannot be written is logged and the verdict still answers. The test
