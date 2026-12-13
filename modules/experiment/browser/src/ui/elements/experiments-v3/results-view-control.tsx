@@ -112,28 +112,41 @@ const sortLabel = ({
  * What the trigger reads while a view is on, e.g. "Exact match failed · 2 of 6",
  * "Failed on GPT prompt · 3 of 10" or "Sorted by LLM score".
  */
-export const resultsViewSummary = ({
-  api,
-  evaluatorName = (id) => id,
-  targetName,
-  hasManyTargets,
-}: {
+export const resultsViewSummary = (input: ResultsViewSummaryInput): string => {
+  const { scope, detail } = summaryParts(input);
+  return `${scope}${detail}`;
+};
+
+type ResultsViewSummaryInput = {
   api: Pick<ResultsViewApi, "view" | "visibleRows" | "rowCount">;
   evaluatorName?: (id: string) => string;
   targetName?: string;
   /** There is more than one target a row can fail on. */
   hasManyTargets?: boolean;
-}): string => {
+};
+
+/** The summary as its names, which may be long, and the count and sort that follow them. */
+const summaryParts = ({
+  api,
+  evaluatorName = (id) => id,
+  targetName,
+  hasManyTargets,
+}: ResultsViewSummaryInput): { scope: string; detail: string } => {
   const { view, visibleRows, rowCount } = api;
   const filtered = view.status !== "all" || view.evaluatorId !== undefined;
   if (!filtered && view.targetId === undefined) {
-    if (view.sort.type === "score") return `Sorted by ${evaluatorName(view.sort.evaluatorId)}`;
-    return view.sort.type === "failures-first" ? "Failures first" : "All rows";
+    if (view.sort.type === "score") {
+      return { scope: `Sorted by ${evaluatorName(view.sort.evaluatorId)}`, detail: "" };
+    }
+    return {
+      scope: view.sort.type === "failures-first" ? "Failures first" : "All rows",
+      detail: "",
+    };
   }
   const scope = scopeLabel({ api, evaluatorName, targetName, hasManyTargets });
   const count = filtered ? `${visibleRows.length} of ${rowCount}` : `all ${rowCount}`;
   const sorted = sortLabel({ sort: view.sort, evaluatorName });
-  return `${scope} · ${count}${sorted ? ` · ${sorted}` : ""}`;
+  return { scope, detail: ` · ${count}${sorted ? ` · ${sorted}` : ""}` };
 };
 
 function MenuLine({
@@ -163,8 +176,8 @@ function MenuLine({
 
 /**
  * The results filter: show all, failed or passed rows, narrow to a target or an evaluator, sort,
- * and rerun the failures. Sits at the end of the dataset header, which is on screen at every width,
- * and stays in sight while the table scrolls sideways. Shows nothing outside the table.
+ * and rerun the failures. Sits at the end of the dataset header, the part of the table every screen
+ * width opens on. Shows nothing outside the table.
  */
 export function ResultsViewControl() {
   const api = useResultsViewContext();
@@ -222,7 +235,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
     );
   }
 
-  const summaryText = resultsViewSummary({
+  const summary = summaryParts({
     api,
     evaluatorName,
     targetName: chosenTargetName,
@@ -241,7 +254,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   );
 
   return (
-    <HStack gap={0.5} flexShrink={0} position="sticky" left={2} right={2} zIndex={1} bg="bg.panel">
+    <HStack gap={0.5} flexShrink={0} position="sticky" right={2} zIndex={1} bg="bg.panel">
       <ResultsCountsWhileOpen open={isMenuOpen} />
       <Menu.Root
         positioning={{ placement: "bottom-start" }}
@@ -259,26 +272,37 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
                 color={isActive ? "fg" : "fg.muted"}
                 data-testid="results-view-trigger"
               >
-                <ListFilter size={12} />
+                <Box
+                  as="span"
+                  display={isActive ? { base: "none", xl: "inline-flex" } : "inline-flex"}
+                >
+                  <ListFilter size={12} />
+                </Box>
                 {!isActive && "Filter"}
                 {isActive && (
                   <Box
                     as="span"
                     data-testid="results-view-summary"
-                    title={summaryText}
-                    maxWidth="260px"
+                    title={`${summary.scope}${summary.detail}`}
+                    display="inline-flex"
+                    maxWidth={{ base: "120px", xl: "280px" }}
                     overflow="hidden"
-                    textOverflow="ellipsis"
-                    whiteSpace="nowrap"
+                    whiteSpace="pre"
                   >
-                    {summaryText}
+                    {/* The names give way on a small screen; the count stays readable. */}
+                    <Box as="span" overflow="hidden" textOverflow="ellipsis" minWidth="48px">
+                      {summary.scope}
+                    </Box>
+                    <Box as="span" overflow="hidden" textOverflow="ellipsis" flexShrink={0}>
+                      {summary.detail}
+                    </Box>
                   </Box>
                 )}
               </Button>
             </Menu.Trigger>
           </TriggerAnchor>
         </Tooltip>
-        <Menu.Content minWidth="240px">
+        <Menu.Content minWidth="240px" maxWidth="calc(100vw - 16px)">
           <Menu.ItemGroup title="Show">
             {(["all", "failed", "passed"] as const).map((status) => (
               <MenuLine
