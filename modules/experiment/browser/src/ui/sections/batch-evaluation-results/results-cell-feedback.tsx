@@ -6,6 +6,9 @@ import { FeedbackMarker } from "../../elements/result-feedback/feedback-marker.t
 import { FeedbackThumbs } from "../../elements/result-feedback/feedback-thumbs.tsx";
 import type { RenderResultFeedback } from "../batch-results/presentation.tsx";
 
+/** Two thumbs and the marker: kept from the start, so rating never narrows the other columns. */
+const FEEDBACK_WIDTH = "100px";
+
 /** A results cell's thumbs and marker, read from the enclosing run's verdicts. */
 const ResultsCellFeedback: RenderResultFeedback = ({
   rowIndex,
@@ -24,7 +27,7 @@ const ResultsCellFeedback: RenderResultFeedback = ({
   const parts = { targetId: targetOutput.targetId, entries, onRate, onRemove, onOpenChange };
   const hasThumbs = handle.mayRate && isRatable;
   return (
-    <HStack gap={0} _empty={{ display: "none" }}>
+    <HStack gap={0} _empty={{ display: "none" }} minWidth={FEEDBACK_WIDTH}>
       {hasThumbs && <FeedbackThumbs {...parts} />}
       <FeedbackMarker {...parts} mayRate={handle.mayRate} isBesideThumbs={hasThumbs} />
     </HStack>
