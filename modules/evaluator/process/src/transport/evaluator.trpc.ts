@@ -73,6 +73,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       config: input.config,
       ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
       ...(input.failOn !== void 0 && { failOn: input.failOn }),
+      ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
     }),
   )
 
@@ -87,6 +88,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       caller: evaluatorCallerOf({ actor }),
       ...(input.commitMessage !== void 0 && { commitMessage: input.commitMessage }),
       ...(input.failOn !== void 0 && { failOn: input.failOn }),
+      ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
       data: {
         ...(input.name !== void 0 && { name: input.name }),
         ...(input.type !== void 0 && { type: input.type }),

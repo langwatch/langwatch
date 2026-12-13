@@ -36,6 +36,68 @@ const judgeFailOnSchemaDefinition = z.array(z.string().min(1)).max(JUDGE_FAIL_ON
 export interface JudgeFailOnSchema extends Named<typeof judgeFailOnSchemaDefinition> {}
 export const judgeFailOnSchema: JudgeFailOnSchema = judgeFailOnSchemaDefinition;
 
+/** The most questions a decision model judge asks beside its verdict question (ADR-240). */
+export const DECISION_QUESTIONS_MAX = 4;
+/** The most reason codes a decision model judge offers; "other" is added on top. */
+export const DECISION_REASONS_MAX = 12;
+/** The reason recorded when none of the listed ones fits. */
+export const DECISION_OTHER_REASON = "other";
+/** Question ids the run itself uses: the verdict question and the reason question. */
+export const DECISION_RESERVED_QUESTION_IDS = ["judge", "reason"] as const;
+
+const decisionOptionSchema = z.object({
+  name: z.string().trim().min(1).max(64),
+  description: z.string().max(500).default(""),
+});
+const decisionQuestionIdSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,39}$/, "A question id is lowercase letters, digits and underscores.");
+
+/**
+ * A question a decision model judge asks in the same request as its verdict question. Its answer
+ * is recorded in the details and never moves the verdict (ADR-240).
+ */
+const decisionQuestionSchemaDefinition = z.discriminatedUnion("kind", [
+  z.object({
+    id: decisionQuestionIdSchema,
+    kind: z.literal("boolean"),
+    instructions: z.string().trim().min(1).max(2000),
+  }),
+  z.object({
+    id: decisionQuestionIdSchema,
+    kind: z.literal("score"),
+    instructions: z.string().trim().min(1).max(2000),
+    range: z.object({ min: z.number().int(), max: z.number().int() }),
+  }),
+  z.object({
+    id: decisionQuestionIdSchema,
+    kind: z.literal("category"),
+    instructions: z.string().trim().min(1).max(2000),
+    options: z.array(decisionOptionSchema).min(2).max(20),
+  }),
+]);
+export interface DecisionQuestionSchema extends Named<typeof decisionQuestionSchemaDefinition> {}
+export const decisionQuestionSchema: DecisionQuestionSchema = decisionQuestionSchemaDefinition;
+export type DecisionQuestion = z.infer<typeof decisionQuestionSchema>;
+
+const decisionQuestionsSchemaDefinition = z
+  .array(decisionQuestionSchema)
+  .max(DECISION_QUESTIONS_MAX);
+export interface DecisionQuestionsSchema extends Named<typeof decisionQuestionsSchemaDefinition> {}
+export const decisionQuestionsSchema: DecisionQuestionsSchema = decisionQuestionsSchemaDefinition;
+
+/**
+ * The reason codes a decision model judge picks from, asked in the verdict's request and read only
+ * when the run fails; the pick is stored in the result's `Reason` column (ADR-240).
+ */
+const decisionReasonsSchemaDefinition = z.object({
+  options: z.array(decisionOptionSchema).min(1).max(DECISION_REASONS_MAX),
+  askWhen: z.literal("fail").default("fail"),
+});
+export interface DecisionReasonsSchema extends Named<typeof decisionReasonsSchemaDefinition> {}
+export const decisionReasonsSchema: DecisionReasonsSchema = decisionReasonsSchemaDefinition;
+export type DecisionReasons = z.infer<typeof decisionReasonsSchema>;
+
 /** Unknown keys are dropped, not refused, so an older reader parses what a newer writer adds. */
 const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({
@@ -47,6 +109,8 @@ const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
     kind: z.literal("decision"),
     resultType: evaluatorJudgeResultTypeSchema,
     failOn: judgeFailOnSchema.optional(),
+    questions: decisionQuestionsSchema.optional(),
+    reasons: decisionReasonsSchema.optional(),
   }),
   z.object({ kind: z.literal("agent"), resultType: evaluatorJudgeResultTypeSchema }),
   z.object({ kind: z.literal("code"), source: evaluatorCodeSourceSchema }),
@@ -171,4 +235,73 @@ export function proposeJudgeAnswers({ prompt }: { prompt: string }): string[] {
   const quoted = [...prompt.matchAll(QUOTED)].flatMap((match) => (match[1] ? [match[1]] : []));
   const answers = cleanAnswers(quoted);
   return answers.length >= 2 ? answers : [];
+}
+
+/** A decision model judge's extra questions and reason codes, which no legacy field holds. */
+const decisionAsksSchemaDefinition = z.object({
+  questions: decisionQuestionsSchema.optional(),
+  reasons: decisionReasonsSchema.optional(),
+});
+export interface DecisionAsksSchema extends Named<typeof decisionAsksSchemaDefinition> {}
+export const decisionAsksSchema: DecisionAsksSchema = decisionAsksSchemaDefinition;
+export type DecisionAsks = z.infer<typeof decisionAsksSchema>;
+
+/** The extra questions and reason codes an engine asks; none for any engine but decision. */
+export function decisionAsksOf(engine: EvaluatorEngine | null | undefined): DecisionAsks {
+  if (engine?.kind !== "decision") return {};
+  return {
+    ...(engine.questions?.length ? { questions: engine.questions } : {}),
+    ...(engine.reasons ? { reasons: engine.reasons } : {}),
+  };
+}
+
+/** Whether a decision model judge's extra questions and reason codes can be saved, and why not. */
+export function decisionAsksCheckOf({
+  resultType,
+  questions,
+  reasons,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  questions?: readonly DecisionQuestion[] | undefined;
+  reasons?: DecisionReasons | undefined;
+}): JudgeFailOnCheck {
+  const ids = (questions ?? []).map(({ id }) => id);
+  const reserved = ids.filter((id) =>
+    (DECISION_RESERVED_QUESTION_IDS as readonly string[]).includes(id),
+  );
+  if (reserved.length > 0)
+    return refused(`These question ids are reserved: ${reserved.join(", ")}.`);
+  if (new Set(ids).size !== ids.length) return refused("Each question needs its own id.");
+  const questionRefusal = (questions ?? []).map(questionCheckOf).find(isRefused);
+  if (questionRefusal) return questionRefusal;
+  if (!reasons) return { kind: "allowed" };
+  if (resultType === "score") {
+    return refused("A score judge never fails, so it has no reason to read.");
+  }
+  const names = reasons.options.map(({ name }) => name);
+  if (names.includes(DECISION_OTHER_REASON)) {
+    return refused(`"${DECISION_OTHER_REASON}" is always offered; leave it out of the list.`);
+  }
+  if (new Set(names).size !== names.length) return refused("Each reason needs its own name.");
+  return { kind: "allowed" };
+}
+
+function isRefused(check: JudgeFailOnCheck): boolean {
+  return check.kind === "refused";
+}
+
+function questionCheckOf(question: DecisionQuestion): JudgeFailOnCheck {
+  if (question.kind === "score") {
+    const { min, max } = question.range;
+    if (max <= min || max - min + 1 > 10) {
+      return refused(`Question ${question.id} scores on 2 to 10 whole levels.`);
+    }
+  }
+  if (question.kind === "category") {
+    const names = question.options.map(({ name }) => name);
+    if (new Set(names).size !== names.length) {
+      return refused(`Question ${question.id} names an option twice.`);
+    }
+  }
+  return { kind: "allowed" };
 }
