@@ -22,10 +22,9 @@ import {
   llmJudgeSettingsOf,
   type LlmJudgeVerdict,
 } from "../../../rules/evaluation-llm-judge.rules.ts";
+import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 
 const logger = createLogger("langwatch:evaluation:llm-judge");
-
-export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
 /** The feature the judge call names in the spend ledger; the evaluator's own model runs. */
 const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
@@ -52,37 +51,24 @@ type LlmJudgeRunData = { type: string; data: Record<string, unknown> };
 
 export class EvaluationLlmJudgeService {
   static create(deps: EvaluationLlmJudgeDeps): EvaluationLlmJudgeService {
-    return new EvaluationLlmJudgeService(deps);
+    return new EvaluationLlmJudgeService(deps, EvaluationEditorFlagService.create(deps));
   }
 
-  private constructor(private readonly deps: EvaluationLlmJudgeDeps) {}
+  private constructor(
+    private readonly deps: EvaluationLlmJudgeDeps,
+    private readonly editorFlag: EvaluationEditorFlagService,
+  ) {}
 
   /** Whether the project's LLM judges run here; an unreadable flag leaves them on langevals. */
-  async isOn({
+  isOn({
     projectId,
     organizationOf,
   }: {
     projectId: string;
-    /** A judge call's shared organization lookup; without one, the project's is read here. */
+    /** A judge call's shared organization lookup; without one, the project's is read. */
     organizationOf?: () => Promise<string | undefined>;
   }): Promise<boolean> {
-    try {
-      const organizationId = organizationOf
-        ? await organizationOf()
-        : await this.deps.projects.findOrganizationId(projectId);
-      if (!organizationId) return false;
-      return await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
-        kind: "project",
-        projectId,
-        organizationId,
-      });
-    } catch (error) {
-      logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
-        "Could not read whether the project runs the TypeScript LLM judge; running langevals",
-      );
-      return false;
-    }
+    return this.editorFlag.isOn(projectId, organizationOf);
   }
 
   /** A run's LLM judge engine judged here where the project has it on, else handed on. */

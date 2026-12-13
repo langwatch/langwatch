@@ -776,6 +776,7 @@ export interface LwqlPrismaRows {
     readonly endRule: "Json?";
     readonly schedule: "Json?";
     readonly dailyCapUsd: "Float?";
+    readonly cappedUntil: "DateTime?";
     readonly matchPlan: "Json?";
   };
   readonly Cost: {

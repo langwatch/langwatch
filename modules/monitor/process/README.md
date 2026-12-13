@@ -331,7 +331,7 @@ interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:144
+type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:146
 
 // monitors.isNameAvailable
 // Input: monitorApiNameAvailabilityInputSchema, ../contract/src/monitor-trpc.schemas.ts:69
@@ -347,11 +347,11 @@ interface Output {
 
 // monitors.create
 type Input = z.infer<typeof monitorApiCreateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:102
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:134
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:136
 
 // monitors.update
 type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:126
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:134
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:136
 
 // monitors.toggle
 // Input: monitorApiToggleInputSchema, ../contract/src/monitor-trpc.schemas.ts:45
@@ -376,7 +376,7 @@ interface Input {
   projectId: string;
   sourceProjectId: string;
 }
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:134
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:136
 
 // monitors.describeQuery
 type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:247
@@ -391,11 +391,12 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `monitor_auto_pause` (aggregate `global`)
 
-Declared at `src/eventing/monitor-auto-pause.pipeline.ts:31`.
+Declared at `src/eventing/monitor-auto-pause.pipeline.ts:37`.
 
 | Kind            | Name                       | Handles                                                                                   | Declared at                                      |
 | --------------- | -------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| peer subscriber | `monitorErrorRateExceeded` | `lw.evaluation.monitor_error_rate_exceeded` from [evaluation](../../evaluation/README.md) | `src/eventing/monitor-auto-pause.pipeline.ts:38` |
+| peer subscriber | `monitorErrorRateExceeded` | `lw.evaluation.monitor_error_rate_exceeded` from [evaluation](../../evaluation/README.md) | `src/eventing/monitor-auto-pause.pipeline.ts:44` |
+| peer subscriber | `onlineEvaluationCapped`   | `lw.evaluation.online_evaluation_capped` from [evaluation](../../evaluation/README.md)    | `src/eventing/monitor-auto-pause.pipeline.ts:57` |
 
 ### Pipeline `monitor_evaluator_cleanup` (aggregate `global`)
 

@@ -12,6 +12,7 @@ import { ObjectStorageEvaluationInputRepository } from "../object-storage/object
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
 import { PostgresEvaluationRepositories } from "../prisma/prisma.evaluation.repositories.ts";
 import { RedisEvaluationAnalyticsFoldCacheRepository } from "../redis/redis.evaluation-analytics-fold-cache.repository.ts";
+import { RedisEvaluationDailySpendRepository } from "../redis/redis.evaluation-daily-spend.repository.ts";
 import { RedisMonitorErrorRateRepository } from "../redis/redis.monitor-error-rate.repository.ts";
 
 /**
@@ -54,6 +55,7 @@ export class LiveEvaluationRepositories {
         ttlSeconds: config.foldCacheTtlSeconds,
       }),
       monitorErrorRates: RedisMonitorErrorRateRepository.create({ redis }),
+      dailySpend: RedisEvaluationDailySpendRepository.create({ redis }),
       inputs: ObjectStorageEvaluationInputRepository.create({ objectStorage }),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({ objectStorage }),
     };
