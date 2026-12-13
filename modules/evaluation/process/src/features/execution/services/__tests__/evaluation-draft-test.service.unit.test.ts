@@ -2,10 +2,11 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
  */
-import type {
-  AnalyticsApi,
-  LangWatchQLPassInput,
-  LangWatchQLTextHydrationInput,
+import {
+  QueryTimeoutError,
+  type AnalyticsApi,
+  type LangWatchQLPassInput,
+  type LangWatchQLTextHydrationInput,
 } from "@langwatch/analytics-contract";
 import {
   type EvaluationCostRecord,
@@ -84,6 +85,7 @@ function harness({
   }),
   deadlineMs,
   readDelayMs = 0,
+  keyRows,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
@@ -92,6 +94,8 @@ function harness({
   run?: (input: DraftRun) => Promise<SingleEvaluationResult>;
   deadlineMs?: number;
   readDelayMs?: number;
+  /** The TraceId of each row the statement returns, in trace order; one per trace by default. */
+  keyRows?: string[];
 } = {}) {
   const keyPasses: LangWatchQLPassInput[] = [];
   const pages: LangWatchQLTextHydrationInput[] = [];
@@ -114,7 +118,10 @@ function harness({
       keyPasses.push(input);
       await new Promise((resolve) => setTimeout(resolve, readDelayMs));
       const limit = input.pass.kind === "keys" ? input.pass.limit : 0;
-      const ids = Object.keys(traces).slice(0, limit);
+      const after = input.pass.kind === "keys" ? input.pass.after?.traceId : undefined;
+      const ids = (keyRows ?? Object.keys(traces))
+        .filter((id) => after === undefined || id > after)
+        .slice(0, limit);
       return {
         columns: [{ name: "TraceId", type: "String" }],
         rows: ids.map((TraceId) => ({ TraceId })),
@@ -219,6 +226,24 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.hasMore).toBe(true);
     });
 
+    /** @scenario "A test reads at most the number of traces it asks for, up to 10" */
+    it("reads on past rows that repeat a trace until it has distinct traces", async () => {
+      const traces = Object.fromEntries(
+        ["t1", "t2", "t3"].map((id) => [id, { input: id, output: id }]),
+      );
+      const keyRows = ["t1", "t1", "t1", "t1", "t2", "t2", "t3"];
+      const { service, keyPasses, runs } = harness({ traces, keyRows });
+
+      const result = await service.test({ input: inputOf({}, 2), by: USER });
+
+      expect(keyPasses.map((pass) => pass.pass)).toEqual([
+        { kind: "keys", keyColumns: [], limit: 3 },
+        { kind: "keys", keyColumns: [], limit: 3, after: { traceId: "t1", spanId: null } },
+      ]);
+      expect(runs.map((run) => run.data.data.input)).toEqual(["t1", "t2"]);
+      expect(result.hasMore).toBe(true);
+    });
+
     it("refuses a test asking for more than 10 traces before any read", () => {
       expect(onlineEvaluationTestInputSchema.validate(inputOf({}, 10))).toBe(true);
       expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), limit: 11 })).toBe(false);
@@ -276,6 +301,24 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         /^The evaluator failed on this trace \(reference evaluation_\w+\)\.$/,
       );
     });
+
+    /** @scenario "A provider error on one trace does not stop the others" */
+    it("answers a trace whose variables the evaluator cannot read as that trace's error", async () => {
+      const conversation = { ...PLAN.variables[0]!, name: "conversation" };
+      const { service, runs } = harness({
+        traces: { "trace-a": { conversation: "not a list" }, "trace-b": { input: "b" } },
+        description: {
+          valid: true,
+          matchPlan: { ...PLAN, variables: [...PLAN.variables, conversation] },
+        } as MonitorQueryDescription,
+      });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(runs).toHaveLength(1);
+      expect(result.traces.map((trace) => trace.status)).toEqual(["error", "processed"]);
+      expect(result.traces[0]?.details).toMatch(/^The evaluator failed on this trace/);
+    });
   });
 
   describe("given a test whose time runs out before every trace is judged", () => {
@@ -311,13 +354,15 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     });
 
     /** @scenario "A test stops starting calls once its time is up" */
-    it("counts the time the trace reads took, judging nothing when they used it all", async () => {
-      const { service, runs } = harness({ deadlineMs: 20, readDelayMs: 40 });
+    it("answers at the deadline as too slow when the trace reads use it all", async () => {
+      const { service, runs } = harness({ deadlineMs: 20, readDelayMs: 2_000 });
+      const started = Date.now();
 
-      const result = await service.test({ input: inputOf(), by: USER });
+      const error = await refusalOf(service.test({ input: inputOf(), by: USER }));
 
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(error).toBeInstanceOf(QueryTimeoutError);
       expect(runs).toEqual([]);
-      expect(result.traces.map((trace) => trace.status)).toEqual(["skipped"]);
     });
   });
 

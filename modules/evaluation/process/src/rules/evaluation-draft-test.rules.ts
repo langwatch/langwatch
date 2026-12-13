@@ -9,10 +9,12 @@ import type { MonitorMatchPlan, MonitorQueryIssue } from "@langwatch/monitor-con
 
 /** How far back a test looks for traces its query matches. */
 export const DRAFT_TEST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-/** How long one test may run its evaluator calls before the rest are skipped. */
+/** How long one test may run, reads and evaluator calls together. */
 export const DRAFT_TEST_DEADLINE_MS = 60_000;
 /** How many evaluator calls one test runs at once. */
 export const DRAFT_TEST_CONCURRENCY = 5;
+/** How many key pages a test reads when rows repeat a trace, before it stops looking. */
+export const DRAFT_TEST_KEY_PAGES = 3;
 
 const TRACE_ID_COLUMN = "TraceId";
 

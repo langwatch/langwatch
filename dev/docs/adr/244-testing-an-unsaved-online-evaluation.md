@@ -40,7 +40,9 @@
 4. **Keys, then page.** A `keys` pass asks for limit + 1 trace ids (the extra row says whether
    more matched); a `page` pass over those ids, hydrated with the statement's app-function calls,
    gives each trace its variables by the names the query selects. Keys are ordered by trace id,
-   so the traces are a spread of the window, not the newest.
+   so the traces are a spread of the window, not the newest. A statement may return several rows
+   for one trace (an `arrayJoin`); the test keeps distinct ids and reads on after the last key,
+   for up to 3 pages, then answers with what it has and says more matched.
 5. **The online run path, minus reporting.** Each trace runs through
    `EvaluationVerdictRunService.runDraft`, which hands `executeForData` a monitor run with the
    draft's engine and no trace, so the TypeScript judge, decision questions and code checks apply
@@ -48,11 +50,13 @@
    data is shaped with `getEvaluatorDataForParams`, as the evaluate API shapes it. An inline code
    draft runs the code of its saved evaluator version; unsaved code is not tested.
 6. **Bounded.** At most 10 traces, 5 calls at once, 60 seconds in all, counted from the request
-   so the reads use the same budget. A trace not started by then is skipped as out of time; a
+   so the reads use the same budget: a read still running at the deadline refuses the test as
+   `query_timeout`. A trace not started by then is skipped as out of time; a
    call still running answers as out of time at once and is handed the aborted signal. The LLM
    judge passes it to the provider call; a workflow evaluator does not stop yet, so it finishes
    in the background and its cost is still written. A provider failure or a handled refusal on
-   one trace is that trace's error with its reason; any other throw answers a logged reference.
+   one trace is that trace's error with its reason; any other throw, shaping its data included,
+   answers a logged reference.
 7. **Cost, never reported.** Each priced call is one `Cost` row: type `EVALUATION_TEST`, reference
    `PROJECT` and the project id, the evaluator type as its name, the trace and member in
    `extraInfo`. A row that cannot be written is logged and the verdict still answers. The test

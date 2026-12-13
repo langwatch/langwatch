@@ -1,7 +1,8 @@
-import type {
-  AnalyticsApi,
-  LangWatchQLPassWindow,
-  LangWatchQLRunCaller,
+import {
+  QueryTimeoutError,
+  type AnalyticsApi,
+  type LangWatchQLPassWindow,
+  type LangWatchQLRunCaller,
 } from "@langwatch/analytics-contract";
 import {
   getEvaluatorDataForParams,
@@ -24,6 +25,7 @@ import { Temporal } from "@langwatch/time";
 import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
+  DRAFT_TEST_KEY_PAGES,
   DRAFT_TEST_WINDOW_MS,
   draftTestIssues,
   draftTestTraceOf,
@@ -67,6 +69,25 @@ function outOfTimeWhen(signal: AbortSignal): Promise<SingleEvaluationResult> {
     if (signal.aborted) resolve(TIMED_OUT);
     else signal.addEventListener("abort", () => resolve(TIMED_OUT), { once: true });
   });
+}
+
+/** The read, or a refusal as too slow once the test's deadline passes first. */
+function beforeDeadline<T>({
+  read,
+  signal,
+  deadlineMs,
+}: {
+  read: Promise<T>;
+  signal: AbortSignal;
+  deadlineMs: number;
+}): Promise<T> {
+  read.catch(() => undefined);
+  const late = new Promise<never>((_, reject) => {
+    const refuse = () => reject(new QueryTimeoutError(deadlineMs));
+    if (signal.aborted) refuse();
+    else signal.addEventListener("abort", refuse, { once: true });
+  });
+  return Promise.race([read, late]);
 }
 
 /** A thrown run as that trace's error: a handled refusal says why, anything else a reference. */
@@ -124,28 +145,27 @@ export class EvaluationDraftTestService {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
     const { projectId, draft, limit } = input;
-    const signal = AbortSignal.timeout(this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS);
+    const deadlineMs = this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS;
+    const signal = AbortSignal.timeout(deadlineMs);
+    const bounded = <T>(read: Promise<T>) => beforeDeadline({ read, signal, deadlineMs });
     if (!(await this.deps.flag.isOn(projectId))) throw new OnlineEvaluationTestUnavailableError();
-    const read = await this.readOf({ projectId, draft, userId: by.id });
+    const read = await bounded(this.readOf({ projectId, draft, userId: by.id }));
     const sql = draft.query;
-    const keys = await this.deps.analytics.executeLangWatchQLPass({
-      ...this.passCaller(read),
-      sql,
-      pass: { kind: "keys", keyColumns: [], limit: limit + 1 },
-      window: read.window,
-    });
-    const matched = draftTraceIdsOf(keys.rows);
-    const traceIds = matched.slice(0, limit);
+    const matched = await bounded(this.matchedTraceIds({ read, sql, want: limit + 1 }));
+    const traceIds = matched.ids.slice(0, limit);
     const window = { from: isoOf(read.window.fromMs), to: isoOf(this.now()) };
-    if (traceIds.length === 0) return { window, traces: [], hasMore: false, totalCostUsd: 0 };
+    const hasMore = matched.ids.length > limit || matched.more;
+    if (traceIds.length === 0) return { window, traces: [], hasMore, totalCostUsd: 0 };
 
-    const rows = await this.deps.analytics.hydrateLangWatchQLTexts({
-      ...this.passCaller(read),
-      sql,
-      calls: this.callsOf({ projectId, sql, read }),
-      traceIds,
-      window: read.window,
-    });
+    const rows = await bounded(
+      this.deps.analytics.hydrateLangWatchQLTexts({
+        ...this.passCaller(read),
+        sql,
+        calls: this.callsOf({ projectId, sql, read }),
+        traceIds,
+        window: read.window,
+      }),
+    );
     const byTrace = new Map(rows.map((row) => [String(row.TraceId), row]));
     const traces = await this.judgeAll({
       projectId,
@@ -158,7 +178,42 @@ export class EvaluationDraftTestService {
       })),
     });
     const totalCostUsd = traces.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
-    return { window, traces, hasMore: matched.length > limit, totalCostUsd };
+    return { window, traces, hasMore, totalCostUsd };
+  }
+
+  /**
+   * Up to `want` distinct matched traces. Keys come in trace order, so when the statement repeats
+   * a trace's row the read goes on after the last key, for a few pages; `more` if rows were left.
+   */
+  private async matchedTraceIds({
+    read,
+    sql,
+    want,
+  }: {
+    read: DraftRead;
+    sql: string;
+    want: number;
+  }): Promise<{ ids: string[]; more: boolean }> {
+    const ids: string[] = [];
+    let after: string | undefined;
+    for (let page = 0; page < DRAFT_TEST_KEY_PAGES; page++) {
+      const keys = await this.deps.analytics.executeLangWatchQLPass({
+        ...this.passCaller(read),
+        sql,
+        pass: {
+          kind: "keys",
+          keyColumns: [],
+          limit: want,
+          ...(after === undefined ? {} : { after: { traceId: after, spanId: null } }),
+        },
+        window: read.window,
+      });
+      const pageIds = draftTraceIdsOf(keys.rows);
+      ids.push(...pageIds.filter((id) => !ids.includes(id)));
+      if (keys.rows.length < want || ids.length >= want) return { ids, more: false };
+      after = pageIds.at(-1);
+    }
+    return { ids, more: true };
   }
 
   /** Describes the draft and refuses one that cannot be tested, before any trace is read. */
@@ -269,19 +324,21 @@ export class EvaluationDraftTestService {
     variables: Record<string, unknown>;
     signal: AbortSignal;
   }): Promise<SingleEvaluationResult> {
-    const run = this.deps.runner
-      .runDraft({
-        projectId,
-        evaluatorType: draft.evaluatorType,
-        data: getEvaluatorDataForParams(draft.evaluatorType, variables),
-        settings: draft.settings,
-        engine: draft.engine,
-        ...(draft.workflowId === undefined ? {} : { workflowId: draft.workflowId }),
-        ...(draft.evaluatorVersion === undefined
-          ? {}
-          : { evaluatorVersion: draft.evaluatorVersion }),
-        signal,
-      })
+    const run = Promise.resolve()
+      .then(() =>
+        this.deps.runner.runDraft({
+          projectId,
+          evaluatorType: draft.evaluatorType,
+          data: getEvaluatorDataForParams(draft.evaluatorType, variables),
+          settings: draft.settings,
+          engine: draft.engine,
+          ...(draft.workflowId === undefined ? {} : { workflowId: draft.workflowId }),
+          ...(draft.evaluatorVersion === undefined
+            ? {}
+            : { evaluatorVersion: draft.evaluatorVersion }),
+          signal,
+        }),
+      )
       .then(async (result) => {
         await this.recordCost({ projectId, draft, userId, traceId, result });
         return result;

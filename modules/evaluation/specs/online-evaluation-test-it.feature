@@ -28,6 +28,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
   Scenario: A test reads at most the number of traces it asks for, up to 10
     When the member tests a draft asking for 3 traces
     Then the keys pass asks for 3 trace ids
+    And rows that repeat a trace count once, the keys read going on after the last trace id
     And a test asking for more than 10 is refused before any read
 
   @unit
@@ -72,6 +73,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When the member tests the draft
     Then the traces not started are skipped as out of time
     And the calls still running answer as out of time and are told to stop
+    And reads still running at the deadline refuse the test as too slow
 
   # --- What a test leaves behind ---
 
