@@ -80,7 +80,10 @@ export class EvaluationDataService {
       }
 
       if (config.source === "formatted_trace") {
-        mappedData[field] = await this.deps.spanDigest.format({ trace, maxTokens });
+        mappedData[field] = await this.deps.spanDigest.format({
+          trace,
+          maxTokens: digestBudget({ judgeBudget: maxTokens, mapping: config }),
+        });
       }
     }
   }
@@ -284,7 +287,13 @@ export class EvaluationDataService {
     if ((SERVER_ONLY_TRACE_SOURCES as readonly string[]).includes(mappingConfig.source)) {
       if (mappingConfig.source !== "formatted_trace") return { resolved: false };
 
-      return { resolved: true, value: await this.deps.spanDigest.format({ trace, maxTokens }) };
+      return {
+        resolved: true,
+        value: await this.deps.spanDigest.format({
+          trace,
+          maxTokens: digestBudget({ judgeBudget: maxTokens, mapping: mappingConfig }),
+        }),
+      };
     }
 
     const traceMappingConfig: { source: string; key?: string; subkey?: string } = {
@@ -299,6 +308,12 @@ export class EvaluationDataService {
     })[0];
     return { resolved: true, value: mapped?.[targetField] };
   }
+}
+
+/** The readable trace's budget: the judge's, lowered to the mapping's own when it names one. */
+function digestBudget({ judgeBudget, mapping }: { judgeBudget: number; mapping: object }): number {
+  const own = "maxTokens" in mapping ? mapping.maxTokens : undefined;
+  return typeof own === "number" && own > 0 ? Math.min(judgeBudget, own) : judgeBudget;
 }
 
 /**

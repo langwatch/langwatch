@@ -1,0 +1,198 @@
+/**
+ * The popover body that writes one condition: a field, an operator and a value, plus the key
+ * for metadata. A condition the editor cannot put in words shows its SQL instead.
+ */
+import {
+  Button,
+  Code,
+  HStack,
+  Input,
+  NativeSelect,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
+import { useId, useState } from "react";
+
+import {
+  CONDITION_FIELDS,
+  conditionField,
+  conditionWordsProblem,
+  conditionWordsProblemInput,
+  type ConditionFieldKey,
+  type ConditionWords,
+  type QueryCondition,
+} from "../../model/online-evaluation-query-words.ts";
+
+const EMPTY_WORDS: ConditionWords = { field: "metadata", op: "=", value: "", key: "" };
+
+/** A condition the words cannot say: its SQL as written, and Remove. */
+function ConditionSql({
+  condition,
+  onRemove,
+}: {
+  condition: QueryCondition;
+  onRemove?: () => void;
+}) {
+  return (
+    <VStack align="stretch" gap={3} data-testid="condition-sql">
+      <Text textStyle="xs" color="fg.muted">
+        This condition is kept as written. Change it in the Query tab.
+      </Text>
+      <Code whiteSpace="pre-wrap" wordBreak="break-word" fontSize="xs" padding={2}>
+        {condition.text}
+      </Code>
+      {onRemove && (
+        <HStack justify="flex-end">
+          <Button size="xs" variant="outline" onClick={onRemove}>
+            Remove
+          </Button>
+        </HStack>
+      )}
+    </VStack>
+  );
+}
+
+/** The draft moved to another field: an operator that field offers, and no key it does not take. */
+function onField({ draft, key }: { draft: ConditionWords; key: ConditionFieldKey }) {
+  const next = conditionField(key);
+  const offered: readonly string[] = next.ops;
+  return {
+    ...draft,
+    field: key,
+    op: offered.includes(draft.op) ? draft.op : next.ops[0],
+    key: next.needsKey ? draft.key : "",
+  };
+}
+
+/** The field, key, operator and value inputs over one draft. */
+function ConditionInputs({
+  draft,
+  onDraft,
+  invalid,
+}: {
+  draft: ConditionWords;
+  onDraft: (draft: ConditionWords) => void;
+  /** The input a shown problem is about, and the id of the problem text. */
+  invalid?: { input: "key" | "value"; errorId: string };
+}) {
+  const field = conditionField(draft.field);
+  return (
+    <>
+      <HStack gap={2} align="stretch">
+        <NativeSelect.Root size="sm" width="140px" flexShrink={0}>
+          <NativeSelect.Field
+            aria-label="Field"
+            value={draft.field}
+            onChange={(event) =>
+              onDraft(onField({ draft, key: event.target.value as ConditionFieldKey }))
+            }
+          >
+            {CONDITION_FIELDS.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
+        {field.needsKey && (
+          <Input
+            size="sm"
+            aria-label="Metadata key"
+            aria-invalid={invalid?.input === "key" ? true : undefined}
+            aria-describedby={invalid?.input === "key" ? invalid.errorId : undefined}
+            placeholder="key"
+            value={draft.key ?? ""}
+            onChange={(event) => onDraft({ ...draft, key: event.target.value })}
+          />
+        )}
+      </HStack>
+      <HStack gap={2}>
+        <NativeSelect.Root size="sm" width="110px" flexShrink={0}>
+          <NativeSelect.Field
+            aria-label="Operator"
+            value={draft.op}
+            onChange={(event) => onDraft({ ...draft, op: event.target.value })}
+          >
+            {field.ops.map((op) => (
+              <option key={op} value={op}>
+                {op}
+              </option>
+            ))}
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
+        <Input
+          size="sm"
+          aria-label="Value"
+          aria-invalid={invalid?.input === "value" ? true : undefined}
+          aria-describedby={invalid?.input === "value" ? invalid.errorId : undefined}
+          placeholder={field.numeric ? "0" : "value"}
+          inputMode={field.numeric ? "decimal" : undefined}
+          value={draft.value}
+          onChange={(event) => onDraft({ ...draft, value: event.target.value })}
+        />
+      </HStack>
+    </>
+  );
+}
+
+export function ConditionForm({
+  condition,
+  words,
+  onDone,
+  onRemove,
+}: {
+  /** The condition being edited; absent when adding one. */
+  condition?: QueryCondition;
+  /** Its words, when the editor can say it. */
+  words?: ConditionWords;
+  onDone: (words: ConditionWords) => void;
+  onRemove?: () => void;
+}) {
+  const [draft, setDraft] = useState<ConditionWords>(words ?? EMPTY_WORDS);
+  const [isTried, setIsTried] = useState(false);
+  const errorId = useId();
+
+  if (condition && !words) return <ConditionSql condition={condition} onRemove={onRemove} />;
+  const problem = conditionWordsProblem(draft);
+  const problemInput = isTried ? conditionWordsProblemInput(draft) : undefined;
+
+  return (
+    <VStack
+      as="form"
+      align="stretch"
+      gap={3}
+      data-testid="condition-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setIsTried(true);
+        if (!problem) onDone(draft);
+      }}
+    >
+      <Text textStyle="xs" color="fg.subtle">
+        Only when
+      </Text>
+      <ConditionInputs
+        draft={draft}
+        onDraft={setDraft}
+        invalid={problemInput && { input: problemInput, errorId }}
+      />
+      {isTried && problem && (
+        <Text id={errorId} textStyle="xs" color="fg.error" role="alert">
+          {problem}
+        </Text>
+      )}
+      <HStack justify="flex-end" gap={2}>
+        {onRemove && (
+          <Button size="xs" variant="ghost" onClick={onRemove}>
+            Remove
+          </Button>
+        )}
+        <Button size="xs" type="submit">
+          Done
+        </Button>
+      </HStack>
+    </VStack>
+  );
+}

@@ -39,8 +39,12 @@ language in memory on one folded trace, with evaluation fields and fail-closed s
    than 20 nodes and fails closed, so a plan whose joined filter is past the cap goes to the
    micro-batch at derivation.
 5. **Variables name their source.** Each variable gets `source` (trace input, trace output, trace
-   id, conversation id, or the LLM-readable trace without a token budget). One without a source
-   moves the plan to the micro-batch. The runtime turns sources into the evaluator's mappings; a
+   id, conversation id, or the LLM-readable trace). The LLM-readable trace counts with no budget
+   or a whole-number literal one (`llm_readable_trace(TraceId, 8000)`). The runtime reads the
+   literal from the variable's stored text and renders the trace under the smaller of it and the
+   judge's budget; the plan stores no budget field, so a release that predates the budget still
+   reads the plan. A budget that is not a literal has no source. One without a source moves the plan to
+   the micro-batch. The runtime turns sources into the evaluator's mappings; a
    plan without variables keeps the monitor's own mappings.
 6. **Checked at preparation.** After dedup, the delay and deterministic sampling (a hash of
    monitor id and trace id), the evaluation runtime reads the trace summary, reads spans
@@ -72,8 +76,7 @@ approximated, so streaming never judges a trace the query would refuse.
   runs of the monitors a plan depends on.
 - A span read is capped like the other light span reads; a trace with more spans than the cap is
   not judged by a plan that names spans.
-- The editor writes `llm_readable_trace` with a token budget, so such a variable runs on the
-  micro-batch until the arriving trace can render the digest under that budget.
+- The editor writes `llm_readable_trace(TraceId, 8000)`, which runs on the arriving trace.
 
 ## References
 

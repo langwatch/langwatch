@@ -117,6 +117,25 @@ describe("arrivingTracePlan", () => {
     });
   });
 
+  it("carries the literal budget written in a digest's text to the formatted trace mapping", () => {
+    const result = arrivingTracePlan(
+      plan({
+        variables: [
+          {
+            ...variable("trace", "trace_digest"),
+            appFunction: "llm_readable_trace",
+            text: "llm_readable_trace(TraceId, 8000) AS trace",
+          },
+        ],
+      }),
+    );
+
+    expect(result).toMatchObject({
+      kind: "streaming",
+      mappings: { mapping: { trace: { source: "formatted_trace", maxTokens: 8000 } } },
+    });
+  });
+
   it("keeps the monitor's own mappings when there is no variable", () => {
     expect(arrivingTracePlan(plan())).toMatchObject({ mappings: null });
   });

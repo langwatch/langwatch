@@ -601,17 +601,37 @@ const COLUMN_SOURCES: ReadonlyMap<string, MonitorVariableSource> = new Map([
   ["ConversationId", "conversation_id"],
 ]);
 
-/** `llm_readable_trace(TraceId)` with no options; a token budget needs the ClickHouse render. */
-const PLAIN_DIGEST = /^llm_readable_trace\(\s*TraceId\s*\)$/i;
+/**
+ * `llm_readable_trace(TraceId)`, or with a whole-number literal budget the arriving trace
+ * renders under (ADR-239). Any other budget, a column or an expression, needs the ClickHouse
+ * render.
+ */
+const ARRIVING_DIGEST = /^llm_readable_trace\(\s*TraceId\s*(?:,\s*([1-9]\d{0,8})\s*)?\)$/i;
+
+function selectionExpression(selection: Pick<LangWatchQLSelection, "text">): string {
+  return selection.text.replace(/\s+AS\s+[`"]?\w+[`"]?\s*$/i, "").trim();
+}
 
 /** Where the arriving trace already has a selection's value; undefined if only ClickHouse does. */
 export function deriveMonitorVariableSource(
   selection: Pick<LangWatchQLSelection, "text" | "appFunction">,
 ): MonitorVariableSource | undefined {
-  const expression = selection.text.replace(/\s+AS\s+[`"]?\w+[`"]?\s*$/i, "").trim();
+  const expression = selectionExpression(selection);
   if (selection.appFunction === "llm_readable_trace") {
-    return PLAIN_DIGEST.test(expression) ? "trace_digest" : undefined;
+    return ARRIVING_DIGEST.test(expression) ? "trace_digest" : undefined;
   }
   if (selection.appFunction !== null) return undefined;
   return COLUMN_SOURCES.get(expression);
+}
+
+/**
+ * The literal token budget of an LLM-readable trace the arriving trace renders; else undefined.
+ * Read from the selection's text at run time, so a stored plan never carries it.
+ */
+export function deriveMonitorVariableBudget(
+  selection: Pick<LangWatchQLSelection, "text" | "appFunction">,
+): number | undefined {
+  if (selection.appFunction !== "llm_readable_trace") return undefined;
+  const budget = ARRIVING_DIGEST.exec(selectionExpression(selection))?.[1];
+  return budget === undefined ? undefined : Number(budget);
 }
