@@ -117,6 +117,14 @@ Feature: An online evaluation stops judging for the day once it reaches its dail
     Then the hold is granted and holds nothing
     And its cost is still counted once
 
+  @integration
+  Scenario: A seed that lost its staged ids writes nothing
+    Given a seed staged the ids of the cost rows it read
+    And the staged ids lapsed before the seed ran
+    When the seed runs
+    Then it writes no counter
+    And the next hold seeds the counter again
+
   @unit
   Scenario: A judge that spends nothing never reaches the cap
     Given a code evaluator that reports no cost

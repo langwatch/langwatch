@@ -529,4 +529,40 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
       });
     });
   });
+  describe("when a seed's staged ids lapse before it runs", () => {
+    /** @scenario "A seed that lost its staged ids writes nothing" */
+    it("refuses the seed, writes no counter and leaves no staging set", async () => {
+      const key = keyOf("monitor-lapsed-stage");
+      const lapsing = new Proxy(redis, {
+        get(target, property, receiver) {
+          if (property !== "eval") return Reflect.get(target, property, receiver);
+          return async (script: string, numKeys: number, ...rest: string[]) => {
+            if (numKeys === 4) await target.del(String(rest[3]));
+            return target.eval(script, numKeys, ...rest);
+          };
+        },
+      });
+      const lapsed = RedisEvaluationDailySpendRepository.create({ redis: lapsing });
+
+      await expect(
+        lapsed.seed({
+          ...key,
+          spentNanoUsd: toNanoUsd(0.4),
+          calls: 1,
+          spendIds: ["evaluation-cost:staged-then-lost"],
+        }),
+      ).rejects.toThrow("lost staged ids");
+
+      expect(
+        await redis.exists(
+          `evaluation:daily_spend:{${PROJECT}:monitor-lapsed-stage:2026-12-13}:totals`,
+        ),
+      ).toBe(0);
+      expect(
+        await redis.keys(
+          `evaluation:daily_spend:{${PROJECT}:monitor-lapsed-stage:2026-12-13}:seeding:*`,
+        ),
+      ).toEqual([]);
+    });
+  });
 });

@@ -42,7 +42,8 @@ export interface EvaluationDailySpendRepository {
   hold(input: DailySpendHoldInput): Promise<DailySpendHold>;
   /**
    * Starts the day's counter from what the cost rows hold, marking `spendIds` counted and adding
-   * the settles that met no counter whose ids it does not hold. A counter already there wins.
+   * the settles that met no counter whose ids it does not hold. A counter already there wins;
+   * a seed whose staged ids lapsed throws and writes nothing.
    */
   seed(input: DailySpendSeed): Promise<void>;
   /** Drops the hold and adds the cost once per `spendId`; with no counter it waits for the seed. */

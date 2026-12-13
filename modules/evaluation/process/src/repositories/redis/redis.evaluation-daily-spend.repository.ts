@@ -94,11 +94,25 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) 
 return 0
 `;
 
-/** Starts the counter only where none exists, so two seeds never add up. */
+/** Adds one batch of a seed's ids to its staging set and keeps the set from outliving the seed. */
+const STAGE_SCRIPT = `
+redis.call('SADD', KEYS[1], unpack(ARGV, 2))
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+return 1
+`;
+
+/**
+ * Starts the counter only where none exists, so two seeds never add up. A staging set missing
+ * ids (it lapsed) answers `-1` and writes nothing, so the next hold seeds again.
+ */
 const SEED_SCRIPT = `
 if redis.call('EXISTS', KEYS[1]) == 1 then
   redis.call('DEL', KEYS[4])
   return 0
+end
+if redis.call('SCARD', KEYS[4]) ~= tonumber(ARGV[4]) then
+  redis.call('DEL', KEYS[4])
+  return -1
 end
 local spent = tonumber(ARGV[1])
 local calls = tonumber(ARGV[2])
@@ -160,12 +174,12 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
   async seed(input: DailySpendSeed): Promise<void> {
     const keys = keysOf(input);
     const staged = keys.staged(generate("evaluation").toString());
-    const spendIds = input.spendIds ?? [];
+    const spendIds = [...new Set(input.spendIds ?? [])];
     for (let at = 0; at < spendIds.length; at += SEED_ID_BATCH) {
-      await this.redis.sadd(staged, ...spendIds.slice(at, at + SEED_ID_BATCH));
-      await this.redis.expire(staged, SEED_STAGING_TTL_SECONDS);
+      const batch = spendIds.slice(at, at + SEED_ID_BATCH);
+      await this.redis.eval(STAGE_SCRIPT, 1, staged, String(SEED_STAGING_TTL_SECONDS), ...batch);
     }
-    await this.redis.eval(
+    const reply = await this.redis.eval(
       SEED_SCRIPT,
       4,
       keys.totals,
@@ -175,7 +189,9 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
       String(Math.max(0, Math.round(input.spentNanoUsd))),
       String(Math.max(0, Math.round(input.calls))),
       String(TTL_SECONDS),
+      String(spendIds.length),
     );
+    if (Number(reply) === -1) throw new Error("The daily cap seed lost staged ids before it ran");
   }
 
   async settle(

@@ -41,7 +41,9 @@ day, not a switch someone has to turn back on.
    settle counts calls) whose `extraInfo.daily_cap_day` names that day, written from the day's
    start to one hour past its end, and seeds the counter in one script that writes only when no counter exists, so two seeders cannot both
    write; then it holds. The total and the ids come from one read of the rows, and the seed marks
-   those ids counted, so a retry of a run it read is granted holding nothing. A settle against a missing counter
+   those ids counted, so a retry of a run it read is granted holding nothing. The ids are staged in
+   batches that each set their own expiry; a seed whose staged ids lapsed writes nothing and the
+   run goes ahead uncounted, so the next hold seeds again. A settle against a missing counter
    keeps its id and cost aside, and the seed adds it unless it read that row. A counter that cannot be reached lets the run through,
    logged; the cap is a spend guard, not a billing ledger.
 5. **Fact.** The first refusal of a day by spend alone (not by holds of calls in flight, which may
