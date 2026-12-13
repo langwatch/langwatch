@@ -1,10 +1,11 @@
+import { Link } from "@langwatch/browser-host/link";
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Button, Box, Flex, Text } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import type { ExperimentRun } from "@langwatch/experiment-contract";
 import { explainAnyError } from "@langwatch/handled-error/presentation";
-import { ChevronUp } from "lucide-react";
+import { ChevronUp, Eye, Pencil } from "lucide-react";
 import { useMemo } from "react";
 
 import {
@@ -25,6 +26,9 @@ import { ExperimentTargetsTable } from "../../blocks/experiments/experiment-targ
 import { ExperimentTestedOn } from "../../blocks/experiments/experiment-tested-on.tsx";
 
 export const LIST_COLUMN_COUNT = 8;
+
+/** The list's own box (a size container, see the page) less its two 1px borders. */
+const PANEL_WIDTH = "calc(100cqw - 2px)";
 
 const NO_TARGETS: TargetResult[] = [];
 
@@ -74,6 +78,8 @@ export function ExperimentRowDetails({
   runs,
   fresh,
   metric,
+  resultsHref,
+  editHref,
   onClose,
 }: {
   experimentId: string;
@@ -87,6 +93,9 @@ export function ExperimentRowDetails({
   /** The runs are the ones the list describes; items are asked for only then. */
   fresh: boolean;
   metric: ListMetric | undefined;
+  resultsHref: string;
+  /** The workbench, when this person may edit this experiment there. */
+  editHref: string | undefined;
   onClose: () => void;
 }) {
   const items = useExperimentRunItems({
@@ -115,6 +124,10 @@ export function ExperimentRowDetails({
       data-testid={`experiment-details-${experimentId}`}
     >
       <Box
+        // as wide as what is visible, not as the table: a wide table scrolls under the panel
+        position="sticky"
+        left={0}
+        width={PANEL_WIDTH}
         bg="bg.subtle"
         borderLeftWidth="2px"
         borderLeftColor="orange.solid"
@@ -177,8 +190,24 @@ export function ExperimentRowDetails({
             No targets scored yet.
           </Text>
         )}
-        {metric && runs.length > 1 && <ExperimentRunsTable runs={runs} metric={metric} />}
-        <Flex justify="flex-end" paddingBottom={1}>
+        {metric && runs.length > 1 && (
+          <ExperimentRunsTable runs={runs} metric={metric} resultsHref={resultsHref} />
+        )}
+        <Flex justify="flex-end" gap={1} paddingBottom={1}>
+          {hasRuns && (
+            <Button asChild size="sm" variant="ghost">
+              <Link href={resultsHref} aria-label={`View results of ${displayName}`}>
+                <Eye size={14} /> View results
+              </Link>
+            </Button>
+          )}
+          {editHref && (
+            <Button asChild size="sm" variant="ghost">
+              <Link href={editHref} aria-label={`Edit ${displayName}`}>
+                <Pencil size={14} /> Edit
+              </Link>
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"

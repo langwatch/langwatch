@@ -200,50 +200,52 @@ export function ExperimentsPage() {
                 grouping={controls.grouping}
                 onGrouping={controls.setGrouping}
               />
-              <ListTable width="full" loading={pageState === "loading"}>
-                <ExperimentListHeader />
-                <Table.Body>
-                  {experiments.isLoading ||
-                  (experiments.isFetching && experiments.isPlaceholderData) ? (
-                    <ListTable.LoadingRows rows={5} columns={LIST_COLUMN_COUNT} />
-                  ) : (
-                    <ExperimentListBody
-                      groups={groups}
-                      matching={matching}
-                      grouped={controls.grouping === "kind"}
-                      collapsed={controls.collapsed}
-                      onToggleGroup={controls.toggleGroup}
-                      renderRow={(experiment) => (
-                        <ExperimentListRowSection
-                          key={experiment.id}
-                          experiment={experiment}
-                          projectId={project.id}
-                          projectSlug={project.slug}
-                          runSlots={runSlots}
-                          permissions={permissionsOf()}
-                          open={openIds.includes(experiment.id)}
-                          onToggle={() => toggleOpen(experiment.id)}
-                          onOpen={(path) => void router.push(path)}
-                          onReplicate={() =>
-                            setCopyDialogState({
-                              open: true,
-                              experimentId: experiment.id,
-                              experimentName: experiment.name ?? experiment.slug,
-                              experimentType: experiment.type,
-                            })
-                          }
-                          onDelete={() =>
-                            handleDeleteExperiment(
-                              experiment.id,
-                              experiment.name ?? experiment.slug,
-                            )
-                          }
-                        />
-                      )}
-                    />
-                  )}
-                </Table.Body>
-              </ListTable>
+              <Box containerType="inline-size">
+                <ListTable width="full" loading={pageState === "loading"}>
+                  <ExperimentListHeader />
+                  <Table.Body>
+                    {experiments.isLoading ||
+                    (experiments.isFetching && experiments.isPlaceholderData) ? (
+                      <ListTable.LoadingRows rows={5} columns={LIST_COLUMN_COUNT} />
+                    ) : (
+                      <ExperimentListBody
+                        groups={groups}
+                        matching={matching}
+                        grouped={controls.grouping === "kind"}
+                        collapsed={controls.collapsed}
+                        onToggleGroup={controls.toggleGroup}
+                        renderRow={(experiment) => (
+                          <ExperimentListRowSection
+                            key={experiment.id}
+                            experiment={experiment}
+                            projectId={project.id}
+                            projectSlug={project.slug}
+                            runSlots={runSlots}
+                            permissions={permissionsOf()}
+                            open={openIds.includes(experiment.id)}
+                            onToggle={() => toggleOpen(experiment.id)}
+                            onOpen={(path) => void router.push(path)}
+                            onReplicate={() =>
+                              setCopyDialogState({
+                                open: true,
+                                experimentId: experiment.id,
+                                experimentName: experiment.name ?? experiment.slug,
+                                experimentType: experiment.type,
+                              })
+                            }
+                            onDelete={() =>
+                              handleDeleteExperiment(
+                                experiment.id,
+                                experiment.name ?? experiment.slug,
+                              )
+                            }
+                          />
+                        )}
+                      />
+                    )}
+                  </Table.Body>
+                </ListTable>
+              </Box>
               {narrowed && (experiments.data?.totalHits ?? 0) > (loaded?.length ?? 0) && (
                 <Text textStyle="bodySm" color="fg.muted">
                   Showing the first {(loaded?.length ?? 0).toLocaleString("en-US")} of{" "}

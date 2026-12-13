@@ -68,6 +68,7 @@ export function ExperimentTargetsTable({
         }
       : undefined;
   const note = tieNote ?? thinNote;
+  const compared = targets.length > 1;
   return (
     <Box paddingY={2}>
       <Text textStyle="bodySm">
@@ -107,9 +108,11 @@ export function ExperimentTargetsTable({
             <Table.ColumnHeader width="12%" textAlign="end">
               {metric.label}
             </Table.ColumnHeader>
-            <Table.ColumnHeader width="18%">
-              {best ? `vs ${best.target.label}` : ""}
-            </Table.ColumnHeader>
+            {compared && (
+              <Table.ColumnHeader width="18%">
+                {best ? `vs ${best.target.label}` : ""}
+              </Table.ColumnHeader>
+            )}
             <Table.ColumnHeader textAlign="end">Items</Table.ColumnHeader>
             <Table.ColumnHeader textAlign="end">Cost</Table.ColumnHeader>
             <Table.ColumnHeader textAlign="end">p50 latency</Table.ColumnHeader>
@@ -126,6 +129,7 @@ export function ExperimentTargetsTable({
                 rank={rank}
                 metric={metric}
                 best={best}
+                compared={compared}
                 crowned={
                   isRate &&
                   rank === 1 &&
@@ -150,6 +154,7 @@ function TargetRow({
   rank,
   metric,
   best,
+  compared,
   crowned,
   allTop,
 }: {
@@ -158,6 +163,8 @@ function TargetRow({
   rank: number;
   metric: ListMetric;
   best: RankedTarget | undefined;
+  /** More than one target, so there is a gap to the top one to show. */
+  compared: boolean;
   crowned: boolean;
   allTop: boolean;
 }) {
@@ -173,7 +180,7 @@ function TargetRow({
       : undefined;
   return (
     <Table.Row data-testid={`target-row-${target.id}`}>
-      <Table.Cell>
+      <Table.Cell minWidth="170px">
         <HStack gap={2} minWidth={0}>
           {target.model && <ProviderIcon model={target.model} size="comfortable" />}
           <Text lineClamp={1} title={target.label}>
@@ -210,23 +217,25 @@ function TargetRow({
           </VStack>
         )}
       </Table.Cell>
-      <Table.Cell>
-        {gap && !gap.inNoise && (
-          <Badge size="sm" variant="subtle" colorPalette={gap.ahead ? "green" : "red"}>
-            {gap.text}
-          </Badge>
-        )}
-        {gap?.inNoise && (
-          <Text textStyle="caption" color="fg.muted">
-            {gap.text}
-          </Text>
-        )}
-        {scoreGap && (
-          <Text textStyle="caption" color="fg.muted">
-            {scoreGap}
-          </Text>
-        )}
-      </Table.Cell>
+      {compared && (
+        <Table.Cell>
+          {gap && !gap.inNoise && (
+            <Badge size="sm" variant="subtle" colorPalette={gap.ahead ? "green" : "red"}>
+              {gap.text}
+            </Badge>
+          )}
+          {gap?.inNoise && (
+            <Text textStyle="caption" color="fg.muted">
+              {gap.text}
+            </Text>
+          )}
+          {scoreGap && (
+            <Text textStyle="caption" color="fg.muted">
+              {scoreGap}
+            </Text>
+          )}
+        </Table.Cell>
+      )}
       <Table.Cell textAlign="end" color="fg.muted" fontVariantNumeric="tabular-nums">
         {target.items.toLocaleString("en-US")}
       </Table.Cell>

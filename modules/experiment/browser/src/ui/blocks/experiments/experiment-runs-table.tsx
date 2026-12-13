@@ -1,3 +1,4 @@
+import { Link } from "@langwatch/browser-host/link";
 import { EmptyValue } from "@langwatch/design-system/empty-value";
 import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { Box, Table, Text } from "@langwatch/design-system/primitives";
@@ -29,10 +30,12 @@ const labelOf = (run: ExperimentRun) =>
 export function ExperimentRunsTable({
   runs,
   metric,
+  resultsHref,
 }: {
   /** Oldest first, so the index is the run number. */
   runs: ExperimentRun[];
   metric: ListMetric;
+  resultsHref: string;
 }) {
   const nowMs = nowInstant().epochMilliseconds;
   const shown = runs
@@ -114,7 +117,10 @@ export function ExperimentRunsTable({
       </PanelTable>
       {runs.length > RUNS_SHOWN && (
         <Text textStyle="caption" color="fg.muted" marginTop={1}>
-          Showing {RUNS_SHOWN} of {runs.length} runs; the experiment page has all of them.
+          Showing {RUNS_SHOWN} of {runs.length} runs.{" "}
+          <Link href={resultsHref} color="fg" textDecoration="underline">
+            See all of them
+          </Link>
         </Text>
       )}
     </Box>

@@ -1,9 +1,10 @@
 import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { IconButton, Skeleton, Table, Text } from "@langwatch/design-system/primitives";
+import { useReducedMotion } from "@langwatch/design-system/use-reduced-motion";
 import type { ExperimentRun } from "@langwatch/experiment-contract";
 import { nowInstant, readableDate } from "@langwatch/time";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { ChevronDown, ChevronRight } from "react-feather";
 
 import type { RunSlotQueue } from "../../../behavior/experiments/run-slot-queue.ts";
@@ -27,8 +28,11 @@ import {
   listedSummaryOf,
   experimentPathOf,
   experimentTypeLabel,
+  isEditable,
   lastRunStartedOf,
+  resultsPathOf,
   shortDay,
+  workbenchPathOf,
   type ExperimentListRow,
 } from "../../../model/experiments/experiment-list-row.ts";
 import {
@@ -48,6 +52,9 @@ import { ExperimentRowDetails } from "./experiment-row-details.tsx";
 
 /** Even, compact rows: a little tighter than the list table's default. */
 const CELL = { paddingY: 3 } as const;
+
+/** An opened row lower than this share of the window is scrolled up. */
+const OPEN_WITH_ROOM_BELOW = 0.6;
 
 const NO_RUNS: ExperimentRun[] = [];
 
@@ -164,6 +171,16 @@ export function ExperimentListRowSection({
   });
   const datasetName = datasetNameOf({ row: experiment, workbench });
   const startedMs = readableDate(lastRunStartedOf(experiment)).getTime();
+  const reducedMotion = useReducedMotion();
+  // A row opened low on the screen comes up, or its details would open out of sight.
+  useEffect(() => {
+    const toggle = toggleRef.current;
+    if (!open || !toggle) return;
+    if (toggle.getBoundingClientRect().bottom < window.innerHeight * OPEN_WITH_ROOM_BELOW) return;
+    toggle.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+    // only opening moves the page, never a preference that changes while the row is open
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   const close = () => {
     onToggle();
     toggleRef.current?.focus();
@@ -184,6 +201,7 @@ export function ExperimentListRowSection({
               ref={toggleRef}
               size="xs"
               variant="ghost"
+              scrollMarginTop="72px"
               aria-expanded={open}
               aria-label={`Details of ${displayName}`}
               onClick={(e) => {
@@ -213,6 +231,7 @@ export function ExperimentListRowSection({
               targets={view.targets}
               sparkline={view.sparkline}
               state={view.state}
+              changePending={waiting && runsSummary.count > 1 && view.status !== "running"}
             />
           </Table.Cell>
           <Table.Cell width="10%" {...CELL}>
@@ -252,6 +271,12 @@ export function ExperimentListRowSection({
           runs={view.runs}
           fresh={view.fresh}
           metric={view.metric}
+          resultsHref={resultsPathOf({ projectSlug, experiment })}
+          editHref={
+            permissions.canEdit && isEditable(experiment)
+              ? workbenchPathOf({ projectSlug, experiment })
+              : undefined
+          }
           onClose={close}
         />
       )}

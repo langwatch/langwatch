@@ -77,6 +77,8 @@ function show(props: Partial<Parameters<typeof ExperimentRowDetails>[0]>) {
           runs={[run(5)]}
           fresh
           metric={undefined}
+          resultsHref="/p/experiments/tickets"
+          editHref={undefined}
           onClose={vi.fn()}
           {...props}
         />
