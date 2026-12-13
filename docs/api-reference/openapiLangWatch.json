@@ -110178,6 +110178,13 @@
                           "null"
                         ]
                       },
+                      "cappedUntil": {
+                        "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "matchPlan": {
                         "description": "Which conditions run on the arriving trace and which need the conversation or the window.",
                         "anyOf": [
@@ -110690,6 +110697,13 @@
                     "dailyCapUsd": {
                       "type": [
                         "number",
+                        "null"
+                      ]
+                    },
+                    "cappedUntil": {
+                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "type": [
+                        "string",
                         "null"
                       ]
                     },
@@ -111434,6 +111448,13 @@
                         "null"
                       ]
                     },
+                    "cappedUntil": {
+                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "matchPlan": {
                       "description": "Which conditions run on the arriving trace and which need the conversation or the window.",
                       "anyOf": [
@@ -111979,6 +112000,13 @@
                     "dailyCapUsd": {
                       "type": [
                         "number",
+                        "null"
+                      ]
+                    },
+                    "cappedUntil": {
+                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "type": [
+                        "string",
                         "null"
                       ]
                     },
