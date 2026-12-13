@@ -60,4 +60,13 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .procedure("estimateOnlineEvaluationCost")
     .withPermission(["evaluations:view", "traces:view"])
     .handle(({ app, input, actor }) => app.estimateOnlineEvaluationCost(input, { id: actor.id }))
+
+    // Counts, rates and cost only, never a trace's content, so `evaluations:view` is the gate.
+    .procedure("listOnlineEvaluationSummaries")
+    .withPermission("evaluations:view")
+    .handle(({ app, input }) => app.listOnlineEvaluationSummaries(input))
+
+    .procedure("getOnlineEvaluationResults")
+    .withPermission("evaluations:view")
+    .handle(({ app, input }) => app.getOnlineEvaluationResults(input))
     .build();

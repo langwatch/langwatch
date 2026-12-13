@@ -50,6 +50,14 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission-all",
           permissions: ["evaluations:view", "traces:view"],
         },
+        "evaluations.listOnlineEvaluationSummaries": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.getOnlineEvaluationResults": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
       });
     });
 
@@ -59,6 +67,17 @@ describe("given the evaluations tRPC transport", () => {
         kind: "permission-all",
         permissions: ["evaluations:view", "traces:view"],
       });
+    });
+
+    /** @scenario "Both reads ask only for evaluations:view" */
+    it("asks the online evaluations list and Results tab for evaluations:view alone", () => {
+      const declared = declaredAccess();
+      for (const procedure of [
+        "evaluations.listOnlineEvaluationSummaries",
+        "evaluations.getOnlineEvaluationResults",
+      ]) {
+        expect(declared[procedure]).toEqual({ kind: "permission", permission: "evaluations:view" });
+      }
     });
 
     it("mounts under the namespace the browser caches by", () => {

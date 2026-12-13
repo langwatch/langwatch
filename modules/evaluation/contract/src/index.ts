@@ -8,6 +8,7 @@ export * from "./evaluation-legacy.schemas.ts";
 export * from "./evaluation.events.ts";
 export * from "./evaluation.errors.ts";
 export * from "./evaluation.performance.ts";
+export * from "./online-evaluation-results.ts";
 export * from "./evaluation.ops.ts";
 export * from "./evaluator-effective-settings.ts";
 export * from "./evaluator-dispatch-data.ts";

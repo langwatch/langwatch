@@ -60,6 +60,12 @@ import type {
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
+import type {
+  OnlineEvaluationResults,
+  OnlineEvaluationResultsInput,
+  OnlineEvaluationSummaries,
+  OnlineEvaluationSummariesInput,
+} from "./online-evaluation-results.ts";
 
 /** The complete callable Evaluation capability shared by process peers. */
 export interface EvaluationApi {
@@ -96,6 +102,12 @@ export interface EvaluationApi {
     input: OnlineEvaluationEstimateInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationEstimate>;
+  /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
+  listOnlineEvaluationSummaries(
+    input: OnlineEvaluationSummariesInput,
+  ): Promise<OnlineEvaluationSummaries>;
+  /** One online evaluation's results over a window, split by evaluator version (ADR-245). */
+  getOnlineEvaluationResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */

@@ -1,0 +1,142 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-results.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  activeDays,
+  bucketStartOf,
+  bucketStartsIn,
+  DAY_MS,
+  granularityFor,
+  resultTimeZone,
+  scoreHistogramOf,
+  summaryWindow,
+} from "../online-evaluation-results.rules.ts";
+
+const at = (iso: string): number => Date.parse(iso);
+
+describe("online evaluation results rules", () => {
+  describe("granularityFor()", () => {
+    /** @scenario "The chart's bucket follows the window's length" */
+    it("charts a day by the hour, thirty days by the day and a year by the week", () => {
+      const start = at("2026-01-01T00:00:00Z");
+      expect(granularityFor({ startMs: start, endMs: start + DAY_MS })).toBe("hour");
+      expect(granularityFor({ startMs: start, endMs: start + 30 * DAY_MS })).toBe("day");
+      expect(granularityFor({ startMs: start, endMs: start + 365 * DAY_MS })).toBe("week");
+    });
+  });
+
+  describe("bucketStartOf()", () => {
+    /** @scenario "Days are cut in the reader's time zone" */
+    it("starts a São Paulo day at its own midnight", () => {
+      expect(
+        bucketStartOf({
+          ms: at("2026-12-13T23:30:00Z"),
+          granularity: "day",
+          timeZone: "America/Sao_Paulo",
+        }),
+      ).toBe(at("2026-12-13T03:00:00Z"));
+    });
+
+    it("starts a week on Monday and an hour on the hour", () => {
+      const ms = at("2026-12-13T23:30:00Z");
+      expect(bucketStartOf({ ms, granularity: "week", timeZone: "America/Sao_Paulo" })).toBe(
+        at("2026-12-07T03:00:00Z"),
+      );
+      expect(bucketStartOf({ ms, granularity: "hour", timeZone: "UTC" })).toBe(
+        at("2026-12-13T23:00:00Z"),
+      );
+    });
+  });
+
+  describe("resultTimeZone()", () => {
+    /** @scenario "An unknown time zone reads as UTC" */
+    it("reads a zone it does not know as UTC", () => {
+      expect(resultTimeZone("Mars/Olympus_Mons")).toBe("UTC");
+      expect(resultTimeZone(undefined)).toBe("UTC");
+      expect(resultTimeZone("Europe/Amsterdam")).toBe("Europe/Amsterdam");
+    });
+  });
+
+  describe("bucketStartsIn()", () => {
+    it("lists every day the window overlaps, the partial first one included", () => {
+      const starts = bucketStartsIn({
+        startMs: at("2026-12-10T12:00:00Z"),
+        endMs: at("2026-12-13T01:00:00Z"),
+        granularity: "day",
+        timeZone: "UTC",
+      });
+      expect(starts).toEqual([
+        at("2026-12-10T00:00:00Z"),
+        at("2026-12-11T00:00:00Z"),
+        at("2026-12-12T00:00:00Z"),
+        at("2026-12-13T00:00:00Z"),
+      ]);
+    });
+  });
+
+  describe("summaryWindow()", () => {
+    it("starts at midnight six days back, so the list reads seven calendar days", () => {
+      const nowMs = at("2026-12-13T10:00:00Z");
+      const window = summaryWindow({ nowMs, timeZone: "UTC" });
+      expect(window).toEqual({ start: at("2026-12-07T00:00:00Z"), end: nowMs });
+      expect(
+        bucketStartsIn({ ...toRange(window), granularity: "day", timeZone: "UTC" }),
+      ).toHaveLength(7);
+    });
+  });
+
+  describe("activeDays()", () => {
+    /** @scenario "Cost and runs per day are spread over the days the evaluation could run" */
+    it("spreads over the days since the evaluation was created inside the window", () => {
+      const endMs = at("2026-12-13T00:00:00Z");
+      expect(
+        activeDays({ startMs: endMs - 7 * DAY_MS, endMs, createdAtMs: endMs - 2 * DAY_MS }),
+      ).toBe(2);
+      expect(
+        activeDays({ startMs: endMs - 7 * DAY_MS, endMs, createdAtMs: endMs - 30 * DAY_MS }),
+      ).toBe(7);
+    });
+
+    /** @scenario "A new evaluation's first hour is not multiplied into a day" */
+    it("never spreads over less than one day", () => {
+      const endMs = at("2026-12-13T00:00:00Z");
+      expect(
+        activeDays({ startMs: endMs - 7 * DAY_MS, endMs, createdAtMs: endMs - 60 * 60 * 1000 }),
+      ).toBe(1);
+    });
+  });
+
+  describe("scoreHistogramOf()", () => {
+    it("cuts the range into equal bins, the last one closing on the highest score", () => {
+      const histogram = scoreHistogramOf({
+        min: 0,
+        max: 1,
+        counts: [1, 0, 0, 0, 0, 0, 0, 0, 0, 2],
+      });
+      expect(histogram?.bins).toHaveLength(10);
+      expect(histogram?.bins[0]).toEqual({ from: 0, to: 0.1, count: 1 });
+      expect(histogram?.bins[9]).toEqual({ from: 0.9, to: 1, count: 2 });
+    });
+
+    /** @scenario "Every score the same fills one bin" */
+    it("puts every score in one bin when they are all the same", () => {
+      expect(scoreHistogramOf({ min: 1, max: 1, counts: [4, 0, 0, 0, 0, 0, 0, 0, 0, 0] })).toEqual({
+        min: 1,
+        max: 1,
+        bins: [{ from: 1, to: 1, count: 4 }],
+      });
+    });
+
+    /** @scenario "An evaluation that never scored has no score spread" */
+    it("has no spread when nothing scored", () => {
+      expect(scoreHistogramOf(null)).toBeNull();
+    });
+  });
+});
+
+function toRange(window: { start: number; end: number }) {
+  return { startMs: window.start, endMs: window.end };
+}

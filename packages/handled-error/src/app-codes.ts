@@ -708,6 +708,7 @@ export const APP_ERROR_CODES = [
   "offboard_incomplete",
   "one_password_in_production",
   "one_password_unavailable",
+  "online_evaluations_editor_not_enabled",
   "ops_confirmation_required",
   "ops_feature_flag_unknown",
   "ops_impersonated_operator_refused",
