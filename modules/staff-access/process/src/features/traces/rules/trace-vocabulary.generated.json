@@ -783,6 +783,7 @@
     "MemoryRoutingHandleConflictError",
     "MemoryUniqueConflictError",
     "MfaCommandRefusedError",
+    "MicrobatchRunHaltedError",
     "MigrationBlockedError",
     "MigrationDrainProofRequiresMigratedError",
     "MigrationEnrolledAutomaticallyError",
