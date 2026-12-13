@@ -35,7 +35,7 @@
    runs no count.
 3. **Every count runs through LangWatchQL as the viewer.** `resolveRunCaller` gives the viewer's
    protections, and each count is a `count` pass over `SELECT TraceId FROM traces WHERE <plan
-   conditions> AND <window>`, capped by the pass's LIMIT. A refusal (`lwql_not_permitted`, for a
+conditions> AND <window>`, capped by the pass's LIMIT. A refusal (`lwql_not_permitted`, for a
    condition on content the viewer may not read) is answered as issues on the query. A batch
    plan's period conditions are left out; the window replaces them. At conversation level the
    statement groups the matches by the conversation id, so conversations are counted.
@@ -60,7 +60,7 @@
    question count. Code and query engines cost nothing. Agent and specialised evaluators read as
    unpriced.
 8. **The debounce is the editor's.** The contract exports `ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS
-   = 800`; the editor asks that long after the last change and drops an answer to an older draft.
+= 800`; the editor asks that long after the last change and drops an answer to an older draft.
 
 ## Rationale / Trade-offs
 
@@ -81,9 +81,10 @@ trace with no conversation id is not counted at conversation level. A conversati
 once per conversation end, so the estimate matches what it will run, not how often a conversation
 is extended.
 
-Pricing uses the catalogue rates, not a project's custom cost rules, and does not apply a daily
-cap: both would make the strip depend on settings outside the draft. If the daily cap
-(ADR-241) lands, the strip can show it beside the cost without changing this read.
+Pricing uses the catalogue rates, not a project's custom cost rules, and does not apply the daily
+cap: both would make the strip depend on settings outside the draft. The cap's per-call mean
+(ADR-241) is kept per saved monitor and day, so a draft has none to read; the editor can show a
+monitor's cap beside the estimate without changing this read.
 
 ## Consequences
 
@@ -96,4 +97,4 @@ cap: both would make the strip depend on settings outside the draft. If the dail
 
 - Spec: `modules/evaluation/specs/online-evaluation-cost-estimate.feature`
 - ADR-235 and ADR-239 (match plan), ADR-238 (online LLM judge), ADR-240 (Instant Evals questions),
-  ADR-241 (daily cap, proposed)
+  ADR-241 (daily cap)

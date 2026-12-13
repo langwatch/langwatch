@@ -2,7 +2,6 @@ import type { MappingState } from "@langwatch/dataset-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
-import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -11,10 +10,7 @@ import {
   QUERY_MATCH_SKIP,
   type ArrivingTracePlan,
 } from "../../../rules/evaluation-query-match.rules.ts";
-
-const logger = createLogger("langwatch:evaluation:query-match");
-
-export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
+import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 
 /** Whether the plan decided: no, so the preconditions do; judge it; or skip it, and why. */
 export type EvaluationQueryMatch =
@@ -37,10 +33,13 @@ const PRECONDITIONS: EvaluationQueryMatch = { kind: "preconditions" };
  */
 export class EvaluationQueryMatchService {
   static create(deps: EvaluationQueryMatchDeps): EvaluationQueryMatchService {
-    return new EvaluationQueryMatchService(deps);
+    return new EvaluationQueryMatchService(deps, EvaluationEditorFlagService.create(deps));
   }
 
-  private constructor(private readonly deps: EvaluationQueryMatchDeps) {}
+  private constructor(
+    private readonly deps: EvaluationQueryMatchDeps,
+    private readonly editorFlag: EvaluationEditorFlagService,
+  ) {}
 
   async decide(input: {
     data: ExecuteEvaluationCommandData;
@@ -48,7 +47,7 @@ export class EvaluationQueryMatchService {
   }): Promise<EvaluationQueryMatch> {
     const { data, monitor } = input;
     if (!monitor.query || !monitor.matchPlan || monitor.level !== "trace") return PRECONDITIONS;
-    if (!(await this.isEnabled(data.tenantId))) return PRECONDITIONS;
+    if (!(await this.editorFlag.isOn(data.tenantId))) return PRECONDITIONS;
     const plan = arrivingTracePlan(monitor.matchPlan);
     if (plan.kind === "skip") return { kind: "unmatched", reason: plan.reason };
     return this.matchSettledTrace({ data, plan });
@@ -82,24 +81,5 @@ export class EvaluationQueryMatchService {
     return matched
       ? { kind: "matched", mappings: plan.mappings }
       : { kind: "unmatched", reason: QUERY_MATCH_SKIP.noMatch };
-  }
-
-  /** An unreadable flag reads as off, which leaves the preconditions in charge. */
-  private async isEnabled(projectId: string): Promise<boolean> {
-    try {
-      const organizationId = await this.deps.projects.findOrganizationId(projectId);
-      if (!organizationId) return false;
-      return await this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
-        kind: "project",
-        projectId,
-        organizationId,
-      });
-    } catch (error) {
-      logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
-        "Could not read whether the project's match plans decide its online evaluations; reading off",
-      );
-      return false;
-    }
   }
 }

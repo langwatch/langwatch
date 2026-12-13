@@ -261,8 +261,12 @@ export class MonitorService {
 
   async update({
     matchPlan,
+    cappedUntil,
     ...input
-  }: MonitorUpdateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
+  }: MonitorUpdateInput & {
+    matchPlan?: MonitorMatchPlan | null;
+    cappedUntil?: null;
+  }): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
 
     if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
@@ -278,6 +282,7 @@ export class MonitorService {
       ...parsed,
       ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
       ...(matchPlan === undefined ? {} : { matchPlan }),
+      ...(cappedUntil === undefined ? {} : { cappedUntil }),
       slug: slugify(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
@@ -434,6 +439,7 @@ export class MonitorService {
       slug: `${slugify(name)}-${id.slice(-5)}`,
       enabled: false,
       mappings: source.mappings ?? { mapping: {}, expansions: [] },
+      cappedUntil: null,
     });
   }
 

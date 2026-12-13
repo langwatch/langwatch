@@ -27,7 +27,7 @@ describe("the query columns a write stores", () => {
         existing: { level: "thread", query: null, endRule, schedule: null, dailyCapUsd: 1 },
       });
 
-      expect(columns).toEqual({ dailyCapUsd: 2, matchPlan: null });
+      expect(columns).toEqual({ dailyCapUsd: 2, matchPlan: null, cappedUntil: null });
       expect(columns).not.toHaveProperty("endRule");
     });
   });

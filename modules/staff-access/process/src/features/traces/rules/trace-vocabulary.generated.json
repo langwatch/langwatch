@@ -838,6 +838,7 @@
     "ModelRestrictedForExecutionError",
     "ModelRestrictedForFeatureError",
     "MonitorCapabilityUnavailableError",
+    "MonitorCappedMarkRaceError",
     "MonitorCheckSettingsInvalidError",
     "MonitorCheckTypeUnknownError",
     "MonitorEvaluatorRequiredError",
