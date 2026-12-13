@@ -501,7 +501,16 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
     it("grants the retry of a run the seed counted without holding anything", async () => {
       const key = keyOf("monitor-lost-retry");
       const spendId = "evaluation-cost:settled-before-loss";
-      await spend.seed({ ...key, spentNanoUsd: toNanoUsd(0.4), calls: 1, spendIds: [spendId] });
+      const earlier = Array.from(
+        { length: 2_500 },
+        (_, index) => `evaluation-cost:earlier-${index}`,
+      );
+      await spend.seed({
+        ...key,
+        spentNanoUsd: toNanoUsd(0.4),
+        calls: 1,
+        spendIds: [...earlier, spendId],
+      });
 
       const retried = await spend.hold({
         ...key,

@@ -14,7 +14,6 @@ import {
   DAILY_CAP_FACT_CLAIM_TTL_MS,
   DAILY_CAP_HOLD_TTL_MS,
   DAILY_CAP_LATE_SETTLE_MS,
-  DAILY_CAP_RECENT_SPEND_MS,
   DAILY_CAP_SKIP,
   type DailyCapDay,
   dailyCapDayOf,
@@ -32,7 +31,7 @@ export type DailyCapHold =
 
 type EvaluationDailyCapDeps = Readonly<{
   spend: EvaluationDailySpendRepository;
-  costs: Pick<EvaluationCostRepository, "sumMonitorSpend" | "findMonitorSpendIds">;
+  costs: Pick<EvaluationCostRepository, "findMonitorSpend">;
   lifecycle: Pick<EvaluationLifecycleService, "onlineEvaluationCapped">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
   logger?: Logger;
@@ -170,16 +169,18 @@ export class EvaluationDailyCapService {
     const answer = await this.deps.spend.hold({ ...hold, holdTtlMs: DAILY_CAP_HOLD_TTL_MS });
     if (answer.kind !== "unseeded") return answer;
 
-    const runs = { projectId: key.projectId, monitorId: key.monitorId, capDay: day.day };
-    const to = day.endsAt + DAILY_CAP_LATE_SETTLE_MS;
-    const spent = await this.deps.costs.sumMonitorSpend({ ...runs, from: day.startsAt, to });
-    const recentFrom = Math.max(day.startsAt, now - DAILY_CAP_RECENT_SPEND_MS);
-    const spendIds = await this.deps.costs.findMonitorSpendIds({ ...runs, from: recentFrom, to });
+    const spent = await this.deps.costs.findMonitorSpend({
+      projectId: key.projectId,
+      monitorId: key.monitorId,
+      capDay: day.day,
+      from: day.startsAt,
+      to: day.endsAt + DAILY_CAP_LATE_SETTLE_MS,
+    });
     await this.deps.spend.seed({
       ...key,
       spentNanoUsd: toNanoUsd(spent.amount),
       calls: spent.calls,
-      spendIds,
+      spendIds: spent.spendIds,
     });
     return this.deps.spend.hold({ ...hold, holdTtlMs: DAILY_CAP_HOLD_TTL_MS });
   }

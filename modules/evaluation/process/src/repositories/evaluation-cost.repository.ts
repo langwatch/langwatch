@@ -19,8 +19,21 @@ export type EvaluationCostRow = Readonly<{
   capDay?: string;
 }>;
 
-/** What one monitor's runs cost in a window, and how many runs spent. */
-export type EvaluationMonitorSpend = Readonly<{ amount: number; calls: number }>;
+/** What one monitor's runs cost in a window, how many runs spent, and their cost ids. */
+export type EvaluationMonitorSpend = Readonly<{
+  amount: number;
+  calls: number;
+  spendIds: string[];
+}>;
+
+/** One monitor's online runs that count toward `capDay`, written in `[from, to)` (epoch ms). */
+export type MonitorSpendWindow = Readonly<{
+  projectId: string;
+  monitorId: string;
+  capDay: string;
+  from: number;
+  to: number;
+}>;
 
 /** The row a caller reads back, which is only ever its id. */
 export type EvaluationCostReference = Readonly<{ id: string }>;
@@ -42,20 +55,6 @@ export interface EvaluationCostRepository {
   /** Writes one ledger entry exactly as the caller shaped it (the public evaluate doors). */
   createEntry(input: EvaluationCostRecord): Promise<void>;
   findById(input: { id: string; projectId: string }): Promise<EvaluationCostReference | undefined>;
-  /** One monitor's online runs that count toward `capDay`, written in `[from, to)` (epoch ms). */
-  sumMonitorSpend(input: {
-    projectId: string;
-    monitorId: string;
-    capDay: string;
-    from: number;
-    to: number;
-  }): Promise<EvaluationMonitorSpend>;
-  /** The ids of the same runs, for a seed to mark counted. */
-  findMonitorSpendIds(input: {
-    projectId: string;
-    monitorId: string;
-    capDay: string;
-    from: number;
-    to: number;
-  }): Promise<string[]>;
+  /** The runs of the window as one read, so the total and the ids always agree. */
+  findMonitorSpend(input: MonitorSpendWindow): Promise<EvaluationMonitorSpend>;
 }

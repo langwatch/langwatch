@@ -11,17 +11,10 @@ import {
   type EvaluationCostRepository,
   type EvaluationCostRow,
   type EvaluationMonitorSpend,
+  type MonitorSpendWindow,
 } from "../evaluation-cost.repository.ts";
 
 const costIdSelect = { id: true } as const;
-
-type MonitorSpendWindow = Readonly<{
-  projectId: string;
-  monitorId: string;
-  capDay: string;
-  from: number;
-  to: number;
-}>;
 
 /** A monitor's online runs that spent and count toward `capDay`, written in `[from, to)`. */
 function monitorSpendWhere(input: MonitorSpendWindow) {
@@ -107,27 +100,15 @@ export class PrismaEvaluationCostRepository
     return row ?? undefined;
   }
 
-  async sumMonitorSpend(input: {
-    projectId: string;
-    monitorId: string;
-    capDay: string;
-    from: number;
-    to: number;
-  }): Promise<EvaluationMonitorSpend> {
-    const result = await this.prisma.cost.aggregate({
-      where: monitorSpendWhere(input),
-      _sum: { amount: true },
-      _count: { _all: true },
-    });
-
-    return { amount: result._sum.amount ?? 0, calls: result._count._all };
-  }
-
-  async findMonitorSpendIds(input: MonitorSpendWindow): Promise<string[]> {
+  async findMonitorSpend(input: MonitorSpendWindow): Promise<EvaluationMonitorSpend> {
     const rows = await this.prisma.cost.findMany({
       where: monitorSpendWhere(input),
-      select: costIdSelect,
+      select: { id: true, amount: true },
     });
-    return rows.map((row) => row.id);
+    return {
+      amount: rows.reduce((total, row) => total + row.amount, 0),
+      calls: rows.length,
+      spendIds: rows.map((row) => row.id),
+    };
   }
 }

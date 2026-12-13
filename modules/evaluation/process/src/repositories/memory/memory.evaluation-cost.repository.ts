@@ -7,15 +7,8 @@ import {
   type EvaluationCostRepository,
   type EvaluationCostRow,
   type EvaluationMonitorSpend,
+  type MonitorSpendWindow,
 } from "../evaluation-cost.repository.ts";
-
-type MonitorSpendWindow = Readonly<{
-  projectId: string;
-  monitorId: string;
-  capDay: string;
-  from: number;
-  to: number;
-}>;
 
 /** The same ledger over a map, refusing a taken id the way the table does. */
 export class MemoryEvaluationCostRepository implements EvaluationCostRepository {
@@ -53,24 +46,13 @@ export class MemoryEvaluationCostRepository implements EvaluationCostRepository 
     return this.#rows.has(id) || this.#entries.has(id);
   }
 
-  async sumMonitorSpend(input: {
-    projectId: string;
-    monitorId: string;
-    capDay: string;
-    from: number;
-    to: number;
-  }): Promise<EvaluationMonitorSpend> {
-    let amount = 0;
-    let calls = 0;
-    for (const row of this.#spending(input)) {
-      amount += row.amount;
-      calls += 1;
-    }
-    return { amount, calls };
-  }
-
-  async findMonitorSpendIds(input: MonitorSpendWindow): Promise<string[]> {
-    return this.#spending(input).map((row) => row.id);
+  async findMonitorSpend(input: MonitorSpendWindow): Promise<EvaluationMonitorSpend> {
+    const rows = this.#spending(input);
+    return {
+      amount: rows.reduce((total, row) => total + row.amount, 0),
+      calls: rows.length,
+      spendIds: rows.map((row) => row.id),
+    };
   }
 
   #spending(input: MonitorSpendWindow): (EvaluationCostRow & { createdAt: number })[] {

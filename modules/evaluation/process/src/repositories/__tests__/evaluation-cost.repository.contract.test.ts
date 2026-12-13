@@ -190,14 +190,14 @@ function contractCases(backend: Backend): void {
       );
       const now = nowEpochMs();
 
-      const today = await repository.sumMonitorSpend({
+      const today = await repository.findMonitorSpend({
         projectId: backend.projectId(),
         monitorId,
         capDay,
         from: now - 60_000,
         to: now + 60_000,
       });
-      const tomorrow = await repository.sumMonitorSpend({
+      const tomorrow = await repository.findMonitorSpend({
         projectId: backend.projectId(),
         monitorId,
         capDay,
@@ -205,18 +205,10 @@ function contractCases(backend: Backend): void {
         to: now + 120_000,
       });
 
-      const ids = await repository.findMonitorSpendIds({
-        projectId: backend.projectId(),
-        monitorId,
-        capDay,
-        from: now - 60_000,
-        to: now + 60_000,
-      });
-
       expect(today.calls).toBe(2);
-      expect(ids.toSorted()).toEqual(counted.toSorted());
+      expect(today.spendIds.toSorted()).toEqual(counted.toSorted());
       expect(today.amount).toBeCloseTo(0.95, 9);
-      expect(tomorrow).toEqual({ amount: 0, calls: 0 });
+      expect(tomorrow).toEqual({ amount: 0, calls: 0, spendIds: [] });
     });
   });
 

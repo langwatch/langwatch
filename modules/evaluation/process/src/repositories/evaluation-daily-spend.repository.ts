@@ -19,7 +19,7 @@ export type DailySpendHoldInput = DailySpendKey & {
   holdTtlMs: number;
 };
 
-/** A seed: the cost rows' total and the ids of the recent ones, which retries may settle again. */
+/** A seed: the cost rows' total and their ids, read together, so a retry is not counted twice. */
 export type DailySpendSeed = DailySpendKey & {
   spentNanoUsd: number;
   calls: number;

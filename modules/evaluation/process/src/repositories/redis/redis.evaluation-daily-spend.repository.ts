@@ -1,3 +1,4 @@
+import { generate } from "@langwatch/ksuid";
 import type { RedisConnection } from "@langwatch/redis-client";
 
 import type {
@@ -13,6 +14,10 @@ const KEY_PREFIX = "evaluation:daily_spend";
 /** Two days, so a day's keys outlive every hold and settle that day. */
 const TTL_SECONDS = 2 * 24 * 60 * 60;
 
+/** A seed stages the ids it read in batches this size, then the script marks them counted. */
+const SEED_ID_BATCH = 1_000;
+const SEED_STAGING_TTL_SECONDS = 10 * 60;
+
 /** The braces are a Redis Cluster hash tag: one monitor's day shares a slot for the scripts. */
 function keysOf({ projectId, monitorId, day }: DailySpendKey) {
   const base = `${KEY_PREFIX}:{${projectId}:${monitorId}:${day}}`;
@@ -21,6 +26,7 @@ function keysOf({ projectId, monitorId, day }: DailySpendKey) {
     holds: `${base}:holds`,
     counted: `${base}:counted`,
     unseeded: `${base}:unseeded`,
+    staged: (seedId: string) => `${base}:seeding:${seedId}`,
     capped: (claim: string) => `${base}:capped:${claim}`,
   };
 }
@@ -90,10 +96,16 @@ return 0
 
 /** Starts the counter only where none exists, so two seeds never add up. */
 const SEED_SCRIPT = `
-if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+if redis.call('EXISTS', KEYS[1]) == 1 then
+  redis.call('DEL', KEYS[4])
+  return 0
+end
 local spent = tonumber(ARGV[1])
 local calls = tonumber(ARGV[2])
-for i = 4, #ARGV do redis.call('SADD', KEYS[2], ARGV[i]) end
+if redis.call('EXISTS', KEYS[4]) == 1 then
+  redis.call('SUNIONSTORE', KEYS[2], KEYS[2], KEYS[4])
+  redis.call('DEL', KEYS[4])
+end
 local waiting = redis.call('HGETALL', KEYS[3])
 for i = 1, #waiting, 2 do
   if redis.call('SADD', KEYS[2], waiting[i]) == 1 then
@@ -147,16 +159,22 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
 
   async seed(input: DailySpendSeed): Promise<void> {
     const keys = keysOf(input);
+    const staged = keys.staged(generate("evaluation").toString());
+    const spendIds = input.spendIds ?? [];
+    for (let at = 0; at < spendIds.length; at += SEED_ID_BATCH) {
+      await this.redis.sadd(staged, ...spendIds.slice(at, at + SEED_ID_BATCH));
+      await this.redis.expire(staged, SEED_STAGING_TTL_SECONDS);
+    }
     await this.redis.eval(
       SEED_SCRIPT,
-      3,
+      4,
       keys.totals,
       keys.counted,
       keys.unseeded,
+      staged,
       String(Math.max(0, Math.round(input.spentNanoUsd))),
       String(Math.max(0, Math.round(input.calls))),
       String(TTL_SECONDS),
-      ...(input.spendIds ?? []),
     );
   }
 
