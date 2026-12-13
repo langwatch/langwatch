@@ -303,6 +303,18 @@ type SaveWriter = Readonly<{
 /** The settings object an online evaluation stores. */
 type StoredSettings = Extract<NonNullable<SavedMonitor["parameters"]>, Record<string, unknown>>;
 
+/**
+ * The failing answers and decision asks an update writes. An update keeps what it leaves out, so
+ * a judge without them sends null to clear the ones an earlier write stored; code has neither.
+ */
+function judgeAnswersOf(write: JudgeWrite): {
+  failOn?: string[] | null;
+  decisionAsks?: JudgeWrite["decisionAsks"];
+} {
+  if (write.type === "code") return {};
+  return { failOn: write.failOn, decisionAsks: write.decisionAsks };
+}
+
 /** An evaluator this form wrote, and the judge it wrote, so a retry knows if it changed since. */
 type WrittenEvaluator = Readonly<{ id: string; write: JudgeWrite }>;
 
@@ -355,8 +367,7 @@ async function createEvaluatorOnce({
         name: writer.fields.name,
         type: write.type,
         config: write.config,
-        ...(write.failOn ? { failOn: write.failOn } : {}),
-        ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+        ...judgeAnswersOf(write),
       });
       return { id: savedEvaluator.id, write };
     } catch (error) {
@@ -432,8 +443,7 @@ async function writeVersion({
       type: write.type,
       config: write.config,
       ...(message ? { commitMessage: message } : {}),
-      ...(write.failOn ? { failOn: write.failOn } : {}),
-      ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...judgeAnswersOf(write),
     });
     void writer.api.utils.evaluators.listVersions.invalidate({
       projectId: writer.projectId,

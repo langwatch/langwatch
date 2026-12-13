@@ -778,6 +778,34 @@ describe("given a new evaluation whose first save half failed", () => {
     });
     expect(wrote("monitors.create")[1]).toMatchObject({ evaluatorId: "evaluator_1" });
   });
+
+  /** @scenario "Retrying a save after removing every extra question clears them on the saved evaluator" */
+  it("clears the decision asks the first save wrote when the retry has none", async () => {
+    store.decision = {
+      kind: "ready",
+      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
+      hosted: false,
+    };
+    store.monitorCreateFailures = 1;
+    const { host } = renderNew();
+    await name("Order status");
+    await pickEngine("decision");
+    fireEvent.change(screen.getByLabelText("Decision model"), {
+      target: { value: "openai/decisions:gpt-6-luna" },
+    });
+    await user().click(screen.getByRole("button", { name: /Add question/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Question 1" }), {
+      target: { value: "Did the agent ask for the order number?" },
+    });
+    await save();
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+
+    await user().click(screen.getByRole("button", { name: "Remove question 1" }));
+    await save();
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(2));
+    expect(wrote("evaluators.update")).toHaveLength(1);
+    expect(wrote("evaluators.update")[0]).toMatchObject({ id: "evaluator_1", decisionAsks: null });
+  });
 });
 
 describe("given a saved online evaluation", () => {

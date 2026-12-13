@@ -228,6 +228,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the online evaluation is created with that evaluator, with no second evaluator
 
   @integration
+  Scenario: Retrying a save after removing every extra question clears them on the saved evaluator
+    Given a new decision judge with one extra question whose evaluator saved and whose online evaluation did not
+    When the question is removed and Save is pressed again
+    Then the saved evaluator is updated with no decision asks
+
+  @integration
   Scenario: A saved evaluation opens with its query, judge, sample and cap
     Given a saved evaluation with a query, an LLM judge, a sample of 0.25 and a daily cap of 10
     When the member opens its edit address
