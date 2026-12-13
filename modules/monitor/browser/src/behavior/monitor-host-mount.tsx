@@ -16,7 +16,7 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import { type UiFlags, useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 
 import {
   MonitorHostApi,
@@ -129,19 +129,24 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
   const scopeHost = useUiScope().scopeHost();
   const flags = useUiFlags();
 
-  const hostScope: MonitorScope = {
-    projectId: scopeHost?.project()?.id,
-    projectSlug: scopeHost?.project()?.slug,
-  };
-  const host = new HostServiceMonitorHost({
-    hostScope,
-    session,
-    lent,
-    navigation,
-    uiRoute: route,
-    feedback,
-    flags,
-  });
+  const hostScope = useMemo<MonitorScope>(
+    () => ({ projectId: scopeHost?.project()?.id, projectSlug: scopeHost?.project()?.slug }),
+    [scopeHost],
+  );
+
+  const host = useMemo(
+    () =>
+      new HostServiceMonitorHost({
+        hostScope,
+        session,
+        lent,
+        navigation,
+        uiRoute: route,
+        feedback,
+        flags,
+      }),
+    [hostScope, session, lent, navigation, route, feedback, flags],
+  );
 
   return <MonitorHostProvider value={host}>{children}</MonitorHostProvider>;
 }
