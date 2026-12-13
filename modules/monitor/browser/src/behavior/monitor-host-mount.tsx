@@ -99,6 +99,10 @@ class HostServiceMonitorHost extends MonitorHostApi {
     return this.flags.flag(FrontendFlags.release_online_evaluations_editor);
   }
 
+  isMicrobatchEnabled(): boolean | undefined {
+    return this.flags.flag(FrontendFlags.release_online_evaluations_microbatch);
+  }
+
   openOverlay(request: MonitorOverlayRequest): void {
     const next: Record<string, string | undefined> = {};
     for (const [key, value] of Object.entries(this.uiRoute.reading().query)) {

@@ -6,7 +6,7 @@ The server half of [evaluation](../README.md). Evaluations: running evaluators a
 
 ## Installation
 
-`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationsLegacyRest).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:20`.
+`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationsLegacyRest).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:21`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -493,6 +493,15 @@ Declared at `src/eventing/evaluation-lifecycle.pipeline.ts:75`. Events: `evaluat
 | peer subscriber | `eraseTraceRows`                     | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/evaluation-lifecycle.pipeline.ts:95`  |
 | retention       | `≈ retention`                        | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:107` |
 
+### Pipeline `evaluation_microbatch` (aggregate `global`)
+
+Declared at `src/eventing/evaluation-microbatch.pipeline.ts:49`.
+
+| Kind            | Name                         | Handles                                                                                          | Declared at                                         |
+| --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| command         | –                            | –                                                                                                | `src/eventing/evaluation-microbatch.pipeline.ts:55` |
+| process manager | `onlineEvaluationMicrobatch` | every 1 min (`MICROBATCH_CLOCK_EVERY_MS = MICROBATCH_TICK_MS`); intents `prune`, `tick` (outbox) | `src/eventing/evaluation-microbatch.pipeline.ts:69` |
+
 ### Pipeline `evaluation_processing` (aggregate `evaluation`)
 
 Declared at `src/eventing/evaluation-processing-definition.pipeline.ts:163`. Events: `evaluationScheduledEventSchema`, `evaluationStartedEventSchema`, `evaluationCompletedEventSchema`, `evaluationReportedEventSchema`, `evaluationAttemptFailedEventSchema`.
@@ -518,8 +527,8 @@ Declared at `src/eventing/evaluation-processing-definition.pipeline.ts:163`. Eve
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:318`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:319`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:323`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:324`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:43` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:44` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:45` |

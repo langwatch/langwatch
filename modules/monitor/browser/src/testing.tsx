@@ -37,6 +37,7 @@ export class FakeMonitorHost extends MonitorHostApi {
       params?: Readonly<Record<string, string | undefined>>;
       timeZone?: string;
       editorEnabled?: boolean;
+      microbatchEnabled?: boolean;
     } = {},
   ) {
     super();
@@ -71,6 +72,10 @@ export class FakeMonitorHost extends MonitorHostApi {
 
   isEditorEnabled(): boolean | undefined {
     return this.options.editorEnabled ?? false;
+  }
+
+  isMicrobatchEnabled(): boolean | undefined {
+    return this.options.microbatchEnabled ?? false;
   }
 
   openOverlay(request: MonitorOverlayRequest): void {

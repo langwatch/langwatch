@@ -8,6 +8,7 @@ import {
   type EvaluationRunOutcome,
   type ExecuteEvaluationCommand,
   EvaluatorNotFoundError,
+  getEvaluatorDataForParams,
   type GuardrailCheckDirection,
   type RunTraceEvaluationInput,
   TraceNotEvaluatableError,
@@ -135,6 +136,8 @@ type TraceEvaluationParams = {
   /** The evaluator version a code evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   idempotencyKey?: string;
+  /** The variables an online evaluation's statement selected; absent, mappings build the data. */
+  variables?: Record<string, unknown>;
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
   monitor?: EvaluationMonitorReference | undefined;
@@ -236,6 +239,7 @@ export class EvaluationExecutionService {
       workflowId,
       evaluatorVersion,
       idempotencyKey,
+      variables,
       protections = INTERNAL_PROTECTIONS,
       monitor,
     } = params;
@@ -263,15 +267,17 @@ export class EvaluationExecutionService {
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
 
     // 4. Build evaluation data
-    const data = await this.evaluationData.buildDataForEvaluation({
-      evaluatorType,
-      trace,
-      mappings,
-      isThreadLevel,
-      projectId,
-      protections,
-      renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
-    });
+    const data = variables
+      ? getEvaluatorDataForParams(evaluatorType, variables)
+      : await this.evaluationData.buildDataForEvaluation({
+          evaluatorType,
+          trace,
+          mappings,
+          isThreadLevel,
+          projectId,
+          protections,
+          renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
+        });
 
     // 5. Execute evaluation
 

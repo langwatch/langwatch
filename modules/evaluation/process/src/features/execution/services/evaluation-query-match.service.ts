@@ -5,23 +5,39 @@ import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { MICROBATCH_SKIP, runsOnMicrobatch } from "../../../rules/evaluation-microbatch.rules.ts";
 import {
   arrivingTracePlan,
   QUERY_MATCH_SKIP,
   type ArrivingTracePlan,
 } from "../../../rules/evaluation-query-match.rules.ts";
+import type { EvaluationMicrobatchFlagService } from "../../microbatch/services/evaluation-microbatch-flag.service.ts";
+import type { EvaluationMicrobatchQueueService } from "../../microbatch/services/evaluation-microbatch-queue.service.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 
-/** Whether the plan decided: no, so the preconditions do; judge it; or skip it, and why. */
+/**
+ * Whether the plan decided: no, so the preconditions do; judge it, with the micro-batch's
+ * variables when it carried them; skip it quietly, and why; or skip it with a reported result.
+ */
 export type EvaluationQueryMatch =
   | Readonly<{ kind: "preconditions" }>
-  | Readonly<{ kind: "matched"; mappings: MappingState | null }>
-  | Readonly<{ kind: "unmatched"; reason: string }>;
+  | Readonly<{
+      kind: "matched";
+      mappings: MappingState | null;
+      variables?: Readonly<Record<string, unknown>> | null;
+    }>
+  | Readonly<{ kind: "unmatched"; reason: string }>
+  | Readonly<{ kind: "skipped"; reason: string }>;
 
 type EvaluationQueryMatchDeps = Readonly<{
   flags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   traces: Pick<TraceApi, "findSummary" | "getEvaluationMatchSpans" | "matchesFilterQuery">;
+  /** Absent, a micro-batch plan judges nothing on arrival; present, it queues it. ADR-246. */
+  microbatch?: Readonly<{
+    flag: Pick<EvaluationMicrobatchFlagService, "isOn">;
+    queue: Pick<EvaluationMicrobatchQueueService, "enqueue">;
+  }>;
 }>;
 
 const PRECONDITIONS: EvaluationQueryMatch = { kind: "preconditions" };
@@ -46,11 +62,38 @@ export class EvaluationQueryMatchService {
     monitor: MonitorWithEvaluator;
   }): Promise<EvaluationQueryMatch> {
     const { data, monitor } = input;
+    if (data.microbatch) return this.decideMicrobatchMatch({ data, monitor });
     if (!monitor.query || !monitor.matchPlan || monitor.level !== "trace") return PRECONDITIONS;
     if (!(await this.editorFlag.isOn(data.tenantId))) return PRECONDITIONS;
     const plan = arrivingTracePlan(monitor.matchPlan);
-    if (plan.kind === "skip") return { kind: "unmatched", reason: plan.reason };
-    return this.matchSettledTrace({ data, plan });
+    if (plan.kind === "streaming") return this.matchSettledTrace({ data, plan });
+    if (runsOnMicrobatch(monitor) && (await this.queuesMicrobatch(data.tenantId))) {
+      await this.deps.microbatch?.queue.enqueue(data);
+      return { kind: "unmatched", reason: QUERY_MATCH_SKIP.queued };
+    }
+    return { kind: "unmatched", reason: plan.reason };
+  }
+
+  private async queuesMicrobatch(projectId: string): Promise<boolean> {
+    return (await this.deps.microbatch?.flag.isOn(projectId)) ?? false;
+  }
+
+  /**
+   * A trace the micro-batch matched: judged with the variables it carries, unless the monitor
+   * moved off the micro-batch since, or the variables were too large to carry.
+   */
+  private async decideMicrobatchMatch({
+    data,
+    monitor,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+  }): Promise<EvaluationQueryMatch> {
+    const { microbatch } = data;
+    const runs = runsOnMicrobatch(monitor) && (await this.queuesMicrobatch(data.tenantId));
+    if (!microbatch || !runs) return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
+    if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
+    return { kind: "matched", mappings: null, variables: microbatch.variables };
   }
 
   private async matchSettledTrace({

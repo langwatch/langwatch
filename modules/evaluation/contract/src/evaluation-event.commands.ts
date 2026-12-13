@@ -38,6 +38,15 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
   computedOutput: z.string().nullable().optional(),
   // Which attempt this is, from 1; a retry after the evaluator service was not up sends the next
   attempt: z.number().int().positive().optional(),
+  // Sent by the one-minute micro-batch for a trace its statement matched (ADR-246)
+  microbatch: z
+    .object({
+      // The statement's selections for the trace; null when the plan selects no variable
+      variables: z.record(z.string(), z.unknown()).nullable(),
+      // The selections passed the size a command carries, so none were sent
+      isOversized: z.boolean().optional(),
+    })
+    .optional(),
 });
 export interface ExecuteEvaluationCommandDataSchema extends Named<
   typeof executeEvaluationCommandDataSchemaDefinition

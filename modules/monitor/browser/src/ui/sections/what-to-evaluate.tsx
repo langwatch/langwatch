@@ -16,6 +16,7 @@ import type { MonitorQueryIssue } from "@langwatch/monitor-contract";
 import { useState } from "react";
 
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryStatementEditor } from "../blocks/query-statement-editor.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
@@ -99,8 +100,40 @@ function WordsNotice({ what, onOpenQuery }: { what: WhatToEvaluate; onOpenQuery:
   );
 }
 
+/** When a query that needs ClickHouse is judged: a minute after the trace, or not yet. */
+function MicrobatchNotice({ isOn }: { isOn: boolean }) {
+  if (isOn) {
+    return (
+      <Alert.Root status="info" size="sm" data-testid="what-microbatch">
+        <Alert.Indicator />
+        <Alert.Content>
+          <Alert.Title>Checked once a minute</Alert.Title>
+          <Alert.Description>
+            This query reads more than one trace can answer, so traces are checked once a minute.
+            Results come about a minute after a trace settles.
+          </Alert.Description>
+        </Alert.Content>
+      </Alert.Root>
+    );
+  }
+  return (
+    <Alert.Root status="warning" size="sm" data-testid="what-microbatch-off">
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Title>This query is not judged yet</Alert.Title>
+        <Alert.Description>
+          It reads more than one trace can answer, which this project does not run yet. Use
+          conditions on metadata, model, trace name, cost, duration or span name to judge traces as
+          they arrive.
+        </Alert.Description>
+      </Alert.Content>
+    </Alert.Root>
+  );
+}
+
 export function WhatToEvaluateSection({ what }: { what: WhatToEvaluate }) {
   const [tab, setTab] = useState<WhatTab>("plain");
+  const isMicrobatchOn = useMonitorHost().isMicrobatchEnabled() === true;
   const issues = what.check.status === "invalid" ? what.check.issues : [];
 
   return (
@@ -134,6 +167,8 @@ export function WhatToEvaluateSection({ what }: { what: WhatToEvaluate }) {
           </Button>
         </Alert.Root>
       )}
+
+      {what.isMicrobatch && <MicrobatchNotice isOn={isMicrobatchOn} />}
 
       {tab === "plain" && (
         <VStack align="stretch" gap={3}>

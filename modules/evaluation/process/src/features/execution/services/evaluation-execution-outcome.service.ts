@@ -217,6 +217,7 @@ export class EvaluationExecutionOutcomeService {
         evaluatorVersion:
           prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
         idempotencyKey: operationKey,
+        ...(prepared.variables ? { variables: { ...prepared.variables } } : {}),
         monitor: {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,

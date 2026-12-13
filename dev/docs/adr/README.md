@@ -141,6 +141,7 @@ Reusable framework decisions live with their packages:
 | [243](./243-online-evaluation-cost-estimate.md)                                       | The cost strip estimates a draft online evaluation through LangWatchQL, cached by the normalised WHERE                     | Accepted                  |
 | [244](./244-testing-an-unsaved-online-evaluation.md)                                  | Testing an unsaved online evaluation runs it on a few matched traces and reports nothing                                   | Accepted                  |
 | [245](./245-online-evaluation-results.md)                                             | The online evaluations list and Results tab read evaluation_runs by when each run was scheduled                            | Accepted                  |
+| [246](./246-online-evaluation-microbatch.md)                                          | A trace-level plan that needs ClickHouse runs as a one-minute micro-batch per project                                      | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

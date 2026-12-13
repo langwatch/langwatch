@@ -15,6 +15,7 @@ import {
 export const QUERY_MATCH_SKIP = {
   noMatch: "The online evaluation's query did not match this trace",
   microbatch: "The online evaluation's query runs in the one-minute micro-batch, not on arrival",
+  queued: "The trace waits for the online evaluation's one-minute micro-batch",
   stale: "The online evaluation was saved before trace matching; save it again to run it",
   noTrace: "The trace could not be read to match the online evaluation's query",
   spansTruncated:

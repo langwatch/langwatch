@@ -85,6 +85,8 @@ export const FRONTEND_FEATURE_FLAGS = [
   // The online evaluation editor's page and its entry on the online evaluations page
   // (modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature).
   "release_online_evaluations_editor",
+  // The editor's custom SQL condition and its once-a-minute notice (ADR-246).
+  "release_online_evaluations_microbatch",
   // The ops console offers Agent access only while this system flag is on (ADR-202).
   "ops_agent_access_enabled",
 ] as const;

@@ -23,6 +23,7 @@ import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-sto
 import { MemoryEvaluationCostRepository } from "./memory.evaluation-cost.repository.ts";
 import { MemoryEvaluationDailySpendRepository } from "./memory.evaluation-daily-spend.repository.ts";
 import { MemoryEvaluationInputRepository } from "./memory.evaluation-input.repository.ts";
+import { MemoryEvaluationMicrobatchQueueRepository } from "./memory.evaluation-microbatch-queue.repository.ts";
 import { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 import { MemoryMonitorErrorRateRepository } from "./memory.monitor-error-rate.repository.ts";
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "./memory.online-evaluation-estimate-cache.repository.ts";
@@ -235,6 +236,7 @@ export class MemoryEvaluationRepositories {
       analyticsFoldCache: MemoryEvaluationAnalyticsFoldCacheRepository.create(),
       monitorErrorRates: MemoryMonitorErrorRateRepository.create(),
       dailySpend: MemoryEvaluationDailySpendRepository.create(),
+      microbatchQueue: MemoryEvaluationMicrobatchQueueRepository.create(),
       estimateCache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       onlineResults: MemoryOnlineEvaluationResultsRepository.create({ runs }),
       inputs: MemoryEvaluationInputRepository.create(),
