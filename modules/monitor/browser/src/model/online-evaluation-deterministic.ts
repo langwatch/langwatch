@@ -31,7 +31,7 @@ export const QUERY_RESULT_TYPES: readonly Readonly<{ value: QueryResultType; lab
 /** Whether the statement's SELECT list names TraceId, which the micro-batch keys its rows by. */
 export function selectsTraceId(statement: string): boolean {
   const selected = /^\s*SELECT\s+([\s\S]*?)\s+FROM\s/i.exec(statement)?.[1] ?? "";
-  return /(^|,)\s*TraceId\s*(,|$)/i.test(selected);
+  return /(^|,)\s*(?:[^,]*\s+AS\s+)?TraceId\s*(?=,|$)/i.test(selected);
 }
 
 /** What stops a deterministic evaluation from saving: no TraceId, or a column not selected. */

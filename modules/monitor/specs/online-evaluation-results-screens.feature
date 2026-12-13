@@ -62,6 +62,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then its row reads "Deterministic", "42 matched of 2,140" and "$0.00"
 
+    @unit
+    Scenario: Matches are counted from the Matched label, whatever each version counted as a fail
+      Given a deterministic evaluation whose versions disagree on whether a match fails
+      When its week is read
+      Then the matches are the runs labelled "Matched", not a count derived from passes
+
     @integration
     Scenario: A viewer without cost access sees cost as hidden, not as zero
       Given a viewer who may view evaluations but not cost

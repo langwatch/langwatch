@@ -31,6 +31,25 @@ const NOON = Date.UTC(2026, 11, 13, 11, 0);
 
 describe("resultOf", () => {
   describe("given a pass or fail result", () => {
+    /** @scenario Matches are counted from the Matched label, whatever each version counted as a fail */
+    it("counts matches from the Matched label, whichever way a version read them", () => {
+      const result = resultOf({
+        metric: "pass_rate",
+        totals: totals({
+          runs: 10,
+          passCount: 10,
+          passed: 9,
+          labels: [
+            { label: "No match", count: 7, share: 0.7, grouped: false },
+            { label: "Matched", count: 3, share: 0.3, grouped: false },
+          ],
+        }),
+        matches: { failOnMatch: true },
+      });
+
+      expect(result.text).toBe("3 matched of 10");
+    });
+
     it("reads the pass rate with the failures and a green and red bar", () => {
       const result = resultOf({
         metric: "pass_rate",

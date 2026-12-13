@@ -35,6 +35,13 @@ describe("the query engine", () => {
     });
 
     /** @scenario The engine is read from the evaluator's config */
+    it("keeps the readable settings when one is unreadable", () => {
+      expect(
+        queryEngineOfSettings({ resultType: "score", column: "", failOnMatch: false }),
+      ).toEqual({ kind: "query", resultType: "score", column: "matched", failOnMatch: false });
+    });
+
+    /** @scenario The engine is read from the evaluator's config */
     it("keeps a match that passes", () => {
       expect(queryEngineOfSettings({ column: "found", failOnMatch: false })).toEqual({
         kind: "query",

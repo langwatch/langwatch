@@ -17,6 +17,7 @@ import { nowInstant } from "@langwatch/time";
 
 import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
 import {
+  DETERMINISTIC_COST,
   deterministicResultOf,
   isQueryEngine,
 } from "../../../rules/evaluation-deterministic.rules.ts";
@@ -140,7 +141,10 @@ export class EvaluationExecutionOutcomeService {
       const { engine, variables } = prepared;
       const answer = deterministicResultOf({ engine, variables });
       const inputs = { ...variables };
-      const result = executionResultOf({ result: answer, evaluationThreadId: undefined, inputs });
+      const result = {
+        ...executionResultOf({ result: answer, evaluationThreadId: undefined, inputs }),
+        cost: DETERMINISTIC_COST,
+      };
       return this.report({ data, prepared, result, costId: null });
     }
     const operationKey = `${data.tenantId}:${data.evaluationId}:execution`;

@@ -288,7 +288,17 @@ describe("given the online evaluations editor is on", () => {
       ];
       state.summaries = [
         summary({
-          totals: totals({ runs: 2140, passCount: 2140, passed: 2098, passRate: 0.98, costUsd: 0 }),
+          totals: totals({
+            runs: 2140,
+            passCount: 2140,
+            passed: 2098,
+            passRate: 0.98,
+            costUsd: 0,
+            labels: [
+              { label: "No match", count: 2098, share: 0.98, grouped: false },
+              { label: "Matched", count: 42, share: 0.02, grouped: false },
+            ],
+          }),
           costPerDayUsd: 0,
         }),
       ];

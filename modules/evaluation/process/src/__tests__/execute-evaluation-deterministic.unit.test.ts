@@ -144,6 +144,28 @@ describe("a deterministic online evaluation", () => {
       ]);
     });
 
+    /** @scenario "A deterministic run calls no model, holds no cap and costs zero" */
+    it("records a cost of zero on a run it skips", async () => {
+      const resultColumns = EvaluationResultColumnsService.create({
+        flags: { isEnabled: async () => true },
+        projects: { findOrganizationId: async () => "organization-test" },
+      });
+
+      const { events } = await prepare({
+        monitor: deterministicMonitor(),
+        harness: matchHarness({ microbatchFlag: true }),
+        attempt: 1,
+        overrides: { microbatch: { variables: { matched: null } } },
+        resultColumns,
+      });
+
+      expect(events).toEqual([
+        expect.objectContaining({
+          data: expect.objectContaining({ status: "skipped", costUsd: 0 }),
+        }),
+      ]);
+    });
+
     /** @scenario "A column the query does not select is an error naming it" */
     it("reports an error naming the column when the plan carried no variables", async () => {
       const harness = matchHarness({ microbatchFlag: true });

@@ -76,6 +76,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then nothing is written
     And How to judge says to select TraceId
 
+  @unit
+  Scenario: A deterministic query may output TraceId through an alias
+    Given the Query tab reads "SELECT TraceId AS TraceId, TotalPromptTokenCount AS tokens FROM traces"
+    When How to judge checks the query for TraceId
+    Then it accepts the query
+    And a query that outputs no TraceId column is still refused
+
   @integration
   Scenario: A saved deterministic evaluation opens with its column and result type
     Given a saved online evaluation whose evaluator reads the column matched, where a match passes

@@ -6,6 +6,7 @@
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
+  MonitorCheckSettingsInvalidError,
   MonitorNotFoundError,
   type MonitorPatchInput,
   type MonitorWithEvaluator,
@@ -240,6 +241,18 @@ describe("MonitorModule", () => {
           parameters: { resultType: "matched", column: "matched", failOnMatch: true },
         }),
       ).resolves.toBeUndefined();
+    });
+
+    /** @scenario "A deterministic evaluation saves with the check type langwatch/query" */
+    it("refuses deterministic settings it cannot read", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.assertCheckRunnable({
+          checkType: "langwatch/query",
+          parameters: { resultType: "score", column: "", failOnMatch: false },
+        }),
+      ).rejects.toThrow(MonitorCheckSettingsInvalidError);
     });
   });
 

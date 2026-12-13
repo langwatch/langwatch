@@ -22,7 +22,9 @@ export const DETERMINISTIC_SKIP = {
 } as const;
 
 /** What a deterministic run costs: nothing, recorded as zero rather than unknown. */
-const NO_COST = { amount: 0, currency: "USD" } as const;
+/** A deterministic run's cost, whatever it reports: it calls no model (ADR-247). */
+export const DETERMINISTIC_COST = { amount: 0, currency: "USD" } as const;
+const NO_COST = DETERMINISTIC_COST;
 
 const TRUE_VALUES: ReadonlySet<unknown> = new Set([true, 1, "true", "1"]);
 const FALSE_VALUES: ReadonlySet<unknown> = new Set([false, 0, "false", "0"]);

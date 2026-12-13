@@ -6,11 +6,10 @@ import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { type AuthzPermission } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
-  AVAILABLE_EVALUATORS,
   EvaluatorApi,
   evaluatorsSchema,
   type EvaluatorTypes,
-  QUERY_EVALUATOR_TYPE,
+  querySettingsSchema,
 } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
@@ -58,6 +57,7 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
+import { monitorCheckKindOf } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
@@ -214,29 +214,17 @@ export class MonitorModule implements MonitorApi {
     return this.#monitors.isNameAvailable(input);
   }
 
-  /**
-   * Refuses checks that cannot run. Built-in evaluators validated against their
-   * schema; others, the deterministic query engine (ADR-247) among them, just check type.
-   */
+  /** Refuses checks that cannot run, as `monitorCheckKindOf` sorts them. */
   async assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void> {
     const { checkType, parameters } = input;
-    const isWorkflowEvaluator = checkType === "workflow";
-    const isCodeEvaluator = checkType.startsWith("code/");
-    const isCustomEvaluator = checkType.startsWith("custom/");
-    const isTypeOnly =
-      isCustomEvaluator ||
-      isWorkflowEvaluator ||
-      isCodeEvaluator ||
-      checkType === QUERY_EVALUATOR_TYPE;
-
-    if (AVAILABLE_EVALUATORS[checkType as EvaluatorTypes] === undefined && !isTypeOnly) {
-      throw new MonitorCheckTypeUnknownError(checkType);
-    }
-
-    if (isTypeOnly) return;
+    const kind = monitorCheckKindOf(checkType);
+    if (kind === "unknown") throw new MonitorCheckTypeUnknownError(checkType);
+    if (kind === "type_only") return;
 
     const settings =
-      evaluatorsSchema.shape[checkType as EvaluatorTypes].shape.settings.safeParse(parameters);
+      kind === "query"
+        ? querySettingsSchema.safeParse(parameters ?? {})
+        : evaluatorsSchema.shape[checkType as EvaluatorTypes].shape.settings.safeParse(parameters);
     if (!settings.success) throw new MonitorCheckSettingsInvalidError(checkType, settings.error);
   }
 

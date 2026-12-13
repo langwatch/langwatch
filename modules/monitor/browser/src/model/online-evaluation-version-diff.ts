@@ -45,7 +45,7 @@ function withQueryFields(
   fields.set("result", { label: "Result", kind: "value", text: result });
   fields.set("column", { label: "Column", kind: "value", text: column });
   if (resultType === "matched") {
-    const failOn = failOnMatch ? "Matched" : "nothing";
+    const failOn = failOnMatch ? "Matched" : "No match";
     fields.set("failOn", { label: "Counts as a fail", kind: "value", text: failOn });
   }
   return fields;

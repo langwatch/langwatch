@@ -144,10 +144,16 @@ export type EvaluatorEngine = z.infer<typeof evaluatorEngineSchema>;
 /** The query engine, which reads its result from a column of the query (ADR-247). */
 export type EvaluatorQueryEngine = Extract<EvaluatorEngine, { kind: "query" }>;
 
-/** The query engine a deterministic evaluator's settings describe, defaults filling any gap. */
+/** The settings a deterministic evaluator saves; omitted fields take their defaults. */
+export const querySettingsSchema = queryEngineSchemaDefinition.omit({ kind: true });
+
+/** The query engine a deterministic evaluator's settings describe; unreadable fields default. */
 export function queryEngineOfSettings(settings: unknown): EvaluatorQueryEngine {
-  const parsed = queryEngineSchemaDefinition.safeParse({ ...recordOf(settings), kind: "query" });
-  return parsed.success ? parsed.data : queryEngineSchemaDefinition.parse({ kind: "query" });
+  const fields = recordOf(settings);
+  const readable = Object.entries(fields).filter(([key, value]) =>
+    querySettingsSchema.validate({ [key]: value }),
+  );
+  return queryEngineSchemaDefinition.parse({ ...Object.fromEntries(readable), kind: "query" });
 }
 
 /** A judge engine: the LLM judge or the decision model, which share a result type and answers. */
