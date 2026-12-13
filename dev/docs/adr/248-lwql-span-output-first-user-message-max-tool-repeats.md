@@ -94,4 +94,5 @@ templates, and the Query tab accepts them like any other function.
 - The functions read through the existing trace reads and inherit their caps. A trace past the
   reader's per-trace span cap keeps its earliest spans, so `span_output` and `max_tool_repeats` see
   only those. A conversation past the per-thread trace ceiling keeps its oldest traces, which is
-  where `first_user_message` looks first.
+  where `first_user_message` looks first. When none of those traces holds user text, the
+  conversation is an unresolved key rather than a null.

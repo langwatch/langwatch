@@ -30,7 +30,10 @@ import {
   threadTraceIds,
   threadTracesUntil,
 } from "../rules/langwatch-ql-hydration-threads.rules.ts";
-import type { LangWatchQLFetchedTraces } from "./langwatch-ql-hydration-read.service.ts";
+import {
+  LWQL_TRACES_PER_THREAD_CEILING,
+  type LangWatchQLFetchedTraces,
+} from "./langwatch-ql-hydration-read.service.ts";
 
 /** Which side of a captured call a messages function answers with. */
 type LangWatchQLMessagesSide = "both" | "input" | "output";
@@ -274,6 +277,8 @@ export class LangWatchQLHydrationComputeService {
           : firstUserText(await this.renderer.renderTraceMessages({ trace, side: "input" }));
       if (text !== "") return { value: text, isTruncated: false, isResolved: true };
     }
+    // A thread read cut at the ceiling may hold its first user message past the cut.
+    if (traces.length >= LWQL_TRACES_PER_THREAD_CEILING) return LWQL_NOT_RESOLVED;
     return { value: null, isTruncated: false, isResolved: true };
   }
 

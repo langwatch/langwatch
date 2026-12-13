@@ -315,6 +315,26 @@ describe("given first_user_message over a conversation", () => {
     });
   });
 
+  describe("when the thread read stops at its ceiling with no user text", () => {
+    it("reports the thread unresolved instead of a null that claims there is none", async () => {
+      const assistantOnly = Array.from({ length: 1_000 }, (_, index) =>
+        trace({
+          id: `trace-${index}`,
+          startedAt: index,
+          input: chat({ role: "assistant", content: "Hello?" }),
+        }),
+      );
+      const { run } = hydration({ threadTraces: assistantOnly });
+
+      const result = await run(FIRST_USER_MESSAGE, "thread-a");
+
+      expect(result.rows).toEqual([{ question: null }]);
+      expect(result.unresolvedKeys).toEqual([
+        { column: "question", function: "first_user_message", keys: 1 },
+      ]);
+    });
+  });
+
   describe("when the oldest trace's input is an empty message list", () => {
     it("skips it and reads the next trace's user message", async () => {
       const { run } = hydration({
