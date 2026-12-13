@@ -20,6 +20,10 @@ import {
 import {
   monitorPerformanceForProjectInputSchema,
   onlineEvaluationPerformanceSchema,
+  onlineEvaluationResultsInputSchema,
+  onlineEvaluationResultsSchema,
+  onlineEvaluationSummariesInputSchema,
+  onlineEvaluationSummariesSchema,
 } from "./evaluation.performance.ts";
 import {
   evaluationRunOutcomeSchema,
@@ -87,4 +91,14 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("estimateOnlineEvaluationCost")
   .withInput(onlineEvaluationEstimateInputSchema)
   .withOutput(onlineEvaluationEstimateSchema)
+
+  /** The online evaluations list: each one's runs, result and cost a day over 7 days (ADR-245). */
+  .query("listOnlineEvaluationSummaries")
+  .withInput(onlineEvaluationSummariesInputSchema)
+  .withOutput(onlineEvaluationSummariesSchema)
+
+  /** One online evaluation's Results tab over any window, split by version (ADR-245). */
+  .query("getOnlineEvaluationResults")
+  .withInput(onlineEvaluationResultsInputSchema)
+  .withOutput(onlineEvaluationResultsSchema)
   .build();

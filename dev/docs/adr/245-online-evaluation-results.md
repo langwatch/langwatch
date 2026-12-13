@@ -1,0 +1,115 @@
+# ADR-245: The online evaluations list and Results tab read evaluation_runs by when each run was scheduled
+
+**Date:** 2026-12-13
+
+**Status:** Accepted
+
+> One line: `evaluations.listOnlineEvaluationSummaries` reads every online evaluation's last seven
+> days (runs, result, cost per day) in one ClickHouse statement over `evaluation_runs`, and
+> `evaluations.getOnlineEvaluationResults` reads one evaluation over any window up to 400 days,
+> split by evaluator version. Both count online and backfill runs at their latest revision, bucket
+> a run by its `ScheduledAt` in the reader's time zone, and answer only while
+> `release_online_evaluations_editor` is on.
+
+## Context
+
+- The new online evaluations list (S1) shows, per evaluation, the last 7 days' result (pass rate,
+  mean score or label share), the runs and the cost per day, and whether its daily cap stopped it
+  ("Capped until tomorrow", ADR-241). The Results tab (S4) charts one evaluation over a chosen
+  window, shows the label share and the score spread, and splits the chart by evaluator version
+  so a new version's effect is visible.
+- Since plan row 1.1, each run in `evaluation_runs` records `Origin` (online, backfill, audit),
+  `EvaluatorVersion` and `CostUsd`, but only on runs of the online runtime and only while
+  `release_online_evaluations_foundations` is on.
+- The online runtime files every run under the monitor's id: the trace trigger sends
+  `executeEvaluation` with `evaluatorId: monitor.id` for trace-level and thread-level monitors
+  alike, and the runtime loads the monitor by that id (a run under any other id finds no
+  monitor and never runs). The trace-level match plan (ADR-239) is decided inside that run.
+- The legacy evaluate route (`/api/evaluations/{slug}/evaluate`) also files a run under the
+  monitor's id when the monitor has no saved evaluator, guardrails included, with no `Origin`.
+- The existing seven-day trend (`getMonitorPerformanceForProject`) joins `trace_summaries` to
+  bucket each run by its trace's time. That join reads every trace of the project in the window.
+- Before `CostUsd`, a monitor's spend lived in Postgres `Cost` rows indexed without time, so a
+  week of a busy monitor scanned millions of rows.
+
+## Decision
+
+1. **The evaluation module answers both.** Two tRPC queries on `evaluations`, both behind
+   `evaluations:view`: they return counts, rates and cost, never a trace's content. The same two
+   operations are on `EvaluationApi` for the transport. Off the editor flag, both refuse with
+   `online_evaluations_editor_not_enabled` (403) before any read. A flag lookup that fails
+   fails the read with its own error: the state is unknown, so it is not reported as off.
+   Cost is spend, so it follows `cost:view` as on a trace: the service asks the trace module's
+   viewer protections for the caller, and a caller without `cost:view` (a viewer, a lite member)
+   reads every cost field, per day and per version, as null. Runs and results are unchanged.
+2. **One statement for the whole list.** The list asks `MonitorApi.list` for the project's
+   monitors and runs one statement over `evaluation_runs` for all of them, grouped by monitor and
+   day. A project without monitors runs none. `cappedUntil` comes from the monitor row and is
+   shown only while it is in the future.
+3. **Which runs count.** Each run at its latest revision (`argMax` by `UpdatedAt` per
+   `EvaluationId`), `Origin` online or backfill. A run with no `Origin` predates the column (or
+   the foundations flag) and reads as online unless it is a guardrail, which the legacy evaluate
+   route filed. Audit runs never count. Runs of removed traces are left out. The statement is bound by
+   `TenantId = {tenantId:String}`.
+4. **Bucketed by `ScheduledAt`, not the trace's time.** The statement filters and groups on the
+   run's own `ScheduledAt` (the table's partition key), so it prunes to the window's weeks and
+   never reads `trace_summaries`. An online run is scheduled moments after its trace settles, so
+   the day is the same in practice. Cost lands on the day it was spent.
+5. **What a bucket holds.** Processed runs, errors and skips; passes over runs that answered pass
+   or fail; the score sum over runs that scored; label counts; `CostUsd` summed with a count of
+   runs that recorded one. A rate or mean nothing was counted for is null, never 0, and a cost no
+   run recorded is null, not free.
+6. **The result the list leads with** is the pass rate when any run answered pass or fail, else
+   the mean score, else the label share (top 5, the rest grouped), else none.
+7. **Per day over the days it could run.** Runs and cost per day divide the window's totals by
+   the days since the later of the window start and the monitor's creation, never under one day.
+8. **The Results tab window.** Any `[start, end)` up to 400 days, refused as invalid otherwise.
+   Up to 2 days it is charted by the hour, up to 92 days by the day, beyond by the week (from
+   Monday). One statement groups by bucket and `EvaluatorVersion`; the service adds the versions
+   up for the whole chart and lists each version with its own totals, chart and first run. Two
+   more statements give the score spread: the lowest and highest score, then counts in 10 equal
+   bins of the scores within those bounds, so a score written between the two statements is left
+   out instead of landing in the wrong bin.
+9. **Time zones.** Buckets start at midnight (or the hour, or Monday) in the reader's zone; an
+   unknown zone, or an offset such as `+03:00` (a Temporal zone ClickHouse does not take), reads
+   as UTC. An hour bucket is the hour of the run's own wall clock, so it never starts after the
+   run; ClickHouse computes it from the run's second and `timeZoneOffset`, since
+   `toStartOfHour` floors to the UTC hour across a half-hour zone's clock change. The service walks the window from bucket to bucket with that rule, a bucket without runs
+   counts zero, and a bucket a clock change put off the walk still gets its own point.
+10. **Late columns.** `Origin`, `EvaluatorVersion` and `CostUsd` are read through the tenant
+    target's column list (NO-HOLDS): a target an upgrade has not reached yet reads them as NULL,
+    so its runs count as online, unversioned and uncosted.
+
+## Rationale / Trade-offs
+
+- **`ScheduledAt` over the trace's time.** Joining `trace_summaries` gives the trace's day but
+  reads every trace of the project in the window, at 1M traces a day that is the read's whole
+  cost. The run's own time costs nothing extra and is the right day for cost. The difference shows
+  only for runs scheduled long after their trace: retries past midnight and backfills.
+- **Backfills land on the day they ran.** Phase 7's backfill writes `Origin = 'backfill'` today.
+  To chart a backfill on its traces' days, it records the trace's time as the run's
+  `ScheduledAt`, or the read gains a trace time column; that choice belongs to phase 7.
+- **Pass rate first.** The result type lives on the evaluator version, which the read does not
+  load. Reading it from the data is one rule and matches what the judge actually answered; a
+  category judge with failing answers marked writes `Passed` and so reads as a pass rate, as S4's
+  colour rule wants.
+- **Two extra statements for the score spread.** Equal bins need the range first. A window
+  function over every score would hold them all in memory; the two aggregations stay small.
+
+## Consequences
+
+- A non-guardrail call to the legacy evaluate route on a monitor without a saved evaluator still
+  reads as online when it has no `Origin`. Nothing in the row tells it apart from an online run
+  written before the column; such calls are rare and stop once the monitor gets an evaluator.
+
+- The old seven-day trend keeps its trace-time buckets; the new list and the old one can differ
+  by a run on a day boundary. The old trend leaves with the old list.
+- Latest results and clicking a bar into the trace explorer are not part of this read.
+- A label share that needs the top-N cut is computed in TypeScript from the bucket's label map;
+  a monitor with thousands of distinct labels carries them all through the read.
+
+## References
+
+- Spec: `modules/evaluation/specs/online-evaluation-results.feature`
+- ADR-241 (daily cap, `cappedUntil`), ADR-243 (cost strip)
+- Plan row 2.9 of the online evaluations plan (slices A6 and E9)
