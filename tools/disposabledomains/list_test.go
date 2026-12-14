@@ -95,6 +95,16 @@ func TestLeaveOpenWhenAPaidProviderReceivesTheMailUnlessTheNameSaysThrowaway(t *
 		{"icloud-mail.example", []string{"mx01.mail.icloud.com."}, false},
 		{"proton-mail.example", []string{"mail.protonmail.ch."}, false},
 		{"chatmailboxy.example", []string{"aspmx.l.google.com."}, true},
+		{"hatmail.example", []string{"hatmail-example.mail.protection.outlook.com."}, false},
+		{"hotmai.example", []string{"hotmai-example.mail.protection.outlook.com."}, false},
+		{"outlo.example", []string{"aspmx.l.google.com."}, false},
+		{"gmqil.example", []string{"gmqil-example.mail.protection.outlook.com."}, false},
+		{"yagoo.example", []string{"smtp.google.com."}, false},
+		{"email.example", []string{"aspmx.l.google.com."}, true},
+		{"vmail.example", []string{"aspmx.l.google.com."}, true},
+		{"kaolin.example", []string{"aspmx.l.google.com."}, true},
+		{"aoll.example", []string{"mx-aol.mail.gm0.yahoodns.net."}, true},
+		{"gmx-mail.example", []string{"mx00.gmx.net."}, true},
 	}
 	for _, c := range cases {
 		if got := disposabledomains.LeaveOpen(c.domain, c.mx); got != c.want {

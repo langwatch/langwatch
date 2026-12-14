@@ -40,6 +40,7 @@ const (
 	containsBrand  brandMatch = iota // the brand anywhere in a label
 	brandOrTypo                      // that, or a whole label one edit away (long names only)
 	leadsWithBrand                   // a label that starts with the brand (short names)
+	brandOrSwap                      // the brand anywhere, or one changed letter after the first
 )
 
 // mailBrand is a free-mail brand a name can copy, and the servers of the brand's own mail: nil
@@ -52,11 +53,11 @@ type mailBrand struct {
 
 // mailBrands: a name that copies one is open only when the brand's own servers receive its mail.
 var mailBrands = []mailBrand{
-	{"gmail", containsBrand, regexp.MustCompile(`(^|\.)gmail-smtp-in\.l\.google\.com\.?$`)},
+	{"gmail", brandOrSwap, regexp.MustCompile(`(^|\.)gmail-smtp-in\.l\.google\.com\.?$`)},
 	{"goglemail", containsBrand, regexp.MustCompile(`(^|\.)gmail-smtp-in\.l\.google\.com\.?$`)},
 	{"hotmail", brandOrTypo, regexp.MustCompile(`\.olc\.protection\.outlook\.com\.?$`)},
 	{"outlok", brandOrTypo, regexp.MustCompile(`\.olc\.protection\.outlook\.com\.?$`)},
-	{"yaho", containsBrand, regexp.MustCompile(`(^|\.)yahoodns\.net\.?$`)},
+	{"yaho", brandOrSwap, regexp.MustCompile(`(^|\.)yahoodns\.net\.?$`)},
 	{"aol", leadsWithBrand, regexp.MustCompile(`(^|\.)yahoodns\.net\.?$`)},
 	{"gmx", leadsWithBrand, regexp.MustCompile(`(^|\.)gmx\.(net|com)\.?$`)},
 	{"icloud", containsBrand, nil},
@@ -97,12 +98,29 @@ func oneEditApart(a, b string) bool {
 	return a[at:] == b[at+1:]
 }
 
+// oneLetterSwapped reports whether a and b share their first letter and length and differ in one
+// letter: gmqil copies gmail, while email and vmail, which start differently, do not.
+func oneLetterSwapped(a, b string) bool {
+	if len(a) != len(b) || len(a) == 0 || a[0] != b[0] {
+		return false
+	}
+	changed := 0
+	for at := range len(a) {
+		if a[at] != b[at] {
+			changed++
+		}
+	}
+	return changed == 1
+}
+
 func (brand mailBrand) copiedBy(label string) bool {
 	switch brand.match {
 	case leadsWithBrand:
 		return strings.HasPrefix(label, brand.name)
 	case brandOrTypo:
 		return strings.Contains(label, brand.name) || oneEditApart(label, brand.name)
+	case brandOrSwap:
+		return strings.Contains(label, brand.name) || oneLetterSwapped(label, brand.name)
 	default:
 		return strings.Contains(label, brand.name)
 	}
