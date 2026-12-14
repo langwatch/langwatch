@@ -179,8 +179,10 @@ describe("given a view that breaks one clause of the rule", () => {
     expect(
       historyBoundOf(debt([{ clause: "join-select", reason: "no select yet" }])).broken,
     ).toEqual(["time-column-type"]);
-    expect(
-      historyBoundOf(debt([{ clause: "join-select", reason: " " }])).broken,
-    ).toEqual(["join-select", "time-column-type", "excuse-reason"]);
+    expect(historyBoundOf(debt([{ clause: "join-select", reason: " " }])).broken).toEqual([
+      "join-select",
+      "time-column-type",
+      "excuse-reason",
+    ]);
   });
 });
