@@ -112,6 +112,7 @@ import { StripeWebhookReceiptService } from "../services/billing-stripe-webhook-
 import { EEWebhookService } from "../services/billing-stripe-webhook.service.ts";
 import { NotificationService as BillingUsageNoticeService } from "../services/billing-usage-notice.service.ts";
 import { BlockedSeatChangeService } from "../services/blocked-seat-change.service.ts";
+import { CreditBalanceService } from "../services/credit-balance.service.ts";
 import { CreditCheckoutService } from "../services/credit-checkout.service.ts";
 import { CreditPurchaseWebhookService } from "../services/credit-purchase-webhook.service.ts";
 import { CurrencyService } from "../services/currency.service.ts";
@@ -576,6 +577,11 @@ export class BillingModule
         })
       : void 0;
     const pricing = OrganizationPricingService.create(repositories.organizationPricing);
+    const creditBalance = BillingModule.#composeCreditBalance({
+      repositories,
+      facts,
+      subscriptionPlans,
+    });
     const gate = {
       authorization: peers.authorization,
       overview,
@@ -584,12 +590,14 @@ export class BillingModule
       isSaas,
       resourceLimitAlerts,
       pricing,
+      creditBalance,
       opsFacts: composeOpsFacts({ isSaas, repositories, pricing, stripe }),
       livePlans: LivePlanSlotService.create({ subscriptions: repositories.subscriptions }),
       reporting: BillingModule.#composeReporting({
         repositories,
         peers,
         facts,
+        creditBalance,
         usageWarnings,
         nodeEnvironment,
         usageReporting: isSaas ? usageReporting : void 0,
@@ -1142,9 +1150,11 @@ export class BillingModule
   readonly #paymentRecovery: PaymentRecoveryService | undefined;
   readonly #overPlan: OverPlanService | undefined;
   readonly #opsFacts: BillingOpsFactsService;
+  readonly #creditBalance: CreditBalanceService;
 
   private constructor({
     opsFacts,
+    creditBalance,
     paymentRecovery,
     overPlan,
     stripeWebhook,
@@ -1162,6 +1172,8 @@ export class BillingModule
   }: {
     /** The ops reads of subscriptions and prices; each refuses off LangWatch Cloud. */
     opsFacts: BillingOpsFactsService;
+    /** Prepaid credits' balance, payer and Credits box (ADR-250). */
+    creditBalance: CreditBalanceService;
     paymentRecovery: PaymentRecoveryService | undefined;
     /** The over-plan state; absent off LangWatch Cloud, where no plan carries it. */
     overPlan: OverPlanService | undefined;
@@ -1193,6 +1205,7 @@ export class BillingModule
     this.#paymentRecovery = paymentRecovery;
     this.#overPlan = overPlan;
     this.#opsFacts = opsFacts;
+    this.#creditBalance = creditBalance;
   }
 
   getOrganizationBillingFacts(input: {
@@ -1218,9 +1231,9 @@ export class BillingModule
     return this.#opsFacts.findStripePriceFacts();
   }
 
-  /** Answers unknown, which routes no Strict check to the model, until the credits service lands. */
-  async getCreditPayer(_input: { organizationId: string }): Promise<CreditPayerRead> {
-    return { payer: "unknown", balanceNanoUsd: null };
+  /** Who pays for a billable Strict check (ADR-250); a failed balance read is never free. */
+  getCreditPayer(input: { organizationId: string }): Promise<CreditPayerRead> {
+    return this.#creditBalance.getCreditPayer(input);
   }
 
   /**
@@ -1228,22 +1241,20 @@ export class BillingModule
    * through organization), so `released` is the caller's read of the release flag; absent, the
    * box is unavailable. `request` decides the currency where no Growth plan names one.
    */
-  async creditsSummary(_input: {
+  creditsSummary({
+    organizationId,
+    released = false,
+    request,
+  }: {
     organizationId: string;
     released?: boolean;
     request?: CurrencyRequest;
   }): Promise<CreditsSummary> {
-    return {
-      available: false,
-      balanceUsd: 0,
-      runningLow: false,
-      payer: "unknown",
-      planLabel: "other",
-      currency: "EUR",
-      spentFromCreditsThisMonthUsd: 0,
-      expiringIn30DaysUsd: 0,
-      purchases: [],
-    };
+    return this.#creditBalance.summary({
+      organizationId,
+      available: this.#isSaas && released,
+      ...(request === undefined ? {} : { request }),
+    });
   }
 
   /** Opens the one-off credits checkout (ADR-250); off LangWatch Cloud credits are not sold. */
@@ -1358,10 +1369,39 @@ export class BillingModule
     });
   }
 
+  /** Prepaid credits over billing's purchases and the billable `pii_redaction` rows (ADR-250). */
+  static #composeCreditBalance({
+    repositories,
+    facts,
+    subscriptionPlans,
+  }: {
+    repositories: Pick<
+      BillingRepositories,
+      "creditPurchases" | "gatewaySpend" | "reportOrganizations"
+    >;
+    facts: ConnectedCustomerFactsService;
+    subscriptionPlans: SaaSPlanProviderService;
+  }): CreditBalanceService {
+    const { creditPurchases, gatewaySpend, reportOrganizations } = repositories;
+    return CreditBalanceService.create({
+      findPurchases: (input) => creditPurchases.findByOrganization(input),
+      isSpendSourceAvailable: () => gatewaySpend.isSpendSourceAvailable(),
+      listProjectIds: ({ organizationId }) => facts.findProjectIds(organizationId),
+      findPiiRedactionModelAcceptedAtMs: (input) =>
+        reportOrganizations.findPiiRedactionModelAcceptedAtMs(input),
+      findSpendRowsByRequestType: (input) => gatewaySpend.findSpendRowsByRequestType(input),
+      getOrganizationForBilling: (organizationId) =>
+        reportOrganizations.getOrganizationForBilling(organizationId),
+      getActivePlan: (organizationId) => subscriptionPlans.getActivePlan(organizationId),
+      detectCurrency: (request) => CurrencyService.create().detect(request).currency,
+    });
+  }
+
   static #composeReporting({
     repositories,
     peers,
     facts,
+    creditBalance,
     usageWarnings,
     usageReporting,
     nodeEnvironment,
@@ -1373,6 +1413,8 @@ export class BillingModule
     >;
     peers: Pick<ConnectedBillingPeers, "licensing">;
     facts: ConnectedCustomerFactsService;
+    /** The credit-paid part of a PII window, subtracted before the meter is sent. */
+    creditBalance: CreditBalanceService;
     usageWarnings: UsageWarningService;
     usageReporting: (() => UsageReportingService) | undefined;
     nodeEnvironment: string | undefined;
@@ -1395,6 +1437,7 @@ export class BillingModule
         repositories.reportOrganizations.findPiiRedactionModelAcceptedAtMs(input),
       sumSpendNanoUsdByRequestType: (input) =>
         repositories.gatewaySpend.sumSpendNanoUsdByRequestType(input),
+      findCreditSpendInWindow: (input) => creditBalance.findCreditSpendInWindow(input),
     });
     const catalogue = () =>
       BillingPriceCatalogue.create(getStripeEnvironmentFromNodeEnv(nodeEnvironment));
