@@ -688,3 +688,38 @@ describe("given the derived views' floors", () => {
     );
   });
 });
+
+describe("given coding_tool_results' floored twin", () => {
+  const view = LWQL_VIEW_CATALOG.find(({ name }) => name === "coding_tool_results");
+  if (!view) throw new Error("the catalog has no coding_tool_results view");
+
+  /** @scenario "The floored twin of coding_tool_results reads request bodies from a week before its bound" */
+  it("reads coding_tool_results__floor from the bound on StartTime", () => {
+    const where = `WHERE StartTime >= ${START}`;
+
+    expect(send(`SELECT OutputText FROM coding_tool_results ${where}`)).toBe(
+      `SELECT OutputText FROM coding_tool_results__floor(lwql_floor = ${floorOf(START)}) ` +
+        `AS coding_tool_results ${where}`,
+    );
+  });
+
+  /** @scenario "The floored twin of coding_tool_results reads request bodies from a week before its bound" */
+  it("joins only the request bodies from 7 days before the bound", () => {
+    const [statement = ""] = LangWatchQLViewTwinStatementsService.create().flooredViewStatements({
+      names: NAMES,
+      sourceDatabase: "langwatch",
+      view,
+      dedup: SHIPPED_LWQL_DEDUP,
+    });
+
+    expect(statement).toContain(
+      "LEFT JOIN (\n" +
+        "  SELECT TenantId, CorrelationTraceId, EventName, ProviderSessionId, AttributesJson, " +
+        "TimeUnixMs\n" +
+        "  FROM langwatch.log_records\n" +
+        "  WHERE EventName = 'api_request_body'\n" +
+        "    AND TimeUnixMs >= {lwql_floor:DateTime64(3)} - INTERVAL 7 DAY\n" +
+        ") AS l ON ",
+    );
+  });
+});

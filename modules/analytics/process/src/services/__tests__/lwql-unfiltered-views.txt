@@ -18,6 +18,7 @@ coding_session_events__floor
 coding_sessions
 coding_sessions__floor
 coding_tool_results
+coding_tool_results__floor
 coding_trace_sessions
 coding_trace_sessions__floor
 costs

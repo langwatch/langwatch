@@ -192,6 +192,14 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then it reads logs__floor from the bound
     And the twin keeps only the versions from the bound, then the latest of each
 
+  @unit @integration
+  Scenario: The floored twin of coding_tool_results reads request bodies from a week before its bound
+    Given coding_tool_results, tool-call spans joined to the request bodies of their traces
+    When a statement reads it bounded below on StartTime
+    Then it reads coding_tool_results__floor from the bound
+    And the twin joins only request bodies written at most 7 days before the bound
+    And a body within those 7 days still gives its tool call's printed text, and an older one does not
+
   @unit
   Scenario: A twin over a coarser time column truncates the floor down to that column's type
     Given governance_daily_cost_rollup, whose Day is a Date, and governance_hourly_kpis, whose HourBucket is a DateTime

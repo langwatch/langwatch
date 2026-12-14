@@ -591,6 +591,7 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
   SELECT ON langwatch.trace_evaluation_checks__floor,
   SELECT ON langwatch.coding_sessions__floor,
   SELECT ON langwatch.coding_session_events__floor,
+  SELECT ON langwatch.coding_tool_results__floor,
   SELECT ON langwatch.billing_events__floor,
   SELECT ON langwatch.coding_trace_sessions__floor,
   SELECT ON langwatch.dspy_optimizer_steps__floor,

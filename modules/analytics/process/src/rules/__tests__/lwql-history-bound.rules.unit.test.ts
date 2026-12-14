@@ -87,8 +87,8 @@ describe("given every catalog view", () => {
       (exemption) => exemption.kind === "debt" && exemption.waives === "all",
     );
 
-    expect(wholeHistory).toEqual(["coding_tool_results", "legacy_event_log"]);
-    expect(wholeHistory).toHaveLength(2);
+    expect(wholeHistory).toEqual(["legacy_event_log"]);
+    expect(wholeHistory).toHaveLength(1);
   });
 });
 

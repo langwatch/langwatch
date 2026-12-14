@@ -56,9 +56,9 @@ From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION
 
 ## Which views need a time window
 
-These views keep each row's latest version, or join in a session's declarations, over the project's whole history before your filter applies: `traces`, `trace_metrics`, `evaluations`, `simulations`, `experiment_run_results`, `experiment_items`, `simulation_trace_metrics`, `gateway_request_spend` and `coding_session_events`.
+These views keep each row's latest version, or join in a session's declarations or a trace's request bodies, over the project's whole history before your filter applies: `traces`, `trace_metrics`, `evaluations`, `simulations`, `experiment_run_results`, `experiment_items`, `simulation_trace_metrics`, `gateway_request_spend`, `coding_session_events` and `coding_tool_results`.
 
-A read of one of them reads only a window when the `SELECT` that reads the view has a lower bound on its time column (`OccurredAt`, `StartedAt` or `TimeUnixMs`, as the schema lists it).
+A read of one of them reads only a window when the `SELECT` that reads the view has a lower bound on its time column (`OccurredAt`, `StartedAt`, `StartTime` or `TimeUnixMs`, as the schema lists it).
 
 On `traces`, the bound narrows what is deduplicated only where the keyed floor is switched on for your project. On `evaluations`, `simulations` and `coding_sessions`, it does so only where a separate keyed floor for those views is switched on, which stays off until its memory saving is measured. Elsewhere the bound applies after the whole-history read.
 

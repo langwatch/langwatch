@@ -237,4 +237,30 @@ describe("given the coding_tool_results view provisioned over the shipped fact t
       expect(JSON.stringify(rows)).not.toContain("OTHER-TENANT-OUTPUT");
     });
   });
+
+  describe("when a bounded read goes to its floored twin", () => {
+    /** The Bash call's printed text, read through the twin floored `days` from now. */
+    const printedWithFloorIn = async (days: number): Promise<string | undefined> => {
+      const floor = new Date(Date.now() + days * 86_400_000)
+        .toISOString()
+        .slice(0, 23)
+        .replace("T", " ");
+      const rows = await selectRows<{ OutputText: string }>(
+        tenantA,
+        `SELECT OutputText FROM ${database}.coding_tool_results__floor(` +
+          `lwql_floor = toDateTime64('${floor}', 3)) WHERE ToolUseId = 'toolu_string'`,
+      );
+      return rows[0]?.OutputText;
+    };
+
+    /** @scenario "The floored twin of coding_tool_results reads request bodies from a week before its bound" */
+    it("still joins a request body written within 7 days before the bound", async () => {
+      expect(await printedWithFloorIn(6)).toBe(STRING_RESULT);
+    });
+
+    /** @scenario "The floored twin of coding_tool_results reads request bodies from a week before its bound" */
+    it("leaves out a request body written more than 7 days before the bound", async () => {
+      expect(await printedWithFloorIn(8)).toBe("");
+    });
+  });
 });

@@ -4,7 +4,6 @@
  */
 
 import type { UngatedViewDefinition } from "../../../rules/lwql-gate.rules.ts";
-import { LWQL_HISTORY_DEBT_ISSUE } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 import { LWQL_SOURCE_ALIAS } from "./lwql-source-alias.rules.ts";
 
@@ -41,6 +40,21 @@ export const CODING_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
 };
 
 /**
+ * The request bodies `coding_tool_results` joins; a floored twin reads those from a week before its
+ * bound. The body holding a tool's result is the agent's next request, sent after the tool ran, so
+ * it falls before the span's StartTime only by skew between two clocks: the span's and the log's
+ * (clickhouse.canonical-log-record-append.repository.ts, toLogRecordRow). A week covers that skew
+ * and costs at most two more weekly log_records partitions, however long the history grows.
+ */
+function requestBodiesSql(table: string, floor?: string): string {
+  const window = floor === undefined ? "" : `\n    AND TimeUnixMs >= ${floor} - INTERVAL 7 DAY`;
+  return (
+    `  SELECT TenantId, CorrelationTraceId, EventName, ProviderSessionId, AttributesJson, ` +
+    `TimeUnixMs\n  FROM ${table}\n  WHERE EventName = 'api_request_body'${window}`
+  );
+}
+
+/**
  * A tool call's printed output: `stored_spans` (one row per `claude_code.tool` span) LEFT-joined to
  * `log_records` (the request body OTel captured for that trace), matched by tenant and trace.
  */
@@ -71,6 +85,7 @@ export const CODING_TOOL_RESULTS: UngatedViewDefinition = {
       primary: ["TenantId", "TraceId"],
       joined: ["TenantId", "CorrelationTraceId", "EventName"],
     },
+    select: requestBodiesSql,
     sourceColumns: [
       "TenantId",
       "CorrelationTraceId",
@@ -86,14 +101,8 @@ export const CODING_TOOL_RESULTS: UngatedViewDefinition = {
     // `ReplacingMergeTree(StartTime)`, so `StartTime` — not a bookkeeping
     // `UpdatedAt` — is what the engine itself collapses on.
     versionColumn: "StartTime",
-    // FINAL bounds the span read, but the joined log_records read has no bound at all.
-    historyExemption: {
-      kind: "debt",
-      reason: "the log_records join reads every request body; WP4 floors it with a join select",
-      issue: LWQL_HISTORY_DEBT_ISSUE,
-      waives: "all",
-      excuses: [{ clause: "join-select", reason: "the log_records join has no select yet" }],
-    },
+    // FINAL keeps the caller's bound on the span read; the twin bounds the joined bodies.
+    floorColumn: "StartTime",
   },
   columns: [
     {

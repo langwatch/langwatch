@@ -135,13 +135,14 @@ describe("given the docs' export of a week of conversations", () => {
 
 describe("given the catalogue", () => {
   /** @scenario "A read of a whole-history view with no usable lower bound is refused before it runs" */
-  it("requires a window on the latest-in-order views and coding_session_events, as the docs list them", () => {
+  it("requires a window on the latest-in-order and derived-join views, as the docs list them", () => {
     expect(
       LWQL_VIEW_CATALOG.filter(requiresTimeWindow)
         .map(({ name }) => name)
         .toSorted(),
     ).toEqual([
       "coding_session_events",
+      "coding_tool_results",
       "evaluations",
       "experiment_items",
       "experiment_run_results",
