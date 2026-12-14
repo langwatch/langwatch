@@ -17,7 +17,7 @@ Feature: The gateway lists LangWatch's own models with their prices
     Given a LangWatch key that may call LangWatch models
     When the client GETs /v1/models
     Then the list holds "langwatch/instant-preview", "langwatch/evals-preview" and "langwatch/pii-redaction-1", each owned by "langwatch"
-    And "langwatch/instant-preview" has pricing input_per_1m_tokens_usd 0.055 and output_per_1m_tokens_usd 0
+    And "langwatch/instant-preview" has pricing input_per_1m_tokens_usd 0.0546 and output_per_1m_tokens_usd 0
     And "langwatch/evals-preview" has pricing input_per_1m_tokens_usd 0.13 and output_per_1m_tokens_usd 0.65
     And "langwatch/pii-redaction-1" has pricing per_1m_characters_usd 0.5
 

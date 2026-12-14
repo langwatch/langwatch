@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -206,5 +207,19 @@ func TestSignatureOf_MirrorTierChangeRecyclesWorker(t *testing.T) {
 	garbage := SignatureOf("project-1", "user-1", "m", nil, nil, nil, "wide-open")
 	if garbage != skip {
 		t.Fatalf("an unrecognized tier must fingerprint as skip (garbage=%+v skip=%+v)", garbage, skip)
+	}
+}
+
+// The dispatch body's credentials decode the key role the control plane sends,
+// so the worker signature sees it for every role.
+func TestCredentials_DecodeTheKeyRoleOfTheDispatchBody(t *testing.T) {
+	for _, role := range []string{"person", "read_only", "team"} {
+		var creds Credentials
+		if err := json.Unmarshal([]byte(`{"langwatchKeyRole":"`+role+`"}`), &creds); err != nil {
+			t.Fatalf("decode %s: %v", role, err)
+		}
+		if creds.LangwatchKeyRole != role {
+			t.Fatalf("LangwatchKeyRole = %q, want %q", creds.LangwatchKeyRole, role)
+		}
 	}
 }
