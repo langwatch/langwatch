@@ -48,6 +48,8 @@ const targetOutput = (overrides: Partial<BatchTargetOutput> = {}): BatchTargetOu
 const handleOf = (entries: FeedbackEntry[]): ResultFeedbackHandle => ({
   index: indexFeedback({ entries, storedOnly: true }),
   mayRate: true,
+  readError: null,
+  retryRead: vi.fn(),
   rate: vi.fn(async () => true),
   remove: vi.fn(async () => {}),
 });

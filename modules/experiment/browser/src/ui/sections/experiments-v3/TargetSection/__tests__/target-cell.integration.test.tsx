@@ -1004,4 +1004,30 @@ describe("TargetCellContent feedback", () => {
 
     await waitFor(() => expect(screen.queryByTestId("expanded-cell-backdrop")).toBeNull());
   });
+
+  /** @scenario A comment typed on one output is never saved on the output that replaces it */
+  it("never saves a typed comment on the output that replaced the one it was typed for", async () => {
+    const user = userEvent.setup();
+    const first = feedbackOf();
+    const second = feedbackOf();
+    const cell = (feedback: CellFeedback, traceId: string) => (
+      <TargetCellContent
+        target={createTarget()}
+        output="Test output"
+        evaluatorResults={{}}
+        row={0}
+        traceId={traceId}
+        feedback={feedback}
+      />
+    );
+    const { rerender } = renderWithDesignSystem(cell(first, "trace-a"));
+    await user.click(screen.getByTestId("feedback-up-target-1"));
+    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "About A");
+
+    rerender(cell(second, "trace-b"));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+
+    expect(second.onRate).not.toHaveBeenCalled();
+    expect(first.onRate).toHaveBeenLastCalledWith({ verdict: "up", comment: "About A" });
+  });
 });

@@ -450,11 +450,14 @@ const closesOnEscape = ({
 const renderFeedback = ({
   feedback,
   targetId,
+  outputKey,
   state,
   onOpenChange,
 }: {
   feedback: CellFeedback | undefined;
   targetId: string;
+  /** Names the output shown, so a typed comment never follows the cell to another output. */
+  outputKey: string;
   state: { isEvaluator: boolean; hasOutput: boolean; hasError: boolean; isRunning: boolean };
   onOpenChange: (isOpen: boolean) => void;
 }): ReactNode => {
@@ -463,7 +466,7 @@ const renderFeedback = ({
   const parts = { ...rest, targetId, onOpenChange };
   const hasThumbs = mayRate && !state.isEvaluator && isRatableCell(state);
   return (
-    <HStack gap={0} _empty={{ display: "none" }}>
+    <HStack key={outputKey} gap={0} _empty={{ display: "none" }}>
       {hasThumbs && <FeedbackThumbs {...parts} />}
       <FeedbackMarker {...parts} mayRate={mayRate} isBesideThumbs={hasThumbs} />
     </HStack>
@@ -474,6 +477,7 @@ export function TargetCellContent({
   target,
   output,
   evaluatorResults,
+  row,
   error,
   domainError,
   isLoading,
@@ -648,6 +652,7 @@ export function TargetCellContent({
   const feedbackContent = renderFeedback({
     feedback,
     targetId: target.id,
+    outputKey: `${row}:${target.id}:${traceId ?? ""}`,
     state: {
       isEvaluator: target.type === "evaluator",
       hasOutput: displayOutput !== "",

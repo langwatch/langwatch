@@ -27,7 +27,13 @@ const ResultsCellFeedback: RenderResultFeedback = ({
   const parts = { targetId: targetOutput.targetId, entries, onRate, onRemove, onOpenChange };
   const hasThumbs = handle.mayRate && isRatable;
   return (
-    <HStack gap={0} _empty={{ display: "none" }} minWidth={FEEDBACK_WIDTH}>
+    <HStack
+      // A changed output unmounts the old controls, so a typed comment stays with its output.
+      key={`${rowIndex}:${targetOutput.targetId}:${targetOutput.traceId ?? ""}`}
+      gap={0}
+      _empty={{ display: "none" }}
+      minWidth={FEEDBACK_WIDTH}
+    >
       {hasThumbs && <FeedbackThumbs {...parts} />}
       <FeedbackMarker {...parts} mayRate={handle.mayRate} isBesideThumbs={hasThumbs} />
     </HStack>

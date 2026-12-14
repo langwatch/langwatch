@@ -10,8 +10,10 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
-import type { FeedbackEntry } from "../../../../model/result-feedback.ts";
+import { ResultFeedbackProvider } from "../../../../behavior/result-feedback-context.ts";
+import { EMPTY_FEEDBACK_INDEX, type FeedbackEntry } from "../../../../model/result-feedback.ts";
 import { FeedbackMarker } from "../feedback-marker.tsx";
+import { FeedbackReadError } from "../feedback-read-error.tsx";
 import { FeedbackThumbs } from "../feedback-thumbs.tsx";
 
 /** jsdom has no IntersectionObserver, which the popover's positioning asks for. */
@@ -357,6 +359,38 @@ describe("FeedbackThumbs while a save is in flight", () => {
     await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
   });
 
+  /** @scenario Text typed while a save is pending is not lost */
+  it("does not take text typed while the save is pending", async () => {
+    const user = userEvent.setup();
+    const onRate = vi.fn().mockReturnValue(new Promise(() => {}));
+    renderWithDesignSystem(
+      <FeedbackThumbs
+        targetId="target-a"
+        entries={[entry({ verdict: "up" })]}
+        onRate={onRate}
+        onRemove={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /thumbs up/i }));
+    const box = await screen.findByRole("textbox", { name: /comment/i });
+    await user.type(box, "first");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await user.type(box, " second");
+
+    expect(box).toHaveValue("first");
+  });
+
+  /** @scenario The comment box is a named dialog */
+  it("names the comment box for a screen reader", async () => {
+    const user = userEvent.setup();
+    renderThumbs([entry({ verdict: "up" })]);
+
+    await user.click(screen.getByRole("button", { name: /thumbs up/i }));
+
+    expect(await screen.findByRole("dialog", { name: /feedback on this output/i })).toBeVisible();
+  });
+
   /** @scenario A control that goes away with its box open frees the cell's Escape */
   it("tells the cell the box is closed when the thumbs unmount while it is open", async () => {
     const user = userEvent.setup();
@@ -496,5 +530,53 @@ describe("FeedbackMarker whose entries go away while open", () => {
     fireEvent.click(screen.getByRole("button", { name: "empty" }));
 
     await waitFor(() => expect(onOpenChange).toHaveBeenLastCalledWith(false));
+  });
+});
+
+describe("FeedbackReadError", () => {
+  afterEach(cleanup);
+
+  /** @scenario A failed read of the verdicts says so and can be tried again */
+  it("says the feedback could not be loaded and offers Retry", async () => {
+    const user = userEvent.setup();
+    const retryRead = vi.fn();
+    renderWithDesignSystem(
+      <ResultFeedbackProvider
+        value={{
+          index: EMPTY_FEEDBACK_INDEX,
+          mayRate: true,
+          readError: new Error("down"),
+          retryRead,
+          rate: vi.fn(),
+          remove: vi.fn(),
+        }}
+      >
+        <FeedbackReadError />
+      </ResultFeedbackProvider>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/couldn't load/i);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(retryRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing when the feedback was read", () => {
+    renderWithDesignSystem(
+      <ResultFeedbackProvider
+        value={{
+          index: EMPTY_FEEDBACK_INDEX,
+          mayRate: true,
+          readError: null,
+          retryRead: vi.fn(),
+          rate: vi.fn(),
+          remove: vi.fn(),
+        }}
+      >
+        <FeedbackReadError />
+      </ResultFeedbackProvider>,
+    );
+
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

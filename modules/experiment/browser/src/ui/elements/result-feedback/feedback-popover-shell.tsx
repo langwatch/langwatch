@@ -40,6 +40,7 @@ export function FeedbackPopoverContent({ children }: { children: ReactNode }) {
       width="360px"
       maxWidth="calc(100vw - 32px)"
       data-feedback-control
+      aria-label="Feedback on this output"
       // React bubbles portal clicks to the table cell, which would select it and trap Tab.
       onClick={(event) => event.stopPropagation()}
     >

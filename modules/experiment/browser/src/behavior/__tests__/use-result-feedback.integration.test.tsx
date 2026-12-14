@@ -51,7 +51,7 @@ function fakeServer({
 }: {
   list: (input: Record<string, unknown>) => FeedbackEntry[] | Promise<FeedbackEntry[]>;
   set?: (input: Record<string, unknown>, attempt: number) => Response | Promise<Response>;
-  remove?: () => Response;
+  remove?: (input: Record<string, unknown>) => Response | Promise<Response>;
 }) {
   const calls: Call[] = [];
   const fetch: typeof globalThis.fetch = async (request, init) => {
@@ -70,7 +70,7 @@ function fakeServer({
       const attempt = calls.filter((call) => call.path === path).length;
       return set(input, attempt);
     }
-    if (path === "experiments.removeResultFeedback" && remove) return remove();
+    if (path === "experiments.removeResultFeedback" && remove) return remove(input);
     throw new Error(`unexpected call to ${path}`);
   };
   return { calls, links: [httpLink({ url: TRPC_URL, fetch })] };
@@ -174,6 +174,99 @@ describe("useResultFeedback", () => {
 
     await waitFor(() => expect(showErrorToast).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(ownVerdictOf(result)?.verdict).toBe("up"));
+  });
+
+  /** @scenario A failed read of the verdicts says so and can be tried again */
+  it("reports a failed read and reads again on retry", async () => {
+    let isDown = true;
+    const server = fakeServer({
+      list: () => {
+        if (isDown) throw new Error("down");
+        return [entry({ id: "fb-own" })];
+      },
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(result.current.readError).not.toBeNull());
+
+    isDown = false;
+    act(() => result.current.retryRead());
+
+    await waitFor(() => expect(ownVerdictOf(result)?.id).toBe("fb-own"));
+    expect(result.current.readError).toBeNull();
+  });
+
+  /** @scenario A refused save puts the screen back */
+  it("puts the earlier verdict back at once when another write keeps the list from being read", async () => {
+    const earlier = entry({ id: "fb-earlier", verdict: "up", comment: "Good" });
+    let openGate: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (openGate = resolve));
+    const server = fakeServer({
+      list: () => [earlier],
+      set: async (input) => {
+        if (input.targetId !== "target-b") return refused();
+        await gate;
+        return answered(entry({ id: "fb-b", targetId: "target-b", traceId: "trace-2" }));
+      },
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(ownVerdictOf(result)?.id).toBe("fb-earlier"));
+    const readsBefore = () =>
+      server.calls.filter((call) => call.path === "experiments.listResultFeedback").length;
+    const other = { rowIndex: 1, targetId: "target-b", traceId: "trace-2" };
+    let slow: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      slow = result.current.rate({ cell: other, verdict: "up", comment: undefined });
+    });
+    const reads = readsBefore();
+
+    await act(async () => {
+      await result.current.rate({ cell: CELL, verdict: "down", comment: "Good" });
+    });
+
+    expect(showErrorToast).toHaveBeenCalledTimes(1);
+    expect(readsBefore()).toBe(reads);
+    expect(ownVerdictOf(result)).toMatchObject({ verdict: "up", comment: "Good" });
+    openGate();
+    await act(async () => {
+      await slow;
+    });
+  });
+
+  /** @scenario A refused removal puts the verdict back */
+  it("puts a verdict back at once and tells the person when a removal is refused", async () => {
+    const earlier = entry({ id: "fb-earlier", verdict: "up", comment: "Good" });
+    let openGate: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (openGate = resolve));
+    const server = fakeServer({
+      list: () => [earlier],
+      set: async () => {
+        await gate;
+        return answered(entry({ id: "fb-b", targetId: "target-b", traceId: "trace-2" }));
+      },
+      remove: () => refused(),
+    });
+    const { result } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(ownVerdictOf(result)?.id).toBe("fb-earlier"));
+    const reads = () =>
+      server.calls.filter((call) => call.path === "experiments.listResultFeedback").length;
+    const other = { rowIndex: 1, targetId: "target-b", traceId: "trace-2" };
+    let slow: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      slow = result.current.rate({ cell: other, verdict: "up", comment: undefined });
+    });
+    const before = reads();
+
+    await act(async () => {
+      await result.current.remove(earlier);
+    });
+
+    expect(showErrorToast).toHaveBeenCalledTimes(1);
+    expect(reads()).toBe(before);
+    expect(ownVerdictOf(result)).toMatchObject({ id: "fb-earlier", comment: "Good" });
+    openGate();
+    await act(async () => {
+      await slow;
+    });
   });
 
   /** @scenario A write the run has not stored yet is asked again */

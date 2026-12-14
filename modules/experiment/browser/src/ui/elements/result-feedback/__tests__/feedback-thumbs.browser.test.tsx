@@ -91,6 +91,21 @@ function Harness({
 afterEach(() => cleanup());
 
 describe("feedback thumbs in real Chromium", () => {
+  describe("when focus leaves the open popover", () => {
+    /** @scenario Tabbing out of the comment box leaves focus where the person went */
+    it("leaves focus on the control Tab moved to", async () => {
+      renderWithDesignSystem(<Harness />);
+      await userEvent.click(screen.getByTestId("feedback-up-target-a"));
+      await screen.findByTestId("feedback-panel");
+
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+
+      await waitFor(() => expect(screen.queryByTestId("feedback-panel")).toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(document.activeElement).toBe(screen.getByTestId("after"));
+    });
+  });
+
   describe("when the popover is closed with Save", () => {
     /** @scenario Tab leaves the thumbs after Save or Remove while a table cell is selected */
     it("lets Tab move on to the next control", async () => {

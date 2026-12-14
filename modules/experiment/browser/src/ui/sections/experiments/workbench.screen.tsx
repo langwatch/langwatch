@@ -42,6 +42,7 @@ import { SavedDatasetLoaders } from "../../../ui/sections/experiments-v3/saved-d
 import { TableSettingsMenu } from "../../../ui/sections/experiments-v3/table-settings-menu.tsx";
 import { UndoRedo } from "../../../ui/sections/experiments-v3/undo-redo.tsx";
 import { VersionHistoryButton } from "../../../ui/sections/experiments-v3/version-history-button.tsx";
+import { FeedbackReadError } from "../../elements/result-feedback/feedback-read-error.tsx";
 import { HandledErrorAlert } from "../../elements/workflow/studio-host/errors.tsx";
 import { useRegisterLangyActions, useRegisterLangyHandlers } from "../langy/langy-page-context.tsx";
 
@@ -268,6 +269,7 @@ export default function ExperimentsWorkbenchPage() {
         >
           <Box position="absolute" inset={0} overflow="auto">
             <WorkbenchResultFeedbackScope>
+              <FeedbackReadError />
               <EvaluationsV3Table
                 isLoadingExperiment={isLoadingExperiment}
                 isLoadingDatasets={isLoadingDatasets}

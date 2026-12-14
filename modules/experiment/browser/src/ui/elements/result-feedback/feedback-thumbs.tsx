@@ -16,6 +16,7 @@ import {
   useReportedOpen,
 } from "./feedback-popover-shell.tsx";
 import { useFeedbackDraft } from "./use-feedback-draft.ts";
+import { useFocusReturn } from "./use-focus-return.ts";
 
 type Verdict = FeedbackEntry["verdict"];
 
@@ -68,10 +69,11 @@ export function FeedbackThumbs({
     onRate,
   });
   const { isOpen, setOpen } = useReportedOpen({ onOpenChange });
+  const focus = useFocusReturn(() => thumbs.current[chosenVerdict()]);
   const close = () => {
     discard();
     setOpen(false);
-    thumbs.current[chosenVerdict()]?.focus();
+    focus.restore();
   };
   // Dismissed by a click away or Escape: a typed comment is saved, never dropped.
   const dismiss = () => {
@@ -129,6 +131,7 @@ export function FeedbackThumbs({
       open={isOpen}
       onOpenChange={({ open }) => (open ? setOpen(true) : dismiss())}
       positioning={FEEDBACK_POSITIONING}
+      onFocusOutside={focus.leftByFocus}
       lazyMount
       unmountOnExit
       initialFocusEl={() => commentRef.current}

@@ -25,6 +25,7 @@ import { describeCellFailure } from "../../../model/cell-failure.ts";
 import type { ExperimentRow } from "../../../model/experiment-api-map.ts";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
 import { EvaluatorResultChip } from "../../elements/evaluator/evaluator-result-chip.tsx";
+import { FeedbackReadError } from "../../elements/result-feedback/feedback-read-error.tsx";
 import { downloadCsv } from "../batch-evaluation-results.csv.ts";
 import {
   transformBatchEvaluationData,
@@ -569,6 +570,7 @@ export function BatchEvaluationResults({
                   runId={compareMode ? undefined : selectedRunId}
                   storedOnly
                 >
+                  <FeedbackReadError />
                   <BatchEvaluationResultsTable
                     data={transformedData}
                     isLoading={runDataQuery.isLoading && !compareMode}

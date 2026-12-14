@@ -49,6 +49,10 @@ export type ResultFeedbackHandle = Readonly<{
   /** Verdicts by cell; empty until the list answers. */
   index: FeedbackIndex;
   mayRate: boolean;
+  /** Why the list could not be read, or null; verdicts already held stay shown meanwhile. */
+  readError: unknown;
+  /** Reads the list again. */
+  retryRead: () => void;
   /** Resolves to whether the server kept the verdict. */
   rate: (request: RateRequest) => Promise<boolean>;
   remove: (entry: FeedbackEntry) => Promise<void>;
@@ -276,7 +280,7 @@ function useFeedbackIndex({
   storedOnly: boolean;
   onScreen: { current: readonly FeedbackEntry[] };
   pending: PendingWrites;
-}): FeedbackIndex {
+}): { index: FeedbackIndex; readError: unknown; retryRead: () => void } {
   const query = experimentApi.experiments.listResultFeedback.useQuery(
     input ?? { projectId: "", experimentId: "", runId: "" },
     {
@@ -300,10 +304,13 @@ function useFeedbackIndex({
       ? withPendingWrites({ entries: carried, pending: pending.current, input })
       : carried;
   onScreen.current = entries ?? [];
-  return useMemo(
+  const index = useMemo(
     () => (entries ? indexFeedback({ entries, storedOnly }) : EMPTY_FEEDBACK_INDEX),
     [entries, storedOnly],
   );
+  const { refetch } = query;
+  const retryRead = useCallback(() => void refetch(), [refetch]);
+  return { index, readError: query.isError ? query.error : null, retryRead };
 }
 
 /** A traced cell is named by its trace, whatever row each side calls it; an untraced one by row. */
@@ -501,8 +508,16 @@ export function useResultFeedback({
     () => ({ input, onScreen, queues, storedOnly, inFlight, pending }),
     [input, storedOnly],
   );
+  const { index, readError, retryRead } = useFeedbackIndex({
+    input,
+    storedOnly,
+    onScreen,
+    pending,
+  });
   return {
-    index: useFeedbackIndex({ input, storedOnly, onScreen, pending }),
+    index,
+    readError,
+    retryRead,
     mayRate: useMayRateResults() && input !== null,
     rate: useRate(context),
     remove: useRemove(context),

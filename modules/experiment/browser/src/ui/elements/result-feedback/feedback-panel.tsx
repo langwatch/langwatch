@@ -100,6 +100,8 @@ export function FeedbackPanel({
             rows={3}
             value={typed ?? own?.comment ?? ""}
             maxLength={COMMENT_MAX_LENGTH}
+            // What was sent is what the server gets: typing more would close with the old text.
+            readOnly={isSaving}
             placeholder="Add a comment (optional)"
             aria-label="Comment on this output"
             onChange={(event) => {
