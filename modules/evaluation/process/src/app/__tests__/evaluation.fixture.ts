@@ -173,7 +173,10 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
       recordDatasetRow: unreachable("cost ledger"),
     },
     runner: { runEvaluation: unreachable("evaluator runtime") },
-    draftTests: { test: unreachable("online evaluation test runtime") },
+    draftTests: {
+      test: unreachable("online evaluation test runtime"),
+      preview: unreachable("online evaluation test runtime"),
+    },
   };
 }
 
