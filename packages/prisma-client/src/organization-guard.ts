@@ -342,6 +342,13 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   BlockedSeatChange: {
     platformScopeActions: ["findMany"],
   },
+  // Billing's prepaid credits (ADR-250): read by organization; a Stripe webhook names only its
+  // checkout session or payment intent, each one organization's own payment.
+  CreditPurchase: {
+    extraBound: ({ clause }) =>
+      typeof clauseField(clause, "stripeCheckoutSessionId") === "string" ||
+      typeof clauseField(clause, "stripePaymentIntentId") === "string",
+  },
   AiToolEntry: {},
   GatewayBudget: {},
   GatewayConnectUpstream: {},

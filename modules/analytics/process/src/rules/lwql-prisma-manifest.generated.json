@@ -31071,6 +31071,178 @@
       ]
     },
     {
+      "name": "CreditPurchase",
+      "tableName": "CreditPurchase",
+      "documentation": "One prepaid credits purchase (ADR-250): a one-off Stripe Checkout payment, spent first on\nbillable Strict PII checks for 12 months. Billing owns it. Amounts are whole US cents.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "amountUsdCents",
+          "columnName": "amountUsdCents",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The credit bought, in US cents, whatever currency the card was charged in."
+        },
+        {
+          "name": "chargedAmountMinor",
+          "columnName": "chargedAmountMinor",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "What the card was charged, in the minor unit of `chargedCurrency` (EUR at 0.85 per USD)."
+        },
+        {
+          "name": "chargedCurrency",
+          "columnName": "chargedCurrency",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "\"USD\" or \"EUR\"."
+        },
+        {
+          "name": "stripeCheckoutSessionId",
+          "columnName": "stripeCheckoutSessionId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "One purchase per paid checkout: a replayed webhook finds this row."
+        },
+        {
+          "name": "stripePaymentIntentId",
+          "columnName": "stripePaymentIntentId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "stripeInvoiceId",
+          "columnName": "stripeInvoiceId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "purchasedByUserId",
+          "columnName": "purchasedByUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "purchasedAt",
+          "columnName": "purchasedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "When our webhook recorded the paid checkout, never Stripe's event time."
+        },
+        {
+          "name": "expiresAt",
+          "columnName": "expiresAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "purchasedAt plus 12 calendar months."
+        },
+        {
+          "name": "state",
+          "columnName": "state",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "\"paid\", \"disputed\", \"kept\" (a dispute we won) or \"refunded_by_stripe\"."
+        },
+        {
+          "name": "disputedAt",
+          "columnName": "disputedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "keptAt",
+          "columnName": "keptAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "refundedAt",
+          "columnName": "refundedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "depletionNoticeSentAt",
+          "columnName": "depletionNoticeSentAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When \"Your credits ran out\" went out for this, the newest purchase."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "InstanceIdentity",
       "tableName": "InstanceIdentity",
       "documentation": "The identity this install presents to LangWatch (ADR-139, section 2).\n\nExactly one row, minted on first use and never rewritten. It survives\nrestarts, backups and hostname changes, and an install restored into\nanother database mints another one, which is what the registry refuses as\nthe wrong instance.\n\nIt replaced an identity built from the organization name and id, which\nleaked the customer's name in cleartext, named one organization rather than\none install, and could not be joined to a license row without splitting a\nstring.",

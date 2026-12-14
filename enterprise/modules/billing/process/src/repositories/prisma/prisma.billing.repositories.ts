@@ -12,6 +12,7 @@ import { PrismaBillingWebhookOrganizationRepository } from "./prisma.billing-web
 import { PrismaBillingWebhookSubscriptionRepository } from "./prisma.billing-webhook-subscription.repository.ts";
 import { PrismaBlockedSeatChangeRepository } from "./prisma.blocked-seat-change.repository.ts";
 import { PrismaConnectedBillingRepository } from "./prisma.connected-billing.repository.ts";
+import { PrismaCreditPurchaseRepository } from "./prisma.credit-purchase.repository.ts";
 import { PrismaDuplicateSubscriptionsReportRepository } from "./prisma.duplicate-subscriptions-report.repository.ts";
 import { PrismaLicenseRenewalClaimRepository } from "./prisma.license-renewal-claim.repository.ts";
 import { PrismaOrganizationPricingRepository } from "./prisma.organization-pricing.repository.ts";
@@ -37,6 +38,7 @@ export class PostgresBillingRepositories {
       checkpoints: PrismaBillingCheckpointRepository.create(prisma),
       connectedBilling: PrismaConnectedBillingRepository.create(prisma),
       contractBudgets: PrismaBillingContractBudgetRepository.create(prisma),
+      creditPurchases: PrismaCreditPurchaseRepository.create(prisma),
       duplicateSubscriptionsReports: PrismaDuplicateSubscriptionsReportRepository.create({
         database: prisma,
       }),

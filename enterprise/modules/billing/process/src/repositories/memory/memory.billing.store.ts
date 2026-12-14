@@ -10,6 +10,7 @@ import type {
   ConnectedInvoiceRecord,
   ConnectedSeatChangeRecord,
 } from "../connected-billing.repository.ts";
+import type { CreditPurchaseRecord } from "../credit-purchase.repository.ts";
 import type { BillingSubscriptionRecord } from "../subscription.repository.ts";
 
 /** An organization as every billing row in the memory tier sees it. */
@@ -99,6 +100,8 @@ export class MemoryBillingStore {
   readonly connectedInvoices = new Map<string, ConnectedInvoiceRecord & { accountId: string }>();
   /** When each account's statement for a month went out, keyed `accountId|month`. */
   readonly connectedStatements = new Map<string, string>();
+  /** Prepaid credits purchases (ADR-250), in the order they were recorded. */
+  readonly creditPurchases: CreditPurchaseRecord[] = [];
   readonly subscriptions: BillingSubscriptionRecord[] = [];
   /** The Subscription rows an operator gave a limit beyond seats (a custom deal), by id. */
   readonly customLimitSubscriptions = new Set<string>();

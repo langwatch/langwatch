@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+/**
+ * @vitest-environment node
+ * Prepaid credits purchases on a real Postgres, through the tenancy guards.
+ * @see ../../../../../specs/credits.feature
+ */
+import { randomUUID } from "node:crypto";
+
+import { createLogger } from "@langwatch/observability";
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaTenancyGuardService,
+} from "@langwatch/prisma-client";
+import { Temporal } from "@langwatch/time";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { PrismaCreditPurchaseRepository } from "../prisma.credit-purchase.repository.ts";
+
+const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+
+const at = (iso: string) => Temporal.Instant.from(iso);
+
+describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
+  const suffix = randomUUID().slice(0, 8);
+  const organizationId = `credit_purchase_${suffix}`;
+  const connection = PrismaConnectionService.create({
+    guard: PrismaTenancyGuardService.create(),
+    logger: createLogger("langwatch:billing:test:credit-purchase"),
+  }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
+  const prisma = connection.client;
+  const purchases = PrismaCreditPurchaseRepository.create(prisma);
+
+  afterAll(async () => {
+    await prisma.creditPurchase.deleteMany({ where: { organizationId } });
+    await prisma.$disconnect();
+  });
+
+  /** @scenario "Purchases are kept on Postgres" */
+  it("keeps one row per session, stamps its dispute once and lists oldest first", async () => {
+    const paid = {
+      organizationId,
+      amountUsdCents: 2500,
+      chargedAmountMinor: 2125,
+      chargedCurrency: "EUR" as const,
+      stripeCheckoutSessionId: `cs_${suffix}`,
+      stripePaymentIntentId: `pi_${suffix}`,
+      stripeInvoiceId: `in_${suffix}`,
+      purchasedByUserId: "user_owner",
+      purchasedAt: at("2026-03-01T10:05:00Z"),
+      expiresAt: at("2027-03-01T10:05:00Z"),
+    };
+    const [first, replay] = await Promise.all([
+      purchases.recordPaid(paid),
+      purchases.recordPaid(paid),
+    ]);
+    expect([first.recorded, replay.recorded].filter(Boolean)).toHaveLength(1);
+    expect(replay.purchase.id).toBe(first.purchase.id);
+
+    await purchases.recordPaid({
+      ...paid,
+      stripeCheckoutSessionId: `cs_${suffix}_early`,
+      stripePaymentIntentId: `pi_${suffix}_early`,
+      purchasedAt: at("2026-01-01T00:00:00Z"),
+    });
+
+    const disputed = await purchases.markDisputed({
+      stripePaymentIntentId: `pi_${suffix}`,
+      at: at("2026-03-05T00:00:00Z"),
+    });
+    expect(disputed).toMatchObject([{ id: first.purchase.id, state: "disputed" }]);
+    expect(
+      await purchases.markDisputed({
+        stripePaymentIntentId: `pi_${suffix}`,
+        at: at("2026-03-06T00:00:00Z"),
+      }),
+    ).toEqual([]);
+
+    const listed = await purchases.findByOrganization({ organizationId });
+    expect(listed.map((each) => each.stripeCheckoutSessionId)).toEqual([
+      `cs_${suffix}_early`,
+      `cs_${suffix}`,
+    ]);
+    expect(listed[1]).toMatchObject({
+      amountUsdCents: 2500,
+      chargedAmountMinor: 2125,
+      chargedCurrency: "EUR",
+      disputedAt: at("2026-03-05T00:00:00Z"),
+      keptAt: null,
+    });
+  });
+});

@@ -8266,6 +8266,40 @@ model BlockedSeatChange {
   @@index([organizationId])
 }
 
+/// One prepaid credits purchase (ADR-250): a one-off Stripe Checkout payment, spent first on
+/// billable Strict PII checks for 12 months. Billing owns it. Amounts are whole US cents.
+model CreditPurchase {
+  id                      String    @id @default(nanoid())
+  organizationId          String
+  /// The credit bought, in US cents, whatever currency the card was charged in.
+  amountUsdCents          Int
+  /// What the card was charged, in the minor unit of `chargedCurrency` (EUR at 0.85 per USD).
+  chargedAmountMinor      Int
+  /// "USD" or "EUR".
+  chargedCurrency         String
+  /// One purchase per paid checkout: a replayed webhook finds this row.
+  stripeCheckoutSessionId String    @unique
+  stripePaymentIntentId   String?
+  stripeInvoiceId         String?
+  purchasedByUserId       String?
+  /// When our webhook recorded the paid checkout, never Stripe's event time.
+  purchasedAt             DateTime
+  /// purchasedAt plus 12 calendar months.
+  expiresAt               DateTime
+  /// "paid", "disputed", "kept" (a dispute we won) or "refunded_by_stripe".
+  state                   String    @default("paid")
+  disputedAt              DateTime?
+  keptAt                  DateTime?
+  refundedAt              DateTime?
+  /// When "Your credits ran out" went out for this, the newest purchase.
+  depletionNoticeSentAt   DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([organizationId])
+  @@index([stripePaymentIntentId])
+}
+
 /// The identity this install presents to LangWatch (ADR-139, section 2).
 ///
 /// Exactly one row, minted on first use and never rewritten. It survives

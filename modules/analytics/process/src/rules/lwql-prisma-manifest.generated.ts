@@ -3083,6 +3083,26 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly notifiedAt: "DateTime?";
   };
+  readonly CreditPurchase: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly amountUsdCents: "Int";
+    readonly chargedAmountMinor: "Int";
+    readonly chargedCurrency: "String";
+    readonly stripeCheckoutSessionId: "String";
+    readonly stripePaymentIntentId: "String?";
+    readonly stripeInvoiceId: "String?";
+    readonly purchasedByUserId: "String?";
+    readonly purchasedAt: "DateTime";
+    readonly expiresAt: "DateTime";
+    readonly state: "String";
+    readonly disputedAt: "DateTime?";
+    readonly keptAt: "DateTime?";
+    readonly refundedAt: "DateTime?";
+    readonly depletionNoticeSentAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly InstanceIdentity: {
     readonly id: "String";
     readonly instanceId: "String";
