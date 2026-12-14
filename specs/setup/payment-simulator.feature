@@ -74,6 +74,58 @@ Feature: paymentsim, a local stand-in for Stripe
       And refunding it again is refused with charge_already_refunded
 
     @unit
+    Scenario: A one-off checkout payment is created, paid and announced as Stripe does
+      Given a payment-mode checkout session for one priced line, with an invoice, tax and metadata
+      When the session is completed through the control API
+      Then a succeeded payment intent, its charge and a paid invoice exist and are listed
+      And checkout.session.completed names the mode, payment status, payment intent, invoice, amount, currency and metadata
+      And retrieving the session answers the same fields
+
+    @unit
+    Scenario: A one-off checkout without invoice creation leaves no invoice
+      Given a payment-mode checkout session with invoice creation off
+      When the session is completed
+      Then a payment intent exists and the session carries no invoice
+
+    @unit
+    Scenario: A one-off checkout page shows the amount and the buyer pays it there
+      Given an open payment-mode checkout session
+      When its hosted page is read and its Pay button pressed
+      Then the page shows the product, amount and currency, and the buyer returns to the success URL with the session paid
+
+    @unit
+    Scenario: A declined card leaves a one-off checkout open
+      Given a charge failure armed for the session's customer
+      When the session is completed
+      Then it is refused with card_declined and stays open and unpaid with no event
+      And completing it after the fault is spent succeeds
+
+    @unit
+    Scenario: A one-off checkout asks for what Stripe asks for
+      When a payment-mode session lacks a currency, unit amount, product name or quantity, mixes currencies, or names another mode
+      Then it is refused with parameter_missing or a 400
+
+    @unit
+    Scenario: A dispute is raised and closed on a charge
+      Given a paid one-off payment
+      When a dispute is raised on its charge and closed as won, then another as lost
+      Then charge.dispute.created and charge.dispute.closed carry the dispute, charge and payment intent ids
+      And a second open dispute, a bad status and closing twice are refused
+
+    @unit
+    Scenario: A refund of a one-off payment announces charge.refunded
+      Given a paid one-off payment
+      When it is refunded in part through the control API and the rest through the refunds API
+      Then refund.created and charge.refunded fire, the charge showing the amount refunded and refunded once whole
+      And refunding more is refused
+
+    @unit
+    Scenario: A subscription invoice's charge can be disputed and refunded too
+      Given a subscription whose first invoice was paid
+      When its charge is disputed and refunded through the control API
+      Then the events carry the invoice's payment intent
+
+    @unit
     Scenario: A payment-link checkout carries the link and the buyer's details
       Given a checkout session created with a payment link and the buyer's email
       When the session is completed through the control API with the buyer's name

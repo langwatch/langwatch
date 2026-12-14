@@ -28,6 +28,10 @@ func (s *Server) controlRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /_sim/api/payment-failures", s.handleArmFailure)
 	mux.HandleFunc("DELETE /_sim/api/payment-failures", s.handleClearFailures)
 	mux.HandleFunc("POST /_sim/api/checkout/{id}/complete", s.handleComplete)
+	mux.HandleFunc("POST /_sim/api/charges/{id}/dispute", s.handleDispute)
+	mux.HandleFunc("POST /_sim/api/charges/{id}/refund", s.handleRefund)
+	mux.HandleFunc("POST /_sim/api/disputes/{id}/close", s.handleCloseDispute)
+	mux.HandleFunc("GET /_sim/api/disputes", s.handleDisputes)
 	mux.HandleFunc("POST /_sim/api/invoices/{id}/retry", s.handleRetry)
 	mux.HandleFunc("GET /_sim/api/events", s.handleEvents)
 	mux.HandleFunc("POST /_sim/api/events/deliver", s.handleDeliver)
@@ -342,7 +346,10 @@ func (s *Server) handleCheckoutPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data := pageData{Title: "checkout", Action: "/checkout/" + sess.ID, Back: sess.CancelURL}
 	for _, l := range sess.lines {
-		data.Lines = append(data.Lines, fmt.Sprintf("%s × %d", l.Price.ID, orZero(l.Quantity)))
+		data.Lines = append(data.Lines, lineLabel(l))
+	}
+	if sess.Mode == "payment" {
+		data.Lines = append(data.Lines, fmt.Sprintf("Amount: %.2f %s", float64(sess.AmountTotal)/100, strings.ToUpper(deref(sess.Currency))))
 	}
 	_ = pageTemplate.Execute(w, data)
 }

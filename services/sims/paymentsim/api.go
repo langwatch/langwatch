@@ -32,6 +32,9 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 		"POST /v1/checkout/sessions":                  s.createSession,
 		"GET /v1/checkout/sessions/{id}/line_items":   s.sessionLines,
 		"GET /v1/checkout/sessions":                   s.listSessions,
+		"GET /v1/checkout/sessions/{id}":              s.getSession,
+		"GET /v1/payment_intents/{id}":                s.getPaymentIntent,
+		"GET /v1/charges/{id}":                        s.getCharge,
 		"POST /v1/checkout/sessions/{id}/expire":      s.expireSession,
 		"POST /v1/billing_portal/sessions":            s.createPortal,
 		"POST /v1/invoices":                           s.createInvoice,
@@ -326,8 +329,8 @@ func (s *Server) createSession(_ *http.Request, p params) (any, error) {
 	if mode == "" {
 		return nil, missingParam("mode")
 	}
-	if mode != "subscription" {
-		return nil, invalid("mode", "paymentsim fakes subscription checkout only, not mode %q.", mode)
+	if mode != "subscription" && mode != "payment" {
+		return nil, invalid("mode", "paymentsim fakes subscription and payment checkout only, not mode %q.", mode)
 	}
 	if p.str("success_url") == "" {
 		return nil, missingParam("success_url")
@@ -349,6 +352,9 @@ func (s *Server) createSession(_ *http.Request, p params) (any, error) {
 		PaymentLink: optional(p.str("payment_link")), customerEmail: p.str("customer_email"),
 	}
 	sess.anchor, _ = p.sub("subscription_data").integer("billing_cycle_anchor")
+	if mode == "payment" {
+		return s.paymentSession(sess, specs, p)
+	}
 	for i, spec := range specs {
 		pr := s.st.price(spec.str("price"))
 		if pr == nil {
@@ -366,6 +372,7 @@ func (s *Server) createSession(_ *http.Request, p params) (any, error) {
 		}
 		sess.lines = append(sess.lines, line)
 	}
+	sess.AmountSubtotal = sess.AmountTotal
 	sess.URL = ptr(s.cfg.PublicURL + "/checkout/" + sess.ID)
 	s.st.sessions[sess.ID] = sess
 	return sess, nil
@@ -387,28 +394,22 @@ func (s *Server) listSessions(_ *http.Request, p params) (any, error) {
 	return page(out, func(sess *Session) string { return sess.ID }, p, "/v1/checkout/sessions")
 }
 
-// createRefund refunds a paid invoice's payment, named by payment_intent or charge, in full
+// createRefund refunds a paid payment (an invoice's or a one-off checkout's), named by payment_intent or charge, in full
 // or by amount; a payment already given back is refused as Stripe refuses it.
 func (s *Server) createRefund(_ *http.Request, p params) (any, error) {
 	intent, err := refundIntent(p)
 	if err != nil {
 		return nil, err
 	}
-	inv := s.invoiceByIntent(intent)
-	if inv == nil {
+	pay := s.paymentByRef(intent)
+	if pay == nil {
 		return nil, noSuch("payment_intent", intent)
 	}
-	amount, err := refundAmount(p, intent, inv.AmountPaid-s.refundedOn(intent))
+	amount, err := refundAmount(p, intent, pay.Amount-s.refundedOn(intent))
 	if err != nil {
 		return nil, err
 	}
-	refund := &Refund{
-		ID: s.st.id("re"), Object: "refund", Amount: amount, Charge: "ch_" + strings.TrimPrefix(intent, "pi_"),
-		Created: s.now().Unix(), Currency: inv.Currency, PaymentIntent: intent, Status: "succeeded", Invoice: ptr(inv.ID),
-	}
-	s.st.refunds = append(s.st.refunds, refund)
-	s.emit("refund.created", refund, nil)
-	return refund, nil
+	return s.giveBack(pay, amount, !pay.fromInvoice), nil
 }
 
 // refundIntent names the payment a refund is for, from payment_intent or else from charge.

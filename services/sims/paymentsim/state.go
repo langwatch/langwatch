@@ -224,7 +224,9 @@ type Refund struct {
 type Session struct {
 	ID                string            `json:"id"`
 	Object            string            `json:"object"`
+	AmountSubtotal    int64             `json:"amount_subtotal"`
 	AmountTotal       int64             `json:"amount_total"`
+	AutomaticTax      *AutomaticTax     `json:"automatic_tax,omitempty"`
 	CancelURL         string            `json:"cancel_url"`
 	ClientReferenceID *string           `json:"client_reference_id"`
 	Created           int64             `json:"created"`
@@ -232,9 +234,11 @@ type Session struct {
 	Customer          *string           `json:"customer"`
 	CustomerDetails   *CustomerDetails  `json:"customer_details"`
 	Invoice           *string           `json:"invoice"`
+	InvoiceCreation   *InvoiceCreation  `json:"invoice_creation,omitempty"`
 	Livemode          bool              `json:"livemode"`
 	Metadata          map[string]string `json:"metadata"`
 	Mode              string            `json:"mode"`
+	PaymentIntent     *string           `json:"payment_intent"`
 	PaymentLink       *string           `json:"payment_link"`
 	PaymentStatus     string            `json:"payment_status"`
 	Status            string            `json:"status"`
@@ -246,6 +250,19 @@ type Session struct {
 	subMeta       map[string]string
 	anchor        int64
 	customerEmail string
+	invoiceMeta   map[string]string
+	intentMeta    map[string]string
+}
+
+// AutomaticTax is a payment session's tax setting; paymentsim computes no tax.
+type AutomaticTax struct {
+	Enabled bool    `json:"enabled"`
+	Status  *string `json:"status"`
+}
+
+// InvoiceCreation says whether a payment session leaves a paid invoice behind.
+type InvoiceCreation struct {
+	Enabled bool `json:"enabled"`
 }
 
 // CustomerDetails is what the buyer typed on the payment page; null until the session completes.
@@ -255,10 +272,13 @@ type CustomerDetails struct {
 }
 
 type sessionLine struct {
-	ID       string `json:"id"`
-	Object   string `json:"object"`
-	Price    *Price `json:"price"`
-	Quantity *int64 `json:"quantity"`
+	ID          string `json:"id"`
+	Object      string `json:"object"`
+	AmountTotal int64  `json:"amount_total,omitempty"`
+	Currency    string `json:"currency,omitempty"`
+	Description string `json:"description,omitempty"`
+	Price       *Price `json:"price"`
+	Quantity    *int64 `json:"quantity"`
 }
 
 // Meter is a billing meter.
@@ -302,6 +322,8 @@ type state struct {
 	invoices      []*Invoice
 	sessions      map[string]*Session
 	refunds       []*Refund
+	payments      []*Payment
+	disputes      []*Dispute
 	portals       map[string]map[string]any
 	meters        []*Meter
 	meterEvents   []meterEvent

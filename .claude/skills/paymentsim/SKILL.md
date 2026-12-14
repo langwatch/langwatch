@@ -30,7 +30,7 @@ customers create/retrieve/del · prices list (`expand[]=data.product`) · subscr
 create/retrieve/update/cancel (update and retrieve take `expand[]=latest_invoice`; update takes
 `payment_behavior=pending_if_incomplete`: a failed proration charge keeps the items, holds
 `pending_update` for 23 h and leaves the invoice open; paying it applies the update once, expiry
-voids it) · hosted invoice page at `hosted_invoice_url` (`/invoice/<id>`, a Pay button) · checkout sessions create + `line_items`, list (`customer`, `status`, `subscription`) and `expire` · refunds
+voids it) · hosted invoice page at `hosted_invoice_url` (`/invoice/<id>`, a Pay button) · checkout sessions create + `line_items`, retrieve, list (`customer`, `status`, `subscription`) and `expire` · one-off payments (below) · payment_intents and charges retrieve · refunds
 create (`payment_intent` or `charge`, optional `amount`; a paid invoice carries `payment_intent`
 `pi_<invoice>`, its charge is `ch_<invoice>`) · billing portal
 sessions · invoices create/list/search/retrieve/finalize/pay/create_preview · invoiceitems
@@ -38,7 +38,8 @@ create · billing meter_events create, meters list, `event_summaries` (minute-al
 billing credit_grants create. Anything else answers Stripe's 404 "Unrecognized request URL".
 
 Events fired: `checkout.session.completed`, `customer.subscription.created|updated|deleted`,
-`invoice.finalized|paid|payment_succeeded|payment_failed|payment_action_required|voided`, `refund.created`.
+`invoice.finalized|paid|payment_succeeded|payment_failed|payment_action_required|voided`, `refund.created`,
+`charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`.
 
 ## Control API (`/_sim/api`) and `haven sim payment`
 
@@ -53,6 +54,10 @@ Events fired: `checkout.session.completed`, `customer.subscription.created|updat
 | fail the next charges         | `POST payment-failures {"customer","times","kind"}`      | `haven sim payment fault --customer cus_…` |
 | retry an open invoice         | `POST invoices/{id}/retry`                               |                                            |
 | refunds given, with invoice   | `GET refunds`                                            | `haven sim payment refunds`                |
+| refund a charge (any amount)  | `POST charges/{ch_ or pi_}/refund {"amount"}`           |                                            |
+| raise a dispute               | `POST charges/{id}/dispute {"reason","amount"}`          |                                            |
+| close a dispute               | `POST disputes/{dp_}/close {"status":"won"}` or `"lost"` |                                            |
+| disputes raised               | `GET disputes`                                           |                                            |
 | list events + attempts        | `GET events?type=`                                       | `haven sim payment list`                   |
 | deliver ids in this order     | `POST events/deliver {"ids","signingSecret"}`            | `haven sim payment deliver --ids a,b`      |
 | queue without delivering      | `POST webhooks/hold {"held":true}`                       | `haven sim payment hold` / `release`       |
@@ -64,6 +69,16 @@ A licence purchase is a checkout carrying a payment link: create the session wit
 with the buyer's name. `checkout.session.completed` then names the link and carries
 `customer_details` {email, name}; billing routes it as a licence purchase only when
 `STRIPE_LICENSE_PAYMENT_LINK_ID` equals that link.
+
+A one-off payment (prepaid credits) is a checkout with `mode=payment`, `line_items[n][price_data][currency|unit_amount|product_data][name]`
+(or an existing one-time `price`) and `quantity`, plus `success_url`, `customer` or `customer_email`, `metadata`,
+`payment_intent_data[metadata]`, `automatic_tax[enabled]` (no tax is computed) and `invoice_creation[enabled]`
+(`invoice_creation[invoice_data][metadata]`). Completing it (the page's Pay button or `POST checkout/{id}/complete`)
+makes a succeeded payment intent `pi_…` and charge `ch_…`, a paid invoice when asked (listed by `GET /v1/invoices?customer=`,
+with `hosted_invoice_url` and `invoice_pdf`), and fires `checkout.session.completed` with `mode` payment, `payment_status` paid,
+`payment_intent`, `invoice`, `amount_total`, `currency`, `metadata`. An armed card fault answers `card_declined` and the
+session stays open. Refunds through `POST /v1/refunds` or the control API fire `refund.created` then `charge.refunded`
+(the invoice-charge refund of a subscription fires `refund.created` only, as before); disputes work on any paid charge.
 
 Duplicate = the same id twice in `deliver`; out of order = ids reversed; bad signature =
 `signingSecret` other than the configured one. The signature timestamp is the wall clock,

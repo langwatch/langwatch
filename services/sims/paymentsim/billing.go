@@ -482,10 +482,10 @@ func (s *Server) nextDue(now int64) *Subscription {
 	return due
 }
 
-// completeCheckout pays a subscription checkout. checkout.session.completed is
-// queued before the subscription's own events so the happy path never leans on a
-// retry; replay events through the control API to test any other order. A
-// declined card leaves the session open.
+// completeCheckout pays a checkout; a payment-mode session goes to completePayment.
+// A subscription's checkout.session.completed is queued before its own events so the
+// happy path never leans on a retry; replay events through the control API to test
+// any other order. A declined card leaves the session open.
 func (s *Server) completeCheckout(sess *Session) *apiError {
 	if sess.Status != "open" {
 		return &apiError{status: http.StatusBadRequest, errType: "invalid_request_error", code: "checkout_session_not_open", message: "This Checkout Session is no longer open."}
@@ -508,6 +508,9 @@ func (s *Server) completeCheckout(sess *Session) *apiError {
 	}
 	if sess.CustomerDetails == nil {
 		sess.CustomerDetails = &CustomerDetails{Email: optional(sess.customerEmail)}
+	}
+	if sess.Mode == "payment" {
+		return s.completePayment(sess)
 	}
 	subID, invoiceID := s.st.id("sub"), s.st.nextID("in")
 	sess.Status, sess.PaymentStatus, sess.Subscription, sess.Invoice = "complete", "paid", &subID, &invoiceID
