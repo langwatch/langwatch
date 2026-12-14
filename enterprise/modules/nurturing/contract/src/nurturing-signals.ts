@@ -324,6 +324,21 @@ const nurturingSignalSchemaDefinition = z.discriminatedUnion("kind", [
     runLimit: z.number().int().nonnegative(),
   }),
   z.object({
+    /** An online evaluation reached its daily cap; once per monitor, UTC day, cap and revision. */
+    kind: z.literal("online_evaluation_capped"),
+    ...signalSource,
+    organizationId: id,
+    memberUserIds: z.array(id),
+    projectId: id,
+    monitorId: id,
+    /** The UTC day the cap was reached, as YYYY-MM-DD. */
+    day: id,
+    capUsd: z.number().positive(),
+    spentUsd: z.number().nonnegative(),
+    /** When it runs again: the next 00:00 UTC, in epoch milliseconds. */
+    resumesAt: z.number().int().nonnegative(),
+  }),
+  z.object({
     kind: z.literal("checkout_completed"),
     ...signalSource,
     organizationId: id,

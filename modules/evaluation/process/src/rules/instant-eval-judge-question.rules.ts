@@ -1,6 +1,6 @@
 /**
- * Turns an LLM judge's settings into one Instant Evals question and the text it reads (ADR-174
- * decisions 2 to 5), and maps a score answer back onto the judge's own range.
+ * Turns an LLM judge's settings into its Instant Evals verdict question and the text it reads
+ * (ADR-174 decisions 2 to 5, extra questions ADR-240), and maps a score back onto its range.
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
@@ -52,8 +52,17 @@ export interface InstantEvalJudgeInputs {
 }
 
 type InstantEvalJudgeRequest =
-  | { readonly kind: "ask"; readonly question: InstantEvalQuestion; readonly text: string }
-  | { readonly kind: "nothing_to_judge" };
+  | {
+      readonly kind: "ask";
+      /** The verdict question. */
+      readonly question: InstantEvalQuestion;
+      /** Every question the request asks: the verdict question first, then any extra ones. */
+      readonly questions: readonly InstantEvalQuestion[];
+      readonly text: string;
+    }
+  | { readonly kind: "nothing_to_judge" }
+  /** The questions leave no room for any text: judging would read nothing. */
+  | { readonly kind: "no_room_for_text" };
 
 /** The score range a judge's settings name, with unset bounds read as 0 to 1. */
 type InstantEvalJudgeScoreRange = Pick<SettingsOf<"langevals/llm_score">, "min" | "max">;
@@ -61,32 +70,37 @@ type InstantEvalJudgeScoreRange = Pick<SettingsOf<"langevals/llm_score">, "min" 
 export function buildInstantEvalJudgeRequest({
   judge,
   inputs,
+  extraQuestions = [],
   limits = INSTANT_EVAL_CLASSIFIER_LIMITS,
 }: {
   judge: InstantEvalJudge;
   inputs: InstantEvalJudgeInputs;
+  /** Asked in the same request after the verdict question (ADR-240). */
+  extraQuestions?: readonly InstantEvalQuestion[];
   limits?: InstantEvalClassifierLimits;
 }): InstantEvalJudgeRequest {
   const sections = sectionsOf(inputs);
   if (sections.length === 0) return { kind: "nothing_to_judge" };
   const question = questionOf(judge);
-  const roomBytes = instantEvalJudgeTextRoomBytes({ question, limits });
-  return { kind: "ask", question, text: fitSections({ sections, roomBytes }) };
+  const questions = [question, ...extraQuestions];
+  const roomBytes = instantEvalJudgeTextRoomBytes({ questions, limits });
+  if (roomBytes === 0) return { kind: "no_room_for_text" };
+  return { kind: "ask", question, questions, text: fitSections({ sections, roomBytes }) };
 }
 
 /**
- * Bytes of text the question leaves room for, at the densest ratio the classifier channel fits
+ * Bytes of text the questions leave room for, at the densest ratio the classifier channel fits
  * at, so the channel never cuts the joined text again and loses a section's end.
  */
 export function instantEvalJudgeTextRoomBytes({
-  question,
+  questions,
   limits = INSTANT_EVAL_CLASSIFIER_LIMITS,
 }: {
-  question: InstantEvalQuestion;
+  questions: readonly InstantEvalQuestion[];
   limits?: InstantEvalClassifierLimits;
 }): number {
   const questionTokens = Math.ceil(
-    byteLength(JSON.stringify(question)) / limits.fitBytesPerInputToken,
+    byteLength(JSON.stringify(questions)) / limits.fitBytesPerInputToken,
   );
   const tokens = limits.stateTokens - limits.reserveTokens - questionTokens;
   return Math.max(0, Math.floor(tokens * limits.fitBytesPerInputToken));

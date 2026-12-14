@@ -6,6 +6,7 @@ import {
   USAGE_REPORT_RECEIVED_EVENT_VERSION,
 } from "@langwatch/enterprise-saas-contract";
 import { SCENARIO_RUNS_THRESHOLD_REACHED_EVENT_TYPE } from "@langwatch/entitlement-contract";
+import { EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE } from "@langwatch/evaluation-contract";
 import {
   createTenantId,
   type Event,
@@ -142,6 +143,7 @@ function nurturingOverMemoryPostHog(users: UserApi = peopleWithEmails()) {
   });
   const pipeline = buildNurturingPipeline({
     organizationMembers: async () => ["user-1"],
+    projectOrganization: async (projectId) => (projectId === "project-1" ? "org-1" : null),
     deliver: (input) => delivery.deliver(input),
     guidedTurnFailed: (data) => delivery.deliverGuidedTurnFailed(data),
     usageReportReceived: (input) => delivery.deliverUsageReport(input),
@@ -1167,6 +1169,78 @@ describe("nurturing's scenarioRunsThresholdReached peer subscriber", () => {
       });
       expect(JSON.stringify(sent).match(/scenario_runs_threshold_reached/g)).toHaveLength(1);
       expect(JSON.stringify(sent)).toContain('"runs":80');
+    });
+  });
+});
+
+describe("nurturing's onlineEvaluationCapped peer subscriber", () => {
+  /** Evaluation's capped fact for monitor-1 of project-1, as the daily cap records it. */
+  function cappedFact(projectId: string): Event {
+    return {
+      ...userFact(EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE),
+      aggregateId: "monitor-1",
+      tenantId: createTenantId(projectId),
+      data: {
+        tenantId: projectId,
+        occurredAt: 1_000,
+        projectId,
+        monitorId: "monitor-1",
+        day: "2026-12-13",
+        capUsd: 5,
+        monitorRevision: 900,
+        spentUsd: 5.02,
+        resumesAt: Date.UTC(2026, 11, 14),
+      },
+    } as Event;
+  }
+
+  describe("when evaluation records the cap, delivered twice", () => {
+    /** @scenario "Nurturing tells Customer.io and PostHog when an online evaluation reaches its daily cap" */
+    it("tracks online_evaluation_capped once for each member of the project's organization", async () => {
+      const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(jane());
+
+      await deliverFact(cappedFact("project-1"));
+      await deliverFact(cappedFact("project-1"));
+      await settle();
+
+      expect(posthog.tracked).toEqual([
+        {
+          userId: "user-1",
+          event: "online_evaluation_capped",
+          properties: {
+            organizationId: "org-1",
+            projectId: "project-1",
+            monitorId: "monitor-1",
+            day: "2026-12-13",
+            capUsd: 5,
+            spentUsd: 5.02,
+            resumesAt: "2026-12-14T00:00:00Z",
+            $groups: { organization: "org-1" },
+          },
+          uuid: expect.any(String),
+          timestamp: expect.anything(),
+        },
+      ]);
+      const sent = customerIoFetch.mock.calls.map(([, init]) => {
+        const body = init?.body;
+        return typeof body === "string" ? JSON.parse(body) : body;
+      });
+      expect(JSON.stringify(sent).match(/online_evaluation_capped/g)).toHaveLength(1);
+      expect(JSON.stringify(sent)).toContain('"monitorId":"monitor-1"');
+      expect(JSON.stringify(sent)).not.toMatch(/capUsd|spentUsd/);
+    });
+  });
+
+  describe("when nurturing does not know the project's organization", () => {
+    /** @scenario "Nurturing tells Customer.io and PostHog when an online evaluation reaches its daily cap" */
+    it("tells no one", async () => {
+      const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(jane());
+
+      await deliverFact(cappedFact("project-unplaced"));
+      await settle();
+
+      expect(posthog.tracked).toEqual([]);
+      expect(customerIoFetch).not.toHaveBeenCalled();
     });
   });
 });
