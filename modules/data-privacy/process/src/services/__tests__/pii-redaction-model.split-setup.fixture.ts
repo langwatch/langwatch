@@ -1,5 +1,6 @@
 import { DATA_PRIVACY_PRESIDIO_TIMEOUT_MS, type PiiLevel } from "@langwatch/data-privacy-contract";
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { type BillingApi, STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
 import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
 import type { PiiDetectionOutcome } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -42,6 +43,7 @@ import { PiiAnalysisService, type PresidioCallsLine } from "../pii-analysis.serv
 import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
+import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
 import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import { type FakeTurn, fakePiiModel, type PlantedValue } from "./pii-redaction-split.fixture.ts";
@@ -147,6 +149,16 @@ function analysisOver({
   pieceAnswers: PiiPieceAnswerRepository | undefined;
   keyPepper: boolean;
 }) {
+  const featureFlags = createApiFixture<FeatureFlagApi>({
+    isEnabled: async (key) => {
+      // A paying organization: off the free list, so its accepted calls are priced.
+      if (key === PII_REDACTION_MODEL_FREE_FLAG || key === STRICT_CREDITS_FLAG) return false;
+      if (key !== PII_REDACTION_MODEL_SPLIT_FLAG) return true;
+      seen.splitFlagReads++;
+      if (splitFlag === "unreadable") throw new Error("feature flag service unreachable");
+      return splitFlag;
+    },
+  });
   const model = PiiRedactionModelService.create({
     pieceAnswers:
       pieceAnswers &&
@@ -168,15 +180,11 @@ function analysisOver({
       method: "pii_redaction_model",
     }),
     splitSlots: slots,
-    featureFlags: createApiFixture<FeatureFlagApi>({
-      isEnabled: async (key) => {
-        // A paying organization: off the free list, so its accepted calls are priced.
-        if (key === PII_REDACTION_MODEL_FREE_FLAG) return false;
-        if (key !== PII_REDACTION_MODEL_SPLIT_FLAG) return true;
-        seen.splitFlagReads++;
-        if (splitFlag === "unreadable") throw new Error("feature flag service unreachable");
-        return splitFlag;
-      },
+    featureFlags,
+    // Credits are not released here, so billing is never asked who pays.
+    payers: PiiRedactionPayerService.create({
+      featureFlags,
+      billing: createApiFixture<BillingApi>(),
     }),
     organizations: createApiFixture<OrganizationApi>({
       isPiiRedactionModelAccepted: async () => true,

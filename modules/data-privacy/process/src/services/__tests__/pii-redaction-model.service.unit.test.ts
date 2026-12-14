@@ -5,6 +5,11 @@ import {
   type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
 import { type PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import {
+  type BillingApi,
+  type CreditPayer,
+  STRICT_CREDITS_FLAG,
+} from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import {
   LangevalsPiiDetectionError,
@@ -49,6 +54,7 @@ import { PiiAnalysisService } from "../pii-analysis.service.ts";
 import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
+import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
 import { PiiRedactionPolicyService } from "../pii-redaction-policy.service.ts";
 import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
@@ -183,6 +189,8 @@ function setup({
   planType = "ENTERPRISE",
   planSource = "license",
   planFails = false,
+  creditsReleased = false,
+  payer = "credits",
 }: {
   modelConfigured?: boolean;
   allowlisted?: boolean;
@@ -202,6 +210,10 @@ function setup({
   planType?: string;
   planSource?: string;
   planFails?: boolean;
+  /** release_strict_credits is on for the organization (ADR-250). */
+  creditsReleased?: boolean;
+  /** Who billing says pays, when asked. */
+  payer?: CreditPayer;
 } = {}) {
   const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
   const memoryModel = MemoryPresidioChannel.create(
@@ -218,6 +230,7 @@ function setup({
         if (freeFails) throw new Error("flag store unreachable");
         return freeList.free;
       }
+      if (key === STRICT_CREDITS_FLAG) return creditsReleased;
       if (flagFails) throw new Error("flag store unreachable");
       if (flagHangs) return new Promise<boolean>(() => void 0);
       return allowlisted;
@@ -234,6 +247,14 @@ function setup({
       acceptanceReads.push(organizationId);
       if (acceptanceFails) throw new Error("database unreachable");
       return accepted;
+    },
+  });
+
+  const payerReads: string[] = [];
+  const billing = createApiFixture<BillingApi>({
+    getCreditPayer: async ({ organizationId }) => {
+      payerReads.push(organizationId);
+      return { payer, balanceNanoUsd: null };
     },
   });
 
@@ -303,6 +324,7 @@ function setup({
       scopes: DataPrivacyProjectScopeService.create({ repository }),
       selfHosted,
       entitlements,
+      payers: PiiRedactionPayerService.create({ featureFlags, billing, now: () => Date.now() }),
       spend,
       metrics: {
         modelFellBack: (reason, scope) => {
@@ -348,6 +370,7 @@ function setup({
     setFree,
     acceptanceReads,
     planReads,
+    payerReads,
     scopeReads,
     failNextScopeRead,
     sent,
@@ -714,6 +737,33 @@ describe("PiiRedactionModelService", () => {
       });
     });
 
+    describe("when release_strict_credits is on and nobody pays for Strict", () => {
+      /** @scenario "A Strict check is routed by its payer" */
+      it("sends the batch to Presidio, counts it no_credits and logs it once a minute", async () => {
+        vi.useFakeTimers();
+        try {
+          const { analysis, presidio, memoryModel, sent, fallbacks, usage, priced, payerReads } =
+            setup({ accepted: true, creditsReleased: true, payer: "none" });
+          for (let batch = 0; batch < 2; batch++) presidio.answerWith(anonymized("call <PERSON>"));
+
+          await analysis.clearPresidio(strictBatch());
+          await vi.advanceTimersByTimeAsync(59_999);
+          await analysis.clearPresidio(strictBatch());
+
+          expect(sent(memoryModel)).toHaveLength(0);
+          expect(sent(presidio)).toHaveLength(2);
+          expect(fallbacks).toEqual(["no_credits", "no_credits"]);
+          expect(usage.map((line) => [line.level, line.fields.outcome])).toEqual([
+            ["info", "no_credits"],
+          ]);
+          expect(priced).toEqual([]);
+          expect(payerReads).toEqual([ORGANIZATION_ID]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
     describe("when an organization admin accepted the model's price", () => {
       /** @scenario "An organization that accepted the price goes to the model and is priced" */
       it("sends the batch to the model and prices it at the published rate", async () => {
@@ -846,6 +896,11 @@ describe("PiiRedactionModelService", () => {
         },
         {
           key: "release_pii_redaction_model_free",
+          target: { kind: "organization", organizationId: ORGANIZATION_ID },
+        },
+        // Accepted and priced, so whether credits are released is asked too (ADR-250).
+        {
+          key: "release_strict_credits",
           target: { kind: "organization", organizationId: ORGANIZATION_ID },
         },
       ]);

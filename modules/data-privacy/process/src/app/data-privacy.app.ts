@@ -27,6 +27,7 @@ import {
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
 } from "@langwatch/data-privacy-contract";
+import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { createTenantId, type EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -68,6 +69,7 @@ import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
 import { PiiRedactionOutcomeTallyService } from "../services/pii-redaction-outcome-tally.service.ts";
+import { PiiRedactionPayerService } from "../services/pii-redaction-payer.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../services/pii-redaction-policy.service.ts";
 import { PiiRedactionSpendService } from "../services/pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
@@ -152,6 +154,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
     entitlements: EntitlementApi,
     /** Keeps an organization admin's acceptance of the PII Redaction Model's price (ADR-201). */
     organizations: OrganizationApi,
+    /** Who pays for a priced Strict check once prepaid credits are released (ADR-250). */
+    billing: BillingApi,
   };
   static readonly config = dataPrivacyConfig;
   static readonly secrets = {
@@ -264,6 +268,11 @@ export class DataPrivacyModule implements DataPrivacyApi {
       model: config.piiRedactionModelEndpoint ?? "",
       metrics,
     });
+    // One payer read a minute per organization, shared by traces and the /v1/pii door.
+    const payers = PiiRedactionPayerService.create({
+      featureFlags: dependencies.featureFlags,
+      billing: dependencies.billing,
+    });
     const piiModel = PiiRedactionModelService.create({
       model: piiModelCalls,
       pieceAnswers,
@@ -272,6 +281,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       scopes: projectScopes,
       selfHosted: !config.isSaas,
       entitlements: dependencies.entitlements,
+      payers,
       spend,
       metrics,
     });
@@ -331,6 +341,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         acceptance,
         featureFlags: dependencies.featureFlags,
         selfHosted: !config.isSaas,
+        payers,
         spend,
         now: () => nowInstant().epochMilliseconds,
       }),

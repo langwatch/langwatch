@@ -3,6 +3,7 @@ import type {
   DataPrivacyServerConfig,
   ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ModuleSecretsScope } from "@langwatch/process";
 import type { Team } from "@langwatch/project-contract";
@@ -82,6 +83,11 @@ export function dataPrivacyTestSecrets({
 
 type DataPrivacyTestDependencies = Parameters<typeof DataPrivacyModule.create>[0]["dependencies"];
 
+/** Billing as a case naming none has it: any payer read throws by name. */
+function billingNeverAsked(): BillingApi {
+  return createApiFixture<BillingApi>();
+}
+
 /** An organization no admin has accepted the PII Redaction Model's price for. */
 function organizationsWithNoAcceptance(): OrganizationApi {
   return createApiFixture<OrganizationApi>({ isPiiRedactionModelAccepted: async () => false });
@@ -98,9 +104,12 @@ export async function createDataPrivacyTestApp({
   organizationKeys = [],
 }: {
   directory?: MemoryDataPrivacyDirectoryRepository;
-  /** `organizations` answers that no admin accepted the model's price when a case names none. */
-  dependencies: Omit<DataPrivacyTestDependencies, "organizations"> &
-    Partial<Pick<DataPrivacyTestDependencies, "organizations">>;
+  /**
+   * `organizations` answers that no admin accepted the model's price when a case names none;
+   * `billing` throws on any read, as credits stay unreleased unless a case's flags say so.
+   */
+  dependencies: Omit<DataPrivacyTestDependencies, "organizations" | "billing"> &
+    Partial<Pick<DataPrivacyTestDependencies, "organizations" | "billing">>;
   enforcement?: string;
   /** Deployment settings over the defaults, such as the analysis endpoints. */
   settings?: Partial<DataPrivacyServerConfig>;
@@ -133,6 +142,7 @@ export async function createDataPrivacyTestApp({
     dependencies: {
       ...dependencies,
       organizations: dependencies.organizations ?? organizationsWithNoAcceptance(),
+      billing: dependencies.billing ?? billingNeverAsked(),
     },
     config,
     secrets: new ScopedSecrets(async (_handle, build) => build(keyPepper ?? undefined)),

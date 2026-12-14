@@ -59,6 +59,8 @@ Feature: Strict PII checks are routed by who pays for them
 
   Rule: The /v1/pii door follows the same rule
 
+    # The public door has no basic check: as with an unaccepted price, it refuses instead.
+
     @unit
     Scenario Outline: A /v1/pii Strict call is routed by its payer
       Given release_strict_credits is on for an organisation that accepted Strict's price
@@ -67,11 +69,11 @@ Feature: Strict PII checks are routed by who pays for them
       Then it goes to <route>
 
       Examples:
-        | payer        | route             |
-        | credits      | the model, priced |
-        | monthly_bill | the model, priced |
-        | none         | the basic check   |
-        | unknown      | the basic check   |
+        | payer        | route                                        |
+        | credits      | the model, priced                            |
+        | monthly_bill | the model, priced                            |
+        | none         | a refusal before the model, nothing charged  |
+        | unknown      | a refusal before the model, nothing charged  |
 
   Rule: A free organisation may turn Strict on before it has credits
 

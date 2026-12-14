@@ -1,7 +1,7 @@
 /**
- * A public PII call from the gateway on PII Redaction 1: refused until an organization admin
- * accepted the price, then answered by the model and priced per character, once per caller key.
- * Spec: specs/ai-gateway/pii-endpoints.feature
+ * A public PII call on PII Redaction 1: refused until an admin accepted the price and, with credits
+ * released, until someone pays (ADR-250); then answered and priced per character, once per key.
+ * Specs: specs/ai-gateway/pii-endpoints.feature, specs/strict-from-credits.feature
  */
 import {
   type PiiCallInput,
@@ -23,6 +23,7 @@ import {
 } from "../rules/pii-redaction-model.rules.ts";
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
+import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
@@ -37,6 +38,8 @@ type PiiGatewayCallDependencies = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   /** Self-hosted, the model comes with the Enterprise licence and is never priced. */
   selfHosted: boolean;
+  /** Who pays for a priced call once credits are released (ADR-250); the traces routing's too. */
+  payers: Pick<PiiRedactionPayerService, "paymentOf">;
   spend: Pick<PiiRedactionSpendService, "record">;
   now: () => number;
 };
@@ -115,6 +118,20 @@ export class PiiGatewayCallService {
     }
   }
 
+  /**
+   * With credits released, a priced call nobody pays for is refused before the model runs, as an
+   * unaccepted price is: the door never falls back to the basic check. A failed read refuses too.
+   */
+  async #refuseUnpaid({ organizationId }: { organizationId: string }): Promise<void> {
+    const payment = await this.deps.payers.paymentOf({ organizationId }).catch(() => null);
+    if (payment !== null && payment.kind !== "unpaid") return;
+    throw new PiiModelUnansweredError(
+      payment?.payer === "none"
+        ? "PII calls for this organization need prepaid credits; nothing was charged."
+        : "Who pays for this PII call could not be confirmed; nothing was charged, retry it.",
+    );
+  }
+
   /** `readText` reads the answer before the charge, so a call it refuses is never charged. */
   async #call<Text>({
     input,
@@ -141,6 +158,7 @@ export class PiiGatewayCallService {
         kind: "organization",
         organizationId,
       }));
+    if (!free) await this.#refuseUnpaid({ organizationId });
 
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });

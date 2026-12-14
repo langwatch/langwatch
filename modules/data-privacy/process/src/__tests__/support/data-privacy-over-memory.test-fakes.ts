@@ -10,6 +10,7 @@ import {
   type PiiRedactionSpendPricedEventData,
   piiRedactionSpendPricedEventDataSchema,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
@@ -157,6 +158,8 @@ function peersOf({
     organizations: createApiFixture<OrganizationApi>({
       isPiiRedactionModelAccepted: async () => false,
     }),
+    // Credits are never released here (the flag answers off), so billing is never asked.
+    billing: createApiFixture<BillingApi>(),
   };
   return { dependencies, flagReads };
 }

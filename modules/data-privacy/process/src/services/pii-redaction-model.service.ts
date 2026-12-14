@@ -52,6 +52,7 @@ import {
   type UsageLogger,
   PiiRedactionModelUsageService,
 } from "./pii-redaction-model-usage.service.ts";
+import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
@@ -101,6 +102,8 @@ export class PiiRedactionModelService {
     /** Self-hosted, the model comes with the Enterprise license; Cloud prices it. */
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
+    /** Who pays for a priced Strict batch once credits are released (ADR-250). */
+    payers: Pick<PiiRedactionPayerService, "paymentOf">;
     spend: PiiRedactionSpendService;
     metrics: PiiModelMetrics;
     pieceAnswers?: PiiPieceAnswersService | undefined;
@@ -142,6 +145,7 @@ export class PiiRedactionModelService {
     scopes: DataPrivacyProjectScopeService;
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
+    payers: Pick<PiiRedactionPayerService, "paymentOf">;
     spend: PiiRedactionSpendService;
     metrics: PiiModelMetrics;
     pieceAnswers?: PiiPieceAnswersService | undefined;
