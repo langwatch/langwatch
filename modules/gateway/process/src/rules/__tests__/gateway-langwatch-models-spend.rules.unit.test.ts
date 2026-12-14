@@ -51,7 +51,11 @@ describe("publicModelOfLedgerName", () => {
   /** @scenario Every ledger name, before and after the rename, is one public model */
   it.each<readonly [string, string]>([
     [INSTANT_EVAL_SPEND_MODEL, LANGWATCH_DECISION_MODEL_ID],
+    ["langwatch-instant-preview", LANGWATCH_DECISION_MODEL_ID],
     ["langwatch-evals-preview", LANGWATCH_DECISION_MODEL_ID],
+    ["langwatch-judge", LANGWATCH_EVALS_MODEL_ID],
+    ["langwatch-judge-preview", LANGWATCH_JUDGE_MODEL_ID],
+    ["pii-redaction-model", LANGWATCH_PII_MODEL_ID],
     ["jev", LANGWATCH_DECISION_MODEL_ID],
     [INSTANT_EVAL_JUDGE_ROUTED_SPEND_MODEL, LANGWATCH_EVALS_MODEL_ID],
     [INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL, LANGWATCH_JUDGE_MODEL_ID],

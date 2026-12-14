@@ -37,22 +37,26 @@ export const LANGWATCH_MODELS_REQUEST_TYPES: readonly string[] = [
  * `langwatch-evals-preview` (dash) was the Instant model; the public `langwatch/evals-preview`
  * (slash) is Evals.
  */
-const LEDGER_NAME_TO_PUBLIC_ID: Readonly<Record<string, string>> = {
-  [INSTANT_EVAL_SPEND_MODEL]: LANGWATCH_DECISION_MODEL_ID,
-  "langwatch-evals-preview": LANGWATCH_DECISION_MODEL_ID,
-  jev: LANGWATCH_DECISION_MODEL_ID,
-  [INSTANT_EVAL_JUDGE_ROUTED_SPEND_MODEL]: LANGWATCH_EVALS_MODEL_ID,
-  [INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL]: LANGWATCH_JUDGE_MODEL_ID,
-  [PII_REDACTION_SPEND_MODEL]: LANGWATCH_PII_MODEL_ID,
-};
+const LEDGER_NAME_TO_PUBLIC_ID: ReadonlyMap<string, string> = new Map([
+  [INSTANT_EVAL_SPEND_MODEL, LANGWATCH_DECISION_MODEL_ID],
+  ["langwatch-instant-preview", LANGWATCH_DECISION_MODEL_ID],
+  ["langwatch-evals-preview", LANGWATCH_DECISION_MODEL_ID],
+  ["jev", LANGWATCH_DECISION_MODEL_ID],
+  [INSTANT_EVAL_JUDGE_ROUTED_SPEND_MODEL, LANGWATCH_EVALS_MODEL_ID],
+  ["langwatch-judge", LANGWATCH_EVALS_MODEL_ID],
+  [INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL, LANGWATCH_JUDGE_MODEL_ID],
+  ["langwatch-judge-preview", LANGWATCH_JUDGE_MODEL_ID],
+  [PII_REDACTION_SPEND_MODEL, LANGWATCH_PII_MODEL_ID],
+  ["pii-redaction-model", LANGWATCH_PII_MODEL_ID],
+]);
 
 /** The public id of a ledger model name; a name nothing maps is kept as it is. */
 export function publicModelOfLedgerName(ledgerName: string): string {
-  const mapped = Object.hasOwn(LEDGER_NAME_TO_PUBLIC_ID, ledgerName)
-    ? LEDGER_NAME_TO_PUBLIC_ID[ledgerName]
-    : undefined;
-  if (mapped !== undefined) return mapped;
-  return findLangWatchHostedModel(ledgerName)?.id ?? ledgerName;
+  return (
+    LEDGER_NAME_TO_PUBLIC_ID.get(ledgerName) ??
+    findLangWatchHostedModel(ledgerName)?.id ??
+    ledgerName
+  );
 }
 
 function metadataSection({ metadata, key }: { metadata: string; key: string }): unknown {
@@ -141,16 +145,16 @@ const CATALOGUE_ORDER: ReadonlyMap<string, number> = new Map(
   LANGWATCH_HOSTED_MODELS.map((model, index) => [model.id, index]),
 );
 
-function catalogueRank(model: string): number {
+function catalogueRank({ model }: { model: string }): number {
   return CATALOGUE_ORDER.get(model) ?? LANGWATCH_HOSTED_MODELS.length;
 }
 
 function byCatalogue(left: string, right: string): number {
-  const ranked = catalogueRank(left) - catalogueRank(right);
+  const ranked = catalogueRank({ model: left }) - catalogueRank({ model: right });
   return ranked !== 0 ? ranked : left.localeCompare(right);
 }
 
-function volumeOf(group: LangWatchModelsSpendGroup): Volume {
+function volumeOf({ group }: { group: LangWatchModelsSpendGroup }): Volume {
   return group.requestType === PII_REDACTION_REQUEST_TYPE
     ? { unit: "characters", amount: group.characters }
     : { unit: "input_tokens", amount: group.inputTokens };
@@ -194,7 +198,7 @@ export function foldLangWatchModelsSpend({
 
   for (const group of groups) {
     const model = publicModelOfLedgerName(group.model);
-    const volume = volumeOf(group);
+    const volume = volumeOf({ group });
     totalNanoUsd += group.costNanoUsd;
     totalCalls += group.calls;
     add({ tallies: days, key: `${group.day}\u0000${model}`, group });
@@ -221,9 +225,9 @@ export function foldLangWatchModelsSpend({
         (left, right) => left.day.localeCompare(right.day) || byCatalogue(left.model, right.model),
       ),
     byModel: [...models.entries()]
-      .toSorted(([left], [right]) => byCatalogue(modelOf(left), modelOf(right)))
+      .toSorted(([left], [right]) => byCatalogue(modelOf({ key: left }), modelOf({ key: right })))
       .map(([key, tally]) => ({
-        model: modelOf(key),
+        model: modelOf({ key }),
         calls: tally.calls,
         volume: tally.volume,
         usd: nanoUsdToDecimalString(tally.nanoUsd),
@@ -236,7 +240,7 @@ export function foldLangWatchModelsSpend({
       }))
       .toSorted(
         (left, right) =>
-          compareBigInt(right.tally.nanoUsd, left.tally.nanoUsd) ||
+          compareBigInt({ left: right.tally.nanoUsd, right: left.tally.nanoUsd }) ||
           left.name.localeCompare(right.name),
       )
       .map(({ projectId, name, tally }) => ({
@@ -248,11 +252,11 @@ export function foldLangWatchModelsSpend({
   };
 }
 
-function modelOf(key: string): string {
+function modelOf({ key }: { key: string }): string {
   return key.split("\u0000")[0] ?? "";
 }
 
-function compareBigInt(left: bigint, right: bigint): number {
+function compareBigInt({ left, right }: { left: bigint; right: bigint }): number {
   if (left === right) return 0;
   return left < right ? -1 : 1;
 }

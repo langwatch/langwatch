@@ -20,7 +20,9 @@ export function HostedModelCard({ model }: { model: LangWatchHostedModel }) {
     >
       <VStack align="stretch" gap={2}>
         <HStack gap={1} justify="space-between">
-          <InlineCode>{model.id}</InlineCode>
+          <InlineCode whiteSpace="normal" overflowWrap="anywhere" textOverflow="clip">
+            {model.id}
+          </InlineCode>
           {model.offeredOnGateway && (
             <CopyButton
               value={model.id}
