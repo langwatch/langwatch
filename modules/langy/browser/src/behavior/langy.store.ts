@@ -260,7 +260,8 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
    * for the default. Read it through `selectDraftVisibility`, which knows whether team is on offer.
    */
   draftVisibility: LangyConversationVisibility | null;
-  setDraftVisibility: (visibility: LangyConversationVisibility) => void;
+  /** Null goes back to the default. */
+  setDraftVisibility: (visibility: LangyConversationVisibility | null) => void;
   /** Per-session model override for the next send. "" = use the project default. */
   modelOverride: string;
   /**

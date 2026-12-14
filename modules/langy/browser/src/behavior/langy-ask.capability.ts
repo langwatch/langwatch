@@ -1,5 +1,5 @@
 import type { LangyAsk } from "@langwatch/langy-client";
-import type { LangyAskRequest, LangyDraftAbout } from "@langwatch/langy-contract";
+import type { LangyAskRequest, LangyDraftAbout, TurnPhaseState } from "@langwatch/langy-contract";
 
 import {
   selectHasQueuedForNewChat,
@@ -74,9 +74,11 @@ function current(seeded: SeededDraft | null): SeededDraft | null {
   return seeded?.epoch === useLangyStore.getState().conversationEpoch ? seeded : null;
 }
 
+type Phase = Pick<TurnPhaseState, "turnPhase">;
+
 /** A send began: whatever the chat holds from here was the person's to send, sent or not. */
-function startedSending(state: { turnPhase: string }, previous: { turnPhase: string }): boolean {
-  return previous.turnPhase === "idle" && state.turnPhase !== "idle";
+function startedSending({ now, before }: { now: Phase; before: Phase }): boolean {
+  return before.turnPhase === "idle" && now.turnPhase !== "idle";
 }
 
 /** Takes off the chips a dropped seed chose, leaving the rest as the reader set them. */
@@ -89,19 +91,35 @@ function unchooseChips(ids: readonly string[]): void {
   });
 }
 
+type Langy = ReturnType<typeof useLangyStore.getState>;
+
+/** No conversation, held question, kickoff, opening, turn or queued message has begun. */
+function nothingStarted(langy: Langy): boolean {
+  if (langy.activeConversationId !== null || langy.pendingPrompt !== null) return false;
+  if (langy.pendingKickoff !== null || langy.chatStart !== null) return false;
+  return langy.turnPhase === "idle" && !selectHasQueuedForNewChat(useLangyMessageQueue.getState());
+}
+
+/** Some of the context or chips the seed brought is still on the chat. */
+function leftAttached(seed: SeededDraft, langy: Langy): boolean {
+  const ids = new Set(seed.contextIds);
+  const attached = langy.attachedContext.some(
+    ({ id, key }) => ids.has(id) || (key !== void 0 && ids.has(key)),
+  );
+  return attached || (seed.chipIds ?? []).some((id) => langy.chosenChipIds.has(id));
+}
+
 /**
- * The allow-list is the only way back to the pick from before a seed; anything else stays as
- * it is. This chat's seed, with a pick saved, no send since it began, no conversation yet,
- * nothing waiting, and a composer holding the untouched seed or nothing.
+ * The allow-list is the only way back to the pick from before a seed; anything else stays
+ * private. This chat's seed, its page pick unchanged, never sent, nothing started, and a
+ * composer holding the untouched seed (dropped with its context) or emptied with it detached.
  */
 function safeToRestore({ seed, sentIn, drop }: LetGo): boolean {
   const langy = useLangyStore.getState();
   if (seed.visibilityBefore === void 0 || seed.epoch !== langy.conversationEpoch) return false;
-  if (sentIn === seed.epoch || langy.activeConversationId !== null) return false;
-  if (langy.pendingPrompt !== null || langy.pendingKickoff !== null) return false;
-  if (langy.chatStart !== null || langy.turnPhase !== "idle") return false;
-  if (selectHasQueuedForNewChat(useLangyMessageQueue.getState())) return false;
-  return drop || langy.draft.trim() === "";
+  if (sentIn === seed.epoch || langy.draftVisibility !== PAGE_STARTED_VISIBILITY) return false;
+  if (!nothingStarted(langy)) return false;
+  return drop || (langy.draft.trim() === "" && !leftAttached(seed, langy));
 }
 
 /** A seed the screen let go, with the epoch a send last began in, if one did. */
@@ -109,6 +127,8 @@ type LetGo = { seed: SeededDraft; sentIn: number | null; drop: boolean };
 
 /** Takes a dropped seed out with its context; the earlier pick returns only by the allow-list. */
 function letSeedGo(letGo: LetGo): void {
+  // Decided on the chat as the screen left it, before the drop tidies it.
+  const restore = safeToRestore(letGo);
   const langy = useLangyStore.getState();
   const { seed } = letGo;
   if (letGo.drop) {
@@ -116,25 +136,24 @@ function letSeedGo(letGo: LetGo): void {
     for (const id of seed.contextIds) langy.detachContext(id);
     unchooseChips(seed.chipIds ?? []);
   }
-  if (safeToRestore(letGo)) {
-    useLangyStore.setState({ draftVisibility: seed.visibilityBefore ?? null });
-  }
+  if (restore) langy.setDraftVisibility(seed.visibilityBefore ?? null);
 }
 
 /**
  * What another module may ask through Langy, lent by token; the store stays Langy's. Each
  * instance keeps the seed it planted and what the page shows, to scope that seed.
  */
-export function createLangyAsk(): LangyAsk {
+export function createLangyAsk(): LangyAsk & { dispose: () => void } {
   let seeded: SeededDraft | null = null;
   let screen: LangyDraftAbout | null = null;
   // Counted as sent once begun, even when the send fails or is put back in the composer.
   let sentIn: number | null = null;
-  useLangyStore.subscribe((state, previous) => {
-    if (startedSending(state, previous)) sentIn = state.conversationEpoch;
+  const dispose = useLangyStore.subscribe((now, before) => {
+    if (startedSending({ now, before })) sentIn = now.conversationEpoch;
   });
 
   return {
+    dispose,
     ask: (request) => {
       const langy = useLangyStore.getState();
       const prompt = request.question?.trim() ?? "";
