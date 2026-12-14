@@ -152,3 +152,20 @@ export class PiiTextTooLongError extends HandledError {
     this.name = "PiiTextTooLongError";
   }
 }
+
+/**
+ * A model scope written to a rule whose own level is not Strict or Custom, to no rule, or to a
+ * rule the project's policy never reads (a personal-only rule of a project that is not personal).
+ */
+export class PiiModelScopeNeedsStrictError extends HandledError {
+  declare readonly code: "data_privacy_pii_model_scope_needs_strict";
+
+  constructor({ scopeType, personalOnly }: { scopeType: string; personalOnly: boolean }) {
+    super(
+      "data_privacy_pii_model_scope_needs_strict",
+      `The ${scopeType.toLowerCase()} rule sets no Strict or Custom PII level for this project.`,
+      { httpStatus: 422, fault: "customer", meta: { scopeType, personalOnly } },
+    );
+    this.name = "PiiModelScopeNeedsStrictError";
+  }
+}

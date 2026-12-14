@@ -47,10 +47,10 @@ Feature: The gateway lists LangWatch's own models with their prices
     And no provider receives the call
 
   @unit
-  Scenario: A decisions call naming a LangWatch model is refused by name
+  Scenario: A decisions call naming a LangWatch model is answered by LangWatch
     Given a LangWatch key that may call LangWatch models
     When the client POSTs /v1/decisions with model "langwatch/instant-preview"
-    Then the call is refused with code "operation_unsupported"
+    Then the call goes to the LangWatch models door, not to OpenAI
 
   @unit
   Scenario: A self-hosted install's managed model call is unchanged

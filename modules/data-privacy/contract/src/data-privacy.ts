@@ -81,6 +81,13 @@ const dataPrivacyConfigSchemaDefinition = z
           .max(64)
           .optional(),
         exceptPatterns: z.array(z.string().trim().min(1).max(512)).max(50).optional(),
+        /** JSON keys whose string values alone go to the model; the rest keeps the floor. */
+        fields: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
+        /** Content categories the model never sees; they keep the floor only. */
+        skipCategories: z
+          .array(z.enum(CONTENT_CATEGORIES))
+          .max(CONTENT_CATEGORIES.length)
+          .optional(),
       })
       .strict()
       .superRefine((pii, ctx) => {
@@ -104,6 +111,16 @@ const dataPrivacyConfigSchemaDefinition = z
             message: "Exception patterns need a PII level that redacts something",
             path: ["exceptPatterns"],
           });
+        }
+        const scopesModel = pii.level === "strict" || pii.level === "custom";
+        for (const path of ["fields", "skipCategories"] as const) {
+          if (!scopesModel && pii[path]?.length) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: "Model fields and skipped categories need the strict or custom PII level",
+              path: [path],
+            });
+          }
         }
       })
       .optional(),
@@ -170,6 +187,9 @@ const resolvedDataPrivacySchemaDefinition = z
         level: z.enum(PII_LEVELS),
         entities: z.array(z.string()),
         exceptPatterns: z.array(z.string()),
+        /** Absent when every text goes to the model whole, as with no field rule. */
+        fields: z.array(z.string()).optional(),
+        skipCategories: z.array(z.enum(CONTENT_CATEGORIES)).optional(),
       })
       .strict(),
     secrets: z.object({ enabled: z.boolean(), customPatterns: z.array(z.string()) }).strict(),
@@ -340,3 +360,38 @@ export type PiiRedactionUsageCount = z.infer<typeof piiRedactionUsageCountSchema
 
 /** The outcomes of a batch the model answered; every other outcome is a fallback reason. */
 export const PII_REDACTION_MODEL_ANSWERED_OUTCOMES: readonly string[] = ["ok", "held"];
+
+// Which texts of a project's Strict pass reach the PII redaction model, read and set by staff
+// access for one organization (ADR-202, pii-model-field-scope.feature).
+/** The tiers a staff write may name, relative to the project; a department takes no rule. */
+export const PII_MODEL_SCOPE_TARGETS = ["PROJECT", "TEAM", "ORGANIZATION"] as const;
+export type PiiModelScopeTarget = (typeof PII_MODEL_SCOPE_TARGETS)[number];
+
+/** One project's model scope as its policy resolves it, and the tier whose rule sets its level. */
+const piiModelScopeSchemaDefinition = z
+  .object({
+    projectId: z.string(),
+    level: z.enum(PII_LEVELS),
+    fields: z.array(z.string()),
+    skipCategories: z.array(z.enum(CONTENT_CATEGORIES)),
+    /** Null when no rule sets PII and the platform default applies. */
+    setAt: z.enum(DATA_PRIVACY_SCOPE_TYPES).nullable(),
+    /** Whether that rule is the tier's personal-projects-only rule. */
+    personalOnly: z.boolean(),
+  })
+  .strict();
+export interface PiiModelScopeSchema extends Named<typeof piiModelScopeSchemaDefinition> {}
+export const piiModelScopeSchema: PiiModelScopeSchema = piiModelScopeSchemaDefinition;
+export type PiiModelScope = z.infer<typeof piiModelScopeSchema>;
+
+export type PiiModelScopeWrite = Readonly<{
+  organizationId: string;
+  projectId: string;
+  /** The rule written: the project's own, its team's or its organization's. */
+  scopeType: PiiModelScopeTarget;
+  /** The tier's personal-projects-only rule, as the read names it for a personal project. */
+  personalOnly: boolean;
+  /** Empty clears the field rule, so every text goes to the model whole again. */
+  fields: readonly string[];
+  skipCategories: readonly ContentCategory[];
+}>;
