@@ -3926,6 +3926,24 @@ const presentations = {
     title: "This plan isn't available in your billing currency",
     describe: () => "Contact support and we'll get you onto the right plan.",
   },
+  credit_amount_below_minimum: {
+    // ADR-250: the smallest purchase is $10, named by the dialog's own limit.
+    title: "That amount is below the minimum",
+    describe: (error) =>
+      `Credits are sold from $${num(error, "minimumUsd", 10)}. Choose a larger amount.`,
+  },
+  credit_amount_above_maximum: {
+    title: "That amount is above the maximum",
+    describe: (error) =>
+      `Credits are sold up to $${num(error, "maximumUsd", 5000).toLocaleString("en-US")} at a time. Choose a smaller amount, or buy twice.`,
+  },
+  credits_unavailable: {
+    title: "Prepaid credits are not available here",
+    describe: (error) =>
+      strEq(error, "reason", "not_cloud")
+        ? "Prepaid credits are sold on LangWatch Cloud only."
+        : "Prepaid credits are not available for this organization yet. Contact support if you need them.",
+  },
   billing_customer_deleted: {
     // fault: platform. Our stored billing profile points at a record the
     // provider has deleted. Nothing the customer can do, and retrying is not

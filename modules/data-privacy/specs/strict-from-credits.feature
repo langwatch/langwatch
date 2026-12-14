@@ -1,0 +1,105 @@
+Feature: Strict PII checks are routed by who pays for them
+
+  With prepaid credits (ADR-250), a Strict check goes to the PII Redaction Model only when
+  someone pays for it: credits first, then the monthly bill for usage-billed organisations.
+  Nobody paying means the basic check (Presidio). Billing answers who pays
+  (BillingApi.getCreditPayer); data privacy only routes on the answer.
+
+  The free list and the price acceptance come first, as today. Everything here is behind the
+  release flag release_strict_credits; with it off, routing is exactly as before.
+
+  Rule: The payer decides where a Strict check goes
+
+    @unit
+    Scenario Outline: A Strict check is routed by its payer
+      Given release_strict_credits is on for an organisation that accepted Strict's price
+      And billing says the payer is <payer>
+      When a Strict check runs on its traces
+      Then it goes to <route>
+
+      Examples:
+        | payer        | route                                           |
+        | credits      | the model, priced                               |
+        | monthly_bill | the model, priced                               |
+        | none         | the basic check, counted as no_credits          |
+        | unknown      | the basic check, counted as no_credits          |
+
+    @unit
+    Scenario: A payer read that fails is never free
+      Given release_strict_credits is on for an organisation that accepted Strict's price
+      And billing's payer read throws
+      When a Strict check runs
+      Then it goes to the basic check and never to the model
+
+    @unit
+    Scenario: The payer is read once a minute per organisation
+      Given release_strict_credits is on for an organisation that accepted Strict's price
+      When two Strict checks run within 60 seconds
+      Then billing is asked who pays once
+
+    @unit
+    Scenario: With the flag off routing is unchanged
+      Given release_strict_credits is off for an organisation that accepted Strict's price
+      When a Strict check runs
+      Then billing is not asked who pays
+      And the check is routed exactly as before
+
+    @unit
+    Scenario: The free list still wins
+      Given an organisation on the free list for the PII Redaction Model
+      When a Strict check runs
+      Then it goes to the model at a price of zero
+      And billing is not asked who pays
+
+    @unit
+    Scenario: Evaluator and guardrail checks are not routed by the payer
+      Given release_strict_credits is on and billing says the payer is none
+      When a PII evaluator or guardrail check runs
+      Then it is routed exactly as before
+
+  Rule: The /v1/pii door follows the same rule
+
+    @unit
+    Scenario Outline: A /v1/pii Strict call is routed by its payer
+      Given release_strict_credits is on for an organisation that accepted Strict's price
+      And billing says the payer is <payer>
+      When a Strict call arrives on /v1/pii
+      Then it goes to <route>
+
+      Examples:
+        | payer        | route             |
+        | credits      | the model, priced |
+        | monthly_bill | the model, priced |
+        | none         | the basic check   |
+        | unknown      | the basic check   |
+
+  Rule: A free organisation may turn Strict on before it has credits
+
+    @unit
+    Scenario: A free organisation accepts Strict with no credits
+      Given a free organisation with no credits
+      When an admin accepts Strict's price
+      Then the acceptance is recorded
+      And Strict checks go to the basic check until credits land
+
+    @unit
+    Scenario: Strict checks go to the model once credits land
+      Given a free organisation that accepted Strict's price and has no credits
+      When it buys credits
+      Then its next Strict check after the routing cache goes to the model
+
+  Rule: A lost spend write is retried before the gateway answers
+
+    @unit
+    Scenario: A failed priced spend write is retried under the same request id
+      Given the model answered a priced Strict batch
+      And the first spend write fails
+      When the write is retried
+      Then it is retried a few times with a short wait, keyed by the same request id
+      And a replay of the same request records one fact
+
+    @unit
+    Scenario: A free call's spend write keeps today's handling
+      Given the model answered a Strict batch at a price of zero
+      And its spend write fails
+      Then it is not retried

@@ -23,6 +23,7 @@ import type {
   ConnectedRenewRequest,
 } from "./connected-billing.schemas.ts";
 import type { RenewalCompletion } from "./connected-billing.ts";
+import type { CreditPayerRead } from "./credits.ts";
 import type { RetentionStorageOutcome, RetentionStorageReport } from "./growth-seat-event.ts";
 import type { SubscriptionWrite } from "./one-live-plan.ts";
 import type { Currency } from "./pricing.ts";
@@ -182,6 +183,12 @@ export interface BillingApi {
    * @throws {BillingFactsUnavailableError} off LangWatch Cloud or with no payment provider
    */
   findStripePriceFacts(): Promise<BillingStripePriceFact[]>;
+  /**
+   * Who pays for the organization's billable Strict checks now (ADR-250): credits, the monthly
+   * bill, or nobody. A failed balance read is `unknown` (`monthly_bill` when usage-billed), never
+   * a throw; it throws only when the organization itself cannot be read.
+   */
+  getCreditPayer(input: { organizationId: string }): Promise<CreditPayerRead>;
 }
 
 export const BillingApi = moduleApi<BillingApi>()("billing");

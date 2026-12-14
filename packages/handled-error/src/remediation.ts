@@ -47,6 +47,18 @@ const registry = {
       "Raise the price page cap in billing's ops facts service when the catalogue has really grown",
     ],
   },
+  credit_amount_below_minimum: {
+    tips: ["Send an `amountUsd` of at least `meta.minimumUsd` (10)"],
+  },
+  credit_amount_above_maximum: {
+    tips: ["Send an `amountUsd` of at most `meta.maximumUsd` (5000); buy again for more"],
+  },
+  credits_unavailable: {
+    tips: [
+      "Credits are sold on LangWatch Cloud with the release_strict_credits flag on for the organization",
+      "On Cloud, turn the flag on for the organization through an operator rule in /ops/feature-flags",
+    ],
+  },
   billing_only_keeps_billing: {
     tips: [
       "To stop a Billing-only member paying, remove them from the organization",

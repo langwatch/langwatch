@@ -1,0 +1,204 @@
+Feature: Prepaid credits are bought once and spent first
+
+  Any organisation may buy one-off prepaid credits. Each billable Strict PII check is paid from
+  credits first, then by the monthly bill for usage-billed organisations, else the organisation
+  drops to the basic check. ADR-250 (dev/docs/adr/250-prepaid-credits-are-spent-first.md).
+
+  Amounts are whole US cents on a purchase and nano-USD in allocation (1 cent = 10,000,000
+  nano-USD). The release flag release_strict_credits is off by default; off, nothing here runs.
+
+  Rule: Buying credits opens a one-off checkout
+
+    @integration
+    Scenario: An owner buys credits through a one-off checkout
+      Given the release flag is on for an organisation on LangWatch Cloud
+      And a member who may manage the subscription
+      When they buy $25 of credits
+      Then a one-off Stripe checkout for $25 is opened with an invoice for the receipt
+      And the answer is the checkout's address
+
+    @unit
+    Scenario: A euro buyer is charged at 0.85 euro per dollar
+      Given an organisation whose Plan & billing currency is EUR
+      When the charge for $10 of credits is worked out
+      Then it is 850 euro cents
+
+    @unit
+    Scenario: A dollar buyer is charged the dollar amount
+      When the charge for $10 of credits is worked out in USD
+      Then it is 1000 cents
+
+    @unit
+    Scenario: A purchase below $10 is refused by name
+      When a member tries to buy $9.99 of credits
+      Then it is refused with credit_amount_below_minimum
+      And no checkout is opened
+
+    @unit
+    Scenario: A purchase above $5,000 is refused by name
+      When a member tries to buy $5,000.01 of credits
+      Then it is refused with credit_amount_above_maximum
+      And no checkout is opened
+
+    @unit
+    Scenario: Buying is refused while credits are unavailable
+      Given the release flag is off for the organisation, or the install is not LangWatch Cloud
+      When a member tries to buy credits
+      Then it is refused with credits_unavailable
+
+    @integration
+    Scenario: Buying needs subscription:manage
+      Given a member who may view the organisation but not manage its subscription
+      When they try to buy credits
+      Then the request is refused before anything runs
+
+    @integration
+    Scenario: Reading the credits summary needs organization:view
+      Given a member who may view the organisation
+      When they read the credits summary
+      Then they see the balance, the payer and the purchases
+
+  Rule: A paid checkout is recorded once, at our own clock
+
+    @integration
+    Scenario: The paid checkout webhook records one purchase
+      Given a one-off credits checkout that was paid
+      When Stripe delivers checkout.session.completed
+      Then one purchase is recorded for the organisation with its amount and charge
+
+    @integration
+    Scenario: A replayed webhook records nothing new
+      Given a purchase already recorded for a checkout session
+      When Stripe delivers the same checkout.session.completed again
+      Then there is still one purchase for that session
+
+    @unit
+    Scenario: A purchase counts from when we record it, not from Stripe's event time
+      Given Stripe's event says the checkout was paid at 10:00
+      And our webhook records it at 10:05
+      Then the purchase starts at 10:05
+
+    @unit
+    Scenario Outline: A purchase lasts 12 calendar months
+      Given a purchase recorded on <purchased>
+      Then it expires on <expires>, <days> days later
+
+      Examples:
+        | purchased  | expires    | days |
+        | 2026-01-15 | 2027-01-15 | 365  |
+        | 2027-03-01 | 2028-03-01 | 366  |
+
+  Rule: A dispute stops a purchase from paying
+
+    @unit
+    Scenario: A dispute removes a purchase's remaining credit
+      Given a $10 purchase with $6 left
+      When its payment is disputed
+      Then the purchase pays for nothing from the dispute on
+      And the balance drops by $6
+
+    @unit
+    Scenario: A dispute we win restores the credit from then on
+      Given a purchase disputed on the 5th
+      When the dispute is closed as won on the 9th
+      Then spend from the 9th may be paid from it again
+      And spend between the 5th and the 9th is not paid from it
+
+  Rule: Credits pay billable rows, oldest purchase first
+
+    @unit
+    Scenario: The oldest purchase pays first
+      Given a $10 purchase on the 1st and a $10 purchase on the 3rd
+      When $12 of billable Strict spend lands after the 3rd
+      Then the first purchase pays $10 and the second pays $2
+
+    @unit
+    Scenario: An expired purchase pays nothing
+      Given a purchase that expired yesterday with money left
+      When billable spend lands today
+      Then that purchase pays none of it
+
+    @unit
+    Scenario: Spend before a purchase is never paid from it
+      Given billable spend on the 1st and a purchase on the 2nd
+      Then the purchase pays none of the spend from the 1st
+
+    @unit
+    Scenario: Tied timestamps give the same answer twice
+      Given two billable rows at the same instant and one purchase that covers only one
+      When allocation runs twice
+      Then the same row is paid from credits both times, the one with the lower request id
+
+    @unit
+    Scenario: The balance is never shown below $0.00
+      Given spend beyond the balance within the routing cache's 60 seconds
+      Then the balance reads $0.00
+
+  Rule: Who pays is one rule
+
+    @unit
+    Scenario Outline: The payer follows credits, then the monthly bill, then nobody
+      Given an organisation whose credit balance is <balance> and which is <billing>
+      Then the payer is <payer>
+
+      Examples:
+        | balance | billing          | payer        |
+        | $5      | usage-billed     | credits      |
+        | $5      | not usage-billed | credits      |
+        | $0      | usage-billed     | monthly_bill |
+        | $0      | not usage-billed | none         |
+
+    @unit
+    Scenario Outline: A failed balance read is never free
+      Given an organisation whose credit balance cannot be read and which is <billing>
+      Then the payer is <payer>
+
+      Examples:
+        | billing          | payer        |
+        | usage-billed     | monthly_bill |
+        | not usage-billed | unknown      |
+
+  Rule: The monthly report bills only what credits did not pay
+
+    @unit
+    Scenario: Credits pay Strict only after acceptance and the bill takes the rest
+      Given a $3 purchase on January 1st
+      And $3 of guardrail checks from January 1st to 9th, before Strict was accepted
+      And Strict accepted on January 10th
+      And $5 of Strict spend from January 10th to 31st
+      When January is reported
+      Then credits pay $3 of the Strict spend
+      And the bill carries $2
+      And the guardrail checks draw no credit
+
+    @unit
+    Scenario: A purchase after a sent total never lowers it
+      Given January's PII total was already sent to Stripe
+      When credits are bought mid-month
+      Then the next total sent is never below the one already sent
+
+    @unit
+    Scenario: A Growth organisation whose payment failed is billed once
+      Given a Growth organisation whose plan reads Free while its subscription still bills
+      When the month is reported
+      Then its Strict spend is billed once and never twice
+
+  Rule: Purchases are kept on billing's own table
+
+    @unit
+    Scenario: Recording the same checkout session twice keeps one purchase
+      Given a purchase recorded for a checkout session
+      When the same session is recorded again
+      Then the first purchase is returned and no second one is kept
+
+    @unit
+    Scenario: A purchase's dispute, win and refund are stamped once
+      Given a recorded purchase
+      When its payment intent is disputed, then kept, then refunded
+      Then each moment is stamped on the purchase and a second stamp changes nothing
+
+    @integration
+    Scenario: Purchases are kept on Postgres
+      Given a Postgres database
+      When a purchase is recorded twice for one session and its dispute is stamped
+      Then one row is kept with the stamped dispute, listed for its organisation oldest first

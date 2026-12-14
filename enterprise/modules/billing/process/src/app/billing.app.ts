@@ -47,6 +47,7 @@ import {
   type SubscriptionWrite,
   type BillingPricingModel,
   type BillingStripePriceFact,
+  type CreditPayerRead,
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
 } from "@langwatch/enterprise-billing-contract";
@@ -1171,6 +1172,11 @@ export class BillingModule
 
   findStripePriceFacts(): Promise<BillingStripePriceFact[]> {
     return this.#opsFacts.findStripePriceFacts();
+  }
+
+  /** Answers unknown, which routes no Strict check to the model, until the credits service lands. */
+  async getCreditPayer(_input: { organizationId: string }): Promise<CreditPayerRead> {
+    return { payer: "unknown", balanceNanoUsd: null };
   }
 
   notifyResourceLimitReached(input: ResourceLimitNotifierInput): Promise<void> {

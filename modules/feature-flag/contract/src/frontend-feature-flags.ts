@@ -82,6 +82,9 @@ export const FRONTEND_FEATURE_FLAGS = [
   // Long Strict spans go to the model in parts: the picker's small print names the split limit
   // (ADR-207, pii-redaction-level-picker.feature).
   "release_pii_redaction_model_split_enabled",
+  // The Credits box on Plan & billing and the Strict dialogs' credits copy (ADR-250,
+  // enterprise/modules/billing/specs/credits.feature).
+  "release_strict_credits",
   // The guided onboarding variant, read on the welcome flow with the user's
   // id, which the percentage rollout buckets on (guided-onboarding-variant.feature).
   "experiment_onboarding_langy_guided",
