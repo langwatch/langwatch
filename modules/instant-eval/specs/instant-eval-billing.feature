@@ -514,6 +514,29 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       Then the answer is 402 with code instant_eval_free_budget_exhausted
       And meta carries spentUsd and budgetUsd
 
+  Rule: An organization can read what is left of its free allowance
+
+    The Models Overview shows the figure to organization members, as the estimate already shows
+    it to project members. It says nothing where no allowance bounds the organization.
+
+    @unit
+    Scenario: A free organization reads what is left of the allowance
+      Given an organization with no paid plan that has spent 0.38 dollars
+      When its free allowance is read
+      Then the allowance is one dollar with 0.62 dollars remaining
+
+    @unit
+    Scenario: A paid organization has no allowance to read
+      Given an organization on a paid plan
+      When its free allowance is read
+      Then there is no allowance and the ledger is not read
+
+    @unit
+    Scenario: A deployment that does not bill Instant Evals has no allowance to read
+      Given a deployment that does not bill Instant Evals
+      When a free organization's allowance is read
+      Then there is no allowance and the ledger is not read
+
   Rule: The price on the docs page is the price in the code
 
     @unit

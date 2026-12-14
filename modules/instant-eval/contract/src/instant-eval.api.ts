@@ -159,6 +159,11 @@ export interface InstantEvalApi {
    */
   getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
 
+  /** What is left of the organization's free allowance; null where none bounds it. */
+  getFreeAllowance(input: {
+    organizationId: string;
+  }): Promise<{ allowance: { budgetUsd: number; remainingUsd: number } | null }>;
+
   /** Throws the project's organization's switch; refused where the popover offers us instead. */
   optIn(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
 

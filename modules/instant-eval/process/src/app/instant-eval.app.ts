@@ -190,6 +190,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
 
   private readonly access: InstantEvalAccessService;
   private readonly optIns: InstantEvalOptInService;
+  private readonly budget: InstantEvalFreeBudgetService;
   private readonly classifications: InstantEvalClassifyService;
   private readonly searchClassifications: InstantEvalClassifySearchService;
   private readonly reads: InstantEvalReadsService;
@@ -206,6 +207,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
   private constructor(options: {
     access: InstantEvalAccessService;
     optIns: InstantEvalOptInService;
+    budget: InstantEvalFreeBudgetService;
     classifications: InstantEvalClassifyService;
     searchClassifications: InstantEvalClassifySearchService;
     reads: InstantEvalReadsService;
@@ -221,6 +223,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
   }) {
     this.access = options.access;
     this.optIns = options.optIns;
+    this.budget = options.budget;
     this.classifications = options.classifications;
     this.searchClassifications = options.searchClassifications;
     this.reads = options.reads;
@@ -409,6 +412,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       }),
       access,
       optIns,
+      budget,
       classifications,
       // The search bar stays on LangWatch's classifier whatever the column says (ADR-182); where
       // LangWatch switched hosted off, that classifier skips and the sentence is not routed.
@@ -765,6 +769,12 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
 
   getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess> {
     return this.optIns.getAccess(input);
+  }
+
+  getFreeAllowance(input: {
+    organizationId: string;
+  }): Promise<{ allowance: { budgetUsd: number; remainingUsd: number } | null }> {
+    return this.budget.standingOfOrganization(input);
   }
 
   optIn(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess> {

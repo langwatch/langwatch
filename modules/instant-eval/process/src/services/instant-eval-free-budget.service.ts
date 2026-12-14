@@ -24,6 +24,11 @@ import {
 } from "../rules/instant-eval-budget.rules.ts";
 import { NANO_USD_PER_USD } from "../rules/instant-eval-spend-outcome.rules.ts";
 
+/** The allowance an organization has left, or none where nothing bounds it. */
+export type InstantEvalFreeAllowance = {
+  allowance: { budgetUsd: number; remainingUsd: number } | null;
+};
+
 const CACHE_TTL_MS = 60_000;
 
 /** The peers the budget is resolved through, each one operation wide. */
@@ -99,6 +104,26 @@ export class InstantEvalFreeBudgetService {
     if (organizationId === undefined) return paidInstantEvalStanding();
 
     return freeInstantEvalStanding({ spentNanoUsd: await this.#spentNanoUsd(organizationId) });
+  }
+
+  /**
+   * What an organization has left of the free budget; no allowance where nothing bounds it: a
+   * paid plan, or a deployment that does not bill Instant Evals.
+   */
+  async standingOfOrganization({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<InstantEvalFreeAllowance> {
+    if (!this.isBounded) return { allowance: null };
+    if (!(await this.peers.isFreePlan({ organizationId }))) return { allowance: null };
+
+    const standing = freeInstantEvalStanding({
+      spentNanoUsd: await this.#spentNanoUsd(organizationId),
+    });
+    return {
+      allowance: { budgetUsd: standing.budgetUsd, remainingUsd: standing.remainingUsd ?? 0 },
+    };
   }
 
   /**

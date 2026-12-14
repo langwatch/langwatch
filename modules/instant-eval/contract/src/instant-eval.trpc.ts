@@ -5,6 +5,7 @@
  * @see specs/traces-v2/instant-eval-search.feature
  */
 import { defineTrpcContract } from "@langwatch/module";
+import { z } from "zod";
 
 import { INSTANT_EVAL_EVENT_TYPES } from "./instant-eval-event.constants.ts";
 import {
@@ -15,7 +16,11 @@ import {
   explorerSearchClassificationInputSchema,
   explorerSearchClassificationSchema,
 } from "./instant-eval-explorer.schemas.ts";
-import { instantEvalEstimateSchema, instantEvalOptInAccessSchema } from "./instant-eval.schemas.ts";
+import {
+  instantEvalEstimateSchema,
+  instantEvalFreeAllowanceSchema,
+  instantEvalOptInAccessSchema,
+} from "./instant-eval.schemas.ts";
 
 export const instantEvalTrpc = defineTrpcContract("instantEval")
   .mutation("estimate")
@@ -43,6 +48,10 @@ export const instantEvalTrpc = defineTrpcContract("instantEval")
   .query("access")
   .withInput(explorerInstantEvalProjectSchema)
   .withOutput(instantEvalOptInAccessSchema)
+
+  .query("freeAllowance")
+  .withInput(z.object({ organizationId: z.string() }))
+  .withOutput(instantEvalFreeAllowanceSchema)
 
   .mutation("enable")
   .withInput(explorerInstantEvalProjectSchema)

@@ -354,3 +354,57 @@ describe("given a project on its own decision model", () => {
     });
   });
 });
+
+describe("given an organization asking what is left of its free allowance", () => {
+  describe("when it has no paid plan and has spent 0.38 dollars", () => {
+    /** @scenario A free organization reads what is left of the allowance */
+    it("is told one dollar with 0.62 remaining", async () => {
+      const { service } = serviceWith({ spentNanoUsd: 0.38 * NANO });
+
+      const { allowance } = await service.standingOfOrganization({ organizationId: "org_1" });
+
+      expect(allowance?.budgetUsd).toBe(INSTANT_EVAL_FREE_BUDGET_USD);
+      expect(allowance?.remainingUsd).toBeCloseTo(0.62, 9);
+    });
+
+    /** @scenario A free organization reads what is left of the allowance */
+    it("is told zero, never a negative figure, once the budget is spent", async () => {
+      const { service } = serviceWith({ spentNanoUsd: 1.5 * NANO });
+
+      expect(await service.standingOfOrganization({ organizationId: "org_1" })).toEqual({
+        allowance: { budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD, remainingUsd: 0 },
+      });
+    });
+  });
+
+  describe("when it is on a paid plan", () => {
+    /** @scenario A paid organization has no allowance to read */
+    it("has none, and the ledger is not read", async () => {
+      const { service, sumSpendNanoUsdByRequestType } = serviceWith({
+        isFree: false,
+        spentNanoUsd: 5 * NANO,
+      });
+
+      expect(await service.standingOfOrganization({ organizationId: "org_1" })).toEqual({
+        allowance: null,
+      });
+      expect(sumSpendNanoUsdByRequestType).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the deployment does not bill Instant Evals", () => {
+    /** @scenario A deployment that does not bill Instant Evals has no allowance to read */
+    it("has none, and neither the plan nor the ledger is read", async () => {
+      const { service, isFreePlan, sumSpendNanoUsdByRequestType } = serviceWith({
+        isBounded: false,
+        spentNanoUsd: 5 * NANO,
+      });
+
+      expect(await service.standingOfOrganization({ organizationId: "org_1" })).toEqual({
+        allowance: null,
+      });
+      expect(isFreePlan).not.toHaveBeenCalled();
+      expect(sumSpendNanoUsdByRequestType).not.toHaveBeenCalled();
+    });
+  });
+});

@@ -192,9 +192,9 @@ Feature: Instant Evals inside the Trace Explorer
     # Round 36 D4: the namespace moves with its owner; traces.instantEval.* is no longer served.
 
     @unit
-    Scenario: The Explorer's seven procedures are served under instantEval
+    Scenario: The Explorer's procedures are served under instantEval
       When the instant-eval tRPC contract is read
-      Then it declares estimate, start, cancel, get, access, enable and classifySearch under instantEval
+      Then it declares estimate, start, cancel, get, access, freeAllowance, enable and classifySearch under instantEval
       And trace's tRPC contracts declare no instantEval procedure
 
     @unit
