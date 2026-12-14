@@ -4,7 +4,14 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import type { InstantEvalJudgeCostCeiling } from "@langwatch/instant-eval-judge-contract";
+import { randomUUID } from "node:crypto";
+
+import {
+  INSTANT_EVAL_PRICING,
+  type InstantEvalClassification,
+  type InstantEvalJudgeCostCeiling,
+  type InstantEvalPricing,
+} from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 
 import type { InstantEvalJudgeHoldRepository } from "../repositories/instant-eval-judge-hold.repository.ts";
@@ -12,8 +19,11 @@ import {
   INSTANT_EVAL_JUDGE_HOLD_TTL_MS,
   INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS,
   instantEvalJudgeHeldPriceNanoUsdOf,
+  instantEvalJudgeHoldIdOf,
+  instantEvalJudgeHoldLimitNanoUsd,
   instantEvalJudgeSettledNanoUsdOf,
 } from "../rules/instant-eval-judge-hold.rules.ts";
+import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../rules/instant-eval-judge-route-cost.rules.ts";
 
 type InstantEvalJudgeCallHoldDeps = Readonly<{
   holds: InstantEvalJudgeHoldRepository;
@@ -21,8 +31,8 @@ type InstantEvalJudgeCallHoldDeps = Readonly<{
   holdId: string;
   /** The dollar less what the organization had spent when the call was admitted. */
   limitNanoUsd: number;
-  /** A worst-case cost of ours is held at the price it may be charged. */
-  markup: number;
+  /** A worst-case cost of ours is held at the price it may be charged, at this markup. */
+  pricing: InstantEvalPricing | undefined;
   logger: Pick<Logger, "warn">;
 }>;
 
@@ -34,8 +44,24 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
 
   private constructor(private readonly deps: InstantEvalJudgeCallHoldDeps) {}
 
-  static create(deps: InstantEvalJudgeCallHoldDeps): InstantEvalJudgeCallHoldService {
-    return new InstantEvalJudgeCallHoldService(deps);
+  /** One call's hold on what is left after `spentNanoUsd`, under a fresh hold id. */
+  static create({
+    spentNanoUsd,
+    mintHoldId = randomUUID,
+    pricing,
+    ...deps
+  }: Omit<InstantEvalJudgeCallHoldDeps, "holdId" | "limitNanoUsd" | "pricing"> & {
+    spentNanoUsd: bigint;
+    /** Its own id source, so a hold never takes a spend request id. */
+    mintHoldId?: () => string;
+    pricing?: InstantEvalPricing;
+  }): InstantEvalJudgeCallHoldService {
+    return new InstantEvalJudgeCallHoldService({
+      ...deps,
+      holdId: instantEvalJudgeHoldIdOf({ mintedId: mintHoldId() }),
+      limitNanoUsd: instantEvalJudgeHoldLimitNanoUsd({ spentNanoUsd }),
+      pricing,
+    });
   }
 
   /** Whether a send was refused for want of room: a call that then billed nothing is refused. */
@@ -52,7 +78,8 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
       this.#isRefused = true;
       return Promise.resolve(false);
     }
-    const nanoUsd = instantEvalJudgeHeldPriceNanoUsdOf({ costNanoUsd, markup: this.deps.markup });
+    const { markup } = this.deps.pricing ?? INSTANT_EVAL_PRICING;
+    const nanoUsd = instantEvalJudgeHeldPriceNanoUsdOf({ costNanoUsd, markup });
     const turn = this.#queue.then(() => this.#add(nanoUsd));
     this.#queue = turn.catch(() => undefined);
     return turn;
@@ -60,6 +87,34 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
 
   /** A send's hold stays at its worst case until the call ends; `finish` settles the whole call. */
   settle(): void {}
+
+  /** Holds the hosted classifier's worst case for a call that carries no route: its one send. */
+  holdUnrouted({
+    text,
+    questions,
+  }: Pick<InstantEvalClassification, "text" | "questions">): Promise<boolean> {
+    const { pricing } = this.deps;
+    return this.hold(instantEvalJudgeUnroutedWorstCaseNanoUsd({ text, questions, pricing }));
+  }
+
+  /** This hold, or it and a caller's own ceiling, which a send must both fit. */
+  besides(ceiling: InstantEvalJudgeCostCeiling | undefined): InstantEvalJudgeCostCeiling {
+    if (!ceiling) return this;
+    return {
+      hold: async (nanoUsd, signal) => {
+        if (!(await ceiling.hold(nanoUsd, signal))) return false;
+        // The caller's ceiling gives its hold back when this one refuses or cannot answer.
+        const giveBack = () => ceiling.settle({ heldNanoUsd: nanoUsd, costNanoUsd: 0 });
+        const isHeld = await this.hold(nanoUsd).catch((error: unknown) => {
+          giveBack();
+          throw error;
+        });
+        if (!isHeld) giveBack();
+        return isHeld;
+      },
+      settle: (input) => ceiling.settle(input),
+    };
+  }
 
   /** Lowers the hold to the call's charge, standing until its spend row lands; else drops it. */
   async finish({ priceUsd }: { priceUsd: number | undefined }): Promise<void> {

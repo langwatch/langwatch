@@ -4,11 +4,8 @@
  * the call (ADR-182 decision 7). Spec: modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import { randomUUID } from "node:crypto";
-
 import {
   INSTANT_EVAL_FREE_BUDGET_USD,
-  INSTANT_EVAL_PRICING,
   InstantEvalFreeBudgetExhaustedError,
   InstantEvalJudgeStoppedError,
   isInstantEvalSpendBillable,
@@ -18,7 +15,6 @@ import {
   type InstantEvalClassification,
   type InstantEvalJudgeAnswer,
   type InstantEvalJudgeCall,
-  type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgement,
   type InstantEvalJudgeRefusalCode,
   type InstantEvalJudgeRoutePricing,
@@ -41,11 +37,6 @@ import type {
 import type { InstantEvalProviderSpend } from "../channels/instant-eval-judge.channels.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import { instantEvalJudgeBudgetOf } from "../rules/instant-eval-judge-budget.rules.ts";
-import {
-  instantEvalJudgeHoldIdOf,
-  instantEvalJudgeHoldLimitNanoUsd,
-} from "../rules/instant-eval-judge-hold.rules.ts";
-import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../rules/instant-eval-judge-route-cost.rules.ts";
 import {
   instantEvalJudgeSpendPricedOf,
   instantEvalJudgeSpendRequestId,
@@ -215,14 +206,19 @@ export class InstantEvalJudgeService {
     const { organizationId, spentNanoUsd } = admission;
     const spend = { organizationId, projectId, requestKey };
     if (spentNanoUsd === undefined) return this.judgeAdmitted({ spend, call });
-    const hold = this.callHoldOf({ organizationId, spentNanoUsd });
+    const hold = InstantEvalJudgeCallHoldService.create({
+      holds: this.deps.repositories.holds,
+      organizationId,
+      spentNanoUsd,
+      ...(this.deps.mintHoldId ? { mintHoldId: this.deps.mintHoldId } : {}),
+      ...this.pricing(),
+      logger: this.logger,
+    });
     let priceUsd: number | undefined;
     try {
       // A call with no route is one classifier send; a routed one holds each send in the router.
-      if (!call.route && !(await hold.hold(this.unroutedWorstCaseNanoUsd(call)))) {
-        return exhausted({ spentNanoUsd });
-      }
-      const costCeiling = call.costCeiling ? bothCeilings(call.costCeiling, hold) : hold;
+      if (!call.route && !(await hold.holdUnrouted(call))) return exhausted({ spentNanoUsd });
+      const costCeiling = hold.besides(call.costCeiling);
       const answer = await this.judgeAdmitted({ spend, call: { ...call, costCeiling } });
       priceUsd = answer.priceUsd;
       if (hold.isRefused && priceUsd === 0) return exhausted({ spentNanoUsd });
@@ -252,33 +248,6 @@ export class InstantEvalJudgeService {
     const { inputTokens, costNanoUsd } = judgement;
     const priceUsd = await this.priceAndRecord({ ...spend, inputTokens, costNanoUsd });
     return { outcome: "judged", judgement, priceUsd };
-  }
-
-  /** A capped organization's hold on what is left of its dollar, for one call. */
-  private callHoldOf({
-    organizationId,
-    spentNanoUsd,
-  }: {
-    organizationId: string;
-    spentNanoUsd: bigint;
-  }): InstantEvalJudgeCallHoldService {
-    return InstantEvalJudgeCallHoldService.create({
-      holds: this.deps.repositories.holds,
-      organizationId,
-      holdId: instantEvalJudgeHoldIdOf({ mintedId: (this.deps.mintHoldId ?? randomUUID)() }),
-      limitNanoUsd: instantEvalJudgeHoldLimitNanoUsd({ spentNanoUsd }),
-      markup: (this.deps.pricing ?? INSTANT_EVAL_PRICING).markup,
-      logger: this.logger,
-    });
-  }
-
-  /** The hosted classifier's worst case, our cost, for a call that carries no route. */
-  private unroutedWorstCaseNanoUsd({ text, questions }: InstantEvalClassification): number {
-    return instantEvalJudgeUnroutedWorstCaseNanoUsd({
-      text,
-      questions,
-      pricing: this.deps.pricing,
-    });
   }
 
   /**
@@ -490,28 +459,6 @@ function exhausted({ spentNanoUsd }: { spentNanoUsd: bigint }): InstantEvalJudge
     budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,
   });
   return refused({ code: "instant_eval_free_budget_exhausted", message });
-}
-
-/** Two ceilings a send must both fit; the first gives its hold back when the second refuses. */
-function bothCeilings(
-  first: InstantEvalJudgeCostCeiling,
-  second: InstantEvalJudgeCostCeiling,
-): InstantEvalJudgeCostCeiling {
-  return {
-    async hold(nanoUsd, signal) {
-      if (!(await first.hold(nanoUsd, signal))) return false;
-      const isHeld = await second.hold(nanoUsd, signal).catch((error: unknown) => {
-        first.settle({ heldNanoUsd: nanoUsd, costNanoUsd: 0 });
-        throw error;
-      });
-      if (!isHeld) first.settle({ heldNanoUsd: nanoUsd, costNanoUsd: 0 });
-      return isHeld;
-    },
-    settle(input) {
-      first.settle(input);
-      second.settle(input);
-    },
-  };
 }
 
 function refused({

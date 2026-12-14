@@ -434,6 +434,29 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
+  describe("when a routed call carries its caller's own cost ceiling", () => {
+    /** @scenario "A free organization's judge call holds its worst case before anything is sent" */
+    it("sends nothing the dollar cannot hold, and gives the caller's ceiling its hold back", async () => {
+      const { service, seed } = harness({ spentNanoUsd: ONE_DOLLAR - 1n });
+      await seed();
+      const given: { heldNanoUsd: number; costNanoUsd: number }[] = [];
+      const costCeiling = {
+        hold: async () => true,
+        settle: (input: { heldNanoUsd: number; costNanoUsd: number }) => void given.push(input),
+      };
+
+      const answer = await service.judge({
+        ...call,
+        route: { job: "llm_judge", tokens: 100 },
+        costCeiling,
+      });
+
+      expect(answer).toMatchObject({ code: "instant_eval_free_budget_exhausted" });
+      expect(given.length).toBeGreaterThan(0);
+      expect(given.every((input) => input.costNanoUsd === 0)).toBe(true);
+    });
+  });
+
   describe("when an organization the meter bills makes a call", () => {
     /** @scenario "A usage-billed organization or an own decision model takes no hold" */
     it("takes no hold", async () => {
