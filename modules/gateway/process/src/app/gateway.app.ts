@@ -134,6 +134,7 @@ import {
   type GatewayOrganizationVirtualKeysRevokeCommand,
   type GatewayUserVirtualKeysRevokeCommand,
   type GatewayVirtualKeyUsageSummary,
+  type GatewayLangWatchModelsUsage,
   type GatewayUsageSummary,
   type GatewayGuardrailResource,
   type GatewayBudgetResource,
@@ -241,6 +242,7 @@ import type { GatewayRealtimeSessionCollaborators } from "../features/realtime-s
 import { FixedGatewaySettlementPolicyService } from "../features/spend/services/fixed-gateway-settlement-policy.service.ts";
 import { GatewayErasedSpendService } from "../features/spend/services/gateway-erased-spend.service.ts";
 import { GatewayInstantEvalJudgeSpendService } from "../features/spend/services/gateway-instant-eval-judge-spend.service.ts";
+import { GatewayLangWatchModelsSpendService } from "../features/spend/services/gateway-langwatch-models-spend.service.ts";
 import { GatewayPiiRedactionLedgerService } from "../features/spend/services/gateway-pii-redaction-ledger.service.ts";
 import { GatewayPiiRedactionSpendService } from "../features/spend/services/gateway-pii-redaction-spend.service.ts";
 import { GatewaySpendDebitService } from "../features/spend/services/gateway-spend-debit.service.ts";
@@ -558,6 +560,8 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
   spendEvents: GatewaySpendEventsService | undefined;
   /** The staff read of every server's PII redaction ledger rows. Absent likewise. */
   piiRedactionLedger?: GatewayPiiRedactionLedgerService | undefined;
+  /** The Models Usage read. Absent where this deployment holds no ledger. */
+  langwatchModelsSpend?: GatewayLangWatchModelsSpendService | undefined;
   /** Project reads: organization resolution and trace-destination facts. */
   projects: ProjectApi;
   /** The usage reader, already bound to the spend sources above. */
@@ -937,6 +941,15 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     principalSpend,
     spendEvents,
     piiRedactionLedger: GatewayPiiRedactionLedgerService.create(repositories.piiRedactionLedger),
+    // A tier that holds no ledger twin has nothing to read: the page then says so.
+    langwatchModelsSpend: repositories.langwatchModelsSpend
+      ? GatewayLangWatchModelsSpendService.create({
+          repository: repositories.langwatchModelsSpend,
+          projects,
+          authz: peers.authz,
+          organizations,
+        })
+      : undefined,
     projects,
     usage,
     // The repositories hold a spend ledger in every tier, so the spend source
@@ -2420,6 +2433,18 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     model?: string;
   }): Promise<GatewayVirtualKeyUsageSummary> {
     return this.#dependencies.usage.summaryForVirtualKey(input);
+  }
+
+  async langwatchModelsUsage(input: {
+    organizationId: string;
+    userId: string;
+    fromDay: string;
+    toDay: string;
+  }): Promise<GatewayLangWatchModelsUsage> {
+    const service = this.#dependencies.langwatchModelsSpend;
+    // No ledger: an answer of its own, so the page never shows a zero for "not recorded".
+    if (!service) return { outcome: "unavailable" };
+    return service.read(input);
   }
 
   async findPiiRedactionSpendDays(input: {

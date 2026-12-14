@@ -1,0 +1,143 @@
+/**
+ * @vitest-environment node
+ * Spec: modules/gateway/specs/langwatch-models-usage.feature
+ */
+import { PermissionDeniedError } from "@langwatch/authorization";
+import { HandledError } from "@langwatch/handled-error";
+import { describe, expect, it, vi } from "vitest";
+
+import { seedModelsSpend } from "../../../../repositories/__tests__/support/langwatch-models-spend.seed.ts";
+import { MemoryGatewayLangWatchModelsSpendRepository } from "../../../../repositories/memory/memory.gateway-langwatch-models-spend.repository.ts";
+import { MemoryGatewaySpendEventsRepository } from "../../../../repositories/memory/memory.gateway-spend-events.repository.ts";
+import { GatewayLangWatchModelsSpendService } from "../gateway-langwatch-models-spend.service.ts";
+
+const ORG = "org-1";
+const ids = { projectA: "project-a", projectB: "project-b", foreignProject: "project-foreign" };
+const window = { fromDay: "2026-09-14", toDay: "2026-09-17" };
+
+const identities = [
+  { id: ids.projectA, name: "Alpha", teamId: "team-1" },
+  { id: ids.projectB, name: "Beta", teamId: "team-2" },
+];
+
+async function service({
+  role,
+  readable = [],
+  projectIds = [ids.projectA, ids.projectB],
+}: {
+  role: "ADMIN" | "MEMBER" | "NONE";
+  readable?: string[];
+  projectIds?: string[];
+}) {
+  const spendEvents = MemoryGatewaySpendEventsRepository.create();
+  await seedModelsSpend({
+    spendEvents,
+    ids,
+    organizationId: ORG,
+    foreignOrganizationId: "org-2",
+  });
+  const canBatchByIds = vi.fn(async () => ({
+    teams: new Map<string, boolean>(),
+    projects: new Map(readable.map((id) => [id, true])),
+  }));
+  return {
+    canBatchByIds,
+    service: GatewayLangWatchModelsSpendService.create({
+      repository: MemoryGatewayLangWatchModelsSpendRepository.create(spendEvents),
+      projects: {
+        listIdsByOrganization: async () => projectIds,
+        listNamesByIds: async () => identities.filter(({ id }) => projectIds.includes(id)),
+      } as never,
+      authz: { canBatchByIds } as never,
+      organizations: {
+        getMember: async () => {
+          if (role === "NONE") {
+            throw new HandledError("member_not_found", "not a member", { httpStatus: 404 });
+          }
+          return { role, disabledAt: null };
+        },
+      } as never,
+    }),
+  };
+}
+
+const read = (subject: GatewayLangWatchModelsSpendService) =>
+  subject.read({ organizationId: ORG, userId: "user-1", ...window });
+
+describe("GatewayLangWatchModelsSpendService", () => {
+  describe("given an organization administrator", () => {
+    /** @scenario An organization admin sees every project */
+    it("reads every project without asking for a project grant", async () => {
+      const { service: subject, canBatchByIds } = await service({ role: "ADMIN" });
+
+      const usage = await read(subject);
+
+      expect(canBatchByIds).not.toHaveBeenCalled();
+      expect(usage).toMatchObject({ outcome: "read", coverage: "organization", totalCalls: 54 });
+      if (usage.outcome !== "read") return;
+      expect(usage.byProject.map((row) => row.name)).toEqual(["Beta", "Alpha"]);
+    });
+  });
+
+  describe("given a member who may view usage of one project", () => {
+    /** @scenario A member sees only the projects they may view usage of */
+    it("reads only that project and says the coverage is the visible projects", async () => {
+      const { service: subject } = await service({ role: "MEMBER", readable: [ids.projectA] });
+
+      const usage = await read(subject);
+
+      expect(usage).toMatchObject({ outcome: "read", coverage: "visible_projects" });
+      if (usage.outcome !== "read") return;
+      expect(usage.byProject.map((row) => row.projectId)).toEqual([ids.projectA]);
+      expect(usage.totalCalls).toBe(51);
+    });
+  });
+
+  describe("given a member who may view none of the projects", () => {
+    /** @scenario A member with no readable project is refused */
+    it("refuses with the permission error rather than an empty page", async () => {
+      const { service: subject } = await service({ role: "MEMBER", readable: [] });
+
+      await expect(read(subject)).rejects.toBeInstanceOf(PermissionDeniedError);
+    });
+
+    /** @scenario A member with no readable project is refused */
+    it("refuses a person who is no member of the organization at all", async () => {
+      const { service: subject } = await service({ role: "NONE", readable: [] });
+
+      await expect(read(subject)).rejects.toBeInstanceOf(PermissionDeniedError);
+    });
+  });
+
+  describe("given an organization without projects", () => {
+    /** @scenario An organization without projects reads empty */
+    it("answers an empty read for a member, not a refusal", async () => {
+      const { service: subject } = await service({ role: "MEMBER", projectIds: [] });
+
+      expect(await read(subject)).toMatchObject({
+        outcome: "read",
+        totalUsd: "0",
+        totalCalls: 0,
+        byDay: [],
+        byModel: [],
+        byProject: [],
+      });
+    });
+  });
+
+  describe("given a window the contract would refuse", () => {
+    /** @scenario The window is whole UTC days, in order, and at most 400 of them */
+    it("refuses it before reading anything", async () => {
+      const { service: subject } = await service({ role: "ADMIN" });
+
+      await expect(
+        subject.read({
+          organizationId: ORG,
+          userId: "u",
+          fromDay: "2026-09-17",
+          toDay: "2026-09-14",
+        }),
+      ).rejects.toMatchObject({ code: "validation_error" });
+    });
+  });
+});
