@@ -68,9 +68,9 @@ describe("Dataset overrides", () => {
       // metric_time_rollups is a ReplacingMergeTree despite its name — the
       // latest version wins, so it takes a version column, not an aggregating
       // GROUP BY.
-      expect(METRICS_OVERRIDES.metric_time_rollups?.dedup).toEqual({
-        versionColumn: "UpdatedAt",
-      });
+      const dedup = METRICS_OVERRIDES.metric_time_rollups?.dedup;
+      expect(dedup?.versionColumn).toBe("UpdatedAt");
+      expect(dedup?.aggregating).toBeUndefined();
     });
   });
 

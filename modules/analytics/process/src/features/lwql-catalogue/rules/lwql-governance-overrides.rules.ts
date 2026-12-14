@@ -4,7 +4,7 @@
  * `governance_*` from the materialised-view internals).
  */
 
-import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
+import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
 
 export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   governance_cost_rollup_1d: {
@@ -15,7 +15,10 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     grain:
       "one row per (TenantId, Day, CostSource, IngestionSourceId, Provider, Model, AgentId, CurrencyCode, RawActorId)",
     timeColumn: "Day",
-    dedup: { versionColumn: "EventTimestamp" },
+    dedup: {
+      versionColumn: "EventTimestamp",
+      historyExemption: unflooredFollowUp({ reason: "Day is in the dedup key" }),
+    },
   },
   governance_cost_rollup_restatement_index: {
     description:
@@ -23,13 +26,12 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "internal_governance project; visible only to a caller whose project " +
       "set includes it.",
     grain: "one row per (TenantId, RestatementKey)",
-    // `Day` is a `Date` column, not `DateTime` — defaultTimeColumn() only
-    // recognizes the `DateTime` prefix, so without this override it falls
-    // back to the sort key's first column (TenantId, a String), and the
-    // generated example query compares TenantId to a DateTime, which
-    // ClickHouse rejects (no supertype for String and DateTime).
-    timeColumn: "Day",
-    dedup: { versionColumn: "EventTimestamp" },
+    dedup: {
+      versionColumn: "EventTimestamp",
+      historyExemption: unflooredFollowUp({
+        reason: "not analysed: Day stability across versions",
+      }),
+    },
   },
   governance_kpis: {
     description:
@@ -38,7 +40,10 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "set includes it.",
     grain: "one row per (TenantId, SourceId, HourBucket, TraceId)",
     timeColumn: "HourBucket",
-    dedup: { versionColumn: "LastEventOccurredAt" },
+    dedup: {
+      versionColumn: "LastEventOccurredAt",
+      historyExemption: unflooredFollowUp({ reason: "HourBucket is in the dedup key" }),
+    },
   },
   governance_ocsf_events: {
     description:
@@ -47,6 +52,11 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "set includes it.",
     grain: "one row per (TenantId, EventId)",
     timeColumn: "EventTime",
-    dedup: { versionColumn: "LastUpdatedAt" },
+    dedup: {
+      versionColumn: "LastUpdatedAt",
+      historyExemption: unflooredFollowUp({
+        reason: "not analysed: EventTime stability across versions",
+      }),
+    },
   },
 };

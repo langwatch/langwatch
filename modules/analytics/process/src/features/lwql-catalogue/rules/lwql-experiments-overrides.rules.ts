@@ -1,6 +1,6 @@
 /** Overrides for experiment-related views. */
 
-import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
+import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
 
 export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   experiment_runs: {
@@ -12,6 +12,9 @@ export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       versionColumn: "UpdatedAt",
       strategy: "latest-in-order",
       tieBreakColumns: ["Version"],
+      historyExemption: unflooredFollowUp({
+        reason: "not analysed: StartedAt stability across versions",
+      }),
     },
     columnUnits: {
       TotalDurationMs: "ms",
@@ -22,7 +25,11 @@ export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     grain: "one row per (RunId, ProjectionId)",
     timeColumn: "OccurredAt",
     // Latest-in-order: a stock widget reads it (analytics ADR-006).
-    dedup: { versionColumn: "OccurredAt", strategy: "latest-in-order" },
+    dedup: {
+      versionColumn: "OccurredAt",
+      strategy: "latest-in-order",
+      historyExemption: unflooredFollowUp({ reason: "floor on OccurredAt, the version column" }),
+    },
     columnUnits: {
       TargetDurationMs: "ms",
       EvaluationDurationMs: "ms",
@@ -32,6 +39,11 @@ export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     description: "DSPy optimizer steps with prompts, examples, and LLM call details",
     grain: "one row per (ExperimentId, RunId, StepIndex)",
     timeColumn: "CreatedAt",
-    dedup: { versionColumn: "UpdatedAt" },
+    dedup: {
+      versionColumn: "UpdatedAt",
+      historyExemption: unflooredFollowUp({
+        reason: "not analysed: CreatedAt stability across versions",
+      }),
+    },
   },
 };

@@ -2,7 +2,7 @@
  * Overrides for `log_records`, the canonical OTel log/event table (#8085 / #8116 Part B, step 5).
  */
 
-import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
+import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
 
 export const OBSERVABILITY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   log_records: {
@@ -12,7 +12,10 @@ export const OBSERVABILITY_OVERRIDES: Record<string, Partial<DatasetOverride>> =
     grain: "one row per (TenantId, TraceId, TimeUnixMs, RecordId)",
     timeColumn: "TimeUnixMs",
     joinKeys: ["TraceId", "SpanId"],
-    dedup: { versionColumn: "DedupVersion" },
+    dedup: {
+      versionColumn: "DedupVersion",
+      historyExemption: unflooredFollowUp({ reason: "TimeUnixMs is in the dedup key" }),
+    },
     descriptions: {
       TraceId: "Trace this log record correlates to.",
       SpanId: "Span this log record correlates to.",
@@ -25,6 +28,11 @@ export const OBSERVABILITY_OVERRIDES: Record<string, Partial<DatasetOverride>> =
   log_usage_estimates: {
     description: "Per-tenant log ingestion usage estimates.",
     timeColumn: "AcceptedAt",
-    dedup: { versionColumn: "DedupVersion" },
+    dedup: {
+      versionColumn: "DedupVersion",
+      historyExemption: unflooredFollowUp({
+        reason: "not analysed: AcceptedAt stability across versions",
+      }),
+    },
   },
 };

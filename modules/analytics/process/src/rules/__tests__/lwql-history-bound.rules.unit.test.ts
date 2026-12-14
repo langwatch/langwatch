@@ -1,0 +1,170 @@
+/**
+ * @vitest-environment node
+ * Every catalog view floors a bounded read or its entry says why not, and each clause of the rule
+ * names itself when a view breaks it.
+ * @see specs/lwql/dedup-floor.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import type { LangWatchQLViewDefinition } from "../../services/langwatch-ql-catalog-shapes.service.ts";
+import {
+  historyBoundOf,
+  type LangWatchQLHistoryBoundClause,
+  LWQL_POSTGRES_HISTORY_EXEMPTION,
+} from "../lwql-history-bound.rules.ts";
+import { LWQL_VIEW_CATALOG, pickLwqlViewByName } from "../lwql-view-catalog.rules.ts";
+import type { LangWatchQLHistoryExemption } from "../lwql-view-dedup-shape.rules.ts";
+
+const viewNamed = (name: string): LangWatchQLViewDefinition => {
+  const view = pickLwqlViewByName(name);
+  if (view === undefined) throw new Error(`no catalog view "${name}"`);
+  return view;
+};
+
+/** The ClickHouse views whose own entry carries an exemption matching `matches`, sorted. */
+const exemptNames = (matches: (exemption: LangWatchQLHistoryExemption) => boolean) =>
+  LWQL_VIEW_CATALOG.filter((view) => {
+    const exemption = view.dedup.historyExemption;
+    return view.postgres === undefined && exemption !== undefined && matches(exemption);
+  })
+    .map(({ name }) => name)
+    .toSorted();
+
+describe("given every catalog view", () => {
+  /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
+  it("breaks no clause of the history-bound rule", () => {
+    const broken = LWQL_VIEW_CATALOG.flatMap((view) =>
+      historyBoundOf(view).broken.map((clause) => `${view.name}: ${clause}`),
+    );
+
+    expect(broken).toEqual([]);
+  });
+
+  /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
+  it("owes rows read on exactly the four keyed floors", () => {
+    expect(
+      exemptNames((exemption) => exemption.kind === "debt" && exemption.waives === "rowsRead"),
+    ).toEqual(["coding_sessions", "evaluations", "simulations", "traces"]);
+  });
+
+  /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
+  it("calls bounded only the FINAL read of judgments and the aggregating rollups", () => {
+    expect(exemptNames((exemption) => exemption.kind === "bounded")).toEqual([
+      "evaluation_metrics_by_minute",
+      "gateway_budget_totals",
+      "judgments",
+      "model_usage_by_minute",
+      "simulation_metric_rollups",
+      "trace_metrics_by_minute",
+    ]);
+  });
+
+  /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
+  it("lists by name every view still read over its whole history", () => {
+    expect(
+      exemptNames((exemption) => exemption.kind === "debt" && exemption.waives === "all"),
+    ).toEqual([
+      "billing_events",
+      "coding_tool_results",
+      "coding_trace_sessions",
+      "dspy_optimizer_steps",
+      "experiment_items",
+      "experiment_run_results",
+      "gateway_budget_ledger",
+      "gateway_request_spend",
+      "governance_cost_restatements",
+      "governance_daily_cost_rollup",
+      "governance_hourly_kpis",
+      "governance_security_events",
+      "langy_conversation_messages",
+      "langy_usage_events",
+      "legacy_event_log",
+      "legacy_log_records",
+      "legacy_metric_records",
+      "log_ingestion_usage",
+      "logs",
+      "metric_ingestion_usage",
+      "metric_points",
+      "metric_rollups",
+      "metric_series_definitions",
+      "objects",
+      "session_metrics",
+      "simulation_trace_metrics",
+      "test_suite_runs",
+    ]);
+  });
+});
+
+describe("given the PostgreSQL-resident views", () => {
+  const postgres = LWQL_VIEW_CATALOG.filter((view) => view.postgres !== undefined);
+
+  /** @scenario "The PostgreSQL views share one class exemption, their count pinned" */
+  it("pins their count, so a new one is a deliberate change", () => {
+    expect(postgres).toHaveLength(89);
+  });
+
+  /** @scenario "The PostgreSQL views share one class exemption, their count pinned" */
+  it("gives each the one class exemption", () => {
+    const others = postgres.filter(
+      (view) => historyBoundOf(view).exemption !== LWQL_POSTGRES_HISTORY_EXEMPTION,
+    );
+
+    expect(others.map(({ name }) => name)).toEqual([]);
+  });
+});
+
+describe("given a view that breaks one clause of the rule", () => {
+  // trace_metrics passes: a stable floor on OccurredAt, a DateTime64 time column and no join.
+  const base = viewNamed("trace_metrics");
+  const withDedup = (dedup: Partial<LangWatchQLViewDefinition["dedup"]>) => ({
+    ...base,
+    dedup: { ...base.dedup, ...dedup },
+  });
+  const join = { table: "joined", alias: "j", on: "TRUE", sourceColumns: [] };
+
+  /** @scenario "Each clause of the history-bound rule names itself when broken" */
+  it("breaks none as the catalog holds it", () => {
+    expect(historyBoundOf(base).broken).toEqual([]);
+  });
+
+  /** @scenario "Each clause of the history-bound rule names itself when broken" */
+  it.each<[LangWatchQLHistoryBoundClause, string, LangWatchQLViewDefinition]>([
+    ["floor-or-exemption", "no floor and no exemption", withDedup({ floorColumn: undefined })],
+    ["keyed-floor-debt", "a keyed floor and no debt", withDedup({ floorKind: "keyed" })],
+    ["join-select", "a join with no select", { ...base, join }],
+    [
+      "join-select",
+      "a join whose select ignores the floor",
+      { ...base, join: { ...join, select: (table: string) => `SELECT * FROM ${table}` } },
+    ],
+    ["time-column", "no time column and no exemption", { ...base, timeColumn: undefined }],
+    ["time-column-type", "a String time column", { ...base, timeColumn: "TraceId" }],
+    [
+      "debt-issue",
+      "a debt with no issue",
+      withDedup({
+        historyExemption: { kind: "debt", reason: "r", issue: " ", waives: "rowsRead" },
+      }),
+    ],
+    [
+      "exemption-reason",
+      "an exemption with no reason",
+      withDedup({ historyExemption: { kind: "bounded", reason: "" } }),
+    ],
+  ])("names %s for %s", (clause, _shape, view) => {
+    expect(historyBoundOf(view).broken).toEqual([clause]);
+  });
+
+  /** @scenario "Each clause of the history-bound rule names itself when broken" */
+  it("defers the join and time column clauses of a view whose debt waives everything", () => {
+    const view = {
+      ...withDedup({
+        historyExemption: { kind: "debt", reason: "r", issue: "#1", waives: "all" },
+      }),
+      join,
+      timeColumn: "TraceId",
+    };
+
+    expect(historyBoundOf(view).broken).toEqual([]);
+  });
+});

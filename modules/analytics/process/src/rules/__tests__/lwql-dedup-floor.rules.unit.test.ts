@@ -338,54 +338,6 @@ describe("given a statement that reads a latest-in-order view", () => {
   );
 });
 
-/**
- * The deduplicated views that take no floor, and why. Every other one declares a floor column,
- * so a new view cannot ship reading its whole history by accident (analytics ADR-006).
- */
-const UNFLOORED: Readonly<Record<string, string>> = {
-  // FINAL keeps the caller's WHERE on the table read, so partitions prune without a twin.
-  coding_tool_results: "FINAL: the caller's bound reaches the read",
-  judgments: "FINAL: the caller's bound reaches the read",
-  // Rollups group on their key and supersede no version, so there is no dedup to floor.
-  trace_metrics_by_minute: "aggregating rollup: no version to floor",
-  model_usage_by_minute: "aggregating rollup: no version to floor",
-  evaluation_metrics_by_minute: "aggregating rollup: no version to floor",
-  gateway_budget_totals: "aggregating rollup: no version to floor",
-  simulation_metric_rollups: "aggregating rollup: no version to floor",
-  // A floor on these would be exact (time column in the dedup key, or the version itself).
-  experiment_items:
-    "follow-up: floor on OccurredAt, the version column; no measured failure, keyed floor available",
-  simulation_trace_metrics:
-    "follow-up: floor on OccurredAt, the version column; no measured failure, keyed floor available",
-  governance_daily_cost_rollup: "follow-up: Day is in the dedup key",
-  governance_hourly_kpis: "follow-up: HourBucket is in the dedup key",
-  langy_usage_events: "follow-up: OccurredAt is in the dedup key",
-  logs: "follow-up: TimeUnixMs is in the dedup key",
-  metric_points: "follow-up: TimeUnixMs is in the dedup key",
-  metric_rollups: "follow-up: BucketStart is in the dedup key",
-  metric_series_definitions: "follow-up: floor on LastSeenAt, the version column",
-  session_metrics: "follow-up: floor on AsOf, the version column",
-  // Whether the time column holds across a row's versions is not yet read from their writers.
-  experiment_run_results:
-    "not analysed: StartedAt stability across versions; no measured failure, keyed floor available",
-  gateway_request_spend:
-    "not analysed: OccurredAt stability across versions; no measured failure, keyed floor available",
-  billing_events: "not analysed: EventTimestamp stability across versions",
-  coding_trace_sessions: "not analysed: OccurredAt stability across versions",
-  dspy_optimizer_steps: "not analysed: CreatedAt stability across versions",
-  gateway_budget_ledger: "not analysed: OccurredAt stability across versions",
-  governance_cost_restatements: "not analysed: Day stability across versions",
-  governance_security_events: "not analysed: EventTime stability across versions",
-  langy_conversation_messages: "not analysed: CreatedAt stability across versions",
-  legacy_event_log: "not analysed: EventOccurredAt stability across versions",
-  legacy_log_records: "not analysed: TimeUnixMs stability across versions",
-  legacy_metric_records: "not analysed: TimeUnixMs stability across versions",
-  log_ingestion_usage: "not analysed: AcceptedAt stability across versions",
-  metric_ingestion_usage: "not analysed: AcceptedAt stability across versions",
-  objects: "not analysed: created_at stability across versions",
-  test_suite_runs: "not analysed: StartedAt stability across versions",
-};
-
 /** The provisioning service's inputs (langwatch-ql-view-provisioning.service.ts). */
 const NAMES: LangWatchQLNames = {
   database: "langwatch",
@@ -405,24 +357,6 @@ describe("given every view the catalog deduplicates", () => {
       !catalogShapes.isPostgresResident(view) &&
       viewDedup.strategyFor({ view, dedup: SHIPPED_LWQL_DEDUP }) !== "none",
   );
-
-  /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
-  it("declares a floor column on each, or lists it with the reason it takes none", () => {
-    const unexplained = deduplicated
-      .filter((view) => view.dedup.floorColumn === undefined && !(view.name in UNFLOORED))
-      .map((view) => view.name);
-
-    expect(unexplained).toEqual([]);
-  });
-
-  /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
-  it("lists only deduplicated views that declare no floor column", () => {
-    const listed = new Set(
-      deduplicated.filter((view) => view.dedup.floorColumn === undefined).map(({ name }) => name),
-    );
-
-    expect(Object.keys(UNFLOORED).filter((name) => !listed.has(name))).toEqual([]);
-  });
 
   /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
   it("provisions a floored twin for each view that declares a floor column", () => {

@@ -70,7 +70,29 @@ export interface LangWatchQLViewDedup {
   readonly floorKind?: "stable" | "keyed";
   /** The release flag that opens a keyed floor; absent, the floor is always open. */
   readonly floorFlag?: LangWatchQLKeyedFloorFlag;
+  /**
+   * Why a bounded read of this view may still read history before the window: it has no floor,
+   * or its floor bounds memory only. The catalog rule refuses a view with neither.
+   */
+  readonly historyExemption?: LangWatchQLHistoryExemption;
 }
+
+/**
+ * `bounded`: a read stops at the window without a floor (FINAL keeps the caller's bound on the
+ * read, or a rollup groups on its time column). `debt`: a read grows with history until `issue`
+ * lands; `waives` names what it may grow in, rows read alone or everything.
+ */
+export type LangWatchQLHistoryExemption =
+  | { readonly kind: "bounded"; readonly reason: string }
+  | {
+      readonly kind: "debt";
+      readonly reason: string;
+      readonly issue: string;
+      readonly waives: "rowsRead" | "all";
+    };
+
+/** The issue each `debt` names: the id-index follow-up, whose floors bound rows read. */
+export const LWQL_HISTORY_DEBT_ISSUE = "#10583";
 
 /** The release flag that opens the keyed floors still behind one (analytics ADR-006). */
 export const LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG = "release_lwql_keyed_floor_more_views";

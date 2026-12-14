@@ -168,8 +168,23 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   @unit
   Scenario: Every deduplicated view floors a bounded read or says why it cannot
     Given every catalog view whose dedup strategy, the shipped default included, is not none
-    Then each declares a floor column and provisions exactly one floored twin, or is listed with the reason it takes none
-    And the list names only deduplicated views that declare no floor column
+    Then each that declares a floor column provisions exactly one floored twin
+    And each breaks no clause of the history-bound rule: it floors or its catalog entry carries a history exemption with a reason
+    And a keyed floor carries a debt that waives rows read, naming its issue
+    And the views each kind of exemption covers are pinned by name, so a change to them shows in review
+
+  @unit
+  Scenario: Each clause of the history-bound rule names itself when broken
+    Given a view that breaks one clause of the history-bound rule
+    When its history bound is read
+    Then the clause is named: no floor and no exemption, a keyed floor with no debt, a join whose select does not read from the floor, no time column, a time column that is not a date, a debt with no issue, or an exemption with no reason
+    And a debt that waives everything defers the join and time column clauses to the fix that floors the view
+
+  @unit
+  Scenario: The PostgreSQL views share one class exemption, their count pinned
+    Given the PostgreSQL-resident views of the catalog
+    Then each takes the one class debt exemption, as none is measured yet
+    And their count is pinned, so a new PostgreSQL view is a deliberate change
 
   # Keyed floor (analytics ADR-006, amendment 2026-12-11): traces.OccurredAt can fall between
   # versions, so its twin keeps every version of each key with any version from the bound.

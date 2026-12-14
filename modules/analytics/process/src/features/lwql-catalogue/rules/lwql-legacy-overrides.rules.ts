@@ -3,7 +3,7 @@
  * data is customer data" moved them off the skip list (#8085).
  */
 
-import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
+import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
 
 export const LEGACY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   stored_log_records: {
@@ -12,7 +12,12 @@ export const LEGACY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "log_records; retained for rolling-deployment reads and draining " +
       "under its own TTL.",
     timeColumn: "TimeUnixMs",
-    dedup: { versionColumn: "UpdatedAt" },
+    dedup: {
+      versionColumn: "UpdatedAt",
+      historyExemption: unflooredFollowUp({
+        reason: "not analysed: TimeUnixMs stability across versions",
+      }),
+    },
     columnUnits: {
       TimeUnixMs: "ms",
     },
@@ -23,7 +28,12 @@ export const LEGACY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "the metric_data_points family; retained for rolling-deployment reads " +
       "and draining under its own TTL.",
     timeColumn: "TimeUnixMs",
-    dedup: { versionColumn: "UpdatedAt" },
+    dedup: {
+      versionColumn: "UpdatedAt",
+      historyExemption: unflooredFollowUp({
+        reason: "not analysed: TimeUnixMs stability across versions",
+      }),
+    },
     columnUnits: {
       TimeUnixMs: "ms",
     },

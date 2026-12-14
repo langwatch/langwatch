@@ -8,7 +8,10 @@
 
 import { CLICKHOUSE_OVERRIDES } from "../features/lwql-catalogue/rules/lwql-clickhouse-overrides.rules.ts";
 import { CODING_TOOL_RESULTS } from "../features/lwql-catalogue/rules/lwql-coding-overrides.rules.ts";
-import { defineCatalogTable } from "../features/lwql-catalogue/rules/lwql-dataset-derivation.rules.ts";
+import {
+  AGGREGATING_ROLLUP_EXEMPTION,
+  defineCatalogTable,
+} from "../features/lwql-catalogue/rules/lwql-dataset-derivation.rules.ts";
 import {
   LWQL_POSTGRES_CATALOG,
   LWQL_POSTGRES_CATALOGUE,
@@ -35,6 +38,10 @@ import {
   withCatalogueGates,
 } from "./lwql-gate.rules.ts";
 import { sourceOfOrigin } from "./lwql-source-column.rules.ts";
+import {
+  type LangWatchQLHistoryExemption,
+  LWQL_HISTORY_DEBT_ISSUE,
+} from "./lwql-view-dedup-shape.rules.ts";
 
 /**
  * How long after a write a row can be missing from these views. The projections are folded by
@@ -42,6 +49,17 @@ import { sourceOfOrigin } from "./lwql-source-column.rules.ts";
  * pipeline, not about ClickHouse.
  */
 const PROJECTION_FRESHNESS = "seconds behind ingestion";
+
+/**
+ * A keyed floor bounds memory, not rows read: its twin still scans the tenant's whole history for
+ * the keys with a version from the bound (analytics ADR-006, amendment 2026-12-11).
+ */
+const KEYED_FLOOR_ROWS_READ_DEBT: LangWatchQLHistoryExemption = {
+  kind: "debt",
+  reason: "keyed floor: memory is bounded, rows read are not until the id-index floor",
+  issue: LWQL_HISTORY_DEBT_ISSUE,
+  waives: "rowsRead",
+};
 
 /**
  * ## Two datasets over one trace, and why that is not two answers `traces` and `trace_metrics`
@@ -66,6 +84,7 @@ const TRACES: UngatedViewDefinition = {
     tieBreakColumns: ["Version"],
     floorColumn: "OccurredAt",
     floorKind: "keyed",
+    historyExemption: KEYED_FLOOR_ROWS_READ_DEBT,
   },
   columns: [
     {
@@ -569,6 +588,7 @@ const EVALUATIONS: UngatedViewDefinition = {
     floorColumn: "ScheduledAt",
     floorKind: "keyed",
     floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: KEYED_FLOOR_ROWS_READ_DEBT,
   },
   columns: [
     {
@@ -756,6 +776,7 @@ const SIMULATIONS: UngatedViewDefinition = {
     floorColumn: "StartedAt",
     floorKind: "keyed",
     floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: KEYED_FLOOR_ROWS_READ_DEBT,
   },
   columns: [
     {
@@ -1227,6 +1248,7 @@ const TRACE_METRICS_BY_MINUTE: UngatedViewDefinition = {
     // rendered as a `GROUP BY` over the grain rather than with `FINAL`.
     keyColumns: ["TenantId", "BucketStart", "Model", "SpanType"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -1351,6 +1373,7 @@ const MODEL_USAGE_BY_MINUTE: UngatedViewDefinition = {
     // `AggregatingMergeTree` merges on.
     keyColumns: ["TenantId", "BucketStart", "Model", "SpanType"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -1632,6 +1655,7 @@ const EVALUATION_METRICS_BY_MINUTE: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "BucketStart", "EvaluatorType", "Status"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -2011,6 +2035,7 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
     floorColumn: "StartedAt",
     floorKind: "keyed",
     floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: KEYED_FLOOR_ROWS_READ_DEBT,
   },
   columns: [
     {
@@ -3016,6 +3041,8 @@ const JUDGMENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "RunId", "TraceId", "SpanId", "QuestionId"],
     versionColumn: "UpdatedAt",
+    // FINAL keeps the caller's WHERE on the table read, so partitions prune without a twin.
+    historyExemption: { kind: "bounded", reason: "FINAL: the caller's bound reaches the read" },
   },
   columns: [
     {

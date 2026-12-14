@@ -1,6 +1,6 @@
 /** Overrides for AI Gateway spend and budget tracking views. */
 
-import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
+import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
 
 export const GATEWAY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   gateway_spend: {
@@ -12,6 +12,9 @@ export const GATEWAY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       versionColumn: "EventTimestamp",
       strategy: "latest-in-order",
       tieBreakColumns: ["Version"],
+      historyExemption: unflooredFollowUp({
+        reason: "not analysed: OccurredAt stability across versions",
+      }),
     },
   },
   gateway_budget_scope_totals: {
@@ -26,12 +29,22 @@ export const GATEWAY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     description: "Budget ledger entries per request with token counts and spend",
     grain: "one row per (BudgetId, GatewayRequestId)",
     timeColumn: "OccurredAt",
-    dedup: { versionColumn: "EventTimestamp" },
+    dedup: {
+      versionColumn: "EventTimestamp",
+      historyExemption: unflooredFollowUp({
+        reason: "not analysed: OccurredAt stability across versions",
+      }),
+    },
   },
   billable_events: {
     description: "Billing events for customer invoice generation",
     grain: "one row per DeduplicationKeyHash",
     timeColumn: "EventTimestamp",
-    dedup: { versionColumn: "UpdatedAt" },
+    dedup: {
+      versionColumn: "UpdatedAt",
+      historyExemption: unflooredFollowUp({
+        reason: "not analysed: EventTimestamp stability across versions",
+      }),
+    },
   },
 };

@@ -8,6 +8,10 @@ import {
 } from "../../../rules/lwql-columns-manifest.rules.ts";
 import { contentFilteredMapSql } from "../../../rules/lwql-content-gating.rules.ts";
 import type { LwqlGate } from "../../../rules/lwql-gate.rules.ts";
+import {
+  type LangWatchQLHistoryExemption,
+  LWQL_HISTORY_DEBT_ISSUE,
+} from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import type {
   LangWatchQLColumnUnit,
   LangWatchQLViewColumn,
@@ -27,6 +31,7 @@ interface DerivedDatasetDedup {
   readonly tieBreakColumns?: LangWatchQLViewDefinition["dedup"]["tieBreakColumns"];
   readonly stableColumns?: LangWatchQLViewDefinition["dedup"]["stableColumns"];
   readonly aggregating?: boolean;
+  readonly historyExemption?: LangWatchQLHistoryExemption;
 }
 
 interface DefineDatasetFromTableInput {
@@ -397,6 +402,7 @@ function buildDedup(
     ...(dedup.tieBreakColumns ? { tieBreakColumns: dedup.tieBreakColumns } : {}),
     ...(dedup.stableColumns ? { stableColumns: dedup.stableColumns } : {}),
     ...(dedup.aggregating ? { aggregating: dedup.aggregating } : {}),
+    ...(dedup.historyExemption ? { historyExemption: dedup.historyExemption } : {}),
   };
 }
 
@@ -544,13 +550,14 @@ function defaultDatasetName(table: string): string {
 }
 
 /**
- * The partition-pruning column a table gets by default: the first
- * `DateTime`/`DateTime64` column in the sorting key, else the first such column
- * anywhere, else the first sorting-key column, else the first column.
+ * The partition-pruning column a table gets by default: the first `Date`/`DateTime`
+ * column in the sorting key, else the first such column anywhere, else the first
+ * sorting-key column, else the first column.
  */
 function defaultTimeColumn(manifestTable: ColumnsManifestTable): string {
   const typeByName = new Map(manifestTable.columns.map((column) => [column.name, column.type]));
-  const isDateTime = (type: string | undefined): boolean => type?.startsWith("DateTime") ?? false;
+  // `Date` too: a `Day` column falling back to `TenantId` gives a String time column.
+  const isDateTime = (type: string | undefined): boolean => type?.startsWith("Date") ?? false;
   const sortKey = parseSortingKey(manifestTable.sortingKey);
 
   const inSortKey = sortKey.find((column) => isDateTime(typeByName.get(column)));
@@ -562,7 +569,12 @@ function defaultTimeColumn(manifestTable: ColumnsManifestTable): string {
   return sortKey[0] ?? manifestTable.columns[0]?.name ?? "";
 }
 
-/**
+/** A rollup groups on its key and supersedes no version, so it has no dedup to floor. */
+export const AGGREGATING_ROLLUP_EXEMPTION: LangWatchQLHistoryExemption = {
+  kind: "bounded",
+  reason: "aggregating rollup: no version to floor",
+};
+
 /**
  * A derived table's dedup, with the override merged onto a computed default rather than replacing
  * it outright.
@@ -581,7 +593,21 @@ function defaultDedup({
   return {
     keyColumns: sortKey,
     ...(!aggregating && narrowerThanKey ? { strategy: "in-tuple" as const } : {}),
+    ...(aggregating ? { historyExemption: AGGREGATING_ROLLUP_EXEMPTION } : {}),
     ...override,
+  };
+}
+
+/**
+ * A derived view whose floor is a follow-up: until then a bounded read of it reads the whole
+ * history. `reason` says what its floor would rest on.
+ */
+export function unflooredFollowUp({ reason }: { reason: string }): LangWatchQLHistoryExemption {
+  return {
+    kind: "debt",
+    reason: `not floored yet, WP3 floors it: ${reason}`,
+    issue: LWQL_HISTORY_DEBT_ISSUE,
+    waives: "all",
   };
 }
 
