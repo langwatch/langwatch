@@ -351,6 +351,36 @@ describe("ExperimentTraceErasureService", () => {
       expect(feedback.findEvery().map((row) => row.id)).toEqual(["fb-trace-of-b"]);
     });
 
+    /** @scenario A verdict written while its trace is erased does not survive the erasure */
+    it("deletes a verdict that was written between its sweep and the removal of the rows", async () => {
+      const feedback = MemoryExperimentResultFeedbackRepository.create();
+      const racing = {
+        id: "fb-late",
+        projectId: "project-1",
+        experimentId: "exp",
+        resultKey: "key-late",
+        runId: "run",
+        rowIndex: 3,
+        targetId: "a",
+        traceId: "trace-erased",
+        userId: "user-1",
+        verdict: "up" as const,
+        comment: "quotes the output",
+      };
+      const sweep = feedback.deleteOfTraces.bind(feedback);
+      let sweeps = 0;
+      feedback.deleteOfTraces = async (input) => {
+        await sweep(input);
+        // A rating that read its cell before the erasure lands after the first sweep.
+        if ((sweeps += 1) === 1) await feedback.upsert(racing);
+      };
+      const { service } = await ran({ feedback });
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect(feedback.findEvery()).toEqual([]);
+    });
+
     it("changes nothing and records no second fact when the chunk is delivered again", async () => {
       const { service, left, erasureEvents } = await ran();
       await service.eraseMarkedTraces(delivery);

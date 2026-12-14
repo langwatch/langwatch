@@ -253,7 +253,10 @@ export interface ExperimentApi {
     input: RemoveResultFeedbackInput,
     by: Readonly<{ id: string }>,
   ): Promise<void>;
-  /** The verdicts on a run's outputs that still match what the run stored. */
+  /**
+   * The verdicts on a run's outputs that match what the run stored, and traced ones the run has
+   * not stored yet (`isStoredInRun: false`).
+   */
   listResultFeedback(input: ListResultFeedbackInput): Promise<ResultFeedbackList>;
   startExperimentRun(input: StartExperimentRunInput): Promise<void>;
   recordTargetResult(input: RecordTargetResultInput): Promise<void>;

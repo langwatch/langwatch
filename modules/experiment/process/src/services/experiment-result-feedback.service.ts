@@ -6,6 +6,7 @@ import {
   type RemoveResultFeedbackInput,
   type ResultFeedbackEntry,
   type ResultFeedbackList,
+  type RunFeedbackResponse,
   type SetResultFeedbackInput,
 } from "@langwatch/experiment-contract";
 
@@ -30,7 +31,7 @@ export const RESULT_FEEDBACK_READ_LIMIT = 5000;
 export type ExperimentResultFeedbackServiceOptions = Readonly<{
   feedback: ExperimentResultFeedbackRepository;
   runs: Pick<ExperimentRunRepository, "findStoredCells" | "findCellOfTrace">;
-  experiments: Pick<ExperimentService, "getById">;
+  experiments: Pick<ExperimentService, "getById" | "getBySlugOrId">;
   people: Pick<ExperimentPeopleRepository, "namesOf">;
   newId: () => string;
 }>;
@@ -58,6 +59,8 @@ export class ExperimentResultFeedbackService {
     }
     // No comment sent means keep the saved one; an empty one clears it.
     const comment = input.comment === undefined ? undefined : input.comment.trim() || null;
+    // Looked up before the write, so a failed lookup cannot turn a saved verdict into a refusal.
+    const names = await this.#namesOf([by.id]);
     const row = await this.options.feedback.upsert({
       id: this.options.newId(),
       projectId,
@@ -71,7 +74,12 @@ export class ExperimentResultFeedbackService {
       verdict: input.verdict,
       comment,
     });
-    const names = await this.#namesOf([row]);
+    // An erasure of the trace may have run between the read and the write: its sweep of the
+    // verdicts is not repeated for this one, so the write is taken back when the output is gone.
+    if (row.traceId && !(await this.#isStillStored(input))) {
+      await this.options.feedback.removeOwn({ projectId, experimentId, id: row.id, userId: by.id });
+      throw new ExperimentResultNotStoredError({ runId, rowIndex: input.rowIndex });
+    }
     return entryOf({ row, names, isStoredInRun: true });
   }
 
@@ -114,9 +122,33 @@ export class ExperimentResultFeedbackService {
       if (match.kind === "absent" && row.traceId) return [{ row, isStoredInRun: false }];
       return [];
     });
-    const names = await this.#namesOf(shown.map((item) => item.row));
+    const names = await this.#namesOf(
+      shown.flatMap((item) => (item.row.userId ? [item.row.userId] : [])),
+    );
     return {
       entries: shown.map(({ row, isStoredInRun }) => entryOf({ row, names, isStoredInRun })),
+      isTruncated,
+    };
+  }
+
+  /** The verdicts a run still holds, for the experiment a slug or an id names (the REST read). */
+  async listBySlug(
+    input: Readonly<{ projectId: string; slug: string; runId: string }>,
+  ): Promise<RunFeedbackResponse> {
+    const { projectId, slug, runId } = input;
+    const experiment = await this.options.experiments.getBySlugOrId({
+      projectId,
+      slugOrId: slug,
+    });
+    const { entries, isTruncated } = await this.list({
+      projectId,
+      experimentId: experiment.id,
+      runId,
+    });
+    return {
+      feedback: entries
+        .filter((entry) => entry.isStoredInRun)
+        .map(({ isStoredInRun: _stored, runId: _run, ...entry }) => entry),
       isTruncated,
     };
   }
@@ -157,8 +189,19 @@ export class ExperimentResultFeedbackService {
     throw new ExperimentResultNotStoredError({ runId, rowIndex });
   }
 
-  async #namesOf(rows: readonly ResultFeedbackRow[]): Promise<Map<string, string | null>> {
-    const ids = [...new Set(rows.flatMap((row) => (row.userId ? [row.userId] : [])))];
+  /** Whether the output a verdict was just written for is still stored. */
+  async #isStillStored(input: SetResultFeedbackInput): Promise<boolean> {
+    try {
+      await this.#storedCellOf(input);
+      return true;
+    } catch (error) {
+      if (error instanceof ExperimentResultNotStoredError) return false;
+      throw error;
+    }
+  }
+
+  async #namesOf(userIds: readonly string[]): Promise<Map<string, string | null>> {
+    const ids = [...new Set(userIds)];
     const people = await this.options.people.namesOf(ids);
     return new Map(people.map((person) => [person.id, person.name]));
   }

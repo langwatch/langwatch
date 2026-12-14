@@ -261,6 +261,12 @@ Feature: People rate a stored output with a thumb and a comment
     Then the earlier verdict shows again and the person is told
 
   @integration
+  Scenario: A refused removal puts the verdict back
+    Given a person's verdict and a removal the server refuses while another write is open
+    When the person removes the verdict
+    Then the verdict shows again at once and the person is told
+
+  @integration
   Scenario: A write the run has not stored yet is asked again
     Given a save the server first refuses as not stored yet
     When the person presses a thumb
@@ -433,3 +439,43 @@ Feature: People rate a stored output with a thumb and a comment
     Given a thumb whose save has not finished
     When the verdict is removed, or the cell shows another run's output
     Then pressing the same thumb sends it again
+
+  @integration
+  Scenario: A comment typed on one output is never saved on the output that replaces it
+    Given the thumbs popover is open with a typed comment on an output
+    When a reload gives the same cell another output
+    Then the comment is saved on the first output and never on the new one
+
+  @unit
+  Scenario: A failed author lookup never turns a saved verdict into a refusal
+    Given the people lookup fails
+    When a person rates a stored output
+    Then the rating is refused and nothing is saved
+
+  @unit
+  Scenario: A verdict written while its trace is erased does not survive the erasure
+    Given a rating that read its cell before the trace was erased
+    When the erasure finishes
+    Then no verdict on the trace is left
+
+  @integration
+  Scenario: Text typed while a save is pending is not lost
+    Given a comment whose save has not finished
+    When the person types more
+    Then the box keeps the text that was sent
+
+  @integration
+  Scenario: Tabbing out of the comment box leaves focus where the person went
+    Given the comment box is open
+    When focus moves to another control
+    Then the box closes and focus stays on that control
+
+  @integration
+  Scenario: The comment box is a named dialog
+    Given the comment box is open
+    Then a screen reader finds a dialog named for the feedback
+
+  @integration
+  Scenario: A failed read of the verdicts says so and can be tried again
+    Given the list of verdicts cannot be read
+    Then the table says so and offers Retry, and Retry reads it again

@@ -148,6 +148,9 @@ export class ExperimentTraceErasureService {
     // Comments may quote the output; deleted before the rows, so a retry repeats it.
     await this.feedback.deleteOfTraces({ projectId: tenantId, traceIds });
     await this.rows.eraseTraces({ tenantId, traceIds });
+    // A rating that read its cell before the rows went may land after the first sweep: it is
+    // taken back by the check after its write, or here, whichever sees it.
+    await this.feedback.deleteOfTraces({ projectId: tenantId, traceIds });
   }
 
   /** The runs of these traces, and those an earlier attempt found, recorded before any erase. */

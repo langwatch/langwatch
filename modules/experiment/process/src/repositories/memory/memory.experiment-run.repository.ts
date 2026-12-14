@@ -139,14 +139,17 @@ export class MemoryExperimentRunRepository extends ExperimentRunRepository {
     targetId: string;
     rowIndex: number;
   }): Promise<{ runId: string; cell: StoredResultCell; distinctRows: number } | null> {
-    const matching = this.findEveryItem().filter(
-      (candidate) =>
-        candidate.TenantId === tenantId &&
-        candidate.ExperimentId === experimentId &&
-        candidate.ResultType === "target" &&
-        candidate.TraceId === traceId &&
-        candidate.TargetId === targetId,
-    );
+    // Newest first, as the ClickHouse read orders it.
+    const matching = this.findEveryItem()
+      .filter(
+        (candidate) =>
+          candidate.TenantId === tenantId &&
+          candidate.ExperimentId === experimentId &&
+          candidate.ResultType === "target" &&
+          candidate.TraceId === traceId &&
+          candidate.TargetId === targetId,
+      )
+      .toSorted((a, b) => b.OccurredAt.getTime() - a.OccurredAt.getTime());
     const item = matching.find((candidate) => candidate.RowIndex === rowIndex) ?? matching[0];
     if (!item) return null;
     return {

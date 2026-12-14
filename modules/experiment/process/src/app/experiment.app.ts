@@ -210,7 +210,7 @@ export interface ExperimentAppDependencies {
   /** The SDK's dataset evaluation; absent where a suite builds none. */
   datasetEvaluation?: Pick<ExperimentDatasetEvaluationService, "evaluate">;
   /** People's thumbs and comments on stored outputs; absent where a suite builds none. */
-  resultFeedback?: Pick<ExperimentResultFeedbackService, "set" | "remove" | "list">;
+  resultFeedback?: Pick<ExperimentResultFeedbackService, "set" | "remove" | "list" | "listBySlug">;
 }
 
 /** An experiment nobody has run yet. Defaulted here so no door decides it. */
@@ -585,25 +585,10 @@ export class ExperimentModule implements ExperimentApi {
   }
 
   /** The verified verdicts on a run's outputs, for the experiment a slug or id names. */
-  async listResultFeedbackBySlug(
+  listResultFeedbackBySlug(
     input: Readonly<{ projectId: string; slug: string; runId: string }>,
   ): Promise<RunFeedbackResponse> {
-    const { projectId, slug, runId } = input;
-    const experiment = await this.#dependencies.experiments.getBySlugOrId({
-      projectId,
-      slugOrId: slug,
-    });
-    const { entries, isTruncated } = await this.#resultFeedback().list({
-      projectId,
-      experimentId: experiment.id,
-      runId,
-    });
-    return {
-      feedback: entries
-        .filter((entry) => entry.isStoredInRun)
-        .map(({ isStoredInRun: _stored, runId: _run, ...entry }) => entry),
-      isTruncated,
-    };
+    return this.#resultFeedback().listBySlug(input);
   }
 
   #resultFeedback(): NonNullable<ExperimentAppDependencies["resultFeedback"]> {
