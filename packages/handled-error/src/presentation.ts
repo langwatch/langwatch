@@ -4924,6 +4924,11 @@ const presentations = {
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
   },
+  pii_credits_required: {
+    title: "PII calls need prepaid credits",
+    describe: () =>
+      "This organization has no credits left for PII Redaction 1. Add credits in Plan & billing, then send the call again. Nothing was charged.",
+  },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
     describe: () =>

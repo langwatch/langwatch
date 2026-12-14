@@ -1114,6 +1114,13 @@ const registry = {
     ],
   },
 
+  pii_credits_required: {
+    tips: [
+      "An organization admin or billing member adds credits in Settings, then Plan & billing",
+      "Nothing was charged; send the same call again once credits are added",
+    ],
+  },
+
   pii_price_not_accepted: {
     tips: [
       "An organization admin accepts the PII Redaction 1 price in Settings, then Data privacy",

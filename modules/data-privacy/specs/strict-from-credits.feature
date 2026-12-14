@@ -69,11 +69,11 @@ Feature: Strict PII checks are routed by who pays for them
       Then it goes to <route>
 
       Examples:
-        | payer        | route                                        |
-        | credits      | the model, priced                            |
-        | monthly_bill | the model, priced                            |
-        | none         | a refusal before the model, nothing charged  |
-        | unknown      | a refusal before the model, nothing charged  |
+        | payer        | route                                                 |
+        | credits      | the model, priced                                     |
+        | monthly_bill | the model, priced                                     |
+        | none         | a pii_credits_required refusal (402), nothing charged |
+        | unknown      | a refusal to retry (503), nothing charged             |
 
   Rule: A free organisation may turn Strict on before it has credits
 

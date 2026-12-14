@@ -7,6 +7,7 @@ import {
   type PiiCallInput,
   type PiiDetection,
   type PiiEntity,
+  PiiCreditsRequiredError,
   PiiModelUnansweredError,
   piiEntitySchema,
   PiiPriceNotAcceptedError,
@@ -119,16 +120,16 @@ export class PiiGatewayCallService {
   }
 
   /**
-   * With credits released, a priced call nobody pays for is refused before the model runs, as an
-   * unaccepted price is: the door never falls back to the basic check. A failed read refuses too.
+   * With credits released, a priced call nobody pays for is refused before the model runs with
+   * pii_credits_required (402): the door never falls back to the basic check. A failed read
+   * refuses with a retry.
    */
   async #refuseUnpaid({ organizationId }: { organizationId: string }): Promise<void> {
     const payment = await this.deps.payers.paymentOf({ organizationId }).catch(() => null);
     if (payment !== null && payment.kind !== "unpaid") return;
+    if (payment?.payer === "none") throw new PiiCreditsRequiredError();
     throw new PiiModelUnansweredError(
-      payment?.payer === "none"
-        ? "PII calls for this organization need prepaid credits; nothing was charged."
-        : "Who pays for this PII call could not be confirmed; nothing was charged, retry it.",
+      "Who pays for this PII call could not be confirmed; nothing was charged, retry it.",
     );
   }
 

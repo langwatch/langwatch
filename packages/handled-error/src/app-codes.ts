@@ -746,6 +746,7 @@ export const APP_ERROR_CODES = [
   "personal_workspace_boundary",
   "personal_workspace_not_managed_here",
   "personal_workspace_pending",
+  "pii_credits_required",
   "pii_model_plan_required",
   "pii_price_not_accepted",
   "pii_text_too_long",

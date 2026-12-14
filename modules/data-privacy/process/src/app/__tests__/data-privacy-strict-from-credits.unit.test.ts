@@ -211,14 +211,15 @@ describe("given release_strict_credits on for an organization that accepted Stri
   );
 
   /** @scenario "A /v1/pii Strict call is routed by its payer" */
-  it.each(["none", "unknown"] as const)(
-    "refuses a /v1/pii call before the model runs, charging nothing, when the payer is %s",
-    async (payer) => {
+  it.each([
+    { payer: "none", code: "pii_credits_required", httpStatus: 402 },
+    { payer: "unknown", code: "hosted_service_unavailable", httpStatus: 503 },
+  ] as const)(
+    "refuses a /v1/pii call with $code before the model runs, charging nothing, when the payer is $payer",
+    async ({ payer, code, httpStatus }) => {
       const customer = await creditsCustomer({ payer });
 
-      await expect(customer.detect("detect-1")).rejects.toMatchObject({
-        code: "hosted_service_unavailable",
-      });
+      await expect(customer.detect("detect-1")).rejects.toMatchObject({ code, httpStatus });
       expect(customer.model.batches()).toEqual([]);
       expect(await customer.priced()).toEqual([]);
     },

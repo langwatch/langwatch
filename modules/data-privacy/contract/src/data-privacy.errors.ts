@@ -104,6 +104,20 @@ export class PiiPriceNotAcceptedError extends HandledError {
   }
 }
 
+/** A public PII call nobody pays for once credits are released (ADR-250); nothing was charged. */
+export class PiiCreditsRequiredError extends HandledError {
+  declare readonly code: "pii_credits_required";
+
+  constructor() {
+    super(
+      "pii_credits_required",
+      "PII calls for this organization need prepaid credits; nothing was charged.",
+      { httpStatus: 402 },
+    );
+    this.name = "PiiCreditsRequiredError";
+  }
+}
+
 /** The PII model gave no usable answer, failed or is off; nothing was charged, so a retry may. */
 export class PiiModelUnansweredError extends HandledError {
   declare readonly code: "hosted_service_unavailable";
