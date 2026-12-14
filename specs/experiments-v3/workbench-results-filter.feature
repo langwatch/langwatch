@@ -35,9 +35,9 @@ Feature: Workbench results filter, sort and rerun failed
     And once every evaluator passed the row is passed
 
   @unit
-  Scenario: A score-only evaluator beside a passed one does not make the row passed
-    Given one evaluator passed on a row and another only gave a score
-    Then the row is not passed
+  Scenario: A score without a pass or fail neither passes nor blocks a row
+    Given evaluators that passed, only gave a score, were skipped or are still pending
+    Then a pass beside a score or a skip is passed, a score alone is neither, a failure beside a score is failed and a pass beside a pending one is neither
 
   @unit
   Scenario: Rows not run, still running or only skipped are neither passed nor failed

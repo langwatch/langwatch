@@ -57,21 +57,28 @@ describe("given workbench run results", () => {
     });
   });
 
-  describe("when an evaluator only gives a score next to one that passed", () => {
-    /** @scenario "A score-only evaluator beside a passed one does not make the row passed" */
-    it("is not passed, and not failed", () => {
-      const results = resultsOf({
-        evaluatorResults: { a: { e1: [passed()], e2: [{ status: "processed", score: 0.8 }] } },
+  describe("when an evaluator only gives a score", () => {
+    const score = { status: "processed", score: 0.8 };
+    const verdictWith = (e1: unknown, e2: unknown) =>
+      verdictOf(resultsOf({ evaluatorResults: { a: { e1: [e1], e2: [e2] } } }), 0, {
+        targetId: "a",
       });
-      expect(verdictOf(results, 0, { targetId: "a" })).toBe("neither");
-      expect(summariseResults({ targets, evaluators, results, rowCount: 1 }).counts.passed).toBe(0);
+
+    /** @scenario "A score without a pass or fail neither passes nor blocks a row" */
+    it("reads a pass beside a score or a skip as passed, and a score alone as neither", () => {
+      expect(verdictWith(passed(), score)).toBe("passed");
+      expect(verdictWith(passed(), { status: "skipped" })).toBe("passed");
+      expect(verdictWith(score, score)).toBe("neither");
+      expect(verdictWith(failed(), score)).toBe("failed");
+      expect(verdictWith(passed(), undefined)).toBe("neither");
     });
 
-    it("ignores an evaluator that was skipped", () => {
+    it("counts a pass beside a score as passed in the totals", () => {
       const results = resultsOf({
-        evaluatorResults: { a: { e1: [passed()], e2: [{ status: "skipped" }] } },
+        evaluatorResults: { a: { e1: [passed()], e2: [score] } },
       });
-      expect(verdictOf(results, 0, { targetId: "a" })).toBe("passed");
+      const summary = summariseResults({ targets, evaluators, results, rowCount: 1 });
+      expect(summary.counts.passed).toBe(1);
     });
   });
 

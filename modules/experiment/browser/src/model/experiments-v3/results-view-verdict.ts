@@ -26,9 +26,10 @@ const verdictFromStatuses = ({
 }): RowVerdict => {
   if (targetErrored) return "failed";
   if (statuses.some((status) => status === "failed" || status === "error")) return "failed";
-  // Skipped never ran; a score with no pass or fail ("processed") does not count as a pass.
-  const ran = statuses.filter((status) => status !== "skipped");
-  return ran.length > 0 && ran.every((status) => status === "passed") ? "passed" : "neither";
+  // A score with no pass or fail ("processed"), or a skip, is no verdict: it neither passes
+  // nor blocks a row.
+  const settled = statuses.every((status) => status !== "pending" && status !== "running");
+  return settled && statuses.includes("passed") ? "passed" : "neither";
 };
 
 export type ResultsSummary = {
