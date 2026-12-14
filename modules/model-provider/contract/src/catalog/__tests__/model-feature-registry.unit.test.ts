@@ -7,6 +7,7 @@ import {
   findFeatureByKey,
   featuresByRole,
   UNSET_ROLE_FALLBACK,
+  unsetRoleFallbackKeys,
 } from "../model-feature-registry.ts";
 
 describe("feature registry", () => {
@@ -48,6 +49,14 @@ describe("feature registry", () => {
   it("makes the scenario judge the JUDGE role's one feature, falling back to DEFAULT", () => {
     expect(featuresByRole("JUDGE").map((f) => f.key)).toEqual(["scenarios.judge"]);
     expect(UNSET_ROLE_FALLBACK.JUDGE).toBe("DEFAULT");
+  });
+
+  /** @scenario "The Langy role falls back to the Default role when unset" */
+  it("makes the LANGY role fall back to DEFAULT", () => {
+    expect(UNSET_ROLE_FALLBACK.LANGY).toBe("DEFAULT");
+    expect(unsetRoleFallbackKeys("LANGY")).toEqual(["DEFAULT", "prompt.create_default"]);
+    expect(unsetRoleFallbackKeys("JUDGE")).toEqual(["DEFAULT"]);
+    expect(unsetRoleFallbackKeys("FAST")).toEqual([]);
   });
 
   describe("given the run-time agent-under-test feature", () => {
