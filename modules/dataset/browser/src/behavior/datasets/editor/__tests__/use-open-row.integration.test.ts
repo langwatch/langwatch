@@ -56,4 +56,50 @@ describe("useOpenRow()", () => {
 
     expect(view.result.current.position).toBe(2);
   });
+
+  /** @scenario Previous and next follow the filtered order across pages */
+  it("keeps the panel open when a filtered crossing fails and the store empties", () => {
+    const base = {
+      isSettled: true,
+      currentPage: 1,
+      pageCount: 2,
+      pageSize: 2,
+      hasPendingWrites: false,
+      setPage: vi.fn(),
+      clearRowSelection: vi.fn(),
+    };
+    const view = renderHook(
+      (props: { hasFailed: boolean; records: EditorRecord[] }) => useOpenRow({ ...base, ...props }),
+      { initialProps: { hasFailed: false, records } },
+    );
+    act(() => view.result.current.open("b"));
+    act(() => view.result.current.next());
+
+    view.rerender({ hasFailed: true, records: [] });
+    view.rerender({ hasFailed: true, records: [] });
+    expect(view.result.current.openId).toBe("b");
+
+    view.rerender({ hasFailed: false, records });
+    expect(view.result.current.record?.id).toBe("b");
+  });
+
+  it("closes the panel when a new filter read fails without a crossing", () => {
+    const base = {
+      isSettled: true,
+      currentPage: 1,
+      pageCount: 2,
+      pageSize: 2,
+      hasPendingWrites: false,
+      setPage: vi.fn(),
+      clearRowSelection: vi.fn(),
+    };
+    const view = renderHook(
+      (props: { hasFailed: boolean; records: EditorRecord[] }) => useOpenRow({ ...base, ...props }),
+      { initialProps: { hasFailed: false, records } },
+    );
+    act(() => view.result.current.open("b"));
+    view.rerender({ hasFailed: true, records: [] });
+
+    expect(view.result.current.openId).toBeUndefined();
+  });
 });

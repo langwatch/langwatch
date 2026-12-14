@@ -81,15 +81,19 @@ const matchesColumnFilter = (
   if (filter.operator === "is") return text === filter.value;
   const needle = filter.value.toLowerCase();
   if (text.toLowerCase().includes(needle)) return true;
-  // The grid and the panel show objects indented, so text copied from there must match too.
-  return (
-    typeof cell === "object" && cell !== null && indentedText(cell).toLowerCase().includes(needle)
-  );
+  // The grid and the panel show JSON indented, so text copied from there must match too.
+  return indentedText(cell).toLowerCase().includes(needle);
 };
 
-const indentedText = (value: object): string => {
+const indentedText = (cell: unknown): string => {
   try {
-    return JSON.stringify(value, null, 2) ?? "";
+    if (typeof cell === "string") {
+      const trimmed = cell.trim();
+      if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return "";
+      return JSON.stringify(JSON.parse(trimmed), null, 2) ?? "";
+    }
+    if (typeof cell === "object" && cell !== null) return JSON.stringify(cell, null, 2) ?? "";
+    return "";
   } catch {
     return "";
   }

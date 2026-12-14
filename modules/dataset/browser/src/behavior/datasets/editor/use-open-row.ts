@@ -77,18 +77,66 @@ function useEndCrossingOnFailure({
   isCrossing,
   endCrossing,
   returnToPage,
+  failedCrossing,
 }: {
   hasFailed: boolean;
   isCrossing: boolean;
   endCrossing: () => void;
   returnToPage: () => void;
+  /** Set while the failure belongs to a crossing, so the settle effect keeps the panel open. */
+  failedCrossing: { current: boolean };
 }) {
   useEffect(() => {
     if (!hasFailed || !isCrossing) return;
+    failedCrossing.current = true;
     // The store still holds the page left, so the page counter goes back to it.
     returnToPage();
     endCrossing();
-  }, [hasFailed, isCrossing, endCrossing, returnToPage]);
+  }, [hasFailed, isCrossing, endCrossing, returnToPage, failedCrossing]);
+}
+
+/** Applies what a settled read means for the open row: keep, follow a crossing, or close. */
+function useSettleOpenRow({
+  openId,
+  isSettled,
+  hasFailed,
+  records,
+  index,
+  crossing,
+  failedCrossing,
+  endCrossing,
+  setOpenId,
+}: {
+  openId: string | undefined;
+  isSettled: boolean;
+  hasFailed: boolean;
+  records: readonly EditorRecord[];
+  index: number;
+  crossing: { current: Crossing | undefined };
+  failedCrossing: { current: boolean };
+  endCrossing: () => void;
+  setOpenId: (id: string | undefined) => void;
+}) {
+  useEffect(() => {
+    if (openId === undefined || !isSettled) return;
+    if (!hasFailed) failedCrossing.current = false;
+    // The page left comes back once its read lands; until then keep the row the panel was on.
+    if (failedCrossing.current && hasFailed && !crossing.current) return;
+    const outcome = settleOpenRow({ crossing: crossing.current, records, index });
+    if (outcome.action === "keep") return;
+    endCrossing();
+    setOpenId(outcome.id);
+  }, [
+    openId,
+    isSettled,
+    hasFailed,
+    records,
+    index,
+    crossing,
+    failedCrossing,
+    endCrossing,
+    setOpenId,
+  ]);
 }
 
 /**
@@ -135,15 +183,20 @@ export function useOpenRow({
   }, [endCrossing]);
 
   const returnToPage = useCallback(() => returnToCrossingPage({ crossing, setPage }), [setPage]);
-  useEndCrossingOnFailure({ hasFailed, isCrossing, endCrossing, returnToPage });
+  const failedCrossing = useRef(false);
+  useEndCrossingOnFailure({ hasFailed, isCrossing, endCrossing, returnToPage, failedCrossing });
 
-  useEffect(() => {
-    if (openId === undefined || !isSettled) return;
-    const outcome = settleOpenRow({ crossing: crossing.current, records, index });
-    if (outcome.action === "keep") return;
-    endCrossing();
-    setOpenId(outcome.id);
-  }, [openId, isSettled, records, index, endCrossing]);
+  useSettleOpenRow({
+    openId,
+    isSettled,
+    hasFailed,
+    records,
+    index,
+    crossing,
+    failedCrossing,
+    endCrossing,
+    setOpenId,
+  });
 
   const stepOf = (direction: Direction): Step | undefined => {
     const step = stepFrom({ direction, index, records, currentPage, pageCount });

@@ -19,9 +19,11 @@ import {
   createContext,
   type FormEvent,
   type ReactNode,
+  type Ref,
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -56,7 +58,8 @@ function ColumnFilterForm({
   onApply,
   onRemove,
   onDone,
-}: FilterFormProps & { onDone: () => void }) {
+  inputRef,
+}: FilterFormProps & { onDone: () => void; inputRef?: Ref<HTMLInputElement> }) {
   const [text, setText] = useState(filter?.operator === "contains" ? filter.value : "");
   const apply = (next: ColumnFilter) => {
     onApply(next);
@@ -73,6 +76,7 @@ function ColumnFilterForm({
       <Text textStyle="label">{column}</Text>
       <HStack gap={1}>
         <Input
+          ref={inputRef}
           size="sm"
           aria-label={`${column} contains`}
           placeholder="Contains"
@@ -128,9 +132,11 @@ function ColumnFilterForm({
 /** The funnel after a column's name: muted while off, coloured while a filter is on. */
 export function ColumnFilterControl({ onOpen, ...form }: FilterFormProps & { onOpen: () => void }) {
   const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   return (
     <Popover.Root
       open={open}
+      initialFocusEl={() => inputRef.current}
       lazyMount
       unmountOnExit
       onOpenChange={({ open: isOpen }) => {
@@ -153,7 +159,7 @@ export function ColumnFilterControl({ onOpen, ...form }: FilterFormProps & { onO
         </IconButton>
       </Popover.Trigger>
       <Popover.Content width="280px" padding={3}>
-        <ColumnFilterForm {...form} onDone={() => setOpen(false)} />
+        <ColumnFilterForm {...form} inputRef={inputRef} onDone={() => setOpen(false)} />
       </Popover.Content>
     </Popover.Root>
   );
@@ -213,6 +219,7 @@ function FilterChip({
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const label = columnFilterLabel({ filter, isHidden });
   return (
     <Box
@@ -229,6 +236,7 @@ function FilterChip({
     >
       <Popover.Root
         open={open}
+        initialFocusEl={() => inputRef.current}
         lazyMount
         unmountOnExit
         onOpenChange={({ open: isOpen }) => {
@@ -259,6 +267,7 @@ function FilterChip({
             disabled={disabled}
             onApply={onApply}
             onRemove={onRemove}
+            inputRef={inputRef}
             onDone={() => setOpen(false)}
           />
         </Popover.Content>
@@ -327,7 +336,10 @@ export function useColumnFilterReview({
     const names = columnTypes.map((column) => column.name);
     const records = (data.datasetRecords ?? []).map((record) =>
       Object.fromEntries(
-        names.map((name) => [name, cellText((record.entry as Record<string, unknown>)[name])]),
+        names.map((name) => [
+          name,
+          cellText(((record.entry ?? {}) as Record<string, unknown>)[name]),
+        ]),
       ),
     );
     setSeen((previous) => ({

@@ -7,7 +7,7 @@
 import { setUiStorageReader } from "@langwatch/browser-host/storage";
 import type { DatasetColumns } from "@langwatch/dataset-contract";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -271,11 +271,21 @@ describe("given the dataset page's reading tools", () => {
       await user.click(await screen.findByTestId("cell-0-label_0"));
       await user.click(screen.getByRole("button", { name: "Filter text" }));
       const box = await screen.findByRole("textbox", { name: "text contains" });
-      // Focused, not clicked: a click outside the grid would clear the selection by itself.
-      act(() => box.focus());
+      // The popover puts focus on the box itself; no click, which would clear the selection.
+      await waitFor(() => expect(box).toHaveFocus());
       await user.keyboard("two words");
 
       expect(box).toHaveValue("two words");
+    });
+  });
+
+  describe("when a stored record has no entry", () => {
+    it("still draws the editor with the review tools on", async () => {
+      // wrong-typed input: a stored line of `null` reaches the browser as an empty entry
+      serve([...smallRows, { id: "bad", entry: null } as unknown as Row]);
+      renderEditor();
+
+      expect(await screen.findByTestId("cell-0-label_0")).toBeInTheDocument();
     });
   });
 

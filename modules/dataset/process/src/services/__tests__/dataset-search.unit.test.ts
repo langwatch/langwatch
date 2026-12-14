@@ -134,6 +134,13 @@ describe("column filters", () => {
     ).toBe(false);
   });
 
+  it("also matches the indented form of JSON text held in a string cell", () => {
+    const entry = { meta: '{"tier":"pro"}' };
+    expect(
+      matchesDatasetSearch({ entry, search: filter("meta", "contains", '"tier": "pro"') }),
+    ).toBe(true);
+  });
+
   /** @scenario Column filters and search text narrow together */
   it("needs every filter and the text to hold", () => {
     const both = {
