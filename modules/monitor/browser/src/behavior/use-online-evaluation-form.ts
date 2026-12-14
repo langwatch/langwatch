@@ -55,6 +55,8 @@ export type OnlineEvaluationForm = Readonly<{
   label: string | undefined;
   setLabel: (label: string | undefined) => void;
   issues: FormIssues;
+  /** Whether the form itself can save; a refused query alone does not block a retry. */
+  canSave: boolean;
   /** Whether Save was pressed, so issues show from then on. */
   hasAttempted: boolean;
   /** Whether How to judge differs from the saved evaluator; always true for a new evaluation. */
@@ -212,6 +214,7 @@ export function useOnlineEvaluationForm({
     label,
     setLabel,
     issues,
+    canSave: !hasIssues(formIssues),
     hasAttempted,
     isJudgeChanged,
     save,

@@ -348,7 +348,7 @@ export function OnlineEvaluationEditor({
 
   const onSave = () => {
     // The version dialog opens only on a form that can save; otherwise Save marks what is missing.
-    if (origin && form.isJudgeChanged && !hasIssues(form.issues)) {
+    if (origin && form.isJudgeChanged && form.canSave) {
       setIsVersionOpen(true);
       return;
     }

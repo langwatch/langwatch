@@ -92,6 +92,7 @@ const store = vi.hoisted(() => ({
   projectMonitors: [] as unknown[],
   isProjectMonitorsFailed: false,
   monitorCreateRefusal: undefined as unknown,
+  monitorUpdateRefusal: undefined as unknown,
 }));
 
 /** The selections between SELECT and FROM. */
@@ -231,7 +232,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               }
               return { id: "monitor_new" };
             }),
-            update: mutation("monitors.update", (input) => ({ id: input.id })),
+            update: mutation("monitors.update", (input) => {
+              if (store.monitorUpdateRefusal !== undefined) throw store.monitorUpdateRefusal;
+              return { id: input.id };
+            }),
           } as never,
           "monitorApi.monitors",
         ),
@@ -394,6 +398,7 @@ beforeEach(() => {
   store.projectMonitors = [];
   store.isProjectMonitorsFailed = false;
   store.monitorCreateRefusal = undefined;
+  store.monitorUpdateRefusal = undefined;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -1754,6 +1759,34 @@ describe("given the micro-batch is on for the project", () => {
       store.monitorCreateRefusal = undefined;
       await save();
       await waitFor(() => expect(wrote("monitors.create").length).toBeGreaterThan(0));
+    });
+
+    /** @scenario "A refused loop on a changed judge still asks for a version message" */
+    it("opens the version dialog when Save is pressed again after a refusal", async () => {
+      const message =
+        "This would loop: Task resolved already runs after this evaluation. Remove the condition on its result.";
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.monitorUpdateRefusal = {
+        data: {
+          error: {
+            code: "validation_error",
+            httpStatus: 422,
+            meta: { issues: [{ field: "query", code: "query_dependency_cycle", message }] },
+          },
+        },
+      };
+      renderEdit();
+      setPrompt("Is {{output}} polite and short?");
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      await user().click(screen.getByTestId("save-version"));
+      expect(await screen.findByTestId("save-issues")).toHaveTextContent(message);
+      await user().keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
+
+      setPrompt("Is {{output}} polite, short and kind?");
+      await save();
+      expect(await screen.findByTestId("save-version-dialog")).toBeInTheDocument();
     });
 
     /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */

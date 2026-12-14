@@ -133,6 +133,13 @@ Feature: An online evaluation can run after another evaluation's result
     And pressing Save sends the query to the server again
 
   @unit
+  Scenario: A refused loop on a changed judge still asks for a version message
+    Given a saved evaluation whose judge the member changed
+    And the server refused the last save for a loop in the query
+    When the member changes the judge again and presses Save
+    Then the editor asks for a version message before saving
+
+  @unit
   Scenario: Without the micro-batch flag the editor offers no other evaluation
     Given release_online_evaluations_editor on and release_online_evaluations_microbatch off
     When a member opens the condition form
