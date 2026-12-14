@@ -14,9 +14,15 @@ import {
   PasskeyAssertionRefusedError,
 } from "@langwatch/auth-contract";
 import { namesOrganization, type StaffAccessScope } from "@langwatch/authz-contract";
+import type { AutomationApi } from "@langwatch/automation-contract";
 import type { CodingAgentApi } from "@langwatch/coding-agent-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import {
+  type DigestApi,
+  type DigestMemberTestsInput,
+  DigestMemberNotFoundError,
+} from "@langwatch/enterprise-digest-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi, FeatureFlagRules } from "@langwatch/feature-flag-contract";
@@ -67,6 +73,7 @@ import {
   platformPeerState,
   type PlatformPeerState,
 } from "./staff-access-platform-peers.ts";
+import { privacyPeer, privacyPeerState } from "./staff-access-privacy-peers.ts";
 import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 import { topicPeer, topicPeerState } from "./staff-access-topic-peers.ts";
@@ -77,6 +84,9 @@ export const ACME = { id: "org_acme", slug: "acme", name: "ACME" };
 export const GLOBEX = { id: "org_globex", slug: "globex", name: "Globex" };
 export const INITECH = { id: "org_initech", slug: "initech", name: "Initech" };
 export const AGENT_IP = "203.0.113.7";
+/** An active member of ACME the digest stand-in mails, and a person who is in no organization. */
+export const DIGEST_MEMBER = "user_acme_member";
+export const DIGEST_STRANGER = "user_stranger";
 export const VERIFIER = "v".repeat(43);
 export const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 
@@ -197,6 +207,10 @@ export function staffAccessWorld({
     flagRules: new Map<string, FeatureFlagRules>(),
     /** Every rule write, in order, with who it names as the last editor. */
     flagWrites: [] as { key: string; rules: FeatureFlagRules; lastEditedBy: string | null }[],
+    /** Every test digest call the digest module was asked for, with the audit rows before it. */
+    digestTests: [] as (DigestMemberTestsInput & { auditRowsBefore: number })[],
+    /** What data privacy was asked about each project's PII model scope. */
+    privacy: privacyPeerState(),
   };
 
   const billingPeer = leaseBilling({ billing, lease: state.lease });
@@ -506,6 +520,7 @@ export function staffAccessWorld({
         countUsage: async () => ({ requests: 120, spendUsd: 3.5 }),
         ...activityPeers.gateway(state.activityAsks),
         ...providerPeers.gateway(state.providers),
+        ...platformPeers.piiLedger(state.platform),
       }),
       modelProviders: createApiFixture<ModelProviderApi>(
         providerPeers.modelProviders(state.providers),
@@ -536,6 +551,7 @@ export function staffAccessWorld({
                 },
               ]
             : [],
+        ...platformPeers.traceStarts(state.platform),
       }),
       entitlements: createApiFixture<EntitlementApi>({
         getActivePlan: async ({ organizationId }) => peoplePlan({ organizationId }) as never,
@@ -561,8 +577,14 @@ export function staffAccessWorld({
           })),
         ...platformPeers.evaluatorUsage(state.platform),
         ...platformPeers.typeRuns(state.platform),
+        ...platformPeers.versionCoverage(state.platform),
       }),
-      dataPrivacy: createApiFixture<DataPrivacyApi>(platformPeers.piiOutcomes(state.platform)),
+      automations: createApiFixture<AutomationApi>(platformPeers.automations(state.platform)),
+      digest: digestStandIn({ calls: state.digestTests, audit: state.audit }),
+      dataPrivacy: createApiFixture<DataPrivacyApi>({
+        ...platformPeers.piiOutcomes(state.platform),
+        ...privacyPeer({ state: state.privacy, audit: state.audit }),
+      }),
       instantEvals: activityPeers.instantEvals(state.activityAsks),
       scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
       experiments: experimentPeer(state.experiments),
@@ -574,6 +596,7 @@ export function staffAccessWorld({
         list: async (input) =>
           (state.platform.typeMonitors[input.projectId] as never) ?? copy.monitors.list(input),
         create: (input) => copy.monitors.create(input),
+        findUnreadableQuerySettings: (input) => copy.monitors.findUnreadableQuerySettings(input),
       }),
       prompts: copy.prompts,
       datasets: copy.datasets,
@@ -1098,18 +1121,47 @@ export async function codeOf(promise: Promise<unknown>): Promise<string | undefi
   }
 }
 
+/** The digest module as staff access sees it: it refuses anyone who is not a member. */
+function digestStandIn({
+  calls,
+  audit,
+}: {
+  calls: (DigestMemberTestsInput & { auditRowsBefore: number })[];
+  audit: readonly unknown[];
+}): DigestApi {
+  return createApiFixture<DigestApi>({
+    sendMemberTests: async (input) => {
+      calls.push({ ...input, auditRowsBefore: audit.length });
+      if ("userId" in input.member && input.member.userId === DIGEST_STRANGER) {
+        throw new DigestMemberNotFoundError(input.member.userId);
+      }
+      return {
+        userId: "userId" in input.member ? input.member.userId : DIGEST_MEMBER,
+        tests: input.templates.map((template) => ({
+          template,
+          outcome: "sent" as const,
+          templateId: "digest-week" as const,
+        })),
+      };
+    },
+  });
+}
+
 /** An agent's request for `functions`, approved and redeemed, as the door identifies its token. */
 export async function redeemedSession({
   world,
   scopes,
   functions,
   organization,
+  typedOrganizationName,
 }: {
   world: StaffAccessWorld;
   scopes: Parameters<typeof requestBody>[0]["scopes"];
   functions: string[];
   /** The organization's slug; ACME's by default. */
   organization?: string;
+  /** What the operator types to approve a support or content request. */
+  typedOrganizationName?: string;
 }): Promise<StaffAccessOpsSession> {
   const agent = await world.enrol();
   const { requestId } = await world.app.createRequest({
@@ -1120,7 +1172,13 @@ export async function redeemedSession({
       ...(organization === undefined ? {} : { organization }),
     }),
   });
-  await world.approve({ choice: { requestId, spendApproved: false } });
+  await world.approve({
+    choice: {
+      requestId,
+      spendApproved: false,
+      ...(typedOrganizationName === undefined ? {} : { typedOrganizationName }),
+    },
+  });
   const answer = await world.app.redeem({
     session: agent.session,
     requestId,

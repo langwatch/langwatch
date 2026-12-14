@@ -409,6 +409,8 @@ export const TRANSIENT_REFUSAL_CODES = [
   "mcp_store_unavailable",
   // Kept through the mask so the refused organization reads why (T7-F3, Alex 2026-10-11).
   "private_dataplane_unavailable",
+  // Bindings exist but this deployment cannot sign them: the operator must read why (ADR-203).
+  "private_model_endpoints_unavailable",
   "service_unavailable",
   "upgrade_in_progress",
 ] as const satisfies readonly AppErrorCode[];

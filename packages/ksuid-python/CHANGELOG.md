@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/langwatch/langwatch/compare/ksuid-python@v1.1.0...ksuid-python@v1.1.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **ksuid-python:** import no longer crashes on hosts with tunnel interfaces ([#10468](https://github.com/langwatch/langwatch/issues/10468)) ([833346d](https://github.com/langwatch/langwatch/commit/833346d2ec644d2665b47aee656aaed9a29f1687))
+
 ## [1.1.0](https://github.com/langwatch/langwatch/compare/ksuid-python@v1.0.2...ksuid-python@v1.1.0) (2026-12-07)
 
 

@@ -44,6 +44,7 @@ type Engine struct {
 	agentWorkflow    *agentblock.WorkflowRunner
 	langwatchBaseURL string
 	logger           Logger
+	evalRuns         *sync.Map // run id -> *evaluationRun in this process; shared by forRun copies
 }
 
 // Logger is the minimal logger interface the engine needs. Any *zap.Logger
@@ -82,6 +83,7 @@ func New(opts Options) *Engine {
 		agentWorkflow:    opts.AgentWorkflow,
 		langwatchBaseURL: strings.TrimRight(opts.LangWatchBaseURL, "/"),
 		logger:           opts.Logger,
+		evalRuns:         &sync.Map{},
 	}
 }
 

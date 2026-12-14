@@ -525,6 +525,7 @@ describe("createTraceEvaluationTrigger", () => {
        * @scenario The evaluation trigger composes from published services
        * @scenario The composed path dispatches one evaluation per monitor
        * @scenario The evaluation trigger names one monitor read
+       * @scenario "An online run is filed under its evaluation's id"
        */
       it("sends a command per monitor with the monitor's own identity", async () => {
         const { built, dispatch } = subscriber({
@@ -713,6 +714,45 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
       );
 
       expect(dispatch.sent).toHaveLength(1);
+    });
+  });
+
+  describe("when the deferred fallback resolves the origin of a trace that started over an hour ago", () => {
+    const HOUR = 60 * 60 * 1000;
+    const lateResolution = (createdAt: number) => ({
+      type: ORIGIN_RESOLVED_EVENT_TYPE,
+      occurredAt: Date.now() - 2 * HOUR,
+      createdAt,
+      origin: "application",
+    });
+
+    /** @scenario "A late application mark is scored before the summary has folded it" */
+    it("dispatches one evaluation per monitor, carrying the resolved origin", async () => {
+      const { built, dispatch } = subscriber({});
+      built.folded.state = foldState({ attributes: {}, occurredAt: Date.now() - 2 * HOUR });
+
+      await built.trigger({
+        tenantId: "tenant-1",
+        traceId: "trace-1",
+        event: lateResolution(Date.now()),
+      });
+
+      expect(dispatch.sent).toHaveLength(1);
+      expect(dispatch.sent[0]?.data.origin).toBe("application");
+    });
+
+    /** @scenario "A replayed late application mark scores nothing" */
+    it("dispatches nothing when the same event is replayed an hour after it was written", async () => {
+      const { built, dispatch } = subscriber({});
+      built.folded.state = foldState({ attributes: {}, occurredAt: Date.now() - 2 * HOUR });
+
+      await built.trigger({
+        tenantId: "tenant-1",
+        traceId: "trace-1",
+        event: lateResolution(Date.now() - 2 * HOUR),
+      });
+
+      expect(dispatch.sent).toEqual([]);
     });
   });
 

@@ -576,11 +576,12 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: With splitting on, a long batch is split across model calls and masked where the model found it
     Given an organization allowlisted for the PII redaction model, with splitting on
     When a strict batch holds more than 8,000 characters in all its texts
-    Then every split call to the model carries at most 4,000 characters
-    And a text over 4,000 characters is cut at whitespace into pieces, each repeating at least the last 200 characters of the one before it
+    Then every split call to the model carries at most 4,000 characters, but for a whole text of 4,001 to 8,000 characters in a call of its own
+    And a text over 8,000 characters is cut at whitespace into pieces, each repeating at least the last 200 characters of the one before it
     And a piece that would be under 2,000 characters is cut inside a word instead, the overlap covering that cut
     And only after a whitespace run longer than 800 characters may the next piece repeat less, as no value spans it
     And texts of 4,000 characters or less are packed whole into calls
+    And a text of 4,001 to 8,000 characters is sent whole in a call of its own
     And every finding is masked on the characters the model found it on
     And Presidio is not called
 
@@ -676,6 +677,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given a split batch whose one text is 9,000 spaces
     Then it is cleared as it was, with no call, no Presidio and no spend
     And the same batch sent again in another span is not priced either
+    And a text of only whitespace beside other texts in a split batch is not sent, but the span is priced on all its characters
 
   @regression
   Scenario: A piece the model could reshape sends the whole span to Presidio
@@ -688,40 +690,28 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: A long text sent again is cleared from the first answer, not sent to the model again
     Given an organization on the PII redaction model
     And a span whose texts are a 3,000-character system prompt and a short user message
-    When a second span within ten minutes carries the same system prompt and a new message
+    When a second span within a day carries the same system prompt and a new message
     Then the model is sent only the new message
     And the system prompt is cleared as the model cleared it the first time
     And each span is priced on all its characters, as it would be without the repeat
     And each span leaves one usage line naming how many texts it held, and every held text is counted
     And a span whose every text is held leaves its line marked held, with nothing sent
 
-  @unit
-  Scenario: A held text is reused only in the same scope and for ten minutes
-    Given a process holds the model's clearing of a 2,500-character text
-    When the same text comes from another organisation, at another level, with other entities or another spared flag
-    Then it is sent to the model again
-    And after ten minutes, or once 256 newer texts are held, it is sent again too
-    And a text under 2,000 characters is never held
-
-  @unit
-  Scenario: A process holds at most 8,000,000 characters of masked text
-    Given a process holds the model's clearing of long texts
-    When another clearing takes the masked texts it holds over 8,000,000 characters
-    Then the oldest are dropped until the rest fit, and are sent to the model again
-
   @regression
   Scenario: The whole span passes the size limits before held texts are left out
-    Given a process holds the model's clearing of some of a span's texts
+    Given the model's answers for some of a span's texts are kept
     When the whole span is over 8,000 characters with splitting off
     Then the span goes to Presidio and is priced for nobody, as it would with nothing held
     And a span whose every text is held is priced on all its characters with no model call
     And so is a span whose only text not held is whitespace
 
   @regression
-  Scenario: A text cut only because its span was long is not reused where it would go whole
-    Given a 5,500-character text that was cut into pieces beside another long text
-    When the same text comes back alone, short enough for one call
-    Then the model is sent it again in one call, never served the cut answer
+  Scenario: A long text in a split span is sent whole, so it is cleared once and reused
+    Given ten spans of 30,000 characters, each a 6,000-character system prompt and new text
+    When they come within a day
+    Then the system prompt is sent to the model once, whole, in a call of its own
+    And every span's system prompt is masked exactly as one call of the system prompt alone masks it
+    And each span is priced on all its 30,000 characters
 
   @regression
   Scenario: A long escaped JSON message list splits and every piece is placed

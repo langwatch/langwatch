@@ -1,16 +1,17 @@
 /**
  * Remote-trace fragment of SDK run configuration. Platform enables capability for http targets,
- * hands SDK endpoint/key; SDK judge fetches traces by message-stamped trace ids.
+ * hands SDK an endpoint the worker answers (ADR-229); SDK judge fetches traces by stamped ids.
  * See dev/docs/adr/097-scenario-remote-trace-judging.md and remote-trace-judging.feature.
  */
 
-import type { TargetConfig } from "@langwatch/scenario-contract";
+import { TRACE_WAIT_EXTENSION_MS, type TargetConfig } from "@langwatch/scenario-contract";
+import { readsRunTraceThroughWorker } from "@langwatch/scenario-contract/judge-trace-child-messages";
 
 /**
  * Verdict-time wait cap (30s covers p90 tenant per prod measurement). Shared by
  * server-side clamp and child's run config (child-safe module, no ClickHouse imports).
  */
-export const TRACE_WAIT_CAP_MS = 30_000;
+export const TRACE_WAIT_CAP_MS = TRACE_WAIT_EXTENSION_MS;
 
 /**
  * Quiet period a trace's span set must hold, once every parent resolved, before the judge
@@ -48,7 +49,7 @@ export function buildRemoteTraceRunConfig({
   langwatchEndpoint: string;
   langwatchApiKey: string;
 }): RemoteTraceRunConfig | Record<string, never> {
-  if (targetType !== "http" && targetType !== "connected") {
+  if (!readsRunTraceThroughWorker(targetType)) {
     return {};
   }
   return {

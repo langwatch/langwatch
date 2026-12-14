@@ -28,6 +28,7 @@ import {
   type InstantEvalRunExecutor,
   type InstantEvalSpend,
 } from "../instant-eval-processing.intent.ts";
+import { deliverFinishAfterOneBlink } from "./instant-eval-process.fixtures.ts";
 
 /** A handled refusal the outbox will not retry, shaped like the hosted judge being unreachable. */
 class UnreachableRefusal extends HandledError {
@@ -721,6 +722,100 @@ describe("given a plan refused by a customer-fault run-not-found error", () => {
         outcome: "failed",
         errorCode: "instant_eval_not_found",
       });
+    });
+  });
+});
+
+describe("given a finish whose outcome cannot be recorded", () => {
+  describe("when attempts remain", () => {
+    /** @scenario "A finish whose outcome cannot be recorded is retried while attempts remain" */
+    it("rethrows so the outbox delivers the finish again", async () => {
+      const { deps: dispatch } = deps({
+        commands: new RecordingCommands(new Error("bus is away")),
+      });
+
+      await expect(
+        createInstantEvalFinishHandler(dispatch)(FINISH_PAYLOAD, intentContext(1)),
+      ).rejects.toThrow("bus is away");
+    });
+  });
+
+  describe("when it was the final attempt", () => {
+    /** @scenario "A finish whose outcome cannot be recorded stops retrying on the last attempt" */
+    it("resolves so the outbox does not redeliver", async () => {
+      const commands = new RecordingCommands(new Error("bus is away"));
+      const { deps: dispatch } = deps({ commands });
+
+      await expect(
+        createInstantEvalFinishHandler(dispatch)(FINISH_PAYLOAD, intentContext(3)),
+      ).resolves.toBeUndefined();
+      expect(commands.finishes).toEqual([]);
+    });
+
+    /** @scenario "A finish whose outcome cannot be recorded stops retrying on the last attempt" */
+    it("logs once that the outcome was not recorded and the run may stay running", async () => {
+      const logger = { error: vi.fn() };
+      const { deps: dispatch } = deps({
+        commands: new RecordingCommands(new Error("bus is away")),
+      });
+
+      await createInstantEvalFinishHandler({ ...dispatch, logger })(
+        FINISH_PAYLOAD,
+        intentContext(3),
+      );
+
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: RUN_ID, error: "bus is away" }),
+        expect.stringMatching(/not recorded.*may stay RUNNING/),
+      );
+    });
+  });
+
+  describe("when the outbox will not retry the refusal", () => {
+    /** @scenario "A finish whose outcome is refused in a way the outbox will not retry is not rethrown" */
+    it("resolves on the first attempt instead of rethrowing", async () => {
+      const { deps: dispatch } = deps({
+        commands: new RecordingCommands(new UnreachableRefusal()),
+      });
+
+      await expect(
+        createInstantEvalFinishHandler(dispatch)(FINISH_PAYLOAD, intentContext(1)),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when the finish is delivered again", () => {
+    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
+    it("asks the executor for the same finish input both times", async () => {
+      // The executor derives the request id from runId, so equal input is the same spend row.
+      const { finishInputs } = await deliverFinishAfterOneBlink({
+        payload: FINISH_PAYLOAD,
+        intentContext,
+      });
+
+      expect(finishInputs).toHaveLength(2);
+      expect(finishInputs[1]).toEqual(finishInputs[0]);
+    });
+
+    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
+    it("writes the outcome twice across the deliveries", async () => {
+      const { recordCalls } = await deliverFinishAfterOneBlink({
+        payload: FINISH_PAYLOAD,
+        intentContext,
+      });
+
+      expect(recordCalls).toBe(2);
+    });
+
+    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
+    it("records the outcome once", async () => {
+      const { recorded } = await deliverFinishAfterOneBlink({
+        payload: FINISH_PAYLOAD,
+        intentContext,
+      });
+
+      expect(recorded).toHaveLength(1);
     });
   });
 });

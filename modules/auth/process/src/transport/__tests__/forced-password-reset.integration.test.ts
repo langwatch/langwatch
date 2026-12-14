@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 
 import { NO_SESSION_CLAIMS, type SsoMigrationCallbackApi } from "@langwatch/identity-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { usersOverMemory } from "@langwatch/user-process/testing";
 import { hash } from "bcrypt";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { describe, expect, it } from "vitest";
@@ -79,6 +80,8 @@ async function markedHolder({
         sent.push(mail);
       },
       auth: { revokeAllBrowserSessions: async () => undefined } as never,
+      // The user module holds no such account, so a completed reset adopts nothing.
+      users: usersOverMemory().users,
       ssoMigration: createApiFixture<SsoMigrationCallbackApi>({
         decideAccountLink: async () => ({ kind: "not_migrating" }),
         authorizeAndRecordAuthentication: async () => ({ action: "continue" }),

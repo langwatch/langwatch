@@ -2,12 +2,12 @@ import { ClientAddress } from "@langwatch/api/policy";
 import {
   HumanCheckFailedError,
   HumanCheckUnavailableError,
-  PROVIDER_SIGN_IN_CHALLENGE_HEADER,
+  SIGN_IN_CHALLENGE_HEADER,
 } from "@langwatch/auth-contract";
 import { createLogger } from "@langwatch/observability";
 
 import type { SignUpChallengeChannel } from "../channels/sign-up-challenge.channel.ts";
-import { isProviderSignInStart } from "../rules/provider-sign-in-challenge.rules.ts";
+import { isHumanCheckedSignIn } from "../rules/sign-in-challenge.rules.ts";
 
 const logger = createLogger("langwatch:auth:human-check");
 
@@ -18,7 +18,8 @@ export interface HumanCheckDeps {
 
 /**
  * The Turnstile check email sign-up asks for, asked again before a social or OAuth sign-in hands
- * the browser to its provider, an invitation is accepted and invitations are sent (ADR-211 v5).
+ * the browser to its provider, a password is checked, an invitation is accepted and invitations
+ * are sent (ADR-211 v5, v6).
  */
 export class HumanCheckService {
   private constructor(private readonly deps: HumanCheckDeps) {}
@@ -49,15 +50,15 @@ export class HumanCheckService {
     throw new HumanCheckFailedError({ reason: verdict });
   }
 
-  /** The door's check on a provider sign-in start; every other request passes untouched. */
-  async assertProviderSignInPassed({ request }: { request: Request }): Promise<void> {
+  /** The door's check on a provider start or password sign-in; any other request passes. */
+  async assertSignInPassed({ request }: { request: Request }): Promise<void> {
     const pathname = new URL(request.url).pathname;
-    if (!isProviderSignInStart({ pathname, method: request.method })) return;
+    if (!isHumanCheckedSignIn({ pathname, method: request.method })) return;
 
     await this.assertPassed({
-      token: request.headers.get(PROVIDER_SIGN_IN_CHALLENGE_HEADER) ?? undefined,
+      token: request.headers.get(SIGN_IN_CHALLENGE_HEADER) ?? undefined,
       remoteIp: ClientAddress.resolvedFor(request),
-      purpose: `provider sign-in start ${pathname}`,
+      purpose: `sign-in ${pathname}`,
     });
   }
 }

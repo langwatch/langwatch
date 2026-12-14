@@ -27,6 +27,8 @@ import {
 } from "@langwatch/log-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApp } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
@@ -137,6 +139,8 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
       appendEvaluationAnalyticsRollup: async () => undefined,
     }),
     project: createApiFixture<ProjectApi>(),
+    organization: createApiFixture<OrganizationApi>(),
+    notification: createApiFixture<NotificationService>(),
     "data-privacy": createApiFixture<DataPrivacyApi>(),
     "data-retention": createApiFixture<DataRetentionApi>({
       getPlatformDefaultRetentionDays: () => 30,

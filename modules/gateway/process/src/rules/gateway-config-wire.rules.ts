@@ -27,6 +27,7 @@ import {
   LANGWATCH_HOSTED_MODELS,
   type LangWatchHostedModel,
   modelProviders,
+  type PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 import { type Instant, toDate } from "@langwatch/time";
 
@@ -235,6 +236,11 @@ export type GatewayConfigPayload = {
   expires_at: number | null;
   /** A managed model key's LangWatch models (Go config_wire.go); absent for any other key. */
   hosted_models?: HostedModelWire[];
+  /**
+   * The organization's hostnames bound to its private model endpoints (ADR-203), absent when it
+   * bound none. The gateway dials these addresses for a bound host and never resolves the name.
+   */
+  private_endpoints?: PrivateEndpointBindingWire[];
 };
 
 type BundlePolicyRules = GatewayConfigPayload["policy_rules"];

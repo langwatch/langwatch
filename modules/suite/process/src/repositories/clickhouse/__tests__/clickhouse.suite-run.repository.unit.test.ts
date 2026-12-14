@@ -1,4 +1,4 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { type ClickHouseQueryClient, detectColdScan } from "@langwatch/clickhouse-client";
 import { createTenantId, SecurityError, StoreError } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
@@ -47,6 +47,13 @@ function setup(rows: unknown[] = [stateReadRow]) {
   });
   return { repository, query, insert };
 }
+
+/** What a read hands the client, as far as these cases look at it. */
+type SentQuery = {
+  sql: string;
+  SKIP_COLD_SCAN_CHECK?: boolean;
+  idBound?: unknown;
+};
 
 describe("ClickHouseSuiteRunRepository", () => {
   /** Every write names the tenant the client routes it by. */
@@ -175,6 +182,39 @@ describe("ClickHouseSuiteRunRepository", () => {
       expect(query).toHaveBeenCalledWith(
         expect.objectContaining({ tenantId: "project_1", SKIP_COLD_SCAN_CHECK: true }),
       );
+    });
+  });
+
+  describe("given a run view polling one plan's held-back runs", () => {
+    /** @scenario "A capped suite run lists the runs it has not queued yet" */
+    it("reads that set's open runs within a time bound, never the tenant's whole history", async () => {
+      const { repository, query } = setup([stateReadRow]);
+
+      await repository.findOpenRunsOfSet({
+        tenantId: "project_1",
+        scenarioSetId: "suite:set_1",
+        startedAfterMs: 1_000,
+      });
+
+      const [request] = query.mock.calls[0] as [SentQuery];
+      expect(request).toMatchObject({
+        tenantId: "project_1",
+        params: { scenarioSetId: "suite:set_1", startedAfterMs: 1_000 },
+      });
+      expect(request.SKIP_COLD_SCAN_CHECK).toBeUndefined();
+      expect(detectColdScan(request.sql)).toBeNull();
+    });
+
+    it("bounds a read of stopped runs by their batch ids' index, not a full scan", async () => {
+      const { repository, query } = setup([stateReadRow]);
+
+      await repository.findRunsOfBatches({ tenantId: "project_1", batchRunIds: ["batch_1"] });
+
+      const [request] = query.mock.calls[0] as [SentQuery];
+      expect(request.SKIP_COLD_SCAN_CHECK).toBeUndefined();
+      expect(request.idBound).toEqual({ fallback: "unbounded" });
+      expect(request.sql).toContain("{{idBound:suite_runs.BatchRunId:batchRunIds:t}}");
+      expect(request.sql).toContain("{{idBound:suite_runs.BatchRunId:batchRunIds}}");
     });
   });
 });

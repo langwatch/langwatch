@@ -94,6 +94,15 @@ export type AnalyticsLangyAskRequest = {
   askedFrom?: string;
 };
 
+/** A new chat about a board just made: its title, what Langy reads, the questions it offers. */
+export type AnalyticsLangyChatStart = {
+  title: string;
+  intro: string;
+  /** The heading the suggested questions sit under. */
+  topic: string;
+  questions: readonly string[];
+};
+
 /** The release flags an Analytics screen reads; the mount answers each one. */
 export type AnalyticsReleaseFlag = "release_dashboards" | "release_langy_enabled";
 
@@ -164,6 +173,9 @@ export abstract class AnalyticsHostApi {
 
   /** Tells Langy which board (and widget) is on screen; null once none is. */
   abstract showLangy(about: AnalyticsLangyDraftAbout | null): void;
+
+  /** Has Langy start a new chat, keeping the open one in its history; without Langy, nothing. */
+  abstract startLangyChat(start: AnalyticsLangyChatStart): void;
 }
 
 const AnalyticsHostContext = createContext<AnalyticsHostApi | undefined>(void 0);

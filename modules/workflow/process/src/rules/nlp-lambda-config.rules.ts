@@ -57,6 +57,8 @@ export type StudioLambdaConfig = Readonly<{
   allowedProxyHosts: readonly string[];
   /** ENVIRONMENT, on the hosted product only: the NLP service's boot check then covers it. */
   deploymentEnvironment: string | undefined;
+  /** The key nlpgo checks private endpoint bindings against; absent, it honours none. */
+  privateEndpointsVerifyKey?: string | undefined;
 }>;
 
 /** The outbound fence a per-project function is created with. */
@@ -76,6 +78,7 @@ export type StudioLambdaFleetFields = Omit<
   | "blockLocalHttpCalls"
   | "allowedProxyHosts"
   | "deploymentEnvironment"
+  | "privateEndpointsVerifyKey"
 >;
 
 /**
@@ -148,6 +151,10 @@ export function buildStudioLambdaEnvironment(config: StudioLambdaConfig): Record
       ? { ALLOWED_PROXY_HOSTS: config.allowedProxyHosts.join(",") }
       : {}),
     ...(config.deploymentEnvironment ? { ENVIRONMENT: config.deploymentEnvironment } : {}),
+    // Only when set, so a deployment without the key keeps its functions' fingerprint.
+    ...(config.privateEndpointsVerifyKey
+      ? { LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY: config.privateEndpointsVerifyKey }
+      : {}),
   };
 }
 
@@ -192,11 +199,15 @@ export function withoutRemovedEnvironment(
   return { kept, carriedRemoved: carried.length > 0 };
 }
 
-/** The fence settings this code owns on a function: one the deployment stops naming is removed. */
+/**
+ * The fence settings this code owns on a function: one the deployment stops naming is removed. A
+ * retired verify key goes too, or envelopes it signed would still verify (ADR-203).
+ */
 const STUDIO_LAMBDA_FENCE_ENVIRONMENT = [
   "BLOCK_LOCAL_HTTP_CALLS",
   "ALLOWED_PROXY_HOSTS",
   "ENVIRONMENT",
+  "LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY",
 ] as const;
 
 /** A function's variables without the fence settings `desired` no longer names. */
@@ -248,6 +259,7 @@ export function buildStudioLambdaConfig(input: {
   stagingTtlSecondsRawValue: unknown;
   /** The outbound fence the function's workflow HTTP calls answer to. */
   egress: StudioLambdaEgress;
+  privateEndpointsVerifyKey?: string | undefined;
 }): StudioLambdaConfig {
   const { fields } = input;
 
@@ -273,5 +285,6 @@ export function buildStudioLambdaConfig(input: {
     blockLocalHttpCalls: input.egress.blockLocal,
     allowedProxyHosts: input.egress.allowedHosts,
     deploymentEnvironment: input.egress.environment,
+    privateEndpointsVerifyKey: input.privateEndpointsVerifyKey?.trim() || undefined,
   };
 }

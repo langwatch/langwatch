@@ -20,15 +20,16 @@ func RunAgentTestTurn(ctx context.Context, job *AgentTestTurnJob, rt Runtime) (A
 	}
 	route := job.ExecuteSyncRoute
 	target, err := targets.Build(targets.BuildInput{
-		Data:              job.AdapterData,
-		NLPServiceURL:     nlpServiceURL,
-		NLPInternalSecret: rt.NLPInternalSecret,
-		ProjectAPIKey:     rt.APIKey,
-		Route:             &route,
-		Parameters:        paramsOf(job.Parameters),
-		HTTP:              rt.HTTP,
-		Timeouts:          job.NLPTimeouts,
-		Logger:            rt.Logger,
+		Data:                    job.AdapterData,
+		NLPServiceURL:           nlpServiceURL,
+		NLPInternalSecret:       rt.NLPInternalSecret,
+		ProjectAPIKey:           rt.APIKey,
+		Route:                   &route,
+		Parameters:              paramsOf(job.Parameters),
+		HTTP:                    rt.HTTP,
+		Timeouts:                job.NLPTimeouts,
+		Logger:                  rt.Logger,
+		PrivateEndpointsHeaders: job.PrivateEndpointsHeaders,
 	})
 	if err != nil {
 		return AgentTestAnswer{}, err

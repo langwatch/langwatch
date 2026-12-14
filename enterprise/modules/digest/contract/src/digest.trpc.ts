@@ -12,16 +12,10 @@ import {
   digestPreferenceSchema,
   digestSendTestForInputSchema,
   digestSendTestInputSchema,
-  digestSetArmedInputSchema,
-  digestSettingsSchema,
   digestTestsForSchema,
 } from "./digest.ts";
 
 export const digestTrpc = defineTrpcContract("digest")
-  .mutation("setArmed")
-  .withInput(digestSetArmedInputSchema)
-  .withOutput(digestSettingsSchema)
-
   .mutation("sendTest")
   .withInput(digestSendTestInputSchema)
   .withOutput(digestAcknowledgedSchema)

@@ -210,6 +210,7 @@ function harness(options?: {
         },
         insertCredentialIfMissing: async () => true,
         overwriteCredential: async () => undefined,
+        findCredentialRows: async () => [],
         deleteCredentials: async ({ accountIds }) => {
           droppedCredentials.push([...accountIds]);
           return accountIds.length;

@@ -52,7 +52,8 @@ export type InsightRunOutcome = z.infer<typeof insightRunOutcomeSchema>;
 
 /**
  * Why a run never reached Langy. `board_unreadable`: dashboards or custom charts are off, or
- * the catalogue no longer offers the From LangWatch board.
+ * the catalogue no longer offers the From LangWatch board. `organization_unconfirmed`: nobody in
+ * the organisation has confirmed an address (ADR-220).
  */
 export const INSIGHT_RUN_SKIP_REASONS = [
   "flag_off",
@@ -60,6 +61,7 @@ export const INSIGHT_RUN_SKIP_REASONS = [
   "user_missing",
   "no_access",
   "langy_off",
+  "organization_unconfirmed",
   "board_deleted",
   "board_unreadable",
   "board_empty",

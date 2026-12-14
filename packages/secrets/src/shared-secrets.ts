@@ -75,6 +75,12 @@ export const openAiApiKey = Secret.load("OPENAI_API_KEY", { optional: true });
  */
 export const internalSlackSignupsWebhook = Secret.load("SLACK_CHANNEL_SIGNUPS", { optional: true });
 
+/**
+ * LangWatch's own internal Slack bot token, never a customer's: the one bot
+ * that posts and edits internal notices, ops' bug-report alert among them.
+ */
+export const internalSlackBotToken = Secret.load("SLACK_BUG_REPORTS_BOT_TOKEN", { optional: true });
+
 /** Each sign-in provider's client secret: auth mounts them, sso reports whether one mounted. */
 export const signInProviderSecrets = {
   googleClientSecret: Secret.load("GOOGLE_CLIENT_SECRET", { optional: true }),

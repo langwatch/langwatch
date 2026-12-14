@@ -6,7 +6,7 @@ import type { SignUpSignalId } from "@langwatch/organization-contract";
 
 const SIGN_UP_SIGNAL_WORDS: Readonly<Record<SignUpSignalId, string>> = {
   let_in: "On the let-in list",
-  throwaway_domain: "Throwaway domain",
+  throwaway_domain: "Trash email",
   banned_domain: "Banned domain",
   invited: "Invited",
   random_address: "Random-looking address",
@@ -24,14 +24,16 @@ export function reasonOf(signalIds: readonly SignUpSignalId[]): string {
   return signalIds.map((id) => SIGN_UP_SIGNAL_WORDS[id]).join(" · ");
 }
 
-/** How many screenings named each signal, most first; a screening with none counts as no signs. */
+/** How many named each signal, most first; one with none counts under its own words. */
 export function tallyReasons(
-  screenings: readonly Readonly<{ signalIds: readonly SignUpSignalId[] }>[],
+  items: readonly Readonly<{ signalIds: readonly SignUpSignalId[]; otherwise?: string }>[],
 ): { reason: string; count: number }[] {
   const counts = new Map<string, number>();
-  for (const { signalIds } of screenings) {
+  for (const { signalIds, otherwise } of items) {
     const words =
-      signalIds.length === 0 ? [NO_SIGNALS] : signalIds.map((id) => SIGN_UP_SIGNAL_WORDS[id]);
+      signalIds.length === 0
+        ? [otherwise ?? NO_SIGNALS]
+        : signalIds.map((id) => SIGN_UP_SIGNAL_WORDS[id]);
     for (const word of new Set(words)) counts.set(word, (counts.get(word) ?? 0) + 1);
   }
   return [...counts]

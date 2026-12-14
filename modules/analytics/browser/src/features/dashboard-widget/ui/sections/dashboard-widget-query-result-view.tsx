@@ -37,7 +37,7 @@ export function DashboardWidgetQueryResultView({ run }: DashboardWidgetQueryResu
   if (run.error) {
     return (
       <Banner status="error" placement="inline" title={run.error.title}>
-        [{run.error.code}]: {run.error.message}
+        {run.error.message}
       </Banner>
     );
   }

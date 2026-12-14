@@ -13,7 +13,7 @@ import {
   type NavigationShellReadyState,
   type NavigationShellState,
 } from "../../behavior/use-navigation-shell-state.ts";
-import { OpenBoardContext } from "../../behavior/use-open-board.ts";
+import { OpenBoardContext, useAreaBoardFallbackRedirect } from "../../behavior/use-open-board.ts";
 import { useOrglessAddressRedirect } from "../../behavior/use-orgless-address-redirect.ts";
 import { useProjectAddressRedirect } from "../../behavior/use-project-address-redirect.ts";
 import { APP_HEADER_HEIGHT } from "../../model/menu-widths.ts";
@@ -53,6 +53,7 @@ export function NavigationShell({
     isOrgScope: orgScope,
   });
   useProjectAddressRedirect();
+  useAreaBoardFallbackRedirect();
   useOrglessAddressRedirect({ personalScope });
   const lastReady = useRef<NavigationShellReadyState | null>(null);
   if (reading.status === "ready") lastReady.current = reading;

@@ -22,6 +22,7 @@ import {
   SINGLE_CALL_RULES,
   splitRetryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
+import { usageSizesOf } from "../rules/pii-redaction-outcome.rules.ts";
 import {
   isBlankText,
   planEvaluationText,
@@ -34,6 +35,7 @@ import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import type { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.service.ts";
 import type { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
+import type { PiiRedactionTallySizes } from "./pii-redaction-outcome-tally.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
@@ -86,6 +88,8 @@ type EvaluationAnswer =
       findings: readonly PiiModelFinding[];
       anonymized: string | undefined;
       callDurationsMs: number[];
+      /** How the answer is tallied: `held` when no call was made, with the line's sizes. */
+      tally?: Readonly<{ outcome: "ok" | "held"; sizes: PiiRedactionTallySizes }>;
     }>
   | Extract<PiiEvaluationOnModel, { kind: "failed" }>;
 
@@ -96,7 +100,7 @@ type EvaluationDependencies = {
   breakers: PiiRedactionModelBreakersService;
   retry: PiiRedactionModelRetryService;
   spend: PiiRedactionSpendService;
-  metrics: Pick<PiiAnalysisMetricsOtelService, "evaluationFailed">;
+  metrics: Pick<PiiAnalysisMetricsOtelService, "evaluationFailed" | "evaluationTallied">;
   log: EvaluationLogger;
   /** Self-hosted, the model comes with the Enterprise licence; Cloud prices it. */
   selfHosted: boolean;
@@ -120,7 +124,10 @@ export class PiiEvaluationModelService {
   private readonly breakers: PiiRedactionModelBreakersService;
   private readonly retry: PiiRedactionModelRetryService;
   private readonly spend: PiiRedactionSpendService;
-  private readonly metrics: Pick<PiiAnalysisMetricsOtelService, "evaluationFailed">;
+  private readonly metrics: Pick<
+    PiiAnalysisMetricsOtelService,
+    "evaluationFailed" | "evaluationTallied"
+  >;
   private readonly log: EvaluationLogger;
   private readonly selfHosted: boolean;
   private readonly pieceAnswers: PiiPieceAnswersService | undefined;
@@ -175,7 +182,8 @@ export class PiiEvaluationModelService {
       characters: batchCharactersOf([text]),
     };
     // Asked before a breaker, so an expired check never takes its one probe.
-    if (deadline.aborted) return this.#evaluationFailed({ call, reason: "timeout" });
+    if (deadline.aborted)
+      return this.#evaluationFailed({ call: { ...call, calls: 0 }, reason: "timeout" });
     const plan = planEvaluationText({ text, splitting: this.splitCalls.canSplit() });
     const answered =
       plan.kind === "split"
@@ -183,7 +191,14 @@ export class PiiEvaluationModelService {
         : await this.#evaluateSingle({ input, call, deadline });
     if (answered.kind === "failed") return answered;
     // Earlier answers read past the deadline are late too: a timeout, unbilled.
-    if (deadline.aborted) return this.#evaluationFailed({ call, reason: "timeout" });
+    if (deadline.aborted) {
+      const calls = answered.tally?.sizes.calls ?? 0;
+      return this.#evaluationFailed({ call: { ...call, calls }, reason: "timeout" });
+    }
+    if (answered.tally) {
+      const { outcome, sizes } = answered.tally;
+      this.metrics.evaluationTallied({ organizationId: routing.organizationId, outcome, sizes });
+    }
 
     await this.spend.record({
       organizationId: routing.organizationId,
@@ -227,9 +242,11 @@ export class PiiEvaluationModelService {
         { ...call, heldCalls: 1, findings: held.findings.length, outcome: "ok", durationMs: 0 },
         PII_REDACTION_MODEL_USAGE_MESSAGE,
       );
-      return held;
+      const sizes = usageSizesOf({ line: { ...call, calls: 0, heldCalls: 1 }, outcome: "held" });
+      return { ...held, tally: { outcome: "held", sizes } };
     }
-    if (deadline.aborted) return this.#evaluationFailed({ call, reason: "timeout" });
+    if (deadline.aborted)
+      return this.#evaluationFailed({ call: { ...call, calls: 0 }, reason: "timeout" });
     const admission = this.breakers.admit("single");
     if (admission === "refused") return this.#evaluationFailed({ call, reason: "breaker_open" });
     const startedAt = performance.now();
@@ -255,7 +272,7 @@ export class PiiEvaluationModelService {
       { ...line, findings, outcome: "ok", durationMs },
       PII_REDACTION_MODEL_USAGE_MESSAGE,
     );
-    return result;
+    return { ...result, tally: { outcome: "ok", sizes: usageSizesOf({ line, outcome: "ok" }) } };
   }
 
   /**
@@ -293,7 +310,7 @@ export class PiiEvaluationModelService {
       { ...line, findings, outcome: "ok", durationMs },
       PII_REDACTION_MODEL_USAGE_MESSAGE,
     );
-    return result;
+    return { ...result, tally: { outcome: "ok", sizes: usageSizesOf({ line, outcome: "ok" }) } };
   }
 
   /** A short check's earlier answer, read before any breaker, as the call would have answered. */
@@ -328,6 +345,14 @@ export class PiiEvaluationModelService {
     durationMs?: number;
     errorName?: string | undefined;
   }): Extract<PiiEvaluationOnModel, { kind: "failed" }> {
+    if (call.organizationId !== undefined) {
+      const sizes = usageSizesOf({ line: call, outcome: reason });
+      this.metrics.evaluationTallied({
+        organizationId: call.organizationId,
+        outcome: reason,
+        sizes,
+      });
+    }
     this.metrics.evaluationFailed(reason);
     this.log.warn(
       {

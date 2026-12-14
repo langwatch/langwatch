@@ -137,6 +137,8 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   scim_membership: "indefinite",
   scim_sso_connection_view: "indefinite",
   scim_sync: "indefinite",
+  // Sign-up cards (ADR-228): each event expires 90 days after it was written (its pipeline's days).
+  signup_card: "traces",
   // Sign-up screening verdicts (ADR-223): ids and enums only; the address lives in Postgres.
   signup_screening: "indefinite",
   sso_connection: "indefinite",

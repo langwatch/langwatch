@@ -5,6 +5,7 @@ import { fromDate, type Instant, toDate } from "@langwatch/time";
 import type { IdentityAccountSecrets } from "../../rules/identity-storage.rules.ts";
 import type {
   AccountSecretPair,
+  CredentialRow,
   IdentitySecretCarryRepository,
 } from "../../services/identity-secret-carry.service.ts";
 
@@ -94,6 +95,17 @@ export class PrismaIdentitySecretCarryRepository implements IdentitySecretCarryR
       accountUpdatedAtMs: account.updatedAt.getTime(),
       credentialUpdatedAtMs: credentialUpdatedAt.get(account.id) ?? null,
       secrets: secretsOf(account),
+    }));
+  }
+
+  async findCredentialRows({ userId }: { userId: string }): Promise<CredentialRow[]> {
+    const credentials = await this.prisma.accountCredential.findMany({
+      where: { userId },
+      select: { id: true, createdAt: true },
+    });
+    return credentials.map((credential) => ({
+      accountId: credential.id,
+      createdAtMs: credential.createdAt.getTime(),
     }));
   }
 

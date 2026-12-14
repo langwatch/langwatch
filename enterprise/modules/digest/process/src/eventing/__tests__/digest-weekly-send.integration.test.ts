@@ -58,7 +58,10 @@ afterEach(async () => {
   await digest.close();
 });
 
-const arm = () => digest.repositories.audience.setArmed({ armed: true });
+/** Switches `release_weekly_digest_enabled` on for every organization. */
+const release = () => {
+  digest.world.releasedTo = () => true;
+};
 
 /**
  * Every member an admin of an organization at 90% of its plan, so each one's pick is
@@ -112,27 +115,24 @@ async function planAndCollect({
 }
 
 describe("the weekly digest send", () => {
-  describe("when the send is not armed", () => {
-    /** @scenario "Nothing is sent while the send is disarmed" */
+  describe("when the release flag is off for the organization", () => {
+    /** @scenario "Nothing is sent to an organization the digest is not released to" */
     it("plans nothing and mails no one, even for an organization with members", async () => {
       everyoneNearTheLimit();
 
       await digest.plan();
       await digest.plan({ at: NEXT_WAKE_AT });
 
+      expect(digest.world.requestedPlans).toBe(0);
       expect(await sendPlanned()).toBe(0);
       expect(digest.mail).toEqual([]);
-      expect(await digest.repositories.audience.getSettings()).toEqual({
-        armed: false,
-        lastPlannedWeek: null,
-      });
     });
   });
 
-  describe("when the send is armed and an organization was never enrolled", () => {
+  describe("when the digest is released and an organization was never enrolled", () => {
     /** @scenario "An organization that was never enrolled is sent to" */
     it("mails its members all the same: there is no enrolment to ask for", async () => {
-      await arm();
+      release();
       everyoneNearTheLimit();
 
       await digest.plan();
@@ -143,9 +143,9 @@ describe("the weekly digest send", () => {
     });
   });
 
-  describe("when the send is armed and an organization has three members", () => {
+  describe("when the digest is released and an organization has three members", () => {
     beforeEach(async () => {
-      await arm();
+      release();
       everyoneNearTheLimit();
     });
 
@@ -214,13 +214,13 @@ describe("the weekly digest send", () => {
     });
   });
 
-  describe("when the send is armed early on Monday, before 08:00 UTC", () => {
+  describe("when the digest is released early on Monday, before 08:00 UTC", () => {
     beforeEach(async () => {
-      await arm();
+      release();
       everyoneNearTheLimit();
     });
 
-    /** @scenario "Arming before Monday 08:00 UTC sends last week once, from 08:00" */
+    /** @scenario "Released before Monday 08:00 UTC, last week is sent once, from 08:00" */
     it("plans nothing until 08:00, then mails each member last week alone", async () => {
       for (const hour of [3, 4, 5, 6, 7]) {
         expect(await digest.wake({ at: mondayAt(hour) })).toBe(0);
@@ -242,7 +242,7 @@ describe("the weekly digest send", () => {
       );
     });
 
-    /** @scenario "Arming before Monday 08:00 UTC sends last week once, from 08:00" */
+    /** @scenario "Released before Monday 08:00 UTC, last week is sent once, from 08:00" */
     it("refuses a plan of any week but the one its slot may send", async () => {
       await digest.plan({ at: mondayAt(3), isoWeek: "2026-W45" });
       await digest.plan({ at: mondayAt(3), isoWeek: SENT_WEEK });
@@ -255,7 +255,7 @@ describe("the weekly digest send", () => {
   describe("when the mailer fails after it accepted a member's email", () => {
     /** @scenario "A send retried after the mailer failed is not sent twice" */
     it("does not hand the email over again when the outbox retries", async () => {
-      await arm();
+      release();
       everyoneNearTheLimit();
       digest.mailChannel.failAfterAccepting();
 
@@ -277,7 +277,7 @@ describe("the weekly digest send", () => {
 
   describe("when a member's email cannot be rendered", () => {
     beforeEach(async () => {
-      await arm();
+      release();
       everyoneNearTheLimit();
     });
 
@@ -334,7 +334,7 @@ describe("the weekly digest send", () => {
   describe("when two attempts at one member's week run at once", () => {
     /** @scenario "A send retried after the mailer failed is not sent twice" */
     it("lets only the attempt that claimed the week send it", async () => {
-      await arm();
+      release();
       everyoneNearTheLimit();
 
       await Promise.all([
@@ -349,7 +349,7 @@ describe("the weekly digest send", () => {
   describe("when a member opted out of the digest", () => {
     /** @scenario "An unsubscribed member is skipped" */
     it("mails everyone but them", async () => {
-      await arm();
+      release();
       everyoneNearTheLimit();
       await digest.repositories.audience.unsubscribe({
         userId: MEMBER,
@@ -363,24 +363,31 @@ describe("the weekly digest send", () => {
     });
   });
 
-  describe("when the send is disarmed after its sends are planned", () => {
-    /** @scenario "Disarming after the week is planned sends nothing more" */
-    it("mails no one", async () => {
-      await arm();
+  describe("when the release flag is switched off after the week's sends are planned", () => {
+    /** @scenario "Switching the flag off after the week is planned sends nothing more" */
+    it("skips each queued send and records none", async () => {
+      release();
       everyoneNearTheLimit();
       const planned = await planAndCollect({ expected: 3 });
 
-      await digest.repositories.audience.setArmed({ armed: false });
+      digest.world.releasedTo = () => false;
       await carryOutAll(planned);
 
       expect(digest.mail).toEqual([]);
+      expect(
+        await digest.repositories.sends.isSent({
+          userId: MEMBER,
+          organizationId: ORGANIZATION,
+          isoWeek: SENT_WEEK,
+        }),
+      ).toBe(false);
     });
   });
 
   describe("when the organization is at 90% of its monthly limit", () => {
     /** @scenario "An organization admin near the plan limit is sent the plan's numbers" */
     it("leads its admin's email with the plan row, and gives its members none", async () => {
-      await arm();
+      release();
       digest.world.usage = { currentMonthMessagesCount: 900, maxMonthlyUsageLimit: 1_000 };
 
       await carryOutAll(await planAndCollect({ expected: 3 }));
@@ -397,7 +404,7 @@ describe("the weekly digest send", () => {
   describe("when a member had five coding-agent sessions in two repositories", () => {
     /** @scenario "A member with coding-agent sessions is sent their coding-agent week" */
     it("mails them a coding-agent row with their totals and busiest repository, and no cost", async () => {
-      await arm();
+      release();
       const repositories = ["acme/api", "acme/web", "acme/api", "acme/web", "acme/api"];
       for (const [index, repository] of repositories.entries()) {
         await codingAgentFact({ sessionId: `session-${index}`, repository });
@@ -469,7 +476,7 @@ describe("the weekly digest send", () => {
   describe("when the plan's usage cannot be read", () => {
     /** @scenario "A member's week is sent though the plan cannot be read" */
     it("still sends a member their week, since only an admin is shown the plan", async () => {
-      await arm();
+      release();
       digest.world.failingUsage = true;
       digest.world.traceNumbers.set(`${PROJECT}:${SENT_WEEK}`, { traces: 1_200 });
 
@@ -485,7 +492,7 @@ describe("the weekly digest send", () => {
   describe("when a member's week has nothing to show", () => {
     /** @scenario "A member whose week has nothing to show is sent nothing" */
     it("mails them nothing and records no send", async () => {
-      await arm();
+      release();
 
       await carryOutAll(await planAndCollect({ expected: 3 }));
 
@@ -503,7 +510,7 @@ describe("the weekly digest send", () => {
   describe("when a member has no address", () => {
     /** @scenario "A member with no email address is skipped" */
     it("mails them nothing", async () => {
-      await arm();
+      release();
       everyoneNearTheLimit();
       digest.world.users = [ADMIN, OTHER_MEMBER];
 
@@ -531,7 +538,7 @@ describe("the digest's A/B test (ADR-004)", () => {
     digest.repositories.sends.recorded().map(({ userId, templateId }) => ({ userId, templateId }));
 
   beforeEach(async () => {
-    await arm();
+    release();
     digest.world.members = [
       ...digest.world.members,
       { userId: STATS_MEMBER, role: "MEMBER", disabledAt: null },
@@ -695,7 +702,7 @@ describe("the digest's A/B test (ADR-004)", () => {
 
 describe("unsubscribing from the digest", () => {
   async function sentEmailOf(userId: string) {
-    await arm();
+    release();
     everyoneNearTheLimit();
     await sendFor({ userId, isoWeek: SENT_WEEK });
     const mail = digest.mail.find((sent) => sent.to === emailOf(userId));
@@ -918,7 +925,7 @@ describe("when no signing secret is configured", () => {
 
   /** @scenario "Without a signing secret no link is signed or honoured" */
   it("sends no member their week, and records no send", async () => {
-    await arm();
+    release();
     everyoneNearTheLimit();
 
     await expect(sendFor({ userId: MEMBER, isoWeek: SENT_WEEK })).rejects.toMatchObject({

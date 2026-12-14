@@ -11,11 +11,13 @@ import {
   type PasskeyAssertionOptions,
   type PasskeyAssertionResponse,
 } from "@langwatch/auth-contract";
+import { AutomationApi } from "@langwatch/automation-contract";
 import { CodingAgentApi } from "@langwatch/coding-agent-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
+import { DigestApi } from "@langwatch/enterprise-digest-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -83,6 +85,7 @@ import { StaffAccessAvailabilityService } from "../services/staff-access-availab
 import { StaffAccessBanDomainService } from "../services/staff-access-ban-domain.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../services/staff-access-billing-function-reads.service.ts";
 import { StaffAccessCopyService } from "../services/staff-access-copy.service.ts";
+import { StaffAccessDigestFunctionService } from "../services/staff-access-digest-function.service.ts";
 import { StaffAccessDoorService } from "../services/staff-access-door.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../services/staff-access-experiment-function-reads.service.ts";
 import { StaffAccessFeatureFlagRuleService } from "../services/staff-access-feature-flag-rule.service.ts";
@@ -97,6 +100,7 @@ import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.ser
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
 import { StaffAccessPlusDomainService } from "../services/staff-access-plus-domain.service.ts";
+import { StaffAccessPrivacyFunctionService } from "../services/staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
 import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
@@ -153,11 +157,18 @@ export class StaffAccessModule implements StaffAccessApiContract {
     entitlements: EntitlementApi,
     /** Online evaluator runs and failures by error code. */
     evaluations: EvaluationApi,
+    /** The TriggerSent prune's state and the sent alerts of triggers that read evaluations. */
+    automations: AutomationApi,
+    /** Test weekly digests mailed to one member of the approved organization. */
+    digest: DigestApi,
     /** Who created an online evaluator, and whether it paused itself or was turned off. */
     monitors: MonitorApi,
     /** Each project's retention days and its pending retention rewrites. */
     dataRetention: DataRetentionApi,
-    /** How Strict batches routed to the PII redaction model ended, per day and organization. */
+    /**
+     * How Strict batches routed to the PII redaction model ended, per day and organization, and
+     * each project's model scope, which an approved support session may set.
+     */
     dataPrivacy: DataPrivacyApi,
     /** Subscription facts, subscription counts and the Stripe price catalogue; Cloud only. */
     billing: BillingApi,
@@ -276,6 +287,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
     this.#functions = StaffAccessFunctionService.create({
       requests: repositories.requests,
       events: repositories.events,
+      auditLog: dependencies.auditLog,
       reads: StaffAccessFunctionReadsService.create({
         organizations: dependencies.organizations,
         projects: dependencies.projects,
@@ -320,7 +332,9 @@ export class StaffAccessModule implements StaffAccessApiContract {
           dataRetention: dependencies.dataRetention,
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
+          automations: dependencies.automations,
           dataPrivacy: dependencies.dataPrivacy,
+          gateway: dependencies.gateway,
           lease,
         }),
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
@@ -344,6 +358,11 @@ export class StaffAccessModule implements StaffAccessApiContract {
         topics: StaffAccessTopicFunctionReadsService.create({
           projects: dependencies.projects,
           topics: dependencies.topics,
+        }),
+        digest: StaffAccessDigestFunctionService.create({ digest: dependencies.digest }),
+        privacy: StaffAccessPrivacyFunctionService.create({
+          projects: dependencies.projects,
+          dataPrivacy: dependencies.dataPrivacy,
         }),
       }),
       refusals,

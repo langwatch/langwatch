@@ -3,12 +3,12 @@ import { moduleApi } from "@langwatch/module";
 import type { OpsOperator } from "@langwatch/ops-contract";
 
 import type {
+  DigestMemberTests,
+  DigestMemberTestsInput,
   DigestMyTests,
   DigestSendTestForInput,
   DigestSendTestInput,
-  DigestSetArmedInput,
   DigestPreference,
-  DigestSettings,
   DigestTestsFor,
   DigestTokenCall,
 } from "./digest.ts";
@@ -16,12 +16,11 @@ import type {
 type Operated = Readonly<{ operator: OpsOperator | null }>;
 
 /**
- * The weekly digest, sent to every organization's members. The operator controls admit Cloud admin staff through
+ * The weekly digest, sent to the members of each organization its release flag is on for (ADR-006). The operator controls admit Cloud admin staff through
  * `OpsApi.admitCloudAdmin`, so they answer not_found where cloud ops is off (§3.5); the token
  * operations serve the public unsubscribe address, whose signed token is the authorization.
  */
 export interface DigestApi {
-  setArmed(input: DigestSetArmedInput & Operated): Promise<DigestSettings>;
   /** Mails the member's week to the operator alone; no send is recorded. */
   sendTest(input: DigestSendTestInput & Operated): Promise<void>;
   /**
@@ -42,6 +41,13 @@ export interface DigestApi {
    * `digest_owner_unavailable`; past five calls an hour, `digest_owner_tests_rate_limited`.
    */
   sendOwnerTests(): Promise<DigestMyTests>;
+  /**
+   * Mails one active member of the organization, at their own address, test digests of their
+   * week there, one per template, for a staff session (ADR-202 `digest.send_test`). Anyone who is
+   * not an active member, or no account, is refused with `digest_member_not_found`; past five
+   * calls an hour per organization, `digest_member_tests_rate_limited`. No send is recorded.
+   */
+  sendMemberTests(input: DigestMemberTestsInput): Promise<DigestMemberTests>;
 
   /** The signed-in person's own choice; the caller names themselves, never anyone else. */
   getPreference(input: Readonly<{ userId: string }>): Promise<DigestPreference>;

@@ -35,6 +35,7 @@ Feature: The Slack notices LangWatch posts to its own team
     When a notice is rendered
     Then its last block names the environment that sent it
     And the moment it was sent, for Slack to print in the reader's time zone
+    But a two-line sign-up card has no footer, its words printed once (ADR-228)
 
   @unit
   Scenario: Every link the props carry becomes a button
@@ -53,42 +54,14 @@ Feature: The Slack notices LangWatch posts to its own team
     When the notice is rendered
     Then rendering is refused rather than posting a half-filled notice
 
-  @unit
-  Scenario: A new organisation's card names who created it and where
-    When the new-organisation notice is rendered
-    Then its title names the organisation
-    And its subtitle names the person and their email
-    And its body names the campaign and phone number when the sign-up gave them
-
-  @unit
-  Scenario: A join card names the person, the organisation and the route they came by
-    When the new-user notice is rendered for an invitation, SSO or SCIM arrival
-    Then its title names the person and the organisation they joined
-    And its subtitle names their email and the route they came by
-
-  @unit
-  Scenario: A card's buttons open the user and the organisation in ops
-    When a new-organisation or new-user card is rendered
-    Then one button opens the user in ops
-    And the primary button opens the organisation in ops
+  # The #new-signups notices are one sign-up card per person (ADR-228):
+  # specs/internal-notices/sign-up-cards.feature.
 
   @unit
   Scenario: A SCIM summary omits zero counts and caps the names
     When the SCIM sync summary notice is rendered
     Then its subtitle counts only what happened: added, updated, deactivated, failed
     And its body names at most three added people and counts the rest
-
-  @unit
-  Scenario: A blocked sign-up card names the full address, the reason and the country
-    When the blocked sign-up notice is rendered for one refused sign-up
-    Then its title names the full email address, unmasked like the join card
-    And its subtitle names the reason and the caller's country when it is known
-
-  @unit
-  Scenario: A blocked sign-up summary counts the refusals and lists the addresses that fit
-    When the blocked sign-up notice is rendered for several refused sign-ups
-    Then its title counts them
-    And its body lists their full addresses as far as the card holds them, then "+N more"
 
   @unit
   Scenario: A subscription notice names the organization, the plan and the subscription
@@ -139,51 +112,6 @@ Feature: The Slack notices LangWatch posts to its own team
     When billing posts it
     Then the refusal is reported to error tracking
     And the flow that raised the notice carries on
-
-  @unit
-  Scenario: A sign-up posts the new-organisation card to the signups channel
-    Given the signups webhook is configured
-    When somebody signs up and creates an organization
-    Then the new-organisation card is posted to the signups channel
-
-  @unit
-  Scenario: Joining through a domain or an SSO connection is announced too
-    Given the signups webhook is configured
-    When somebody joins an organization through its domain or its SSO connection
-    Then the join card is posted to the signups channel
-
-  @unit
-  Scenario: Joining through an invitation is announced with the join card
-    Given the signups webhook is configured
-    When somebody accepts an invitation to an organization
-    Then the join card is posted to the signups channel, naming the invitation
-
-  @unit
-  Scenario: A refused sign-up is announced on the signups channel
-    Given the signups webhook is configured
-    When a sign-up is refused for a throwaway domain, a rate limit or a failed human check
-    Then the blocked sign-up card is posted to the signups channel
-    And it names the address, the reason, the caller's country and the time
-
-  @unit
-  Scenario: A flood of refused sign-ups posts one card and one summary a minute
-    Given the signups webhook is configured
-    When many sign-ups are refused within the same minute
-    Then the first refusal of the minute is posted as its own card
-    And the rest of the minute are posted once, after the minute ends, as one summary with their count
-
-  @unit
-  Scenario: Announcing a refused sign-up never holds up or changes the refusal
-    Given the signups webhook or the minute's tally fails
-    When a sign-up is refused
-    Then the caller gets the same refusal without waiting on Slack
-    And the failure is logged
-
-  @unit
-  Scenario: Without a signups webhook a refused sign-up is not announced
-    Given no webhook is configured for the signups channel
-    When a sign-up is refused
-    Then nothing is counted or sent
 
   @unit
   Scenario: Customer Slack never uses the internal notice templates

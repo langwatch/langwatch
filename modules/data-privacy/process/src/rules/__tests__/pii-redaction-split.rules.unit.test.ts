@@ -1,14 +1,16 @@
 import { formatPiiMarker } from "@langwatch/redaction";
 import { describe, expect, it } from "vitest";
 
-import { filler, isPythonSpace } from "../../services/__tests__/pii-redaction-split.fixture.ts";
+import { planSpanCalls } from "../../services/__tests__/pii-redaction-model.split-setup.fixture.ts";
 import {
   clearSplitSpan,
-  isAnsweredAsAlone,
+  filler,
+  isPythonSpace,
+} from "../../services/__tests__/pii-redaction-split.fixture.ts";
+import {
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
   type PieceAnswer,
   piecePlacementOf,
-  planSpan,
   type SplitCall,
   singleEvaluationOf,
   splitEvaluationOf,
@@ -18,11 +20,7 @@ function callCharacters({ call }: { call: SplitCall }): number {
   return call.pieces.reduce((total, piece) => total + (piece.end - piece.start), 0);
 }
 
-function splitCalls(texts: readonly string[]): readonly SplitCall[] {
-  const plan = planSpan({ texts, splitting: true });
-  if (plan.kind !== "split") throw new Error(`expected a split plan, got ${plan.kind}`);
-  return plan.calls;
-}
+const splitCalls = planSpanCalls;
 
 /** The cleared texts alone, or why the span cannot be placed. */
 function clearedTextsOf(input: Parameters<typeof clearSplitSpan>[0]) {
@@ -30,34 +28,36 @@ function clearedTextsOf(input: Parameters<typeof clearSplitSpan>[0]) {
   return "unplaceable" in cleared ? cleared : cleared.texts;
 }
 
-describe("planSpan", () => {
-  /** @scenario "With splitting on, only the 8,000 character limit routes a batch, to one call or to split calls" */
-  it("sends 8,000 in one call and splits every longer batch", () => {
-    const kindOf = (length: number) => planSpan({ texts: [filler(length)], splitting: true }).kind;
-
-    expect([8_000, 8_001, 32_001, 1_000_000].map(kindOf)).toEqual([
-      "single",
-      "split",
-      "split",
-      "split",
-    ]);
-    expect(planSpan({ texts: [filler(4_000), filler(4_001)], splitting: true }).kind).toBe("split");
-    const cut = splitCalls([filler(4_000), filler(4_001)]).flatMap((call) =>
+describe("a span's split calls", () => {
+  /** @scenario "With splitting on, a long batch is split across model calls and masked where the model found it" */
+  it("cuts a text over 8,000 at whitespace, the next piece starting on the word 200 back", () => {
+    const cut = splitCalls([filler(4_000), filler(8_001)]).flatMap((call) =>
       call.pieces.filter((piece) => piece.text === 1),
     );
     // The cut falls at 3,999, before a space; the character 200 before it (3,799) is a space, so
-    // the second piece starts on the word ending there, at 3,796, and runs to the end.
-    expect([filler(4_001)[3_999], filler(4_001)[3_799]]).toEqual([" ", " "]);
-    expect(cut.map(({ start, end, whole }) => ({ start, end, whole }))).toEqual([
+    // the second piece starts on the word ending there, at 3,796.
+    expect([filler(8_001)[3_999], filler(8_001)[3_799]]).toEqual([" ", " "]);
+    expect(cut.slice(0, 2).map(({ start, end, whole }) => ({ start, end, whole }))).toEqual([
       { start: 0, end: 3_999, whole: false },
-      { start: 3_796, end: 4_001, whole: false },
+      { start: 3_796, end: expect.any(Number), whole: false },
     ]);
   });
 
-  /** @scenario "Splitting is on only where the model is a Lambda function and the organization's split flag is on" */
-  it("keeps today's 8,000 cap when splitting is off, and splits when it is on", () => {
-    expect(planSpan({ texts: [filler(8_001)], splitting: false }).kind).toBe("too_long");
-    expect(planSpan({ texts: [filler(8_001)], splitting: true }).kind).toBe("split");
+  /** @scenario "A long text in a split span is sent whole, so it is cleared once and reused" */
+  it("sends a text of 4,001 to 8,000 whole in a call of its own, and cuts only a longer one", () => {
+    const texts = [filler(1_000), filler(4_001), filler(8_000), filler(8_001), filler(2_000)];
+    const calls = splitCalls(texts);
+    const callsWithText = (index: number) =>
+      calls.filter((call) => call.pieces.some((piece) => piece.text === index));
+
+    for (const index of [1, 2]) {
+      expect(callsWithText(index)).toEqual([
+        { pieces: [{ text: index, start: 0, end: texts[index]?.length, whole: true }] },
+      ]);
+    }
+    expect(callsWithText(3).every((call) => call.pieces.every((piece) => !piece.whole))).toBe(true);
+    expect(callsWithText(3).length).toBeGreaterThan(1);
+    expect(callsWithText(0)).toEqual(callsWithText(4));
   });
 
   /** @scenario "With splitting on, a long batch is split across model calls and masked where the model found it" */
@@ -246,11 +246,9 @@ describe("piecePlacementOf", () => {
       0,
       20_000,
     );
-    const plan = planSpan({ texts: [text], splitting: true });
+    const pieces = splitCalls([text]).flatMap((call) => call.pieces);
 
     expect(text).toContain("\\n");
-    expect(plan.kind).toBe("split");
-    const pieces = plan.kind === "split" ? plan.calls.flatMap((call) => call.pieces) : [];
     expect(pieces.length).toBeGreaterThan(4);
     for (const piece of pieces) {
       expect(piecePlacementOf(text.slice(piece.start, piece.end))).toBe("placeable");
@@ -488,20 +486,6 @@ describe("clearSplitSpan", () => {
     ];
 
     expect(clearedTextsOf({ texts: [json], answers })).toEqual([`{"note":"line\\n${PERSON}"}`]);
-  });
-});
-
-describe("isAnsweredAsAlone", () => {
-  /** @scenario "A text cut only because its span was long is not reused where it would go whole" */
-  it.each([
-    { length: 4_000, batch: 9_000, alone: true },
-    { length: 4_001, batch: 9_000, alone: false },
-    { length: 8_000, batch: 9_000, alone: false },
-    { length: 8_001, batch: 9_001, alone: true },
-    { length: 5_000, batch: 8_000, alone: true },
-    { length: 5_000, batch: 8_001, alone: false },
-  ])("a $length-character text in a $batch-character batch: $alone", ({ length, batch, alone }) => {
-    expect(isAnsweredAsAlone({ text: "x".repeat(length), batchCharacters: batch })).toBe(alone);
   });
 });
 

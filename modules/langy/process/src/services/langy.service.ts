@@ -202,6 +202,15 @@ export class LangyService {
     return this.conversations.getById(input);
   }
 
+  /** The conversation as the reader's list shows it, closed ones included (ADR-232). */
+  findShownById(input: {
+    id: string;
+    projectId: string;
+    userId: string;
+  }): Promise<ContractConversationDetail | null> {
+    return this.conversations.findShownById(input);
+  }
+
   getAllByConversation(input: {
     conversationId: string;
     projectId: string;

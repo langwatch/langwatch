@@ -209,9 +209,9 @@ describe("a routed read the app abandons", () => {
     });
   });
 
-  describe("when a read that timed out is retried", () => {
-    /** @scenario "A timed-out read that is retried never runs twice on the server at once" */
-    it("runs each attempt on the server alone, and none survives the last", async () => {
+  describe("when a read times out under a retry policy", () => {
+    /** @scenario "A timed-out read is not retried in place and leaves nothing running on the server" */
+    it("runs it on the server once, and it does not survive the failure", async () => {
       const marker = `${RUN}-retry`;
       const retried: number[] = [];
       const client = routed({
@@ -228,8 +228,8 @@ describe("a routed read the app abandons", () => {
       );
 
       expect(outcome).toMatchObject({ failed: true, error: { message: "Timeout error." } });
-      expect(retried).toEqual([0, 1]);
-      expect(seen.size).toBe(3);
+      expect(retried).toEqual([]);
+      expect(seen.size).toBe(1);
       expect(mostAtOnce).toBe(1);
       expect(await untilStopped(marker)).toEqual([]);
     });

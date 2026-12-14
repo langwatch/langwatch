@@ -69,6 +69,8 @@ type SplitRunInput = {
   queue?: SpanQueue | undefined;
   /** Whether an answer can be used; one that cannot counts as the model refusing the piece. */
   isReadable?: (answer: PieceAnswer) => boolean;
+  /** False when the caller keeps its own earlier answers, as redaction does by line. */
+  reuseAnswers?: boolean;
 };
 
 /** A try the model did not answer. */
@@ -192,7 +194,7 @@ export class PiiRedactionSplitCallsService {
   run(input: SplitRunInput): Promise<SplitOutcome> {
     const { pieceAnswers } = this;
     const { projectId } = input.input;
-    if (!pieceAnswers || !projectId) return this.#runCalls(input);
+    if (!pieceAnswers || !projectId || input.reuseAnswers === false) return this.#runCalls(input);
     return pieceAnswers.runAfterEarlierAnswers({
       scope: { ...input.input, projectId },
       texts: input.input.texts,

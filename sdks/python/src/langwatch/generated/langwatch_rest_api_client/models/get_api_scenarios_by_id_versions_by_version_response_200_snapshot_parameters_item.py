@@ -14,9 +14,6 @@ if TYPE_CHECKING:
     from ..models.get_api_scenarios_by_id_versions_by_version_response_200_snapshot_parameters_item_default_value_type_1_type_0 import (
         GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type0,
     )
-    from ..models.get_api_scenarios_by_id_versions_by_version_response_200_snapshot_parameters_item_default_value_type_1_type_1_item import (
-        GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type1Item,
-    )
 
 
 T = TypeVar("T", bound="GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItem")
@@ -29,8 +26,7 @@ class GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItem:
         name (str):
         description (str | Unset):
         default_value (bool | float |
-            GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type0 |
-            list[GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type1Item] | str |
+            GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type0 | list[Any] | str |
             Unset):
         secret (bool | Unset):
         type_ (GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemType | Unset):
@@ -44,7 +40,7 @@ class GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItem:
         bool
         | float
         | GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type0
-        | list[GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type1Item]
+        | list[Any]
         | str
         | Unset
     ) = UNSET
@@ -62,7 +58,7 @@ class GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItem:
 
         description = self.description
 
-        default_value: bool | dict[str, Any] | float | list[dict[str, Any]] | str | Unset
+        default_value: bool | dict[str, Any] | float | list[Any] | str | Unset
         if isinstance(self.default_value, Unset):
             default_value = UNSET
         elif isinstance(
@@ -71,10 +67,7 @@ class GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItem:
         ):
             default_value = self.default_value.to_dict()
         elif isinstance(self.default_value, list):
-            default_value = []
-            for default_value_type_1_type_1_item_data in self.default_value:
-                default_value_type_1_type_1_item = default_value_type_1_type_1_item_data.to_dict()
-                default_value.append(default_value_type_1_type_1_item)
+            default_value = self.default_value
 
         else:
             default_value = self.default_value
@@ -122,9 +115,6 @@ class GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItem:
         from ..models.get_api_scenarios_by_id_versions_by_version_response_200_snapshot_parameters_item_default_value_type_1_type_0 import (
             GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type0,
         )
-        from ..models.get_api_scenarios_by_id_versions_by_version_response_200_snapshot_parameters_item_default_value_type_1_type_1_item import (
-            GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type1Item,
-        )
 
         d = dict(src_dict)
         name = d.pop("name")
@@ -137,7 +127,7 @@ class GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItem:
             bool
             | float
             | GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type0
-            | list[GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type1Item]
+            | list[Any]
             | str
             | Unset
         ):
@@ -156,14 +146,7 @@ class GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItem:
             try:
                 if not isinstance(data, list):
                     raise TypeError()
-                default_value_type_1_type_1 = []
-                _default_value_type_1_type_1 = data
-                for default_value_type_1_type_1_item_data in _default_value_type_1_type_1:
-                    default_value_type_1_type_1_item = GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type1Item.from_dict(
-                        default_value_type_1_type_1_item_data
-                    )
-
-                    default_value_type_1_type_1.append(default_value_type_1_type_1_item)
+                default_value_type_1_type_1 = cast(list[Any], data)
 
                 return default_value_type_1_type_1
             except (TypeError, ValueError, AttributeError, KeyError):
@@ -172,7 +155,7 @@ class GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItem:
                 bool
                 | float
                 | GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type0
-                | list[GetApiScenariosByIdVersionsByVersionResponse200SnapshotParametersItemDefaultValueType1Type1Item]
+                | list[Any]
                 | str
                 | Unset,
                 data,

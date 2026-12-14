@@ -43,6 +43,7 @@ import {
   EvaluationJudgingService,
   type EvaluationJudgeRouting,
 } from "./evaluation-judging.service.ts";
+import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
   EvaluationMonitorReference,
@@ -102,6 +103,9 @@ export interface EvaluationExecutionDeps {
   installEnvironment: EvaluatorInstallEnvironment;
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
+  /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
+  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "isOn">;
+  editorFlag?: { isOn(projectId: string): Promise<boolean> };
 }
 
 // ---------------------------------------------------------------------------
@@ -113,9 +117,7 @@ export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
   monitor?: EvaluationMonitorReference | undefined;
 };
 
-/**
- * What the evaluator dispatch is handed, in the engine's own terms.
- */
+/** What the evaluator dispatch is handed, in the engine's own terms. */
 export type DataForEvaluation =
   | { type: "default"; data: Record<string, unknown> }
   | { type: "custom"; data: Record<string, unknown> };
@@ -131,6 +133,7 @@ type TraceEvaluationParams = {
   /** The evaluator version a code evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   idempotencyKey?: string;
+  variables?: Record<string, unknown>;
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
   monitor?: EvaluationMonitorReference | undefined;
@@ -192,7 +195,9 @@ export class EvaluationExecutionService {
 
   async executeForTrace(params: TraceEvaluationParams): Promise<EvaluationExecutionResult> {
     const scored = await this.scoreTrace(params);
-    if (scored.kind === "skipped") return { status: "skipped", details: scored.details };
+    if (scored.kind === "skipped") {
+      return { status: "skipped", details: scored.details, notEvaluatable: true };
+    }
 
     return executionResultOf(scored);
   }
@@ -248,9 +253,8 @@ export class EvaluationExecutionService {
 
     // A thread-based evaluation needs a thread_id to group the conversation. A trace without
     // one can never be thread-evaluated, so skip it here — before building thread data (which
-    // would throw) and before calling the evaluator. Callers drop every skipped result silently
-    // so a thread monitor running over non-thread traces stays cheap instead of erroring on
-    // every trace.
+    // would throw) and before calling the evaluator. The online pipeline drops this skip
+    // silently, so a thread monitor over non-thread traces stays cheap instead of erroring.
     if (isThreadLevel && !trace.metadata?.thread_id) {
       return { kind: "skipped", details: "Trace has no thread_id for thread-based evaluation" };
     }
@@ -262,6 +266,7 @@ export class EvaluationExecutionService {
       evaluatorType,
       trace,
       mappings,
+      variables: params.variables,
       isThreadLevel,
       projectId,
       protections,
@@ -337,9 +342,7 @@ export class EvaluationExecutionService {
     });
   }
 
-  /**
-   * One evaluator over data the caller already holds, with no trace behind it.
-   */
+  /** One evaluator over data the caller holds, no trace behind it; a draft names its monitor. */
   executeForData(params: {
     projectId: string;
     evaluatorType: string;
@@ -350,6 +353,7 @@ export class EvaluationExecutionService {
     idempotencyKey?: string;
     signal?: AbortSignal | undefined;
     guardrailDirection?: GuardrailCheckDirection | undefined;
+    monitor?: EvaluationMonitorRun | undefined;
   }): Promise<SingleEvaluationResult> {
     return this.runEvaluation(params);
   }
@@ -400,6 +404,7 @@ export class EvaluationExecutionService {
         evaluatorVersion,
         parentCausalityDepth,
         signal,
+        monitor: params.monitor,
       });
     }
 
@@ -410,6 +415,8 @@ export class EvaluationExecutionService {
     }
 
     const droppedCategories = trace?.privacy?.droppedCategories ?? [];
+    const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
+    if (here?.kind === "judged") return here.result;
 
     // Before any provider lookup, so a project with no model provider can judge too.
     const dispatch = instantEvalJudgeOf({ evaluatorType: builtInType, settings });
@@ -417,8 +424,6 @@ export class EvaluationExecutionService {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
     }
 
-    // Native evaluators skip the analysis service; both kinds run through the shared
-    // augmenter so redaction or drop at ingestion never hides a leak from the result.
     if (isNativeEvaluatorType(builtInType)) {
       const native = { builtInType, data: data.data, settings };
       return this.runNativeEvaluation({ ...native, droppedCategories });
@@ -440,7 +445,8 @@ export class EvaluationExecutionService {
       evaluatorType: builtInType,
       data: data.data,
       settings: settings ?? {},
-      env: evaluatorEnv,
+      env: evaluatorEnv.env,
+      headers: evaluatorEnv.headers,
       idempotencyKey,
       projectId,
       signal,

@@ -16,7 +16,7 @@ import type { EventingCommands, StaticPipelineDefinition } from "@langwatch/even
 import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
 import { NotFoundError, ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
-import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { ModelProviderApi, type PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import { SecretApi } from "@langwatch/secret-contract";
@@ -62,6 +62,7 @@ import {
   type WorkflowReference,
   type WorkflowRelatedEntities,
   type WorkflowRunAnswer,
+  type WorkflowRunOptions,
   type WorkflowRunOrigin,
   type WorkflowRunPrincipal,
   type WorkflowSourceRow,
@@ -130,6 +131,8 @@ import { WorkflowCommitMessageService } from "../services/workflow-commit-messag
 import { WorkflowCopyLineageService } from "../services/workflow-copy-lineage.service.ts";
 import { ContractWorkflowDslMigrationService } from "../services/workflow-dsl-migration.service.ts";
 import { WorkflowEngineAttachmentLimitService } from "../services/workflow-engine-attachment-limit.service.ts";
+import { WorkflowEnginePrivateEndpointsService } from "../services/workflow-engine-private-endpoints.service.ts";
+import { WorkflowEvaluationStopService } from "../services/workflow-evaluation-stop.service.ts";
 import { WorkflowExecuteSyncRelayService } from "../services/workflow-execute-sync-relay.service.ts";
 import { WorkflowHttpSecretsService } from "../services/workflow-http-secrets.service.ts";
 import { WorkflowLinkedRowsService } from "../services/workflow-linked-rows.service.ts";
@@ -331,6 +334,8 @@ interface WorkflowInfrastructure {
   commitMessages: WorkflowCommitMessageWriter;
   codeCompletions: WorkflowCodeCompletions;
   studioRuns: WorkflowStudioRuns;
+  /** Studio evaluation stops, seen by the replica streaming the run wherever the Stop landed. */
+  evaluationStops: WorkflowEvaluationStopService;
   signals: WorkflowSignals;
   /** The workflow's own lifecycle pipeline, whose event nurturing reacts to (§9). */
   lifecycle: WorkflowLifecyclePipeline;
@@ -546,12 +551,17 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       dispatchKeyFloorMs: dispatchKeyFloorMs({ onLambda: engine.fleet !== undefined }),
     });
     const attachmentLimits = WorkflowEngineAttachmentLimitService.create({ datasets });
+    const privateEndpoints = WorkflowEnginePrivateEndpointsService.create({
+      modelProviders: setup.dependencies.modelProviders,
+    });
     const providerSpendHandOff = WorkflowProviderSpendHandOffService.create();
     const spend = WorkflowProviderSpendService.create({
       spend: setup.channels.spend,
       handOff: providerSpendHandOff,
     });
-    const nlpRuntime = spend.meteredRuntime(attachmentLimits.limitedRuntime(engine.runtime));
+    const nlpRuntime = spend.meteredRuntime(
+      privateEndpoints.boundRuntime(attachmentLimits.limitedRuntime(engine.runtime)),
+    );
     const ids = KsuidWorkflowId.create();
     const workflows = WorkflowService.create({
       repository: setup.repositories.workflows,
@@ -569,7 +579,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
 
     const modelProviders = setup.dependencies.modelProviders;
     const studioDispatch = WorkflowStudioDispatchService.create({
-      stream: attachmentLimits.limitedStream(engine.stream),
+      stream: privateEndpoints.boundStream(attachmentLimits.limitedStream(engine.stream)),
       modelProviders,
       spend,
     });
@@ -582,6 +592,9 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       codeCompletions: WorkflowCodeCompletionService.create({ modelProviders }),
       studioDispatch,
       studioRuns: studioDispatch,
+      evaluationStops: WorkflowEvaluationStopService.create({
+        stops: setup.repositories.evaluationStops,
+      }),
       ...(setup.config.publicBaseUrl === undefined
         ? {}
         : { publicBaseUrl: setup.config.publicBaseUrl }),
@@ -974,8 +987,8 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /** Runs a workflow synchronously, on its published version unless one is named. */
-  run(input: RunWorkflowCommand): Promise<WorkflowRunAnswer> {
-    return this.#infrastructure.workflows.run(input);
+  run(input: RunWorkflowCommand, opts?: WorkflowRunOptions): Promise<WorkflowRunAnswer> {
+    return this.#infrastructure.workflows.run(input, opts);
   }
 
   async runSynchronous(input: RunWorkflowCommand): Promise<WorkflowRunAnswer> {
@@ -1075,14 +1088,16 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     }
   }
 
-  postStudioEvent(input: {
+  async postStudioEvent(input: {
     projectId: string;
     event: StudioClientEvent;
     onEvent: (event: StudioServerEvent) => void;
     isAborted?: () => Promise<boolean>;
     origin?: WorkflowRunOrigin;
   }): Promise<void> {
-    return this.#infrastructure.studioRuns.postEvent(input);
+    return this.#infrastructure.studioRuns.postEvent(
+      await this.#infrastructure.evaluationStops.armed(input),
+    );
   }
 
   relayExecuteSync(input: {
@@ -1431,6 +1446,8 @@ export type WorkflowExecutionInput = {
   causalityDepth?: number;
   principal?: WorkflowRunPrincipal | undefined;
   parentTrace?: { traceId: string; parentSpanId: string };
+  /** The caller's cancellation, which stops the engine call. */
+  signal?: AbortSignal | undefined;
 };
 
 /** Where a workflow run executes: the module composes it over its own engine. */
@@ -1449,6 +1466,11 @@ export type WorkflowNlpDispatchInput = {
   timeoutMs?: number;
   /** The caller's cancellation, which stops the engine call. */
   signal?: AbortSignal;
+  /**
+   * The organization's signed private endpoint headers (ADR-203), merged into the engine call.
+   * Only the private endpoints wrapper sets them; it replaces whatever a caller put here.
+   */
+  privateEndpointsHeaders?: PrivateEndpointsHeaders;
 };
 
 export type WorkflowNlpDispatchResponse = {

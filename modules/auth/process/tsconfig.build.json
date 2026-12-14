@@ -8,7 +8,11 @@
       "@langwatch/auth-process": ["./src/index.ts"]
     }
   },
-  "files": ["./src/index.ts"],
+  "files": [
+    "./src/index.ts",
+    "./src/__tests__/testing.ts",
+    "./src/__tests__/support/browser-sessions-over-memory.test-fakes.ts"
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [
     "**/__tests__/**",
@@ -78,9 +82,6 @@
       "path": "../../../packages/ksuid/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/internal-slack/tsconfig.build.json"
-    },
-    {
       "path": "../../identity/contract/tsconfig.build.json"
     },
     {
@@ -123,8 +124,15 @@
       "ignoredDependencies": [
         "@langwatch/api-key-process",
         "@langwatch/authz-process",
+        "@langwatch/data-privacy-contract",
+        "@langwatch/enterprise-billing-contract",
         "@langwatch/enterprise-licensing-contract",
-        "@langwatch/test-harness"
+        "@langwatch/notification-process",
+        "@langwatch/organization-process",
+        "@langwatch/project-process",
+        "@langwatch/role-contract",
+        "@langwatch/test-harness",
+        "@langwatch/user-process"
       ]
     }
   }

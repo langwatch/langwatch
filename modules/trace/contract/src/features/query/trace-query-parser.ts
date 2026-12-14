@@ -103,7 +103,7 @@ function parseWithApostrophes(query: string): LiqeQuery {
  * `]`/`)` before boolean ops, stray whitespace in parens). Normalise
  * post-serialisation while preserving quoted strings.
  */
-function splitOnQuotes(s: string): { text: string; quoted: boolean }[] {
+export function splitOnQuotes(s: string): { text: string; quoted: boolean }[] {
   const segments: { text: string; quoted: boolean }[] = [];
   let buf = "";
   let quoteChar = "";

@@ -107,7 +107,10 @@ function bareMaterialiser() {
     chRepo: null,
     budgetDecisions: memoryGatewayService({ store: MemoryGatewayStore.create({}), projects })
       .service,
-    modelProviders: createApiFixture<ModelProviderApi>({ getGatewayKeysEpoch: () => "" }),
+    modelProviders: createApiFixture<ModelProviderApi>({
+      getGatewayKeysEpoch: () => "",
+      privateEndpointBindingsForOrganization: async () => [],
+    }),
     assembly: GatewayConfigAssemblyService.create({ repository, platformProviders, projects }),
   });
   return materialiser;
@@ -198,6 +201,7 @@ async function bundleInReachingProject(
     modelProviders: createApiFixture<ModelProviderApi>({
       getGatewayCustomKeys,
       getGatewayKeysEpoch: () => "",
+      privateEndpointBindingsForOrganization: async () => [],
     }),
     assembly: GatewayConfigAssemblyService.create({ repository, platformProviders, projects }),
     a2aTargets,

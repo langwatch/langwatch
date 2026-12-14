@@ -6,11 +6,13 @@ import { createLogger } from "@langwatch/observability";
 import { spanSchema } from "@langwatch/otlp/trace-request";
 import {
   MAX_PROCESSED_SPANS,
+  originResolvedEventDataSchema,
   passesTraceOriginGuards,
   SPAN_RECEIVED_EVENT_TYPE,
   SYNTHETIC_TRACE_SPAN_NAMES,
   type TraceSummaryData,
   type TraceSummaryLookupInput,
+  withResolvedOrigin,
 } from "@langwatch/trace-contract";
 import { z } from "zod";
 
@@ -33,14 +35,19 @@ export const traceEvaluationTriggerSpanSchema = z.object({
   span: spanSchema.pick({ name: true, attributes: true }),
 });
 
-/** origin_resolved carries nothing the trigger reads; the fold has the origin. */
-export const traceEvaluationTriggerOriginSchema = z.object({});
+/** origin_resolved's origin: the trigger can run before the summary has folded it. */
+export const traceEvaluationTriggerOriginSchema = originResolvedEventDataSchema.pick({
+  origin: true,
+});
 
-/** The trace event in front of the trigger: its type, instant and, for a span, its attributes. */
+/** The trace event in front of the trigger: its instants, span attributes and resolved origin. */
 interface TraceEvaluationTriggerEvent {
   type: string;
   occurredAt: number;
+  /** When trace appended the event; staleness is judged by it (a late origin is back-dated). */
+  createdAt?: number;
   spanAttributes?: { key: string; value: unknown }[];
+  origin?: string;
 }
 
 interface TraceEvaluationTriggerDeps {
@@ -88,12 +95,12 @@ export function createTraceEvaluationTrigger(deps: TraceEvaluationTriggerDeps): 
 }) => Promise<void> {
   return async ({ tenantId, traceId, event, deliveryAttempt }) => {
     // Anchored on the event's own time; a full miss reads 31 days once, so retries stay cheap.
-    const foldState = await deps.findSummary({
+    const folded = await deps.findSummary({
       projectId: tenantId,
       traceId,
       occurredAtMs: event.occurredAt,
     });
-    if (!foldState) {
+    if (!folded) {
       // Bounded: unbounded retries once blocked a queue group per trace whose summary never folds.
       const attempt = deliveryAttempt ?? 1;
       if (attempt < TRACE_EVALUATION_TRIGGER_SUMMARY_ATTEMPTS) {
@@ -107,6 +114,7 @@ export function createTraceEvaluationTrigger(deps: TraceEvaluationTriggerDeps): 
       );
       return;
     }
+    const foldState = withResolvedOrigin(folded, event.origin);
     if (!passesTraceOriginGuards(event, foldState)) return;
     if (hasReachedProcessingCap({ tenantId, traceId, foldState })) return;
     if (await causalityLoopGuardFired({ deps, event, foldState, tenantId, traceId })) return;

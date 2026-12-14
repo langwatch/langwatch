@@ -6,6 +6,7 @@ import {
   type Model,
   type ModelImportOutcome,
   type ModelProvider,
+  type PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -56,20 +57,25 @@ export class ModelProviderModelImportService {
   async importIntoSave({
     provider,
     existing,
+    privateEndpoints,
   }: {
     provider: ModelProvider;
     existing: ModelProvider | null;
+    /** The organization's bound hostnames: a bound endpoint is listed over its binding. */
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<{ provider: ModelProvider; outcome?: ModelImportOutcome }> {
-    const result = await this.importOnSave({ write: provider, existing });
+    const result = await this.importOnSave({ write: provider, existing, privateEndpoints });
     return { provider: withImportedModels(provider, result), outcome: result.outcome };
   }
 
   private async importOnSave({
     write,
     existing,
+    privateEndpoints,
   }: {
     write: ModelImportWrite;
     existing: ModelProvider | null;
+    privateEndpoints: readonly PrivateEndpointBindingWire[] | undefined;
   }): Promise<ModelImportResult> {
     const keys = write.customKeys;
     // A managed row's credential is not the customer's to probe with.
@@ -92,7 +98,7 @@ export class ModelProviderModelImportService {
     }
 
     const listed = await this.modelList
-      .findListedModels({ provider: write.provider, customKeys: keys })
+      .findListedModels({ provider: write.provider, customKeys: keys, privateEndpoints })
       .catch((error: unknown) => {
         logger.warn({ provider: write.provider, error }, "Could not list models on save");
         return null;

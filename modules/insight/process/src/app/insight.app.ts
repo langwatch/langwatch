@@ -24,6 +24,8 @@ import {
   type TurnOffInsightDailyRunInput,
 } from "@langwatch/insight-contract";
 import { LangyApi } from "@langwatch/langy-contract";
+import { NotificationService } from "@langwatch/notification-contract";
+import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { UserApi } from "@langwatch/user-contract";
@@ -71,6 +73,9 @@ export class InsightModule implements InsightApiContract {
     analytics: AnalyticsApi,
     /** Where each run's outcome is written down, for the person it acted for. */
     auditLog: AuditLogApi,
+    /** Whether the organisation holds a confirmed member, asked where mail is sent (ADR-220). */
+    organizations: OrganizationApi,
+    notifications: NotificationService,
   };
 
   readonly #insights: InsightService;
@@ -123,6 +128,8 @@ export class InsightModule implements InsightApiContract {
         users: dependencies.users,
         authz: dependencies.authz,
         dashboards: dependencies.dashboards,
+        organizations: dependencies.organizations,
+        mail: dependencies.notifications,
       }),
       langy: dependencies.langy,
       insights: repositories.insights,

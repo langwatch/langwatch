@@ -2,6 +2,7 @@
  * @see specs/scenarios/scenario-run-parameters.feature
  */
 import { MAX_AGENT_RUN_PARAMETERS } from "@langwatch/agent-contract";
+import { INVALID_JSON_DEFAULT_MESSAGE } from "@langwatch/design-system/json-value-text";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -64,6 +65,83 @@ describe("runParameterRowsFrom", () => {
       expect(save).toMatchObject({
         ok: true,
         patch: { runParameters: [{ options: ["New York, NY", "Boston"] }, { name: "extra" }] },
+      });
+    });
+  });
+
+  describe("given a stored object or list default", () => {
+    const stored = [
+      { name: "account", defaultValue: { id: 12 } },
+      { name: "ids", defaultValue: [1, 2] },
+    ];
+
+    /** @scenario "An authored agent's object default survives an edit of the agent" */
+    it("shows it as JSON and saves it back unchanged when another row is edited", () => {
+      const { rows } = runParameterRowsFrom({ stored });
+      expect(rows.map((entry) => entry.defaultValue)).toEqual(['{"id":12}', "[1,2]"]);
+      expect(rows.map((entry) => entry.type)).toEqual(["json", "json"]);
+
+      const save = saveOf([...rows, row({ name: "extra" })]);
+
+      expect(save).toMatchObject({
+        ok: true,
+        patch: { runParameters: [...stored, { name: "extra" }] },
+      });
+    });
+
+    it("reads an edited default as JSON", () => {
+      const [account] = runParameterRowsFrom({ stored }).rows;
+      const save = saveOf([{ ...account!, defaultValue: '{"id":13}' }]);
+
+      expect(save).toMatchObject({
+        ok: true,
+        patch: { runParameters: [{ name: "account", defaultValue: { id: 13 } }] },
+      });
+    });
+
+    it("refuses an edited default that is not a JSON object or list on its row", () => {
+      const [account] = runParameterRowsFrom({ stored }).rows;
+      const save = saveOf([{ ...account!, defaultValue: '{"id":' }]);
+
+      expect(save).toEqual({ ok: false, errors: { rows: [INVALID_JSON_DEFAULT_MESSAGE] } });
+    });
+  });
+
+  describe("given a string row switched to the JSON type", () => {
+    const switched = rowWithType({
+      row: row({ name: "account", options: "a, b", defaultValue: '{"id":"a1"}' }),
+      type: "json",
+    });
+
+    it("saves its default as that object, untyped and with no options", () => {
+      expect(saveOf([switched])).toEqual({
+        ok: true,
+        patch: { runParameters: [{ name: "account", defaultValue: { id: "a1" } }] },
+      });
+    });
+  });
+
+  describe("given a JSON row with no default", () => {
+    it("saves untyped and reloads as JSON, so it is not narrowed to text", () => {
+      const saved = saveOf([row({ name: "payload", type: "json" })]);
+      expect(saved).toEqual({ ok: true, patch: { runParameters: [{ name: "payload" }] } });
+
+      const stored = saved.ok ? saved.patch.runParameters : [];
+      const [reloaded] = runParameterRowsFrom({ stored }).rows;
+      expect(reloaded?.type).toBe("json");
+      expect(saveOf([reloaded!])).toEqual(saved);
+    });
+  });
+
+  describe("given a string row whose default starts with a bracket", () => {
+    it("saves it as a string, since only the JSON type reads JSON", () => {
+      const greeting = row({ name: "greeting", defaultValue: "[EN] Hello" });
+
+      expect(saveOf([greeting])).toEqual({
+        ok: true,
+        patch: {
+          runParameters: [{ name: "greeting", type: "string", defaultValue: "[EN] Hello" }],
+        },
       });
     });
   });

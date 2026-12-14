@@ -66,9 +66,10 @@ describe("given an Organization board opened under two different projects", () =
 
 describe("given a Gateway or Governance board, which reads the organization (ADR-002, D2)", () => {
   /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
-  it('runs a widget that names no projects over "all" the member may read', async () => {
+  it('never sends "all": a run named no projects reads the bound project alone', async () => {
     const run = await runUnder("proj-anchor", { readsEveryProject: true });
 
-    expect(run).toMatchObject({ projectId: "proj-anchor", projects: "all" });
+    expect(run.projectId).toBe("proj-anchor");
+    expect(run).not.toHaveProperty("projects");
   });
 });

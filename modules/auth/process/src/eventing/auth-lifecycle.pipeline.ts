@@ -19,6 +19,7 @@ import {
   RecordAppPageOpenedCommand,
   RecordSessionStartedCommand,
   RecordSignedUpCommand,
+  RecordSignUpBlockedCommand,
   RecordSsoAutoAddedCommand,
 } from "./auth-lifecycle.commands.ts";
 import {
@@ -27,6 +28,7 @@ import {
   AUTH_USER_AGGREGATE_TYPE,
   sessionStartedEventSchema,
   signedUpEventSchema,
+  signUpBlockedEventSchema,
   ssoAutoAddedEventSchema,
 } from "./auth-lifecycle.events.ts";
 
@@ -40,11 +42,13 @@ function lifecycleCommands() {
       ssoAutoAddedEventSchema,
       signedUpEventSchema,
       appPageOpenedEventSchema,
+      signUpBlockedEventSchema,
     ])
     .withCommand("recordSessionStarted", RecordSessionStartedCommand)
     .withCommand("recordSsoAutoAdded", RecordSsoAutoAddedCommand)
     .withCommand("recordSignedUp", RecordSignedUpCommand)
-    .withCommand("recordAppPageOpened", RecordAppPageOpenedCommand);
+    .withCommand("recordAppPageOpened", RecordAppPageOpenedCommand)
+    .withCommand("recordSignUpBlocked", RecordSignUpBlockedCommand);
 }
 
 export type AuthLifecycleDefinition = ReturnType<ReturnType<typeof lifecycleCommands>["build"]>;

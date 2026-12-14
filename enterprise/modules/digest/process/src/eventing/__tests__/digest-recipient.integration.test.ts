@@ -30,7 +30,7 @@ let digest: InstalledDigest;
 
 beforeEach(async () => {
   digest = installDigest();
-  await digest.repositories.audience.setArmed({ armed: true });
+  digest.world.releasedTo = () => true;
 });
 
 afterEach(async () => {

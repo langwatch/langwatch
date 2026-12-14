@@ -472,6 +472,41 @@ describe("the monitors REST family", () => {
       await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toEqual([]);
     });
 
+    /** @scenario A REST monitor mapping the evaluation runtime cannot read is refused */
+    it("refuses a mapping the evaluation runtime cannot read, naming the field", async () => {
+      const api = mountMonitorRest();
+
+      const response = await api.post("/api/monitors", {
+        ...create,
+        mappings: { mapping: { input: { key: "input", source: "trace" } }, expansions: [] },
+      });
+
+      expect(response.status).toBe(422);
+      const body: {
+        code?: string;
+        meta?: { fields?: string[]; reasons?: { message?: string }[] };
+      } = await response.json();
+      expect(body.code).toBe("validation_error");
+      expect(body.meta?.fields).toEqual(["mappings.mapping.input"]);
+      expect(body.meta?.reasons?.[0]?.message).toContain("Trace sources: trace_id");
+      await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toEqual([]);
+    });
+
+    /** @scenario A REST monitor mapping in the runtime's shape is accepted */
+    it("creates a monitor whose mappings are in the runtime's shape", async () => {
+      const api = mountMonitorRest();
+      const mappings = {
+        mapping: { input: { source: "input" }, output: { source: "output" } },
+        expansions: [],
+      };
+
+      const response = await api.post("/api/monitors", { ...create, mappings });
+
+      expect(response.status).toBe(201);
+      const [written] = await api.repository.findAll({ projectId: TEST_PROJECT.id });
+      expect(written?.mappings).toEqual(mappings);
+    });
+
     it("refuses a sample outside the zero-to-one range", async () => {
       const api = mountMonitorRest();
 

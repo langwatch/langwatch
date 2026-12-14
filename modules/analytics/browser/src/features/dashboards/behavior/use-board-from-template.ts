@@ -14,6 +14,7 @@ import type { DashboardWidgetSource } from "@langwatch/analytics-contract/dashbo
 import { type UiAnalyticsEvent, useUiAnalytics } from "@langwatch/browser-host/analytics";
 import {
   DEFAULT_DASHBOARD_HOME_PRODUCT,
+  type DashboardDataFrom,
   type DashboardHomeProduct,
   type DashboardProject,
   type DashboardScope,
@@ -49,6 +50,8 @@ type BoardSource = {
   scope?: DashboardScope;
   /** The product a copy keeps; unset, the board is homed in LLM Ops. */
   homeProduct?: DashboardHomeProduct;
+  /** Where the new board's widgets read; unset, it reads as a board never picked one. */
+  dataFrom?: DashboardDataFrom;
 };
 
 /** A template's widgets are catalogue widgets, keyed by their catalogue id. */
@@ -211,13 +214,16 @@ export function useBoardFromTemplate({
     widgets,
     widgetSource,
     dashboardId,
+    dataFrom,
   }: {
     description: string | null;
     widgets: readonly BoardTemplateWidget[];
     widgetSource: BoardSource["widgetSource"];
     dashboardId: string;
+    dataFrom: DashboardDataFrom | undefined;
   }) => {
     await client.boards.update.mutate({ projectId, dashboardId, description });
+    if (dataFrom) await client.boards.setDataFrom.mutate({ projectId, dashboardId, dataFrom });
     return placeTemplateWidgets({ client, projectId, dashboardId, widgets, widgetSource });
   };
 
@@ -268,6 +274,7 @@ export function useBoardFromTemplate({
         widgets,
         widgetSource: source.widgetSource,
         dashboardId,
+        dataFrom: source.dataFrom,
       });
       analytics.track(made);
       // Re-read first, so the new board is listed by the time its address opens.
@@ -308,18 +315,20 @@ export function useBoardFromTemplate({
 
   /**
    * Copies the board and its widgets as "<name> copy" and opens it. `readFrom`: the project that
-   * shows the source, where not the store.
+   * shows the source, where not the store. `asMine`: an Only me copy reading that Data from.
    */
   const duplicateBoard = ({
     board,
     existingNames,
     readFrom = projectId,
+    asMine,
   }: {
     board: Pick<SavedBoard, "id" | "name" | "description" | "scope"> & {
       homeProduct?: DashboardHomeProduct;
     };
     existingNames: readonly string[];
     readFrom?: string;
+    asMine?: { dataFrom: DashboardDataFrom };
   }) =>
     createFrom({
       source: {
@@ -327,6 +336,7 @@ export function useBoardFromTemplate({
         name: boardCopyName(board.name),
         description: board.description,
         ...copyKeeps({ atOrganization, scope: board.scope, homeProduct: board.homeProduct }),
+        ...(asMine ? { scope: "PRIVATE" as const, dataFrom: asMine.dataFrom } : {}),
         widgetSource: ({ definition }) => definition.source,
         widgets: async () => {
           const stored = await utils.dashboardWidgets.list.fetch({

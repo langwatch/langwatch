@@ -16,11 +16,10 @@ import {
   SPLIT_RUN_RULES,
 } from "../../rules/pii-redaction-model.rules.ts";
 import type { SplitOutcome } from "../../rules/pii-redaction-split-outcome.rules.ts";
-import { planSpan } from "../../rules/pii-redaction-split.rules.ts";
 import { PiiRedactionModelBreakersService } from "../pii-redaction-model-breakers.service.ts";
 import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
-import { metrics } from "./pii-redaction-model.split-setup.fixture.ts";
+import { metrics, planSpanCalls } from "./pii-redaction-model.split-setup.fixture.ts";
 import { filler } from "./pii-redaction-split.fixture.ts";
 
 /** How the model meets one call: answers it, refuses it, never answers or throttles it. */
@@ -97,14 +96,13 @@ function processOverModel({
   /** A span of `text`; resolves with its outcome and when it ended, from its arrival. */
   const span = (text: string, organizationId = "org-a") => {
     const arrivedAt = Date.now();
-    const plan = planSpan({ texts: [text], splitting: true });
-    if (plan.kind !== "split") throw new Error("expected a split plan");
+    const calls = planSpanCalls([text]);
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
     return splitCalls
       .run({
         input: { texts: [text], piiRedactionLevel: "STRICT" },
-        calls: plan.calls,
+        calls,
         deadline: deadline.signal,
         rules: SPLIT_RUN_RULES.redaction,
         queue: {

@@ -104,7 +104,8 @@ GET    /_sim/api/calls           the last 500 calls, newest first
 GET    /_sim/api/calls/{id}      one call with its request body and reply
 DELETE /_sim/api/calls           forget them
 GET    /_sim/api/settings
-PUT    /_sim/api/settings        {"forcedError": 0 | 4xx | 5xx, "seed": "" | "random" | "<value>"}
+PUT    /_sim/api/settings        {"forcedError": 0 | 4xx | 5xx, "seed": "" | "random" | "<value>", "systemOneRefuse": 0..1}
+POST   /v1/systemone             TypeSafe System One classify, as the AI gateway relays it
 ```
 
 It is a dev shim: no auth, any key accepted. Never expose it. That includes

@@ -74,7 +74,7 @@ function toUser(row: MemoryUserRow): User {
     id: row.id,
     name: row.name,
     email: row.email,
-    emailVerified: true,
+    emailVerified: row.emailVerified === true,
     image: null,
     pendingSsoSetup: false,
     userHashKey: null,
@@ -422,6 +422,14 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       .map((row) => this.userRow(row.userId))
       .filter((user) => user.deactivatedAt === null)
       .map(toUser);
+  }
+
+  async hasConfirmedActiveMember({ organizationId }: { organizationId: string }): Promise<boolean> {
+    return this.memory.organizationUsers.some((row) => {
+      if (row.organizationId !== organizationId || row.disabledAt !== null) return false;
+      const user = this.userRow(row.userId);
+      return user.deactivatedAt === null && user.emailVerified === true;
+    });
   }
 
   async findMemberUsersIncludingDeactivated({

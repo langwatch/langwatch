@@ -9,12 +9,15 @@ import { Box } from "@langwatch/design-system/primitives";
 import { type ReactNode, useCallback } from "react";
 import { GridLayout, type Layout, type LayoutItem, useContainerWidth } from "react-grid-layout";
 
+import { ChartGridStackedContext } from "../../behavior/chart-grid-stacked.ts";
 import {
   CHART_GRID_COLUMNS,
   CHART_GRID_MARGIN_PX,
   CHART_GRID_MAX_ROW_SPAN,
   CHART_GRID_ROW_HEIGHT_PX,
+  chartGridStacks,
   reflowSingleColumnStack,
+  stackChartGridPlacements,
   type ChartGridPlacement,
 } from "../../model/chart-grid.ts";
 
@@ -106,46 +109,58 @@ export function ChartGrid({
 }: ChartGridProps) {
   const { width: measuredWidth, containerRef, mounted } = useContainerWidth();
   const width = fixedWidth ?? measuredWidth;
-  const isEditable = onPlacementsCommit !== void 0;
+  const stacked = chartGridStacks(width);
+  // A narrow screen moving a stacked card would rewrite the desktop layout.
+  const isEditable = onPlacementsCommit !== void 0 && !stacked;
 
   const commit = useCallback(
     (layout: Layout) => {
+      // A gesture begun wide can end after the grid stacks; stacking is display-only.
+      if (stacked) return;
       const next = layout.map(fromLayoutItem);
       if (samePlacements({ a: next, b: placements })) return;
       onPlacementsCommit?.(next);
     },
-    [onPlacementsCommit, placements],
+    [onPlacementsCommit, placements, stacked],
   );
 
-  const layout = reflowSingleColumnStack(placements).map((placement) => ({
+  const shown = reflowSingleColumnStack(placements);
+  const layout = (stacked ? stackChartGridPlacements(shown) : shown).map((placement) => ({
     ...toLayoutItem(placement),
     minH: minRowSpan,
   }));
 
   return (
-    <Box ref={containerRef} width="100%" className="chart-grid">
-      {(mounted || fixedWidth !== undefined) && (
-        <GridLayout
-          width={width}
-          layout={layout}
-          gridConfig={{
-            cols: CHART_GRID_COLUMNS,
-            rowHeight: rowHeightPx,
-            margin: [CHART_GRID_MARGIN_PX, CHART_GRID_MARGIN_PX],
-            containerPadding: [0, 0],
-          }}
-          dragConfig={{ enabled: isEditable, handle: `.${CHART_GRID_DRAG_HANDLE_CLASS}` }}
-          resizeConfig={{ enabled: isEditable, handles: ["se"] }}
-          onDragStop={commit}
-          onResizeStop={commit}
-        >
-          {placements.map((placement) => (
-            <div key={placement.graphId} className="chart-grid-item">
-              {renderCard(placement)}
-            </div>
-          ))}
-        </GridLayout>
-      )}
-    </Box>
+    <ChartGridStackedContext.Provider value={stacked}>
+      <Box
+        ref={containerRef}
+        width="100%"
+        className="chart-grid"
+        css={stacked ? { [`& .${CHART_GRID_DRAG_HANDLE_CLASS}`]: { cursor: "auto" } } : undefined}
+      >
+        {(mounted || fixedWidth !== undefined) && (
+          <GridLayout
+            width={width}
+            layout={layout}
+            gridConfig={{
+              cols: CHART_GRID_COLUMNS,
+              rowHeight: rowHeightPx,
+              margin: [CHART_GRID_MARGIN_PX, CHART_GRID_MARGIN_PX],
+              containerPadding: [0, 0],
+            }}
+            dragConfig={{ enabled: isEditable, handle: `.${CHART_GRID_DRAG_HANDLE_CLASS}` }}
+            resizeConfig={{ enabled: isEditable, handles: ["se"] }}
+            onDragStop={commit}
+            onResizeStop={commit}
+          >
+            {placements.map((placement) => (
+              <div key={placement.graphId} className="chart-grid-item">
+                {renderCard(placement)}
+              </div>
+            ))}
+          </GridLayout>
+        )}
+      </Box>
+    </ChartGridStackedContext.Provider>
   );
 }

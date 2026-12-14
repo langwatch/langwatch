@@ -702,7 +702,6 @@ export const nodeErrorCodes = {
   code_runner_unavailable: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go
-   * @source services/nlpgo/app/engine/evaluation.go
    * @source services/nlpgo/app/engine/stream.go
    */
   context_canceled: { service: "nlpgo" },
@@ -730,6 +729,10 @@ export const nodeErrorCodes = {
    * @source services/nlpgo/app/engine/evaluation.go
    */
   engine_error: { service: "nlpgo" },
+  /**
+   * @source services/nlpgo/app/engine/evaluation.go
+   */
+  evaluation_results_not_saved: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go
    */

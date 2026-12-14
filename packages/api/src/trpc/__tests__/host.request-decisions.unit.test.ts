@@ -213,6 +213,7 @@ function servedTraceReads({
     },
     authorization: async () => proof,
     assertSecondFactor: async () => {},
+    assertEmailConfirmed: async () => {},
     assertReviewSettled: async () => {},
   });
   const trpc = TrpcHost.create({

@@ -118,6 +118,7 @@ export class ScenarioExecutionPrefetcherService {
       lookups,
       targets,
       completion,
+      modelParameters,
     });
   }
 
@@ -127,6 +128,7 @@ export class ScenarioExecutionPrefetcherService {
   private readonly lookups: ScenarioExecutionLookupService;
   private readonly targets: ScenarioTargetPrefetchService;
   private readonly completion: ScenarioPrefetchCompletionService;
+  private readonly modelParameters: ScenarioModelParametersService;
 
   private constructor(collaborators: {
     options: ScenarioExecutionPrefetcherServiceOptions;
@@ -135,6 +137,7 @@ export class ScenarioExecutionPrefetcherService {
     lookups: ScenarioExecutionLookupService;
     targets: ScenarioTargetPrefetchService;
     completion: ScenarioPrefetchCompletionService;
+    modelParameters: ScenarioModelParametersService;
   }) {
     this.options = collaborators.options;
     this.runKeys = collaborators.runKeys;
@@ -142,6 +145,7 @@ export class ScenarioExecutionPrefetcherService {
     this.lookups = collaborators.lookups;
     this.targets = collaborators.targets;
     this.completion = collaborators.completion;
+    this.modelParameters = collaborators.modelParameters;
   }
 
   // Arrow instance properties, not prototype methods: tests hold a bare
@@ -253,6 +257,7 @@ export class ScenarioExecutionPrefetcherService {
             ?.name ?? null,
         runKey: (adapter) =>
           this.runKeys.tokenFor({ projectId, adapter, startedByUserId, startedByApiKeyId }),
+        privateEndpointsHeaders: () => this.modelParameters.privateEndpointsHeadersFor(projectId),
       },
       onChildEnvReady: announce,
     });

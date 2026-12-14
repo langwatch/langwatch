@@ -34,7 +34,13 @@ const CREATE_TABLE = `
     LastAttemptError Nullable(String), NextAttemptAt Nullable(DateTime64(3)),
     LastProcessedEventId String, LastEventOccurredAt Nullable(DateTime64(3)),
     IdLayout LowCardinality(Nullable(String)) DEFAULT NULL,
-    EvaluatorVersion Nullable(UInt32) DEFAULT NULL
+    EvaluatorVersion Nullable(UInt32) DEFAULT NULL,
+    Origin LowCardinality(Nullable(String)) DEFAULT NULL,
+    Engine LowCardinality(Nullable(String)) DEFAULT NULL,
+    JudgedOn LowCardinality(Nullable(String)) DEFAULT NULL,
+    Reason Nullable(String) DEFAULT NULL,
+    ConversationId Nullable(String) DEFAULT NULL,
+    CostUsd Nullable(Float64) DEFAULT NULL
   ) ENGINE = ReplacingMergeTree(UpdatedAt)
   PARTITION BY toYearWeek(ScheduledAt)
   ORDER BY (TenantId, EvaluationId)

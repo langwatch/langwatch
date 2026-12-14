@@ -116,9 +116,12 @@ const peers: ApiDoorPeers = {
       }),
     getOrganizationIdByTeamId: refuseEverything,
     findPersonalTeamOwners: refuseEverything,
+    holdsConfirmedMember: refuseEverything,
     isUnderReview: refuseEverything,
     isOrganizationUnderReview: refuseEverything,
   },
+  users: { findById: refuseEverything },
+  mail: { getMailDelivery: refuseEverything },
   entitlements: { getActivePlan: refuseEverything },
   auditLog: { record: refuseEverything },
 };

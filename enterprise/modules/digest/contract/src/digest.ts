@@ -18,22 +18,6 @@ export const DIGEST_TEST_TEMPLATES = ["auto", "every-row"] as const;
 export const digestTestTemplateSchema = z.enum(DIGEST_TEST_TEMPLATES);
 export type DigestTestTemplate = z.infer<typeof digestTestTemplateSchema>;
 
-const digestSettingsSchemaDefinition = z.object({
-  /** The weekly send's master switch; off until an operator arms it. */
-  armed: z.boolean(),
-});
-export interface DigestSettingsSchema extends Named<typeof digestSettingsSchemaDefinition> {}
-export const digestSettingsSchema: DigestSettingsSchema = digestSettingsSchemaDefinition;
-export type DigestSettings = z.infer<typeof digestSettingsSchema>;
-
-const digestSetArmedInputSchemaDefinition = z.object({ armed: z.boolean() });
-export interface DigestSetArmedInputSchema extends Named<
-  typeof digestSetArmedInputSchemaDefinition
-> {}
-export const digestSetArmedInputSchema: DigestSetArmedInputSchema =
-  digestSetArmedInputSchemaDefinition;
-export type DigestSetArmedInput = z.infer<typeof digestSetArmedInputSchema>;
-
 /** A call that names nothing: the signed-in person is the only subject there is. */
 const digestNoInputSchemaDefinition = z.object({});
 export interface DigestNoInputSchema extends Named<typeof digestNoInputSchemaDefinition> {}
@@ -144,6 +128,33 @@ const digestTokenQuerySchemaDefinition = z.object({ token: z.string().min(1).max
 export interface DigestTokenQuerySchema extends Named<typeof digestTokenQuerySchemaDefinition> {}
 export const digestTokenQuerySchema: DigestTokenQuerySchema = digestTokenQuerySchemaDefinition;
 export type DigestTokenQuery = z.infer<typeof digestTokenQuerySchema>;
+
+/** The member a staff session's test is of: their user id, or the address their account has. */
+export type DigestMemberRef = Readonly<{ userId: string }> | Readonly<{ email: string }>;
+
+/**
+ * A staff session's tests of one member's week in the session's organization, mailed to that
+ * member only, one per template (staff access ADR-202, `digest.send_test`).
+ */
+export type DigestMemberTestsInput = Readonly<{
+  organizationId: string;
+  member: DigestMemberRef;
+  templates: readonly DigestTestTemplate[];
+  /** The operator who approved the session, for the logs; never mailed. */
+  approverUserId: string;
+}>;
+
+/** One template's outcome: sent with the version it rendered, skipped for a reason, or failed. */
+export type DigestMemberTest =
+  | Readonly<{ template: DigestTestTemplate; outcome: "sent"; templateId: DigestTemplateId }>
+  | Readonly<{
+      template: DigestTestTemplate;
+      outcome: "skipped";
+      reason: (typeof DIGEST_MY_TEST_SKIP_REASONS)[number];
+    }>
+  | Readonly<{ template: DigestTestTemplate; outcome: "failed" }>;
+
+export type DigestMemberTests = Readonly<{ userId: string; tests: DigestMemberTest[] }>;
 
 /**
  * A token call and who made it: the public routes count one attempt per caller, and a caller

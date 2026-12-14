@@ -21,7 +21,7 @@ import {
   modelProviders,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 import { aesEncryption, type Encryption } from "@langwatch/process-stores";
 import { ROLE_KIND } from "@langwatch/role-contract";
 import { SecretsResolver } from "@langwatch/secrets";
@@ -69,8 +69,14 @@ export function llmsimCustomModels({
   return LLMSIM_ERROR_MODELS;
 }
 
-/** The llmsim Vertex and Bedrock rows' models: neither has catalogue models, as on main. */
+/**
+ * The llmsim Vertex, Bedrock and TypeSafe rows' models: none has catalogue models. TypeSafe offers
+ * the model name the sign-up AI judge asks System One for, so the gateway places that call there.
+ */
 const LLMSIM_ROW_MODELS: Record<string, CustomModelEntry[]> = {
+  typesafe: [
+    { modelId: "sign-up-screening", displayName: "llmsim sign-up screening", mode: "chat" },
+  ],
   vertex_ai: [
     { modelId: "gemini-2.5-flash", displayName: "llmsim Gemini 2.5 Flash", mode: "chat" },
   ],
@@ -99,9 +105,9 @@ export function llmsimRowModels({
 }
 
 /**
- * Gemini, Vertex and Bedrock rows at llmsim when haven routes there (HAVEN_SEED_LLMSIM_BASE_URL).
- * `base_url` is the generic key the gateway wire reads for any provider; a real key in the
- * environment wins, so a developer's own Gemini, Vertex or AWS account is never redirected.
+ * Gemini, Vertex, Bedrock and TypeSafe rows at llmsim when haven routes there
+ * (HAVEN_SEED_LLMSIM_BASE_URL). `base_url` is the key the gateway wire reads for any provider; a
+ * real key in the environment wins, so a developer's own account is never redirected.
  */
 export function llmsimProviderKeys({
   provider,
@@ -122,6 +128,9 @@ export function llmsimProviderKeys({
       VERTEXAI_LOCATION: "us-central1",
       base_url: base,
     };
+  }
+  if (provider === "typesafe" && !environment.TYPESAFE_API_KEY) {
+    return { TYPESAFE_API_KEY: "llmsim", base_url: base };
   }
   if (provider === "bedrock" && !environment.AWS_ACCESS_KEY_ID) {
     return {
@@ -728,6 +737,12 @@ function missingProviderKeys({
     : [...withoutEndpoints, endpointNames.join(" or ")];
 }
 
+/** The two tables the model provider seed writes, so a test can hand it an in-memory pair. */
+export type ModelProviderSeedStore = {
+  modelProvider: { upsert(args: Prisma.ModelProviderUpsertArgs): PromiseLike<{ id: string }> };
+  modelProviderScope: { upsert(args: Prisma.ModelProviderScopeUpsertArgs): PromiseLike<unknown> };
+};
+
 async function seedModelProviderFromEnv({
   prisma,
   provider,
@@ -738,7 +753,7 @@ async function seedModelProviderFromEnv({
   allowLoopback,
   simKeys,
 }: {
-  prisma: PrismaClient;
+  prisma: ModelProviderSeedStore;
   provider: string;
   def: ModelProviderDefinition;
   envMap: Readonly<Record<string, string | undefined>>;
@@ -808,13 +823,13 @@ async function seedModelProviderFromEnv({
   logger.info({ provider }, "model provider seeded from the environment");
 }
 
-async function seedModelProvidersFromEnv({
+export async function seedModelProvidersFromEnv({
   prisma,
   environment,
   organizationId,
   encryption,
 }: {
-  prisma: PrismaClient;
+  prisma: ModelProviderSeedStore;
   environment: Readonly<Record<string, string | undefined>>;
   organizationId: string;
   encryption: Encryption;
