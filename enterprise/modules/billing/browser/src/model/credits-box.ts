@@ -58,6 +58,7 @@ export const CREDITS_ADMIN_ONLY = "Only organisation admins can add credits";
 export const CREDITS_STRICT_AFTER_PAYMENT =
   "Strict turns on after payment, paid from these credits.";
 export const CREDITS_CANCELLED = "Checkout cancelled. Nothing was charged.";
+export const CREDITS_UNREADABLE = "Your credits couldn't be loaded. Your balance is unchanged.";
 
 /** "Your current plan": Pay as you go for usage-billed organisations, else the plan's own name. */
 export function creditPlanText({

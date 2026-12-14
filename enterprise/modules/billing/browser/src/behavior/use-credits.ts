@@ -21,14 +21,18 @@ export function useCreditsReleased(): boolean {
   return released && host.isSaaS();
 }
 
-/** The summary once billing says credits are available; null while loading or unavailable. */
-export function useCreditsSummary({
-  organizationId,
-}: {
-  organizationId: string;
-}): CreditsSummary | null {
-  const summary = billingApi.credits.summary.useQuery({ organizationId }, { retry: false });
-  return summary.data?.available === true ? summary.data : null;
+/** The summary once billing says credits are available; a failed read is said, never hidden. */
+export function useCreditsSummary({ organizationId }: { organizationId: string }): {
+  summary: CreditsSummary | null;
+  failed: boolean;
+  retry: () => void;
+} {
+  const read = billingApi.credits.summary.useQuery({ organizationId }, { retry: false });
+  return {
+    summary: read.data?.available === true ? read.data : null,
+    failed: read.isError,
+    retry: () => void read.refetch(),
+  };
 }
 
 /** Starts a credits checkout and leaves for it; a refusal is told through the host. */

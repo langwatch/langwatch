@@ -4,7 +4,7 @@
  * enterprise/modules/billing/specs/credits-screens.feature
  */
 
-import { Banner } from "@langwatch/design-system/banner";
+import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { PLAN_AND_BILLING_PATH } from "@langwatch/enterprise-billing-client";
 import type { Currency } from "@langwatch/enterprise-billing-contract";
 import { useState } from "react";
@@ -17,6 +17,7 @@ import {
 import { useBillingHost } from "../../model/billing-host.ts";
 import {
   CREDITS_CANCELLED,
+  CREDITS_UNREADABLE,
   creditPlanText,
   creditPurchaseRows,
   creditsAddressStateOf,
@@ -36,6 +37,19 @@ type CreditsSectionProps = {
   canBuy: boolean;
 };
 
+/** The credits read failed: said in place of the box, with a retry. */
+function CreditsUnavailable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Banner
+      status="error"
+      data-testid="credits-unavailable"
+      action={<BannerAction onClick={onRetry}>Try again</BannerAction>}
+    >
+      {CREDITS_UNREADABLE}
+    </Banner>
+  );
+}
+
 /** Nothing, and no read, unless credits are released for this organisation on Cloud. */
 export function CreditsSection(props: CreditsSectionProps) {
   return useCreditsReleased() ? <ReleasedCreditsSection {...props} /> : null;
@@ -50,8 +64,9 @@ function ReleasedCreditsSection({
   const host = useBillingHost();
   const address = creditsAddressStateOf(host.routeQuery());
   const [isDialogOpen, setIsDialogOpen] = useState(address.openDialog);
-  const summary = useCreditsSummary({ organizationId });
+  const { summary, failed, retry } = useCreditsSummary({ organizationId });
   const buy = useBuyCredits({ organizationId });
+  if (failed) return <CreditsUnavailable onRetry={retry} />;
   if (!summary) return null;
 
   const closeDialog = () => {
@@ -99,7 +114,8 @@ export function UsageCreditsSection({ organizationId }: { organizationId: string
 }
 
 function ReleasedUsageCredits({ organizationId }: { organizationId: string }) {
-  const summary = useCreditsSummary({ organizationId });
+  const { summary, failed, retry } = useCreditsSummary({ organizationId });
+  if (failed) return <CreditsUnavailable onRetry={retry} />;
   if (!summary) return null;
   return (
     <UsageCreditsCard

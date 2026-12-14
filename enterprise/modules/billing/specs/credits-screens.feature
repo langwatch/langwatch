@@ -41,6 +41,12 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
       And Add credits is unavailable, saying only organisation admins can add credits
 
     @integration
+    Scenario: A credits read that fails is said, not hidden
+      Given billing cannot read the organisation's credits
+      When an admin opens Plan & billing
+      Then an error banner says the credits could not be loaded, with Try again
+
+    @integration
     Scenario: With the release flag off there is no Credits box
       Given release_strict_credits is off for the organisation
       When an admin opens Plan & billing

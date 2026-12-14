@@ -26,6 +26,8 @@ import { CreditsSection, UsageCreditsSection } from "../credits-section.tsx";
 
 const state = vi.hoisted(() => ({
   summary: undefined as unknown,
+  summaryFailed: false,
+  refetches: 0,
   buys: [] as unknown[],
   checkoutUrl: "https://checkout.stripe.test/c/credits",
 }));
@@ -33,7 +35,16 @@ const state = vi.hoisted(() => ({
 vi.mock("../../../behavior/billing-api.ts", () => ({
   billingApi: {
     credits: {
-      summary: { useQuery: () => ({ data: state.summary, isLoading: false, isError: false }) },
+      summary: {
+        useQuery: () => ({
+          data: state.summaryFailed ? undefined : state.summary,
+          isLoading: false,
+          isError: state.summaryFailed,
+          refetch: async () => {
+            state.refetches += 1;
+          },
+        }),
+      },
       buy: {
         useMutation: () => ({
           isPending: false,
@@ -161,6 +172,8 @@ async function openDialog() {
 
 beforeEach(() => {
   state.summary = summaryWith();
+  state.summaryFailed = false;
+  state.refetches = 0;
   state.buys = [];
 });
 afterEach(() => cleanup());
@@ -227,6 +240,20 @@ describe("the Credits box on Plan & billing", () => {
       expect(screen.getByTestId("credits-admin-only").textContent).toBe(
         "Only organisation admins can add credits.",
       );
+    });
+  });
+
+  describe("given billing cannot read the credits", () => {
+    /** @scenario A credits read that fails is said, not hidden */
+    it("says so with Try again in place of the box", () => {
+      state.summaryFailed = true;
+      render_();
+
+      expect(screen.queryByTestId("credits-box")).toBeNull();
+      const banner = screen.getByTestId("credits-unavailable");
+      expect(banner.textContent).toContain("Your credits couldn't be loaded.");
+      fireEvent.click(within(banner).getByRole("button", { name: "Try again" }));
+      expect(state.refetches).toBe(1);
     });
   });
 
