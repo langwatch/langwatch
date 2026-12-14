@@ -249,6 +249,64 @@ Feature: Team and private Langy conversations
       Then the panel stays on the page's new private chat, with no Team marker
       And opening the team conversation shows the Team marker, even before Recent chats lists it
 
+    # A send's late id opens its conversation only while the panel still shows what it left from.
+    @integration
+    Scenario: A message queued behind a first message stays with that message's chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued another message behind it
+      When a page writes a draft for them and the team conversation's id arrives
+      Then the queued message waits in the team conversation for Send now
+      And the page's draft goes into a new private conversation without it
+
+    @integration
+    Scenario: New chat while a first message sends stays on the new chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued another message behind it
+      When they start a new chat and the first conversation's id arrives
+      Then the panel stays on the new chat and sends nothing by itself
+      And the queued message waits in the first conversation, which keeps its Team marker
+
+    @integration
+    Scenario: A chat opened while a first message sends stays open when its id arrives
+      Given a team member's first message in a new team conversation is still waiting for its id
+      When they open one of their private chats and a page writes a draft there
+      And the team conversation's id arrives
+      Then the private chat stays open, and the draft goes on in it
+
+    @integration
+    Scenario: Moving away and back while a first message sends keeps page questions private
+      Given a team member's first message in a new team conversation is still waiting for its id
+      When Langy moves to another project and back, and a page asks a question
+      And the team conversation's id arrives
+      Then the page question goes into a new private conversation
+
+    @integration
+    Scenario: A retried first message leaves a page draft to its own private chat
+      Given a team member's first message in a new team conversation is being sent again by a retry
+      When a page writes a draft for them, and they send it once the id has arrived
+      Then the draft and its page context go into a new private conversation
+
+    @integration
+    Scenario: A Stop asked before the id arrives still stops the turn a page left
+      Given a team member pressed Stop while their first message was still waiting for its id
+      When a page writes a draft for them and the team conversation's id arrives
+      Then Langy stops that conversation's turn
+      And the panel stays on the page's new private chat
+
+    @integration
+    Scenario: A team first message keeps its Team marker when the pick changes before its id
+      Given a team member's first message in a new team conversation is still waiting for its id
+      When the kind picked for a new conversation changes to private
+      And the team conversation's id arrives
+      Then the team conversation opens with its Team marker
+
+    @integration
+    Scenario: A page question while a follow-up sends starts its own private chat
+      Given a team member's follow-up in an open team conversation is still waiting for its ids
+      When a page asks a question with its page context
+      Then the question and its context go into a new private conversation the page follows
+      And the team conversation gets nothing from the page
+
     @integration
     Scenario: A message in a conversation already open never waits for team access
       Given a team member has a conversation open

@@ -139,8 +139,10 @@ Each decision carries one label, or none:
     starts private, even where team is on offer, until the product owner rules on
     langwatch/tasks#1419. New chat still offers team first, and the panel still opens on team.
     A page that asks while a new chat's first message is still sending starts its own private
-    chat: the conversation that message creates is not opened when its id arrives, and keeps the
-    visibility it was sent as.
+    chat. A send's late id opens its conversation only while the panel still shows what that send
+    left from, with no start-over since (New chat, a page's own chat, a kickoff, a move). Otherwise
+    the conversation keeps the visibility it was sent as, and the messages queued behind the send
+    and a Stop asked for it go with it.
 
     **Assumed interface defaults:** the panel ships seven small choices no product owner has
     ruled on. They await the product owner's sign-off under langwatch/tasks#1422, and the

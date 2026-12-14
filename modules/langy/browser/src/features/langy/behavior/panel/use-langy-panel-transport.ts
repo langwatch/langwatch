@@ -13,15 +13,20 @@ import {
 } from "../../../../behavior/langy-api.ts";
 import { useLangyLocalControlStore } from "../../../../behavior/langy-local-control.store.ts";
 import {
+  isSendShown,
   isTurnInPanelScope,
+  type LangyAwaitingSend,
   type LangyContextChip,
-  type LangyScope,
   useLangyStore,
 } from "../../../../behavior/langy.store.ts";
 import { navigateDedupKey, reserveNavigate } from "../../../../model/langy-navigate-dedup.ts";
 import { executeUiAction } from "../../../../model/ui-actions/execute-ui-action.ts";
 import { type LangyUiActionHandlers } from "../../../../model/ui-actions/langy-ui-action-types.ts";
 import { isOnPageOwningAction } from "../../../../model/ui-actions/manifest-routes.ts";
+import {
+  parkedQueueKey,
+  useLangyMessageQueue,
+} from "../../../composer/behavior/langy-message-queue.store.ts";
 import {
   createLangyChatTransport,
   type LangyTurnRequestContext,
@@ -237,33 +242,71 @@ export function langyTurnContext({
   };
 }
 
-/** Where a send left from, read in `onIds` to tell whether the panel is still there. */
-interface LangySentFrom {
-  scope: LangyScope | null;
-  conversationId: string | null;
-  newChatStarts: number;
-  /** What a create asked to be: a later pick changes the turn context, not this send. */
-  visibility: LangyConversationVisibility | undefined;
-}
+type LangyStoreState = ReturnType<typeof useLangyStore.getState>;
+type LangyTurnIds = { conversationId: string; turnId: string; projectId: string };
 
 /**
- * Where a send's ids belong: `elsewhere` when the panel moved to another scope, `left` when a new
- * chat's first send outlived the panel starting over (a page's own chat, New chat), else `here`.
+ * Where a send's ids belong: `elsewhere` when the panel moved to another scope, `here` when it
+ * still shows exactly what the send left from, else `left` (ADR-232, decision 10).
  */
 function sendLanding({
-  sent,
-  scope,
-  newChatStarts,
+  state,
   projectId,
 }: {
-  sent: LangySentFrom | null;
-  scope: LangyScope | null;
-  newChatStarts: number;
+  state: LangyStoreState;
   projectId: string;
 }): "elsewhere" | "left" | "here" {
-  if (!isTurnInPanelScope({ sentScope: sent?.scope ?? null, scope, projectId })) return "elsewhere";
-  const startedOver = sent?.conversationId === null && sent.newChatStarts !== newChatStarts;
-  return startedOver ? "left" : "here";
+  const sentScope = state.awaitingSend?.scope ?? null;
+  const scope = state.activeConversationScope;
+  if (!isTurnInPanelScope({ sentScope, scope, projectId })) return "elsewhere";
+  return isSendShown(state) ? "here" : "left";
+}
+
+/** A send the panel left keeps what it was owed: the messages queued behind it, and its Stop. */
+function keepWithLeftSend({
+  client,
+  sent,
+  ids,
+}: {
+  client: LangyTrpcClient;
+  sent: LangyAwaitingSend;
+  ids: LangyTurnIds;
+}): void {
+  const from = sent.conversationId === null ? parkedQueueKey(sent.startOvers) : ids.conversationId;
+  useLangyMessageQueue.getState().moveHeld({ from, to: ids.conversationId });
+  if (!sent.stopPending) return;
+  void client.langy.stopTurn.mutate(ids).catch(() => undefined);
+}
+
+/** The send's ids landed where the panel is not: the send's own things go with it, not here. */
+function leaveSend({
+  client,
+  landing,
+  ids,
+  strand,
+}: {
+  client: LangyTrpcClient;
+  landing: "elsewhere" | "left";
+  ids: LangyTurnIds;
+  strand: () => void;
+}): void {
+  const store = useLangyStore.getState();
+  const sent = store.awaitingSend;
+  if (landing === "elsewhere") store.forgetSend();
+  else store.sendLeft({ conversationId: ids.conversationId });
+  if (landing === "left" && sent) keepWithLeftSend({ client, sent, ids });
+  // A new chat drops the bubble that went with the send; another open chat keeps its own.
+  if (landing === "elsewhere" || store.activeConversationId === null) strand();
+}
+
+/** A send that failed before its ids: a first send the panel left hands its queue back, held. */
+function forgetFailedSend(): void {
+  const store = useLangyStore.getState();
+  const sent = store.awaitingSend;
+  if (sent?.conversationId === null && !isSendShown(store)) {
+    useLangyMessageQueue.getState().moveHeld({ from: parkedQueueKey(sent.startOvers), to: null });
+  }
+  store.forgetSend();
 }
 
 /** The per-turn bookkeeping the transport and the panel share. */
@@ -299,7 +342,6 @@ export function useLangyPanelTransport({
   const router = useRouter();
   const turnContextRef = useRef<LangyTurnRequestContext | null>(null);
   const lastSentTextRef = useRef<string | null>(null);
-  const sentFromRef = useRef<LangySentFrom | null>(null);
   const sendStrandedRef = useRef<(() => void) | null>(null);
   // Instructions already acted on, reset per turn in `onIds`: a stream-tail
   // replay after a reconnect could hand the same instruction twice.
@@ -333,40 +375,31 @@ export function useLangyPanelTransport({
           if (!ctx) throw new Error("Langy turn context not ready");
           return ctx;
         },
-        onSendStart: () => {
-          const store = useLangyStore.getState();
-          sentFromRef.current = {
-            scope: store.activeConversationScope,
-            conversationId: store.activeConversationId,
-            newChatStarts: store.newChatStarts,
-            visibility: turnContextRef.current?.visibility,
-          };
-        },
-        onIds: ({ conversationId, turnId, projectId: sentFrom }) => {
+        // What a create asks to be is read now: a later pick changes the context, not this send.
+        onSendStart: () =>
+          useLangyStore.getState().startSend({ visibility: turnContextRef.current?.visibility }),
+        onSendFailed: forgetFailedSend,
+        onIds: (ids) => {
+          const { conversationId, turnId } = ids;
           // The conversation exists either way, so a kickoff still learns which one it made.
           const named = kickoffNamedRef.current;
           kickoffNamedRef.current = null;
           named?.(conversationId);
           const store = useLangyStore.getState();
-          const sent = sentFromRef.current;
+          const sent = store.awaitingSend;
           // Adopted after a scope move, the other project's conversation reads as not found;
           // adopted after a start-over, it would take the page's words (ADR-232, decision 10).
-          const landing = sendLanding({
-            sent,
-            scope: store.activeConversationScope,
-            newChatStarts: store.newChatStarts,
-            projectId: sentFrom,
-          });
-          if (landing === "left") {
-            store.noteLeftConversation({ conversationId, visibility: sent?.visibility });
-          }
+          const landing = sendLanding({ state: store, projectId: ids.projectId });
           if (landing !== "here") {
             // Its turn runs where it was sent, so the words are not handed back as a draft here.
             lastSentTextRef.current = null;
-            sendStrandedRef.current?.();
+            const strand = () => sendStrandedRef.current?.();
+            leaveSend({ client: utils.client, landing, ids, strand });
             return false;
           }
           store.beginTurn({ conversationId, turnId, visibility: sent?.visibility });
+          // A Stop kept while the panel was on another chat goes out now the turn has an id.
+          if (sent?.stopPending) store.requestStop({ dispatched: false });
           dispatchedTurnIdRef.current = turnId;
           // The words are a bubble on screen now, so they are no longer a
           // draft to hand back.
