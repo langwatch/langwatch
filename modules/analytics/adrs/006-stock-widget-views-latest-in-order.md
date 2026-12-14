@@ -413,4 +413,5 @@ keyed floors found the 2026-12-11 shape and its measurements no longer match wha
    plain MiB): `traces` 43.9 / 201.9, `evaluations` 39.5 / 172.1, `simulations` 45.1 / 180.5,
    `experiment_run_results` 52.1 / 936.2, `gateway_request_spend` 59.9 / 926.1. `traces` peaks
    5.9 MiB on both the short and the long history. The #10525 numbers above measured the old
-   shape. Month-aware limit-refusal hints follow in #10596.
+   shape. A limit-refusal hint on a month time column now writes the bound as
+   `toYear(X) * 100 + toMonth(X)`, closing #10596.

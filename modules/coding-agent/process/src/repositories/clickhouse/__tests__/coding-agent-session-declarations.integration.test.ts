@@ -254,7 +254,8 @@ describe.skipIf(!clickHouseUrl)("the session declarations copy (real ClickHouse)
 
   /** @scenario "The hash slices of a partition together copy it whole, each row once" */
   it("copies each partition in two hash slices that split its sessions", async () => {
-    // Fixed ids, so the hash puts the sessions on both sides of the split on every run.
+    // These ids were chosen to land in both hash slices (CI confirms each slice is non-empty),
+    // so keep them as they are.
     const sliceSessions = Array.from({ length: 8 }, (_, index) => `slice-session-${index}`);
     const sliceEvent = (session: string, index: number) => ({
       ...sessionEvent({ kind: "attributes_declared", at: hourAgoPlus(900 + index) }),
