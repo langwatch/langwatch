@@ -25,6 +25,12 @@ export function money(usd: number): string {
   return `$${usd.toFixed(2)}`;
 }
 
+/** Rounds up at the precision `money` prints, so a shown maximum never undercuts the charge. */
+export function roundUpUsd({ usd }: { usd: number }): number {
+  const scale = usd < 0.01 ? 10_000 : 100;
+  return Math.ceil(usd * scale - 1e-9) / scale;
+}
+
 const STATUS_COLOR: Readonly<Record<InstantEvalRun["status"], (text: string) => string>> = {
   queued: chalk.gray,
   planning: chalk.gray,
@@ -102,7 +108,8 @@ export function printRun(run: InstantEvalRun): void {
 
 /** The price, said as the most the run can cost when the estimate is a routed run's ceiling. */
 function priceOf(estimate: InstantEvalEstimate): string {
-  return `${money(estimate.priceUsd)}${estimate.isPriceMaximum ? " at most" : ""}`;
+  if (!estimate.isPriceMaximum) return money(estimate.priceUsd);
+  return `${money(roundUpUsd({ usd: estimate.priceUsd }))} at most`;
 }
 
 /** The one line a plain `run` prints before it spends anything. */

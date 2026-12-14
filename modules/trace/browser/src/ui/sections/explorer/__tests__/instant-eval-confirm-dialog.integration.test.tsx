@@ -40,6 +40,13 @@ describe("given an estimate over the auto-run line", () => {
       expect(screen.getByTestId("instant-eval-price")).toHaveTextContent("0.62 USD");
       expect(screen.queryByText("Estimated cost")).not.toBeInTheDocument();
     });
+
+    /** @scenario "A routed run's confirm dialog says the cost is the most it can be" */
+    it("rounds the price up, never down", () => {
+      open({ ...CONFIRMATION, priceUsd: 0.6249, isPriceMaximum: true });
+
+      expect(screen.getByTestId("instant-eval-price")).toHaveTextContent("0.63 USD");
+    });
   });
 
   describe("when it is an ordinary estimate", () => {

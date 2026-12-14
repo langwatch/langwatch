@@ -104,7 +104,11 @@ export function InstantEvalConfirmDialog({
                 fontVariantNumeric="tabular-nums"
                 data-testid="instant-eval-price"
               >
-                {formatUsd(confirmation.priceUsd)}
+                {formatUsd(
+                  confirmation.isPriceMaximum
+                    ? Math.ceil(confirmation.priceUsd * 100 - 1e-9) / 100
+                    : confirmation.priceUsd,
+                )}
               </Text>
             </VStack>
           </HStack>

@@ -105,6 +105,20 @@ describe("instant-eval estimate, given the same inputs a run takes", () => {
     });
 
     /** @scenario "estimate says a routed run's price is the most it can cost" */
+    it("rounds the maximum up, never down", async () => {
+      estimateSpy.mockResolvedValue({ ...ESTIMATE, priceUsd: 0.01346683, isPriceMaximum: true });
+
+      const result = await estimateInstantEvalCommand(
+        "annoyed",
+        { target: "threads", last: "30d" },
+        [],
+      );
+      result?.table?.();
+
+      expect(printed()).toContain("$0.02 at most");
+    });
+
+    /** @scenario "estimate says a routed run's price is the most it can cost" */
     it("says nothing of a maximum for an ordinary estimate", async () => {
       estimateSpy.mockResolvedValue(ESTIMATE);
 
