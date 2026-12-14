@@ -1,0 +1,236 @@
+/**
+ * The online evaluations list (S1) and an evaluation's Results tab (S4): runs, result and cost
+ * from the runs an online evaluation recorded, while the editor flag is on for the project.
+ * @see dev/docs/adr/245-online-evaluation-results.md
+ */
+import {
+  OnlineEvaluationsEditorNotEnabledError,
+  type OnlineEvaluationResults,
+  type OnlineEvaluationResultsInput,
+  type OnlineEvaluationSummaries,
+  type OnlineEvaluationSummariesInput,
+} from "@langwatch/evaluation-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
+import { type Instant, nowInstant } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
+
+import type {
+  OnlineEvaluationResultBucket,
+  OnlineEvaluationResultsRepository,
+} from "../../../repositories/online-evaluation-results.repository.ts";
+import {
+  activeDays,
+  bucketStartsIn,
+  granularityFor,
+  metricOf,
+  pointsOver,
+  RESULTS_LABELS_SHOWN,
+  resultTimeZone,
+  SCORE_HISTOGRAM_BINS,
+  scoreHistogramOf,
+  SUMMARY_LABELS_SHOWN,
+  summaryWindow,
+  sumCounts,
+  totalsOf,
+  withoutCostResults,
+  withoutCostSummaries,
+} from "../../../rules/online-evaluation-results.rules.ts";
+import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+
+type OnlineEvaluationResultsDeps = Readonly<{
+  repository: OnlineEvaluationResultsRepository;
+  monitors: Pick<MonitorApi, "list" | "getById">;
+  /** Whether the caller holds `cost:view`, through the same protections trace reads use. */
+  traces: Pick<TraceApi, "resolveViewerProtections">;
+  editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
+  now?: () => Instant;
+}>;
+
+export class OnlineEvaluationResultsService {
+  static create(deps: OnlineEvaluationResultsDeps): OnlineEvaluationResultsService {
+    return new OnlineEvaluationResultsService(deps);
+  }
+
+  private constructor(private readonly deps: OnlineEvaluationResultsDeps) {}
+
+  /** Every monitor's last seven days from one read, in the project's monitor order. */
+  async listSummaries(
+    input: OnlineEvaluationSummariesInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationSummaries> {
+    const { projectId, timeZone: askedZone } = input;
+    await this.assertEditorOn(projectId);
+    const summaries = await this.readSummaries({ projectId, askedZone });
+    return (await this.canSeeCosts({ projectId, by }))
+      ? summaries
+      : withoutCostSummaries(summaries);
+  }
+
+  private async readSummaries({
+    projectId,
+    askedZone,
+  }: {
+    projectId: string;
+    askedZone: string | undefined;
+  }): Promise<OnlineEvaluationSummaries> {
+    const timeZone = resultTimeZone(askedZone);
+    const nowMs = this.nowMs();
+    const window = summaryWindow({ nowMs, timeZone });
+    const monitors = await this.deps.monitors.list({ projectId });
+    const buckets =
+      monitors.length === 0
+        ? []
+        : await this.deps.repository.findBuckets({
+            tenantId: projectId,
+            monitorIds: monitors.map((monitor) => monitor.id),
+            startMs: window.start,
+            endMs: window.end,
+            granularity: "day",
+            timeZone,
+            byVersion: false,
+          });
+    const days = bucketStartsIn({
+      startMs: window.start,
+      endMs: window.end,
+      granularity: "day",
+      timeZone,
+    });
+    const byMonitor = groupBy({ buckets, keyOf: (bucket) => bucket.monitorId });
+
+    return {
+      window: { ...window, timeZone },
+      evaluations: monitors.map((monitor) => {
+        const monitorBuckets = byMonitor.get(monitor.id) ?? [];
+        const totals = totalsOf({
+          counts: sumCounts(monitorBuckets),
+          labelsShown: SUMMARY_LABELS_SHOWN,
+        });
+        const over = activeDays({
+          startMs: window.start,
+          endMs: window.end,
+          createdAtMs: monitor.createdAt.getTime(),
+        });
+        const cappedUntil = monitor.cappedUntil?.getTime() ?? null;
+        return {
+          monitorId: monitor.id,
+          metric: metricOf(totals),
+          totals,
+          days: pointsOver({
+            starts: days,
+            buckets: monitorBuckets,
+            labelsShown: SUMMARY_LABELS_SHOWN,
+          }),
+          runsPerDay: totals.runs / over,
+          costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
+          cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
+        };
+      }),
+    };
+  }
+
+  /** One monitor over the window, its chart split by version and its score spread. */
+  async getResults(
+    input: OnlineEvaluationResultsInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationResults> {
+    await this.assertEditorOn(input.projectId);
+    const results = await this.readResults(input);
+    return (await this.canSeeCosts({ projectId: input.projectId, by }))
+      ? results
+      : withoutCostResults(results);
+  }
+
+  private async readResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults> {
+    const monitor = await this.deps.monitors.getById({
+      projectId: input.projectId,
+      id: input.monitorId,
+    });
+    const timeZone = resultTimeZone(input.timeZone);
+    const window = { startMs: input.start, endMs: input.end };
+    const granularity = granularityFor(window);
+    const query = { tenantId: input.projectId, ...window };
+    const [buckets, spread] = await Promise.all([
+      this.deps.repository.findBuckets({
+        ...query,
+        monitorIds: [monitor.id],
+        granularity,
+        timeZone,
+        byVersion: true,
+      }),
+      this.deps.repository.findScoreSpread({
+        ...query,
+        monitorId: monitor.id,
+        bins: SCORE_HISTOGRAM_BINS,
+      }),
+    ]);
+    const starts = bucketStartsIn({ ...window, granularity, timeZone });
+    const totals = totalsOf({ counts: sumCounts(buckets), labelsShown: RESULTS_LABELS_SHOWN });
+    const versions = [...groupBy({ buckets, keyOf: (bucket) => bucket.version }).entries()]
+      .map(([version, versionBuckets]) => {
+        const counts = sumCounts(versionBuckets);
+        return {
+          version,
+          firstRunAt: counts.firstRunAt,
+          lastRunAt: counts.lastRunAt,
+          totals: totalsOf({ counts, labelsShown: RESULTS_LABELS_SHOWN }),
+          series: pointsOver({
+            starts: starts.filter((start) =>
+              versionBuckets.some((bucket) => bucket.start === start),
+            ),
+            buckets: versionBuckets,
+            labelsShown: RESULTS_LABELS_SHOWN,
+          }),
+        };
+      })
+      .toSorted((left, right) => left.firstRunAt - right.firstRunAt);
+
+    return {
+      monitorId: monitor.id,
+      window: { start: input.start, end: input.end, timeZone, granularity },
+      metric: metricOf(totals),
+      totals,
+      series: pointsOver({ starts, buckets, labelsShown: RESULTS_LABELS_SHOWN }),
+      versions,
+      scoreHistogram: scoreHistogramOf(spread),
+    };
+  }
+
+  private async canSeeCosts({
+    projectId,
+    by,
+  }: {
+    projectId: string;
+    by: Readonly<{ id: string }>;
+  }): Promise<boolean> {
+    const protections = await this.deps.traces.resolveViewerProtections({
+      projectId,
+      userId: by.id,
+    });
+    return protections.canSeeCosts === true;
+  }
+
+  private async assertEditorOn(projectId: string): Promise<void> {
+    if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
+      throw new OnlineEvaluationsEditorNotEnabledError();
+    }
+  }
+
+  private nowMs(): number {
+    return (this.deps.now?.() ?? nowInstant()).epochMilliseconds;
+  }
+}
+
+function groupBy<Key>({
+  buckets,
+  keyOf,
+}: {
+  buckets: readonly OnlineEvaluationResultBucket[];
+  keyOf: (bucket: OnlineEvaluationResultBucket) => Key;
+}): Map<Key, OnlineEvaluationResultBucket[]> {
+  const groups = new Map<Key, OnlineEvaluationResultBucket[]>();
+  for (const bucket of buckets) {
+    const key = keyOf(bucket);
+    groups.set(key, [...(groups.get(key) ?? []), bucket]);
+  }
+  return groups;
+}

@@ -159,7 +159,7 @@ function unreachable(what: string): () => never {
 
 export function createEvaluationTestDoorInfrastructure(): Pick<
   EvaluationInfrastructure,
-  "slugs" | "savedEvaluators" | "models" | "ledger" | "runner"
+  "slugs" | "savedEvaluators" | "models" | "ledger" | "runner" | "draftTests"
 > {
   return {
     slugs: {
@@ -173,6 +173,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
       recordDatasetRow: unreachable("cost ledger"),
     },
     runner: { runEvaluation: unreachable("evaluator runtime") },
+    draftTests: { test: unreachable("online evaluation test runtime") },
   };
 }
 
