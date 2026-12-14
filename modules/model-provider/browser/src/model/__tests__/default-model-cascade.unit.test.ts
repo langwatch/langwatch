@@ -218,6 +218,23 @@ describe("resolveRoleAtScope", () => {
     });
   });
 
+  describe("when only the New prompt model override is set", () => {
+    it("borrows it, as the resolver does", () => {
+      const configs = [
+        configRow({
+          id: "cfg-web",
+          config: { "prompt.create_default": "anthropic/claude-sonnet-4-6" },
+          scopes: [{ type: "PROJECT", id: "proj-web" }],
+        }),
+      ];
+
+      expect(resolveRoleAtScope({ role: "LANGY", configs, anchor, hierarchy: HIERARCHY })).toEqual({
+        model: "anthropic/claude-sonnet-4-6",
+        inherited: true,
+      });
+    });
+  });
+
   describe("when neither Langy nor Default is set", () => {
     it("returns null", () => {
       expect(

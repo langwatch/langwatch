@@ -19,6 +19,20 @@ export const UNSET_ROLE_FALLBACK: Partial<Record<ModelRole, ModelRole>> = {
   JUDGE: "DEFAULT",
 };
 
+/** Keys an unset role reads after its fallback role; Langy read the New prompt model first. */
+const UNSET_ROLE_LEGACY_KEYS: Partial<Record<ModelRole, readonly string[]>> = {
+  LANGY: ["prompt.create_default"],
+};
+
+/**
+ * Every key an unset role borrows from, in order, each walked across all scopes before the next.
+ * The resolver, the defaults snapshot, the table and the drawer all read this one chain.
+ */
+export function unsetRoleFallbackKeys(role: ModelRole): readonly string[] {
+  const fallback = UNSET_ROLE_FALLBACK[role];
+  return fallback ? [fallback, ...(UNSET_ROLE_LEGACY_KEYS[role] ?? [])] : [];
+}
+
 export function isModelRole(value: string): value is ModelRole {
   return MODEL_ROLES.some((role) => role === value);
 }

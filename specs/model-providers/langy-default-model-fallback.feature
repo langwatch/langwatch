@@ -3,8 +3,9 @@ Feature: Langy reads the Default model when its own column is unset
   I want the Default models table to show the model Langy really runs on
   So that an unset Langy column does not read "Not configured" while Langy works
 
-  # The fallback map UNSET_ROLE_FALLBACK in the model-provider contract is the one source of truth:
-  # the server resolver and the Default models table both read it, so they cannot disagree.
+  # unsetRoleFallbackKeys in the model-provider contract is the one source of truth: Langy reads
+  # the Default model, then the New prompt model override it read before the Langy column existed.
+  # The resolver, the defaults snapshot, the table and the drawer all read it, so they agree.
 
   Background:
     Given an organization with a project
@@ -22,8 +23,36 @@ Feature: Langy reads the Default model when its own column is unset
     Then it resolves to the organization's Default model
 
   @unit
+  Scenario: An unset Langy with no Default model keeps the New prompt model
+    Given the Langy and Default columns are not set at any scope
+    And the New prompt model override is set at the project
+    When the project's "langy.chat" model is resolved
+    Then it resolves to the New prompt model override
+
+  @unit
+  Scenario: The saved Langy default steps over a Default model Langy cannot run
+    Given the project's Default model refuses the reasoning effort Langy sends
+    And the organization's Default model accepts it
+    When the project's saved default for "langy.chat" is read
+    Then it is the organization's Default model
+
+  @unit
+  Scenario: Langy's alternate model is one Langy can run
+    Given the project's Langy provider is unavailable
+    And the organization's Default model refuses the reasoning effort Langy sends
+    When an alternate model for "langy.chat" is looked up past the project
+    Then that model is not offered
+
+  @unit
+  Scenario: The drawer's Langy row inherits only a model Langy can run
+    Given the config being edited picks a Default model Langy cannot run
+    And a wider scope has a Default model Langy can run
+    When I look at the Langy row's inherit entry
+    Then it inherits the wider scope's Default model
+
+  @unit
   Scenario: Langy refuses when neither Langy nor Default has a model
-    Given no column is set at any scope
+    Given no column and no New prompt model override is set at any scope
     When the project's "langy.chat" model is resolved
     Then it is refused as not configured
 

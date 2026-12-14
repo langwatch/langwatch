@@ -7,7 +7,7 @@
 import type { WireOf } from "@langwatch/api/web";
 import {
   isModelAllowedAsRoleDefault,
-  UNSET_ROLE_FALLBACK,
+  unsetRoleFallbackKeys,
   type ModelDefaultConfigSnapshot as StoredModelDefaultConfigSnapshot,
   type ModelDefaultEffective,
   type ModelProviderScopeType,
@@ -146,7 +146,7 @@ export function resolveAtScope({
 
 /**
  * A role column's cell at one scope: the role's own cascade, else its fallback role's
- * (Langy and Judge read Default) that the role can run, flagged `inherited` so it renders faded.
+ * (`unsetRoleFallbackKeys`) that the role can run, flagged `inherited` so it renders faded.
  */
 export function resolveRoleAtScope({
   role,
@@ -161,14 +161,15 @@ export function resolveRoleAtScope({
 }): { model: string; inherited: boolean } | null {
   const own = resolveAtScope({ key: role, configs, anchor, hierarchy });
   if (own) return { model: own.model, inherited: false };
-  const fallback = UNSET_ROLE_FALLBACK[role];
-  if (!fallback) return null;
-  const borrowed = resolveAtScope({
-    key: fallback,
-    configs,
-    anchor,
-    hierarchy,
-    accepts: (model) => isModelAllowedAsRoleDefault(model, role),
-  });
-  return borrowed ? { model: borrowed.model, inherited: true } : null;
+  for (const key of unsetRoleFallbackKeys(role)) {
+    const borrowed = resolveAtScope({
+      key,
+      configs,
+      anchor,
+      hierarchy,
+      accepts: (model) => isModelAllowedAsRoleDefault(model, role),
+    });
+    if (borrowed) return { model: borrowed.model, inherited: true };
+  }
+  return null;
 }

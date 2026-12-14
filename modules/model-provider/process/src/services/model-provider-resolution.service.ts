@@ -13,7 +13,7 @@ import {
   type ModelDefaultScope,
   type ModelProviderAlternateResolution,
   type ModelProviderResolution,
-  UNSET_ROLE_FALLBACK,
+  unsetRoleFallbackKeys,
 } from "@langwatch/model-provider-contract";
 
 import type { ModelDefaultRepository } from "../repositories/model-default.repository.ts";
@@ -49,15 +49,11 @@ export class ModelProviderResolutionService {
     const configs = await this.configs(parsed.projectId, context.organizationId);
     const chain = this.chain(parsed.projectId, context.teamId, context.organizationId);
     const restrictedModels = new Set<string>();
-    const resolution =
-      this.findResolution({ configs, chain, feature, keys: ownKeys(feature), restrictedModels }) ??
-      this.findResolution({
-        configs,
-        chain,
-        feature,
-        keys: fallbackKeys(feature),
-        restrictedModels,
-      });
+    let resolution: Omit<ModelProviderResolution, "feature"> | null = null;
+    for (const keys of keyGroups(feature)) {
+      resolution = this.findResolution({ configs, chain, feature, keys, restrictedModels });
+      if (resolution) break;
+    }
 
     if (resolution) {
       return modelProviderResolutionSchema.parse({ ...resolution, feature });
@@ -102,11 +98,13 @@ export class ModelProviderResolutionService {
       );
     }
 
-    for (const keys of [ownKeys(feature), fallbackKeys(feature)]) {
+    for (const keys of keyGroups(feature)) {
       for (const tier of TIERS.slice(skipIndex + 1)) {
         const tierConfigs = this.tierConfigs(configs, chain, tier);
 
-        const [first] = findConfiguredModels({ tierConfigs, keys });
+        const [first] = findConfiguredModels({ tierConfigs, keys }).filter(({ model }) =>
+          isModelAllowedForFeature({ modelId: model, featureKey: feature.key }),
+        );
 
         if (first) {
           return modelProviderResolutionSchema.parse({
@@ -218,15 +216,12 @@ export class ModelProviderResolutionService {
   }
 }
 
-/** The feature's own keys, read tier by tier: its override, then its role. */
-function ownKeys(feature: ModelDefaultFeature): readonly string[] {
-  return [feature.key, feature.role];
-}
-
-/** The role an unset role reads once its own chain is empty (Langy and Judge read Default). */
-function fallbackKeys(feature: ModelDefaultFeature): readonly string[] {
-  const fallback = UNSET_ROLE_FALLBACK[feature.role];
-  return fallback ? [fallback] : [];
+/**
+ * The feature's own keys read tier by tier (its override, then its role), then each key its
+ * role borrows when unset, every one walked across all tiers before the next.
+ */
+function keyGroups(feature: ModelDefaultFeature): readonly (readonly string[])[] {
+  return [[feature.key, feature.role], ...unsetRoleFallbackKeys(feature.role).map((key) => [key])];
 }
 
 function findConfiguredModels({

@@ -35,7 +35,9 @@ import {
   type ModelDefaultSnapshot,
   type ModelPickerOption,
   type ModelRole,
-  UNSET_ROLE_FALLBACK,
+  findFeatureByKey,
+  isModelRole,
+  unsetRoleFallbackKeys,
 } from "@langwatch/model-provider-contract";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -897,8 +899,8 @@ export function buildInheritOption(
 }
 
 /**
- * A role row's inherit entry: its own cascade first, then its fallback role (JUDGE reads
- * DEFAULT) as picked in this config, then as inherited from a wider scope.
+ * A role row's inherit entry: its own cascade first, then each key it borrows when unset
+ * (`unsetRoleFallbackKeys`) that the role can run, as picked in this config, then as inherited.
  */
 export function roleInheritOption({
   role,
@@ -914,18 +916,25 @@ export function roleInheritOption({
 }): InheritOptionShape {
   const own = inheritHitOption(inherited[role] ?? null);
   if (own) return own;
-  const fallback = UNSET_ROLE_FALLBACK[role];
-  if (!fallback) return buildInheritOption(inherited[role] ?? null, role, { isHostedOffered });
-  const fallbackLabel = MODEL_ROLE_LABEL[fallback];
-  const picked = config[fallback];
-  if (picked) return { model: picked, label: `Inherit (${fallbackLabel} in this config)` };
-  const borrowed = inheritHitOption(inherited[fallback] ?? null);
-  if (borrowed?.model) {
-    const from = inherited[fallback]?.scope;
-    return {
-      model: borrowed.model,
-      label: from ? `Inherit (${fallbackLabel}, from ${from})` : `Inherit (${fallbackLabel})`,
-    };
+  const chain = unsetRoleFallbackKeys(role);
+  if (chain.length === 0)
+    return buildInheritOption(inherited[role] ?? null, role, { isHostedOffered });
+  const runs = (model: string) => isModelAllowedAsRoleDefault(model, role);
+  for (const key of chain) {
+    const label = isModelRole(key)
+      ? MODEL_ROLE_LABEL[key]
+      : (findFeatureByKey(key)[0]?.displayName ?? key);
+    const picked = config[key];
+    if (picked && runs(picked))
+      return { model: picked, label: `Inherit (${label} in this config)` };
+    const borrowed = inheritHitOption(inherited[key] ?? null);
+    if (borrowed?.model && runs(borrowed.model)) {
+      const from = inherited[key]?.scope;
+      return {
+        model: borrowed.model,
+        label: from ? `Inherit (${label}, from ${from})` : `Inherit (${label})`,
+      };
+    }
   }
   return { label: "Not configured" };
 }

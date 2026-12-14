@@ -12,8 +12,9 @@ import {
   type ModelDefaultSnapshot,
   type ModelDefaultSnapshotInput,
   MODEL_ROLES,
-  UNSET_ROLE_FALLBACK,
+  isModelAllowedAsRoleDefault,
   isModelRole,
+  unsetRoleFallbackKeys,
 } from "@langwatch/model-provider-contract";
 
 import type { ModelDefaultRepository } from "../../../repositories/model-default.repository.ts";
@@ -146,12 +147,6 @@ export class ModelProviderDefaultsService {
       return roleDefault;
     }
 
-    const langyFallback =
-      parsed.featureKey === "langy.chat" ? snapshot.effective["prompt.create_default"] : undefined;
-    if (langyFallback) {
-      return langyFallback;
-    }
-
     throw new ModelDefaultNotFoundError();
   }
 
@@ -226,7 +221,10 @@ export class ModelProviderDefaultsService {
     return effective;
   }
 
-  /** The key's own chain first; an empty chain then reads the role's fallback role's chain. */
+  /**
+   * The key's own chain first; an empty chain then reads each key the role borrows, as the
+   * resolver does, stepping over a borrowed model the role cannot run.
+   */
   private resolveWithFallback(input: {
     configs: ModelDefaultConfig[];
     chain: ModelDefaultScope[];
@@ -234,12 +232,20 @@ export class ModelProviderDefaultsService {
     role: string;
   }): ModelDefaultEffective | null {
     const own = this.resolveConfigured(input);
-    const fallback = isModelRole(input.role) ? UNSET_ROLE_FALLBACK[input.role] : undefined;
-    if (own || !fallback) {
+    if (own || !isModelRole(input.role)) {
       return own;
     }
 
-    return this.resolveConfigured({ ...input, key: fallback, role: fallback });
+    const role = input.role;
+    const accepts = (model: string) => isModelAllowedAsRoleDefault(model, role);
+    for (const key of unsetRoleFallbackKeys(role)) {
+      const borrowed = this.resolveConfigured({ ...input, key, role: key, accepts });
+      if (borrowed) {
+        return borrowed;
+      }
+    }
+
+    return null;
   }
 
   private async resolveInherited(input: {
@@ -303,21 +309,30 @@ export class ModelProviderDefaultsService {
     key,
     role,
     expandModel = true,
+    accepts,
   }: {
     configs: ModelDefaultConfig[];
     chain: ModelDefaultScope[];
     key: string;
     role: string;
     expandModel?: boolean;
+    accepts?: (model: string) => boolean;
   }): ModelDefaultEffective | null {
     for (const tier of DEFAULT_TIERS) {
-      const configured = this.findConfigured({ configs, chain, key, tier, expandModel });
+      const configured = this.findConfigured({ configs, chain, key, tier, expandModel, accepts });
       if (configured) {
         return configured;
       }
 
       if (role !== key) {
-        const fallback = this.findConfigured({ configs, chain, key: role, tier, expandModel });
+        const fallback = this.findConfigured({
+          configs,
+          chain,
+          key: role,
+          tier,
+          expandModel,
+          accepts,
+        });
         if (fallback) {
           return fallback;
         }
@@ -333,12 +348,14 @@ export class ModelProviderDefaultsService {
     key,
     tier,
     expandModel,
+    accepts = () => true,
   }: {
     configs: ModelDefaultConfig[];
     chain: ModelDefaultScope[];
     key: string;
     tier: (typeof DEFAULT_TIERS)[number];
     expandModel: boolean;
+    accepts?: (model: string) => boolean;
   }): ModelDefaultEffective | null {
     const scopeIds = new Set(
       chain.filter((scope) => scope.scopeType === tier.type).map((scope) => scope.scopeId),
@@ -359,7 +376,7 @@ export class ModelProviderDefaultsService {
       }
 
       const model = expandModel ? this.normalizeModel(key, raw) : raw;
-      if (!model) {
+      if (!model || !accepts(model)) {
         continue;
       }
 

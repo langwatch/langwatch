@@ -161,6 +161,30 @@ describe("ModelProviderDefaultsService precedence", () => {
     });
   });
 
+  describe("given Langy, which reads the Default column when unset", () => {
+    /** @scenario "The saved Langy default steps over a Default model Langy cannot run" */
+    it("steps over a project Default a Langy turn cannot call", async () => {
+      const service = serviceOver([
+        config("c1", "PROJECT", "project-1", { DEFAULT: "openai/gpt-5-pro" }),
+        config("c2", "ORGANIZATION", "organization-1", { DEFAULT: "openai/gpt-5.5" }),
+      ]);
+
+      await expect(
+        service.getResolved({ projectId: "project-1", featureKey: "langy.chat" }),
+      ).resolves.toMatchObject({ model: "openai/gpt-5.5", scope: "organization" });
+    });
+
+    it("keeps the New prompt model override when no Default is set", async () => {
+      const service = serviceOver([
+        config("c1", "PROJECT", "project-1", { "prompt.create_default": "prompt-model" }),
+      ]);
+
+      await expect(
+        service.getResolved({ projectId: "project-1", featureKey: "langy.chat" }),
+      ).resolves.toMatchObject({ model: "prompt-model" });
+    });
+  });
+
   describe("given the scenario judge, which reads the Judge column", () => {
     it("takes a Judge pick at a wider scope over the project's Default", async () => {
       const effective = await effectiveFor([

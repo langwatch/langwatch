@@ -338,6 +338,62 @@ describe("ModelProviderResolutionService.resolve", () => {
       await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "openai/gpt-5.5" });
     });
 
+    /** @scenario "An unset Langy with no Default model keeps the New prompt model" */
+    it("keeps the New prompt model override when no Default is set", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { [PLAYGROUND]: "prompt-model" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "prompt-model" });
+    });
+
+    it("prefers a Default at any scope over the New prompt model override", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { [PLAYGROUND]: "prompt-model" },
+          }),
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "org-default" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "org-default" });
+    });
+
+    /** @scenario "Langy's alternate model is one Langy can run" */
+    it("never offers an alternate Langy cannot call", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({ scopeType: "PROJECT", scopeId: "project-1", config: { LANGY: "langy-model" } }),
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5-pro" },
+          }),
+        ],
+      });
+
+      await expect(
+        resolver.findAlternate({
+          projectId: "project-1",
+          featureKey: LANGY,
+          skipFromScope: "project",
+        }),
+      ).rejects.toMatchObject({ code: "model_not_configured" });
+    });
+
     /** @scenario "Langy refuses when neither Langy nor Default has a model" */
     it("still refuses when neither has one", async () => {
       const resolver = resolverWith({ configs: [] });
