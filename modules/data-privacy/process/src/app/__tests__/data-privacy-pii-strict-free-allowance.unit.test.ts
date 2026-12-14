@@ -341,6 +341,22 @@ describe("given a gateway PII call", () => {
     });
   });
 
+  describe("when a free organisation with $0.001 left sends a call priced over it", () => {
+    /** @scenario "A gateway call that would take a free organisation past $1.00 is refused before the model runs" */
+    it("refuses the 8,000-character call and answers one that fits", async () => {
+      const org = await cloudOrganisation({ usageBilled: false, spentNanoUsd: 99.9 * CENT });
+
+      await expect(
+        org.app.redactPii({ ...org.caller, requestKey: "redact-over", text: "a".repeat(8_000) }),
+      ).rejects.toMatchObject({ code: "pii_free_allowance_used", httpStatus: 402 });
+      expect(org.model.batches()).toEqual([]);
+      expect(await org.spent()).toBe(99.9 * CENT);
+
+      await org.app.redactPii({ ...org.caller, requestKey: "redact-fits", text: SPAN_TEXT });
+      expect(org.model.batches()).toHaveLength(1);
+    });
+  });
+
   describe.each([
     { who: "a usage-billed organisation", usageBilled: true, freeListed: false, flag: true },
     { who: "a free-listed organisation", usageBilled: undefined, freeListed: true, flag: true },

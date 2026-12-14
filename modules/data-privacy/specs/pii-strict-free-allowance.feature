@@ -42,6 +42,13 @@ Feature: A free organisation on LangWatch Cloud gets its first $1.00 of Strict f
       Then no allowance applies, it is not capped and it sees no allowance, as today
 
     @unit
+    Scenario: A self-hosted organisation is never capped and sees no allowance
+      Given a self-hosted install with the free allowance flag on
+      And a free organisation, or one billing never told us about, whose priced spend is $2.50
+      When its Strict allowance is read
+      Then it is not capped and it sees no allowance, as today
+
+    @unit
     Scenario: Billing's usage-billed fact says whether the organisation is on a paying plan
       Given an organisation with an active paying subscription the meter does not bill
       When billing records its usage-billed fact
@@ -158,6 +165,14 @@ Feature: A free organisation on LangWatch Cloud gets its first $1.00 of Strict f
       When it calls /v1/pii/detect
       Then the call is refused with pii_free_allowance_used, HTTP 402
       And the model is not called and nothing is priced
+
+    @unit
+    Scenario: A gateway call that would take a free organisation past $1.00 is refused before the model runs
+      Given the free allowance flag is on for a free organisation that accepted the price
+      And its priced spend is $0.999, so $0.001 is left
+      When it calls /v1/pii/redact with 8,000 characters, priced at $0.004
+      Then the call is refused with pii_free_allowance_used, HTTP 402, and the model is not called
+      And a call priced within what is left is answered
 
     @unit
     Scenario Outline: A gateway call past $1.00 is answered when the allowance does not apply

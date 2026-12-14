@@ -22,9 +22,11 @@ const TIERED = "org-tiered";
 
 async function allowances({
   flagOn,
+  selfHosted = false,
   spendTotals = { findTotal: async () => ({ spentNanoUsd: 38 * CENT }) },
 }: {
   flagOn: boolean;
+  selfHosted?: boolean;
   spendTotals?: { findTotal: () => Promise<{ spentNanoUsd: number }> };
 }) {
   const usageBilling = MemoryPiiRedactionUsageBillingRepository.create();
@@ -47,7 +49,7 @@ async function allowances({
           target.kind === "organization" &&
           target.organizationId === FREE_LISTED),
     }),
-    selfHosted: false,
+    selfHosted,
   });
 }
 
@@ -84,6 +86,22 @@ describe("given the spend total cannot be read", () => {
       expect(await service.capOf({ organizationId })).toBe("uncapped");
     }
     await expect(service.capOf({ organizationId: FREE })).rejects.toBe(failure);
+  });
+});
+
+describe("given a self-hosted install with the free allowance flag on", () => {
+  /** @scenario "A self-hosted organisation is never capped and sees no allowance" */
+  it("leaves a free organisation past $1.00 uncapped and shows it nothing", async () => {
+    const service = await allowances({
+      flagOn: true,
+      selfHosted: true,
+      spendTotals: { findTotal: async () => ({ spentNanoUsd: 250 * CENT }) },
+    });
+
+    for (const organizationId of [FREE, "org-never-billed"]) {
+      expect(await service.capOf({ organizationId })).toBe("uncapped");
+      expect(await service.shownAllowanceOf({ organizationId })).toEqual({ kind: "none" });
+    }
   });
 });
 

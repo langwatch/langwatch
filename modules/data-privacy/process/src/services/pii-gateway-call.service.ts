@@ -145,9 +145,11 @@ export class PiiGatewayCallService {
         kind: "organization",
         organizationId,
       }));
-    if (!free && (await this.deps.allowance.capOf({ organizationId })) === "allowance_used") {
-      throw new PiiFreeAllowanceUsedError();
-    }
+    const priceNanoUsd = piiRedactionPriceNanoUsd({ characters: input.text.length, free });
+    const cap = free
+      ? "uncapped"
+      : await this.deps.allowance.capOf({ organizationId, priceNanoUsd });
+    if (cap === "allowance_used") throw new PiiFreeAllowanceUsedError();
 
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });

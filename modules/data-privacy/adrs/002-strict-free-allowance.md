@@ -11,6 +11,10 @@ any plan. Its traces and its gateway `/v1/pii/*` calls then run on the paid PII 
 but billing's monthly report charges only usage-billed organisations, so a free organisation
 runs the model for nothing. We want a free organisation to try Strict, then stop.
 
+This revises [ADR-201](../../../dev/docs/adr/201-pii-redaction-model-call-is-metered.md)
+decision 12 (no free amount) for free organisations on Cloud only, as the owner decided
+(2026-12-14): a paying organisation is still priced from its first character.
+
 ## Decision
 
 1. **Allowance.** A free organisation gets its first $1.00 of priced Strict spend
@@ -61,13 +65,22 @@ reads as free:
 
 ## Trade-offs
 
-- **Overshoot.** Routing caches the answer for 60 seconds and both folds are eventual, so a free
-  organisation can run a few cents past $1.00. We accept it and never bill it: billing does not
-  charge free organisations.
+- **Overshoot.** The gateway refuses a call whose own price does not fit in what is left, but the
+  total grows only once a call is recorded and folded, so calls in flight together each pass. One
+  call is at most 8,000 characters ($0.004), so the overshoot is about $0.004 per call in flight:
+  cents for normal use, about $1.00 for a burst of 250 parallel calls. Routing also caches its
+  answer for 60 seconds. We accept it and never bill it: billing does not charge free
+  organisations. An atomic reservation per organisation is the fix if bursts show up.
 - **Gateway reads.** The gateway door reads the allowance on every call (a flag and two primary
   key reads), uncached, so it never answers a call past $1.00 from a stale minute. A cache is the
   fix if those reads ever show up in latency.
 - **Tiered organisations.** Open question for the owner: uncapped and unbilled (today's
   behaviour, the default here) or capped. Flipping it is one line in the rule.
+- **New organisations.** Open question for the owner: the allowance is per organisation, so one
+  person can create organisations to get another $1.00 each. Accepted for now; a per-user or
+  per-domain limit is the fix if it is farmed.
+- **Credits (ADR-250, #10585, open).** Billing's `payerOf` there and this cap gate the same two
+  places. Before both land, say which wins: as written, a free organisation that buys credits
+  after its $1.00 would still be capped here. Open for the owner.
 - **Copied rule.** `usageBillingFactWins` is copied from the judge, not shared; moving it to
   billing's contract is a follow-up.

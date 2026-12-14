@@ -50,14 +50,23 @@ export class PiiStrictFreeAllowanceService {
 
   /**
    * For a priced call already routed past the free list: uncapped off Cloud, with the flag off or
-   * for an organisation that pays. A failed read throws to the caller.
+   * for an organisation that pays; used when nothing is left or `priceNanoUsd` does not fit.
    */
-  async capOf({ organizationId }: { organizationId: string }): Promise<PiiStrictFreeAllowanceCap> {
+  async capOf({
+    organizationId,
+    priceNanoUsd = 0,
+  }: {
+    organizationId: string;
+    /** The price of the call about to run, when it is known before it runs (the gateway). */
+    priceNanoUsd?: number;
+  }): Promise<PiiStrictFreeAllowanceCap> {
     if (this.deps.selfHosted) return "uncapped";
     if (!(await this.#flagOn({ organizationId }))) return "uncapped";
     const allowance = await this.#allowanceOf({ organizationId });
     if (allowance.kind !== "free") return "uncapped";
-    return allowance.leftNanoUsd > 0 ? "allowance_left" : "allowance_used";
+    return allowance.leftNanoUsd > 0 && priceNanoUsd <= allowance.leftNanoUsd
+      ? "allowance_left"
+      : "allowance_used";
   }
 
   /** What the settings page shows: the allowance where it applies, `none` everywhere else. */
