@@ -1,3 +1,4 @@
+import type { InstantEvalJudgeHoldRepository } from "./instant-eval-judge-hold.repository.ts";
 import type { InstantEvalJudgeProjectRepository } from "./instant-eval-judge-placement.repository.ts";
 import type { InstantEvalJudgeSpendRepository } from "./instant-eval-judge-spend.repository.ts";
 import type { InstantEvalJudgeUsageBillingRepository } from "./instant-eval-judge-usage-billing.repository.ts";
@@ -12,4 +13,6 @@ export interface InstantEvalJudgeRepositories {
   readonly usageBilling: InstantEvalJudgeUsageBillingRepository;
   readonly spend: InstantEvalJudgeSpendRepository;
   readonly rateLimits: InstantEvalRateLimitRepository;
+  /** A free organization's routed single calls' holds, in the store the runs' holds use. */
+  readonly holds: InstantEvalJudgeHoldRepository;
 }

@@ -430,6 +430,52 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a call that fits, a usage-billed organization, an unrouted call and an "llm_judge" call are admitted as before
 
   @unit
+  Scenario: Concurrent routed calls of a free organization share the dollar
+    Given a free organization with room for one routed call's worst case at the markup
+    When several routed calls arrive together
+    Then exactly one is sent routed and the rest are answered unrouted by the classifier
+    And none is refused because of a hold
+    And while it is in the air the one routed call holds its worst case in the store the runs' holds use
+
+  @unit
+  Scenario: A routed single call counts the holds the runs and queries took
+    Given a free organization whose room is partly held by a run
+    When a routed call arrives whose worst case no longer fits beside that hold
+    Then it is answered unrouted, and a hold taken by the call counts for the runs and queries too
+
+  @unit
+  Scenario: A routed single call settles its hold to the real charge
+    Given a routed call that holds its worst case
+    When it is answered, or stopped after paid legs
+    Then its hold is lowered to the price it was charged
+    And that hold lapses after a few minutes, once the spend row has had time to land
+
+  @unit
+  Scenario: A routed single call releases its hold when it fails or is skipped
+    Given a routed call that holds its worst case
+    When it throws, is aborted before any leg was paid, or is skipped and billed nothing
+    Then its hold is released
+
+  @unit
+  Scenario: A routed single call's hold lapses when its process dies
+    Given a routed call that holds its worst case and whose process dies
+    When its short lifetime has passed
+    Then the hold is gone and a later routed call fits again
+
+  @unit
+  Scenario: A call that is not routed, or is not a free organization's, takes no hold
+    Given a usage-billed organization, a call with no route or another job's route, a call the leaf names no worst case for, and a call that is already past the dollar
+    When each is judged
+    Then none reads or writes the hold store
+    And the unrouted call a routed one falls back to takes no hold either
+
+  @unit
+  Scenario: A hold store that fails never refuses a call
+    Given a free organization and a hold store that cannot be reached
+    When a routed call arrives, or its hold cannot be settled or released afterwards
+    Then the call runs unrouted, or keeps its paid verdict, and is never refused
+
+  @unit
   Scenario: A routed call answered unrouted is not kept as a routed answer
     Given a free organization and a routed call whose worst case does not fit its dollar
     When the judge answers it unrouted by the classifier
