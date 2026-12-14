@@ -7,6 +7,7 @@
 import {
   instantEvalCostUsd,
   type InstantEvalJudgeJob,
+  type InstantEvalPricing,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
   type InstantEvalQuestion,
@@ -211,10 +212,25 @@ export function instantEvalJudgeClassifierWorstCaseNanoUsd({
     const [backend] = priced;
     return instantEvalJudgeSendWorstCaseNanoUsd({ backend, table, pricing, job, text, questions });
   }
+  return instantEvalJudgeUnroutedWorstCaseNanoUsd({ text, questions });
+}
+
+/** The hosted classifier's worst case for a call that carries no route, at the published rate. */
+export function instantEvalJudgeUnroutedWorstCaseNanoUsd({
+  text,
+  questions,
+  pricing,
+}: {
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+  pricing?: InstantEvalPricing | undefined;
+}): number {
   const bytes =
     fittedClassifierBytesOf({ text, questions }) + utf8BytesOf(JSON.stringify(questions));
   const inputTokens = bytes + INSTANT_EVAL_JUDGE_SEND_SLACK_TOKENS;
-  return ceilNanoUsd(instantEvalCostUsd({ inputTokens }) * NANO_USD_PER_USD);
+  return ceilNanoUsd(
+    instantEvalCostUsd({ inputTokens, ...(pricing ? { pricing } : {}) }) * NANO_USD_PER_USD,
+  );
 }
 
 const utf8 = new TextEncoder();

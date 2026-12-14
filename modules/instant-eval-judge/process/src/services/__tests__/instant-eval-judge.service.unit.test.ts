@@ -6,6 +6,7 @@
 import {
   INSTANT_EVAL_PRICING,
   InstantEvalJudgeStoppedError,
+  instantEvalSkipped,
   type InstantEvalJudgement,
   type InstantEvalJudgeSpendPricedEventData,
   instantEvalJudgeSpendPricedEventDataSchema,
@@ -29,10 +30,13 @@ import type { InstantEvalDecisionModelAnswer } from "../../channels/instant-eval
 import type { InstantEvalProviderSpend } from "../../channels/instant-eval-judge.channels.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../../channels/memory/memory.instant-eval-provider-spend.channel.ts";
+import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import {
   MemoryInstantEvalJudgeProjectRepository,
   MemoryInstantEvalJudgeRepositories,
 } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
+import { instantEvalJudgeHeldPriceNanoUsdOf } from "../../rules/instant-eval-judge-hold.rules.ts";
+import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeSpendPricedOf } from "../../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
 import { InstantEvalJudgeService } from "../instant-eval-judge.service.ts";
@@ -54,6 +58,14 @@ function answered(inputTokens: number): InstantEvalJudgement {
     verdicts: [{ questionId: QUESTION.id, probability: 0.9 }],
     inputTokens,
     isTextTruncated: false,
+  };
+}
+
+/** The classifier's answer a moment later, so a burst is all admitted before any is priced. */
+function answeredLater(inputTokens: number) {
+  return async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return answered(inputTokens);
   };
 }
 
@@ -88,8 +100,10 @@ function harness({
   decisionAnswer?: () => InstantEvalDecisionModelAnswer;
   spend?: InstantEvalProviderSpend;
 } = {}) {
+  const holds = MemoryInstantEvalJudgeHoldRepository.create();
   const repositories = {
     ...MemoryInstantEvalJudgeRepositories.create(),
+    holds,
     // Project's and organization's tables, stood in: the project is placed or it is not.
     projects: MemoryInstantEvalJudgeProjectRepository.create({
       rows: new Map(isProjectKnown ? [[PROJECT_ID, { organizationId: ORGANIZATION_ID }]] : []),
@@ -183,12 +197,21 @@ function harness({
     decisionModels,
     recorded,
     repositories,
+    holds,
     lines,
     seed,
   };
 }
 
 const call = { projectId: PROJECT_ID, text: "Input: hi\nOutput: hello", questions: [QUESTION] };
+
+const BURST = 20;
+
+/** The most `call` can be charged unrouted: what a free organization's call holds first. */
+const CALL_WORST_PRICE_NANO_USD = instantEvalJudgeHeldPriceNanoUsdOf({
+  costNanoUsd: instantEvalJudgeUnroutedWorstCaseNanoUsd(call),
+  markup: INSTANT_EVAL_PRICING.markup,
+});
 
 describe("given a judge call on LangWatch cloud", () => {
   describe("when the judge has not learned the project", () => {
@@ -280,21 +303,161 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
-  describe("when two calls arrive together one millionth of a dollar under the dollar", () => {
-    /** @scenario "Two judge calls that arrive together just under one dollar are both answered" */
-    it("answers both and records both", async () => {
-      const { service, classifier, recorded, seed } = harness({
-        spentNanoUsd: ONE_DOLLAR - 1_000n,
-        classify: async () => answered(500),
+  describe("when twenty calls arrive together a billionth of a dollar under the dollar", () => {
+    /** @scenario "A burst of judge calls never takes a free organization past one dollar" */
+    it.each([
+      { kind: "Instant", route: undefined },
+      { kind: "Evals", route: { job: "llm_judge", tokens: 100 } as const },
+    ])("refuses every $kind call and keeps the spend within the dollar", async ({ route }) => {
+      const { service, classifier, repositories, seed } = harness({
+        spentNanoUsd: ONE_DOLLAR - 1n,
+        classify: answeredLater(500),
       });
       await seed();
 
-      const answers = await Promise.all([service.judge(call), service.judge(call)]);
+      const answers = await Promise.all(
+        Array.from({ length: BURST }, () =>
+          service.judge({ ...call, ...(route ? { route } : {}) }),
+        ),
+      );
 
-      expect(answers.map((answer) => answer.outcome)).toEqual(["judged", "judged"]);
-      expect(classifier.classify).toHaveBeenCalledTimes(2);
-      expect(recorded).toHaveLength(2);
-      expect(recorded.every((fact) => fact.priceNanoUsd > 1_000)).toBe(true);
+      const { spendNanoUsd } = await repositories.spend.getTotal({
+        organizationId: ORGANIZATION_ID,
+      });
+      expect(spendNanoUsd).toBeLessThanOrEqual(ONE_DOLLAR);
+      expect(answers.map((answer) => answer.outcome === "refused" && answer.code)).toEqual(
+        Array.from({ length: BURST }, () => "instant_eval_free_budget_exhausted"),
+      );
+      expect(classifier.classify).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when twenty calls arrive together with room for three calls' worst cases", () => {
+    /** @scenario "A burst of judge calls never takes a free organization past one dollar" */
+    it("answers three, refuses the other seventeen, and keeps the spend within the dollar", async () => {
+      const { service, classifier, repositories, seed } = harness({
+        spentNanoUsd: ONE_DOLLAR - 3n * BigInt(CALL_WORST_PRICE_NANO_USD),
+        classify: answeredLater(500),
+      });
+      await seed();
+
+      const answers = await Promise.all(Array.from({ length: BURST }, () => service.judge(call)));
+
+      const judged = answers.filter((answer) => answer.outcome === "judged");
+      expect(judged).toHaveLength(3);
+      expect(answers.filter((answer) => answer.outcome === "refused")).toHaveLength(BURST - 3);
+      expect(classifier.classify).toHaveBeenCalledTimes(3);
+      const { spendNanoUsd } = await repositories.spend.getTotal({
+        organizationId: ORGANIZATION_ID,
+      });
+      expect(spendNanoUsd).toBeLessThanOrEqual(ONE_DOLLAR);
+    });
+  });
+
+  describe("when a free organization's call is answered", () => {
+    /** @scenario "A free organization's judge call holds its worst case before anything is sent" */
+    it("holds the worst-case price while the call is out, then lowers the hold to the charge", async () => {
+      let answer500: () => void = () => undefined;
+      const released = new Promise<void>((resolve) => {
+        answer500 = resolve;
+      });
+      const { service, classifier, holds, seed } = harness({
+        classify: async () => {
+          await released;
+          return answered(500);
+        },
+      });
+      await seed();
+
+      const judging = service.judge(call);
+      await vi.waitFor(() => expect(classifier.classify).toHaveBeenCalled());
+      const heldWhileOut = await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID });
+      answer500();
+      const answer = await judging;
+
+      expect(heldWhileOut).toBe(CALL_WORST_PRICE_NANO_USD);
+
+      const priceNanoUsd = answer.outcome === "judged" ? answer.priceUsd * 1_000_000_000 : -1;
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(
+        Math.round(priceNanoUsd),
+      );
+    });
+  });
+
+  describe("when a free organization's call fails, or is skipped and billed nothing", () => {
+    /** @scenario "A judge call that fails or bills nothing releases its hold" */
+    it.each([
+      {
+        how: "fails",
+        classify: async () => {
+          throw new Error("the classifier is away");
+        },
+      },
+      {
+        how: "is skipped",
+        classify: async (): Promise<InstantEvalJudgement> =>
+          instantEvalSkipped("classifier_failed"),
+      },
+    ])("releases the hold when it $how, so the next call fits", async ({ classify }) => {
+      const { service, holds, seed } = harness({
+        spentNanoUsd: ONE_DOLLAR - BigInt(CALL_WORST_PRICE_NANO_USD),
+        classify,
+      });
+      await seed();
+
+      await service.judge(call).catch(() => undefined);
+
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(0);
+    });
+  });
+
+  describe("when a free organization's routed call is stopped after paid legs", () => {
+    /** @scenario "A judge call that fails or bills nothing releases its hold" */
+    it("lowers its hold to what the stopped legs were charged", async () => {
+      const { service, router, holds, seed } = harness();
+      await seed();
+      vi.spyOn(router, "classify").mockRejectedValue(
+        new InstantEvalJudgeStoppedError({
+          inputTokens: 1000,
+          costNanoUsd: 5000,
+          cause: new DOMException("stopped", "AbortError"),
+        }),
+      );
+
+      await expect(
+        service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } }),
+      ).rejects.toBeInstanceOf(InstantEvalJudgeStoppedError);
+
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(
+        5000 * INSTANT_EVAL_PRICING.markup,
+      );
+    });
+  });
+
+  describe("when an organization the meter bills makes a call", () => {
+    /** @scenario "A usage-billed organization or an own decision model takes no hold" */
+    it("takes no hold", async () => {
+      const { service, holds, seed } = harness({ usageBilled: true });
+      await seed();
+      const reserve = vi.spyOn(holds, "reserve");
+
+      await service.judge(call);
+
+      expect(reserve).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the hold store cannot be reached", () => {
+    /** @scenario "A hold store that cannot be reached refuses a free organization's call" */
+    it("sends nothing and fails the call, charging nothing", async () => {
+      const { service, classifier, holds, recorded, seed } = harness();
+      await seed();
+      vi.spyOn(holds, "reserve").mockRejectedValue(new Error("the store is away"));
+
+      await expect(service.judge(call)).rejects.toThrow("the store is away");
+
+      expect(classifier.classify).not.toHaveBeenCalled();
+      expect(recorded).toEqual([]);
     });
   });
 });
