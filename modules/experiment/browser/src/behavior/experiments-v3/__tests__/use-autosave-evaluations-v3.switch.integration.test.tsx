@@ -229,7 +229,8 @@ describe("leaving an experiment with a save in flight or edits pending", () => {
       const view = await openAWithSaveInFlight();
       await goTo(view, "b-slug");
       await goTo(view, "a-slug");
-      expect(store().experimentId).toBe("a-id");
+      // The first is opened once its save has landed, so what is shown is not out of date.
+      expect(store().experimentId).toBe("b-id");
 
       await answer(0, "resolve", { id: "a-id", slug: "a-slug", version: 4, name: "A" });
       expect(store().experimentId).toBe("a-id");

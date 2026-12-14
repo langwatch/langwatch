@@ -9,7 +9,7 @@ import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organiza
 import { useRouter } from "@langwatch/browser-host/use-router";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { AUTOSAVE_OUT_OF_DATE_REASON } from "../../model/experiments-v3/constants.ts";
@@ -359,6 +359,12 @@ const attemptSave = async ({
   }
 };
 
+/** The list without its first `item`. */
+const withoutFirst = (items: string[], item: string): string[] => {
+  const at = items.indexOf(item);
+  return at < 0 ? items : items.filter((_, index) => index !== at);
+};
+
 /** Cancel a pending timeout and forget it. */
 const clearTimer = (ref: { current: ReturnType<typeof setTimeout> | null }): void => {
   if (ref.current) clearTimeout(ref.current);
@@ -453,11 +459,14 @@ const useWorkbenchLoad = ({
   experimentSlug,
   recordLoadedBaseline,
   leaveExperiment,
+  savingIds,
 }: {
   experimentSlug: string | undefined;
   recordLoadedBaseline: (input: { snapshotBeforeLoad: string }) => void;
   /** Called with the store as it stands, before another experiment replaces it. */
   leaveExperiment: (left: EvaluationsV3Store) => void;
+  /** Experiments with a save on its way to the server. */
+  savingIds: string[];
 }) => {
   const { project } = useOrganizationTeamProject();
   const router = useRouter();
@@ -502,6 +511,9 @@ const useWorkbenchLoad = ({
   // Load existing experiment data into store
   useEffect(() => {
     if (!existingExperiment.data || loadedSlugRef.current === routerSlug) return;
+    // A cached copy is old while it is refetched or a save of it is on its way: wait for
+    // the fresh one, or a return visit shows the experiment without its latest edits.
+    if (existingExperiment.isFetching || savingIds.includes(existingExperiment.data.id)) return;
     const snapshotBeforeLoad = readPersistedSnapshot();
     // Mark this slug as loaded BEFORE updating the store, against races.
     loadedSlugRef.current = routerSlug ?? null;
@@ -510,7 +522,15 @@ const useWorkbenchLoad = ({
       leaveExperiment(left);
     loadExperimentIntoStore(existingExperiment.data);
     recordLoadedBaseline({ snapshotBeforeLoad });
-  }, [existingExperiment.data, routerSlug, loadedSlugRef, recordLoadedBaseline, leaveExperiment]);
+  }, [
+    existingExperiment.data,
+    existingExperiment.isFetching,
+    savingIds,
+    routerSlug,
+    loadedSlugRef,
+    recordLoadedBaseline,
+    leaveExperiment,
+  ]);
 
   return { routerSlug, shouldLoadExisting, existingExperiment, loadedSlugRef };
 };
@@ -580,6 +600,7 @@ export const useAutosaveEvaluationsV3 = () => {
   // a dirty workbench; the update listener reads it through `isDirty` below.
   const lastSavedRef = useRef<string | null>(null);
   const lastSentRef = useRef<LastSent | null>(null);
+  const [savingIds, setSavingIds] = useState<string[]>([]);
   const justLoadedRef = useRef(false);
 
   /**
@@ -612,12 +633,20 @@ export const useAutosaveEvaluationsV3 = () => {
   const queueSave = useCallback(
     (pinned?: EvaluationsV3Store): Promise<AutosaveOutcome> => {
       clearTimer(debounceTimeoutRef);
-      const save: SaveWorkbench = (input) =>
-        saveExperiment.mutateAsync({
-          ...input,
-          // The schema is lenient for storage; the live types are richer than it.
-          state: input.state as Parameters<typeof saveExperiment.mutateAsync>[0]["state"],
-        });
+      const save: SaveWorkbench = async (input) => {
+        setSavingIds((ids) => [...ids, input.experimentId]);
+        try {
+          return await saveExperiment.mutateAsync({
+            ...input,
+            // The schema is lenient for storage; the live types are richer than it.
+            state: input.state as Parameters<typeof saveExperiment.mutateAsync>[0]["state"],
+          });
+        } finally {
+          // The cached copy of what was just saved is old, whichever experiment is open now.
+          void queryClient.invalidateQueries({ predicate: isEvaluationsV3BySlugQuery });
+          setSavingIds((ids) => withoutFirst(ids, input.experimentId));
+        }
+      };
       const link = inFlightRef.current
         .then(() =>
           attemptSave({
@@ -641,7 +670,7 @@ export const useAutosaveEvaluationsV3 = () => {
       return link;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [analytics, project?.id],
+    [analytics, project?.id, queryClient],
   );
   const saveNow = useCallback(() => queueSave(), [queueSave]);
 
@@ -660,6 +689,7 @@ export const useAutosaveEvaluationsV3 = () => {
     experimentSlug,
     recordLoadedBaseline,
     leaveExperiment,
+    savingIds,
   });
 
   // Clear timeouts and invalidate query cache on unmount

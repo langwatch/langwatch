@@ -136,3 +136,10 @@ Feature: Replicating an experiment creates an independent copy
     When another experiment is opened
     Then the edit is saved with the first experiment's id and version
     And the other experiment is not saved with it
+
+  @integration
+  Scenario: Returning to an experiment shows what was last saved to it
+    Given an experiment was edited and saved, or was saved as it was left, or is still being saved
+    When another experiment is opened and the first is opened again
+    Then the editor shows the first experiment with its edit once the save has landed
+    And its version is the one the save was acknowledged at, so the next save is not refused
