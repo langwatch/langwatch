@@ -129,9 +129,11 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
 
     @unit
     Scenario: A decisions call on a LangWatch model is charged once, under that model
+      # The judge names the spend model by route: modules/instant-eval-judge/process/src/rules/instant-eval-judge-spend.rules.ts
       When a decisions call on Instant with 600 input tokens is answered
-      Then exactly one priced fact is recorded for the key's project under "langwatch-instant-preview"
-      And a decisions call on Evals records exactly one priced fact under "langwatch-judge"
+      Then the metered judge is asked exactly once for the key's project, with no route
+      And a decisions call on Evals asks the metered judge exactly once, through the judge router
+      And each response's usage cost is the price the judge charged
       And the gateway writes no dispatch spend row for either call
 
     @unit

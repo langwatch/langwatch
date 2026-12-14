@@ -10129,9 +10129,6 @@ importers:
       '@langwatch/evaluation-process':
         specifier: workspace:*
         version: link:../../evaluation/process
-      '@langwatch/instant-eval-judge-process':
-        specifier: workspace:*
-        version: link:../../instant-eval-judge/process
       '@langwatch/instant-eval-process':
         specifier: workspace:*
         version: link:../../instant-eval/process

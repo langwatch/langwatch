@@ -5,9 +5,7 @@
  */
 import type {
   InstantEvalJudgeApi,
-  InstantEvalJudgement,
   InstantEvalJudgeSpendPricedEventData,
-  InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { Temporal } from "@langwatch/time";
 
@@ -52,27 +50,11 @@ export type InstantEvalJudgeOverMemory = Readonly<{
 
 const OCCURRED_AT = Date.UTC(2026, 9, 7);
 
-/** What the paid classifier is asked: the text and the questions, as the judge sends them. */
-export type InstantEvalJudgeClassifierAnswer = (
-  request: Readonly<{ projectId: string; text: string; questions: readonly InstantEvalQuestion[] }>,
-) => InstantEvalJudgement | Promise<InstantEvalJudgement>;
-
-const ANSWERS_YES: InstantEvalJudgeClassifierAnswer = ({ questions }) => ({
-  verdicts: questions.map((question) => ({ questionId: question.id, probability: 1 })),
-  inputTokens: 1_000,
-  isTextTruncated: false,
-});
-
-/**
- * `placed` stands in for the projects project's and organization's tables hold (R40);
- * `answer` scripts the paid classifier, the one boundary that is not the judge's own code.
- */
+/** `placed` stands in for the projects project's and organization's tables hold (R40). */
 export function instantEvalJudgeOverMemory({
   placed = [],
-  answer = ANSWERS_YES,
 }: {
   placed?: readonly Readonly<{ projectId: string; organizationId: string }>[];
-  answer?: InstantEvalJudgeClassifierAnswer;
 } = {}): InstantEvalJudgeOverMemory {
   const projectRows = new Map(
     placed.map(({ projectId, organizationId }) => [projectId, { organizationId }]),
@@ -87,7 +69,11 @@ export function instantEvalJudgeOverMemory({
   const facts = InstantEvalJudgeFactsService.create({ repositories });
   let sendPriced: ((fact: InstantEvalJudgeSpendPricedEventData) => Promise<void>) | undefined;
   const classifier = MemoryInstantEvalClassifierChannel.create({
-    answer: async ({ projectId, text, questions }) => answer({ projectId, text, questions }),
+    answer: async ({ questions }) => ({
+      verdicts: questions.map((question) => ({ questionId: question.id, probability: 1 })),
+      inputTokens: 1_000,
+      isTextTruncated: false,
+    }),
   });
   const limiter = MemoryInstantEvalRateLimiter.create();
   const judge = InstantEvalJudgeService.create({
