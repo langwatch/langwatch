@@ -254,8 +254,7 @@ describe("ScenarioCanaryService, as the probe spec describes it", () => {
   describe("when the run is launched", () => {
     /** @scenario "The canary run uses the health probe model, not the canary scenario's" */
     /** @scenario "The scenario canary runs on the health probe model" */
-    /** @scenario "A prompt target in the canary plan runs on the health probe model" */
-    it("queues the run on the health probe model as simulator, judge and target", async () => {
+    it("queues the run on the health probe model as simulator and judge", async () => {
       const { service, launchRun } = canary({
         reads: [runData(ScenarioRunStatus.SUCCESS, Verdict.SUCCESS)],
       });
@@ -268,7 +267,7 @@ describe("ScenarioCanaryService, as the probe spec describes it", () => {
         target: { type: "prompt", referenceId: "prompt-1" },
         note: "scenario canary health check",
         actor: undefined,
-        models: { simulatorModel: PROBE_MODEL, judgeModel: PROBE_MODEL, targetModel: PROBE_MODEL },
+        models: { simulatorModel: PROBE_MODEL, judgeModel: PROBE_MODEL },
       });
     });
 

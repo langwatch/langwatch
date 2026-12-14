@@ -255,11 +255,13 @@ Feature: One platform health answer for an external monitor
       When the same caller checks again inside one budget
       Then it is busy, and once the budget has passed a check runs again
 
-  Rule: The Langy and scenario canaries run on one model the deployment configures, never a stored one
+  Rule: The Langy canary, and the scenario canary's simulator and judge, run on one model the deployment configures
 
     A canary that runs on a model stored in data breaks the day the provider
     retires that model, though nothing on the platform broke. Both canaries
     therefore name their model themselves, from PLATFORM_HEALTH_PROBE_MODEL.
+    A scenario canary's prompt target keeps its own stored model, since its
+    settings are tuned for it, so the canary plan's prompt must use a current model.
 
     @unit
     Scenario: With no health probe model configured the canaries run on openai/gpt-6-luna
@@ -275,7 +277,7 @@ Feature: One platform health answer for an external monitor
 
     @unit
     Scenario: A health probe model that is not provider/model is refused when the settings load
-      Given a deployment that sets PLATFORM_HEALTH_PROBE_MODEL to "gpt-6-luna", "openai/" or "/gpt-6-luna"
+      Given a deployment that sets PLATFORM_HEALTH_PROBE_MODEL to "gpt-6-luna", "openai/", "/gpt-6-luna", "openai//gpt-6-luna" or "openai/gpt@6"
       When platform health reads its settings
       Then the settings are refused, naming PLATFORM_HEALTH_PROBE_MODEL
       And the deployment does not start with canaries that could only fail
@@ -290,5 +292,5 @@ Feature: One platform health answer for an external monitor
     Scenario: The scenario canary runs on the health probe model
       Given the deployment's health probe model
       When the scenario canary launches its run
-      Then the run's simulator, its judge and a prompt target all run on that model
-      And no model the scenario, the prompt or the project stores is used
+      Then the run's simulator and its judge run on that model
+      And no simulator or judge model the scenario or the project stores is used

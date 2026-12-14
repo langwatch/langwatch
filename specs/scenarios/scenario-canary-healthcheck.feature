@@ -116,14 +116,12 @@ Feature: A scenario canary health check that fires a real run and says what brok
   Scenario: The canary run uses the health probe model, not the canary scenario's
     Given the deployment's health probe model, PLATFORM_HEALTH_PROBE_MODEL
     When the probe runs the canary
-    Then the queued run asks for that model as its simulator, its judge and its target
+    Then the queued run asks for that model as its simulator and its judge
     And it carries no parameter override
 
-  @unit
-  Scenario: A prompt target in the canary plan runs on the health probe model
-    Given the canary plan targets a prompt stored with a model its provider has retired
-    When the probe runs the canary
-    Then the queued run asks for the health probe model as its target, not the prompt's stored one
+  # A prompt target keeps its own stored model: its temperature, max tokens and
+  # response format are tuned for it. So the canary plan's prompt must use a
+  # current model, or the canary fails the day its provider retires that model.
 
   @integration
   Scenario: A request with no project API key is refused before any run is queued

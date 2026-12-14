@@ -4,6 +4,8 @@
 
 import { expandLatestAlias } from "@langwatch/model-provider-contract";
 
+import type { RunPlanModels } from "../execution/scenario-execution-data.ts";
+
 /** The project-default feature key each simulation role resolves against; the judge's
  * feature belongs to the Judge column, which reads the Default column when unset. */
 export const SIMULATOR_MODEL_FEATURE_KEY = "scenarios.user_simulator";
@@ -49,12 +51,11 @@ export async function resolveRunModels({
  * named, and nothing for one it left unset, so the executing child resolves the same models.
  */
 export function withPlanModels(
-  picks: RunModelChoice & { targetModel?: string | null | undefined },
-): { simulatorModel?: string; judgeModel?: string; targetModel?: string } {
+  picks: RunModelChoice,
+): Pick<RunPlanModels, "simulatorModel" | "judgeModel"> {
   return {
     ...(picks.simulatorModel ? { simulatorModel: picks.simulatorModel } : {}),
     ...(picks.judgeModel ? { judgeModel: picks.judgeModel } : {}),
-    ...(picks.targetModel ? { targetModel: picks.targetModel } : {}),
   };
 }
 

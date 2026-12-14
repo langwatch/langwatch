@@ -29,7 +29,14 @@ describe("platform health's probe model setting", () => {
 
   describe("given a deployment that names a health probe model without a provider or a model", () => {
     /** @scenario "A health probe model that is not provider/model is refused when the settings load" */
-    it.each(["gpt-6-luna", "openai/", "/gpt-6-luna", "open ai/gpt-6-luna"])(
+    it.each([
+      "gpt-6-luna",
+      "openai/",
+      "/gpt-6-luna",
+      "open ai/gpt-6-luna",
+      "openai//gpt-6-luna",
+      "openai/gpt@6",
+    ])(
       "refuses %j at config load, naming PLATFORM_HEALTH_PROBE_MODEL",
       (value) => {
         expect(() => probeModelOf({ PLATFORM_HEALTH_PROBE_MODEL: value })).toThrow(

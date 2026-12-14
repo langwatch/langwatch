@@ -156,19 +156,11 @@ describe("the resolved-model entries of the reserved namespace", () => {
 });
 
 describe("the plan-pick entries of the reserved namespace", () => {
-  describe("when a launch names its simulator, judge and target models", () => {
-    it("records all three", () => {
+  describe("when a launch names its simulator and judge models", () => {
+    it("records both", () => {
       expect(
-        withPlanModels({
-          simulatorModel: "openai/gpt-6-luna",
-          judgeModel: "openai/gpt-6-luna",
-          targetModel: "openai/gpt-6-luna",
-        }),
-      ).toEqual({
-        simulatorModel: "openai/gpt-6-luna",
-        judgeModel: "openai/gpt-6-luna",
-        targetModel: "openai/gpt-6-luna",
-      });
+        withPlanModels({ simulatorModel: "openai/gpt-6-luna", judgeModel: "openai/gpt-6-luna" }),
+      ).toEqual({ simulatorModel: "openai/gpt-6-luna", judgeModel: "openai/gpt-6-luna" });
     });
   });
 

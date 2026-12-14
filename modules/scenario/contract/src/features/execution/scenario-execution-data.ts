@@ -466,8 +466,6 @@ export type TargetConfig = z.infer<typeof TargetConfigSchema>;
 const runPlanModelsSchemaDefinition = z.object({
   simulatorModel: z.string().optional(),
   judgeModel: z.string().optional(),
-  /** A prompt target's model for this run, over the prompt's own; other targets ignore it. */
-  targetModel: z.string().optional(),
   traceQuietPeriodMs: traceQuietPeriodMsSchema.optional(),
   traceWaitTimeoutMs: traceWaitTimeoutMsSchema.optional(),
 });

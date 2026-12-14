@@ -59,16 +59,15 @@ describe("buildSimulationRunEventView", () => {
     });
   });
 
-  describe("given a run launched naming its simulator, judge and target models", () => {
+  describe("given a run launched naming its simulator and judge models", () => {
     /** @scenario "A queued run carries its launch's model picks to the executing child" */
-    it("reads all three back as the plan's, so the child runs on them", () => {
+    it("reads both back as the plan's, so the child runs on them", () => {
       const view = queued({
         target: { type: "prompt", referenceId: "prompt_1" },
         metadata: {
           langwatch: {
             simulatorModel: "openai/gpt-6-luna",
             judgeModel: "openai/gpt-6-luna",
-            targetModel: "openai/gpt-6-luna",
           },
         },
       });
@@ -76,7 +75,6 @@ describe("buildSimulationRunEventView", () => {
       expect(view.plan).toEqual({
         simulatorModel: "openai/gpt-6-luna",
         judgeModel: "openai/gpt-6-luna",
-        targetModel: "openai/gpt-6-luna",
       });
     });
   });

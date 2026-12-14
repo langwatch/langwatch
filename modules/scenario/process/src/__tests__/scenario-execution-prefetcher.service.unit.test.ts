@@ -363,31 +363,6 @@ describe("prefetchWithFixture, when selecting a model", () => {
         );
       });
     });
-
-    describe("when the run's plan pins the target model", () => {
-      /** @scenario "A launch that names a target model runs a prompt target on it over the prompt's own" */
-      it("prepares the agent on the pinned model, never the prompt's", async () => {
-        const deps = createMockDeps({
-          promptFetcher: { findByIdOrHandle: vi.fn().mockResolvedValue(promptWithModel) },
-        });
-
-        await prefetchWithFixture({
-          context: defaultContext,
-          target: { type: "prompt", referenceId: "prompt_123" },
-          plan: { targetModel: "anthropic/claude-haiku-4-5" },
-          deps,
-        });
-
-        expect(deps.modelParamsProvider.prepare).toHaveBeenCalledWith(
-          "proj_123",
-          "anthropic/claude-haiku-4-5",
-        );
-        expect(deps.modelParamsProvider.prepare).not.toHaveBeenCalledWith(
-          "proj_123",
-          "openai/gpt-4",
-        );
-      });
-    });
   });
 
   describe("given a prompt target preparing a run", () => {

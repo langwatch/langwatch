@@ -105,8 +105,6 @@ const runLangwatchNamespaceSchema = z.looseObject({
   /** The models the run plan was CONFIGURED with. */
   simulatorModel: z.string().optional(),
   judgeModel: z.string().optional(),
-  /** The model a launch pinned a prompt target to, over the prompt's own. */
-  targetModel: z.string().optional(),
   /** The models the run actually RESOLVED and ran on. */
   resolvedSimulatorModel: z.string().optional(),
   resolvedJudgeModel: z.string().optional(),

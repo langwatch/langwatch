@@ -20,7 +20,6 @@ const NAMED: ScenarioLaunchModels = {
   simulatorModel: "openai/gpt-6-luna",
   judgeModel: "openai/gpt-6-luna",
 };
-const NAMED_WITH_TARGET: ScenarioLaunchModels = { ...NAMED, targetModel: "openai/gpt-6-luna" };
 
 /** The launcher over steps whose prefetch resolves models with the real chain. */
 function launch(models?: ScenarioLaunchModels) {
@@ -76,17 +75,6 @@ describe("given a scenario whose simulator and judge models are set", () => {
     });
   });
 
-  describe("when a run is launched naming a target model too", () => {
-    /** @scenario "A launch that names a target model runs a prompt target on it over the prompt's own" */
-    it("hands the target model to the prefetch and records it on the queued run", async () => {
-      const { queued, prefetched, run } = launch(NAMED_WITH_TARGET);
-      await run;
-
-      expect(prefetched[0]?.plan).toEqual(NAMED_WITH_TARGET);
-      expect(queued[0]).toMatchObject({ resolvedModels: NAMED, targetModel: "openai/gpt-6-luna" });
-    });
-  });
-
   describe("when a run is launched naming no models", () => {
     /** @scenario "A launch that names no models keeps the scenario's own" */
     it("resolves to the scenario's models and records no plan pick", async () => {
@@ -96,7 +84,6 @@ describe("given a scenario whose simulator and judge models are set", () => {
       expect(queued[0]?.resolvedModels).toEqual(STORED);
       expect(queued[0]).not.toHaveProperty("simulatorModel");
       expect(queued[0]).not.toHaveProperty("judgeModel");
-      expect(queued[0]).not.toHaveProperty("targetModel");
     });
   });
 });

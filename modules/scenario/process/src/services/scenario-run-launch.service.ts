@@ -132,7 +132,6 @@ export class ScenarioRunLaunchService {
       resolvedModels: prefetch.resolvedModels,
       // Recorded as the plan's picks, so the executing child resolves the same models.
       ...(models ? { simulatorModel: models.simulatorModel, judgeModel: models.judgeModel } : {}),
-      ...(models?.targetModel ? { targetModel: models.targetModel } : {}),
       ...(input.keepData ? { keepData: true } : {}),
     });
 

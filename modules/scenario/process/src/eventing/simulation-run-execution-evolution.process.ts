@@ -469,13 +469,11 @@ function wakeEvaluating(
 function getRunPlanModels(reserved: Record<string, unknown>): RunPlanModels {
   const simulatorModel = typeof reserved.simulatorModel === "string" ? reserved.simulatorModel : "";
   const judgeModel = typeof reserved.judgeModel === "string" ? reserved.judgeModel : "";
-  const targetModel = typeof reserved.targetModel === "string" ? reserved.targetModel : "";
   const quiet = traceQuietPeriodMsSchema.safeParse(reserved.traceQuietPeriodMs);
   const wait = traceWaitTimeoutMsSchema.safeParse(reserved.traceWaitTimeoutMs);
   return {
     ...(simulatorModel && { simulatorModel }),
     ...(judgeModel && { judgeModel }),
-    ...(targetModel && { targetModel }),
     ...(quiet.success && { traceQuietPeriodMs: quiet.data }),
     ...(wait.success && { traceWaitTimeoutMs: wait.data }),
   };

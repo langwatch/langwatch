@@ -363,7 +363,6 @@ export class ScenarioPrefetchCompletionService {
       let adapter: string | undefined;
       if (lookups.adapter.type === "prompt") {
         adapter =
-          plan?.targetModel ??
           lookups.adapter.model ??
           (await this.options.lookups.resolveModel({
             featureKey: "scenarios.agent_under_test",
