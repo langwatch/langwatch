@@ -95,7 +95,8 @@ Feature: A query error tells the caller how to fix it
     Scenario: A refused read of a view whose time column is a month is shown a month bound
       Given release_lwql_require_time_bound is on
       When a statement reads simulation_metric_rollups, whose PartitionMonth is a YYYYMM month, with no lower bound
-      Then its hint holds "WHERE PartitionMonth >= toYYYYMM({dashboard_context_period_start:DateTime})" and "WHERE PartitionMonth >= toYYYYMM(now() - INTERVAL 7 DAY)"
+      Then its hint holds "WHERE PartitionMonth >= toYear({dashboard_context_period_start:DateTime}) * 100 + toMonth({dashboard_context_period_start:DateTime})"
+      And its hint holds "WHERE PartitionMonth >= toYear(now() - INTERVAL 7 DAY) * 100 + toMonth(now() - INTERVAL 7 DAY)", written with functions a caller may call
       And the statement with that bound runs
 
     @unit

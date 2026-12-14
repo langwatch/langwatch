@@ -48,13 +48,17 @@ export function isMonthTimeColumn(view: LangWatchQLViewDefinition): boolean {
   return isMonthFloorType(type);
 }
 
-/** A lower bound on the column from `instant`, as the column's month when it holds one. */
+/**
+ * A lower bound on the column from `instant`, as the column's YYYYMM month when it holds one.
+ * Written with toYear and toMonth because a caller may call those, and not toYYYYMM.
+ */
 function boundFrom({
   timeColumn,
   isMonth = false,
   instant,
 }: LangWatchQLBoundColumn & { instant: string }): string {
-  return `WHERE ${timeColumn} >= ${isMonth ? `toYYYYMM(${instant})` : instant}`;
+  const bound = isMonth ? `toYear(${instant}) * 100 + toMonth(${instant})` : instant;
+  return `WHERE ${timeColumn} >= ${bound}`;
 }
 
 /** The lower bound that follows the board's period, with no number in it. */

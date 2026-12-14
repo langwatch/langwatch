@@ -690,7 +690,7 @@ describe("given the derived views' floors", () => {
 
   /** @scenario "A rollup read bounded below on its partition month reads only the partitions from that month" */
   it("sends a month's first day to the rollup's twin, which reads from that month", () => {
-    const month = "toYYYYMM(subtractDays(now(), 30))";
+    const month = "toYear(subtractDays(now(), 30)) * 100 + toMonth(subtractDays(now(), 30))";
     const instant = `makeDate(intDiv((${month}), 100), (${month}) % 100, 1)`;
     const where = `WHERE PartitionMonth >= ${month}`;
     const { view, statement } = twinOf("simulation_metric_rollups");
@@ -703,7 +703,8 @@ describe("given the derived views' floors", () => {
     expect(statement).toContain(
       "\nPREWHERE src.`PartitionMonth` >= toYYYYMM({lwql_floor:DateTime64(3)})\n",
     );
-    expect(statement.indexOf("PREWHERE")).toBeLessThan(statement.indexOf("GROUP BY"));
+    // The view's own GROUP BY closes the statement; a column's expression may hold another.
+    expect(statement.indexOf("\nPREWHERE src.")).toBeLessThan(statement.lastIndexOf("\nGROUP BY "));
     expect(view.dedup.historyExemption).toBeUndefined();
   });
 });

@@ -55,12 +55,14 @@ describe("Dataset overrides", () => {
       // gateway_budget_scope_totals and simulation_run_metrics_rollup are
       // AggregatingMergeTree sources: the builder finalises their
       // AggregateFunction states with merge combinators under a GROUP BY —
-      // which only fires when the override declares it.
+      // which only fires when the override declares it. The simulation rollup
+      // also floors its twin on the month it partitions by.
       expect(GATEWAY_OVERRIDES.gateway_budget_scope_totals?.dedup).toEqual({
         aggregating: true,
       });
       expect(METRICS_OVERRIDES.simulation_run_metrics_rollup?.dedup).toEqual({
         aggregating: true,
+        floorColumn: "PartitionMonth",
       });
     });
 

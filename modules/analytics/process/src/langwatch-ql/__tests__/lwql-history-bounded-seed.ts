@@ -137,7 +137,8 @@ const isDateLike = (type: string): boolean => baseType(type).startsWith("Date");
 export function instantAs({ type, instant }: { type: string; instant: string }): string {
   const base = baseType(type);
   if (/^U?Int64$/.test(base)) return `toUnixTimestamp64Milli(${instant})`;
-  if (/^U?Int32$/.test(base)) return `toYYYYMM(${instant})`;
+  // As a caller writes a month: toYYYYMM is not a function LangWatchQL lets it call.
+  if (/^U?Int32$/.test(base)) return `toYear(${instant}) * 100 + toMonth(${instant})`;
   if (base === "Date" || base === "Date32") return `toDate(${instant})`;
   return instant;
 }

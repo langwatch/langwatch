@@ -384,7 +384,9 @@ describe("given release_lwql_require_time_bound is on", () => {
 
   /** @scenario "A refused read of a view whose time column is a month is shown a month bound" */
   it("hints a month bound on the rollup's PartitionMonth, which then runs", async () => {
-    const month = "WHERE PartitionMonth >= toYYYYMM(now() - INTERVAL 7 DAY)";
+    const week = "now() - INTERVAL 7 DAY";
+    const month = `WHERE PartitionMonth >= toYear(${week}) * 100 + toMonth(${week})`;
+    const period = "{dashboard_context_period_start:DateTime}";
     const read = "SELECT count() AS n FROM simulation_metric_rollups";
     const { error } = await run({ sql: read });
     const [violation] = violationsOf(error);
@@ -396,7 +398,7 @@ describe("given release_lwql_require_time_bound is on", () => {
       timeColumn: "PartitionMonth",
     });
     expect(violation?.hint).toContain(
-      "WHERE PartitionMonth >= toYYYYMM({dashboard_context_period_start:DateTime})",
+      `WHERE PartitionMonth >= toYear(${period}) * 100 + toMonth(${period})`,
     );
     expect(violation?.hint).toContain(month);
     expect(hinted.error).toBeUndefined();
