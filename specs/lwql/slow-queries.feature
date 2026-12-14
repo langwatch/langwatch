@@ -67,6 +67,13 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     And its first fix says to leave spans.CapturedInput out until other filters have narrowed the rows
 
   @unit
+  Scenario: A slow read bounded only through a function asks for a range, as UNBOUNDED_TIME_RANGE does
+    Given a slow run over traces whose only condition on OccurredAt is "toDate(OccurredAt) >= ..."
+    Then the answer's diagnostics hold an UNBOUNDED_TIME_RANGE note for traces
+    And the SLOW_QUERY note says it reads traces with no time range its scan can use
+    And a fix says "Add a range on traces.OccurredAt"
+
+  @unit
   Scenario: A slow read of spans that touches no attribute map is pointed at span_metrics
     Given a slow run over spans that reads no attribute map or captured text
     Then a fix says "Read span_metrics instead of spans once you have checked it covers the period you ask for"

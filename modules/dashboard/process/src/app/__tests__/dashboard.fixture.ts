@@ -50,6 +50,7 @@ export function createDashboardTestAnalytics(overrides: Partial<AnalyticsApi> = 
       followsGranularity: false,
     }),
     assertProjectsReadable: async () => void 0,
+    assertLangWatchQLTimeBoundOnSave: async () => void 0,
     isWorkbenchEnabled: async () => true,
     isDashboardsEnabled: async () => true,
     assertDashboardWidgetsEnabled: async () => void 0,

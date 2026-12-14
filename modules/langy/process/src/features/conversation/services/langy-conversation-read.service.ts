@@ -3,9 +3,9 @@ import {
   REHYDRATION_WINDOW_MS,
   type StateProjectionStore,
 } from "@langwatch/eventing";
-import { HandledError } from "@langwatch/handled-error";
 import {
   cursorHasReachedEvent,
+  LANGY_CONVERSATION_ACCESS,
   LANGY_CONVERSATION_EVENT_TYPES,
   LANGY_CONVERSATION_TURN_EVENT_TYPES,
   type LangyConversationTurnData,
@@ -27,7 +27,7 @@ import {
   foldWaitTurns,
   lastWorkspaceConnection,
   recordWaitsOf,
-  toListItem,
+  toDetail,
   type ConversationDetail,
   type ConversationListItem,
   type ConversationListPage,
@@ -36,6 +36,16 @@ import {
   pickLatestControlRequest,
   type LatestControlRequestReading,
 } from "../../../rules/langy-local-control-request-state.rules.ts";
+import {
+  type AskTeam,
+  LANGY_TEAM_READ,
+  type LangyTeamReadAnswer,
+  type LangyTeamReadGateService,
+} from "../../../services/langy-team-read-gate.service.ts";
+import {
+  LangyConversationTeamViewService,
+  type ShownRow,
+} from "./langy-conversation-team-view.service.ts";
 import type {
   LangyConversationEventsReader,
   LangyConversationRuntime,
@@ -107,6 +117,8 @@ type LangyConversationReadOptions = {
   events: LangyConversationEventsReader | null;
   turnStates: StateProjectionStore<LangyConversationTurnData> | null;
   runtime: Pick<LangyConversationRuntime, "now">;
+  /** Asked live whenever a team row could be in play (ADR-232); absent, no team row exists. */
+  teamGate: Pick<LangyTeamReadGateService, "ask"> | null;
 };
 
 export class LangyConversationReadService {
@@ -114,7 +126,14 @@ export class LangyConversationReadService {
     return new LangyConversationReadService(deps);
   }
 
-  private constructor(private readonly deps: LangyConversationReadOptions) {}
+  private readonly teamView: LangyConversationTeamViewService;
+
+  private constructor(private readonly deps: LangyConversationReadOptions) {
+    this.teamView = LangyConversationTeamViewService.create({
+      repository: deps.repository,
+      teamGate: deps.teamGate,
+    });
+  }
 
   /**
    * Visibility read tolerant of the async fold. Evidence that the caller will see the
@@ -125,23 +144,18 @@ export class LangyConversationReadService {
     id,
     projectId,
     userId,
+    team = this.teamView.teamOnce({ projectId, userId }),
   }: {
     id: string;
     projectId: string;
     userId: string;
-  }) {
+    team?: AskTeam;
+  }): Promise<ShownRow | null> {
     let waitOutFullBudget = false;
     for (let attempt = 0; attempt <= DISPATCH_LAG_ATTEMPTS; attempt++) {
-      const row = await this.deps.repository
-        .getVisibleById({ id, projectId, userId })
-        .catch((error: unknown) => {
-          if (HandledError.isHandled(error) && error.code === "langy_conversation_not_found") {
-            return null;
-          }
-          throw error;
-        });
-      if (row) {
-        return row;
+      const shown = await this.teamView.findShown({ id, projectId, userId, team });
+      if (shown) {
+        return shown;
       }
 
       // Re-asked every beat until it says wait: the receipt lands on the same
@@ -167,6 +181,17 @@ export class LangyConversationReadService {
     }
 
     return null;
+  }
+
+  /** The release flag, then membership only where team Langy is released (ADR-232). */
+  askTeam({
+    projectId,
+    userId,
+  }: {
+    projectId: string;
+    userId: string;
+  }): Promise<LangyTeamReadAnswer> {
+    return this.teamView.askTeam({ projectId, userId });
   }
 
   /**
@@ -211,11 +236,51 @@ export class LangyConversationReadService {
   }
 
   /**
-   * A conversation the caller may see; THROWS `LangyConversationNotFoundError`
-   * rather than returning null, since the old null conflated "doesn't exist",
-   * "not visible" and "projection not written yet" — the last one hid a real bug.
+   * A conversation the caller may open, a closed team one excluded; THROWS not-found rather than
+   * returning null, since the old null conflated "doesn't exist", "not visible" and "projection
+   * not written yet" — the last one hid a real bug.
    */
   async getById({
+    id,
+    projectId,
+    userId,
+    team,
+  }: {
+    id: string;
+    projectId: string;
+    userId: string;
+    /** The turn's one team answer, when it already holds one (ADR-232); absent, asked here. */
+    team?: AskTeam;
+  }): Promise<ConversationDetail> {
+    const detail = await this.findShownById({ id, projectId, userId, team });
+    if (detail?.access !== LANGY_CONVERSATION_ACCESS.OPEN) {
+      throw new LangyConversationNotFoundError(id);
+    }
+
+    return detail;
+  }
+
+  /**
+   * The conversation as the reader's list shows it: open, or closed with its title only
+   * (ADR-232 decision 7). Null when they cannot see it. Content reads go through `getById`.
+   */
+  async findShownById({
+    id,
+    projectId,
+    userId,
+    team,
+  }: {
+    id: string;
+    projectId: string;
+    userId: string;
+    team?: AskTeam;
+  }): Promise<ConversationDetail | null> {
+    const shown = await this.findVisibleToleratingDispatchLag({ id, projectId, userId, team });
+    return shown ? toDetail({ ...shown, userId }) : null;
+  }
+
+  /** Throws `LangyConversationNotFoundError` unless the reader may open the conversation. */
+  async assertReadable({
     id,
     projectId,
     userId,
@@ -223,24 +288,11 @@ export class LangyConversationReadService {
     id: string;
     projectId: string;
     userId: string;
-  }): Promise<ConversationDetail> {
-    const row = await this.findVisibleToleratingDispatchLag({
-      id,
-      projectId,
-      userId,
-    });
-    if (!row) {
+  }): Promise<void> {
+    const shown = await this.findVisibleToleratingDispatchLag({ id, projectId, userId });
+    if (shown?.access !== LANGY_CONVERSATION_ACCESS.OPEN) {
       throw new LangyConversationNotFoundError(id);
     }
-
-    return {
-      ...toListItem(row, userId),
-      status: row.status,
-      currentTurnId: row.currentTurnId,
-      lastError: row.lastError,
-      lastModel: row.lastModel,
-      eventCursor: row.eventCursor ?? null,
-    };
   }
 
   /**
@@ -265,14 +317,7 @@ export class LangyConversationReadService {
     /** True when the tail was cut at the ceiling — fetch again from `cursor`. */
     truncated: boolean;
   }> {
-    const visible = await this.findVisibleToleratingDispatchLag({
-      id: conversationId,
-      projectId,
-      userId,
-    });
-    if (!visible) {
-      throw new LangyConversationNotFoundError(conversationId);
-    }
+    await this.assertReadable({ id: conversationId, projectId, userId });
 
     // No event store configured (event sourcing disabled) means there are no
     // durable events at all — an empty tail is the honest answer.
@@ -333,14 +378,7 @@ export class LangyConversationReadService {
     turnId: string;
     userId: string;
   }): Promise<LangyConversationTurnData[]> {
-    const visible = await this.findVisibleToleratingDispatchLag({
-      id: conversationId,
-      projectId,
-      userId,
-    });
-    if (!visible) {
-      throw new LangyConversationNotFoundError(conversationId);
-    }
+    await this.assertReadable({ id: conversationId, projectId, userId });
     if (!this.deps.turnStates) {
       return [];
     }
@@ -366,14 +404,7 @@ export class LangyConversationReadService {
     conversationId: string;
     userId: string;
   }): Promise<LangyLocalRecord> {
-    const visible = await this.findVisibleToleratingDispatchLag({
-      id: conversationId,
-      projectId,
-      userId,
-    });
-    if (!visible) {
-      throw new LangyConversationNotFoundError(conversationId);
-    }
+    await this.assertReadable({ id: conversationId, projectId, userId });
 
     if (!this.deps.events) {
       return { waits: [], workspaceConnected: false };
@@ -423,13 +454,16 @@ export class LangyConversationReadService {
     id,
     projectId,
     userId,
+    team,
   }: {
     id: string;
     projectId: string;
     userId: string;
+    /** The turn's one team answer, when it already holds one (ADR-232); absent, asked here. */
+    team?: AskTeam;
   }): Promise<ConversationDetail | null> {
     try {
-      return await this.getById({ id, projectId, userId });
+      return await this.getById({ id, projectId, userId, team });
     } catch (error) {
       if (LangyConversationNotFoundError.is(error)) {
         return null;
@@ -448,13 +482,15 @@ export class LangyConversationReadService {
     userId: string;
     limit?: number;
   }): Promise<ConversationListItem[]> {
+    const team = await this.teamView.listTeam({ projectId, userId });
     const rows = await this.deps.repository.findAllForUser({
       projectId,
       userId,
+      ...(team === LANGY_TEAM_READ.MEMBER ? { includeTeam: true } : {}),
       limit,
     });
 
-    return rows.map((r) => toListItem(r, userId));
+    return this.teamView.listItemsOf({ rows, userId, team });
   }
 
   /**
@@ -476,9 +512,11 @@ export class LangyConversationReadService {
     query?: string;
   }): Promise<ConversationListPage> {
     const normalizedQuery = query?.trim() || undefined;
+    const team = await this.teamView.listTeam({ projectId, userId });
     const rows = await this.deps.repository.findAllForUser({
       projectId,
       userId,
+      ...(team === LANGY_TEAM_READ.MEMBER ? { includeTeam: true } : {}),
       limit: limit + 1,
       ...(cursor ? { cursor } : {}),
       ...(normalizedQuery ? { query: normalizedQuery } : {}),
@@ -492,11 +530,9 @@ export class LangyConversationReadService {
         : last.cursorActivityAtMs;
 
     return {
-      items: pageRows.map((row) => toListItem(row, userId)),
+      // The cursor follows the rows read, so a row left out never cuts the next page short.
+      items: this.teamView.listItemsOf({ rows: pageRows, userId, team }),
       nextCursor: hasMore && last ? { lastActivityAtMs: rawCursorActivity, id: last.id } : null,
     };
   }
-
-  /** Resolve conversation id for a chat turn without writing (created by first message_recorded).
-   * adoptUnknownId: unknown id ADOPTED rather than minted, for scenario run stability. */
 }
