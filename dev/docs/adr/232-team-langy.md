@@ -279,13 +279,14 @@ Each decision carries one label, or none:
       the team's saved session (ADR-233), since the team could see the board then. From the move
       on, the team key reads the board as deleted, so nothing newer reaches the team.
     - When it moves back to Project, its team conversation is its chat again (decision 4).
-17. **Assumed: switching team Langy off hides its data and deletes none** (an engineering
-    fail-safe with no product owner source; waits for the product owner's sign-off). Team Langy
-    ships behind a release flag. While the flag is off for an organisation, team Langy's surfaces
-    are as they are today: no Team marker, no New chat chooser, no Team group in Recent chats, and
+17. **Decided: team Langy has its own flag, on by default, kept as a system kill switch**
+    (product owner, 2026-12-14). Team Langy is on wherever Langy is on. Switching its flag off
+    for an install, an organisation or a project restores the private-only behaviour and hides
+    team Langy's data, deleting none. While the flag is off, team Langy's surfaces are as they
+    are today: no Team marker, no New chat chooser, no Team group in Recent chats, and
     Daily insights on any board is today's per-person schedule, filing to the person's own inbox.
     Whether decisions 12 and 13 also wait for this flag is not decided (question 10). Hidden, not
-    deleted, is the fail-safe answer: nobody loses work to a flag change, and nothing the team
+    deleted, keeps the switch safe: nobody loses work to a flag change, and nothing the team
     wrote is shown to anyone while the feature is off. When the flag is switched off after team
     conversations and team insights exist:
     - team conversations are not listed, answer a read by id as a conversation that does not
@@ -375,9 +376,9 @@ team chats; this record would then be amended.
 
 ## Consequences
 
-- Conversations gain a scope and a visibility, written by new events behind a new release flag
-  (decision 17). The membership check is one Langy service asking the authz `*Api`; nothing
-  about membership is stored.
+- Conversations gain a scope and a visibility, written by new events; a kill switch, on by
+  default, turns them off (decision 17). The membership check is one Langy service asking the
+  authz `*Api`; nothing about membership is stored.
 - Every read path that knows its reader filters team conversations by membership: the list, the
   detail and live updates (`conversation-update-visibility.ts`).
 - LWQL's Postgres views name no reader (the same file says so of Only me boards: "A query names
@@ -481,8 +482,8 @@ team chats; this record would then be amended.
    proposes that a team conversation cannot be forked and that no insight is saved by hand from
    one; the alternative is that a fork or a hand-saved insight stays team-scoped and closes with
    the team conversation.
-10. **Which flag gates decisions 12 and 13?** Decision 17 hides team Langy behind its release
-    flag. Whether removing sharing and the full-permission private key wait for the same flag is
+10. **Which flag gates decisions 12 and 13?** Decision 17 keeps team Langy's flag as a kill
+    switch. Whether removing sharing and the full-permission private key wait for the same flag is
     not decided.
 
 ## References

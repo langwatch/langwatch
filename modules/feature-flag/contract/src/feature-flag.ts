@@ -382,11 +382,10 @@ export const FEATURE_FLAGS = [
   {
     key: "release_langy_team_enabled",
     scope: "SYSTEM",
-    defaultValue: false,
-    envOverridable: false,
+    defaultValue: true,
     family: "Langy",
     description:
-      "Opens team Langy (ADR-232, spec: specs/langy/team-conversation.feature): a new conversation records its scope and may be a team conversation of its project. Strictly narrower than release_langy_enabled and only read where Langy is already open. Off = every new conversation is private and records nothing new, exactly as before, which is the rollback position. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
+      "Team Langy (ADR-232 decision 17, spec: specs/langy/team-conversation.feature): a new conversation records its scope and may be a team conversation of its project. On by default on cloud and self-hosted, so team Langy is on wherever release_langy_enabled is on; it stays only as a kill switch, turned off per project (or organization) with a targeting rule, or for a whole install with RELEASE_LANGY_TEAM_ENABLED=0. Off, every new conversation is private and records nothing new, team conversations are hidden and none is deleted, exactly as before team Langy.",
   },
   {
     key: "release_langy_ui_actions",

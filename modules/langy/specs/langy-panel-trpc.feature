@@ -93,8 +93,8 @@ Feature: The Langy panel's tRPC procedures
     When the panel asks whether they can start a team conversation
     Then the answer is no, naming nobody
 
-  # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-  @unit @pending-signoff
+  # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+  @unit
   Scenario: No one reads a team while team Langy is not released
     Given team Langy is not released
     When the panel asks whether a team member can start a team conversation

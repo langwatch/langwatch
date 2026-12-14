@@ -34,8 +34,8 @@ Feature: Team and private Langy conversations
       When they ask to start a team conversation
       Then it is recorded as a private conversation of their personal project
 
-    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @unit @pending-signoff
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @unit
     Scenario: While team Langy is off, a new conversation is private and records nothing new
       Given team Langy is not released for the organisation
       When a team member asks to start a team conversation
@@ -158,8 +158,8 @@ Feature: Team and private Langy conversations
       When a person opens Langy
       Then it opens a new chat with no Team marker, without waiting for the conversation list
 
-    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @integration @pending-signoff
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @integration
     Scenario: With team Langy off, a restored conversation opens without waiting for a team check
       Given team Langy is not released for the organisation
       And a reload restores a conversation the list does not hold yet
@@ -208,15 +208,15 @@ Feature: Team and private Langy conversations
       When they send a message in it, or ask a follow-up from the page it started on, before Langy knows whether team is on offer
       Then it is sent at once
 
-    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @integration @pending-signoff
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @integration
     Scenario: While team Langy is off, a first message never waits for team access
       Given team Langy is not released for the organisation
       When a person sends the first message of a new chat while Langy is still asking about team access
       Then it is sent at once
 
-    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @integration @pending-signoff
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @integration
     Scenario: A message sent before the release flag answers waits, then is sent when it answers off
       Given a team member has a new chat open
       When they send a message before the release flag answers
@@ -887,12 +887,20 @@ Feature: Team and private Langy conversations
       When Langy answers in it
       Then only its owner receives the update
 
-  # Assumed in ADR-232, decision 17 (an engineering fail-safe with no product owner source):
-  # switching team Langy off hides team conversations and deletes none.
+  # ADR-232 decision 17, decided 14 Dec 2026: team Langy's flag is on by default and kept as a
+  # kill switch; switching it off hides team conversations and deletes none.
   Rule: Team conversations are hidden, never deleted, while team Langy is switched off
 
-    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @integration @pending-signoff
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @unit
+    Scenario: Team Langy's kill switch is on by default
+      Given nobody has switched team Langy off for the install, the organisation or the project
+      When team Langy's flag is read, on LangWatch Cloud or on a self-hosted install
+      Then it is on wherever Langy is on
+      And an install that sets RELEASE_LANGY_TEAM_ENABLED=0 has team Langy off everywhere
+
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @integration
     Scenario: Without the release flag, Langy works as today
       Given team Langy is not released for the organisation
       When a member opens Langy in the project
@@ -900,8 +908,8 @@ Feature: Team and private Langy conversations
       And New chat starts a conversation with no chooser
       And Recent chats has no Team group
 
-    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @unit @pending-signoff
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @unit
     Scenario: Switching team Langy off hides team conversations and deletes none
       Given team conversations and private conversations in the project
       When team Langy is switched off for the organisation
@@ -909,8 +917,8 @@ Feature: Team and private Langy conversations
       And a message sent to one is refused and no turn starts
       And private conversations are listed as before
 
-    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @unit @pending-signoff
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @unit
     Scenario: Switching team Langy back on shows team conversations again
       Given team Langy was switched off after team conversations existed
       When team Langy is switched on again
